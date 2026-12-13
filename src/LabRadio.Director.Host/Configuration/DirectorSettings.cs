@@ -1,0 +1,110 @@
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+
+namespace LabRadio.Director.Host.Configuration;
+
+/// <summary>The settings of the director host (contracts/configuration.md "Director host"). Failures name the key, never the value.</summary>
+internal sealed class DirectorSettings
+{
+    /// <summary>Configuration key of the speech host base URL.</summary>
+    public const string SpeechBaseUrlKey = "LabRadio:Speech:BaseUrl";
+
+    /// <summary>Configuration key of the transport timeout of one speech call.</summary>
+    public const string CallTimeoutKey = "LabRadio:Speech:CallTimeout";
+
+    /// <summary>Configuration key of the budget of a whole speech call, retry included.</summary>
+    public const string CallBudgetKey = "LabRadio:Speech:CallBudget";
+
+    /// <summary>Configuration key of the timeout of one audio download.</summary>
+    public const string DownloadTimeoutKey = "LabRadio:Speech:DownloadTimeout";
+
+    /// <summary>Configuration key of the silent lead-in before the ident.</summary>
+    public const string LeadInKey = "LabRadio:Playback:LeadIn";
+
+    private static readonly TimeSpan s_maxBudget = TimeSpan.FromSeconds(300);
+    private static readonly TimeSpan s_maxDownloadTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan s_maxLeadIn = TimeSpan.FromSeconds(3);
+
+    /// <summary>Gets the speech host base URL, with a trailing slash; set only from configuration.</summary>
+    public Uri SpeechBaseUrl { get; private set; } = null!;
+
+    /// <summary>Gets the transport timeout of one speech call; less than <see cref="CallBudget"/>.</summary>
+    public TimeSpan CallTimeout { get; private set; }
+
+    /// <summary>Gets the budget of a whole speech call, retry included (at most 300 s).</summary>
+    public TimeSpan CallBudget { get; private set; }
+
+    /// <summary>Gets the timeout of one audio download (at most 60 s; less than <see cref="CallBudget"/>).</summary>
+    public TimeSpan DownloadTimeout { get; private set; }
+
+    /// <summary>Gets the silent lead-in (0 to 3 s).</summary>
+    public TimeSpan LeadIn { get; private set; }
+
+    /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <returns>The failure messages; empty when every setting is valid.</returns>
+    internal List<string> Populate(Microsoft.Extensions.Configuration.IConfiguration configuration)
+    {
+        List<string> failures = [];
+
+        if (Uri.TryCreate(configuration[SpeechBaseUrlKey], UriKind.Absolute, out Uri? baseUrl) && baseUrl.Scheme == Uri.UriSchemeHttp)
+        {
+            this.SpeechBaseUrl = new Uri(baseUrl.GetLeftPart(UriPartial.Path).TrimEnd('/') + "/");
+        }
+        else
+        {
+            failures.Add($"{SpeechBaseUrlKey} is missing or not an http URL.");
+        }
+
+        bool callTimeoutValid = TryDuration(configuration[CallTimeoutKey], out TimeSpan callTimeout) && callTimeout > TimeSpan.Zero;
+        bool budgetValid = TryDuration(configuration[CallBudgetKey], out TimeSpan budget) && budget > TimeSpan.Zero && budget <= s_maxBudget;
+        bool downloadValid = TryDuration(configuration[DownloadTimeoutKey], out TimeSpan download) && download > TimeSpan.Zero && download <= s_maxDownloadTimeout;
+
+        if (!callTimeoutValid)
+        {
+            failures.Add($"{CallTimeoutKey} is missing or not a duration (hh:mm:ss) above 0.");
+        }
+
+        if (!budgetValid)
+        {
+            failures.Add($"{CallBudgetKey} is missing or not a duration (hh:mm:ss) above 0 and at most {s_maxBudget.TotalSeconds:0} s.");
+        }
+
+        if (!downloadValid)
+        {
+            failures.Add($"{DownloadTimeoutKey} is missing or not a duration (hh:mm:ss) above 0 and at most {s_maxDownloadTimeout.TotalSeconds:0} s.");
+        }
+
+        if (callTimeoutValid && budgetValid && callTimeout >= budget)
+        {
+            failures.Add($"{CallTimeoutKey} must be less than {CallBudgetKey}.");
+        }
+
+        if (downloadValid && budgetValid && download >= budget)
+        {
+            failures.Add($"{DownloadTimeoutKey} must be less than {CallBudgetKey}.");
+        }
+
+        if (TryDuration(configuration[LeadInKey], out TimeSpan leadIn) && leadIn >= TimeSpan.Zero && leadIn <= s_maxLeadIn)
+        {
+            this.LeadIn = leadIn;
+        }
+        else
+        {
+            failures.Add($"{LeadInKey} is missing or not a duration (hh:mm:ss) from 0 to {s_maxLeadIn.TotalSeconds:0} s.");
+        }
+
+        this.CallTimeout = callTimeout;
+        this.CallBudget = budget;
+        this.DownloadTimeout = download;
+        return failures;
+    }
+
+    private static bool TryDuration(string? text, out TimeSpan value)
+    {
+        value = default;
+        return !string.IsNullOrWhiteSpace(text) && TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out value);
+    }
+}

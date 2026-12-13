@@ -1,0 +1,55 @@
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Collections.Concurrent;
+using LabRadio.Director.Host.Playback;
+
+namespace LabRadio.Tests.Fakes;
+
+/// <summary>One start of the fake player.</summary>
+/// <param name="FileName">The program name.</param>
+/// <param name="Arguments">The arguments.</param>
+/// <param name="Environment">The child environment.</param>
+/// <param name="FileLength">The length of the file named by the first argument at start time, or -1 if it did not exist.</param>
+/// <param name="Token">The token the player got; cancelling it kills the child.</param>
+internal sealed record PlayerStart(string FileName, IReadOnlyList<string> Arguments, IReadOnlyDictionary<string, string> Environment, long FileLength, CancellationToken Token);
+
+/// <summary>A fake process runner: records each start and returns scripted exit codes, throws, or runs until killed.</summary>
+internal sealed class FakeAudioPlayer : IProcessRunner
+{
+    private readonly ConcurrentQueue<PlayerStart> _starts = new();
+    private readonly ConcurrentQueue<Func<CancellationToken, Task<int>>> _script = new();
+    private readonly TaskCompletionSource _hung = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Gets the starts so far, in order.</summary>
+    public IReadOnlyList<PlayerStart> Starts => [.. this._starts];
+
+    /// <summary>Queues an exit code for the next start.</summary>
+    /// <param name="exitCode">The exit code.</param>
+    public void ExitWith(int exitCode) => this._script.Enqueue(_ => Task.FromResult(exitCode));
+
+    /// <summary>Queues a failure to start for the next start.</summary>
+    public void FailToStart() => this._script.Enqueue(_ => throw new System.ComponentModel.Win32Exception("The program cannot start."));
+
+    /// <summary>Queues a player that never exits for the next start: it ends only when its token is cancelled (the kill).</summary>
+    public void Hang() => this._script.Enqueue(async token =>
+    {
+        this._hung.TrySetResult();
+        await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
+        return 0;
+    });
+
+    /// <summary>Waits until a hanging start has begun.</summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A task that completes when a hanging start has begun.</returns>
+    public Task WaitForHangAsync(CancellationToken cancellationToken) => this._hung.Task.WaitAsync(cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<int> RunAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
+    {
+        string? file = arguments.Count > 0 ? arguments[0] : null;
+        long length = file is not null && File.Exists(file) ? new FileInfo(file).Length : -1;
+        this._starts.Enqueue(new PlayerStart(fileName, [.. arguments], new Dictionary<string, string>(environment), length, cancellationToken));
+        return this._script.TryDequeue(out Func<CancellationToken, Task<int>>? next) ? next(cancellationToken) : Task.FromResult(0);
+    }
+}

@@ -1,0 +1,222 @@
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Net.Http.Headers;
+using LabRadio.Director.Host.Speech;
+using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace LabRadio.Tests.Director;
+
+/// <summary>Tests for the audio downloader (FR-015, data-model.md "Director audio copy").</summary>
+public sealed class AudioDownloaderTests : IAsyncLifetime
+{
+    private const int WavLength = 44 + 24000;
+    private static readonly TimeSpan s_downloadTimeout = TimeSpan.FromSeconds(5);
+    private readonly string _audioDir = Directory.CreateTempSubdirectory("labradio-audio-").FullName;
+    private readonly List<HttpClient> _clients = [];
+    private FakeSpeechServer _server = null!;
+
+    /// <inheritdoc/>
+    public async ValueTask InitializeAsync() => this._server = await FakeSpeechServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+    /// <inheritdoc/>
+    public ValueTask DisposeAsync()
+    {
+        this._clients.ForEach(c => c.Dispose());
+        this._server.Dispose();
+        Directory.Delete(this._audioDir, recursive: true);
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>A valid download is renamed to its final name and leaves no part file.</summary>
+    [Fact]
+    public async Task Valid_download_is_renamed_to_the_final_name_and_leaves_no_part_fileAsync()
+    {
+        string id = this._server.Seed("valid");
+        AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
+
+        string? path = await downloader.DownloadAsync(id, TestContext.Current.CancellationToken);
+
+        Assert.Equal(Path.Combine(this._audioDir, id + ".wav"), path);
+        Assert.Equal(WavLength, new FileInfo(path!).Length);
+        Assert.Empty(Directory.GetFiles(this._audioDir, "*.part"));
+        Assert.Equal(1, this._server.AudioRequests);
+    }
+
+    /// <summary>An existing final file skips the download.</summary>
+    [Fact]
+    public async Task Existing_final_file_skips_the_downloadAsync()
+    {
+        string id = this._server.Seed("cached");
+        string final = Path.Combine(this._audioDir, id + ".wav");
+        await File.WriteAllBytesAsync(final, FakeSpeechServer.BuildWav(100), TestContext.Current.CancellationToken);
+        AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
+
+        string? path = await downloader.DownloadAsync(id, TestContext.Current.CancellationToken);
+
+        Assert.Equal(final, path);
+        Assert.Equal(0, this._server.AudioRequests);
+    }
+
+    /// <summary>An existing final file whose RIFF size does not match its length is deleted and downloaded again.</summary>
+    /// <param name="damage">How the existing file is damaged.</param>
+    [Theory]
+    [InlineData("truncated")]
+    [InlineData("empty")]
+    [InlineData("riff-size")]
+    public async Task Existing_final_file_that_does_not_validate_is_downloaded_againAsync(string damage)
+    {
+        string id = this._server.Seed("damaged");
+        string final = Path.Combine(this._audioDir, id + ".wav");
+        byte[] wav = FakeSpeechServer.BuildWav(100);
+        byte[] existing = damage switch
+        {
+            "truncated" => wav[..(wav.Length - 10)],
+            "empty" => [],
+            _ => [.. wav[..4], 1, 0, 0, 0, .. wav[8..]],
+        };
+        await File.WriteAllBytesAsync(final, existing, TestContext.Current.CancellationToken);
+        AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
+
+        string? path = await downloader.DownloadAsync(id, TestContext.Current.CancellationToken);
+
+        Assert.Equal(final, path);
+        Assert.Equal(WavLength, new FileInfo(final).Length);
+        Assert.Equal(1, this._server.AudioRequests);
+    }
+
+    /// <summary>
+    /// A body that stops half-way is bounded by the download timeout on the injected clock (the HttpClient timeout does
+    /// not cover the body), retried once, then fails and leaves no file.
+    /// </summary>
+    [Fact]
+    public async Task Stalled_body_is_bounded_by_the_download_timeout_and_retried_onceAsync()
+    {
+        string id = this._server.Seed("stall");
+        this._server.Audio = AudioBehaviour.Stall;
+        FakeTimeProvider time = new();
+        AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl, time);
+
+        Task<string?> download = downloader.DownloadAsync(id, TestContext.Current.CancellationToken);
+        await this._server.WaitForStallAsync(TestContext.Current.CancellationToken);
+        time.Advance(s_downloadTimeout);
+        await this._server.WaitForStallAsync(TestContext.Current.CancellationToken);
+        time.Advance(s_downloadTimeout);
+        string? path = await download.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Null(path);
+        Assert.Equal(2, this._server.AudioRequests);
+        Assert.Empty(Directory.GetFiles(this._audioDir));
+    }
+
+    /// <summary>A wrong RIFF size is deleted, retried once, then fails.</summary>
+    [Fact]
+    public async Task Wrong_riff_size_is_deleted_retried_once_then_failsAsync()
+    {
+        string id = this._server.Seed("riff");
+        this._server.Audio = AudioBehaviour.RiffSizeMismatch;
+        AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
+
+        string? path = await downloader.DownloadAsync(id, TestContext.Current.CancellationToken);
+
+        Assert.Null(path);
+        Assert.Equal(2, this._server.AudioRequests);
+        Assert.Empty(Directory.GetFiles(this._audioDir));
+    }
+
+    /// <summary>A body shorter than the content length is deleted, retried once, then fails.</summary>
+    [Fact]
+    public async Task Short_body_is_deleted_retried_once_then_failsAsync()
+    {
+        string id = this._server.Seed("short");
+        this._server.Audio = AudioBehaviour.Truncated;
+        AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
+
+        string? path = await downloader.DownloadAsync(id, TestContext.Current.CancellationToken);
+
+        Assert.Null(path);
+        Assert.Equal(2, this._server.AudioRequests);
+        Assert.Empty(Directory.GetFiles(this._audioDir));
+    }
+
+    /// <summary>A status other than 200 is retried once, then fails.</summary>
+    [Theory]
+    [InlineData(AudioBehaviour.ServerError, true)]
+    [InlineData(AudioBehaviour.Valid, false)]
+    public async Task Status_other_than_200_is_retried_once_then_failsAsync(AudioBehaviour behaviour, bool seeded)
+    {
+        string id = seeded ? this._server.Seed("status") : new string('a', 64);
+        this._server.Audio = behaviour;
+        AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
+
+        string? path = await downloader.DownloadAsync(id, TestContext.Current.CancellationToken);
+
+        Assert.Null(path);
+        Assert.Equal(2, this._server.AudioRequests);
+    }
+
+    /// <summary>A bad first download followed by a good one gives the file.</summary>
+    [Fact]
+    public async Task Bad_first_download_followed_by_a_good_one_gives_the_fileAsync()
+    {
+        string id = this._server.Seed("retry");
+        this._server.ScriptAudio(AudioBehaviour.RiffSizeMismatch, AudioBehaviour.Valid);
+        AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
+
+        string? path = await downloader.DownloadAsync(id, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(path);
+        Assert.Equal(WavLength, new FileInfo(path).Length);
+        Assert.Equal(2, this._server.AudioRequests);
+    }
+
+    /// <summary>An id that is not 64 lower-case hex characters is refused without a request.</summary>
+    [Fact]
+    public async Task Invalid_id_is_refused_without_a_requestAsync()
+    {
+        AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
+
+        string? path = await downloader.DownloadAsync("../escape", TestContext.Current.CancellationToken);
+
+        Assert.Null(path);
+        Assert.Equal(0, this._server.AudioRequests);
+    }
+
+    /// <summary>A refused connection fails the download.</summary>
+    [Fact]
+    public async Task Refused_connection_fails_the_downloadAsync()
+    {
+        AudioDownloader downloader = this.CreateDownloader(FakeSpeechServer.ClosedPortUrl());
+
+        string? path = await downloader.DownloadAsync(new string('b', 64), TestContext.Current.CancellationToken);
+
+        Assert.Null(path);
+    }
+
+    /// <summary>Start-up deletes part files and keeps finished files.</summary>
+    [Fact]
+    public async Task Start_up_deletes_part_files_and_keeps_finished_filesAsync()
+    {
+        string part = Path.Combine(this._audioDir, new string('c', 64) + ".part");
+        string final = Path.Combine(this._audioDir, new string('d', 64) + ".wav");
+        await File.WriteAllBytesAsync(part, [1, 2, 3], TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(final, [1, 2, 3], TestContext.Current.CancellationToken);
+        AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
+
+        downloader.DeletePartFiles();
+
+        Assert.False(File.Exists(part));
+        Assert.True(File.Exists(final));
+    }
+
+    private AudioDownloader CreateDownloader(Uri baseUrl, TimeProvider? time = null)
+    {
+        HttpClient http = new() { BaseAddress = baseUrl, Timeout = s_downloadTimeout };
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", HostTestConfig.ControlToken);
+        this._clients.Add(http);
+        return new AudioDownloader(http, this._audioDir, s_downloadTimeout, time ?? TimeProvider.System, NullLogger<AudioDownloader>.Instance);
+    }
+}
