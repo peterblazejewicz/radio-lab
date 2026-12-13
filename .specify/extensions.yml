@@ -1,0 +1,26 @@
+installed:
+- assess
+- bug
+settings:
+  auto_execute_hooks: true
+hooks:
+  before_implement:
+  - extension: project
+    command: cupid:guard
+    enabled: true
+    optional: false
+    prompt: Load the over-engineering guard before the first edit
+    description: Over-engineering guard (public cupid plugin)
+  after_implement:
+  - extension: project
+    command: cupid:review
+    enabled: true
+    optional: false
+    prompt: Review the implementation diff for over-engineering
+    description: Over-engineering review (public cupid plugin)
+  - extension: project
+    command: agent-skills:code-review-and-quality
+    enabled: true
+    optional: true
+    prompt: Run a multi-axis code review of the implementation diff?
+    description: Code review (public agent-skills plugin)
