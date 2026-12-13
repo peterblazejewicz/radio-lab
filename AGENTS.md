@@ -4,7 +4,7 @@ Rules for every agent and every human contributor of this repository.
 
 | | |
 |---|---|
-| Version | 1.7.0 |
+| Version | 1.8.0 |
 | Date | 2026-12-13 |
 
 ## Documents
@@ -18,11 +18,11 @@ Rules for every agent and every human contributor of this repository.
 
 ## Agent workflow
 
-- A.1 Spec Kit alone writes specification, plan and task files, under `specs/`: one feature per milestone (001 = M0). Spec Kit creates no branches and no commits here; commits follow rule 8.
+- A.1 Spec Kit alone writes specification, plan and task files, under `specs/`: one feature per milestone (001 = M0). Spec Kit creates no branches. `/speckit-implement` commits each phase that stands alone (Setup with Foundational, then each user story) when its delivery gate passes (constitution, "Delivery cadence"), under rule 8: staged by explicit path, hooks run, never pushed. It makes no commit when the plan, the tasks or the implement input says so; a hook failure stops the run.
 - A.2 Of the installed Spec Kit extensions, `bug` is used from M1. `assess` is not used: the decision document is the intake.
 - A.3 Check every MAF, A2A and .NET API against the pinned package version (official documentation or the package source), not against memory.
 - A.4 `dotnet build` and `dotnet test` are the gate. Editor and language-server diagnostics help; they do not replace the gate.
-- A.5 Skills by phase. Specify, clarify, plan and tasks: the Spec Kit skills only; the agent-skills spec, planning and idea skills are not used here (A.1). Plan research: the local knowledge base first (rule 5.7), then Microsoft Learn (the `microsoft-docs` plugin) for MAF, A2A and .NET APIs (A.3). Implement: `cupid:guard` runs before the first edit (a mandatory `before_implement` hook in `.specify/extensions.yml`); tests first (`agent-skills:test-driven-development` and the .NET test skills, for example `code-testing`); C# work with `csharp-expert` and `csharp-refactoring`. Review: `cupid:review` runs after implement (a mandatory `after_implement` hook); `agent-skills:code-review-and-quality` is offered as an optional hook.
+- A.5 Skills by phase. Specify, clarify, plan and tasks: the Spec Kit skills only; the agent-skills spec, planning and idea skills are not used here (A.1). Plan research: the local knowledge base first (rule 5.7), then Microsoft Learn (the `microsoft-docs` plugin) for MAF, A2A and .NET APIs (A.3). Implement: `cupid:guard` runs before the first edit (a mandatory `before_implement` hook in `.specify/extensions.yml`); tests first (`agent-skills:test-driven-development` and the .NET test skills, for example `code-testing`); C# work with `csharp-expert` and `csharp-refactoring`; tests follow the constitution's "Test style" (MAF naming and Arrange/Act/Assert comments), also outside Spec Kit. Review: `cupid:review` runs after implement (a mandatory `after_implement` hook); `agent-skills:code-review-and-quality` is offered as an optional hook.
 - A.6 MAF pattern guide. The vendored `agent-framework-builder-dotnet` skill (Microsoft, MIT) is required in plan research and in implement before a MAF pattern, package or API is chosen; check its advice against the pinned packages (A.3). The decision document and the specification win over it: no Azure or Foundry defaults and no harness agent unless the decision document chooses them. Vendored skills are pinned by upstream tag, commit and per-file SHA-256 in `.claude/skills/vendored-skills.json` and are never edited; a MAF upgrade re-vendors the skill from the matching release tag in the same commit.
 
 ## Writing rules

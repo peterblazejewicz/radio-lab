@@ -129,6 +129,13 @@ Rationale: the radio exists only within the terms of its sources.
   prerelease; no project overrides it. Product projects target `net10.0` (LTS; MAF ships
   `net10.0` assets). C# only; no Python product code (lab-radio §10).
 - **Test platform.** Microsoft.Testing.Platform, as `global.json` sets it.
+- **Test style.** The convention of microsoft/agent-framework `dotnet/AGENTS.md`. Test classes
+  are `public sealed`. Test method names follow `Subject_Condition_Expected` in PascalCase
+  segments, with the `Async` suffix on a method that returns `Task` or `ValueTask`. Every test
+  method has the comments `// Arrange`, `// Act` and `// Assert`, separated by blank lines, or
+  `// Arrange & Act` or `// Act & Assert` when one expression covers two phases. Fakes are
+  hand-written; no mocking library (principle V; the upstream rule names Moq). A source-scan
+  test in the Apache-2.0 test project fails on a missing comment or a name outside the pattern.
 - **Code style.** `.editorconfig` is the single source for formatting, naming, analyser
   severities and SPDX header templates (IDE0073, with the GPL-3.0-or-later templates for the
   speech host and its tests). No project file lowers a severity set there.
@@ -160,6 +167,11 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md A.4).
 - **Commit gate.** `reuse lint` passes; `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7);
   the leak check passes (AGENTS.md 8.3, rule 11).
+- **Delivery cadence.** `/speckit-implement` commits each phase that stands alone (Setup with
+  Foundational, then each user story) after its delivery gate passes: the done gate, the commit
+  gate and the leak hook. It stages by explicit path, writes the message by AGENTS.md 8.7,
+  creates no branch and never pushes (AGENTS.md A.1, rule 8). It makes no commit when the plan,
+  the tasks or the implement input says so. A hook failure stops the run.
 - **Milestone exit.** Every board check and gate that lab-radio §8 and §9.2 name for the
   milestone passes its counted criterion.
 
@@ -184,4 +196,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-13
+**Version**: 1.1.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-13
