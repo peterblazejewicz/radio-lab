@@ -1,6 +1,6 @@
 # Feature Specification: M0 skeleton and speech agent
 
-**Feature Branch**: none (Spec Kit creates no branches here, AGENTS.md A.1)
+**Feature Branch**: `specs/001-skeleton-speech-agent` (created by hand; Spec Kit creates no branches, AGENTS.md A.1)
 
 **Created**: 2026-12-13
 
@@ -30,6 +30,9 @@ Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md
 - Q: How are the model, voice and `espeak-ng-data` files provided? → A: a tracked asset manifest
   (public URL and SHA-256 per file) and a fetch step that downloads, verifies and extracts them;
   `espeak-ng-data` comes from the hash-pinned G2P package (G1 record).
+- Q (plan review): where does the fetch step run? → A: on the workstation only; deploy copies the
+  verified asset folder to the board, where the speech host's start-up hash check (FR-013)
+  verifies it, so the board needs no .NET SDK.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -140,6 +143,11 @@ board and count the results.
    is reported.
 4. **Given** the G3 counted run has saved its 20 counted own items, **When** K3 runs again on
    them before M1 closes, **Then** the pass rules of scenario 1 hold for them too.
+5. **Given** the expansion fixture (7 classes of numbers, dates and abbreviations, 3 items each,
+   in carrier sentences, with expected spoken forms; lab-radio §9.2), **When** the expansion
+   measure runs, **Then** it reports per class how many items expand correctly, each misread
+   item, and how many K3 input briefs contain each class; a class with a misread is listed for a
+   decision before the M1 specification starts.
 
 ---
 
@@ -237,7 +245,8 @@ Both hosts:
 - **FR-027**: A tracked asset manifest MUST list each model, voice and data file with its public
   URL and SHA-256 value, and no lab value. A fetch step MUST download each file, verify its hash,
   and extract it to a configured folder outside the repository; `espeak-ng-data` MUST come from the
-  hash-pinned G2P package (G1 record). The same step MUST serve the workstation and the board.
+  hash-pinned G2P package (G1 record). The fetch step runs on the workstation; deploy copies the
+  verified asset folder to the board, where FR-013 checks it.
 - **FR-026**: Tests of Apache-2.0 projects MUST use a fake A2A speech server; the speech host MUST
   have tests without A2A plus a replay test through A2A with recorded envelopes (lab-radio §9.3).
 
@@ -271,7 +280,8 @@ Both hosts:
   phonemes, speaker absent) is logged with its reason and leaves the director host running, in 3
   of 3 runs per case.
 - **SC-006**: pass: K3 has 0 items with a word without phonemes, and 20 of 20 of the longest
-  two-sentence briefs are synthesised whole; the name count and the speaking rate are reported.
+  two-sentence briefs are synthesised whole; the name count and the speaking rate are reported;
+  the expansion measure reports a result for 21 of 21 fixture items, per class.
 - **SC-007**: pass: the speech host's publish folder holds 0 `espeak-ng-data` files; 0 projects
   outside the speech host and its tests reference the GPL package; `reuse lint` reports 0 errors.
 - **SC-008**: pass: the Release build has 0 warnings, and the test run passes on a machine with no
@@ -279,8 +289,10 @@ Both hosts:
 - **SC-009**: pass: 3 of 3 traced `speak` calls show one trace across both hosts.
 - **SC-010**: pass: for each required setting removed in turn, the host stops before serving and
   logs the setting's name (every required setting, 0 exceptions).
-- **SC-011**: pass: a fresh fetch on the workstation and on the board gives files whose hashes
-  match the manifest (2 of 2), and a file changed by one byte is rejected (1 of 1).
+- **SC-011**: pass: a fresh fetch on the workstation gives files whose hashes match the manifest
+  (1 of 1); an archive changed by one byte is rejected by the fetch step (1 of 1); on the board the
+  speech host starts with the copied files (1 of 1) and does not start when one copied file is
+  changed by one byte (1 of 1).
 
 ## Assumptions
 
