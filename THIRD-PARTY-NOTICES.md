@@ -42,5 +42,6 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | FFmpeg | LGPL-2.1+ or GPL (by build) | Tatoeba loudness normalisation on the workstation; a separate process; nothing ships |
 | PipeWire `pw-play`, libsndfile | MIT; LGPL-2.1+ | playback child process on the director board; not linked |
 | Spec Kit 1.5.0 (github/spec-kit), with its `assess` and `bug` extensions | MIT | specification workflow of the coding agents; vendored in `.specify/` and `.claude/skills/speckit-*/`; not shipped |
+| MAF builder skill `agent-framework-builder-dotnet` (microsoft/agent-framework, tag `dotnet-1.29.0`, commit `05e5fe82a5`) | MIT | MAF pattern guidance for the coding agents; vendored in `.claude/skills/agent-framework-builder-dotnet/`, pinned in `.claude/skills/vendored-skills.json`; not shipped |
 
 Licence texts of these sources were not read in full here; check them before a fixture uses them.

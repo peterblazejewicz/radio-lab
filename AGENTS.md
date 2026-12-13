@@ -4,7 +4,7 @@ Rules for every agent and every human contributor of this repository.
 
 | | |
 |---|---|
-| Version | 1.6.0 |
+| Version | 1.7.0 |
 | Date | 2026-12-13 |
 
 ## Documents
@@ -23,6 +23,7 @@ Rules for every agent and every human contributor of this repository.
 - A.3 Check every MAF, A2A and .NET API against the pinned package version (official documentation or the package source), not against memory.
 - A.4 `dotnet build` and `dotnet test` are the gate. Editor and language-server diagnostics help; they do not replace the gate.
 - A.5 Skills by phase. Specify, clarify, plan and tasks: the Spec Kit skills only; the agent-skills spec, planning and idea skills are not used here (A.1). Plan research: the local knowledge base first (rule 5.7), then Microsoft Learn (the `microsoft-docs` plugin) for MAF, A2A and .NET APIs (A.3). Implement: `cupid:guard` runs before the first edit (a mandatory `before_implement` hook in `.specify/extensions.yml`); tests first (`agent-skills:test-driven-development` and the .NET test skills, for example `code-testing`); C# work with `csharp-expert` and `csharp-refactoring`. Review: `cupid:review` runs after implement (a mandatory `after_implement` hook); `agent-skills:code-review-and-quality` is offered as an optional hook.
+- A.6 MAF pattern guide. The vendored `agent-framework-builder-dotnet` skill (Microsoft, MIT) is required in plan research and in implement before a MAF pattern, package or API is chosen; check its advice against the pinned packages (A.3). The decision document and the specification win over it: no Azure or Foundry defaults and no harness agent unless the decision document chooses them. Vendored skills are pinned by upstream tag, commit and per-file SHA-256 in `.claude/skills/vendored-skills.json` and are never edited; a MAF upgrade re-vendors the skill from the matching release tag in the same commit.
 
 ## Writing rules
 
@@ -36,7 +37,7 @@ These apply to all generated content: code comments, commit messages, descriptio
 
 The map of licences is `REUSE.toml`. Third-party items are in `THIRD-PARTY-NOTICES.md`.
 
-- L.1 The repository is Apache-2.0. The speech agent host (`src/LabRadio.Speech.Host/`) and its in-process tests (`tests/LabRadio.Speech.Host.Tests/`) are GPL-3.0-or-later, because they link a GPL-3.0-or-later G2P package. Vendored Spec Kit files keep MIT; the constitution and the template overrides under `.specify/` are project files (Apache-2.0).
+- L.1 The repository is Apache-2.0. The speech agent host (`src/LabRadio.Speech.Host/`) and its in-process tests (`tests/LabRadio.Speech.Host.Tests/`) are GPL-3.0-or-later, because they link a GPL-3.0-or-later G2P package. Vendored Spec Kit files and the vendored MAF skill keep MIT; the constitution and the template overrides under `.specify/` are project files (Apache-2.0).
 - L.2 Only the speech host references the GPL package. No other project references the speech host. Shared projects (contracts, DTOs, telemetry) are Apache-2.0.
 - L.3 The speech agent is a separate executable. Other agents call it only over A2A. No plug-in loading of speech assemblies, no shared memory, no speech-internal types in the contracts. Apache-2.0 tests use a fake A2A speech server.
 - L.4 Every source file starts with SPDX headers: `// SPDX-FileCopyrightText: The radio-lab contributors` and `// SPDX-License-Identifier: Apache-2.0` (GPL-3.0-or-later in the speech host).

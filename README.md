@@ -57,6 +57,6 @@ Source only: no committed build outputs, containers, models, voices or `espeak-n
 
 - Default: Apache-2.0 ([LICENSE](LICENSE))
 - Speech agent host and its in-process tests (planned `src/LabRadio.Speech.Host/`, `tests/LabRadio.Speech.Host.Tests/`): GPL-3.0-or-later
-- Vendored Spec Kit files: MIT
+- Vendored Spec Kit files and the MAF builder skill: MIT
 
 `REUSE.toml` maps every path; `THIRD-PARTY-NOTICES.md` lists third-party packages, assets and content.

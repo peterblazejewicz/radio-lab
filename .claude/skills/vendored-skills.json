@@ -1,0 +1,21 @@
+{
+  "agent-framework-builder-dotnet": {
+    "source": "https://github.com/microsoft/agent-framework",
+    "path": "skills/agent-framework-builder-dotnet",
+    "tag": "dotnet-1.29.0",
+    "commit": "05e5fe82a560672d6a04d688e294f5d1732daefc",
+    "license": "MIT",
+    "files": {
+      "SKILL.md": "695289e63bcba574b14ce301d09f733697dc159f4748f55e9ed3eb09e8d533d6",
+      "references/agent-builder.md": "eb17e8159fdea78f3a727bb19eba40581a5442049691f0a3832db62bfdccb84a",
+      "references/declarative.md": "0e48ea8bc62c344fae01aed7dabc391427b44fe465616fd9a9e7142c1c556a14",
+      "references/evaluation.md": "dfa5a1e0e7118d33c775550a6b76567de015a7b9d2b3c20a75245f4616921bd3",
+      "references/extensibility.md": "0eecffe3889a585a07ee2470432fef7274ee7e47d1f43ed7c7303e002398b8de",
+      "references/harness-agent-builder.md": "281d5b416ed372ade7a111acd62b600c3d154c37e6710c6ea1377d3194aff4f5",
+      "references/hosting-and-deployment.md": "e54f1d887c192ec1ac9e3da28110a80fc7734574112559ca41235598ea7cd177",
+      "references/integrations.md": "9495d9f0a0a245c0ce66a79c18e24cd4758f5659e52b2f0949c6edde27130bef",
+      "references/observability.md": "d37b117522d9cda5a1f8365c9dd2bfd094d00637319cd7fc390095e734250321",
+      "references/workflow-builder.md": "84755b36f795229c1b51bf05146f95fb96def153bb523572c632cbe12293653d"
+    }
+  }
+}
