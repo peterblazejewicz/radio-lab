@@ -21,8 +21,9 @@ public sealed class TelemetryResourceTests : IDisposable
 
     /// <summary>Exported resource holds only service and sdk keys even when the environment sets others.</summary>
     [Fact]
-    public async Task Exported_resource_holds_only_service_and_sdk_keys_even_when_the_environment_sets_othersAsync()
+    public async Task Resource_EnvironmentSetsOtherKeys_ExportsOnlyServiceAndSdkKeysAsync()
     {
+        // Arrange
         string? before = Environment.GetEnvironmentVariable("OTEL_RESOURCE_ATTRIBUTES");
         Environment.SetEnvironmentVariable("OTEL_RESOURCE_ATTRIBUTES", "host.name=lab-host-x,process.owner=someone");
         try
@@ -32,15 +33,18 @@ public sealed class TelemetryResourceTests : IDisposable
             builder.AddLabRadioTelemetry("labradio.test", "labradio.test");
             builder.Services.ConfigureOpenTelemetryTracerProvider(t => t.AddInMemoryExporter(exported));
             using WebApplication app = builder.Build();
+
+            // Act
             await app.StartAsync(TestContext.Current.CancellationToken);
 
             using ActivitySource source = new("labradio.test");
-            using (Activity? activity = source.StartActivity("probe"))
-            {
-                Assert.NotNull(activity);
-            }
+            Activity? activity = source.StartActivity("probe");
+            activity?.Dispose();
+            bool flushed = app.Services.GetRequiredService<TracerProvider>().ForceFlush(5000);
 
-            Assert.True(app.Services.GetRequiredService<TracerProvider>().ForceFlush(5000));
+            // Assert
+            Assert.NotNull(activity);
+            Assert.True(flushed);
             Assert.Single(exported);
 
             AssertOnlyAllowedKeys(app.Services.GetRequiredService<TracerProvider>().GetResource());
@@ -56,19 +60,22 @@ public sealed class TelemetryResourceTests : IDisposable
 
     /// <summary>Start up does not block on an unreachable endpoint.</summary>
     [Fact]
-    public async Task Start_up_does_not_block_on_an_unreachable_endpointAsync()
+    public async Task Start_UnreachableEndpoint_DoesNotBlockAsync()
     {
+        // Arrange
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
         values["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:1";
         WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values);
         builder.AddLabRadioTelemetry("labradio.test");
         using WebApplication app = builder.Build();
 
+        // Act
         Stopwatch watch = Stopwatch.StartNew();
         await app.StartAsync(TestContext.Current.CancellationToken);
         app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("probe").LogInformation("probe");
         watch.Stop();
 
+        // Assert
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"start-up took {watch.Elapsed}");
         await app.StopAsync(TestContext.Current.CancellationToken);
     }

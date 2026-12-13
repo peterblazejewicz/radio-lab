@@ -15,13 +15,15 @@ public sealed class AssetManifestFormatTests
 
     /// <summary>The manifest parses: version 1, each asset with its fields and either files or a tree.</summary>
     [Fact]
-    public void Manifest_parses()
+    public void Manifest_Parses_HasVersionAndAssetFields()
     {
+        // Arrange & Act
         using JsonDocument doc = JsonDocument.Parse(s_text);
         JsonElement root = doc.RootElement;
-
-        Assert.Equal(1, root.GetProperty("version").GetInt32());
         JsonElement[] assets = [.. root.GetProperty("assets").EnumerateArray()];
+
+        // Assert
+        Assert.Equal(1, root.GetProperty("version").GetInt32());
         Assert.NotEmpty(assets);
         Assert.All(assets, asset =>
         {
@@ -36,30 +38,40 @@ public sealed class AssetManifestFormatTests
 
     /// <summary>Every SHA-256 value is 64 lower-case hexadecimal characters.</summary>
     [Fact]
-    public void Every_sha256_is_64_lower_case_hex()
+    public void Manifest_EverySha256_Is64LowerCaseHex()
     {
+        // Arrange
         using JsonDocument doc = JsonDocument.Parse(s_text);
         List<string> hashes = [];
+
+        // Act
         Collect(doc.RootElement, hashes);
 
+        // Assert
         Assert.True(hashes.Count >= 7, $"found {hashes.Count} sha256 values");
         Assert.All(hashes, h => Assert.Matches("^[0-9a-f]{64}$", h));
     }
 
     /// <summary>No placeholder value is left.</summary>
     [Fact]
-    public void No_placeholder_value()
+    public void Manifest_Text_HasNoPlaceholderValue()
     {
-        Assert.DoesNotContain("<", s_text, StringComparison.Ordinal);
-        Assert.DoesNotContain("pinned at implement", s_text, StringComparison.OrdinalIgnoreCase);
+        // Arrange & Act
+        string text = s_text;
+
+        // Assert
+        Assert.DoesNotContain("<", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("pinned at implement", text, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Every URL is https on a public host name (not an address, not a local name).</summary>
     [Fact]
-    public void Every_url_is_https_on_a_public_host()
+    public void Manifest_EveryUrl_IsHttpsOnPublicHost()
     {
+        // Arrange & Act
         using JsonDocument doc = JsonDocument.Parse(s_text);
 
+        // Assert
         Assert.All(doc.RootElement.GetProperty("assets").EnumerateArray(), asset =>
         {
             Uri url = new(asset.GetProperty("url").GetString()!);
@@ -72,11 +84,13 @@ public sealed class AssetManifestFormatTests
 
     /// <summary>No lab value: no absolute path, no user folder; extracted paths are relative to the archive.</summary>
     [Fact]
-    public void No_lab_value()
+    public void Manifest_Text_HasNoLabValue()
     {
-        Assert.DoesNotMatch(@"(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|/home/|/Users/|~/", s_text);
-
+        // Arrange & Act
         using JsonDocument doc = JsonDocument.Parse(s_text);
+
+        // Assert
+        Assert.DoesNotMatch(@"(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|/home/|/Users/|~/", s_text);
         foreach (JsonElement asset in doc.RootElement.GetProperty("assets").EnumerateArray())
         {
             string target = asset.GetProperty("target").GetString()!;

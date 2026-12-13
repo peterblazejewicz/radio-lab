@@ -15,12 +15,14 @@ public sealed class GplIsolationTests
 
     /// <summary>Only the speech host and its tests hold the gpl package.</summary>
     [Fact]
-    public void Only_the_speech_host_and_its_tests_hold_the_gpl_package()
+    public void Projects_OtherThanSpeechHostAndItsTests_DoNotHoldGplPackage()
     {
+        // Arrange
         string root = FindRepositoryRoot();
         List<string> projects = ReadProjectPaths(root);
-
         List<string> scanned = [];
+
+        // Act & Assert
         foreach (string project in projects)
         {
             string name = Path.GetFileNameWithoutExtension(project);
@@ -38,12 +40,17 @@ public sealed class GplIsolationTests
 
     /// <summary>The speech host holds the gpl package.</summary>
     [Fact]
-    public void The_speech_host_holds_the_gpl_package()
+    public void SpeechHost_Libraries_HoldGplPackage()
     {
+        // Arrange
         string root = FindRepositoryRoot();
         string project = ReadProjectPaths(root).Single(p => Path.GetFileNameWithoutExtension(p) == SpeechHost);
 
-        Assert.Contains(LibrariesOf(root, project), IsGplPackage);
+        // Act
+        List<string> libraries = LibrariesOf(root, project);
+
+        // Assert
+        Assert.Contains(libraries, IsGplPackage);
     }
 
     private static bool IsGplPackage(string library) =>

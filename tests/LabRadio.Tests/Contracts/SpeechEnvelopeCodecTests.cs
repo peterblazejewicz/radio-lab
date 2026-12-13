@@ -13,12 +13,15 @@ public sealed class SpeechEnvelopeCodecTests
 
     /// <summary>Request round trips in snake case.</summary>
     [Fact]
-    public void Request_round_trips_in_snake_case()
+    public void Request_RoundTrips_UsesSnakeCase()
     {
+        // Arrange
         SpeechEnvelope request = SpeechEnvelope.Request("call-1", "Hello there.");
 
+        // Act
         string json = SpeechEnvelopeCodec.Serialize(request);
 
+        // Assert
         Assert.Contains("\"idempotency_key\":\"call-1\"", json);
         Assert.Contains("\"payload\":{\"text\":\"Hello there.\"}", json);
         Assert.DoesNotContain("\"result\"", json);
@@ -29,12 +32,15 @@ public sealed class SpeechEnvelopeCodecTests
 
     /// <summary>Success round trips and rounds seconds to three decimals.</summary>
     [Fact]
-    public void Success_round_trips_and_rounds_seconds_to_three_decimals()
+    public void Success_RoundTrips_RoundsSecondsToThreeDecimals()
     {
+        // Arrange
         SpeechEnvelope reply = SpeechEnvelope.Success("call-1", Id, 3.4217);
 
+        // Act
         string json = SpeechEnvelopeCodec.Serialize(reply);
 
+        // Assert
         Assert.Contains("\"seconds\":3.422", json);
         Assert.DoesNotContain("\"error\"", json);
         Assert.DoesNotContain("\"payload\"", json);
@@ -44,12 +50,15 @@ public sealed class SpeechEnvelopeCodecTests
 
     /// <summary>Failure round trips with a snake case code.</summary>
     [Fact]
-    public void Failure_round_trips_with_a_snake_case_code()
+    public void Failure_RoundTrips_UsesSnakeCaseCode()
     {
+        // Arrange
         SpeechEnvelope reply = SpeechEnvelope.Failure("call-1", SpeechErrorCode.NoPhonemes, "word");
 
+        // Act
         string json = SpeechEnvelopeCodec.Serialize(reply);
 
+        // Assert
         Assert.Contains("\"code\":\"no_phonemes\"", json);
         Assert.DoesNotContain("\"result\"", json);
         Assert.True(SpeechEnvelopeCodec.TryParseReply(json, out SpeechEnvelope? parsed));
@@ -58,10 +67,15 @@ public sealed class SpeechEnvelopeCodecTests
 
     /// <summary>Failure without a valid key writes a null key.</summary>
     [Fact]
-    public void Failure_without_a_valid_key_writes_a_null_key()
+    public void Failure_WithoutValidKey_WritesNullKey()
     {
-        string json = SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Failure(null, SpeechErrorCode.InvalidEnvelope, "idempotency_key"));
+        // Arrange
+        SpeechEnvelope failure = SpeechEnvelope.Failure(null, SpeechErrorCode.InvalidEnvelope, "idempotency_key");
 
+        // Act
+        string json = SpeechEnvelopeCodec.Serialize(failure);
+
+        // Assert
         Assert.Contains("\"idempotency_key\":null", json);
     }
 
@@ -70,8 +84,14 @@ public sealed class SpeechEnvelopeCodecTests
     [InlineData(0.0)]
     [InlineData(-1.0)]
     [InlineData(0.0004)]
-    public void Success_refuses_seconds_that_are_not_positive_after_rounding(double seconds) =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => SpeechEnvelope.Success("k", Id, seconds));
+    public void Success_NonPositiveSecondsAfterRounding_Throws(double seconds)
+    {
+        // Arrange
+        void Act() => SpeechEnvelope.Success("k", Id, seconds);
+
+        // Act & Assert
+        Assert.Throws<ArgumentOutOfRangeException>(Act);
+    }
 
     /// <summary>Success refuses an id that is not 64 lower case hex.</summary>
     [Theory]
@@ -79,16 +99,27 @@ public sealed class SpeechEnvelopeCodecTests
     [InlineData("ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789")]
     [InlineData("0123456789abcdef")]
     [InlineData("g123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")]
-    public void Success_refuses_an_id_that_is_not_64_lower_case_hex(string id) =>
-        Assert.Throws<ArgumentException>(() => SpeechEnvelope.Success("k", id, 1.0));
+    public void Success_IdNot64LowerCaseHex_Throws(string id)
+    {
+        // Arrange
+        void Act() => SpeechEnvelope.Success("k", id, 1.0);
+
+        // Act & Assert
+        Assert.Throws<ArgumentException>(Act);
+    }
 
     /// <summary>Unknown fields are ignored.</summary>
     [Fact]
-    public void Unknown_fields_are_ignored()
+    public void TryParseRequest_UnknownFields_AreIgnored()
     {
+        // Arrange
         const string Json = "{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k\",\"extra\":[1],\"payload\":{\"text\":\"Hi.\",\"more\":true}}";
 
-        Assert.True(SpeechEnvelopeCodec.TryParseRequest(Json, out SpeechEnvelope? parsed, out _));
+        // Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(Json, out SpeechEnvelope? parsed, out _);
+
+        // Assert
+        Assert.True(accepted);
         Assert.Equal("Hi.", parsed!.Payload!.Text);
     }
 
@@ -104,10 +135,13 @@ public sealed class SpeechEnvelopeCodecTests
     [InlineData("{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k\"}", "payload")]
     [InlineData("{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k\",\"payload\":{}}", "payload.text")]
     [InlineData("{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k\",\"payload\":{\"text\":3}}", "payload.text")]
-    public void Malformed_request_gives_invalid_envelope_naming_the_field(string json, string field)
+    public void TryParseRequest_MalformedRequest_ReturnsInvalidEnvelopeNamingField(string json, string field)
     {
-        Assert.False(SpeechEnvelopeCodec.TryParseRequest(json, out _, out SpeechEnvelope? error));
+        // Arrange & Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(json, out _, out SpeechEnvelope? error);
 
+        // Assert
+        Assert.False(accepted);
         Assert.Equal(SpeechErrorCode.InvalidEnvelope, error!.Error!.Code);
         Assert.Equal(field, error.Error.Detail);
         Assert.Equal("speak", error.Op);
@@ -116,12 +150,16 @@ public sealed class SpeechEnvelopeCodecTests
 
     /// <summary>Unsupported op echoes the valid key and names the op.</summary>
     [Fact]
-    public void Unsupported_op_echoes_the_valid_key_and_names_the_op()
+    public void TryParseRequest_UnsupportedOp_EchoesValidKeyAndNamesOp()
     {
+        // Arrange
         const string Json = "{\"op\":\"sing\",\"version\":1,\"idempotency_key\":\"k1\",\"payload\":{\"text\":\"a\"}}";
 
-        Assert.False(SpeechEnvelopeCodec.TryParseRequest(Json, out _, out SpeechEnvelope? error));
+        // Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(Json, out _, out SpeechEnvelope? error);
 
+        // Assert
+        Assert.False(accepted);
         Assert.Equal(SpeechErrorCode.UnsupportedOp, error!.Error!.Code);
         Assert.Equal("sing", error.Error.Detail);
         Assert.Equal("k1", error.IdempotencyKey);
@@ -129,12 +167,16 @@ public sealed class SpeechEnvelopeCodecTests
 
     /// <summary>Unsupported version names the version.</summary>
     [Fact]
-    public void Unsupported_version_names_the_version()
+    public void TryParseRequest_UnsupportedVersion_NamesVersion()
     {
+        // Arrange
         const string Json = "{\"op\":\"speak\",\"version\":2,\"idempotency_key\":\"k1\",\"payload\":{\"text\":\"a\"}}";
 
-        Assert.False(SpeechEnvelopeCodec.TryParseRequest(Json, out _, out SpeechEnvelope? error));
+        // Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(Json, out _, out SpeechEnvelope? error);
 
+        // Assert
+        Assert.False(accepted);
         Assert.Equal(SpeechErrorCode.UnsupportedVersion, error!.Error!.Code);
         Assert.Equal("2", error.Error.Detail);
     }
@@ -145,12 +187,16 @@ public sealed class SpeechEnvelopeCodecTests
     [InlineData("has space")]
     [InlineData("bad/slash")]
     [InlineData("ключ")]
-    public void Key_with_a_bad_pattern_is_refused_and_not_echoed(string key)
+    public void TryParseRequest_KeyWithBadPattern_IsRefusedAndNotEchoed(string key)
     {
+        // Arrange
         string json = JsonSerializer.Serialize(new { op = "speak", version = 1, idempotency_key = key, payload = new { text = "a" } });
 
-        Assert.False(SpeechEnvelopeCodec.TryParseRequest(json, out _, out SpeechEnvelope? error));
+        // Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(json, out _, out SpeechEnvelope? error);
 
+        // Assert
+        Assert.False(accepted);
         Assert.Equal(SpeechErrorCode.InvalidEnvelope, error!.Error!.Code);
         Assert.Equal("idempotency_key", error.Error.Detail);
         Assert.Null(error.IdempotencyKey);
@@ -162,21 +208,35 @@ public sealed class SpeechEnvelopeCodecTests
 
     /// <summary>A trailing line feed makes a key or an id invalid (the pattern ends at the end of the text, not before a final line feed).</summary>
     [Fact]
-    public void Trailing_line_feed_makes_a_key_or_an_id_invalid()
+    public void IsValid_TrailingLineFeed_MakesKeyOrIdInvalid()
     {
-        Assert.False(SpeechEnvelopeCodec.IsValidIdempotencyKey("call-1\n"));
-        Assert.False(SpeechEnvelopeCodec.IsValidId(Id + "\n"));
-        Assert.True(SpeechEnvelopeCodec.IsValidId(Id));
+        // Arrange
+        const string KeyWithLineFeed = "call-1\n";
+        const string IdWithLineFeed = Id + "\n";
+
+        // Act
+        bool keyValid = SpeechEnvelopeCodec.IsValidIdempotencyKey(KeyWithLineFeed);
+        bool idWithLineFeedValid = SpeechEnvelopeCodec.IsValidId(IdWithLineFeed);
+        bool idValid = SpeechEnvelopeCodec.IsValidId(Id);
+
+        // Assert
+        Assert.False(keyValid);
+        Assert.False(idWithLineFeedValid);
+        Assert.True(idValid);
     }
 
     /// <summary>A request whose key ends in a line feed is refused and the key is not echoed.</summary>
     [Fact]
-    public void Key_with_a_trailing_line_feed_is_refused_and_not_echoed()
+    public void TryParseRequest_KeyWithTrailingLineFeed_IsRefusedAndNotEchoed()
     {
+        // Arrange
         string json = JsonSerializer.Serialize(new { op = "speak", version = 1, idempotency_key = "call-1\n", payload = new { text = "a" } });
 
-        Assert.False(SpeechEnvelopeCodec.TryParseRequest(json, out _, out SpeechEnvelope? error));
+        // Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(json, out _, out SpeechEnvelope? error);
 
+        // Assert
+        Assert.False(accepted);
         Assert.Equal(SpeechErrorCode.InvalidEnvelope, error!.Error!.Code);
         Assert.Equal("idempotency_key", error.Error.Detail);
         Assert.Null(error.IdempotencyKey);
@@ -187,10 +247,13 @@ public sealed class SpeechEnvelopeCodecTests
     [InlineData("{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k\",\"payload\":{\"text\":\"a \\ud800 b\"}}", "payload.text", "k")]
     [InlineData("{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k\\udc00\",\"payload\":{\"text\":\"a\"}}", "idempotency_key", null)]
     [InlineData("{\"op\":\"\\ud800\",\"version\":1,\"idempotency_key\":\"k\",\"payload\":{\"text\":\"a\"}}", "op", null)]
-    public void Lone_surrogate_gives_invalid_envelope_naming_the_field(string json, string field, string? echoedKey)
+    public void TryParseRequest_LoneSurrogate_ReturnsInvalidEnvelopeNamingField(string json, string field, string? echoedKey)
     {
-        Assert.False(SpeechEnvelopeCodec.TryParseRequest(json, out _, out SpeechEnvelope? error));
+        // Arrange & Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(json, out _, out SpeechEnvelope? error);
 
+        // Assert
+        Assert.False(accepted);
         Assert.Equal(SpeechErrorCode.InvalidEnvelope, error!.Error!.Code);
         Assert.Equal(field, error.Error.Detail);
         Assert.Equal(echoedKey, error.IdempotencyKey);
@@ -200,10 +263,13 @@ public sealed class SpeechEnvelopeCodecTests
     [Theory]
     [InlineData("{\"op\":\"sing\",\"version\":1,\"idempotency_key\":\"k1\"}")]
     [InlineData("{\"op\":\"sing\",\"version\":1,\"idempotency_key\":\"k1\",\"payload\":{}}")]
-    public void Another_op_without_payload_text_gives_unsupported_op(string json)
+    public void TryParseRequest_AnotherOpWithoutPayloadText_ReturnsUnsupportedOp(string json)
     {
-        Assert.False(SpeechEnvelopeCodec.TryParseRequest(json, out _, out SpeechEnvelope? error));
+        // Arrange & Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(json, out _, out SpeechEnvelope? error);
 
+        // Assert
+        Assert.False(accepted);
         Assert.Equal(SpeechErrorCode.UnsupportedOp, error!.Error!.Code);
         Assert.Equal("sing", error.Error.Detail);
         Assert.Equal("k1", error.IdempotencyKey);
@@ -211,12 +277,16 @@ public sealed class SpeechEnvelopeCodecTests
 
     /// <summary>Another version without a payload gives unsupported version.</summary>
     [Fact]
-    public void Another_version_without_a_payload_gives_unsupported_version()
+    public void TryParseRequest_AnotherVersionWithoutPayload_ReturnsUnsupportedVersion()
     {
+        // Arrange
         const string Json = "{\"op\":\"speak\",\"version\":2,\"idempotency_key\":\"k1\"}";
 
-        Assert.False(SpeechEnvelopeCodec.TryParseRequest(Json, out _, out SpeechEnvelope? error));
+        // Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(Json, out _, out SpeechEnvelope? error);
 
+        // Assert
+        Assert.False(accepted);
         Assert.Equal(SpeechErrorCode.UnsupportedVersion, error!.Error!.Code);
     }
 
@@ -224,10 +294,13 @@ public sealed class SpeechEnvelopeCodecTests
     [Theory]
     [InlineData("{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k1\"}", "payload")]
     [InlineData("{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k1\",\"payload\":{}}", "payload.text")]
-    public void Missing_payload_with_a_valid_key_echoes_the_key(string json, string field)
+    public void TryParseRequest_MissingPayloadWithValidKey_EchoesKey(string json, string field)
     {
-        Assert.False(SpeechEnvelopeCodec.TryParseRequest(json, out _, out SpeechEnvelope? error));
+        // Arrange & Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(json, out _, out SpeechEnvelope? error);
 
+        // Assert
+        Assert.False(accepted);
         Assert.Equal(SpeechErrorCode.InvalidEnvelope, error!.Error!.Code);
         Assert.Equal(field, error.Error.Detail);
         Assert.Equal("k1", error.IdempotencyKey);
@@ -235,24 +308,39 @@ public sealed class SpeechEnvelopeCodecTests
 
     /// <summary>A missing payload with an invalid key names the key, not the payload, and echoes nothing.</summary>
     [Fact]
-    public void Missing_payload_with_an_invalid_key_names_the_key()
+    public void TryParseRequest_MissingPayloadWithInvalidKey_NamesKey()
     {
+        // Arrange
         const string Json = "{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"bad key\"}";
 
-        Assert.False(SpeechEnvelopeCodec.TryParseRequest(Json, out _, out SpeechEnvelope? error));
+        // Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(Json, out _, out SpeechEnvelope? error);
 
+        // Assert
+        Assert.False(accepted);
         Assert.Equal("idempotency_key", error!.Error!.Detail);
         Assert.Null(error.IdempotencyKey);
     }
 
     /// <summary>Key length limit is 128.</summary>
     [Fact]
-    public void Key_length_limit_is_128()
+    public void IsValidIdempotencyKey_LengthLimit_Is128()
     {
-        Assert.True(SpeechEnvelopeCodec.IsValidIdempotencyKey(new string('a', 128)));
-        Assert.False(SpeechEnvelopeCodec.IsValidIdempotencyKey(new string('a', 129)));
-        Assert.True(SpeechEnvelopeCodec.IsValidIdempotencyKey("Az09._:-"));
-        Assert.False(SpeechEnvelopeCodec.IsValidIdempotencyKey(null));
+        // Arrange
+        string atLimit = new('a', 128);
+        string overLimit = new('a', 129);
+
+        // Act
+        bool atLimitValid = SpeechEnvelopeCodec.IsValidIdempotencyKey(atLimit);
+        bool overLimitValid = SpeechEnvelopeCodec.IsValidIdempotencyKey(overLimit);
+        bool allowedCharactersValid = SpeechEnvelopeCodec.IsValidIdempotencyKey("Az09._:-");
+        bool nullValid = SpeechEnvelopeCodec.IsValidIdempotencyKey(null);
+
+        // Assert
+        Assert.True(atLimitValid);
+        Assert.False(overLimitValid);
+        Assert.True(allowedCharactersValid);
+        Assert.False(nullValid);
     }
 
     /// <summary>Invalid reply is refused.</summary>
@@ -265,14 +353,24 @@ public sealed class SpeechEnvelopeCodecTests
     [InlineData("{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k\",\"error\":{\"code\":3,\"message\":\"m\"}}")]
     [InlineData("{\"op\":\"speak\",\"version\":2,\"idempotency_key\":\"k\",\"error\":{\"code\":\"no_phonemes\",\"message\":\"m\"}}")]
     [InlineData("not json")]
-    public void Invalid_reply_is_refused(string json) =>
-        Assert.False(SpeechEnvelopeCodec.TryParseReply(json, out _));
+    public void TryParseReply_InvalidReply_IsRefused(string json)
+    {
+        // Arrange & Act
+        bool accepted = SpeechEnvelopeCodec.TryParseReply(json, out _);
+
+        // Assert
+        Assert.False(accepted);
+    }
 
     /// <summary>Every error code has a snake case name and round trips.</summary>
     [Fact]
-    public void Every_error_code_has_a_snake_case_name_and_round_trips()
+    public void Serialize_EveryErrorCode_HasSnakeCaseNameAndRoundTrips()
     {
-        foreach (SpeechErrorCode code in Enum.GetValues<SpeechErrorCode>())
+        // Arrange
+        SpeechErrorCode[] codes = Enum.GetValues<SpeechErrorCode>();
+
+        // Act & Assert
+        foreach (SpeechErrorCode code in codes)
         {
             string json = SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Failure("k", code));
 
@@ -281,6 +379,6 @@ public sealed class SpeechEnvelopeCodecTests
             Assert.Matches("\"code\":\"[a-z]+(_[a-z]+)*\"", json);
         }
 
-        Assert.Equal(7, Enum.GetValues<SpeechErrorCode>().Length);
+        Assert.Equal(7, codes.Length);
     }
 }

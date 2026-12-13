@@ -26,13 +26,16 @@ public sealed class HostSettingsTests : IDisposable
     [InlineData("LabRadio:StateRoot")]
     [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT")]
     [InlineData("OTEL_EXPORTER_OTLP_HEADERS")]
-    public async Task Each_required_key_missing_stops_start_up_and_is_namedAsync(string key)
+    public async Task Start_RequiredKeyMissing_StopsStartUpAndNamesKeyAsync(string key)
     {
+        // Arrange
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
         values.Remove(key);
 
+        // Act
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
 
+        // Assert
         Assert.Contains(key, ex.Message, StringComparison.Ordinal);
     }
 
@@ -52,52 +55,65 @@ public sealed class HostSettingsTests : IDisposable
     [InlineData("OTEL_EXPORTER_OTLP_HEADERS", "other-header=test-key")]
     [InlineData("OTEL_EXPORTER_OTLP_HEADERS", "x-otlp-api-key=")]
     [InlineData("OTEL_EXPORTER_OTLP_HEADERS", "x-otlp-api-key= ,other-header=test-key")]
-    public async Task Each_invalid_value_stops_start_up_and_only_the_key_is_namedAsync(string key, string value)
+    public async Task Start_InvalidValue_StopsStartUpAndNamesOnlyKeyAsync(string key, string value)
     {
+        // Arrange
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
         values[key] = value;
 
+        // Act
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
 
+        // Assert
         Assert.Contains(key, ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(value, ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>The API key header may sit among other headers.</summary>
     [Fact]
-    public async Task Api_key_header_among_other_headers_is_acceptedAsync()
+    public async Task Start_ApiKeyHeaderAmongOtherHeaders_IsAcceptedAsync()
     {
+        // Arrange
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
         values["OTEL_EXPORTER_OTLP_HEADERS"] = "other-header=one, x-otlp-api-key=test-key";
         WebApplication app = Build(values);
+
+        // Act
         await app.StartAsync(TestContext.Current.CancellationToken);
 
+        // Assert
         Assert.Equal(values["OTEL_EXPORTER_OTLP_HEADERS"], app.Services.GetRequiredService<IOptions<HostSettings>>().Value.OtlpHeaders);
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>A Kestrel endpoint in configuration stops start up and names the section, because it could bind a non-loopback address.</summary>
     [Fact]
-    public async Task Kestrel_endpoint_in_configuration_stops_start_upAsync()
+    public async Task Start_KestrelEndpointInConfiguration_StopsStartUpAsync()
     {
+        // Arrange
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
         values["Kestrel:Endpoints:Lan:Url"] = "http://192.0.2.10:18080";
 
+        // Act
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
 
+        // Assert
         Assert.Contains("Kestrel:Endpoints", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("192.0.2.10", ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>State root that does not exist is refused.</summary>
     [Fact]
-    public async Task State_root_that_does_not_exist_is_refusedAsync()
+    public async Task Start_StateRootDoesNotExist_IsRefusedAsync()
     {
+        // Arrange
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
         values["LabRadio:StateRoot"] = Path.Combine(this._stateRoot, "missing-folder");
 
+        // Act
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
 
+        // Assert
         Assert.Contains("LabRadio:StateRoot", ex.Message, StringComparison.Ordinal);
     }
 
@@ -105,22 +121,30 @@ public sealed class HostSettingsTests : IDisposable
     [Theory]
     [InlineData(1024)]
     [InlineData(65535)]
-    public async Task Port_limits_are_acceptedAsync(int port)
+    public async Task Start_PortLimits_AreAcceptedAsync(int port)
     {
+        // Arrange
         WebApplication app = Build(HostTestConfig.Valid(this._stateRoot, port));
+
+        // Act
         await app.StartAsync(TestContext.Current.CancellationToken);
 
+        // Assert
         Assert.Equal(port, app.Services.GetRequiredService<IOptions<HostSettings>>().Value.Port);
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>Unset bind address means loopback.</summary>
     [Fact]
-    public async Task Unset_bind_address_means_loopbackAsync()
+    public async Task Start_UnsetBindAddress_MeansLoopbackAsync()
     {
+        // Arrange
         WebApplication app = Build(HostTestConfig.Valid(this._stateRoot));
+
+        // Act
         await app.StartAsync(TestContext.Current.CancellationToken);
 
+        // Assert
         Assert.Equal(IPAddress.Loopback, app.Services.GetRequiredService<IOptions<HostSettings>>().Value.BindAddress);
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
@@ -129,29 +153,36 @@ public sealed class HostSettingsTests : IDisposable
     [Theory]
     [InlineData("127.0.0.1")]
     [InlineData("::1")]
-    public async Task Loopback_bind_address_is_acceptedAsync(string address)
+    public async Task Start_LoopbackBindAddress_IsAcceptedAsync(string address)
     {
+        // Arrange
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
         values["LabRadio:BindAddress"] = address;
         WebApplication app = Build(values);
+
+        // Act
         await app.StartAsync(TestContext.Current.CancellationToken);
 
+        // Assert
         Assert.Equal(IPAddress.Parse(address), app.Services.GetRequiredService<IOptions<HostSettings>>().Value.BindAddress);
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>Kestrel listens on loopback and the configured port.</summary>
     [Fact]
-    public async Task Kestrel_listens_on_loopback_and_the_configured_portAsync()
+    public async Task Start_Kestrel_ListensOnLoopbackAndConfiguredPortAsync()
     {
+        // Arrange
         int port = FreePort();
         WebApplicationBuilder builder = HostTestConfig.CreateBuilder(HostTestConfig.Valid(this._stateRoot, port), useTestServer: false);
         builder.AddLabRadioHostSettings();
         using WebApplication app = builder.Build();
-        await app.StartAsync(TestContext.Current.CancellationToken);
 
+        // Act
+        await app.StartAsync(TestContext.Current.CancellationToken);
         ICollection<string> addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses;
 
+        // Assert
         Assert.Equal([$"http://127.0.0.1:{port}"], addresses);
         await app.StopAsync(TestContext.Current.CancellationToken);
     }

@@ -14,8 +14,9 @@ public sealed class TracePropagationTests
 {
     /// <summary>An ident call gives one trace id across the director host and the fake speech server.</summary>
     [Fact]
-    public async Task Ident_call_gives_one_trace_id_across_the_director_host_and_the_fake_speech_serverAsync()
+    public async Task PostIdent_Call_GivesOneTraceIdAcrossDirectorHostAndFakeSpeechServerAsync()
     {
+        // Arrange
         List<Activity> exported = [];
         using FakeSpeechServer speech = await FakeSpeechServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
         using DirectorTestHost host = await DirectorTestHost.StartAsync(
@@ -23,9 +24,12 @@ public sealed class TracePropagationTests
             new FakeAudioPlayer(),
             configure: b => b.Services.ConfigureOpenTelemetryTracerProvider(t => t.AddInMemoryExporter(exported))).ConfigureAwait(true);
 
+        // Act
         using HttpResponseMessage response = await host.PostIdentAsync();
+        string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal("""{"outcome":"played"}""", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        // Assert
+        Assert.Equal("""{"outcome":"played"}""", body);
         SpeechCall call = Assert.Single(speech.Calls);
         Assert.NotNull(call.TraceId);
         ActivityTraceId trace = ActivityTraceId.CreateFromString(call.TraceId);

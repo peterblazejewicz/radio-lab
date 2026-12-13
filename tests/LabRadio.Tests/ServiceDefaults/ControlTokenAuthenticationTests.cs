@@ -20,37 +20,46 @@ public sealed class ControlTokenAuthenticationTests
     [InlineData("Bearer ")]
     [InlineData("Basic dXNlcjpwYXNz")]
     [InlineData("Bearer unit-test-control-token-0123456789-abcde")]
-    public async Task Missing_or_wrong_token_gives_401_before_the_endpoint_runsAsync(string? authorization)
+    public async Task Protected_MissingOrWrongToken_Returns401BeforeEndpointRunsAsync(string? authorization)
     {
+        // Arrange
         using Harness harness = await Harness.StartAsync().ConfigureAwait(true);
 
+        // Act
         using HttpResponseMessage response = await harness.SendAsync("/protected", authorization);
 
+        // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal(0, harness.EndpointRuns);
     }
 
     /// <summary>Correct token reaches the endpoint.</summary>
     [Fact]
-    public async Task Correct_token_reaches_the_endpointAsync()
+    public async Task Protected_CorrectToken_ReachesEndpointAsync()
     {
+        // Arrange
         using Harness harness = await Harness.StartAsync().ConfigureAwait(true);
 
+        // Act
         using HttpResponseMessage response = await harness.SendAsync("/protected", "Bearer " + ValidToken);
 
+        // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(1, harness.EndpointRuns);
     }
 
     /// <summary>Route mapped without a policy is refused by the fallback policy.</summary>
     [Fact]
-    public async Task Route_mapped_without_a_policy_is_refused_by_the_fallback_policyAsync()
+    public async Task Open_RouteMappedWithoutPolicy_IsRefusedByFallbackPolicyAsync()
     {
+        // Arrange
         using Harness harness = await Harness.StartAsync().ConfigureAwait(true);
 
+        // Act
         using HttpResponseMessage refused = await harness.SendAsync("/open", null);
         using HttpResponseMessage accepted = await harness.SendAsync("/open", "Bearer " + ValidToken);
 
+        // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
         Assert.Equal(1, harness.EndpointRuns);
@@ -58,28 +67,35 @@ public sealed class ControlTokenAuthenticationTests
 
     /// <summary>Server without a configured token refuses every request.</summary>
     [Fact]
-    public async Task Server_without_a_configured_token_refuses_every_requestAsync()
+    public async Task Protected_ServerWithoutConfiguredToken_RefusesEveryRequestAsync()
     {
+        // Arrange
         using Harness harness = await Harness.StartAsync(configuredToken: null).ConfigureAwait(true);
 
+        // Act
         using HttpResponseMessage response = await harness.SendAsync("/protected", "Bearer anything");
 
+        // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal(0, harness.EndpointRuns);
     }
 
     /// <summary>Log holds the credential name and presence never the value.</summary>
     [Fact]
-    public async Task Log_holds_the_credential_name_and_presence_never_the_valueAsync()
+    public async Task Log_Requests_HoldsCredentialNameAndPresenceNeverValueAsync()
     {
+        // Arrange
         const string Wrong = "unit-test-wrong-token-0123456789-abcdefgh";
         using Harness harness = await Harness.StartAsync().ConfigureAwait(true);
 
+        // Act
         (await harness.SendAsync("/protected", null)).Dispose();
         (await harness.SendAsync("/protected", "Bearer " + Wrong)).Dispose();
         (await harness.SendAsync("/protected", "Bearer " + ValidToken)).Dispose();
 
         string log = string.Join('\n', harness.Logs.Messages);
+
+        // Assert
         Assert.Contains("ControlToken missing", log);
         Assert.Contains("ControlToken present", log);
         Assert.DoesNotContain(ValidToken, log, StringComparison.Ordinal);

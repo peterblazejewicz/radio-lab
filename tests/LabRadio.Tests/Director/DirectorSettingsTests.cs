@@ -26,13 +26,16 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData("LabRadio:Speech:CallBudget")]
     [InlineData("LabRadio:Speech:DownloadTimeout")]
     [InlineData("LabRadio:Playback:LeadIn")]
-    public async Task Each_required_key_missing_stops_start_up_and_is_namedAsync(string key)
+    public async Task Start_EachRequiredKeyMissing_StopsStartUpAndNamesKeyAsync(string key)
     {
+        // Arrange
         Dictionary<string, string?> values = this.Valid();
         values.Remove(key);
 
+        // Act
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
 
+        // Assert
         Assert.Contains(key, ex.Message, StringComparison.Ordinal);
     }
 
@@ -52,13 +55,16 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData("LabRadio:Playback:LeadIn", "00:00:03.1")]
     [InlineData("LabRadio:Playback:LeadIn", "-00:00:01")]
     [InlineData("LabRadio:Playback:LeadIn", "not-a-duration")]
-    public async Task Each_invalid_value_stops_start_up_and_only_the_key_is_namedAsync(string key, string value)
+    public async Task Start_EachInvalidValue_StopsStartUpAndNamesOnlyKeyAsync(string key, string value)
     {
+        // Arrange
         Dictionary<string, string?> values = this.Valid();
         values[key] = value;
 
+        // Act
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
 
+        // Assert
         Assert.Contains(key, ex.Message, StringComparison.Ordinal);
         if (value.Length > 8)
         {
@@ -72,27 +78,35 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData("LabRadio:Speech:CallBudget")]
     [InlineData("LabRadio:Speech:DownloadTimeout")]
     [InlineData("LabRadio:Playback:LeadIn")]
-    public async Task Each_invalid_duration_names_the_formatAsync(string key)
+    public async Task Start_EachInvalidDuration_NamesFormatAsync(string key)
     {
+        // Arrange
         Dictionary<string, string?> values = this.Valid();
         values[key] = "not-a-duration";
 
+        // Act
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
 
+        // Assert
         Assert.Contains(key + " is missing or not a duration (hh:mm:ss)", ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Settings that were not read from configuration hold no endpoint (no literal default, AGENTS.md 9.1).</summary>
     [Fact]
-    public void Unread_settings_hold_no_endpoint()
+    public void SpeechBaseUrl_UnreadSettings_HoldsNoEndpoint()
     {
-        Assert.Null(new DirectorSettings().SpeechBaseUrl);
+        // Arrange & Act
+        DirectorSettings settings = new();
+
+        // Assert
+        Assert.Null(settings.SpeechBaseUrl);
     }
 
     /// <summary>The limits themselves are accepted and read.</summary>
     [Fact]
-    public async Task Limits_are_accepted_and_readAsync()
+    public async Task Start_LimitValues_AreAcceptedAndReadAsync()
     {
+        // Arrange
         Dictionary<string, string?> values = this.Valid();
         values["LabRadio:Speech:CallTimeout"] = "00:04:59";
         values["LabRadio:Speech:CallBudget"] = "00:05:00";
@@ -101,8 +115,10 @@ public sealed class DirectorSettingsTests : IDisposable
         WebApplication app = Build(values);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
+        // Act
         DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
 
+        // Assert
         Assert.Equal(TimeSpan.FromSeconds(299), settings.CallTimeout);
         Assert.Equal(TimeSpan.FromSeconds(300), settings.CallBudget);
         Assert.Equal(TimeSpan.FromSeconds(60), settings.DownloadTimeout);
@@ -113,28 +129,35 @@ public sealed class DirectorSettingsTests : IDisposable
 
     /// <summary>A lead-in of zero is accepted.</summary>
     [Fact]
-    public async Task Lead_in_of_zero_is_acceptedAsync()
+    public async Task Start_LeadInOfZero_IsAcceptedAsync()
     {
+        // Arrange
         Dictionary<string, string?> values = this.Valid();
         values["LabRadio:Playback:LeadIn"] = "00:00:00";
         WebApplication app = Build(values);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(TimeSpan.Zero, app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value.LeadIn);
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.Zero, settings.LeadIn);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }
 
     /// <summary>A non-loopback bind address stops the real host builder before it serves.</summary>
     [Fact]
-    public async Task Non_loopback_bind_address_stops_the_real_host_builder_before_it_servesAsync()
+    public async Task Start_NonLoopbackBindAddress_StopsRealHostBuilderBeforeItServesAsync()
     {
+        // Arrange
         int port = FreePort();
         Dictionary<string, string?> values = this.Valid(port);
         values["LabRadio:BindAddress"] = "192.0.2.10";
         WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values, useTestServer: false);
         builder.AddDirector();
 
+        // Act
         OptionsValidationException ex = await Assert.ThrowsAsync<OptionsValidationException>(async () =>
         {
             using WebApplication app = builder.Build();
@@ -142,6 +165,7 @@ public sealed class DirectorSettingsTests : IDisposable
             await app.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         }).ConfigureAwait(true);
 
+        // Assert
         Assert.Contains("LabRadio:BindAddress", ex.Message, StringComparison.Ordinal);
         using TcpClient probe = new();
         await Assert.ThrowsAnyAsync<SocketException>(() => probe.ConnectAsync(IPAddress.Loopback, port, TestContext.Current.CancellationToken).AsTask());

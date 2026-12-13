@@ -29,13 +29,16 @@ public sealed class IdentRouteTests : IAsyncLifetime
 
     /// <summary>A good run plays the ident and the player gets the lead-in and the stored copy.</summary>
     [Fact]
-    public async Task Good_run_reports_played_and_plays_the_lead_in_then_the_stored_copyAsync()
+    public async Task Ident_GoodRun_ReportsPlayedAndPlaysLeadInThenStoredCopyAsync()
     {
+        // Arrange
         FakeAudioPlayer player = new();
         using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, player).ConfigureAwait(true);
 
+        // Act
         (HttpStatusCode status, string outcome, string? reason) = await CallAsync(host);
 
+        // Assert
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal("played", outcome);
         Assert.Null(reason);
@@ -50,12 +53,15 @@ public sealed class IdentRouteTests : IAsyncLifetime
 
     /// <summary>The body of a good run is exactly the contract body.</summary>
     [Fact]
-    public async Task Played_body_is_exactly_the_contract_bodyAsync()
+    public async Task Ident_PlayedBody_IsExactlyContractBodyAsync()
     {
+        // Arrange
         using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, new FakeAudioPlayer()).ConfigureAwait(true);
 
+        // Act
         using HttpResponseMessage response = await host.PostIdentAsync();
 
+        // Assert
         Assert.Equal("""{"outcome":"played"}""", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
@@ -68,8 +74,9 @@ public sealed class IdentRouteTests : IAsyncLifetime
     [InlineData("download", "download_failed")]
     [InlineData("exit", "sink_unavailable")]
     [InlineData("start", "sink_unavailable")]
-    public async Task Each_failure_gives_its_reason_in_three_of_three_runs_and_the_host_keeps_servingAsync(string scenario, string reason)
+    public async Task Ident_EachFailure_GivesReasonInThreeOfThreeRunsAndHostKeepsServingAsync(string scenario, string reason)
     {
+        // Arrange
         FakeAudioPlayer player = new();
         Uri speech = scenario == "refused" ? FakeSpeechServer.ClosedPortUrl() : this._server.BaseUrl;
         using DirectorTestHost host = await DirectorTestHost.StartAsync(
@@ -77,6 +84,7 @@ public sealed class IdentRouteTests : IAsyncLifetime
             player,
             adjust: v => v["LabRadio:Speech:CallTimeout"] = "00:00:00.3").ConfigureAwait(true);
 
+        // Act & Assert
         for (int run = 1; run <= 3; run++)
         {
             this.Arrange(scenario, player);
@@ -93,22 +101,29 @@ public sealed class IdentRouteTests : IAsyncLifetime
 
         // The host still serves: with the fault removed the next run plays (not possible when nothing listens).
         this._server.Audio = AudioBehaviour.Valid;
+
+        // Act
         (HttpStatusCode lastStatus, string lastOutcome, _) = await CallAsync(host);
+
+        // Assert
         Assert.Equal(HttpStatusCode.OK, lastStatus);
         Assert.Equal(scenario == "refused" ? "failed" : "played", lastOutcome);
     }
 
     /// <summary>A second call during a run gets 409 busy and the first run still finishes.</summary>
     [Fact]
-    public async Task Second_call_during_a_run_gets_409_busy_and_the_first_run_finishesAsync()
+    public async Task Ident_SecondCallDuringRun_Gets409BusyAndFirstRunFinishesAsync()
     {
+        // Arrange
         this._server.Script(SpeechStep.DelayThenSuccess(TimeSpan.FromSeconds(1)));
         using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, new FakeAudioPlayer()).ConfigureAwait(true);
 
+        // Act
         Task<(HttpStatusCode Status, string Outcome, string? Reason)> first = CallAsync(host);
         await this._server.WaitForCallsAsync(1, TestContext.Current.CancellationToken);
         using HttpResponseMessage second = await host.PostIdentAsync();
 
+        // Assert
         Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         Assert.Equal("""{"outcome":"busy"}""", await second.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("played", (await first.ConfigureAwait(true)).Outcome);
@@ -120,25 +135,31 @@ public sealed class IdentRouteTests : IAsyncLifetime
     [Theory]
     [InlineData(null)]
     [InlineData("a-wrong-token-of-sufficient-length-0123456789")]
-    public async Task Missing_or_wrong_token_gives_401_and_no_run_startsAsync(string? token)
+    public async Task Ident_MissingOrWrongToken_Gives401AndStartsNoRunAsync(string? token)
     {
+        // Arrange
         using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, new FakeAudioPlayer()).ConfigureAwait(true);
 
+        // Act
         using HttpResponseMessage response = await host.PostIdentAsync(token);
 
+        // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Empty(this._server.Calls);
     }
 
     /// <summary>The same audio is not downloaded twice.</summary>
     [Fact]
-    public async Task Second_run_reuses_the_stored_copyAsync()
+    public async Task Ident_SecondRun_ReusesStoredCopyAsync()
     {
+        // Arrange
         using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, new FakeAudioPlayer()).ConfigureAwait(true);
 
+        // Act
         await CallAsync(host);
         await CallAsync(host);
 
+        // Assert
         Assert.Equal(2, this._server.Calls.Count);
         Assert.Equal(1, this._server.AudioRequests);
     }
@@ -148,14 +169,16 @@ public sealed class IdentRouteTests : IAsyncLifetime
     /// reply + the margin, and the next run plays (the ident does not stay busy).
     /// </summary>
     [Fact]
-    public async Task Player_that_does_not_exit_ends_the_run_as_sink_unavailableAsync()
+    public async Task Ident_PlayerThatDoesNotExit_EndsRunAsSinkUnavailableAsync()
     {
+        // Arrange
         FakeAudioPlayer player = new();
         player.ExitWith(0);
         player.Hang();
         FakeTimeProvider time = new();
         using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, player, time).ConfigureAwait(true);
 
+        // Act
         Task<(HttpStatusCode Status, string Outcome, string? Reason)> run = CallAsync(host);
         await player.WaitForHangAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
         time.Advance(TimeSpan.FromSeconds(0.7) + PwPlayPlayer.PlaybackMargin);
@@ -163,6 +186,7 @@ public sealed class IdentRouteTests : IAsyncLifetime
         time.Advance(TimeSpan.FromSeconds(0.5));
         (HttpStatusCode status, string outcome, string? reason) = await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+        // Assert
         Assert.False(killedWithoutTheIdentSeconds);
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal("failed", outcome);
@@ -172,17 +196,20 @@ public sealed class IdentRouteTests : IAsyncLifetime
 
     /// <summary>Part files left by a crash are deleted when the host starts.</summary>
     [Fact]
-    public async Task Part_files_are_deleted_when_the_host_startsAsync()
+    public async Task Start_PartFiles_AreDeletedWhenHostStartsAsync()
     {
+        // Arrange
         string stateRoot = Directory.CreateTempSubdirectory("labradio-director-").FullName;
         Directory.CreateDirectory(Path.Combine(stateRoot, "audio"));
         string part = Path.Combine(stateRoot, "audio", new string('e', 64) + ".part");
         await File.WriteAllBytesAsync(part, [1], TestContext.Current.CancellationToken);
 
+        // Act
         using DirectorTestHost host = await DirectorTestHost.StartAsync(
             DirectorTestHost.ValidConfig(stateRoot, this._server.BaseUrl),
             new FakeAudioPlayer()).ConfigureAwait(true);
 
+        // Assert
         Assert.False(File.Exists(part));
     }
 
