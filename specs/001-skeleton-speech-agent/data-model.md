@@ -38,7 +38,8 @@ voice or the speed changes, so stored audio from another profile is never return
 - `id` = lower-case hex SHA-256 over `profile_hash` + `\n` + the UTF-8 request text (exact, not
   normalised).
 - File: `<state root>/speech/audio/<id>.wav`, 24 kHz mono 16-bit PCM; written as `<id>.part`
-  then renamed; `seconds` = samples / 24000. A sidecar is not needed: `seconds` is read from the
+  then flushed and renamed; `seconds` = samples / 24000. A stored file whose WAV header or size
+  does not validate is deleted and treated as absent. A sidecar is not needed: `seconds` is read from the
   WAV header when a stored file is returned.
 - Lifecycle: absent → synthesising (under the lock) → stored. A crash leaves at most a `.part`
   file, deleted at start-up. No pruning in M0.
@@ -99,8 +100,9 @@ archive SHA-256, format, target), extracted file (path, SHA-256), tree (path pre
 ## Director audio copy (director host, internal)
 
 - File: `<director state root>/audio/<id>.wav`; download to `<id>.part`, accepted only on status
-  200, size = `Content-Length`, and RIFF chunk size + 8 = file size; then renamed. An existing
-  final file skips the download. `*.part` files are deleted at start-up.
+  200, size = `Content-Length`, and RIFF chunk size + 8 = file size; flushed, then renamed. An
+  existing final file skips the download only when its RIFF chunk size + 8 equals its size;
+  otherwise it is deleted and downloaded again. `*.part` files are deleted at start-up.
 
 ## Ident run (director host, internal)
 
