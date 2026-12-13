@@ -1,0 +1,38 @@
+{
+  "extraKnownMarketplaces": {
+    "dotnet-agent-skills": {
+      "source": {
+        "source": "github",
+        "repo": "dotnet/skills"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "microsoft-docs@claude-plugins-official": true,
+    "dotnet-test@dotnet-agent-skills": true
+  },
+  "permissions": {
+    "deny": [
+      "Bash(git push*)",
+      "Bash(git add -A*)",
+      "Bash(git add --all*)",
+      "Bash(git add .)",
+      "Bash(git add . *)",
+      "Bash(git commit -a*)",
+      "Bash(git commit --all*)",
+      "Bash(git stash*)",
+      "Bash(*--no-verify*)",
+      "PowerShell(git push*)",
+      "PowerShell(git add -A*)",
+      "PowerShell(git add --all*)",
+      "PowerShell(git add .)",
+      "PowerShell(git add . *)",
+      "PowerShell(git commit -a*)",
+      "PowerShell(git commit --all*)",
+      "PowerShell(git stash*)",
+      "PowerShell(*--no-verify*)",
+      "Read(./.archive/**)",
+      "Read(./.git/info/leak-denylist)"
+    ]
+  }
+}
