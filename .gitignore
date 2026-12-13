@@ -485,3 +485,27 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Local archive of superseded idea and research documents (kept on disk, not tracked)
+.archive/
+
+# Local session notes of the coding assistant
+.remember/
+
+# Disposable experiments (AGENTS.md rule 8.10): kept on disk, never tracked
+spikes/
+
+# Local only: assistant settings, failed rewrites, backup bundles
+.claude/settings.local.json
+.git-rewrite/
+*.bundle
+
+# Secrets and local configuration (AGENTS.md rule 9.3)
+.env.*
+!.env.example
+secrets.json
+appsettings.*.local.json
+**/Properties/launchSettings.json
+*.pem
+*.key
+CLAUDE.local.md

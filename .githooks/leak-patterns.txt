@@ -1,0 +1,23 @@
+# people
+(v) \b(the|an?)\s+owner('s)?\b|\bowner (decision|correction|answers?)\b
+\b(not objected|did not object|signed[- ]off by|approved by|confirmed by (the|a) (user|owner|person))\b
+(?<![A-Za-z0-9._%+-])(?!(?:noreply@anthropic\.com|git@github\.com)(?![A-Za-z0-9.-]))[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}   # e-mail; the two allowed addresses are excluded in the pattern
+# location
+\b(CET|CEST)\b|\bEurope/[A-Z][a-z]+|\bUTC[+-][0-9]|\bGMT[+-][0-9]
+# network
+(v) \b(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01])|169\.254)\.[0-9]{1,3}\.[0-9]{1,3}\b(?!/)   # private IPv4, not CIDR
+\b([0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b                    # MAC
+(v) (?-i:\b[a-z0-9-]+\.(local|lan|home|internal|intranet)\b(?![.\w-]))
+\b(ssh|scp|sftp)\s+[^\s@]+@|\b[a-z_][a-z0-9_-]*@[a-z0-9-]+:[~/]
+# local paths
+(v) \b[A-Za-z]:[\\/][A-Za-z0-9_.$ -]+[\\/]|\\\\[A-Za-z0-9_.-]+\\[A-Za-z0-9_.$-]+
+(v) /(home|Users)/[A-Za-z0-9_.-]+/|(^|[\s"'`(])~/[A-Za-z0-9_.-]
+# inventory
+(w) \b[0-9]+(\.[0-9]+)?\s?(GB|TB)\b.*\b(free|eMMC|NVMe|drive|RAM)\b    # warn only: tool requirements are legitimate
+\b(bought|ordered|purchase[ds]?|arriv(e|ing))\b.*\b(drive|board|NVMe)\b
+# secrets
+-----BEGIN [A-Z ]*PRIVATE KEY-----
+\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b                 # JWT
+\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|hf_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})\b
+\b(api[_-]?key|token|secret|password|passwd|bearer|authorization)\b\s*[:=]\s*["']?[A-Za-z0-9_\-./+]{16,}
+[?&](token|sig|signature|key|access_token)=[A-Za-z0-9%_\-.]{12,}
