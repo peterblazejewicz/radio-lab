@@ -25,10 +25,12 @@ public sealed class SpeechA2AReplayTests : IDisposable
 
     /// <summary>Every error code of contracts/a2a-speak.md has a recording, and there is a success.</summary>
     [Fact]
-    public void Recordings_cover_every_error_code_and_a_success()
+    public void Recordings_CoverEveryErrorCodeAndSuccess()
     {
+        // Arrange & Act
         List<SpeechEnvelope> replies = [.. Recordings.Select(r => ReadReply(Load(r.Data)))];
 
+        // Assert
         Assert.Contains(replies, r => r.Result is not null);
         Assert.Equal(Enum.GetValues<SpeechErrorCode>(), replies.Where(r => r.Error is not null).Select(r => r.Error!.Code).Distinct().Order());
     }
@@ -36,8 +38,9 @@ public sealed class SpeechA2AReplayTests : IDisposable
     /// <summary>The reply to a recorded request equals the recorded reply.</summary>
     [Theory]
     [MemberData(nameof(Recordings))]
-    public async Task Recorded_request_gives_the_recorded_replyAsync(string recording)
+    public async Task Speak_RecordedRequest_GivesRecordedReplyAsync(string recording)
     {
+        // Arrange
         using JsonDocument doc = Load(recording);
         JsonElement root = doc.RootElement;
         this._factory.Synthesiser.Output = Enum.Parse<FakeOutput>(root.GetProperty("synthesiser").GetString()!, ignoreCase: true);
@@ -50,8 +53,10 @@ public sealed class SpeechA2AReplayTests : IDisposable
         (HttpClient client, _) = this._factory.CreateTokenClient(SpeechHostFactory.ControlToken);
         using (client)
         {
+            // Act
             string reply = await SpeechCalls.SendAsync(SpeechCalls.CreateAgent(client), textPart, metadata).ConfigureAwait(true);
 
+            // Assert
             Assert.True(SpeechEnvelopeCodec.TryParseReply(reply, out SpeechEnvelope? actual), reply);
             Assert.Equal(ReadReply(doc), actual);
         }

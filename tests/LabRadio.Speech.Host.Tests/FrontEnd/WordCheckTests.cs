@@ -13,12 +13,15 @@ public sealed class WordCheckTests
 
     /// <summary>Plain English gives one phoneme sentence whose codepoints are all in the token map.</summary>
     [Fact]
-    public void Plain_English_gives_phonemes_in_the_token_map()
+    public void TryPhonemize_PlainEnglish_GivesPhonemesInTokenMap()
     {
+        // Arrange
         TokenMap tokens = TokenMap.Load(TestAssets.TokensSubset);
 
+        // Act
         bool ok = this._check.TryPhonemize("Hello world.", out int[][]? phonemes, out string? failedWord);
 
+        // Assert
         Assert.True(ok, failedWord);
         int[] sentence = Assert.Single(phonemes!);
         Assert.NotEmpty(sentence);
@@ -31,9 +34,13 @@ public sealed class WordCheckTests
     [InlineData("A café in Zürich.")]
     [InlineData("It was $5 and 20%.")]
     [InlineData("Wait — what?")]
-    public void Allowed_characters_pass(string text)
+    public void TryPhonemize_AllowedCharacters_Passes(string text)
     {
-        Assert.True(this._check.TryPhonemize(text, out _, out string? failedWord), failedWord);
+        // Arrange & Act
+        bool ok = this._check.TryPhonemize(text, out _, out string? failedWord);
+
+        // Assert
+        Assert.True(ok, failedWord);
     }
 
     /// <summary>Kanji, emoji and a sign outside the allow-list give the first failing word.</summary>
@@ -42,10 +49,12 @@ public sealed class WordCheckTests
     [InlineData("Good 😀 morning.", "😀")]
     [InlineData("Hello #world now.", "#world")]
     [InlineData("Hello and Привет.", "Привет.")]
-    public void Characters_outside_the_allow_list_name_the_word(string text, string word)
+    public void TryPhonemize_CharactersOutsideAllowList_NamesTheWord(string text, string word)
     {
+        // Arrange & Act
         bool ok = this._check.TryPhonemize(text, out int[][]? phonemes, out string? failedWord);
 
+        // Assert
         Assert.False(ok);
         Assert.Null(phonemes);
         Assert.Equal(word, failedWord);
@@ -53,28 +62,33 @@ public sealed class WordCheckTests
 
     /// <summary>A phoneme missing from the token map names the word that produces it.</summary>
     [Fact]
-    public void Phoneme_missing_from_the_token_map_names_the_word()
+    public void TryPhonemize_PhonemeMissingFromTokenMap_NamesTheWord()
     {
+        // Arrange & Act
         bool ok = this._check.TryPhonemize("Good ships think.", out _, out string? failedWord);
 
+        // Assert
         Assert.False(ok);
         Assert.Equal("think.", failedWord);
     }
 
     /// <summary>Rule 1 is checked before rule 3, even when the rule 3 word comes first.</summary>
     [Fact]
-    public void Allow_list_is_checked_before_the_token_map()
+    public void TryPhonemize_AllowListRule_RunsBeforeTokenMapRule()
     {
+        // Arrange & Act
         bool ok = this._check.TryPhonemize("Think of 東京.", out _, out string? failedWord);
 
+        // Assert
         Assert.False(ok);
         Assert.Equal("東京.", failedWord);
     }
 
     /// <summary>Rule 2: a word that phonemises to punctuation, space or stress marks only names the word, before rule 3.</summary>
     [Fact]
-    public void Word_without_phonemes_is_reported_before_the_token_map()
+    public void TryPhonemize_WordWithoutPhonemes_ReportedBeforeTokenMap()
     {
+        // Arrange
         Dictionary<string, string> stub = new(StringComparer.Ordinal)
         {
             ["think"] = "θˈɪŋk",
@@ -83,16 +97,19 @@ public sealed class WordCheckTests
         };
         WordCheck check = new(text => [stub[text]], TokenMap.Load(TestAssets.TokensSubset));
 
+        // Act
         bool ok = check.TryPhonemize("think blank", out _, out string? failedWord);
 
+        // Assert
         Assert.False(ok);
         Assert.Equal("blank", failedWord);
     }
 
     /// <summary>A word made only of punctuation needs no phonemes.</summary>
     [Fact]
-    public void Punctuation_only_word_needs_no_phonemes()
+    public void TryPhonemize_PunctuationOnlyWord_NeedsNoPhonemes()
     {
+        // Arrange
         Dictionary<string, string> stub = new(StringComparer.Ordinal)
         {
             ["hello"] = "həlˈoʊ",
@@ -100,56 +117,74 @@ public sealed class WordCheckTests
         };
         WordCheck check = new(text => [stub[text]], TokenMap.Load(TestAssets.TokensSubset));
 
-        Assert.True(check.TryPhonemize("hello …", out _, out string? failedWord), failedWord);
+        // Act
+        bool ok = check.TryPhonemize("hello …", out _, out string? failedWord);
+
+        // Assert
+        Assert.True(ok, failedWord);
     }
 
     /// <summary><c>c</c> followed by U+0327 is merged into <c>ç</c> before the token map is checked.</summary>
     [Fact]
-    public void C_with_combining_cedilla_is_merged_before_the_token_map()
+    public void TryPhonemize_CWithCombiningCedilla_MergedBeforeTokenMap()
     {
+        // Arrange
         WordCheck check = new(_ => ["çə"], TokenMap.Load(TestAssets.TokensSubset));
 
+        // Act
         bool ok = check.TryPhonemize("word", out int[][]? phonemes, out string? failedWord);
 
+        // Assert
         Assert.True(ok, failedWord);
         Assert.Equal(['ç', 'ə'], Assert.Single(phonemes!));
     }
 
     /// <summary>The merge itself, on the codepoint level.</summary>
     [Fact]
-    public void Codepoints_merge_c_and_combining_cedilla()
+    public void ToCodepoints_CAndCombiningCedilla_AreMerged()
     {
-        Assert.Equal([0x00E7, 0x0259, 0x0063], TokenMap.ToCodepoints("çəc"));
+        // Arrange & Act
+        int[] codepoints = TokenMap.ToCodepoints("çəc");
+
+        // Assert
+        Assert.Equal([0x00E7, 0x0259, 0x0063], codepoints);
     }
 
     /// <summary>Empty sentences from the phonemiser are removed.</summary>
     [Fact]
-    public void Empty_sentences_are_removed()
+    public void TryPhonemize_EmptySentences_AreRemoved()
     {
+        // Arrange
         WordCheck check = new(text => text == "hello world" ? ["həlˈoʊ.", string.Empty, "wˈɜːld."] : ["wˈʌn"], TokenMap.Load(TestAssets.TokensSubset));
 
+        // Act
         bool ok = check.TryPhonemize("hello world", out int[][]? phonemes, out string? failedWord);
 
+        // Assert
         Assert.True(ok, failedWord);
         Assert.Equal(2, phonemes!.Length);
     }
 
     /// <summary>Text that leaves no sentence with phonemes names its first word.</summary>
     [Fact]
-    public void Text_without_any_phonemes_names_the_first_word()
+    public void TryPhonemize_TextWithoutPhonemes_NamesTheFirstWord()
     {
+        // Arrange & Act
         bool ok = this._check.TryPhonemize("... …", out _, out string? failedWord);
 
+        // Assert
         Assert.False(ok);
         Assert.Equal("...", failedWord);
     }
 
     /// <summary>The token map file format: the first line is the space symbol.</summary>
     [Fact]
-    public void Token_map_reads_the_space_symbol_and_skips_nothing_else()
+    public void Load_TokenMapFile_ReadsSpaceSymbolAndSkipsNothingElse()
     {
+        // Arrange & Act
         TokenMap tokens = TokenMap.Load(TestAssets.TokensSubset);
 
+        // Assert
         Assert.True(tokens.Contains(' '));
         Assert.True(tokens.Contains('ç'));
         Assert.False(tokens.Contains('θ'));

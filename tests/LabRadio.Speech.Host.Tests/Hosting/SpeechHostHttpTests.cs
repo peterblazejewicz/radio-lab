@@ -27,13 +27,16 @@ public sealed class SpeechHostHttpTests : IDisposable
     [InlineData(CardPath, SpeechHostFactory.WrongToken)]
     [InlineData("/audio/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", null)]
     [InlineData("/audio/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", SpeechHostFactory.WrongToken)]
-    public async Task Card_and_audio_routes_without_the_token_give_401Async(string path, string? token)
+    public async Task Get_CardAndAudioRoutesWithoutToken_Gives401Async(string path, string? token)
     {
+        // Arrange
         (HttpClient client, _) = this._factory.CreateTokenClient(token);
         using (client)
         {
+            // Act
             using HttpResponseMessage response = await client.GetAsync(new Uri(path, UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+            // Assert
             Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         }
     }
@@ -42,13 +45,16 @@ public sealed class SpeechHostHttpTests : IDisposable
     [Theory]
     [InlineData(null)]
     [InlineData(SpeechHostFactory.WrongToken)]
-    public async Task Speak_without_the_token_gives_401_and_the_agent_does_not_runAsync(string? token)
+    public async Task Speak_WithoutToken_Gives401AndAgentDoesNotRunAsync(string? token)
     {
+        // Arrange
         (HttpClient client, SpeechHostFactory.StatusRecorder recorder) = this._factory.CreateTokenClient(token);
         using (client)
         {
+            // Act
             Exception ex = await Assert.ThrowsAnyAsync<Exception>(() => SpeechCalls.SpeakAsync(SpeechCalls.CreateAgent(client), "Hello world.")).ConfigureAwait(true);
 
+            // Assert
             Assert.True(SpeechCalls.IsRefused(ex), ex.ToString());
             Assert.Equal([HttpStatusCode.Unauthorized], recorder.Codes);
             Assert.Equal(0, this._factory.Synthesiser.Calls);
@@ -57,13 +63,16 @@ public sealed class SpeechHostHttpTests : IDisposable
 
     /// <summary>With the token, <c>speak</c> runs the agent once (the control case of the 401 tests).</summary>
     [Fact]
-    public async Task Speak_with_the_token_runs_the_agentAsync()
+    public async Task Speak_WithToken_RunsTheAgentAsync()
     {
+        // Arrange
         (HttpClient client, _) = this._factory.CreateTokenClient(SpeechHostFactory.ControlToken);
         using (client)
         {
+            // Act
             SpeechEnvelope reply = await SpeechCalls.SpeakAsync(SpeechCalls.CreateAgent(client), "Hello world.").ConfigureAwait(true);
 
+            // Assert
             Assert.Null(reply.Error);
             Assert.Equal(1, this._factory.Synthesiser.Calls);
         }
@@ -71,14 +80,17 @@ public sealed class SpeechHostHttpTests : IDisposable
 
     /// <summary>The card holds the fields of contracts/a2a-speak.md "Agent card", with the configured URL.</summary>
     [Fact]
-    public async Task Card_holds_the_contract_fieldsAsync()
+    public async Task Get_Card_HoldsContractFieldsAsync()
     {
+        // Arrange
         (HttpClient client, _) = this._factory.CreateTokenClient(SpeechHostFactory.ControlToken);
         using (client)
         {
+            // Act
             string json = await client.GetStringAsync(new Uri(CardPath, UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
             AgentCard card = JsonSerializer.Deserialize<AgentCard>(json, A2AJsonUtilities.DefaultOptions)!;
 
+            // Assert
             Assert.Equal("labradio.speech", card.Name);
             Assert.False(string.IsNullOrWhiteSpace(card.Description));
             Assert.False(string.IsNullOrWhiteSpace(card.Version));
@@ -101,43 +113,52 @@ public sealed class SpeechHostHttpTests : IDisposable
     [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav")]
     [InlineData("..%2F..%2Fsecrets")]
     [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%0A")]
-    public async Task Audio_with_an_invalid_id_gives_400Async(string id)
+    public async Task Get_AudioWithInvalidId_Gives400Async(string id)
     {
+        // Arrange
         (HttpClient client, _) = this._factory.CreateTokenClient(SpeechHostFactory.ControlToken);
         using (client)
         {
+            // Act
             using HttpResponseMessage response = await client.GetAsync(new Uri("/audio/" + id, UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+            // Assert
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         }
     }
 
     /// <summary>A valid id that is not stored gives 404.</summary>
     [Fact]
-    public async Task Audio_not_stored_gives_404Async()
+    public async Task Get_AudioNotStored_Gives404Async()
     {
+        // Arrange
         (HttpClient client, _) = this._factory.CreateTokenClient(SpeechHostFactory.ControlToken);
         using (client)
         {
+            // Act
             using HttpResponseMessage response = await client.GetAsync(new Uri("/audio/" + new string('e', 64), UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+            // Assert
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         }
     }
 
     /// <summary>A stored id gives 200 <c>audio/wav</c> with <c>Content-Length</c> equal to the stored file.</summary>
     [Fact]
-    public async Task Stored_audio_gives_200_wav_with_content_lengthAsync()
+    public async Task Get_StoredAudio_Gives200WavWithContentLengthAsync()
     {
+        // Arrange
         (HttpClient client, _) = this._factory.CreateTokenClient(SpeechHostFactory.ControlToken);
         using (client)
         {
             SpeechEnvelope reply = await SpeechCalls.SpeakAsync(SpeechCalls.CreateAgent(client), "Hello world.").ConfigureAwait(true);
             string path = Path.Combine(this._factory.StateRoot, "speech", "audio", reply.Result!.Id + ".wav");
 
+            // Act
             using HttpResponseMessage response = await client.GetAsync(new Uri("/audio/" + reply.Result.Id, UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
             byte[] body = await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+            // Assert
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal("audio/wav", response.Content.Headers.ContentType?.MediaType);
             Assert.Equal(new FileInfo(path).Length, response.Content.Headers.ContentLength);
@@ -147,25 +168,31 @@ public sealed class SpeechHostHttpTests : IDisposable
 
     /// <summary>The host exports telemetry under the agent name, as the director uses its own dotted name.</summary>
     [Fact]
-    public void Telemetry_service_name_is_the_agent_name()
+    public void Start_Telemetry_ServiceNameIsAgentName()
     {
+        // Arrange
         this._factory.CreateClient().Dispose();
 
+        // Act
         OpenTelemetry.Resources.Resource resource = this._factory.Services.GetRequiredService<TracerProvider>().GetResource();
 
+        // Assert
         Assert.Equal("labradio.speech", resource.Attributes.Single(a => a.Key == "service.name").Value);
     }
 
     /// <summary>Part files left in the store are deleted when the host starts.</summary>
     [Fact]
-    public async Task Part_files_are_deleted_when_the_host_startsAsync()
+    public async Task Start_PartFilesInStore_AreDeletedAsync()
     {
+        // Arrange
         string audio = Directory.CreateDirectory(Path.Combine(this._factory.StateRoot, "speech", "audio")).FullName;
         string part = Path.Combine(audio, new string('f', 64) + ".part");
         await File.WriteAllBytesAsync(part, [1, 2, 3], TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+        // Act
         this._factory.CreateClient().Dispose();
 
+        // Assert
         Assert.False(File.Exists(part));
     }
 }

@@ -37,76 +37,99 @@ public sealed class AssetCheckTests : IDisposable
 
     /// <summary>Files that match the manifest pass.</summary>
     [Fact]
-    public void Matching_files_pass()
+    public void Verify_MatchingFiles_Passes()
     {
-        AssetCheck.Verify(this.Manifest(), this._modelDir, this._espeakDir);
+        // Arrange
+        AssetManifest manifest = this.Manifest();
+
+        // Act & Assert
+        AssetCheck.Verify(manifest, this._modelDir, this._espeakDir);
     }
 
     /// <summary>A missing model file stops the check and names the file.</summary>
     [Fact]
-    public void Missing_file_stops_the_check_and_names_it()
+    public void Verify_MissingFile_StopsCheckAndNamesIt()
     {
+        // Arrange
         AssetManifest manifest = this.Manifest();
         File.Delete(Path.Combine(this._modelDir, "voices.bin"));
 
+        // Act
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
 
+        // Assert
         Assert.Contains("voices.bin", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(this._root, ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A model file changed by one byte stops the check and names the file.</summary>
     [Fact]
-    public void Model_file_changed_by_one_byte_stops_the_check_and_names_it()
+    public void Verify_ModelFileChangedByOneByte_StopsCheckAndNamesIt()
     {
+        // Arrange
         AssetManifest manifest = this.Manifest();
         ChangeOneByte(Path.Combine(this._modelDir, "model.onnx"));
 
+        // Act
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
 
+        // Assert
         Assert.Contains("model.onnx", ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A data file changed by one byte stops the check and names the tree.</summary>
     [Fact]
-    public void Data_file_changed_by_one_byte_stops_the_check()
+    public void Verify_DataFileChangedByOneByte_StopsCheck()
     {
+        // Arrange
         AssetManifest manifest = this.Manifest();
         ChangeOneByte(Path.Combine(this._espeakDir, "voices", "!v", "f1"));
 
+        // Act
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
 
+        // Assert
         Assert.Contains("espeak-ng-data", ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A missing data file stops the check.</summary>
     [Fact]
-    public void Missing_data_file_stops_the_check()
+    public void Verify_MissingDataFile_StopsCheck()
     {
+        // Arrange
         AssetManifest manifest = this.Manifest();
         File.Delete(Path.Combine(this._espeakDir, "phontab"));
 
+        // Act & Assert
         Assert.Throws<InvalidOperationException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
     }
 
     /// <summary>The tree hash is the SHA-256 of sorted lines "relative path with '/', tab, file SHA-256, line feed".</summary>
     [Fact]
-    public void Tree_hash_follows_the_manifest_contract()
+    public void TreeHash_ManifestContract_IsFollowed()
     {
+        // Arrange
         string expected = Sha256Hex(Encoding.UTF8.GetBytes(
             "en_dict\t" + this.FileHash("en_dict") + "\n" +
             "phontab\t" + this.FileHash("phontab") + "\n" +
             "voices/!v/f1\t" + this.FileHash(Path.Combine("voices", "!v", "f1")) + "\n"));
 
-        Assert.Equal(expected, AssetCheck.TreeHash(this._espeakDir));
+
+        // Act
+        string actual = AssetCheck.TreeHash(this._espeakDir);
+
+        // Assert
+        Assert.Equal(expected, actual);
     }
 
     /// <summary>The embedded manifest is the tracked one: four model files and a tree hash, all pinned.</summary>
     [Fact]
-    public void Embedded_manifest_holds_the_pinned_model_files_and_tree()
+    public void LoadEmbedded_EmbeddedManifest_HoldsPinnedModelFilesAndTree()
     {
+        // Arrange & Act
         AssetManifest manifest = AssetManifest.LoadEmbedded();
 
+        // Assert
         Assert.Equal(s_modelFiles.Order(StringComparer.Ordinal), manifest.ModelFiles.Keys.Order(StringComparer.Ordinal));
         Assert.All(manifest.ModelFiles.Values.Append(manifest.EspeakTreeSha256), h => Assert.Matches("^[0-9a-f]{64}$", h));
     }

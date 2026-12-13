@@ -49,10 +49,12 @@ public sealed class SpeechServiceTests : IDisposable
 
     /// <summary>A phrase gives its content-hash id and the seconds of the stored audio; the key is echoed.</summary>
     [Fact]
-    public async Task Phrase_gives_its_id_and_secondsAsync()
+    public async Task Speak_Phrase_GivesIdAndSecondsAsync()
     {
+        // Arrange & Act
         SpeechEnvelope reply = await this._service.SpeakAsync(Key, "Hello world.", TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+        // Assert
         Assert.Null(reply.Error);
         Assert.Equal(Key, reply.IdempotencyKey);
         Assert.Equal(AudioStore.KeyFor(TestAssets.Profile.Hash, "Hello world."), reply.Result!.Id);
@@ -62,17 +64,20 @@ public sealed class SpeechServiceTests : IDisposable
 
     /// <summary>10 repeated requests give the same id with 0 new syntheses (SC-003).</summary>
     [Fact]
-    public async Task Ten_repeated_requests_give_the_same_id_with_no_new_synthesisAsync()
+    public async Task Speak_TenRepeatedRequests_GiveSameIdWithNoNewSynthesisAsync()
     {
+        // Arrange
         SpeechEnvelope first = await this._service.SpeakAsync(Key, "Hello world.", TestContext.Current.CancellationToken).ConfigureAwait(true);
         int callsAfterFirst = this._synthesiser.Calls;
 
+        // Act
         List<SpeechEnvelope> repeats = [];
         for (int i = 0; i < 10; i++)
         {
             repeats.Add(await this._service.SpeakAsync($"call-{i + 2}", "Hello world.", TestContext.Current.CancellationToken).ConfigureAwait(true));
         }
 
+        // Assert
         Assert.Equal(1, callsAfterFirst);
         Assert.Equal(1, this._synthesiser.Calls);
         Assert.All(repeats, r => Assert.Equal(first.Result, r.Result));
@@ -80,14 +85,17 @@ public sealed class SpeechServiceTests : IDisposable
 
     /// <summary>A truncated stored file is synthesised again under the lock and replaced, not a permanent failure.</summary>
     [Fact]
-    public async Task Truncated_stored_file_is_synthesised_againAsync()
+    public async Task Speak_TruncatedStoredFile_IsSynthesisedAgainAsync()
     {
+        // Arrange
         SpeechEnvelope first = await this._service.SpeakAsync(Key, "Hello world.", TestContext.Current.CancellationToken).ConfigureAwait(true);
         string path = Assert.Single(this.StoredFiles);
         File.WriteAllBytes(path, File.ReadAllBytes(path)[..20]);
 
+        // Act
         SpeechEnvelope second = await this._service.SpeakAsync(Key, "Hello world.", TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+        // Assert
         Assert.Equal(first.Result, second.Result);
         Assert.Equal(2, this._synthesiser.Calls);
         Assert.Equal(44 + (2 * 28_800), new FileInfo(path).Length);
@@ -95,17 +103,20 @@ public sealed class SpeechServiceTests : IDisposable
 
     /// <summary>Two concurrent calls for the same text synthesise once (FR-007).</summary>
     [Fact]
-    public async Task Two_concurrent_calls_synthesise_onceAsync()
+    public async Task Speak_TwoConcurrentCalls_SynthesiseOnceAsync()
     {
+        // Arrange
         using ManualResetEventSlim gate = new();
         this._synthesiser.Gate = gate;
 
+        // Act
         Task<SpeechEnvelope> a = this._service.SpeakAsync("call-a", "Hello world.", TestContext.Current.CancellationToken);
         Assert.True(this._synthesiser.Entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         Task<SpeechEnvelope> b = this._service.SpeakAsync("call-b", "Hello world.", TestContext.Current.CancellationToken);
         gate.Set();
         SpeechEnvelope[] replies = await Task.WhenAll(a, b).ConfigureAwait(true);
 
+        // Assert
         Assert.Equal(1, this._synthesiser.Calls);
         Assert.Equal(replies[0].Result, replies[1].Result);
     }
@@ -115,10 +126,12 @@ public sealed class SpeechServiceTests : IDisposable
     [InlineData("", 0)]
     [InlineData("   ", 3)]
     [InlineData("This sentence is longer than the fifty character cap.", 53)]
-    public async Task Empty_or_over_cap_text_gives_invalid_textAsync(string text, int length)
+    public async Task Speak_EmptyOrOverCapText_GivesInvalidTextAsync(string text, int length)
     {
+        // Arrange & Act
         SpeechEnvelope reply = await this._service.SpeakAsync(Key, text, TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+        // Assert
         Assert.Equal(SpeechErrorCode.InvalidText, reply.Error!.Code);
         Assert.Equal($"length={length}", reply.Error.Detail);
         Assert.Equal(Key, reply.IdempotencyKey);
@@ -128,23 +141,28 @@ public sealed class SpeechServiceTests : IDisposable
 
     /// <summary>Text at the cap is accepted.</summary>
     [Fact]
-    public async Task Text_at_the_cap_is_acceptedAsync()
+    public async Task Speak_TextAtCap_IsAcceptedAsync()
     {
+        // Arrange
         const string Text = "Hello world. Hello world. Hello world. Good night.";
         Assert.Equal(MaxCharacters, Text.Length);
         this._synthesiser.Seconds = 4.0;
 
+        // Act
         SpeechEnvelope reply = await this._service.SpeakAsync(Key, Text, TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+        // Assert
         Assert.Null(reply.Error);
     }
 
     /// <summary>A word without phonemes gives <c>no_phonemes</c> with the word and no synthesis.</summary>
     [Fact]
-    public async Task Word_without_phonemes_gives_no_phonemesAsync()
+    public async Task Speak_WordWithoutPhonemes_GivesNoPhonemesAsync()
     {
+        // Arrange & Act
         SpeechEnvelope reply = await this._service.SpeakAsync(Key, "Hello 東京.", TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+        // Assert
         Assert.Equal(SpeechErrorCode.NoPhonemes, reply.Error!.Code);
         Assert.Equal("東京.", reply.Error.Detail);
         Assert.Equal(0, this._synthesiser.Calls);
@@ -153,12 +171,15 @@ public sealed class SpeechServiceTests : IDisposable
 
     /// <summary>0 samples give <c>synthesis_failed</c> and nothing is stored.</summary>
     [Fact]
-    public async Task No_samples_give_synthesis_failedAsync()
+    public async Task Speak_NoSamples_GivesSynthesisFailedAsync()
     {
+        // Arrange
         this._synthesiser.Output = FakeOutput.Empty;
 
+        // Act
         SpeechEnvelope reply = await this._service.SpeakAsync(Key, "Hello world.", TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+        // Assert
         Assert.Equal(SpeechErrorCode.SynthesisFailed, reply.Error!.Code);
         Assert.Null(reply.Error.Detail);
         Assert.Empty(this.StoredFiles);
@@ -168,13 +189,16 @@ public sealed class SpeechServiceTests : IDisposable
     [Theory]
     [InlineData(FakeOutput.Silence, 1.2, "silent")]
     [InlineData(FakeOutput.Speech, 5.0, "duration")]
-    public async Task Failed_output_check_gives_verify_failedAsync(FakeOutput output, double seconds, string detail)
+    public async Task Speak_FailedOutputCheck_GivesVerifyFailedAsync(FakeOutput output, double seconds, string detail)
     {
+        // Arrange
         this._synthesiser.Output = output;
         this._synthesiser.Seconds = seconds;
 
+        // Act
         SpeechEnvelope reply = await this._service.SpeakAsync(Key, "Hello world.", TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+        // Assert
         Assert.Equal(SpeechErrorCode.VerifyFailed, reply.Error!.Code);
         Assert.Equal(detail, reply.Error.Detail);
         Assert.Empty(this.StoredFiles);
@@ -182,20 +206,24 @@ public sealed class SpeechServiceTests : IDisposable
 
     /// <summary>The synthesiser gets the phonemes of the text, one array per sentence.</summary>
     [Fact]
-    public async Task Synthesiser_gets_the_phonemes_per_sentenceAsync()
+    public async Task Speak_TwoSentences_SynthesiserGetsPhonemesPerSentenceAsync()
     {
+        // Arrange & Act
         await this._service.SpeakAsync(Key, "Hello. Good night.", TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+        // Assert
         Assert.Equal(2, this._synthesiser.LastPhonemes!.Length);
     }
 
     /// <summary>A synthesis past the hard limit triggers the exit callback once (FR-010); before it, nothing happens.</summary>
     [Fact]
-    public async Task Synthesis_past_the_hard_limit_triggers_the_exit_callbackAsync()
+    public async Task Speak_SynthesisPastHardLimit_TriggersExitCallbackAsync()
     {
+        // Arrange
         using ManualResetEventSlim gate = new();
         this._synthesiser.Gate = gate;
 
+        // Act
         Task<SpeechEnvelope> call = this._service.SpeakAsync(Key, "Hello world.", TestContext.Current.CancellationToken);
         Assert.True(this._synthesiser.Entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         this._time.Advance(s_hardLimit - TimeSpan.FromSeconds(1));
@@ -205,18 +233,22 @@ public sealed class SpeechServiceTests : IDisposable
         gate.Set();
         await call.ConfigureAwait(true);
 
+        // Assert
         Assert.Equal(0, exitsBefore);
         Assert.Equal(1, exitsAfter);
     }
 
     /// <summary>A synthesis within the hard limit leaves no pending watchdog.</summary>
     [Fact]
-    public async Task Synthesis_within_the_hard_limit_leaves_no_watchdogAsync()
+    public async Task Speak_SynthesisWithinHardLimit_LeavesNoWatchdogAsync()
     {
+        // Arrange
         await this._service.SpeakAsync(Key, "Hello world.", TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+        // Act
         this._time.Advance(s_hardLimit * 2);
 
+        // Assert
         Assert.Equal(0, Volatile.Read(ref this._exits));
     }
 }

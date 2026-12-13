@@ -23,18 +23,21 @@ public sealed class PiperFrontEndTests
 
     /// <summary>400 calls on 8 threads give the same phonemes as the same texts phonemised one at a time.</summary>
     [Fact]
-    public void Parallel_calls_give_the_serial_result()
+    public void Phonemize_ParallelCalls_GivesSerialResult()
     {
+        // Arrange
         PiperFrontEnd.Initialize(TestAssets.EspeakDataDir);
         string[][] expected = [.. s_texts.Select(t => PiperFrontEnd.Phonemize(t).ToArray())];
         string[][] actual = new string[s_texts.Length * 50][];
 
+        // Act
         Parallel.For(
             0,
             actual.Length,
             new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = TestContext.Current.CancellationToken },
             i => actual[i] = [.. PiperFrontEnd.Phonemize(s_texts[i % s_texts.Length])]);
 
+        // Assert
         for (int i = 0; i < actual.Length; i++)
         {
             Assert.Equal(expected[i % s_texts.Length], actual[i]);

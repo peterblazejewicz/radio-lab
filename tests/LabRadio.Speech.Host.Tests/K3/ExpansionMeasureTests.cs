@@ -15,13 +15,16 @@ public sealed class ExpansionMeasureTests
 
     /// <summary>Phonemises each item and each expected form, and writes per-class counts and misread items to the state root.</summary>
     [Fact(Explicit = true)]
-    public void Expansion_measure_writes_the_report()
+    public void Measure_ExpansionFixture_WritesReport()
     {
+        // Arrange
         string? stateRoot = Environment.GetEnvironmentVariable("LabRadio__StateRoot");
         Assert.False(string.IsNullOrWhiteSpace(stateRoot), "LabRadio__StateRoot is not set; the report cannot be written.");
 
         PiperFrontEnd.Initialize(TestAssets.EspeakDataDir);
         ExpansionFixture fixture = ExpansionFixture.Load(ExpansionFixture.DefaultPath());
+
+        // Act
         var classes = fixture.Classes.Select(c => new
         {
             c.Class,
@@ -63,5 +66,9 @@ public sealed class ExpansionMeasureTests
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "report.json"), JsonSerializer.Serialize(report, s_json));
         File.WriteAllText(Path.Combine(dir, "report.md"), md.ToString());
+
+        // Assert
+        Assert.True(File.Exists(Path.Combine(dir, "report.json")));
+        Assert.True(File.Exists(Path.Combine(dir, "report.md")));
     }
 }

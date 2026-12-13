@@ -17,13 +17,16 @@ public sealed class SpeechSettingsTests : IDisposable
 
     /// <summary>A complete, valid set starts and binds every value.</summary>
     [Fact]
-    public async Task Valid_settings_start_and_bindAsync()
+    public async Task Start_ValidSettings_StartsAndBindsEveryValueAsync()
     {
+        // Arrange
         using WebApplication app = this.Build(this.Valid());
-        await app.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
 
+        // Act
+        await app.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
         SpeechSettings settings = app.Services.GetRequiredService<IOptions<SpeechSettings>>().Value;
 
+        // Assert
         Assert.Equal(new Uri("http://speech.example:8080"), settings.PublicBaseUrl);
         Assert.Equal(Path.Combine(this._root, "model"), settings.ModelDir);
         Assert.Equal(Path.Combine(this._root, "espeak-ng-data"), settings.EspeakDataDir);
@@ -45,13 +48,16 @@ public sealed class SpeechSettingsTests : IDisposable
     [InlineData("LabRadio:Synthesis:NumThreads")]
     [InlineData("LabRadio:Synthesis:HardLimit")]
     [InlineData("LabRadio:Synthesis:MaxCharacters")]
-    public async Task Each_required_key_missing_stops_start_up_and_is_namedAsync(string key)
+    public async Task Start_RequiredKeyMissing_StopsStartUpAndNamesKeyAsync(string key)
     {
+        // Arrange
         Dictionary<string, string?> values = this.Valid();
         values.Remove(key);
 
+        // Act
         OptionsValidationException ex = await this.StartExpectingFailureAsync(values).ConfigureAwait(true);
 
+        // Assert
         Assert.Contains(key, ex.Message, StringComparison.Ordinal);
     }
 
@@ -73,13 +79,16 @@ public sealed class SpeechSettingsTests : IDisposable
     [InlineData("LabRadio:Synthesis:HardLimit", "long-value")]
     [InlineData("LabRadio:Synthesis:MaxCharacters", "49")]
     [InlineData("LabRadio:Synthesis:MaxCharacters", "2001")]
-    public async Task Each_invalid_value_stops_start_up_and_only_the_key_is_namedAsync(string key, string value)
+    public async Task Start_InvalidValue_StopsStartUpAndNamesOnlyKeyAsync(string key, string value)
     {
+        // Arrange
         Dictionary<string, string?> values = this.Valid();
         values[key] = value;
 
+        // Act
         OptionsValidationException ex = await this.StartExpectingFailureAsync(values).ConfigureAwait(true);
 
+        // Assert
         Assert.Contains(key, ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(value, ex.Message, StringComparison.Ordinal);
     }
@@ -88,13 +97,16 @@ public sealed class SpeechSettingsTests : IDisposable
     [Theory]
     [InlineData("LabRadio:Assets:ModelDir")]
     [InlineData("LabRadio:Assets:EspeakDataDir")]
-    public async Task Asset_folder_that_does_not_exist_stops_start_upAsync(string key)
+    public async Task Start_AssetFolderDoesNotExist_StopsStartUpAsync(string key)
     {
+        // Arrange
         Dictionary<string, string?> values = this.Valid();
         values[key] = Path.Combine(this._root, "missing-folder");
 
+        // Act
         OptionsValidationException ex = await this.StartExpectingFailureAsync(values).ConfigureAwait(true);
 
+        // Assert
         Assert.Contains(key, ex.Message, StringComparison.Ordinal);
     }
 
@@ -109,12 +121,14 @@ public sealed class SpeechSettingsTests : IDisposable
     [InlineData("LabRadio:Synthesis:HardLimit", "00:05:00")]
     [InlineData("LabRadio:Synthesis:MaxCharacters", "50")]
     [InlineData("LabRadio:Synthesis:MaxCharacters", "2000")]
-    public async Task Range_limits_are_acceptedAsync(string key, string value)
+    public async Task Start_RangeLimits_AreAcceptedAsync(string key, string value)
     {
+        // Arrange
         Dictionary<string, string?> values = this.Valid();
         values[key] = value;
         using WebApplication app = this.Build(values);
 
+        // Act & Assert
         await app.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
 
         await app.StopAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);

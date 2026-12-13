@@ -17,59 +17,106 @@ public sealed class OutputCheckTests
 
     /// <summary>A tone of the expected length passes.</summary>
     [Fact]
-    public void Tone_of_the_expected_length_passes()
+    public void Check_ToneOfExpectedLength_Passes()
     {
-        Assert.Null(OutputCheck.Check(FakeSynthesiser.Tone(Samples(Expected)), Characters, Sentences));
+        // Arrange
+        float[] tone = FakeSynthesiser.Tone(Samples(Expected));
+
+        // Act
+        string? result = OutputCheck.Check(tone, Characters, Sentences);
+
+        // Assert
+        Assert.Null(result);
     }
 
     /// <summary>The duration limits 0.5 and 2 times the expected length pass.</summary>
     [Theory]
     [InlineData(0.5)]
     [InlineData(2.0)]
-    public void Duration_limits_pass(double factor)
+    public void Check_DurationLimits_Pass(double factor)
     {
-        Assert.Null(OutputCheck.Check(FakeSynthesiser.Tone(Samples(Expected * factor)), Characters, Sentences));
+        // Arrange
+        float[] tone = FakeSynthesiser.Tone(Samples(Expected * factor));
+
+        // Act
+        string? result = OutputCheck.Check(tone, Characters, Sentences);
+
+        // Assert
+        Assert.Null(result);
     }
 
     /// <summary>Too short or too long gives <c>duration</c>.</summary>
     [Theory]
     [InlineData(0.45)]
     [InlineData(2.1)]
-    public void Duration_out_of_range_gives_duration(double factor)
+    public void Check_DurationOutOfRange_GivesDuration(double factor)
     {
-        Assert.Equal("duration", OutputCheck.Check(FakeSynthesiser.Tone(Samples(Expected * factor)), Characters, Sentences));
+        // Arrange
+        float[] tone = FakeSynthesiser.Tone(Samples(Expected * factor));
+
+        // Act
+        string? result = OutputCheck.Check(tone, Characters, Sentences);
+
+        // Assert
+        Assert.Equal("duration", result);
     }
 
     /// <summary>All zeros gives <c>silent</c>.</summary>
     [Fact]
-    public void Zeros_give_silent()
+    public void Check_Zeros_GivesSilent()
     {
-        Assert.Equal("silent", OutputCheck.Check(new float[Samples(Expected)], Characters, Sentences));
+        // Arrange
+        float[] zeros = new float[Samples(Expected)];
+
+        // Act
+        string? result = OutputCheck.Check(zeros, Characters, Sentences);
+
+        // Assert
+        Assert.Equal("silent", result);
     }
 
     /// <summary>A peak below 0.05 gives <c>silent</c>.</summary>
     [Fact]
-    public void Peak_below_the_limit_gives_silent()
+    public void Check_PeakBelowLimit_GivesSilent()
     {
-        Assert.Equal("silent", OutputCheck.Check(FakeSynthesiser.Tone(Samples(Expected), amplitude: 0.04f), Characters, Sentences));
+        // Arrange
+        float[] quiet = FakeSynthesiser.Tone(Samples(Expected), amplitude: 0.04f);
+
+        // Act
+        string? result = OutputCheck.Check(quiet, Characters, Sentences);
+
+        // Assert
+        Assert.Equal("silent", result);
     }
 
     /// <summary>A loud click in a silent buffer has the peak but too few loud frames: <c>silent</c>.</summary>
     [Fact]
-    public void Too_few_frames_above_minus_40_dBFS_give_silent()
+    public void Check_TooFewFramesAboveMinus40DbFs_GivesSilent()
     {
+        // Arrange
         float[] samples = new float[Samples(Expected)];
         float[] click = FakeSynthesiser.Tone(Samples(0.2), amplitude: 0.9f);
         click.CopyTo(samples, 0);
 
-        Assert.Equal("silent", OutputCheck.Check(samples, Characters, Sentences));
+        // Act
+        string? result = OutputCheck.Check(samples, Characters, Sentences);
+
+        // Assert
+        Assert.Equal("silent", result);
     }
 
     /// <summary>Silence is reported before duration.</summary>
     [Fact]
-    public void Silence_is_reported_before_duration()
+    public void Check_SilenceAndShortDuration_ReportsSilenceFirst()
     {
-        Assert.Equal("silent", OutputCheck.Check(new float[Samples(0.1)], Characters, Sentences));
+        // Arrange
+        float[] shortSilence = new float[Samples(0.1)];
+
+        // Act
+        string? result = OutputCheck.Check(shortSilence, Characters, Sentences);
+
+        // Assert
+        Assert.Equal("silent", result);
     }
 
     private static int Samples(double seconds) => (int)Math.Round(seconds * AudioStore.SampleRate);

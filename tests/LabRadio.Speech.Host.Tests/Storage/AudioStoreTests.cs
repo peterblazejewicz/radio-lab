@@ -21,8 +21,9 @@ public sealed class AudioStoreTests : IDisposable
 
     /// <summary>The profile hash is the SHA-256 of the canonical JSON of its fields.</summary>
     [Fact]
-    public void Profile_hash_is_the_SHA256_of_the_canonical_JSON()
+    public void Hash_Profile_IsSha256OfCanonicalJson()
     {
+        // Arrange
         SynthesisProfile profile = TestAssets.Profile with { Sid = 3, Speed = 1.1 };
         string json =
             "{\"model_sha256\":\"" + new string('1', 64) + "\"," +
@@ -31,13 +32,18 @@ public sealed class AudioStoreTests : IDisposable
             "\"espeak_tree_sha256\":\"" + new string('4', 64) + "\"," +
             "\"front_end_version\":\"1.6.1\",\"sid\":3,\"speed\":1.1}";
 
-        Assert.Equal(Hex(Encoding.UTF8.GetBytes(json)), profile.Hash);
+        // Act
+        string hash = profile.Hash;
+
+        // Assert
+        Assert.Equal(Hex(Encoding.UTF8.GetBytes(json)), hash);
     }
 
     /// <summary>The profile hash changes with each field.</summary>
     [Fact]
-    public void Profile_hash_changes_with_each_field()
+    public void Hash_EachFieldChanged_ChangesHash()
     {
+        // Arrange
         SynthesisProfile p = TestAssets.Profile;
         SynthesisProfile[] changed =
         [
@@ -50,32 +56,44 @@ public sealed class AudioStoreTests : IDisposable
             p with { Speed = 1.05 },
         ];
 
-        Assert.Equal(p.Hash, (p with { }).Hash);
-        Assert.Equal(changed.Length + 1, changed.Select(c => c.Hash).Append(p.Hash).Distinct().Count());
+        // Act
+        string copyHash = (p with { }).Hash;
+        int distinctHashes = changed.Select(c => c.Hash).Append(p.Hash).Distinct().Count();
+
+        // Assert
+        Assert.Equal(p.Hash, copyHash);
+        Assert.Equal(changed.Length + 1, distinctHashes);
     }
 
     /// <summary>The id is the SHA-256 of the profile hash, a line feed and the exact UTF-8 text.</summary>
     [Fact]
-    public void Id_is_the_SHA256_of_profile_hash_and_exact_text()
+    public void KeyFor_ProfileHashAndText_IsSha256OfProfileHashAndExactText()
     {
+        // Arrange
         string profileHash = TestAssets.Profile.Hash;
 
+        // Act
         string id = AudioStore.KeyFor(profileHash, "Tōkyō ");
+        string trimmedId = AudioStore.KeyFor(profileHash, "Tōkyō");
 
+        // Assert
         Assert.Equal(Hex(Encoding.UTF8.GetBytes(profileHash + "\nTōkyō ")), id);
-        Assert.NotEqual(id, AudioStore.KeyFor(profileHash, "Tōkyō"));
+        Assert.NotEqual(id, trimmedId);
         Assert.Matches("^[0-9a-f]{64}$", id);
     }
 
     /// <summary>Save writes the final WAV in the audio folder and leaves no part file.</summary>
     [Fact]
-    public void Save_writes_the_final_file_and_no_part_file()
+    public void Save_Audio_WritesFinalFileAndNoPartFile()
     {
+        // Arrange
         AudioStore store = new(this._stateRoot);
         string id = AudioStore.KeyFor(TestAssets.Profile.Hash, "Hello.");
 
+        // Act
         double seconds = store.Save(id, FakeSynthesiser.Tone(36_000));
 
+        // Assert
         Assert.Equal(1.5, seconds);
         Assert.Equal(Path.Combine(this.AudioDir, id + ".wav"), store.Find(id));
         Assert.Equal([id + ".wav"], Directory.EnumerateFiles(this.AudioDir).Select(Path.GetFileName));
@@ -83,14 +101,17 @@ public sealed class AudioStoreTests : IDisposable
 
     /// <summary>The stored WAV is 24 kHz mono 16-bit PCM.</summary>
     [Fact]
-    public void Stored_wav_is_24_kHz_mono_16_bit_PCM()
+    public void Save_Audio_StoresWav24KhzMono16BitPcm()
     {
+        // Arrange
         AudioStore store = new(this._stateRoot);
         string id = AudioStore.KeyFor(TestAssets.Profile.Hash, "Hello.");
-        store.Save(id, FakeSynthesiser.Tone(2400));
 
+        // Act
+        store.Save(id, FakeSynthesiser.Tone(2400));
         byte[] wav = File.ReadAllBytes(store.Find(id)!);
 
+        // Assert
         Assert.Equal("RIFF", Encoding.ASCII.GetString(wav, 0, 4));
         Assert.Equal(wav.Length - 8, BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(4)));
         Assert.Equal("WAVE", Encoding.ASCII.GetString(wav, 8, 4));
@@ -103,13 +124,18 @@ public sealed class AudioStoreTests : IDisposable
 
     /// <summary>Seconds of a stored file come from its WAV header.</summary>
     [Fact]
-    public void Seconds_come_from_the_wav_header()
+    public void TryGetSeconds_StoredFile_ReadsSecondsFromWavHeader()
     {
+        // Arrange
         AudioStore store = new(this._stateRoot);
         string id = new('a', 64);
         File.WriteAllBytes(Path.Combine(this.AudioDir, id + ".wav"), Wav(sampleRate: 24_000, samples: 12_000));
 
-        Assert.True(store.TryGetSeconds(id, out double seconds));
+        // Act
+        bool found = store.TryGetSeconds(id, out double seconds);
+
+        // Assert
+        Assert.True(found);
         Assert.Equal(0.5, seconds);
     }
 
@@ -122,8 +148,9 @@ public sealed class AudioStoreTests : IDisposable
     [InlineData("zero-block-align")]
     [InlineData("not-riff")]
     [InlineData("no-data")]
-    public void Stored_file_that_does_not_validate_is_absent_and_deleted(string damage)
+    public void TryGetSeconds_StoredFileDoesNotValidate_IsAbsentAndDeleted(string damage)
     {
+        // Arrange
         AudioStore store = new(this._stateRoot);
         string id = new('a', 64);
         string path = Path.Combine(this.AudioDir, id + ".wav");
@@ -151,24 +178,35 @@ public sealed class AudioStoreTests : IDisposable
 
         File.WriteAllBytes(path, wav);
 
-        Assert.False(store.TryGetSeconds(id, out _));
+        // Act
+        bool found = store.TryGetSeconds(id, out _);
+
+        // Assert
+        Assert.False(found);
         Assert.False(File.Exists(path));
     }
 
     /// <summary>A missing id is not found.</summary>
     [Fact]
-    public void Missing_id_is_not_found()
+    public void Find_MissingId_IsNotFound()
     {
+        // Arrange
         AudioStore store = new(this._stateRoot);
 
-        Assert.Null(store.Find(new string('b', 64)));
-        Assert.False(store.TryGetSeconds(new string('b', 64), out _));
+        // Act
+        string? path = store.Find(new string('b', 64));
+        bool found = store.TryGetSeconds(new string('b', 64), out _);
+
+        // Assert
+        Assert.Null(path);
+        Assert.False(found);
     }
 
     /// <summary>Part files are deleted at start-up; final files stay.</summary>
     [Fact]
-    public void Part_files_are_deleted_at_start_up()
+    public void DeletePartFiles_StartUp_DeletesPartFilesAndKeepsFinalFiles()
     {
+        // Arrange
         Directory.CreateDirectory(this.AudioDir);
         string part = Path.Combine(this.AudioDir, new string('c', 64) + ".part");
         string final = Path.Combine(this.AudioDir, new string('d', 64) + ".wav");
@@ -176,8 +214,11 @@ public sealed class AudioStoreTests : IDisposable
         File.WriteAllBytes(final, Wav(24_000, 10));
 
         AudioStore store = new(this._stateRoot);
+
+        // Act
         int deleted = store.DeletePartFiles();
 
+        // Assert
         Assert.Equal(1, deleted);
         Assert.False(File.Exists(part));
         Assert.True(File.Exists(final));

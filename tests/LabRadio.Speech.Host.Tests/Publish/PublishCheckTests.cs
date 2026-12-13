@@ -19,8 +19,9 @@ public sealed class PublishCheckTests : IDisposable
     /// </summary>
     [Fact]
     [Trait("Category", "Publish")]
-    public async Task Linux_arm64_publish_holds_no_espeak_data_and_the_native_librariesAsync()
+    public async Task Publish_LinuxArm64_HoldsNativeLibrariesAndNoEspeakDataAsync()
     {
+        // Arrange
         string project = Path.Combine(RepositoryRoot(), "src", "LabRadio.Speech.Host", "LabRadio.Speech.Host.csproj");
         string publish = Path.Combine(this._output, "publish");
         ProcessStartInfo start = new("dotnet")
@@ -30,12 +31,14 @@ public sealed class PublishCheckTests : IDisposable
             RedirectStandardError = true,
         };
 
+        // Act
         using Process process = Process.Start(start)!;
         Task<string> stdout = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
         Task<string> stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
         await process.WaitForExitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
         string log = await stdout.ConfigureAwait(true) + await stderr.ConfigureAwait(true);
 
+        // Assert
         Assert.True(process.ExitCode == 0, log);
         string[] files = Directory.GetFiles(publish, "*", SearchOption.AllDirectories);
         Assert.DoesNotContain(files, f => f.Contains("espeak-ng-data", StringComparison.OrdinalIgnoreCase));

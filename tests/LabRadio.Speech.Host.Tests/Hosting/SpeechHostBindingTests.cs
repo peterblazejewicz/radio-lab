@@ -13,12 +13,15 @@ public sealed class SpeechHostBindingTests
     [Theory]
     [InlineData("192.0.2.10")]
     [InlineData("0.0.0.0")]
-    public void Non_loopback_bind_address_stops_the_host(string address)
+    public void Start_NonLoopbackBindAddress_StopsTheHost(string address)
     {
+        // Arrange
         using SpeechHostFactory factory = new(settings => settings["LabRadio:BindAddress"] = address);
 
+        // Act
         Exception ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient().Dispose());
 
+        // Assert
         OptionsValidationException validation = Assert.IsType<OptionsValidationException>(Unwrap(ex));
         Assert.Contains("LabRadio:BindAddress", validation.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(address, validation.Message, StringComparison.Ordinal);
@@ -27,27 +30,33 @@ public sealed class SpeechHostBindingTests
 
     /// <summary>A missing speech setting stops the host before it serves.</summary>
     [Fact]
-    public void Missing_speech_setting_stops_the_host()
+    public void Start_MissingSpeechSetting_StopsTheHost()
     {
+        // Arrange
         using SpeechHostFactory factory = new(settings => settings.Remove("LabRadio:Synthesis:HardLimit"));
 
+        // Act
         Exception ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient().Dispose());
 
+        // Assert
         Assert.Contains("LabRadio:Synthesis:HardLimit", Unwrap(ex).Message, StringComparison.Ordinal);
     }
 
     /// <summary>A model file changed by one byte stops start-up naming the file, before the model or the front end loads (FR-013).</summary>
     [Fact]
-    public void Model_file_changed_by_one_byte_stops_start_up_before_the_model_loads()
+    public void Start_ModelFileChangedByOneByte_StopsBeforeModelLoads()
     {
+        // Arrange
         using SpeechHostFactory factory = new(realAssetCheck: true);
         string model = Path.Combine(factory.ModelDir, "model.onnx");
         byte[] bytes = File.ReadAllBytes(model);
         bytes[0] ^= 0x01;
         File.WriteAllBytes(model, bytes);
 
+        // Act
         Exception ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient().Dispose());
 
+        // Assert
         InvalidOperationException check = Assert.IsType<InvalidOperationException>(Unwrap(ex));
         Assert.Contains("model.onnx", check.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(factory.ModelDir, check.Message, StringComparison.Ordinal);
@@ -56,12 +65,15 @@ public sealed class SpeechHostBindingTests
 
     /// <summary>The same asset set unchanged passes the real check and the host serves (control case of the test above).</summary>
     [Fact]
-    public void Matching_asset_set_passes_the_real_check()
+    public void Start_MatchingAssetSet_PassesTheRealCheck()
     {
+        // Arrange
         using SpeechHostFactory factory = new(realAssetCheck: true);
 
+        // Act
         factory.CreateClient().Dispose();
 
+        // Assert
         Assert.True(factory.SynthesiserResolved);
     }
 
