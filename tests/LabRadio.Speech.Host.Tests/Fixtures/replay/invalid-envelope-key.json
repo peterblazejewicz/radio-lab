@@ -1,0 +1,6 @@
+{
+  "synthesiser": "speech",
+  "request": { "op": "speak", "version": 1, "idempotency_key": "bad key!", "payload": { "text": "Hello world." } },
+  "metadata": { "op": "speak", "version": 1 },
+  "reply": { "op": "speak", "version": 1, "idempotency_key": null, "error": { "code": "invalid_envelope", "message": "The envelope is invalid.", "detail": "idempotency_key" } }
+}

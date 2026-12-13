@@ -1,0 +1,18 @@
+<!--
+SPDX-FileCopyrightText: The radio-lab contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Agents.AI" />
+    <PackageReference Include="Microsoft.Agents.AI.A2A" />
+    <PackageReference Include="A2A" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LabRadio.Contracts\LabRadio.Contracts.csproj" />
+    <ProjectReference Include="..\LabRadio.ServiceDefaults\LabRadio.ServiceDefaults.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="LabRadio.Tests" />
+  </ItemGroup>
+</Project>

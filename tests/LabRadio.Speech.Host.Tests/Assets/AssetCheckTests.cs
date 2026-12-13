@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Security.Cryptography;
+using System.Text;
+using LabRadio.Speech.Host.Assets;
+
+namespace LabRadio.Speech.Host.Tests.Assets;
+
+/// <summary>Tests for the start-up asset check (FR-013, contracts/asset-manifest.md).</summary>
+public sealed class AssetCheckTests : IDisposable
+{
+    private static readonly string[] s_modelFiles = ["model.onnx", "voices.bin", "tokens.txt", "LICENSE"];
+
+    private readonly string _root = Directory.CreateTempSubdirectory("labradio-assets-").FullName;
+    private readonly string _modelDir;
+    private readonly string _espeakDir;
+
+    /// <summary>Initializes a new instance of the <see cref="AssetCheckTests"/> class with a small asset set.</summary>
+    public AssetCheckTests()
+    {
+        this._modelDir = Directory.CreateDirectory(Path.Combine(this._root, "model")).FullName;
+        this._espeakDir = Directory.CreateDirectory(Path.Combine(this._root, "espeak-ng-data")).FullName;
+        foreach (string name in s_modelFiles)
+        {
+            File.WriteAllText(Path.Combine(this._modelDir, name), "content of " + name);
+        }
+
+        Directory.CreateDirectory(Path.Combine(this._espeakDir, "voices", "!v"));
+        File.WriteAllText(Path.Combine(this._espeakDir, "en_dict"), "dictionary");
+        File.WriteAllText(Path.Combine(this._espeakDir, "phontab"), "phonemes");
+        File.WriteAllText(Path.Combine(this._espeakDir, "voices", "!v", "f1"), "variant");
+    }
+
+    /// <inheritdoc/>
+    public void Dispose() => Directory.Delete(this._root, recursive: true);
+
+    /// <summary>Files that match the manifest pass.</summary>
+    [Fact]
+    public void Matching_files_pass()
+    {
+        AssetCheck.Verify(this.Manifest(), this._modelDir, this._espeakDir);
+    }
+
+    /// <summary>A missing model file stops the check and names the file.</summary>
+    [Fact]
+    public void Missing_file_stops_the_check_and_names_it()
+    {
+        AssetManifest manifest = this.Manifest();
+        File.Delete(Path.Combine(this._modelDir, "voices.bin"));
+
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
+
+        Assert.Contains("voices.bin", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(this._root, ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A model file changed by one byte stops the check and names the file.</summary>
+    [Fact]
+    public void Model_file_changed_by_one_byte_stops_the_check_and_names_it()
+    {
+        AssetManifest manifest = this.Manifest();
+        ChangeOneByte(Path.Combine(this._modelDir, "model.onnx"));
+
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
+
+        Assert.Contains("model.onnx", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A data file changed by one byte stops the check and names the tree.</summary>
+    [Fact]
+    public void Data_file_changed_by_one_byte_stops_the_check()
+    {
+        AssetManifest manifest = this.Manifest();
+        ChangeOneByte(Path.Combine(this._espeakDir, "voices", "!v", "f1"));
+
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
+
+        Assert.Contains("espeak-ng-data", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A missing data file stops the check.</summary>
+    [Fact]
+    public void Missing_data_file_stops_the_check()
+    {
+        AssetManifest manifest = this.Manifest();
+        File.Delete(Path.Combine(this._espeakDir, "phontab"));
+
+        Assert.Throws<InvalidOperationException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
+    }
+
+    /// <summary>The tree hash is the SHA-256 of sorted lines "relative path with '/', tab, file SHA-256, line feed".</summary>
+    [Fact]
+    public void Tree_hash_follows_the_manifest_contract()
+    {
+        string expected = Sha256Hex(Encoding.UTF8.GetBytes(
+            "en_dict\t" + this.FileHash("en_dict") + "\n" +
+            "phontab\t" + this.FileHash("phontab") + "\n" +
+            "voices/!v/f1\t" + this.FileHash(Path.Combine("voices", "!v", "f1")) + "\n"));
+
+        Assert.Equal(expected, AssetCheck.TreeHash(this._espeakDir));
+    }
+
+    /// <summary>The embedded manifest is the tracked one: four model files and a tree hash, all pinned.</summary>
+    [Fact]
+    public void Embedded_manifest_holds_the_pinned_model_files_and_tree()
+    {
+        AssetManifest manifest = AssetManifest.LoadEmbedded();
+
+        Assert.Equal(s_modelFiles.Order(StringComparer.Ordinal), manifest.ModelFiles.Keys.Order(StringComparer.Ordinal));
+        Assert.All(manifest.ModelFiles.Values.Append(manifest.EspeakTreeSha256), h => Assert.Matches("^[0-9a-f]{64}$", h));
+    }
+
+    private static void ChangeOneByte(string path)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        bytes[0] ^= 0x01;
+        File.WriteAllBytes(path, bytes);
+    }
+
+    private static string Sha256Hex(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
+
+    private string FileHash(string relative) => Sha256Hex(File.ReadAllBytes(Path.Combine(this._espeakDir, relative)));
+
+    private AssetManifest Manifest()
+    {
+        StringBuilder files = new();
+        foreach (string name in s_modelFiles)
+        {
+            string hash = Sha256Hex(File.ReadAllBytes(Path.Combine(this._modelDir, name)));
+            files.Append(files.Length == 0 ? string.Empty : ",").Append("{\"from\":\"m/").Append(name).Append("\",\"sha256\":\"").Append(hash).Append("\"}");
+        }
+
+        string json = $$"""
+            {
+              "version": 1,
+              "assets": [
+                { "name": "m", "url": "https://example.org/m.tar.bz2", "sha256": "{{new string('0', 64)}}", "format": "tar.bz2", "target": "model",
+                  "files": [{{files}}] },
+                { "name": "e", "url": "https://example.org/e.zip", "sha256": "{{new string('0', 64)}}", "format": "zip", "target": "espeak-ng-data",
+                  "tree": { "from": "x/espeak-ng-data/", "sha256": "{{AssetCheck.TreeHash(this._espeakDir)}}" } }
+              ]
+            }
+            """;
+        return AssetManifest.Parse(json);
+    }
+}

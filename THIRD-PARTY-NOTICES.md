@@ -7,13 +7,21 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 | Package | Version | Licence | Used by |
 |---|---|---|---|
 | `Microsoft.Agents.AI`, `Microsoft.Agents.AI.Workflows` | 1.29.0 | MIT | all agents |
-| `Microsoft.Agents.AI.A2A`, `Microsoft.Agents.AI.Hosting.A2A.AspNetCore` | 1.29.0-rc1; 1.29.0-preview.261207.1 (as in lab-radio.md §7.1) | MIT | all agents |
+| `Microsoft.Agents.AI.A2A`, `Microsoft.Agents.AI.Hosting.A2A`, `Microsoft.Agents.AI.Hosting.A2A.AspNetCore` | 1.29.0-rc1; 1.29.0-preview.261207.1 (as in lab-radio.md §7.1) | MIT | all agents |
 | `Microsoft.Extensions.AI.OpenAI` | 11.0.1 (the version MAF pins) | MIT | director host (writer `IChatClient`) |
 | `A2A`, `A2A.AspNetCore` | 1.0.0-preview4 | Apache-2.0 | all agents |
 | `ModelContextProtocol`, `.Core`, `.AspNetCore` | 2.4.0 (the version MAF pins) | Apache-2.0 (parts MIT) | director host (MCP server tools, from M4) |
 | `org.k2fsa.sherpa.onnx` | 2.0.4 | Apache-2.0 | speech host |
 | **`com.github.csukuangfj.piper.phonemize`** | 1.6.1 | **GPL-3.0-or-later** | **speech host only** |
 | `Microsoft.Agents.AI.Abstractions` | 1.29.0 | MIT | all agents |
+| `OpenTelemetry`, `.Extensions.Hosting`, `.Exporter.OpenTelemetryProtocol` | 1.21.0 | Apache-2.0 | both hosts (shared service defaults) |
+| `System.Text.Json` | 11.0.1 (transitive pin, the version MAF needs) | MIT | all projects |
+| `Roslynator.Analyzers` | 5.0.1 | Apache-2.0 | build (analyser, not shipped) |
+| `xunit.v3.mtp-v2` | 4.0.4 | Apache-2.0 | test projects |
+| `Microsoft.AspNetCore.Mvc.Testing` | 10.0.16 | MIT | test projects |
+| `Microsoft.Extensions.TimeProvider.Testing` | 10.0.0 | MIT | test projects |
+| `OpenTelemetry.Exporter.InMemory` | 1.21.0 | Apache-2.0 | test projects |
+| `SharpZipLib` | 1.4.2 | MIT | fetch tool only (`tools/fetch-assets.cs`, not shipped) |
 | `DotNetG2P.MeCab` (M8 stretch candidate, if used) | not pinned | to be checked before use | pairs readings (M8) |
 
 The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later combined work. This repository publishes source only.

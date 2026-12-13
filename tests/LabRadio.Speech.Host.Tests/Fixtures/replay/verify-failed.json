@@ -1,0 +1,6 @@
+{
+  "synthesiser": "silence",
+  "request": { "op": "speak", "version": 1, "idempotency_key": "replay-014", "payload": { "text": "Good morning." } },
+  "metadata": { "op": "speak", "version": 1 },
+  "reply": { "op": "speak", "version": 1, "idempotency_key": "replay-014", "error": { "code": "verify_failed", "message": "The synthesised audio failed its check.", "detail": "silent" } }
+}

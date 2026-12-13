@@ -1,0 +1,90 @@
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using A2A;
+using A2A.AspNetCore;
+using LabRadio.Contracts;
+using LabRadio.ServiceDefaults.Authentication;
+using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.ServiceDefaults.Telemetry;
+using LabRadio.Speech.Host.Agent;
+using LabRadio.Speech.Host.Assets;
+using LabRadio.Speech.Host.Configuration;
+using LabRadio.Speech.Host.FrontEnd;
+using LabRadio.Speech.Host.Hosting;
+using LabRadio.Speech.Host.Storage;
+using LabRadio.Speech.Host.Synthesis;
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.Options;
+
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+builder.AddLabRadioHostSettings();
+builder.AddSpeechSettings();
+builder.AddLabRadioTelemetry(SpeechAgent.AgentName);
+builder.Services.AddControlTokenAuthentication();
+builder.Services.AddSingleton(TimeProvider.System);
+
+// Start-up chain (resolved below, before serving). The synthesis profile runs the asset hash check (FR-013); the front
+// end and the model resolve the profile first, so no native code touches an asset before its hash is checked.
+builder.Services.AddSingleton(_ => AssetManifest.LoadEmbedded());
+builder.Services.AddSingleton(sp =>
+{
+    SpeechSettings settings = sp.GetRequiredService<IOptions<SpeechSettings>>().Value;
+    AssetManifest manifest = sp.GetRequiredService<AssetManifest>();
+    AssetCheck.Verify(manifest, settings.ModelDir, settings.EspeakDataDir);
+    return SynthesisProfile.From(manifest, PiperFrontEnd.Version, settings.Sid, settings.Speed);
+});
+builder.Services.AddSingleton(sp =>
+{
+    _ = sp.GetRequiredService<SynthesisProfile>();
+    SpeechSettings settings = sp.GetRequiredService<IOptions<SpeechSettings>>().Value;
+    PiperFrontEnd.Initialize(settings.EspeakDataDir);
+    return new WordCheck(PiperFrontEnd.Phonemize, TokenMap.Load(Path.Combine(settings.ModelDir, "tokens.txt")));
+});
+builder.Services.AddSingleton<ISynthesiser>(sp =>
+{
+    _ = sp.GetRequiredService<SynthesisProfile>();
+    return new KokoroSynthesiser(sp.GetRequiredService<IOptions<SpeechSettings>>().Value);
+});
+builder.Services.AddSingleton(sp => new AudioStore(sp.GetRequiredService<IOptions<HostSettings>>().Value.StateRoot));
+builder.Services.AddSingleton(sp =>
+{
+    string profileHash = sp.GetRequiredService<SynthesisProfile>().Hash;
+    SpeechSettings settings = sp.GetRequiredService<IOptions<SpeechSettings>>().Value;
+
+    // Past the hard limit: FailFast, not Exit, because Exit runs teardown, which can block while a thread is inside the native call.
+    return new SpeechService(
+        sp.GetRequiredService<WordCheck>(),
+        sp.GetRequiredService<ISynthesiser>(),
+        sp.GetRequiredService<AudioStore>(),
+        profileHash,
+        settings.MaxCharacters,
+        settings.HardLimit,
+        sp.GetRequiredService<TimeProvider>(),
+        sp.GetRequiredService<ILogger<SpeechService>>(),
+        () => Environment.FailFast("speak: a synthesis call outlived the hard limit."));
+});
+builder.Services.AddKeyedSingleton<AIAgent>(SpeechAgent.AgentName, (sp, _) =>
+    new SpeechAgent(sp.GetRequiredService<SpeechService>()).AsBuilder().UseOpenTelemetry().Build());
+builder.AddA2AServer(SpeechAgent.AgentName, options => options.ServerOptions = new A2AServerOptions { SupportsStreaming = false });
+
+WebApplication app = builder.Build();
+
+// Settings, then the asset check (FR-013), then the front end and the model, before the host serves; a failure stops start-up.
+_ = app.Services.GetRequiredService<IOptions<HostSettings>>().Value;
+SpeechSettings speechSettings = app.Services.GetRequiredService<IOptions<SpeechSettings>>().Value;
+_ = app.Services.GetRequiredService<SpeechService>();
+app.Services.GetRequiredService<AudioStore>().DeletePartFiles();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapA2AHttpJson(SpeechAgent.AgentName, SpeechEnvelope.AgentPath).RequireAuthorization();
+app.MapWellKnownAgentCard(AgentCardFactory.Create(speechSettings.PublicBaseUrl), SpeechEnvelope.AgentPath).RequireAuthorization();
+app.MapGet("/audio/{id}", (string id, AudioStore store) =>
+        !SpeechEnvelopeCodec.IsValidId(id) ? Results.BadRequest()
+        : store.Find(id) is string path ? Results.File(path, "audio/wav")
+        : Results.NotFound())
+    .RequireAuthorization();
+
+app.Run();

@@ -1,0 +1,6 @@
+{
+  "synthesiser": "empty",
+  "request": { "op": "speak", "version": 1, "idempotency_key": "replay-015", "payload": { "text": "Good evening." } },
+  "metadata": { "op": "speak", "version": 1 },
+  "reply": { "op": "speak", "version": 1, "idempotency_key": "replay-015", "error": { "code": "synthesis_failed", "message": "The engine returned no samples." } }
+}
