@@ -4,7 +4,7 @@ Rules for every agent and every human contributor of this repository.
 
 | | |
 |---|---|
-| Version | 1.8.1 |
+| Version | 1.9.0 |
 | Date | 2026-12-13 |
 
 ## Documents
@@ -24,6 +24,7 @@ Rules for every agent and every human contributor of this repository.
 - A.4 `dotnet build` and `dotnet test` are the gate. Editor and language-server diagnostics help; they do not replace the gate.
 - A.5 Skills by phase. Specify, clarify, plan and tasks: the Spec Kit skills only; the agent-skills spec, planning and idea skills are not used here (A.1). Plan research: the local knowledge base first (rule 5.7), then Microsoft Learn (the `microsoft-docs` plugin) for MAF, A2A and .NET APIs (A.3). Implement: `cupid:guard` runs before the first edit (a mandatory `before_implement` hook in `.specify/extensions.yml`); tests first (`agent-skills:test-driven-development` and the .NET test skills, for example `code-testing`); C# work with `csharp-expert` and `csharp-refactoring`; tests follow the constitution's "Test style" (MAF naming and Arrange/Act/Assert comments), also outside Spec Kit. Review: `cupid:review` runs after implement (a mandatory `after_implement` hook); `agent-skills:code-review-and-quality` is offered as an optional hook.
 - A.6 MAF pattern guide. The vendored `agent-framework-builder-dotnet` skill (Microsoft, MIT) is required in plan research and in implement before a MAF pattern, package or API is chosen; check its advice against the pinned packages (A.3). The decision document and the specification win over it: no Azure or Foundry defaults and no harness agent unless the decision document chooses them. Vendored skills are pinned by upstream tag, commit and per-file SHA-256 in `.claude/skills/vendored-skills.json` and are never edited; a MAF upgrade re-vendors the skill from the matching release tag in the same commit.
+- A.7 Formatting. `.editorconfig` is the rule source; C# files are UTF-8 with BOM. Format by hand with `dotnet format LabRadio.slnx` (or one project file) before staging; stage the files it changed with the change that caused them. A Release build runs `dotnet format --verify-no-changes` on each project before it compiles (`Directory.Build.targets`) and fails on a file that is not formatted; it never rewrites a file, so the gate and the staged-copy check build exactly what is committed, and parallel builds do not change files that other agents edit.
 
 ## Writing rules
 
