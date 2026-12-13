@@ -105,6 +105,34 @@ public sealed class OutputCheckTests
         Assert.Equal("silent", result);
     }
 
+    /// <summary>A quiet tone at -42 dBFS, 2 dB below the -40 dBFS frame floor, does not count as loud and gives <c>silent</c>.</summary>
+    [Fact]
+    public void Check_ToneBelowFrameFloor_GivesSilent()
+    {
+        // Arrange
+        float[] samples = ClickThenTone(-42);
+
+        // Act
+        string? result = OutputCheck.Check(samples, Characters, Sentences);
+
+        // Assert
+        Assert.Equal("silent", result);
+    }
+
+    /// <summary>A quiet tone at -38 dBFS, 2 dB above the -40 dBFS frame floor, counts as loud and passes.</summary>
+    [Fact]
+    public void Check_ToneAboveFrameFloor_Passes()
+    {
+        // Arrange
+        float[] samples = ClickThenTone(-38);
+
+        // Act
+        string? result = OutputCheck.Check(samples, Characters, Sentences);
+
+        // Assert
+        Assert.Null(result);
+    }
+
     /// <summary>Silence is reported before duration.</summary>
     [Fact]
     public void Check_SilenceAndShortDuration_ReportsSilenceFirst()
@@ -117,6 +145,15 @@ public sealed class OutputCheckTests
 
         // Assert
         Assert.Equal("silent", result);
+    }
+
+    // A 0.2 s click passes the peak check; the rest is a tone whose RMS is the given level (sine RMS = amplitude / sqrt 2).
+    private static float[] ClickThenTone(double rmsDbfs)
+    {
+        float amplitude = (float)(Math.Pow(10, rmsDbfs / 20) * Math.Sqrt(2));
+        float[] samples = FakeSynthesiser.Tone(Samples(Expected), amplitude);
+        FakeSynthesiser.Tone(Samples(0.2), amplitude: 0.9f).CopyTo(samples, 0);
+        return samples;
     }
 
     private static int Samples(double seconds) => (int)Math.Round(seconds * AudioStore.SampleRate);
