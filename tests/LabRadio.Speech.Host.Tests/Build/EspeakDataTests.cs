@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: The radio-lab contributors
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 namespace LabRadio.Speech.Host.Tests.Build;

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: The radio-lab contributors
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
@@ -45,7 +45,7 @@ internal sealed class DirectorSettings
     /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The failure messages; empty when every setting is valid.</returns>
-    internal List<string> Populate(Microsoft.Extensions.Configuration.IConfiguration configuration)
+    internal List<string> Populate(IConfiguration configuration)
     {
         List<string> failures = [];
 

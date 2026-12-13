@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: The radio-lab contributors
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Security.Cryptography;

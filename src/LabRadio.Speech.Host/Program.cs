@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: The radio-lab contributors
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using A2A;
@@ -64,7 +64,7 @@ builder.Services.AddSingleton(sp =>
         sp.GetRequiredService<ILogger<SpeechService>>(),
         () => Environment.FailFast("speak: a synthesis call outlived the hard limit."));
 });
-builder.Services.AddKeyedSingleton<AIAgent>(SpeechAgent.AgentName, (sp, _) =>
+builder.Services.AddKeyedSingleton(SpeechAgent.AgentName, (sp, _) =>
     new SpeechAgent(sp.GetRequiredService<SpeechService>()).AsBuilder().UseOpenTelemetry().Build());
 builder.AddA2AServer(SpeechAgent.AgentName, options => options.ServerOptions = new A2AServerOptions { SupportsStreaming = false });
 
