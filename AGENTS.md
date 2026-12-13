@@ -4,7 +4,7 @@ Rules for every agent and every human contributor of this repository.
 
 | | |
 |---|---|
-| Version | 1.8.0 |
+| Version | 1.8.1 |
 | Date | 2026-12-13 |
 
 ## Documents
@@ -18,7 +18,7 @@ Rules for every agent and every human contributor of this repository.
 
 ## Agent workflow
 
-- A.1 Spec Kit alone writes specification, plan and task files, under `specs/`: one feature per milestone (001 = M0). Spec Kit creates no branches. `/speckit-implement` commits each phase that stands alone (Setup with Foundational, then each user story) when its delivery gate passes (constitution, "Delivery cadence"), under rule 8: staged by explicit path, hooks run, never pushed. It makes no commit when the plan, the tasks or the implement input says so; a hook failure stops the run.
+- A.1 Spec Kit alone writes specification, plan and task files, under `specs/`: one feature per milestone (001 = M0). Spec Kit creates no branches. `/speckit-implement` commits each phase that stands alone (Setup with Foundational, then each user story, then Polish) when its delivery gate passes (constitution, "Delivery cadence"), under rule 8: staged by explicit path, hooks run, never pushed. It makes no commit when the plan, the tasks or the implement input says so; a hook failure stops the run.
 - A.2 Of the installed Spec Kit extensions, `bug` is used from M1. `assess` is not used: the decision document is the intake.
 - A.3 Check every MAF, A2A and .NET API against the pinned package version (official documentation or the package source), not against memory.
 - A.4 `dotnet build` and `dotnet test` are the gate. Editor and language-server diagnostics help; they do not replace the gate.

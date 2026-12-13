@@ -168,7 +168,7 @@ Rationale: the radio exists only within the terms of its sources.
 - **Commit gate.** `reuse lint` passes; `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7);
   the leak check passes (AGENTS.md 8.3, rule 11).
 - **Delivery cadence.** `/speckit-implement` commits each phase that stands alone (Setup with
-  Foundational, then each user story) after its delivery gate passes: the done gate, the commit
+  Foundational, then each user story, then Polish) after its delivery gate passes: the done gate, the commit
   gate and the leak hook. It stages by explicit path, writes the message by AGENTS.md 8.7,
   creates no branch and never pushes (AGENTS.md A.1, rule 8). It makes no commit when the plan,
   the tasks or the implement input says so. A hook failure stops the run.
@@ -196,4 +196,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-13
+**Version**: 1.1.1 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-13
