@@ -1,0 +1,285 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "digits-01",
+      "kind": "digits",
+      "text": "The hall seats 1,200 guests and the line has 35 people."
+    },
+    {
+      "id": "digits-02",
+      "kind": "digits",
+      "text": "Route 66 carries about 4,500 cars and 120 trucks a day."
+    },
+    {
+      "id": "digits-03",
+      "kind": "digits",
+      "text": "The ferry holds 250 passengers on each of its 3 decks."
+    },
+    {
+      "id": "digits-04",
+      "kind": "digits",
+      "text": "A ticket costs 12 euros and the show lasts 95 minutes."
+    },
+    {
+      "id": "digits-05",
+      "kind": "digits",
+      "text": "Rainfall reached 48 millimeters, the most since 2019."
+    },
+    {
+      "id": "digits-06",
+      "kind": "digits",
+      "text": "The library added 3,000 books and 14 new desks."
+    },
+    {
+      "id": "date-01",
+      "kind": "date",
+      "text": "The vote was held on Dec. 13 in Tokyo."
+    },
+    {
+      "id": "date-02",
+      "kind": "date",
+      "text": "The festival ends on Jan. 2 after eight days."
+    },
+    {
+      "id": "date-03",
+      "kind": "date",
+      "text": "Parliament meets again on Feb. 28 to debate the budget."
+    },
+    {
+      "id": "date-04",
+      "kind": "date",
+      "text": "The harbor reopens on Sept. 9, officials said."
+    },
+    {
+      "id": "date-05",
+      "kind": "date",
+      "text": "The exhibit runs from Oct. 1 to Nov. 30 in Osaka."
+    },
+    {
+      "id": "date-06",
+      "kind": "date",
+      "text": "The treaty was signed on March 3, 1995."
+    },
+    {
+      "id": "abbreviation-01",
+      "kind": "abbreviation",
+      "text": "Gov. Hayashi opened the new bridge on Monday."
+    },
+    {
+      "id": "abbreviation-02",
+      "kind": "abbreviation",
+      "text": "The U.S. delegation arrived in Tokyo on Friday."
+    },
+    {
+      "id": "abbreviation-03",
+      "kind": "abbreviation",
+      "text": "Acme Corp. announced a new plant near Nagoya."
+    },
+    {
+      "id": "abbreviation-04",
+      "kind": "abbreviation",
+      "text": "Her seat is No. 7 in the second row."
+    },
+    {
+      "id": "abbreviation-05",
+      "kind": "abbreviation",
+      "text": "Dr. Mori and Sen. Aoki spoke at the forum."
+    },
+    {
+      "id": "abbreviation-06",
+      "kind": "abbreviation",
+      "text": "The U.K. and Japan agreed to extend the pact."
+    },
+    {
+      "id": "name-01",
+      "kind": "name",
+      "text": "The ferry from Ōsaka arrives at noon."
+    },
+    {
+      "id": "name-02",
+      "kind": "name",
+      "text": "Rail service to Tōkyō resumed on Tuesday."
+    },
+    {
+      "id": "name-03",
+      "kind": "name",
+      "text": "Visitors crowded the temples of Kyōto this weekend."
+    },
+    {
+      "id": "name-04",
+      "kind": "name",
+      "text": "The port of Kōbe handled more cargo than last year."
+    },
+    {
+      "id": "name-05",
+      "kind": "name",
+      "text": "Snow fell early in Sapporo this season."
+    },
+    {
+      "id": "name-06",
+      "kind": "name",
+      "text": "A memorial service was held in Hiroshima on Sunday."
+    },
+    {
+      "id": "name-07",
+      "kind": "name",
+      "text": "The museum in Nagasaki added a new wing."
+    },
+    {
+      "id": "name-08",
+      "kind": "name",
+      "text": "A new tram line opened in Yokohama on Thursday."
+    },
+    {
+      "id": "name-09",
+      "kind": "name",
+      "text": "The airport in Fukuoka extended its opening hours."
+    },
+    {
+      "id": "name-10",
+      "kind": "name",
+      "text": "Flood barriers were tested in Sendai on Wednesday."
+    },
+    {
+      "id": "name-11",
+      "kind": "name",
+      "text": "Tourists fed the deer in Nara after the rain."
+    },
+    {
+      "id": "name-12",
+      "kind": "name",
+      "text": "A craft fair filled the old streets of Kamakura."
+    },
+    {
+      "id": "name-13",
+      "kind": "name",
+      "text": "Harvests in Hokkaidō were larger than expected."
+    },
+    {
+      "id": "name-14",
+      "kind": "name",
+      "text": "Hot springs near Ōita drew record crowds in winter."
+    },
+    {
+      "id": "name-15",
+      "kind": "name",
+      "text": "Rice growers in Niigata reported a strong year."
+    },
+    {
+      "id": "name-16",
+      "kind": "name",
+      "text": "A coral survey began off Okinawa on Monday."
+    },
+    {
+      "id": "name-17",
+      "kind": "name",
+      "text": "The exhibit covers pottery from the Heian era."
+    },
+    {
+      "id": "name-18",
+      "kind": "name",
+      "text": "The Meiji era brought new rail lines to the coast."
+    },
+    {
+      "id": "name-19",
+      "kind": "name",
+      "text": "A Mr. Itō asked about the schedule at the desk."
+    },
+    {
+      "id": "name-20",
+      "kind": "name",
+      "text": "A Mr. Suzuki called the council office twice."
+    },
+    {
+      "id": "two_sentence-01",
+      "kind": "two_sentence",
+      "text": "Heavy rain closed two bridges near Osaka on Tuesday. Crews cleared the roads by evening, and officials said that all ferry services would run on time again tomorrow morning, after a night of repairs along the coast and a full safety check of every pier."
+    },
+    {
+      "id": "two_sentence-02",
+      "kind": "two_sentence",
+      "text": "The city council approved a new tram line on Monday. Work will start in March, and the first trains should carry passengers by the end of next year, according to the transport office, which also promised new bus links to the harbor and the university."
+    },
+    {
+      "id": "two_sentence-03",
+      "kind": "two_sentence",
+      "text": "A rice harvest festival drew 5,000 visitors to Niigata. Organizers said that the event raised funds for a new school library and will return next autumn, when the town plans to add a food market, a parade of old tractors and a concert on the riverbank."
+    },
+    {
+      "id": "two_sentence-04",
+      "kind": "two_sentence",
+      "text": "Tokyo shares closed higher on Friday after a strong report. Traders said that exports grew faster than expected, and the yen held steady against the dollar, while investors waited for a decision on interest rates due early next week from the central bank."
+    },
+    {
+      "id": "two_sentence-05",
+      "kind": "two_sentence",
+      "text": "The national museum opened a new wing on Thursday. Guests can see pottery from the Heian era, and entry is free for children under twelve until spring, and a guided tour in English starts every afternoon at the main hall, the staff said."
+    },
+    {
+      "id": "two_sentence-06",
+      "kind": "two_sentence",
+      "text": "Snow delayed flights at Sapporo airport on Wednesday. Staff cleared two runways by noon, and airlines expect a normal schedule on Thursday morning, though a few late trains from the city may still run slower than usual until the tracks are checked."
+    },
+    {
+      "id": "two_sentence-07",
+      "kind": "two_sentence",
+      "text": "A new bakery opened in Nagoya on Saturday. Owners said that the shop will sell fresh bread from five in the morning, and a line of about 80 people waited outside before the doors opened to the public, and the owners hope to hire six more staff before the spring holidays begin."
+    },
+    {
+      "id": "two_sentence-08",
+      "kind": "two_sentence",
+      "text": "Two ferries were delayed by strong wind near Nagasaki on Monday. Port staff said that the sea should calm by evening, and passengers may change their tickets at no cost until the end of the week, the port office added, while a shuttle bus will link the terminal with the station for guests."
+    },
+    {
+      "id": "two_sentence-09",
+      "kind": "two_sentence",
+      "text": "The school board in Sendai approved a plan to repair 12 classrooms. Work will begin during the summer break, and the board expects every room to reopen before the new term starts in September, and parents will receive a letter that lists the dates of each repair and the new classroom numbers."
+    },
+    {
+      "id": "two_sentence-10",
+      "kind": "two_sentence",
+      "text": "A library in Kyōto began lending tablets to readers on Tuesday. Staff said that 60 devices are ready for use, and members may keep one for two weeks if no other reader has asked for it, and the library will offer a short training class on Saturday for readers who are new to tablets and need help."
+    },
+    {
+      "id": "two_sentence-11",
+      "kind": "two_sentence",
+      "text": "Farmers in Hokkaidō reported a good potato harvest this year. Prices at the market fell by 4%, and traders said that the lower cost should reach shops in the capital within a few days, adding that the early frost did less harm to the crop than first feared in several northern districts."
+    },
+    {
+      "id": "two_sentence-12",
+      "kind": "two_sentence",
+      "text": "A bus line between Kōbe and Osaka will run every ten minutes from Monday. The operator said that the change follows a survey of 3,000 riders, and extra buses will serve the stadium on match days, and the first week of the new timetable will be free of charge for riders who hold a monthly pass."
+    },
+    {
+      "id": "two_sentence-13",
+      "kind": "two_sentence",
+      "text": "Engineers finished a safety check on the old bridge in Yokohama on Friday. The bridge will stay open to cars and bicycles, though trucks must use the harbor road until a second inspection is complete in March, the city office said, and a notice board at both ends of the bridge will list every change."
+    },
+    {
+      "id": "two_sentence-14",
+      "kind": "two_sentence",
+      "text": "A small earthquake shook parts of Niigata early on Wednesday. No injuries were reported, and railway staff checked the tracks before the first trains left, so most morning services ran only a few minutes late, while local radio asked residents to keep water and flashlights ready in case of a stronger aftershock."
+    },
+    {
+      "id": "two_sentence-15",
+      "kind": "two_sentence",
+      "text": "The mayor of Fukuoka opened a new park beside the river on Sunday. The park has a playground, a cycling path and 200 young trees, and the city plans to add a small cafe, a pond and a stage before the end of next year, the mayor said, if the budget committee agrees in January."
+    },
+    {
+      "id": "two_sentence-16",
+      "kind": "two_sentence",
+      "text": "Heavy snow closed a mountain road near Sapporo on Thursday night. Crews worked until dawn to clear the lanes, and police asked drivers to use the main highway, which stayed open, until the weather improves later today or tomorrow, while a shuttle service carries stranded visitors from the mountain hotel to the nearest rail station at no cost."
+    },
+    {
+      "id": "two_sentence-17",
+      "kind": "two_sentence",
+      "text": "A festival of lanterns lit the streets of Kamakura on Saturday evening. Organizers said that about 9,000 guests came from nearby towns, and the event raised funds for the repair of two old wooden gates, a footbridge and a small shrine garden, and the council thanked the 120 volunteers who cleaned the paths."
+    },
+    {
+      "id": "two_sentence-18",
+      "kind": "two_sentence",
+      "text": "The airport in Okinawa added three new flights to Tokyo on Friday. Airline staff said that the extra seats should help during the holiday season, and fares for the new route start at ¥12,000 for adults, with lower prices for children and seniors, and the airline said that one morning flight and one evening flight will run daily."
+    }
+  ]
+}
