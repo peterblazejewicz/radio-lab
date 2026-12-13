@@ -33,6 +33,9 @@ internal sealed class DirectorTestHost : IDisposable
     /// <summary>Gets the services of the host.</summary>
     public IServiceProvider Services => this._app.Services;
 
+    /// <summary>The placeholder node name of the speaker sink in the test configuration.</summary>
+    public const string SinkName = "test.speaker-sink:0";
+
     /// <summary>A complete, valid configuration of the director host.</summary>
     /// <param name="stateRoot">The state root folder.</param>
     /// <param name="speechBaseUrl">The speech base URL.</param>
@@ -45,6 +48,7 @@ internal sealed class DirectorTestHost : IDisposable
         values["LabRadio:Speech:CallBudget"] = "00:00:30";
         values["LabRadio:Speech:DownloadTimeout"] = "00:00:05";
         values["LabRadio:Playback:LeadIn"] = "00:00:00.7";
+        values["LabRadio:Playback:Sink"] = SinkName;
         return values;
     }
 
@@ -53,17 +57,19 @@ internal sealed class DirectorTestHost : IDisposable
     /// <param name="player">The fake process runner.</param>
     /// <param name="time">The clock; null keeps the system clock.</param>
     /// <param name="configure">More changes to the builder, for example more telemetry.</param>
+    /// <param name="isLinux">The OS seam of the player choice; null chooses the PipeWire player, so the fake process runner is used on any OS.</param>
     /// <returns>The running host.</returns>
     public static async Task<DirectorTestHost> StartAsync(
         IDictionary<string, string?> values,
         IProcessRunner player,
         TimeProvider? time = null,
-        Action<WebApplicationBuilder>? configure = null)
+        Action<WebApplicationBuilder>? configure = null,
+        bool? isLinux = null)
     {
         ListLoggerProvider logs = new();
         WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values);
         builder.Logging.AddProvider(logs);
-        builder.AddDirector();
+        builder.AddDirector(isLinux ?? true);
         builder.Services.AddSingleton(player);
         if (time is not null)
         {
@@ -84,18 +90,20 @@ internal sealed class DirectorTestHost : IDisposable
     /// <param name="time">The clock.</param>
     /// <param name="adjust">Changes to the configuration values.</param>
     /// <param name="configure">More changes to the builder.</param>
+    /// <param name="isLinux">The OS seam of the player choice; null chooses the PipeWire player, so the fake process runner is used on any OS.</param>
     /// <returns>The running host.</returns>
     public static Task<DirectorTestHost> StartAsync(
         Uri speechBaseUrl,
         IProcessRunner player,
         TimeProvider? time = null,
         Action<IDictionary<string, string?>>? adjust = null,
-        Action<WebApplicationBuilder>? configure = null)
+        Action<WebApplicationBuilder>? configure = null,
+        bool? isLinux = null)
     {
         string stateRoot = Directory.CreateTempSubdirectory("labradio-director-").FullName;
         Dictionary<string, string?> values = ValidConfig(stateRoot, speechBaseUrl);
         adjust?.Invoke(values);
-        return StartAsync(values, player, time, configure);
+        return StartAsync(values, player, time, configure, isLinux);
     }
 
     /// <summary>Calls <c>POST /control/ident</c> with the control token.</summary>

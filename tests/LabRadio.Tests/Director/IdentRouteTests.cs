@@ -44,7 +44,7 @@ public sealed class IdentRouteTests : IAsyncLifetime
         Assert.Null(reason);
         Assert.Equal(IdentText, Assert.Single(this._server.Calls).Text);
         Assert.Equal(2, player.Starts.Count);
-        string played = player.Starts[1].Arguments[0];
+        string played = player.Starts[1].Arguments[^1];
         Assert.StartsWith(Path.Combine(host.StateRoot, "audio"), played, StringComparison.Ordinal);
         Assert.EndsWith(".wav", played, StringComparison.Ordinal);
         Assert.Single(OutcomeLines(host));

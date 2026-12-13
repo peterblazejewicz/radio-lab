@@ -19,6 +19,14 @@ SPDX-License-Identifier: Apache-2.0
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <!-- Release builds map the repository root to /_/ and embed no Source Link map or commit hash, so assemblies and .pdb
+       files hold no absolute build path and no repository URL. -->
+  <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
+    <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+    <DeterministicSourcePaths>true</DeterministicSourcePaths>
+    <EnableSourceLink>false</EnableSourceLink>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Roslynator.Analyzers" PrivateAssets="all" IncludeAssets="runtime;build;native;contentfiles;analyzers" />
   </ItemGroup>

@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Speech.Host.Assets;
@@ -57,6 +58,9 @@ internal sealed class SpeechHostFactory : WebApplicationFactory<Program>
 
     public FakeSynthesiser Synthesiser { get; } = new();
 
+    /// <summary>Gets the error log lines of the host, each with the text of its exception, if any.</summary>
+    public ConcurrentQueue<string> Errors { get; } = new();
+
     public string StateRoot { get; }
 
     /// <summary>Gets the model folder.</summary>
@@ -79,6 +83,8 @@ internal sealed class SpeechHostFactory : WebApplicationFactory<Program>
         {
             builder.UseSetting(key, value);
         }
+
+        builder.ConfigureLogging(logging => logging.AddProvider(new ErrorLog(this.Errors)));
 
         builder.ConfigureTestServices(services =>
         {
@@ -109,6 +115,29 @@ internal sealed class SpeechHostFactory : WebApplicationFactory<Program>
             {
                 Directory.Delete(this._root, recursive: true);
             }
+        }
+    }
+
+    /// <summary>Collects the error log lines.</summary>
+    private sealed class ErrorLog(ConcurrentQueue<string> errors) : ILoggerProvider, ILogger
+    {
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (this.IsEnabled(logLevel))
+            {
+                errors.Enqueue(formatter(state, exception) + (exception is null ? string.Empty : " " + exception));
+            }
+        }
+
+        public void Dispose()
+        {
         }
     }
 

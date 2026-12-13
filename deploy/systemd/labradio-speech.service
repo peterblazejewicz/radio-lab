@@ -10,6 +10,8 @@ ExecStart=<install-root>/speech/LabRadio.Speech.Host
 WorkingDirectory=<install-root>/speech
 EnvironmentFile=<env-file>
 Restart=on-failure
+# Exit code 78 (EX_CONFIG): a start-up check failed; a restart cannot fix it.
+RestartPreventExitStatus=78
 
 [Install]
 WantedBy=default.target

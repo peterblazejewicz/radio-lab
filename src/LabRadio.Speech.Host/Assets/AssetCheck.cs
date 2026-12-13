@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using LabRadio.ServiceDefaults.Hosting;
 
 namespace LabRadio.Speech.Host.Assets;
 
@@ -13,7 +14,7 @@ internal static class AssetCheck
     /// <param name="manifest">The pinned hashes.</param>
     /// <param name="modelDir">The model folder.</param>
     /// <param name="espeakDataDir">The <c>espeak-ng-data</c> folder.</param>
-    /// <exception cref="InvalidOperationException">A file is missing or its hash differs.</exception>
+    /// <exception cref="StartupCheckException">A file is missing or its hash differs.</exception>
     public static void Verify(AssetManifest manifest, string modelDir, string espeakDataDir)
     {
         foreach ((string name, string sha256) in manifest.ModelFiles)
@@ -21,18 +22,18 @@ internal static class AssetCheck
             string path = Path.Combine(modelDir, name);
             if (!File.Exists(path))
             {
-                throw new InvalidOperationException($"Asset check failed: model file {name} is missing.");
+                throw new StartupCheckException($"Asset check failed: model file {name} is missing.");
             }
 
             if (!string.Equals(FileHash(path), sha256, StringComparison.Ordinal))
             {
-                throw new InvalidOperationException($"Asset check failed: model file {name} does not match its pinned SHA-256.");
+                throw new StartupCheckException($"Asset check failed: model file {name} does not match its pinned SHA-256.");
             }
         }
 
         if (!Directory.Exists(espeakDataDir) || !string.Equals(TreeHash(espeakDataDir), manifest.EspeakTreeSha256, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("Asset check failed: the espeak-ng-data tree does not match its pinned SHA-256.");
+            throw new StartupCheckException("Asset check failed: the espeak-ng-data tree does not match its pinned SHA-256.");
         }
     }
 

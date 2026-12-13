@@ -6,6 +6,7 @@ using A2A.AspNetCore;
 using LabRadio.Contracts;
 using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.ServiceDefaults.Telemetry;
 using LabRadio.Speech.Host.Agent;
 using LabRadio.Speech.Host.Assets;
@@ -70,21 +71,22 @@ builder.AddA2AServer(SpeechAgent.AgentName, options => options.ServerOptions = n
 
 WebApplication app = builder.Build();
 
-// Settings, then the asset check (FR-013), then the front end and the model, before the host serves; a failure stops start-up.
-_ = app.Services.GetRequiredService<IOptions<HostSettings>>().Value;
-SpeechSettings speechSettings = app.Services.GetRequiredService<IOptions<SpeechSettings>>().Value;
-_ = app.Services.GetRequiredService<SpeechService>();
-app.Services.GetRequiredService<AudioStore>().DeletePartFiles();
+// The guard validates the settings; then the asset check (FR-013), then the front end and the model, before the host
+// serves. A failed check ends the process with exit code 78 (contracts/configuration.md "Start-up exit").
+return await StartupExit.RunAsync(app, () =>
+{
+    SpeechSettings speechSettings = app.Services.GetRequiredService<IOptions<SpeechSettings>>().Value;
+    _ = app.Services.GetRequiredService<SpeechService>();
+    app.Services.GetRequiredService<AudioStore>().DeletePartFiles();
 
-app.UseAuthentication();
-app.UseAuthorization();
+    app.UseAuthentication();
+    app.UseAuthorization();
 
-app.MapA2AHttpJson(SpeechAgent.AgentName, SpeechEnvelope.AgentPath).RequireAuthorization();
-app.MapWellKnownAgentCard(AgentCardFactory.Create(speechSettings.PublicBaseUrl), SpeechEnvelope.AgentPath).RequireAuthorization();
-app.MapGet("/audio/{id}", (string id, AudioStore store) =>
-        !SpeechEnvelopeCodec.IsValidId(id) ? Results.BadRequest()
-        : store.Find(id) is string path ? Results.File(path, "audio/wav")
-        : Results.NotFound())
-    .RequireAuthorization();
-
-app.Run();
+    app.MapA2AHttpJson(SpeechAgent.AgentName, SpeechEnvelope.AgentPath).RequireAuthorization();
+    app.MapWellKnownAgentCard(AgentCardFactory.Create(speechSettings.PublicBaseUrl), SpeechEnvelope.AgentPath).RequireAuthorization();
+    app.MapGet("/audio/{id}", (string id, AudioStore store) =>
+            !SpeechEnvelopeCodec.IsValidId(id) ? Results.BadRequest()
+            : store.Find(id) is string path ? Results.File(path, "audio/wav")
+            : Results.NotFound())
+        .RequireAuthorization();
+}).ConfigureAwait(false);

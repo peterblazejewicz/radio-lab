@@ -26,6 +26,7 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData("LabRadio:Speech:CallBudget")]
     [InlineData("LabRadio:Speech:DownloadTimeout")]
     [InlineData("LabRadio:Playback:LeadIn")]
+    [InlineData("LabRadio:Playback:Sink")]
     public async Task Start_EachRequiredKeyMissing_StopsStartUpAndNamesKeyAsync(string key)
     {
         // Arrange
@@ -55,6 +56,11 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData("LabRadio:Playback:LeadIn", "00:00:03.1")]
     [InlineData("LabRadio:Playback:LeadIn", "-00:00:01")]
     [InlineData("LabRadio:Playback:LeadIn", "not-a-duration")]
+    [InlineData("LabRadio:Playback:Sink", "")]
+    [InlineData("LabRadio:Playback:Sink", "   ")]
+    [InlineData("LabRadio:Playback:Sink", "speaker sink name")]
+    [InlineData("LabRadio:Playback:Sink", "sink;touch-x")]
+    [InlineData("LabRadio:Playback:Sink", "--target-sink")]
     public async Task Start_EachInvalidValue_StopsStartUpAndNamesOnlyKeyAsync(string key, string value)
     {
         // Arrange
@@ -123,6 +129,44 @@ public sealed class DirectorSettingsTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(300), settings.CallBudget);
         Assert.Equal(TimeSpan.FromSeconds(60), settings.DownloadTimeout);
         Assert.Equal(TimeSpan.FromSeconds(3), settings.LeadIn);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
+    /// <summary>A sink name longer than 256 characters is invalid and only the key is named.</summary>
+    [Fact]
+    public async Task Start_SinkNameLongerThanLimit_StopsStartUpAndNamesOnlyKeyAsync()
+    {
+        // Arrange
+        string value = new('a', 257);
+        Dictionary<string, string?> values = this.Valid();
+        values["LabRadio:Playback:Sink"] = value;
+
+        // Act
+        OptionsValidationException ex = await StartExpectingFailureAsync(values);
+
+        // Assert
+        Assert.Contains("LabRadio:Playback:Sink", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A node name of letters, digits and the allowed punctuation is accepted and read.</summary>
+    [Theory]
+    [InlineData("a")]
+    [InlineData("speaker.sink_0-main:analog")]
+    public async Task Start_ValidSinkName_IsAcceptedAndReadAsync(string name)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values["LabRadio:Playback:Sink"] = name;
+        WebApplication app = Build(values);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal(name, settings.Sink);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }

@@ -21,8 +21,9 @@ internal static class DirectorApp
 
     /// <summary>Registers every service of the director host.</summary>
     /// <param name="builder">The web application builder.</param>
+    /// <param name="isLinux">Whether the PipeWire player is chosen; null reads the OS. A seam for tests.</param>
     /// <returns>The builder.</returns>
-    public static WebApplicationBuilder AddDirector(this WebApplicationBuilder builder)
+    public static WebApplicationBuilder AddDirector(this WebApplicationBuilder builder, bool? isLinux = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
 
@@ -58,9 +59,19 @@ internal static class DirectorApp
         services.AddSingleton(sp => new PwPlayPlayer(
             sp.GetRequiredService<IProcessRunner>(),
             AudioDirectory(sp),
+            sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Sink,
             sp.GetRequiredService<IOptions<DirectorSettings>>().Value.LeadIn,
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<PwPlayPlayer>>()));
+        if (isLinux ?? OperatingSystem.IsLinux())
+        {
+            services.AddSingleton<IAudioPlayer>(sp => sp.GetRequiredService<PwPlayPlayer>());
+        }
+        else
+        {
+            services.AddSingleton<IAudioPlayer, NoAudioPlayer>();
+        }
+
         services.AddSingleton<IdentService>();
         services.AddHostedService<PartFileCleanup>();
         return builder;

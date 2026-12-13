@@ -10,7 +10,7 @@ namespace LabRadio.Tests.Fakes;
 /// <param name="FileName">The program name.</param>
 /// <param name="Arguments">The arguments.</param>
 /// <param name="Environment">The child environment.</param>
-/// <param name="FileLength">The length of the file named by the first argument at start time, or -1 if it did not exist.</param>
+/// <param name="FileLength">The length of the file named by the last argument at start time, or -1 if it did not exist.</param>
 /// <param name="Token">The token the player got; cancelling it kills the child.</param>
 internal sealed record PlayerStart(string FileName, IReadOnlyList<string> Arguments, IReadOnlyDictionary<string, string> Environment, long FileLength, CancellationToken Token);
 
@@ -47,7 +47,7 @@ internal sealed class FakeAudioPlayer : IProcessRunner
     /// <inheritdoc/>
     public Task<int> RunAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
     {
-        string? file = arguments.Count > 0 ? arguments[0] : null;
+        string? file = arguments.Count > 0 ? arguments[^1] : null;
         long length = file is not null && File.Exists(file) ? new FileInfo(file).Length : -1;
         this._starts.Enqueue(new PlayerStart(fileName, [.. arguments], new Dictionary<string, string>(environment), length, cancellationToken));
         return this._script.TryDequeue(out Func<CancellationToken, Task<int>>? next) ? next(cancellationToken) : Task.FromResult(0);

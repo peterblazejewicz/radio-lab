@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.Speech.Host.Assets;
 
 namespace LabRadio.Speech.Host.Tests.Assets;
@@ -55,7 +56,7 @@ public sealed class AssetCheckTests : IDisposable
         File.Delete(Path.Combine(this._modelDir, "voices.bin"));
 
         // Act
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
+        StartupCheckException ex = Assert.Throws<StartupCheckException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
 
         // Assert
         Assert.Contains("voices.bin", ex.Message, StringComparison.Ordinal);
@@ -71,7 +72,7 @@ public sealed class AssetCheckTests : IDisposable
         ChangeOneByte(Path.Combine(this._modelDir, "model.onnx"));
 
         // Act
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
+        StartupCheckException ex = Assert.Throws<StartupCheckException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
 
         // Assert
         Assert.Contains("model.onnx", ex.Message, StringComparison.Ordinal);
@@ -86,7 +87,7 @@ public sealed class AssetCheckTests : IDisposable
         ChangeOneByte(Path.Combine(this._espeakDir, "voices", "!v", "f1"));
 
         // Act
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
+        StartupCheckException ex = Assert.Throws<StartupCheckException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
 
         // Assert
         Assert.Contains("espeak-ng-data", ex.Message, StringComparison.Ordinal);
@@ -101,7 +102,7 @@ public sealed class AssetCheckTests : IDisposable
         File.Delete(Path.Combine(this._espeakDir, "phontab"));
 
         // Act & Assert
-        Assert.Throws<InvalidOperationException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
+        Assert.Throws<StartupCheckException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
     }
 
     /// <summary>The tree hash is the SHA-256 of sorted lines "relative path with '/', tab, file SHA-256, line feed".</summary>

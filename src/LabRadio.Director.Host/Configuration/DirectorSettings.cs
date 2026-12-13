@@ -23,6 +23,11 @@ internal sealed class DirectorSettings
     /// <summary>Configuration key of the silent lead-in before the ident.</summary>
     public const string LeadInKey = "LabRadio:Playback:LeadIn";
 
+    /// <summary>Configuration key of the output device name of the configured player (for the PipeWire player, the sink <c>node.name</c>).</summary>
+    public const string SinkKey = "LabRadio:Playback:Sink";
+
+    private const int MaxSinkLength = 256;
+
     private static readonly TimeSpan s_maxBudget = TimeSpan.FromSeconds(300);
     private static readonly TimeSpan s_maxDownloadTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan s_maxLeadIn = TimeSpan.FromSeconds(3);
@@ -41,6 +46,9 @@ internal sealed class DirectorSettings
 
     /// <summary>Gets the silent lead-in (0 to 3 s).</summary>
     public TimeSpan LeadIn { get; private set; }
+
+    /// <summary>Gets the output device name of the configured player; for the PipeWire player, the sink node name.</summary>
+    public string Sink { get; private set; } = null!;
 
     /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>
     /// <param name="configuration">The configuration.</param>
@@ -96,11 +104,25 @@ internal sealed class DirectorSettings
             failures.Add($"{LeadInKey} is missing or not a duration (hh:mm:ss) from 0 to {s_maxLeadIn.TotalSeconds:0} s.");
         }
 
+        if (IsNodeName(configuration[SinkKey]))
+        {
+            this.Sink = configuration[SinkKey]!;
+        }
+        else
+        {
+            failures.Add($"{SinkKey} is missing or not a node name (1 to {MaxSinkLength} letters, digits, '.', '_', '-' or ':', not starting with '-').");
+        }
+
         this.CallTimeout = callTimeout;
         this.CallBudget = budget;
         this.DownloadTimeout = download;
         return failures;
     }
+
+    private static bool IsNodeName(string? text) =>
+        text is { Length: > 0 and <= MaxSinkLength }
+        && text[0] != '-'
+        && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or ':');
 
     private static bool TryDuration(string? text, out TimeSpan value)
     {

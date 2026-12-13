@@ -2,14 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using LabRadio.Speech.Host.Tests.Support;
-using Microsoft.Extensions.Options;
 
 namespace LabRadio.Speech.Host.Tests.Hosting;
 
-/// <summary>Start-up tests of the real speech host builder (FR-012, FR-013, SC-010).</summary>
+/// <summary>
+/// Start-up tests of the real speech host (FR-012, FR-013, SC-010). A failed check ends the program with exit code 78
+/// and one error line (contracts/configuration.md "Start-up exit"); the test factory sees a host that never serves.
+/// </summary>
 public sealed class SpeechHostBindingTests
 {
-    /// <summary>A non-loopback bind address stops the host before it serves, and only the key is named.</summary>
+    private const string StackFrame = "   at ";
+
+    /// <summary>A non-loopback bind address stops the host before it serves, with one error line that names only the key.</summary>
     [Theory]
     [InlineData("192.0.2.10")]
     [InlineData("0.0.0.0")]
@@ -19,16 +23,17 @@ public sealed class SpeechHostBindingTests
         using SpeechHostFactory factory = new(settings => settings["LabRadio:BindAddress"] = address);
 
         // Act
-        Exception ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient().Dispose());
+        Assert.ThrowsAny<Exception>(() => factory.CreateClient().Dispose());
 
         // Assert
-        OptionsValidationException validation = Assert.IsType<OptionsValidationException>(Unwrap(ex));
-        Assert.Contains("LabRadio:BindAddress", validation.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(address, validation.Message, StringComparison.Ordinal);
+        string line = Assert.Single(factory.Errors);
+        Assert.Contains("LabRadio:BindAddress", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(address, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(StackFrame, line, StringComparison.Ordinal);
         Assert.Equal(0, factory.Synthesiser.Calls);
     }
 
-    /// <summary>A missing speech setting stops the host before it serves.</summary>
+    /// <summary>A missing speech setting stops the host before it serves, with one error line that names the key.</summary>
     [Fact]
     public void Start_MissingSpeechSetting_StopsTheHost()
     {
@@ -36,13 +41,15 @@ public sealed class SpeechHostBindingTests
         using SpeechHostFactory factory = new(settings => settings.Remove("LabRadio:Synthesis:HardLimit"));
 
         // Act
-        Exception ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient().Dispose());
+        Assert.ThrowsAny<Exception>(() => factory.CreateClient().Dispose());
 
         // Assert
-        Assert.Contains("LabRadio:Synthesis:HardLimit", Unwrap(ex).Message, StringComparison.Ordinal);
+        string line = Assert.Single(factory.Errors);
+        Assert.Contains("LabRadio:Synthesis:HardLimit", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(StackFrame, line, StringComparison.Ordinal);
     }
 
-    /// <summary>A model file changed by one byte stops start-up naming the file, before the model or the front end loads (FR-013).</summary>
+    /// <summary>A model file changed by one byte stops start-up with one error line that names the file, before the model or the front end loads (FR-013).</summary>
     [Fact]
     public void Start_ModelFileChangedByOneByte_StopsBeforeModelLoads()
     {
@@ -54,12 +61,13 @@ public sealed class SpeechHostBindingTests
         File.WriteAllBytes(model, bytes);
 
         // Act
-        Exception ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient().Dispose());
+        Assert.ThrowsAny<Exception>(() => factory.CreateClient().Dispose());
 
         // Assert
-        InvalidOperationException check = Assert.IsType<InvalidOperationException>(Unwrap(ex));
-        Assert.Contains("model.onnx", check.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(factory.ModelDir, check.Message, StringComparison.Ordinal);
+        string line = Assert.Single(factory.Errors);
+        Assert.Contains("model.onnx", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(factory.ModelDir, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(StackFrame, line, StringComparison.Ordinal);
         Assert.False(factory.SynthesiserResolved);
     }
 
@@ -75,7 +83,6 @@ public sealed class SpeechHostBindingTests
 
         // Assert
         Assert.True(factory.SynthesiserResolved);
+        Assert.Empty(factory.Errors);
     }
-
-    private static Exception Unwrap(Exception ex) => ex is AggregateException { InnerException: { } inner } ? Unwrap(inner) : ex;
 }

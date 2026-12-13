@@ -42,11 +42,26 @@ director host this rule is lifted in M4, when the LAN page arrives; the speech h
 | `LabRadio:Speech:CallBudget` | yes | a duration greater than 0, at most 300 s |
 | `LabRadio:Speech:DownloadTimeout` | yes | a duration greater than 0, at most 60 s; less than `CallBudget` |
 | `LabRadio:Playback:LeadIn` | yes | a duration, 0–3 s (G2 used 0.7 s) |
+| `LabRadio:Playback:Sink` | yes, on every OS | the output device name of the active player provider: for the PipeWire player (Linux) the sink `node.name` (1–256 letters, digits, `.`, `_`, `-`, `:`; not starting with `-`; sample `<sink-node-name>`); the no-player provider (every other OS) ignores it |
 
 Values for timeouts and limits are set in the deploy environment after the first workstation
 runs; the board sample file lists every key with a placeholder.
+
+The player provider is chosen by OS at start-up: on Linux the PipeWire player, on every other OS
+a no-player provider that plays nothing, starts no process and logs one line naming the OS; the
+ident then reports `failed`, `sink_unavailable`.
 
 ## Process environment of the player
 
 The director starts `pw-play` with a cleared environment that keeps only `XDG_RUNTIME_DIR` and,
 when set, `PIPEWIRE_RUNTIME_DIR` (lab-radio §12). Neither is a radio setting.
+
+Each start is `pw-play --target <Sink> -P "{ node.dont-reconnect = true }" <file>`: with the property, an absent target exits 1 and plays nothing, instead of falling back to the default sink. The player maps a non-zero exit to `sink_unavailable`; there is no existence check before the play.
+
+## Start-up exit
+
+A failed start-up check ends the host process once with exit code 78 (sysexits `EX_CONFIG`):
+a missing or invalid setting of this contract, or the speech host's asset check (FR-013). The
+host writes one error log line that names the keys or the file, never a value or a path, and no
+stack trace; it does not serve. Any other start-up failure is not a check failure and keeps the
+runtime's behaviour. The systemd units set `RestartPreventExitStatus=78`, so 78 is not restarted.

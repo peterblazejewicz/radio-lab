@@ -204,7 +204,7 @@ the expansion measure as an explicit test.
 
 **Purpose**: close the three findings of the board run (`docs/experiments/2026-12-13-m0-exit.md` §6):
 the player falls back to another sink, a failed start-up check crash-loops under systemd, and stack
-traces carry absolute build paths. M0 exits after this phase and the re-run board check (T077).
+traces carry absolute build paths. M0 exits after this phase and the re-run board check (T079).
 
 **Independent test**: on the board, the ident with the speaker unplugged reports `failed`,
 `sink_unavailable` with no sound on another sink; a copied asset changed by one byte stops the
@@ -212,29 +212,34 @@ speech host once, with exit code 78 and no restart.
 
 ### Probe first
 
-- [ ] T068 Board probe (not part of `dotnet test`): on the director board, read the node name of the speaker sink (`wpctl inspect`), then run `pw-play --target <sink-node-name>` on a short WAV with the speaker present and with a name that does not exist, and with the speaker unplugged; record per case the exit code and the sink that played (`wpctl status` during playback) in `docs/experiments/2026-12-13-m0-exit.md` §6. Outcome A: an absent target fails with a non-zero exit. Outcome B: it falls back; then the player checks that the named sink exists before each play (T073)
+- [X] T068 Board probe (not part of `dotnet test`): on the director board, read the node name of the speaker sink (`wpctl inspect`), then run `pw-play --target <sink-node-name>` on a short WAV with the speaker present and with a name that does not exist, and with the speaker unplugged; record per case the exit code and the sink that played (`wpctl status` during playback) in `docs/experiments/2026-12-13-m0-exit.md` §6. Outcome A: an absent target fails with a non-zero exit. Outcome B: it falls back; then the player checks that the named sink exists before each play (T073)
 
 ### Tests for the board findings (write first, must fail)
 
-- [ ] T069 [P] Settings tests in `tests/LabRadio.Tests/Director/DirectorSettingsTests.cs`: `LabRadio:Playback:Sink` missing stops start-up and names the key; empty or with characters outside the node-name pattern is invalid and only the key is named (contracts/configuration.md, data-model.md "Director settings")
-- [ ] T070 [P] Player tests in `tests/LabRadio.Tests/Director/PwPlayPlayerTests.cs`: the lead-in and the ident are started with `--target` and the configured sink name; for outcome B of T068, an absent sink gives `false` and no `pw-play` start; the ident route then reports `failed`, `sink_unavailable` (contracts/speech-http.md)
-- [ ] T071 [P] Start-up exit tests in `tests/LabRadio.Tests/ServiceDefaults/StartupExitTests.cs`: a start-up check failure (missing or invalid setting, failed asset check) gives exit code 78 and one error log line that names the key or the file and holds no exception stack; any other exception is not caught
-- [ ] T072 [P] Path check in `tests/LabRadio.Speech.Host.Tests/Publish/PublishCheckTests.cs`: the linux-arm64 publish folder holds no file whose bytes contain the absolute repository root path (assemblies and `.pdb` files)
+- [X] T069 [P] Settings tests in `tests/LabRadio.Tests/Director/DirectorSettingsTests.cs`: `LabRadio:Playback:Sink` missing stops start-up and names the key; empty or with characters outside the node-name pattern is invalid and only the key is named (contracts/configuration.md, data-model.md "Director settings")
+- [X] T070 [P] Player tests in `tests/LabRadio.Tests/Director/PwPlayPlayerTests.cs`: the lead-in and the ident are started with `--target` and the configured sink name; for outcome B of T068, an absent sink gives `false` and no `pw-play` start; the ident route then reports `failed`, `sink_unavailable` (contracts/speech-http.md)
+- [X] T071 [P] Start-up exit tests in `tests/LabRadio.Tests/ServiceDefaults/StartupExitTests.cs`: a start-up check failure (missing or invalid setting, failed asset check) gives exit code 78 and one error log line that names the key or the file and holds no exception stack; any other exception is not caught
+- [X] T072 [P] Path check in `tests/LabRadio.Speech.Host.Tests/Publish/PublishCheckTests.cs`: the linux-arm64 publish folder holds no file whose bytes contain the absolute repository root path (assemblies and `.pdb` files)
 
 ### Implementation for the board findings
 
-- [ ] T073 Named sink: `Sink` in `src/LabRadio.Director.Host/Configuration/DirectorSettings.cs` (required, node-name pattern) and `--target <sink>` for both `pw-play` starts in `src/LabRadio.Director.Host/Playback/PwPlayPlayer.cs`; for outcome B of T068, the existence check before each play, through `IProcessRunner`. Update contracts/configuration.md (director table), data-model.md "Director settings" and `deploy/labradio.env.example` (placeholder only, AGENTS.md 9.2) so T069 and T070 pass
-- [ ] T074 Start-up exit: a start-up guard in `src/LabRadio.ServiceDefaults/Hosting/StartupExit.cs` used by `src/LabRadio.Speech.Host/Program.cs` and `src/LabRadio.Director.Host/Program.cs`: it runs build and start, catches only the start-up check failures (options validation, asset check), logs the key or file name, and returns exit code 78; the hard-limit `FailFast` path is unchanged. State the exit code in contracts/configuration.md so T071 passes
-- [ ] T075 [P] Units: `RestartPreventExitStatus=78` in `deploy/systemd/labradio-speech.service` and `deploy/systemd/labradio-director.service`; `deploy/README.md` names the exit code and the reset step (`systemctl --user reset-failed`)
-- [ ] T076 [P] Source paths: Release builds map the repository root to a neutral path (`PathMap`, or `ContinuousIntegrationBuild` with deterministic source paths) in `Directory.Build.props`, so T072 passes and stack traces hold relative paths only
+- [X] T073 Named sink: `Sink` in `src/LabRadio.Director.Host/Configuration/DirectorSettings.cs` (required, node-name pattern) and `--target <sink>` for both `pw-play` starts in `src/LabRadio.Director.Host/Playback/PwPlayPlayer.cs`; for outcome B of T068, the existence check before each play, through `IProcessRunner`. Update contracts/configuration.md (director table), data-model.md "Director settings" and `deploy/labradio.env.example` (placeholder only, AGENTS.md 9.2) so T069 and T070 pass
+- [X] T074 Start-up exit: a start-up guard in `src/LabRadio.ServiceDefaults/Hosting/StartupExit.cs` used by `src/LabRadio.Speech.Host/Program.cs` and `src/LabRadio.Director.Host/Program.cs`: it runs build and start, catches only the start-up check failures (options validation, asset check), logs the key or file name, and returns exit code 78; the hard-limit `FailFast` path is unchanged. State the exit code in contracts/configuration.md so T071 passes
+- [X] T075 [P] Units: `RestartPreventExitStatus=78` in `deploy/systemd/labradio-speech.service` and `deploy/systemd/labradio-director.service`; `deploy/README.md` names the exit code and the reset step (`systemctl --user reset-failed`)
+- [X] T076 [P] Source paths: Release builds map the repository root to a neutral path (`PathMap`, or `ContinuousIntegrationBuild` with deterministic source paths) in `Directory.Build.props`, so T072 passes and stack traces hold relative paths only
+
+### Player provider per OS (decided 2026-12-13)
+
+- [X] T077 Player selection tests in `tests/LabRadio.Tests/Director/PlayerSelectionTests.cs` (write first, must fail): with the OS seam set to Linux the registered `IAudioPlayer` is the PipeWire player; with any other OS it is the no-player provider, which returns `false` at once, starts no process (fake `IProcessRunner` sees 0 starts) and logs one line naming the OS; through the ident route that gives `failed`, `sink_unavailable` (contracts/speech-http.md); `IdentService` takes `IAudioPlayer`
+- [X] T078 Player provider: `IAudioPlayer` in `src/LabRadio.Director.Host/Playback/IAudioPlayer.cs`; `PwPlayPlayer` implements it (Linux, PipeWire); `NoAudioPlayer` in `src/LabRadio.Director.Host/Playback/NoAudioPlayer.cs` for every other OS; registration in `src/LabRadio.Director.Host/DirectorApp.cs` chosen by `OperatingSystem.IsLinux()` through a seam the tests drive; `IdentService` depends on the interface. `LabRadio:Playback:Sink` stays required on every OS; contracts/configuration.md states it is the output device name of the active provider (PipeWire: the sink `node.name`; no-player provider: ignored), so T077 passes
 
 ### Board re-run
 
-- [ ] T077 Redeploy to the director board per `deploy/README.md` with the new sink setting in the untracked env file, then: ident 3 of 3 `played` with the speaker present; sink check with the speaker unplugged: `failed`, `sink_unavailable`, no sound on another sink; asset check with one copied byte changed: the speech host exits once with code 78, no core dump, no restart, and its log holds no absolute build path; restore and start both hosts
-- [ ] T078 Record T068 and T077 in `docs/experiments/2026-12-13-m0-exit.md` (redacted, AGENTS.md 5.8; the sink by role, not by product name) and set the M0 result
-- [ ] T079 Delivery gate and commit of Phase 8: Release build 0 warnings (format check included, AGENTS.md A.7), `dotnet test`, `reuse lint`, notices complete; stage by explicit path; commit (the leak hook runs; constitution "Delivery cadence")
+- [X] T079 Redeploy to the director board per `deploy/README.md` with the new sink setting in the untracked env file, then: ident 3 of 3 `played` with the speaker present; sink check with the speaker unplugged: `failed`, `sink_unavailable`, no sound on another sink; asset check with one copied byte changed: the speech host exits once with code 78, no core dump, no restart, and its log holds no absolute build path; restore and start both hosts
+- [X] T080 Record T068 and T079 in `docs/experiments/2026-12-13-m0-exit.md` (redacted, AGENTS.md 5.8; the sink by role, not by product name) and set the M0 result
+- [X] T081 Delivery gate and commit of Phase 8: Release build 0 warnings (format check included, AGENTS.md A.7), `dotnet test`, `reuse lint`, notices complete; stage by explicit path; commit (the leak hook runs; constitution "Delivery cadence")
 
-**Checkpoint**: M0 exits when T077 passes
+**Checkpoint**: M0 exits when T079 passes
 
 ---
 
@@ -248,7 +253,7 @@ speech host once, with exit code 78 and no restart.
 - US3 (Phase 5): T052 needs T035; T053 needs T051; T057 needs US1 and US2.
 - US4 (Phase 6): T058–T061 need Phase 2 and T029; T062–T063 need a running speech host (T039).
 - Phase 7 needs US1 to US4.
-- Phase 8 needs Phase 7. T073 needs T068 (its outcome picks the sink check); T069–T072 are red before T073–T076; T077 needs T073–T076.
+- Phase 8 needs Phase 7. T073 needs T068 (its outcome picks the sink check); T069–T072 are red before T073–T076, T077 before T078; T078 needs T077 and T073; T079 needs T073–T078.
 
 ### Within each story
 

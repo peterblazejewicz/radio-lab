@@ -17,6 +17,7 @@ public sealed class PwPlayPlayerTests : IDisposable
     private const string XdgKey = "XDG_RUNTIME_DIR";
     private const string PipeWireKey = "PIPEWIRE_RUNTIME_DIR";
     private const double IdentSeconds = 2.5;
+    private const string Sink = "test.speaker-sink:0";
     private readonly string _dir = Directory.CreateTempSubdirectory("labradio-player-").FullName;
     private readonly string? _xdgBefore = Environment.GetEnvironmentVariable(XdgKey);
     private readonly string? _pipeWireBefore = Environment.GetEnvironmentVariable(PipeWireKey);
@@ -54,9 +55,9 @@ public sealed class PwPlayPlayerTests : IDisposable
         }
     }
 
-    /// <summary>The lead-in plays first and the ident second, both on the default sink.</summary>
+    /// <summary>The lead-in plays first and the ident second, both on the named sink.</summary>
     [Fact]
-    public async Task PlayAsync_LeadIn_PlaysFirstThenIdentOnDefaultSinkAsync()
+    public async Task PlayAsync_LeadIn_PlaysFirstThenIdentOnNamedSinkAsync()
     {
         // Arrange
         FakeAudioPlayer runner = new();
@@ -71,8 +72,49 @@ public sealed class PwPlayPlayerTests : IDisposable
         Assert.Equal(2, runner.Starts.Count);
         Assert.All(runner.Starts, s => Assert.Equal("pw-play", s.FileName));
         Assert.Equal(44 + (2 * 16800), runner.Starts[0].FileLength);
-        Assert.Equal([ident], runner.Starts[1].Arguments);
-        Assert.Single(runner.Starts[0].Arguments);
+        Assert.Equal(ident, runner.Starts[1].Arguments[^1]);
+        Assert.Equal(this.SinkArguments(runner.Starts[0].Arguments[^1]), runner.Starts[0].Arguments);
+        Assert.Equal(this.SinkArguments(ident), runner.Starts[1].Arguments);
+    }
+
+    /// <summary>Both starts name the sink with <c>--target</c> and do not reconnect to another target.</summary>
+    [Fact]
+    public async Task PlayAsync_BothStarts_TargetSinkAndDoNotReconnectAsync()
+    {
+        // Arrange
+        FakeAudioPlayer runner = new();
+        PwPlayPlayer player = this.Create(runner, TimeSpan.FromSeconds(0.7));
+
+        // Act
+        await player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.All(runner.Starts, s =>
+        {
+            int target = s.Arguments.ToList().IndexOf("--target");
+            Assert.True(target >= 0);
+            Assert.Equal(Sink, s.Arguments[target + 1]);
+            int props = s.Arguments.ToList().IndexOf("-P");
+            Assert.True(props >= 0);
+            Assert.Equal("{ node.dont-reconnect = true }", s.Arguments[props + 1]);
+        });
+    }
+
+    /// <summary>An absent sink makes pw-play exit non-zero (no fallback to another sink): false, and the ident does not start.</summary>
+    [Fact]
+    public async Task PlayAsync_AbsentSinkExitsNonZero_GivesFalseWithNoSecondStartAsync()
+    {
+        // Arrange
+        FakeAudioPlayer runner = new();
+        runner.ExitWith(1);
+        PwPlayPlayer player = this.Create(runner, TimeSpan.FromSeconds(0.7));
+
+        // Act
+        bool played = await player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.False(played);
+        Assert.Single(runner.Starts);
     }
 
     /// <summary>The lead-in file has the configured length and is silent 24 kHz mono 16-bit PCM.</summary>
@@ -90,7 +132,7 @@ public sealed class PwPlayPlayerTests : IDisposable
         await player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
 
         // Assert
-        byte[] wav = await File.ReadAllBytesAsync(runner.Starts[0].Arguments[0], TestContext.Current.CancellationToken);
+        byte[] wav = await File.ReadAllBytesAsync(runner.Starts[0].Arguments[^1], TestContext.Current.CancellationToken);
         Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(wav, 0, 4));
         Assert.Equal(wav.Length - 8, BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(4)));
         Assert.Equal(1, BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(22)));
@@ -116,7 +158,7 @@ public sealed class PwPlayPlayerTests : IDisposable
 
         // Assert
         Assert.True(played);
-        Assert.Equal([ident], Assert.Single(runner.Starts).Arguments);
+        Assert.Equal(this.SinkArguments(ident), Assert.Single(runner.Starts).Arguments);
     }
 
     /// <summary>A non-zero exit of the ident gives false.</summary>
@@ -229,6 +271,8 @@ public sealed class PwPlayPlayerTests : IDisposable
         return path;
     }
 
+    private string[] SinkArguments(string path) => ["--target", Sink, "-P", "{ node.dont-reconnect = true }", path];
+
     private PwPlayPlayer Create(IProcessRunner runner, TimeSpan leadIn, TimeProvider? time = null) =>
-        new(runner, this._dir, leadIn, time ?? TimeProvider.System, NullLogger<PwPlayPlayer>.Instance);
+        new(runner, this._dir, Sink, leadIn, time ?? TimeProvider.System, NullLogger<PwPlayPlayer>.Instance);
 }

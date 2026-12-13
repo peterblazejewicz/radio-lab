@@ -29,7 +29,7 @@ internal sealed class IdentService
     private static readonly ActivitySource s_source = new(ActivitySourceName);
     private readonly SpeechClient _speech;
     private readonly AudioDownloader _downloader;
-    private readonly PwPlayPlayer _player;
+    private readonly IAudioPlayer _player;
     private readonly ILogger<IdentService> _logger;
     private int _running;
 
@@ -38,7 +38,7 @@ internal sealed class IdentService
     /// <param name="downloader">The audio downloader.</param>
     /// <param name="player">The player.</param>
     /// <param name="logger">The logger.</param>
-    public IdentService(SpeechClient speech, AudioDownloader downloader, PwPlayPlayer player, ILogger<IdentService> logger)
+    public IdentService(SpeechClient speech, AudioDownloader downloader, IAudioPlayer player, ILogger<IdentService> logger)
     {
         this._speech = speech;
         this._downloader = downloader;

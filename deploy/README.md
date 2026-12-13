@@ -33,13 +33,23 @@ dotnet publish src/LabRadio.Director.Host -r linux-arm64 -c Release --self-conta
 1. Once: `loginctl enable-linger <session-user>`.
 2. `systemctl --user stop labradio-director labradio-speech` (director first).
 3. `rsync --delete` `<publish-root>/speech`, `<publish-root>/director` and `<asset-root>` (with `--exclude cache/`) to `<install-root>`.
+   A copy that does not keep file modes (for example from Windows) needs `chmod +x` on
+   `<install-root>/speech/LabRadio.Speech.Host` and `<install-root>/director/LabRadio.Director.Host`.
 4. Copy `deploy/systemd/*.service` to the user unit folder (`%h/.config/systemd/user/`); set
    `<install-root>` and `<env-file>`.
 5. `systemctl --user daemon-reload`.
 6. `systemctl --user start labradio-speech labradio-director` (speech first).
 
+A failed start-up check (a missing or invalid setting, a failed asset check) ends the host once
+with exit code 78 (`EX_CONFIG`) and one error log line that names the key or the file. The units
+do not restart on 78 (`RestartPreventExitStatus=78`). Fix the cause, then
+`systemctl --user reset-failed <unit>` and start the unit again.
+
+On the board, read the sink name with `wpctl inspect @DEFAULT_AUDIO_SINK@` (property `node.name`) and set `LabRadio__Playback__Sink` to it.
+
 ## 5. Board checks
 
 Quickstart §6, checks 1 to 5: exit check, ident, sink check, publish check, asset check.
-Risk: `pw-play` may fall back to another sink when the speaker is absent; then the sink is
-named in the player call (plan.md Risks).
+Risk closed (T068): `pw-play` could fall back to another sink when the speaker is absent; the
+player call names the sink with `--target` and sets `node.dont-reconnect = true`, so an absent
+sink exits non-zero and plays nothing.
