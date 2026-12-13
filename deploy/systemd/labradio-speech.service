@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+# User unit. Install in the user unit folder of the PipeWire session user (linger on).
+# Replace <install-root> and <env-file> (untracked, outside the repository).
+[Unit]
+Description=radio-lab speech agent host
+
+[Service]
+ExecStart=<install-root>/speech/LabRadio.Speech.Host
+WorkingDirectory=<install-root>/speech
+EnvironmentFile=<env-file>
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

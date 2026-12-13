@@ -170,7 +170,7 @@ versions), the upstream repositories at the pinned tags, Microsoft Learn, and th
   batch exporter drops on failure, retries are off by default, start-up does not block.
   Inferred: .NET 10 ASP.NET Core and `HttpClient` emit activities natively, so the
   instrumentation packages are not needed (G4 joined the trace with `AddSource` only).
-- **Dashboard**: `mcr.microsoft.com/aspire/dashboard` (tag pinned in the quickstart), OTLP/gRPC
+- **Dashboard**: `mcr.microsoft.com/dotnet/aspire-dashboard` (tag pinned in `deploy/README.md`), OTLP/gRPC
   on container port 18889, `DASHBOARD__OTLP__AUTHMODE=ApiKey`, header `x-otlp-api-key`
   (Stated). Learn calls it a developer tool, which is its role here.
 

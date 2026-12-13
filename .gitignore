@@ -509,3 +509,7 @@ appsettings.*.local.json
 *.pem
 *.key
 CLAUDE.local.md
+deploy/*.env
+
+# Test source folder named like the Click-Once output above (FR-024 publish check)
+!tests/LabRadio.Speech.Host.Tests/Publish/
