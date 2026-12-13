@@ -1,0 +1,29 @@
+version = 1
+
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "The radio-lab contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# The speech agent host and its in-process tests link a GPL-3.0-or-later G2P package.
+[[annotations]]
+path = ["src/LabRadio.Speech.Host/**", "tests/LabRadio.Speech.Host.Tests/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "The radio-lab contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Vendored Spec Kit files (github/spec-kit).
+[[annotations]]
+path = [".specify/**", ".claude/skills/speckit-*/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "GitHub, Inc."
+SPDX-License-Identifier = "MIT"
+
+# Project files inside the Spec Kit folder: the constitution and the template overrides.
+# The last matching table wins (REUSE 3.3), so this block stays last.
+[[annotations]]
+path = [".specify/memory/constitution.md", ".specify/templates/overrides/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "The radio-lab contributors"
+SPDX-License-Identifier = "Apache-2.0"
