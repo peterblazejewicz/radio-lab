@@ -192,7 +192,7 @@ the expansion measure as an explicit test.
 
 **Purpose**: board checks, records and cross-cutting checks
 
-- [ ] T064 Deploy both hosts and the asset folder to the director board per `deploy/README.md` and run the board checks of quickstart.md §6: exit check 10 of 10 `speak` calls (SC-002), ident 10 of 10 with the first word audible and the voice chosen (SC-001), sink check with the speaker absent (`sink_unavailable`, no other sink; record a fallback if seen), publish folder without `espeak-ng-data`, asset check with one copied file changed by one byte (SC-011 board half), 3 of 3 traces across hosts (SC-009)
+- [X] T064 Deploy both hosts and the asset folder to the director board per `deploy/README.md` and run the board checks of quickstart.md §6: exit check 10 of 10 `speak` calls (SC-002), ident 10 of 10 with the first word audible and the voice chosen (SC-001), sink check with the speaker absent (`sink_unavailable`, no other sink; record a fallback if seen), publish folder without `espeak-ng-data`, asset check with one copied file changed by one byte (SC-011 board half), 3 of 3 traces across hosts (SC-009)
 - [X] T065 M0 experiment record `docs/experiments/<date>-m0-exit.md` (redacted, AGENTS.md 5.8): counts for SC-001 to SC-011, K3 results, expansion fixture SHA-256, calibrated output-check constants, chosen voice, any `pw-play` fallback
 - [X] T066 [P] `THIRD-PARTY-NOTICES.md` lists every package, asset and tool added in M0 with its checked licence (L.7, research.md R17); `reuse lint` passes
 - [X] T067 Run the leak check of `.githooks/pre-commit` on the staged diff (AGENTS.md rule 11) and the pre-commit checklist; stage by explicit path only
