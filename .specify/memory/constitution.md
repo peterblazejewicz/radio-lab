@@ -1,50 +1,187 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# Radio-lab Constitution
+
+This constitution holds the architecture, engineering and test invariants. It does not
+restate AGENTS.md; it cites its rules by ID. Values (package versions, budgets, encodings,
+feeds) live in the decision document [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md)
+("lab-radio") and are cited by section.
+
+## Purpose
+
+The radio is a vehicle. The outcome is hands-on skill with Microsoft Agent Framework (MAF)
+.NET: agents, workflows, A2A and MCP, on real lab boards (lab-radio §1, §3.1 "North star").
+The product serves one listener persona, a JLPT N5–N4 learner, listening first.
+
+Decision rule: when two designs meet the specification, choose the one that exercises the
+current milestone's MAF concept. A feature that teaches no MAF and serves no listener need is
+cut (lab-radio §10).
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Boundary-First Architecture, GPL Isolation and Endpoint Trust (NON-NEGOTIABLE)
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+- Selection, wording, validation, continuity, voicing and playout are separate components.
+  They exchange typed records from the shared contracts project (lab-radio §5.4). A component
+  MUST NOT read or change the state of another component except through its contract.
+- The licence boundary is AGENTS.md L.1–L.3. No project except the speech host references the
+  GPL G2P package or the speech host. Other hosts call speech only over A2A, with the envelope
+  of lab-radio §5.2 and the encoding of lab-radio §3.5 ("Envelope encoding"). Apache-2.0 tests
+  use a fake A2A speech server.
+- Playout, an `IHostedService` in the director host, is the only component that opens the
+  audio sink (`pw-play`). Playout owns the single in-process as-run log service, which is the
+  only writer of the as-run log; other in-process callers record a programme-level skip only
+  through that service. Playout is idempotent by (`programme_id`, `entry_index`) (lab-radio
+  §3.5, "Playout", "As-run log").
+- No host reads the state root of another host by path. Audio moves by `id` (lab-radio §5.2).
+- Every endpoint is a trust boundary from M0 (lab-radio §3.5, "LAN trust rule", "LAN page
+  sign-in"). Every A2A, MCP and control HTTP endpoint, agent cards and display routes
+  included, requires the control bearer token. The LAN page and its audio require the sign-in
+  cookie; only the sign-in page and its POST are open. No token appears in a URL, and no URL
+  is signed (lab-radio §10). Each host binds only the addresses that its environment gives;
+  unset means loopback. The speech host binds loopback only in v1, and display routes refuse
+  a non-loopback remote address.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+Rationale: each slice is testable alone; the GPL process boundary keeps the rest of the
+repository Apache-2.0; no endpoint depends on the LAN for its security.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### II. Code First, LLM Only for Judgment, Fail Closed
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+- Deterministic code owns orchestration (a MAF `Workflow` of typed executors), fetching,
+  filtering, selection, clocks, continuity, playout and validation. The writer
+  (`ChatClientAgent`; behind A2A from M6) is the only LLM that the radio calls at run time.
+- Every writer output passes `RestatementGate`, which is code, before air. A failing item is
+  dropped. It is never rewritten, and a gate drop is never retried (lab-radio §3.4).
+- The v1 cuts of lab-radio §10 hold, among them: no handoff, swarm framework or LLM planner;
+  no `Workflow.AsAIAgent` for typed workflows; no `AsAIFunction` for audio; no A2A tasks.
+- Every workflow branch emits exactly one result. It catches its own exceptions, including an
+  `OperationCanceledException` that does not come from the run's token, and stops on its own
+  budget, so no fan-in barrier waits forever (lab-radio §3.5, "Workflow shape"; gate K4).
+- Every agent `HttpClient` has an explicit configured timeout, shorter than its branch budget.
+  The 100 s default is never used. Retries and idempotency keys follow lab-radio §3.5
+  ("Service lifecycle") and §5.2.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+Rationale: the LLM work is small and unreliable; code keeps the programme correct when it fails.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### III. Test-First (NON-NEGOTIABLE)
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+- Red, green, refactor. A failing test exists before the production code for: contracts (A2A
+  envelopes; MCP tools from M4), `RestatementGate` and its normalisation (NFKC, macron fold),
+  `TimeProvider` rules (clocks, budgets, hard out), and every failure and fallback path.
+- Every acceptance criterion and gate is a counted measure with a pass threshold
+  (AGENTS.md 1.3), for example "pass: 6 of 6 runs reach `RunningOrderExecutor`".
+- `dotnet test` needs no board, no audio device and no live model: fakes, a fake
+  `TimeProvider` and recorded replays (lab-radio §7.2). A check that needs a board is a named
+  board check in its milestone, not part of `dotnet test`.
+- Fixtures are hand-written or redacted; no real feed item is committed (AGENTS.md L.6, 6.4,
+  10.1–10.3).
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+Rationale: the radio runs unattended on boards; local tests are the only cheap evidence.
+
+### IV. Determinism, Clocks and Runtime Safety
+
+- All time comes from `TimeProvider`: clocks, budgets, retries, expiry sweeps and the hard out.
+  Production code MUST NOT read `DateTime.Now`, `DateTime.UtcNow`, `DateTimeOffset.Now` or
+  `DateTimeOffset.UtcNow`, and every delay or timeout takes the injected `TimeProvider`.
+- Playout never starts a unit that cannot end by `hard_out_at`. Silence is an acceptable
+  outcome and is logged as skipped with a reason (lab-radio §3.3, §5.4; gate K5).
+- Every machine value, endpoint, credential, state root, gain and timeout comes from the
+  environment or untracked configuration (AGENTS.md 3.8, 7.2, 9.1, 9.4). A missing required
+  value or any invalid value stops start-up. No lab or machine value has a literal default.
+  Only a setting that lab-radio marks optional may be unset: the bind address (unset means
+  loopback, §3.5 "LAN trust rule") and the User-Agent info URL (unset means omitted, §3.2
+  "Fetch etiquette").
+- Hosts run with ICU. `InvariantGlobalization` is never set, because the gate's NFKC and macron
+  folds fail silently without ICU; a test covers the fold (lab-radio §3.6, "Deploy").
+
+Rationale: a fake clock makes every timing rule testable; fail-closed configuration keeps lab
+values out of the repository.
+
+### V. Simplicity and Milestone Discipline
+
+- Each change is the simplest design that meets the current milestone's specification. No
+  abstraction, package or extension point for a later milestone. `cupid:guard` and
+  `cupid:review` are mandatory hooks (AGENTS.md A.5).
+- Each milestone teaches one main MAF concept and ends with a result that can be heard or seen
+  (lab-radio §8). A record is added in the milestone that first uses it (lab-radio §3.5,
+  "Handoff records").
+- Code and contracts use modern broadcast terms (`RunningOrder`, `AsRunEntry`, continuity,
+  playout, ident). Period role names never appear in code (AGENTS.md W.3; lab-radio §10).
+
+Rationale: Purpose, inside a fixed session budget.
+
+### VI. Content Compliance, Fetch Etiquette and Licence Hygiene (NON-NEGOTIABLE)
+
+- Access follows lab-radio §11.1: RSS feeds, feed-linked resources, official APIs and official
+  downloads only. HTML is never scraped.
+- The fetch etiquette of lab-radio §3.2 is enforced in code by one provider per source, with
+  per-host fetch state kept in the state root. Each etiquette rule (interval floor, conditional
+  GET, `Retry-After` and backoff, stop on 403 or 451, daily cap, robots.txt) has a test.
+- Language on air follows lab-radio §11.2: only human-made Japanese airs verbatim; no
+  model-written Japanese; the static ident discloses the synthetic voice.
+- A new source airs only after its terms check (lab-radio §3.2, "Content gates"). Excluded
+  publishers stay excluded (lab-radio §11.3).
+- Licence hygiene is AGENTS.md L.4–L.7.
+
+Rationale: the radio exists only within the terms of its sources.
+
+## .NET and MAF Technical Standards
+
+- **SDK and target.** `global.json` pins the SDK version and its roll-forward policy, with no
+  prerelease; no project overrides it. Product projects target `net10.0` (LTS; MAF ships
+  `net10.0` assets). C# only; no Python product code (lab-radio §10).
+- **Test platform.** Microsoft.Testing.Platform, as `global.json` sets it.
+- **Code style.** `.editorconfig` is the single source for formatting, naming, analyser
+  severities and SPDX header templates (IDE0073, with the GPL-3.0-or-later templates for the
+  speech host and its tests). No project file lowers a severity set there.
+  `EnforceCodeStyleInBuild` is on, so `dotnet build` enforces it.
+- **Build properties.** `Directory.Build.props` sets `Nullable` enable,
+  `TreatWarningsAsErrors` true, `AnalysisLevel` latest-recommended and NuGet audit on, for
+  every project.
+- **Packages.** Central Package Management with exact versions in `Directory.Packages.props`.
+  MAF packages move in lock-step and the three A2A layers are pinned together (lab-radio §3.5,
+  "Package pinning"; §7.1). A `<NoWarn>` entry lists exact IDs with a version comment, only in
+  the project that needs it, never in `Directory.Build.props`.
+- **API verification.** AGENTS.md A.3 and A.6.
+- **Publish.** Self-contained linux-arm64 folders, not single-file. The speech host's publish
+  folder holds no `espeak-ng-data` (lab-radio §3.6; an M0 check).
+- **Observability.** From M0, every host exports OpenTelemetry traces and logs over OTLP to
+  the standalone Aspire dashboard on the workstation (lab-radio §7.2). A host does not fail or
+  block when the dashboard is unreachable. Resource attributes follow AGENTS.md 10.4; secrets
+  follow AGENTS.md 7.4.
+
+## Development Workflow and Quality Gates
+
+- **Spec Kit.** AGENTS.md A.1, A.2 and A.5: one feature directory under `specs/` per milestone
+  (001 = M0).
+- **Constitution Check.** Each `plan.md` lists principles I–VI with a pass, or a Complexity
+  Tracking row (Governance).
+- **Debug order.** Local with fakes and replays; then a local process against remote agents;
+  the board last (lab-radio §7.2).
+- **Done gate for a task.** `dotnet build` with zero warnings and `dotnet test` pass
+  (AGENTS.md A.4).
+- **Commit gate.** `reuse lint` passes; `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7);
+  the leak check passes (AGENTS.md 8.3, rule 11).
+- **Milestone exit.** Every board check and gate that lab-radio §8 and §9.2 name for the
+  milestone passes its counted criterion.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+- **Authority order.** AGENTS.md (security, privacy, licences, git, writing) → this
+  constitution (architecture, engineering and test invariants) → lab-radio (v1 decisions) →
+  `specs/*/spec.md` and `plan.md` → vendored skills (AGENTS.md A.6). On a conflict the higher
+  document wins, and the lower one is corrected in the same change or the higher one is
+  amended.
+- **Values by reference.** A change to a cited lab-radio section that keeps the principle's
+  meaning needs no amendment. A change that alters the meaning needs one.
+- **Exceptions.** A deviation from principle II, IV or V is recorded in the feature's
+  `plan.md` Complexity Tracking table: the principle, the reason, the scope and the simpler
+  alternative that was rejected. No exception waives a rule that a principle cites from
+  AGENTS.md. Principles I, III and VI take no exceptions; they change only by a MAJOR
+  amendment.
+- **Compliance review.** `/speckit-plan` runs the Constitution Check before research and after
+  design; `/speckit-analyze` reports a conflict with this constitution as critical;
+  `cupid:review` checks principle V after each implement.
+- **Amendments.** Made with `/speckit-constitution` and recorded as "Decided" with a UTC date
+  (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
+  a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-13
