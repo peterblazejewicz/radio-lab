@@ -7,12 +7,14 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 | Package | Version | Licence | Used by |
 |---|---|---|---|
 | `Microsoft.Agents.AI`, `Microsoft.Agents.AI.Workflows` | 1.29.0 | MIT | all agents |
-| `Microsoft.Agents.AI.A2A`, `Microsoft.Agents.AI.Hosting.A2A.AspNetCore` | 1.29.0 (preview or rc) | MIT | all agents |
+| `Microsoft.Agents.AI.A2A`, `Microsoft.Agents.AI.Hosting.A2A.AspNetCore` | 1.29.0-rc1; 1.29.0-preview.261207.1 (as in lab-radio.md §7.1) | MIT | all agents |
+| `Microsoft.Extensions.AI.OpenAI` | 11.0.1 (the version MAF pins) | MIT | director host (writer `IChatClient`) |
 | `A2A`, `A2A.AspNetCore` | 1.0.0-preview4 | Apache-2.0 | all agents |
-| `ModelContextProtocol`, `.Core`, `.AspNetCore` | 2.4.1 | Apache-2.0 (parts MIT) | all agents |
+| `ModelContextProtocol`, `.Core`, `.AspNetCore` | 2.4.0 (the version MAF pins) | Apache-2.0 (parts MIT) | director host (MCP server tools, from M4) |
 | `org.k2fsa.sherpa.onnx` | 2.0.4 | Apache-2.0 | speech host |
 | **`com.github.csukuangfj.piper.phonemize`** | 1.6.1 | **GPL-3.0-or-later** | **speech host only** |
-| `LibNMeCab` (if used) | 0.10.2 | GPL-2.0-or-later OR LGPL-2.1-or-later; **LGPL-2.1-or-later elected** | to be decided |
+| `Microsoft.Agents.AI.Abstractions` | 1.29.0 | MIT | all agents |
+| `DotNetG2P.MeCab` (M8 stretch candidate, if used) | not pinned | to be checked before use | pairs readings (M8) |
 
 The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later combined work. This repository publishes source only.
 
@@ -22,21 +24,23 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 |---|---|---|
 | `espeak-ng-data` | GPL-3.0 | espeak-ng (https://github.com/espeak-ng/espeak-ng) |
 | Kokoro-82M weights and voices | Apache-2.0 | "Kokoro" (https://huggingface.co/hexgrad/Kokoro-82M) |
-| IPADIC (if LibNMeCab is used) | not verified; its `COPYING` must ship with it | — |
+| Gemma 4 E4B weights (`gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf`) | Apache-2.0 | Gemma 4 (https://huggingface.co/google/gemma-4-E4B-it) |
+| naist-jdic (M8 stretch, if `DotNetG2P.MeCab` is used) | not verified; its licence file must ship with it | — |
 
 ## 3. Runtime content (fetched, never committed; credited on the LAN page and display)
 
 | Source | Licence or terms | Credit line |
 |---|---|---|
-| Tatoeba sentences and audio | CC BY 2.0 FR (sentences); per-recording licence (audio) | "Tatoeba", with the public sentence URL |
-| JMdict | CC BY-SA 4.0 | "JMdict, EDRDG" |
-| JMA data | PDL1.0 | "Source: Japan Meteorological Agency" |
+| Tatoeba sentences and audio | CC BY 2.0 FR or CC0 (sentences); CC BY 4.0 or CC BY-NC 4.0 per recording (audio) | "Tatoeba", the contributor, the audio licence, the sentence-text licence and the public sentence URL; the audio is marked as loudness-normalised |
 | Feed items and podcasts | publisher terms (see `docs/research/lab-radio-research.md` §8) | source name and link |
 
 ## 4. Tools outside the radio's processes
 
 | Tool | Licence | Use |
 |---|---|---|
+| llama.cpp (`llama-server`) | MIT | serves the writer model on the GPU board; a separate process, not linked |
+| FFmpeg | LGPL-2.1+ or GPL (by build) | Tatoeba loudness normalisation on the workstation; a separate process; nothing ships |
+| PipeWire `pw-play`, libsndfile | MIT; LGPL-2.1+ | playback child process on the director board; not linked |
 | Spec Kit 1.5.0 (github/spec-kit), with its `assess` and `bug` extensions | MIT | specification workflow of the coding agents; vendored in `.specify/` and `.claude/skills/speckit-*/`; not shipped |
 
 Licence texts of these sources were not read in full here; check them before a fixture uses them.
