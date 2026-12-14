@@ -9,7 +9,7 @@ description: "Task list template for feature implementation"
 
 **Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/
 
-**Tests**: Tests are MANDATORY (constitution, test-first). Every user story has test tasks for its contracts, gates and failure paths; they are written first and fail before implementation.
+**Tests**: Tests are MANDATORY (constitution, test-first). Every user story has test tasks for its contracts, gates and failure paths; they are written first and fail before implementation. Test style follows the constitution ("Test style"): `public sealed` classes, `Subject_Condition_Expected` names, and `// Arrange`, `// Act`, `// Assert` comments.
 
 **Organization**: Tasks are grouped by user story to enable independent implementation and testing of each story.
 
@@ -69,6 +69,7 @@ Examples of foundational tasks (adjust based on your project):
 - [ ] T007 Create base models/entities that all stories depend on
 - [ ] T008 Configure error handling and logging infrastructure
 - [ ] T009 Setup environment configuration management
+- [ ] TXXX Delivery gate and commit of Setup and Foundational: Release build 0 warnings, `dotnet test`, `reuse lint`, notices complete; stage the phase's files by explicit path; commit (the leak hook runs; constitution "Delivery cadence")
 
 **Checkpoint**: Foundation ready - user story implementation can now begin in parallel
 
@@ -95,6 +96,7 @@ Examples of foundational tasks (adjust based on your project):
 - [ ] T015 [US1] Implement [endpoint/feature] in src/[location]/[file].py
 - [ ] T016 [US1] Add validation and error handling
 - [ ] T017 [US1] Add logging for user story 1 operations
+- [ ] TXXX [US1] Delivery gate and commit of User Story 1 (as for Foundational)
 
 **Checkpoint**: At this point, User Story 1 should be fully functional and testable independently
 
@@ -117,6 +119,7 @@ Examples of foundational tasks (adjust based on your project):
 - [ ] T021 [US2] Implement [Service] in src/services/[service].py
 - [ ] T022 [US2] Implement [endpoint/feature] in src/[location]/[file].py
 - [ ] T023 [US2] Integrate with User Story 1 components (if needed)
+- [ ] TXXX [US2] Delivery gate and commit of User Story 2 (as for Foundational)
 
 **Checkpoint**: At this point, User Stories 1 AND 2 should both work independently
 
@@ -138,6 +141,7 @@ Examples of foundational tasks (adjust based on your project):
 - [ ] T026 [P] [US3] Create [Entity] model in src/models/[entity].py
 - [ ] T027 [US3] Implement [Service] in src/services/[service].py
 - [ ] T028 [US3] Implement [endpoint/feature] in src/[location]/[file].py
+- [ ] TXXX [US3] Delivery gate and commit of User Story 3 (as for Foundational)
 
 **Checkpoint**: All user stories should now be independently functional
 
@@ -159,6 +163,7 @@ Examples of foundational tasks (adjust based on your project):
 - [ ] TXXX Run quickstart.md validation
 - [ ] TXXX `reuse lint` passes (licence headers and the REUSE map)
 - [ ] TXXX Third-party notices list every dependency, asset and content source added (AGENTS.md rule L.7)
+- [ ] TXXX Delivery gate and commit of the Polish phase (as for Foundational)
 
 ---
 
@@ -249,6 +254,7 @@ With multiple developers:
 - [Story] label maps task to specific user story for traceability
 - Each user story should be independently completable and testable
 - Verify tests fail before implementing
-- Stage by explicit path after each task or logical group; no task commits or pushes (AGENTS.md rule 8)
+- One commit per phase that stands alone, made by its delivery-gate task (AGENTS.md A.1, rule 8): staged by explicit path, never pushed; no commit when the plan, the tasks or the implement input says so
+- A shared file (solution, central packages, notices) goes into the first phase commit that needs it
 - Stop at any checkpoint to validate story independently
 - Avoid: vague tasks, same file conflicts, cross-story dependencies that break independence

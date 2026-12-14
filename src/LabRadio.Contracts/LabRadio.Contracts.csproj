@@ -1,0 +1,9 @@
+<!--
+SPDX-FileCopyrightText: The radio-lab contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="System.Text.Json" />
+  </ItemGroup>
+</Project>

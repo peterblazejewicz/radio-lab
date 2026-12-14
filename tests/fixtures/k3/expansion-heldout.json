@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "rule": "AP read-aloud forms; every common variant",
+  "classes": [
+    {
+      "class": "month_day",
+      "items": [
+        {
+          "sentence": "The court will rule on Feb. 9 in Nagoya.",
+          "expected": [
+            "The court will rule on February nine in Nagoya.",
+            "The court will rule on February ninth in Nagoya."
+          ]
+        },
+        {
+          "sentence": "Talks resume on Sept. 30 in Kobe.",
+          "expected": [
+            "Talks resume on September thirty in Kobe.",
+            "Talks resume on September thirtieth in Kobe."
+          ]
+        },
+        {
+          "sentence": "The ship docked on Jan. 2 at Yokohama.",
+          "expected": [
+            "The ship docked on January two at Yokohama.",
+            "The ship docked on January second at Yokohama."
+          ]
+        }
+      ]
+    },
+    {
+      "class": "dollars",
+      "items": [
+        {
+          "sentence": "The ticket sold for $45 at the door.",
+          "expected": [
+            "The ticket sold for forty-five dollars at the door."
+          ]
+        },
+        {
+          "sentence": "Officials pledged $2.7 billion for the dam.",
+          "expected": [
+            "Officials pledged two point seven billion dollars for the dam."
+          ]
+        },
+        {
+          "sentence": "A cup of coffee costs $4.25 at the station.",
+          "expected": [
+            "A cup of coffee costs four dollars twenty-five cents at the station.",
+            "A cup of coffee costs four dollars and twenty-five cents at the station."
+          ]
+        }
+      ]
+    },
+    {
+      "class": "yen",
+      "items": [
+        {
+          "sentence": "The lunch box costs ¥880 at the kiosk.",
+          "expected": [
+            "The lunch box costs eight hundred eighty yen at the kiosk.",
+            "The lunch box costs eight hundred and eighty yen at the kiosk."
+          ]
+        },
+        {
+          "sentence": "The ministry asked for ¥1.3 trillion in new funds.",
+          "expected": [
+            "The ministry asked for one point three trillion yen in new funds."
+          ]
+        },
+        {
+          "sentence": "Rice rose to ¥4,200 per bag.",
+          "expected": [
+            "Rice rose to four thousand two hundred yen per bag."
+          ]
+        }
+      ]
+    },
+    {
+      "class": "ordinal",
+      "items": [
+        {
+          "sentence": "It was the city's 42nd festival.",
+          "expected": [
+            "It was the city's forty-second festival."
+          ]
+        },
+        {
+          "sentence": "The 11th meeting ended early.",
+          "expected": [
+            "The eleventh meeting ended early."
+          ]
+        },
+        {
+          "sentence": "The temple marked its 250th year.",
+          "expected": [
+            "The temple marked its two hundred fiftieth year.",
+            "The temple marked its two hundred and fiftieth year."
+          ]
+        }
+      ]
+    },
+    {
+      "class": "decimal_year",
+      "items": [
+        {
+          "sentence": "The tower opened in 1958 in Tokyo.",
+          "expected": [
+            "The tower opened in nineteen fifty-eight in Tokyo."
+          ]
+        },
+        {
+          "sentence": "The law dates from 1947 in Japan.",
+          "expected": [
+            "The law dates from nineteen forty-seven in Japan."
+          ]
+        },
+        {
+          "sentence": "The station was rebuilt in 1907 near Kyoto.",
+          "expected": [
+            "The station was rebuilt in nineteen oh seven near Kyoto."
+          ]
+        }
+      ]
+    },
+    {
+      "class": "period_abbreviation",
+      "items": [
+        {
+          "sentence": "The No. 2 seed lost on Sunday.",
+          "expected": [
+            "The number two seed lost on Sunday."
+          ]
+        },
+        {
+          "sentence": "The firm, Kansai Steel Inc., raised its forecast.",
+          "expected": [
+            "The firm, Kansai Steel Incorporated, raised its forecast."
+          ]
+        },
+        {
+          "sentence": "The U.S. envoy arrived in Tokyo.",
+          "expected": [
+            "The U S envoy arrived in Tokyo."
+          ]
+        }
+      ]
+    }
+  ]
+}

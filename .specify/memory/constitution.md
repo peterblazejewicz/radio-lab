@@ -50,6 +50,8 @@ repository Apache-2.0; no endpoint depends on the LAN for its security.
   (`ChatClientAgent`; behind A2A from M6) is the only LLM that the radio calls at run time.
 - Every writer output passes `RestatementGate`, which is code, before air. A failing item is
   dropped. It is never rewritten, and a gate drop is never retried (lab-radio §3.4).
+  The speech agent's expansion of written forms before G2P (lab-radio §3.3 "Pronunciation")
+  changes reading order and spelling, never a value, and is not a rewrite.
 - The v1 cuts of lab-radio §10 hold, among them: no handoff, swarm framework or LLM planner;
   no `Workflow.AsAIAgent` for typed workflows; no `AsAIFunction` for audio; no A2A tasks.
 - Every workflow branch emits exactly one result. It catches its own exceptions, including an
@@ -129,6 +131,31 @@ Rationale: the radio exists only within the terms of its sources.
   prerelease; no project overrides it. Product projects target `net10.0` (LTS; MAF ships
   `net10.0` assets). C# only; no Python product code (lab-radio §10).
 - **Test platform.** Microsoft.Testing.Platform, as `global.json` sets it.
+- **Test style.** The convention of microsoft/agent-framework `dotnet/AGENTS.md`. Test classes
+  are `public sealed`. Test method names follow `Subject_Condition_Expected` in PascalCase
+  segments, with the `Async` suffix on a method that returns `Task` or `ValueTask`. Every test
+  method has the comments `// Arrange`, `// Act` and `// Assert`, separated by blank lines, or
+  `// Arrange & Act` or `// Act & Assert` when one expression covers two phases. Fakes are
+  hand-written; no mocking library (principle V; the upstream rule names Moq). A source-scan
+  test in the Apache-2.0 test project fails on a missing comment or a name outside the pattern.
+- **Literals and constants.** In production code a contract value (configuration key, error
+  code, reason, wire field name) is declared once, as a constant in the type that owns it.
+  Before such a literal is written, the repository is searched for it and the constant is
+  reused; a literal's second use promotes it to a constant. Distinct contract values with equal
+  text (for example a service name and an activity source name) stay separate constants. This
+  bullet covers this project's own contract values, in production code and in tests; a name
+  that belongs to a library (for example an upstream telemetry source name) is outside it. A
+  test that pins a contract (key name, error code, limit, wire format) never takes its expected
+  value from production code, so a changed constant fails it: it writes the value as a literal,
+  declared once per test class as a test-local constant when it is used more than once. Test
+  support code that only feeds configuration or input (test hosts, factories, configuration
+  builders) uses the production constant. Expected numbers are exact: integer arithmetic from
+  named whole parts (for example `44 + (7 * 4800)`), never a cast of a floating-point
+  expression. The source-scan test fails on a cast of an expression with a decimal literal in a
+  test (the form of an inexact expected value); a cast that computes test input from named
+  values, such as a sample count for a fake, is allowed. It also fails on a configuration key
+  literal in test support code, and on a configuration key literal declared more than once in
+  production code.
 - **Code style.** `.editorconfig` is the single source for formatting, naming, analyser
   severities and SPDX header templates (IDE0073, with the GPL-3.0-or-later templates for the
   speech host and its tests). No project file lowers a severity set there.
@@ -160,6 +187,11 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md A.4).
 - **Commit gate.** `reuse lint` passes; `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7);
   the leak check passes (AGENTS.md 8.3, rule 11).
+- **Delivery cadence.** `/speckit-implement` commits each phase that stands alone (Setup with
+  Foundational, then each user story, then Polish) after its delivery gate passes: the done gate, the commit
+  gate and the leak hook. It stages by explicit path, writes the message by AGENTS.md 8.7,
+  creates no branch and never pushes (AGENTS.md A.1, rule 8). It makes no commit when the plan,
+  the tasks or the implement input says so. A hook failure stops the run.
 - **Milestone exit.** Every board check and gate that lab-radio §8 and §9.2 name for the
   milestone passes its counted criterion.
 
@@ -184,4 +216,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-13
+**Version**: 1.2.5 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-14

@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "rule": "AP read-aloud forms; every common variant",
+  "classes": [
+    {
+      "class": "month_day",
+      "items": [
+        {
+          "sentence": "The vote was held on Dec. 13 in Tokyo.",
+          "expected": [
+            "The vote was held on December thirteen in Tokyo.",
+            "The vote was held on December thirteenth in Tokyo."
+          ]
+        },
+        {
+          "sentence": "The festival begins on Aug. 5 in Osaka.",
+          "expected": [
+            "The festival begins on August five in Osaka.",
+            "The festival begins on August fifth in Osaka."
+          ]
+        },
+        {
+          "sentence": "Officials set the deadline for Nov. 21 for all ports.",
+          "expected": [
+            "Officials set the deadline for November twenty-one for all ports.",
+            "Officials set the deadline for November twenty-first for all ports."
+          ]
+        }
+      ]
+    },
+    {
+      "class": "dollars",
+      "items": [
+        {
+          "sentence": "The city approved $1,250 for the repairs.",
+          "expected": [
+            "The city approved one thousand two hundred fifty dollars for the repairs.",
+            "The city approved one thousand two hundred and fifty dollars for the repairs.",
+            "The city approved twelve hundred fifty dollars for the repairs.",
+            "The city approved twelve hundred and fifty dollars for the repairs."
+          ]
+        },
+        {
+          "sentence": "The company paid €40 million for the site.",
+          "expected": [
+            "The company paid forty million euros for the site."
+          ]
+        },
+        {
+          "sentence": "Tickets cost $3.50 at the gate.",
+          "expected": [
+            "Tickets cost three dollars fifty cents at the gate.",
+            "Tickets cost three dollars and fifty cents at the gate."
+          ]
+        }
+      ]
+    },
+    {
+      "class": "yen",
+      "items": [
+        {
+          "sentence": "The fare rose to ¥500 in Tokyo.",
+          "expected": [
+            "The fare rose to five hundred yen in Tokyo."
+          ]
+        },
+        {
+          "sentence": "The market opened at 150 yen to the dollar.",
+          "expected": [
+            "The market opened at one hundred fifty yen to the dollar.",
+            "The market opened at one hundred and fifty yen to the dollar."
+          ]
+        },
+        {
+          "sentence": "Exports earned ¥2.4 trillion last year.",
+          "expected": [
+            "Exports earned two point four trillion yen last year."
+          ]
+        }
+      ]
+    },
+    {
+      "class": "percent",
+      "items": [
+        {
+          "sentence": "Prices rose 2.5% in March.",
+          "expected": [
+            "Prices rose two point five percent in March.",
+            "Prices rose two and a half percent in March."
+          ]
+        },
+        {
+          "sentence": "Turnout reached 45% in Osaka.",
+          "expected": [
+            "Turnout reached forty-five percent in Osaka."
+          ]
+        },
+        {
+          "sentence": "Unemployment fell to 3.8% last month.",
+          "expected": [
+            "Unemployment fell to three point eight percent last month."
+          ]
+        }
+      ]
+    },
+    {
+      "class": "ordinal",
+      "items": [
+        {
+          "sentence": "She finished 3rd in the race.",
+          "expected": [
+            "She finished third in the race."
+          ]
+        },
+        {
+          "sentence": "It was the 21st meeting of the board.",
+          "expected": [
+            "It was the twenty-first meeting of the board."
+          ]
+        },
+        {
+          "sentence": "The team won its 100th game in Tokyo.",
+          "expected": [
+            "The team won its one hundredth game in Tokyo."
+          ]
+        }
+      ]
+    },
+    {
+      "class": "clock_time",
+      "items": [
+        {
+          "sentence": "The train leaves at 9:30 a.m. from Osaka.",
+          "expected": [
+            "The train leaves at nine thirty A M from Osaka.",
+            "The train leaves at nine thirty in the morning from Osaka."
+          ]
+        },
+        {
+          "sentence": "The doors open at 7:45 p.m. for guests.",
+          "expected": [
+            "The doors open at seven forty-five P M for guests.",
+            "The doors open at seven forty-five in the evening for guests."
+          ]
+        },
+        {
+          "sentence": "The call is set for 10 a.m. on Monday.",
+          "expected": [
+            "The call is set for ten A M on Monday.",
+            "The call is set for ten in the morning on Monday.",
+            "The call is set for ten o'clock in the morning on Monday."
+          ]
+        }
+      ]
+    },
+    {
+      "class": "decimal_year",
+      "items": [
+        {
+          "sentence": "The average score was 2.5 this term.",
+          "expected": [
+            "The average score was two point five this term."
+          ]
+        },
+        {
+          "sentence": "The bridge was built in 1995 near Osaka.",
+          "expected": [
+            "The bridge was built in nineteen ninety-five near Osaka."
+          ]
+        },
+        {
+          "sentence": "The plan runs until 2026 in Tokyo.",
+          "expected": [
+            "The plan runs until twenty twenty-six in Tokyo.",
+            "The plan runs until two thousand twenty-six in Tokyo.",
+            "The plan runs until two thousand and twenty-six in Tokyo."
+          ]
+        }
+      ]
+    }
+  ]
+}

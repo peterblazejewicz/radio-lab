@@ -1,0 +1,6 @@
+{
+  "synthesiser": "speech",
+  "request": { "op": "speak", "version": 1, "idempotency_key": "replay-001", "payload": { "text": "Hello world." } },
+  "metadata": { "op": "speak", "version": 1 },
+  "reply": { "op": "speak", "version": 1, "idempotency_key": "replay-001", "result": { "id": "076ff2894f3798888cb5ab22d2f7b01dffdaa06f183fac1cad0fa104f5d94cb8", "seconds": 1.2 } }
+}

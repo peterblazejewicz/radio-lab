@@ -7,13 +7,22 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 | Package | Version | Licence | Used by |
 |---|---|---|---|
 | `Microsoft.Agents.AI`, `Microsoft.Agents.AI.Workflows` | 1.29.0 | MIT | all agents |
-| `Microsoft.Agents.AI.A2A`, `Microsoft.Agents.AI.Hosting.A2A.AspNetCore` | 1.29.0-rc1; 1.29.0-preview.261207.1 (as in lab-radio.md §7.1) | MIT | all agents |
+| `Microsoft.Agents.AI.A2A`, `Microsoft.Agents.AI.Hosting.A2A`, `Microsoft.Agents.AI.Hosting.A2A.AspNetCore` | 1.29.0-rc1; 1.29.0-preview.261207.1 (as in lab-radio.md §7.1) | MIT | all agents |
 | `Microsoft.Extensions.AI.OpenAI` | 11.0.1 (the version MAF pins) | MIT | director host (writer `IChatClient`) |
 | `A2A`, `A2A.AspNetCore` | 1.0.0-preview4 | Apache-2.0 | all agents |
 | `ModelContextProtocol`, `.Core`, `.AspNetCore` | 2.4.0 (the version MAF pins) | Apache-2.0 (parts MIT) | director host (MCP server tools, from M4) |
 | `org.k2fsa.sherpa.onnx` | 2.0.4 | Apache-2.0 | speech host |
+| ONNX Runtime native library (`libonnxruntime`, inside the `org.k2fsa.sherpa.onnx.runtime.*` packages) | as bundled by sherpa-onnx 2.0.4 | MIT | speech host (published with it) |
 | **`com.github.csukuangfj.piper.phonemize`** | 1.6.1 | **GPL-3.0-or-later** | **speech host only** |
 | `Microsoft.Agents.AI.Abstractions` | 1.29.0 | MIT | all agents |
+| `OpenTelemetry`, `.Extensions.Hosting`, `.Exporter.OpenTelemetryProtocol` | 1.21.0 | Apache-2.0 | both hosts (shared service defaults) |
+| `System.Text.Json` | 11.0.1 (transitive pin, the version MAF needs) | MIT | all projects |
+| `Roslynator.Analyzers` | 5.0.1 | Apache-2.0 | build (analyser, not shipped) |
+| `xunit.v3.mtp-v2` | 4.0.4 | Apache-2.0 | test projects |
+| `Microsoft.AspNetCore.Mvc.Testing` | 10.0.16 | MIT | test projects |
+| `Microsoft.Extensions.TimeProvider.Testing` | 10.0.0 | MIT | test projects |
+| `OpenTelemetry.Exporter.InMemory` | 1.21.0 | Apache-2.0 | test projects |
+| `SharpZipLib` | 1.4.2 | MIT | fetch tool only (`tools/fetch-assets.cs`, not shipped) |
 | `DotNetG2P.MeCab` (M8 stretch candidate, if used) | not pinned | to be checked before use | pairs readings (M8) |
 
 The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later combined work. This repository publishes source only.
@@ -22,7 +31,7 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 
 | Asset | Licence | Credit |
 |---|---|---|
-| `espeak-ng-data` | GPL-3.0 | espeak-ng (https://github.com/espeak-ng/espeak-ng) |
+| `espeak-ng-data` | GPL-3.0-or-later | espeak-ng (https://github.com/espeak-ng/espeak-ng) |
 | Kokoro-82M weights and voices | Apache-2.0 | "Kokoro" (https://huggingface.co/hexgrad/Kokoro-82M) |
 | Gemma 4 E4B weights (`gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf`) | Apache-2.0 | Gemma 4 (https://huggingface.co/google/gemma-4-E4B-it) |
 | naist-jdic (M8 stretch, if `DotNetG2P.MeCab` is used) | not verified; its licence file must ship with it | — |
@@ -41,6 +50,8 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | llama.cpp (`llama-server`) | MIT | serves the writer model on the GPU board; a separate process, not linked |
 | FFmpeg | LGPL-2.1+ or GPL (by build) | Tatoeba loudness normalisation on the workstation; a separate process; nothing ships |
 | PipeWire `pw-play`, libsndfile | MIT; LGPL-2.1+ | playback child process on the director board; not linked |
+| Aspire dashboard container `mcr.microsoft.com/dotnet/aspire-dashboard` (dotnet/aspire) | MIT | OTLP trace and log viewer on the workstation (developer tool, `deploy/README.md`); not shipped |
+| reuse-tool 6.x (fsfe/reuse-tool) | GPL-3.0-or-later | `reuse lint` licence check on the workstation (developer tool); not shipped |
 | Spec Kit 1.5.0 (github/spec-kit), with its `assess` and `bug` extensions | MIT | specification workflow of the coding agents; vendored in `.specify/` and `.claude/skills/speckit-*/`; not shipped |
 | MAF builder skill `agent-framework-builder-dotnet` (microsoft/agent-framework, tag `dotnet-1.29.0`, commit `05e5fe82a5`) | MIT | MAF pattern guidance for the coding agents; vendored in `.claude/skills/agent-framework-builder-dotnet/`, pinned in `.claude/skills/vendored-skills.json`; not shipped |
 | MAF .NET code style `dotnet/.editorconfig` (microsoft/agent-framework, tag `dotnet-1.29.0`, commit `05e5fe82a5`) | MIT | code style and analyzer severities for the C# sources; adapted in the root `.editorconfig` (local changes marked `radio-lab:`); not shipped |

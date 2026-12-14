@@ -1,0 +1,6 @@
+{
+  "synthesiser": "speech",
+  "request": { "op": "speak", "version": 1, "idempotency_key": "replay-002", "payload": { "text": "Good night." } },
+  "metadata": null,
+  "reply": { "op": "speak", "version": 1, "idempotency_key": "replay-002", "result": { "id": "ed3ef3906df551b33d67eee8147074b223ad924a8ee7e16be223714f6209e12c", "seconds": 1.2 } }
+}

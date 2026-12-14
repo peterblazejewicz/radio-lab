@@ -1,0 +1,6 @@
+{
+  "synthesiser": "speech",
+  "request": { "op": "speak", "version": 1, "idempotency_key": "replay-012", "payload": { "text": "This sentence is longer than the fifty character cap." } },
+  "metadata": { "op": "speak", "version": 1 },
+  "reply": { "op": "speak", "version": 1, "idempotency_key": "replay-012", "error": { "code": "invalid_text", "message": "The text is empty or too long.", "detail": "length=53" } }
+}

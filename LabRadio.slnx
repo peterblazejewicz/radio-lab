@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LabRadio.Contracts/LabRadio.Contracts.csproj" />
+    <Project Path="src/LabRadio.Director.Host/LabRadio.Director.Host.csproj" />
+    <Project Path="src/LabRadio.ServiceDefaults/LabRadio.ServiceDefaults.csproj" />
+    <Project Path="src/LabRadio.Speech.Host/LabRadio.Speech.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LabRadio.Speech.Host.Tests/LabRadio.Speech.Host.Tests.csproj" />
+    <Project Path="tests/LabRadio.Tests/LabRadio.Tests.csproj" />
+  </Folder>
+</Solution>

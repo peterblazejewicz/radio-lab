@@ -1,0 +1,392 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using LabRadio.Contracts;
+using LabRadio.ServiceDefaults.Authentication;
+using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.Tests.Support;
+using Microsoft.Agents.AI;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.AI;
+
+namespace LabRadio.Tests.Fakes;
+
+/// <summary>What the fake speech agent does with one <c>speak</c> call.</summary>
+internal enum SpeechStepKind
+{
+    /// <summary>Reply with a result and store the audio.</summary>
+    Success,
+
+    /// <summary>Reply with a typed error.</summary>
+    TypedError,
+
+    /// <summary>Throw, which the A2A server turns into an HTTP error.</summary>
+    Crash,
+
+    /// <summary>Wait, then reply with a result.</summary>
+    Delay,
+
+    /// <summary>Close the connection without a reply.</summary>
+    Abort,
+}
+
+/// <summary>One scripted behaviour of the fake speech agent.</summary>
+/// <param name="Kind">What to do.</param>
+/// <param name="ErrorCode">The code of a typed error.</param>
+/// <param name="Wait">The wait of a delay step.</param>
+internal sealed record SpeechStep(SpeechStepKind Kind, SpeechErrorCode ErrorCode = SpeechErrorCode.SynthesisFailed, TimeSpan Wait = default)
+{
+    public static SpeechStep Success { get; } = new(SpeechStepKind.Success);
+
+    public static SpeechStep Crash { get; } = new(SpeechStepKind.Crash);
+
+    public static SpeechStep Abort { get; } = new(SpeechStepKind.Abort);
+
+    public static SpeechStep TypedError(SpeechErrorCode code) => new(SpeechStepKind.TypedError, code);
+
+    public static SpeechStep DelayThenSuccess(TimeSpan wait) => new(SpeechStepKind.Delay, Wait: wait);
+}
+
+/// <summary>What the fake <c>/audio/{id}</c> route sends.</summary>
+public enum AudioBehaviour
+{
+    /// <summary>The stored WAV, status 200, matching <c>Content-Length</c>.</summary>
+    Valid,
+
+    /// <summary>A body whose RIFF chunk size does not match its length.</summary>
+    RiffSizeMismatch,
+
+    /// <summary>A body shorter than the declared <c>Content-Length</c>.</summary>
+    Truncated,
+
+    /// <summary>Status 500.</summary>
+    ServerError,
+
+    /// <summary>The headers and half the body, then nothing until the client gives up.</summary>
+    Stall,
+}
+
+/// <summary>A <c>speak</c> request as the fake agent saw it.</summary>
+/// <param name="IdempotencyKey">The key of the envelope.</param>
+/// <param name="Text">The text to read.</param>
+/// <param name="MetadataOp">The <c>op</c> run option.</param>
+/// <param name="MetadataVersion">The <c>version</c> run option.</param>
+/// <param name="TraceId">The trace id of the activity that served the call.</param>
+internal sealed record SpeechCall(string? IdempotencyKey, string Text, string? MetadataOp, string? MetadataVersion, string? TraceId);
+
+/// <summary>
+/// A speech agent in a real loopback server (an <see cref="AIAgent"/> behind <c>MapA2AHttpJson</c>, plus the audio
+/// route), with scripted behaviours. A real listener is used so that trace context travels in headers.
+/// </summary>
+internal sealed class FakeSpeechServer : IDisposable
+{
+    private readonly WebApplication _app;
+    private readonly ConcurrentQueue<SpeechStep> _script = new();
+    private readonly ConcurrentQueue<SpeechCall> _calls = new();
+    private readonly ConcurrentQueue<AudioBehaviour> _audioScript = new();
+    private readonly ConcurrentDictionary<string, byte[]> _audio = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _callSignal = new(0);
+    private readonly SemaphoreSlim _stallSignal = new(0);
+    private int _audioRequests;
+
+    private FakeSpeechServer(WebApplication app, Uri baseUrl)
+    {
+        this._app = app;
+        this.BaseUrl = baseUrl;
+    }
+
+    /// <summary>Gets the base URL of the server, with a trailing slash.</summary>
+    public Uri BaseUrl { get; }
+
+    /// <summary>Gets or sets what the audio route sends.</summary>
+    public AudioBehaviour Audio { get; set; }
+
+    /// <summary>Gets the requests the agent has seen, in order.</summary>
+    public IReadOnlyList<SpeechCall> Calls => [.. this._calls];
+
+    /// <summary>Gets the number of audio requests that reached the route.</summary>
+    public int AudioRequests => Volatile.Read(ref this._audioRequests);
+
+    /// <summary>Starts a server on an ephemeral loopback port.</summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The running server.</returns>
+    public static async Task<FakeSpeechServer> StartAsync(CancellationToken cancellationToken)
+    {
+        FakeSpeechAgentHolder holder = new();
+        HttpContextAccessor accessor = new();
+
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [HostSettings.ControlTokenKey] = HostTestConfig.ControlToken });
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton<IHttpContextAccessor>(accessor);
+        builder.Services.AddControlTokenAuthentication();
+        AIAgent agent = new FakeSpeechAgent(holder, accessor);
+        builder.AddA2AServer(agent);
+
+        WebApplication app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapA2AHttpJson(agent, "/speech").RequireAuthorization();
+        app.MapGet("/audio/{id}", (string id, HttpContext context) => holder.Server!.ServeAudioAsync(id, context)).RequireAuthorization();
+
+        await app.StartAsync(cancellationToken).ConfigureAwait(false);
+        string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        FakeSpeechServer server = new(app, new Uri(address.TrimEnd('/') + "/"));
+        holder.Server = server;
+        return server;
+    }
+
+    /// <summary>Gives a base URL on which nothing listens (connection refused).</summary>
+    /// <returns>The URL.</returns>
+    public static Uri ClosedPortUrl()
+    {
+        using TcpListener listener = new(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        return new Uri($"http://127.0.0.1:{port}/");
+    }
+
+    /// <summary>Queues behaviours for the next calls; when the queue is empty a call succeeds.</summary>
+    /// <param name="steps">The behaviours, one per call.</param>
+    public void Script(params SpeechStep[] steps)
+    {
+        foreach (SpeechStep step in steps)
+        {
+            this._script.Enqueue(step);
+        }
+    }
+
+    /// <summary>Queues audio behaviours for the next audio requests; when the queue is empty <see cref="Audio"/> applies.</summary>
+    /// <param name="behaviours">The behaviours, one per request.</param>
+    public void ScriptAudio(params AudioBehaviour[] behaviours)
+    {
+        foreach (AudioBehaviour behaviour in behaviours)
+        {
+            this._audioScript.Enqueue(behaviour);
+        }
+    }
+
+    /// <summary>Stores audio for a text as a successful call would, without a call.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The audio id.</returns>
+    public string Seed(string text) => this.Store(text, samples: 12000);
+
+    /// <summary>Waits until the agent has received the given number of calls.</summary>
+    /// <param name="count">The number of calls.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A task that completes when the calls arrived.</returns>
+    public async Task WaitForCallsAsync(int count, CancellationToken cancellationToken)
+    {
+        while (this._calls.Count < count)
+        {
+            await this._callSignal.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Waits until the audio route has stalled once more.</summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A task that completes when a stalled response has sent its first half.</returns>
+    public Task WaitForStallAsync(CancellationToken cancellationToken) => this._stallSignal.WaitAsync(cancellationToken);
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        this._app.StopAsync().GetAwaiter().GetResult();
+        this._app.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        this._callSignal.Dispose();
+        this._stallSignal.Dispose();
+    }
+
+    /// <summary>Builds a silent 24 kHz mono 16-bit PCM WAV.</summary>
+    /// <param name="samples">The number of samples.</param>
+    /// <returns>The file bytes.</returns>
+    internal static byte[] BuildWav(int samples)
+    {
+        int dataLength = samples * 2;
+        using MemoryStream stream = new();
+        using BinaryWriter writer = new(stream, Encoding.ASCII);
+        writer.Write("RIFF"u8);
+        writer.Write(36 + dataLength);
+        writer.Write("WAVEfmt "u8);
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write((short)1);
+        writer.Write(24000);
+        writer.Write(48000);
+        writer.Write((short)2);
+        writer.Write((short)16);
+        writer.Write("data"u8);
+        writer.Write(dataLength);
+        writer.Write(new byte[dataLength]);
+        writer.Flush();
+        return stream.ToArray();
+    }
+
+    private async Task ServeAudioAsync(string id, HttpContext context)
+    {
+        Interlocked.Increment(ref this._audioRequests);
+        AudioBehaviour behaviour = this._audioScript.TryDequeue(out AudioBehaviour next) ? next : this.Audio;
+        if (behaviour == AudioBehaviour.ServerError)
+        {
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            return;
+        }
+
+        if (!this._audio.TryGetValue(id, out byte[]? wav))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        byte[] body = wav;
+        if (behaviour == AudioBehaviour.RiffSizeMismatch)
+        {
+            body = [.. wav];
+            BitConverter.GetBytes(wav.Length - 8 + 4).CopyTo(body, 4);
+        }
+
+        context.Response.ContentType = "audio/wav";
+        context.Response.ContentLength = body.Length;
+        if (behaviour == AudioBehaviour.Truncated)
+        {
+            await context.Response.Body.WriteAsync(body.AsMemory(0, body.Length - 10), context.RequestAborted).ConfigureAwait(false);
+            context.Abort();
+            return;
+        }
+
+        if (behaviour == AudioBehaviour.Stall)
+        {
+            await context.Response.Body.WriteAsync(body.AsMemory(0, body.Length / 2), context.RequestAborted).ConfigureAwait(false);
+            await context.Response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
+            this._stallSignal.Release();
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The client gave up.
+            }
+
+            return;
+        }
+
+        await context.Response.Body.WriteAsync(body, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    private SpeechStep NextStep() => this._script.TryDequeue(out SpeechStep? step) ? step : SpeechStep.Success;
+
+    private void Record(SpeechCall call)
+    {
+        this._calls.Enqueue(call);
+        this._callSignal.Release();
+    }
+
+    private string Store(string text, int samples)
+    {
+        string id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        this._audio[id] = BuildWav(samples);
+        return id;
+    }
+
+    private sealed class FakeSpeechAgentHolder
+    {
+        public FakeSpeechServer? Server { get; set; }
+    }
+
+    private sealed class FakeSpeechAgent(FakeSpeechAgentHolder holder, IHttpContextAccessor accessor) : AIAgent
+    {
+        public override string? Name => "labradio.speech";
+
+        protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken = default) => new(new EmptySession());
+
+        protected override ValueTask<JsonElement> SerializeSessionCoreAsync(AgentSession session, JsonSerializerOptions? jsonSerializerOptions = null, CancellationToken cancellationToken = default)
+            => new(JsonSerializer.SerializeToElement(new Dictionary<string, string>(), jsonSerializerOptions));
+
+        protected override ValueTask<AgentSession> DeserializeSessionCoreAsync(JsonElement serializedState, JsonSerializerOptions? jsonSerializerOptions = null, CancellationToken cancellationToken = default)
+            => new(new EmptySession());
+
+        protected override async Task<AgentResponse> RunCoreAsync(IEnumerable<ChatMessage> messages, AgentSession? session = null, AgentRunOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            string reply = await this.HandleAsync(messages, options, cancellationToken).ConfigureAwait(false);
+            return new AgentResponse(new ChatMessage(ChatRole.Assistant, [new TextContent(reply)]) { MessageId = Guid.NewGuid().ToString("N") })
+            {
+                AgentId = this.Id,
+                ResponseId = Guid.NewGuid().ToString("N"),
+            };
+        }
+
+        protected override async IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
+            IEnumerable<ChatMessage> messages,
+            AgentSession? session = null,
+            AgentRunOptions? options = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            string reply = await this.HandleAsync(messages, options, cancellationToken).ConfigureAwait(false);
+            yield return new AgentResponseUpdate(ChatRole.Assistant, [new TextContent(reply)])
+            {
+                AgentId = this.Id,
+                ResponseId = Guid.NewGuid().ToString("N"),
+                MessageId = Guid.NewGuid().ToString("N"),
+            };
+        }
+
+        private static string? Metadata(AgentRunOptions? options, string key)
+        {
+            if (options?.AdditionalProperties is null || !options.AdditionalProperties.TryGetValue(key, out object? raw) || raw is null)
+            {
+                return null;
+            }
+
+            return raw is JsonElement { ValueKind: JsonValueKind.String } element ? element.GetString() : raw is JsonElement other ? other.GetRawText() : raw.ToString();
+        }
+
+        private async Task<string> HandleAsync(IEnumerable<ChatMessage> messages, AgentRunOptions? options, CancellationToken cancellationToken)
+        {
+            FakeSpeechServer server = holder.Server!;
+            string json = messages.SelectMany(m => m.Contents).OfType<TextContent>().First().Text;
+            if (!SpeechEnvelopeCodec.TryParseRequest(json, out SpeechEnvelope? request, out SpeechEnvelope? errorReply))
+            {
+                return SpeechEnvelopeCodec.Serialize(errorReply);
+            }
+
+            server.Record(new SpeechCall(
+                request.IdempotencyKey,
+                request.Payload!.Text,
+                Metadata(options, "op"),
+                Metadata(options, "version"),
+                System.Diagnostics.Activity.Current?.TraceId.ToHexString()));
+
+            SpeechStep step = server.NextStep();
+            switch (step.Kind)
+            {
+                case SpeechStepKind.Crash:
+                    throw new InvalidOperationException("Scripted failure of the fake speech agent.");
+                case SpeechStepKind.Abort:
+                    accessor.HttpContext?.Abort();
+                    await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+                    break;
+                case SpeechStepKind.TypedError:
+                    return SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Failure(request.IdempotencyKey, step.ErrorCode, "scripted"));
+                case SpeechStepKind.Delay:
+                    await Task.Delay(step.Wait, cancellationToken).ConfigureAwait(false);
+                    break;
+                default:
+                    break;
+            }
+
+            string id = server.Store(request.Payload.Text, samples: 12000);
+            return SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Success(request.IdempotencyKey, id, 0.5));
+        }
+
+        private sealed class EmptySession : AgentSession;
+    }
+}

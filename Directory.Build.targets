@@ -1,0 +1,12 @@
+<!--
+SPDX-FileCopyrightText: The radio-lab contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+<Project>
+  <!-- A Release build checks formatting before CoreCompile and fails when a file is not formatted (AGENTS.md A.7).
+       It never rewrites a file: microsoft/agent-framework formats on build and checks in CI; this repository has no CI.
+       .editorconfig is the rule source. Fix by hand with `dotnet format LabRadio.slnx`, then stage. -->
+  <Target Name="DotnetFormatCheck" BeforeTargets="CoreCompile" Condition=" '$(Configuration)' == 'Release' AND '$(TargetFramework)' == 'net10.0' ">
+    <Exec Command="dotnet format --no-restore --verify-no-changes $(ProjectFileName)" />
+  </Target>
+</Project>

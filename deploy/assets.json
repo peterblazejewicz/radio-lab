@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "assets": [
+    {
+      "name": "kokoro-en-v0_19",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2",
+      "sha256": "912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7",
+      "format": "tar.bz2",
+      "target": "model",
+      "files": [
+        { "from": "kokoro-en-v0_19/model.onnx", "sha256": "10ff414106a038ce7e9e0126c6461e4dc8a86efaa89dc91d2009d69fe635e339" },
+        { "from": "kokoro-en-v0_19/voices.bin", "sha256": "a372c67b056ef0b695c375d39b99630d23fb07ad4c8d87aa32a19a62fca523ad" },
+        { "from": "kokoro-en-v0_19/tokens.txt", "sha256": "4f31c71282d14af4e926cd12462078fe9d20d00c589e63fe2750a8f56d6d7f7b" },
+        { "from": "kokoro-en-v0_19/LICENSE", "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30" }
+      ]
+    },
+    {
+      "name": "espeak-ng-data",
+      "url": "https://www.nuget.org/api/v2/package/com.github.csukuangfj.piper.phonemize/1.6.1",
+      "sha256": "c8a5c90a744945c885779d77f37a3c3f7e71d3bab0dbe7936920dde11a9edde4",
+      "format": "zip",
+      "target": "espeak-ng-data",
+      "tree": { "from": "contentFiles/any/any/espeak-ng-data/", "sha256": "43ebef9ebca9edcb42dd5d49a7935038731af4c6450a677dc0cae732dae0ce6a" }
+    }
+  ]
+}

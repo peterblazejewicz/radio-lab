@@ -1,0 +1,6 @@
+{
+  "synthesiser": "speech",
+  "request": { "op": "speak", "version": 2, "idempotency_key": "replay-010", "payload": { "text": "Hello world." } },
+  "metadata": { "op": "speak", "version": 2 },
+  "reply": { "op": "speak", "version": 1, "idempotency_key": "replay-010", "error": { "code": "unsupported_version", "message": "The envelope version is not supported.", "detail": "2" } }
+}

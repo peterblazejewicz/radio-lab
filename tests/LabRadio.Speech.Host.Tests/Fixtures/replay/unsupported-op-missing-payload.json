@@ -1,0 +1,6 @@
+{
+  "synthesiser": "speech",
+  "request": { "op": "sing", "version": 1, "idempotency_key": "replay-017" },
+  "metadata": { "op": "sing", "version": 1 },
+  "reply": { "op": "speak", "version": 1, "idempotency_key": "replay-017", "error": { "code": "unsupported_op", "message": "The operation is not supported.", "detail": "sing" } }
+}

@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+# User unit. Install in the user unit folder of the PipeWire session user (linger on).
+# Replace <install-root> and <env-file> (untracked, outside the repository).
+[Unit]
+Description=radio-lab director host
+After=pipewire.service wireplumber.service labradio-speech.service
+Wants=labradio-speech.service
+
+[Service]
+ExecStart=<install-root>/director/LabRadio.Director.Host
+WorkingDirectory=<install-root>/director
+EnvironmentFile=<env-file>
+Restart=on-failure
+# Exit code 78 (EX_CONFIG): a start-up check failed; a restart cannot fix it.
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=default.target
