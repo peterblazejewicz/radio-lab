@@ -38,7 +38,8 @@ dotnet publish src/LabRadio.Director.Host -r linux-arm64 -c Release --self-conta
 4. Copy `deploy/systemd/*.service` to the user unit folder (`%h/.config/systemd/user/`); set
    `<install-root>` and `<env-file>`.
 5. `systemctl --user daemon-reload`.
-6. `systemctl --user start labradio-speech labradio-director` (speech first).
+6. `systemctl --user enable labradio-speech labradio-director` (start at boot; needs the linger of step 1).
+7. `systemctl --user start labradio-speech labradio-director` (speech first).
 
 A failed start-up check (a missing or invalid setting, a failed asset check) ends the host once
 with exit code 78 (`EX_CONFIG`) and one error log line that names the key or the file. The units
@@ -50,6 +51,7 @@ On the board, read the sink name with `wpctl inspect @DEFAULT_AUDIO_SINK@` (prop
 ## 5. Board checks
 
 Quickstart §6, checks 1 to 5: exit check, ident, sink check, publish check, asset check.
+Enabled check: `systemctl --user is-enabled labradio-speech labradio-director` prints `enabled` twice.
 Risk closed (T068): `pw-play` could fall back to another sink when the speaker is absent; the
 player call names the sink with `--target` and sets `node.dont-reconnect = true`, so an absent
 sink exits non-zero and plays nothing.
