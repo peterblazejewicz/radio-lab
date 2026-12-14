@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
-using LabRadio.Director.Host.Ident;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using OpenTelemetry.Trace;
@@ -12,6 +11,8 @@ namespace LabRadio.Tests.Telemetry;
 /// <summary>Tests for trace propagation from the director to the speech agent (FR-021, SC-009 workstation half).</summary>
 public sealed class TracePropagationTests
 {
+    private const string DirectorSource = "labradio.director";
+
     /// <summary>An ident call gives one trace id across the director host and the fake speech server.</summary>
     [Fact]
     public async Task PostIdent_Call_GivesOneTraceIdAcrossDirectorHostAndFakeSpeechServerAsync()
@@ -36,7 +37,7 @@ public sealed class TracePropagationTests
         Activity[] spans = await WaitForSpansAsync(host, exported, trace);
 
         Activity root = Assert.Single(spans, a => a.Source.Name == "Microsoft.AspNetCore" && a.ParentSpanId == default);
-        Activity ident = Assert.Single(spans, a => a.Source.Name == IdentService.ActivitySourceName);
+        Activity ident = Assert.Single(spans, a => a.Source.Name == DirectorSource);
         Assert.Equal(root.SpanId, ident.ParentSpanId);
 
         // The speech server's request span is a child of the director's outgoing HTTP call: the trace context crossed the hop.
@@ -58,7 +59,7 @@ public sealed class TracePropagationTests
             Activity[] spans = Snapshot(exported, trace);
             if (spans.Any(a => a.Source.Name == "Microsoft.AspNetCore" && a.ParentSpanId == default)
                 && spans.Count(a => a.Source.Name == "Microsoft.AspNetCore") >= 3
-                && spans.Any(a => a.Source.Name == IdentService.ActivitySourceName))
+                && spans.Any(a => a.Source.Name == DirectorSource))
             {
                 return spans;
             }

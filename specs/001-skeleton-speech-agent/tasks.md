@@ -260,6 +260,7 @@ speech host once, with exit code 78 and no restart.
 - Phase 13 needs Phase 12.
 - Phase 15 needs Phase 14.
 - Phase 16 needs Phase 15.
+- Phase 17 needs Phase 16.
 
 ### Within each story
 
@@ -387,3 +388,10 @@ The scan and the Phase 11 sweep covered only `LabRadio:` keys; the constitution 
 - [X] T123 [P] Tests first: add a director test that the exported telemetry resource has `service.name` `labradio.director`, written as a literal, like the speech host's `Start_Telemetry_ServiceNameIsAgentName`; show it failing with a changed `DirectorApp.ServiceName`, then restore (`cupid:review` of Phase 15, open question 1). The per-download slash trim stays, decided 2026-12-14.
 
 **Checkpoint**: delivery gate (Release build 0 warnings with the format check, `dotnet test`, `reuse lint`); stage by explicit path; one commit for Phase 16.
+
+## Phase 17: Phase 16 review follow-up (2026-12-14)
+
+- [X] T124 [P] Tests first: in `tests/LabRadio.Tests/Telemetry/TracePropagationTests.cs` match the ident run's activity source by the literal `labradio.director` (a test-local constant) instead of the production constant, the existing test that already checks the ident span, so a renamed `IdentService.ActivitySourceName` fails it; show it failing with a changed constant, then restore (`cupid:review` of Phase 16, open question 1). The service-name test stays in `IdentRouteTests` until a director host-level test class exists, decided 2026-12-14.
+- [X] T125 [P] Rewrap the long line of the "Literals and constants" bullet in `.specify/memory/constitution.md` left by Phase 16; no wording change, no version change
+
+**Checkpoint**: delivery gate (Release build 0 warnings with the format check, `dotnet test`, `reuse lint`); stage by explicit path; one commit for Phase 17.
