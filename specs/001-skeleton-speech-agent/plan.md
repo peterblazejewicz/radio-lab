@@ -57,7 +57,7 @@ M1 (V); loopback binding for both hosts in M0.
 | Principle | Pre-research | Post-design | Evidence |
 |---|---|---|---|
 | Purpose | pass | pass | M0 teaches a custom `AIAgent` behind A2A and OpenTelemetry; the ident is the audible result |
-| I. Boundaries, GPL isolation, endpoint trust | pass | pass | GPL package only in `LabRadio.Speech.Host` and its tests; A2A only; GPL isolation test (R13); bearer on every route plus fallback policy (R8); loopback binding; audio by `id` |
+| I. Boundaries, GPL isolation, endpoint trust | pass | pass | GPL package only in `LabRadio.Speech.Host` and its tests; A2A only; GPL isolation test (R13); bearer on every route plus fallback policy (R8); loopback binding; audio by `id`; in M0 the director's `IAudioPlayer` is the only component that opens the audio sink, and it moves under playout in M1 |
 | II. Code first, fail closed | pass | pass | no LLM in M0; the ident route catches every exception and returns an outcome; explicit `HttpClient.Timeout` shorter than the budget; one retry with the same key (R7) |
 | III. Test-first | pass | pass | tests first for the envelope codec, word check, output check, key and store, auth matrix, retries, download checks, config validation; fakes for synthesis, speech server, player and clock (R12) |
 | IV. Determinism, clocks, runtime safety | pass | pass with one exception | `TimeProvider` for budgets, watchdog and fake-clock tests; fail-closed settings (contracts/configuration.md); ICU on. Exception: `HttpClient.Timeout` (Complexity Tracking) |
@@ -134,8 +134,8 @@ for the tracked, placeholder-only deploy files. `LabRadio.Speech.Host` and
 
 ## Risks
 
-- `pw-play` with the speaker absent may fall back to another sink (untested): M0 board check;
-  fallback is asking for the sink by name.
+- `pw-play` with the speaker absent falls back to another sink (board probe T068): closed by
+  the named sink with `node.dont-reconnect` (T073, T077, T078); the board re-run (T079) passed.
 - Two `pw-play` processes (lead-in, then ident) may let the USB output sleep between them; if the
   first word is clipped, the lead-in and the ident are written into one temporary WAV for the
   player (playout's file is not changed).

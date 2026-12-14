@@ -48,6 +48,7 @@ internal sealed class DirectorTestHost : IDisposable
         values["LabRadio:Speech:CallBudget"] = "00:00:30";
         values["LabRadio:Speech:DownloadTimeout"] = "00:00:05";
         values["LabRadio:Playback:LeadIn"] = "00:00:00.7";
+        values["LabRadio:Playback:Margin"] = "00:00:05";
         values["LabRadio:Playback:Sink"] = SinkName;
         return values;
     }

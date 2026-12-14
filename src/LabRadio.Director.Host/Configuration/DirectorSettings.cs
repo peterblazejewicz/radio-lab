@@ -23,6 +23,9 @@ internal sealed class DirectorSettings
     /// <summary>Configuration key of the silent lead-in before the ident.</summary>
     public const string LeadInKey = "LabRadio:Playback:LeadIn";
 
+    /// <summary>Configuration key of the time a play may take beyond the lead-in and the audio.</summary>
+    public const string MarginKey = "LabRadio:Playback:Margin";
+
     /// <summary>Configuration key of the output device name of the configured player (for the PipeWire player, the sink <c>node.name</c>).</summary>
     public const string SinkKey = "LabRadio:Playback:Sink";
 
@@ -31,6 +34,8 @@ internal sealed class DirectorSettings
     private static readonly TimeSpan s_maxBudget = TimeSpan.FromSeconds(300);
     private static readonly TimeSpan s_maxDownloadTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan s_maxLeadIn = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan s_minMargin = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_maxMargin = TimeSpan.FromSeconds(30);
 
     /// <summary>Gets the speech host base URL, with a trailing slash; set only from configuration.</summary>
     public Uri SpeechBaseUrl { get; private set; } = null!;
@@ -46,6 +51,9 @@ internal sealed class DirectorSettings
 
     /// <summary>Gets the silent lead-in (0 to 3 s).</summary>
     public TimeSpan LeadIn { get; private set; }
+
+    /// <summary>Gets the time a play may take beyond the lead-in and the audio (1 to 30 s): player start-up and sink latency.</summary>
+    public TimeSpan Margin { get; private set; }
 
     /// <summary>Gets the output device name of the configured player; for the PipeWire player, the sink node name.</summary>
     public string Sink { get; private set; } = null!;
@@ -102,6 +110,15 @@ internal sealed class DirectorSettings
         else
         {
             failures.Add($"{LeadInKey} is missing or not a duration (hh:mm:ss) from 0 to {s_maxLeadIn.TotalSeconds:0} s.");
+        }
+
+        if (TryDuration(configuration[MarginKey], out TimeSpan margin) && margin >= s_minMargin && margin <= s_maxMargin)
+        {
+            this.Margin = margin;
+        }
+        else
+        {
+            failures.Add($"{MarginKey} is missing or not a duration (hh:mm:ss) from {s_minMargin.TotalSeconds:0} to {s_maxMargin.TotalSeconds:0} s.");
         }
 
         if (IsNodeName(configuration[SinkKey]))

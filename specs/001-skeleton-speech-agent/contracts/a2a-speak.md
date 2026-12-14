@@ -69,7 +69,7 @@ Typed error (no `result`):
 | `unsupported_op` | the envelope `op` is not `speak` | the `op` value |
 | `unsupported_version` | the envelope `version` is not 1 | the version |
 | `invalid_text` | empty after trimming, over the cap | `length=<n>` |
-| `no_phonemes` | a word fails the front-end word check | the word |
+| `no_phonemes` | a word fails the front-end word check | the word, or `U+XXXX` of a phoneme that only the full text produces |
 | `verify_failed` | output silent or duration out of range | `silent` or `duration` |
 | `synthesis_failed` | the engine returned no samples | none |
 

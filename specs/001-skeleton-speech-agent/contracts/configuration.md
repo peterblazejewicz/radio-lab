@@ -17,6 +17,9 @@ the log names the key, never the value (constitution IV, FR-020). Samples use pl
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | yes | an `http` or `https` URL |
 | `OTEL_EXPORTER_OTLP_HEADERS` | yes | `x-otlp-api-key=<key>`; secret |
 
+A set `Kestrel:Endpoints` section stops start-up on both hosts: a host listens only on
+`BindAddress` and `Port` (FR-012, FR-018).
+
 ## Speech host
 
 | Key | Required | Valid values |
@@ -42,6 +45,7 @@ director host this rule is lifted in M4, when the LAN page arrives; the speech h
 | `LabRadio:Speech:CallBudget` | yes | a duration greater than 0, at most 300 s |
 | `LabRadio:Speech:DownloadTimeout` | yes | a duration greater than 0, at most 60 s; less than `CallBudget` |
 | `LabRadio:Playback:LeadIn` | yes | a duration, 0–3 s (G2 used 0.7 s) |
+| `LabRadio:Playback:Margin` | yes | a duration, 1–30 s: the time a play may take beyond the lead-in and the audio length; a player that has not exited by then is killed and the ident reports `sink_unavailable` |
 | `LabRadio:Playback:Sink` | yes, on every OS | the output device name of the active player provider: for the PipeWire player (Linux) the sink `node.name` (1–256 letters, digits, `.`, `_`, `-`, `:`; not starting with `-`; sample `<sink-node-name>`); the no-player provider (every other OS) ignores it |
 
 Values for timeouts and limits are set in the deploy environment after the first workstation

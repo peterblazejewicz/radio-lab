@@ -130,10 +130,13 @@ versions), the upstream repositories at the pinned tags, Microsoft Learn, and th
   start-up (lab-radio §5.2).
 - **Playback (FR-016)**: `pw-play` as a child process with a cleared environment that keeps only
   `XDG_RUNTIME_DIR` (and `PIPEWIRE_RUNTIME_DIR` when set); first a silent lead-in WAV of the
-  configured length, then the ident, both on the default sink. A non-zero exit gives
-  `sink_unavailable`. Read (PipeWire 1.0 `pw-cat.c`): without `--target` the stream autoconnects;
-  exit is non-zero unless the stream drains; whether a missing sink falls back to a null sink is
-  untested, so it stays the M0 board check of lab-radio §3.5.
+  configured length, then the ident, both on the named sink of `LabRadio:Playback:Sink`
+  (`--target <sink>` with `node.dont-reconnect`). A non-zero exit gives `sink_unavailable`.
+  Read (PipeWire 1.0 `pw-cat.c`): without `--target` the stream autoconnects. Board probe (T068):
+  an absent `--target` name falls back to the default sink, `node.dont-fallback` does not stop
+  it, and `node.dont-reconnect` makes `pw-play` exit 1 without playing; the re-run (T079) passed
+  the sink check of lab-radio §3.5. On an OS without PipeWire the director registers a no-player
+  provider that reports `sink_unavailable`.
 - **Busy**: a second ident call while one runs gets HTTP 409.
 
 ## R8. Bearer authentication

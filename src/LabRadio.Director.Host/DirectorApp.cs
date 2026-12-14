@@ -63,6 +63,7 @@ internal static class DirectorApp
                 AudioDirectory(sp),
                 sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Sink,
                 sp.GetRequiredService<IOptions<DirectorSettings>>().Value.LeadIn,
+                sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Margin,
                 sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<ILogger<PwPlayPlayer>>()));
         }

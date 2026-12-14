@@ -4,7 +4,6 @@
 using System.Net;
 using System.Text.Json;
 using LabRadio.Contracts;
-using LabRadio.Director.Host.Playback;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Time.Testing;
@@ -65,16 +64,20 @@ public sealed class IdentRouteTests : IAsyncLifetime
         Assert.Equal("""{"outcome":"played"}""", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>Each failure gives its reason in 3 of 3 runs, one log line each, and the host keeps serving.</summary>
+    /// <summary>
+    /// Each failure gives its reason in 3 of 3 runs, one log line each, and the host keeps serving; a typed speech error
+    /// puts its error code in the log line.
+    /// </summary>
     [Theory]
-    [InlineData("refused", "speech_unavailable")]
-    [InlineData("timeout", "speech_unavailable")]
-    [InlineData("typed", "speech_error")]
-    [InlineData("http", "speech_error")]
-    [InlineData("download", "download_failed")]
-    [InlineData("exit", "sink_unavailable")]
-    [InlineData("start", "sink_unavailable")]
-    public async Task Ident_EachFailure_GivesReasonInThreeOfThreeRunsAndHostKeepsServingAsync(string scenario, string reason)
+    [InlineData("refused", "speech_unavailable", null)]
+    [InlineData("timeout", "speech_unavailable", null)]
+    [InlineData("typed", "speech_error", "no_phonemes")]
+    [InlineData("invalid_text", "speech_error", "invalid_text")]
+    [InlineData("http", "speech_error", null)]
+    [InlineData("download", "download_failed", null)]
+    [InlineData("exit", "sink_unavailable", null)]
+    [InlineData("start", "sink_unavailable", null)]
+    public async Task Ident_EachFailure_GivesReasonInThreeOfThreeRunsAndHostKeepsServingAsync(string scenario, string reason, string? detail)
     {
         // Arrange
         FakeAudioPlayer player = new();
@@ -97,6 +100,10 @@ public sealed class IdentRouteTests : IAsyncLifetime
             string[] lines = OutcomeLines(host);
             Assert.Equal(run, lines.Length);
             Assert.Contains($"reason={reason}", lines[^1], StringComparison.Ordinal);
+            if (detail is not null)
+            {
+                Assert.Contains($"detail={detail}", lines[^1], StringComparison.Ordinal);
+            }
         }
 
         // The host still serves: with the fault removed the next run plays (not possible when nothing listens).
@@ -176,12 +183,16 @@ public sealed class IdentRouteTests : IAsyncLifetime
         player.ExitWith(0);
         player.Hang();
         FakeTimeProvider time = new();
-        using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, player, time).ConfigureAwait(true);
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            this._server.BaseUrl,
+            player,
+            time,
+            adjust: v => v["LabRadio:Playback:Margin"] = "00:00:02").ConfigureAwait(true);
 
         // Act
         Task<(HttpStatusCode Status, string Outcome, string? Reason)> run = CallAsync(host);
         await player.WaitForHangAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
-        time.Advance(TimeSpan.FromSeconds(0.7) + PwPlayPlayer.PlaybackMargin);
+        time.Advance(TimeSpan.FromSeconds(0.7) + TimeSpan.FromSeconds(2));
         bool killedWithoutTheIdentSeconds = player.Starts[1].Token.IsCancellationRequested;
         time.Advance(TimeSpan.FromSeconds(0.5));
         (HttpStatusCode status, string outcome, string? reason) = await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -233,6 +244,9 @@ public sealed class IdentRouteTests : IAsyncLifetime
                 break;
             case "typed":
                 this._server.Script(SpeechStep.TypedError(SpeechErrorCode.NoPhonemes));
+                break;
+            case "invalid_text":
+                this._server.Script(SpeechStep.TypedError(SpeechErrorCode.InvalidText));
                 break;
             case "http":
                 this._server.Script(SpeechStep.Crash);

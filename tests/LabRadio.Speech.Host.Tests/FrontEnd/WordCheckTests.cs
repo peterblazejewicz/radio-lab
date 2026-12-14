@@ -105,6 +105,28 @@ public sealed class WordCheckTests
         Assert.Equal("blank", failedWord);
     }
 
+    /// <summary>A phoneme that only the full text produces, and no single word, is named by its codepoint.</summary>
+    [Fact]
+    public void TryPhonemize_MissingPhonemeOnlyInFullText_NamesTheCodepoint()
+    {
+        // Arrange
+        Dictionary<string, string> stub = new(StringComparer.Ordinal)
+        {
+            ["one"] = "wˈʌn",
+            ["two"] = "wˈʌn",
+            ["one two"] = "wˈʌnθ",
+        };
+        WordCheck check = new(text => [stub[text]], TokenMap.Load(TestAssets.TokensSubset));
+
+        // Act
+        bool ok = check.TryPhonemize("one two", out int[][]? phonemes, out string? failedWord);
+
+        // Assert
+        Assert.False(ok);
+        Assert.Null(phonemes);
+        Assert.Equal("U+03B8", failedWord);
+    }
+
     /// <summary>A word made only of punctuation needs no phonemes.</summary>
     [Fact]
     public void TryPhonemize_PunctuationOnlyWord_NeedsNoPhonemes()

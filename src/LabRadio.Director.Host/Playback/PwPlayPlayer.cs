@@ -7,13 +7,10 @@ namespace LabRadio.Director.Host.Playback;
 
 /// <summary>
 /// Plays a WAV on the named sink with <c>pw-play</c>: a silent lead-in first, then the audio (FR-016). A player that
-/// does not exit by lead-in + audio length + <see cref="PlaybackMargin"/> is killed, and the play fails.
+/// does not exit by lead-in + audio length + the configured margin is killed, and the play fails.
 /// </summary>
 internal sealed class PwPlayPlayer : IAudioPlayer
 {
-    /// <summary>The time a play may take beyond the lead-in and the audio (player start-up and sink latency).</summary>
-    public static readonly TimeSpan PlaybackMargin = TimeSpan.FromSeconds(5);
-
     private const string Program = "pw-play";
     private const string RuntimeDirKey = "XDG_RUNTIME_DIR";
     private const string PipeWireRuntimeDirKey = "PIPEWIRE_RUNTIME_DIR";
@@ -21,6 +18,7 @@ internal sealed class PwPlayPlayer : IAudioPlayer
     private readonly string _leadInDirectory;
     private readonly string _sink;
     private readonly TimeSpan _leadIn;
+    private readonly TimeSpan _margin;
     private readonly TimeProvider _time;
     private readonly ILogger<PwPlayPlayer> _logger;
 
@@ -29,19 +27,21 @@ internal sealed class PwPlayPlayer : IAudioPlayer
     /// <param name="leadInDirectory">The folder where the lead-in file is written.</param>
     /// <param name="sink">The PipeWire node name of the output sink.</param>
     /// <param name="leadIn">The length of the silent lead-in; zero plays the audio only.</param>
+    /// <param name="margin">The time a play may take beyond the lead-in and the audio (player start-up and sink latency).</param>
     /// <param name="time">The clock of the playback limit.</param>
     /// <param name="logger">The logger.</param>
-    public PwPlayPlayer(IProcessRunner runner, string leadInDirectory, string sink, TimeSpan leadIn, TimeProvider time, ILogger<PwPlayPlayer> logger)
+    public PwPlayPlayer(IProcessRunner runner, string leadInDirectory, string sink, TimeSpan leadIn, TimeSpan margin, TimeProvider time, ILogger<PwPlayPlayer> logger)
     {
         this._runner = runner;
         this._leadInDirectory = leadInDirectory;
         this._sink = sink;
         this._leadIn = leadIn;
+        this._margin = margin;
         this._time = time;
         this._logger = logger;
     }
 
-    /// <summary>Plays the lead-in and then the file, within lead-in + <paramref name="seconds"/> + <see cref="PlaybackMargin"/>.</summary>
+    /// <summary>Plays the lead-in and then the file, within lead-in + <paramref name="seconds"/> + the margin.</summary>
     /// <param name="wavPath">The audio file.</param>
     /// <param name="seconds">The length of the audio, from the speech reply.</param>
     /// <param name="cancellationToken">The caller's token.</param>
@@ -51,7 +51,7 @@ internal sealed class PwPlayPlayer : IAudioPlayer
     /// </returns>
     public async Task<bool> PlayAsync(string wavPath, double seconds, CancellationToken cancellationToken)
     {
-        using CancellationTokenSource limit = new(this._leadIn + TimeSpan.FromSeconds(seconds) + PlaybackMargin, this._time);
+        using CancellationTokenSource limit = new(this._leadIn + TimeSpan.FromSeconds(seconds) + this._margin, this._time);
         using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         IReadOnlyDictionary<string, string> environment = ChildEnvironment();
         try

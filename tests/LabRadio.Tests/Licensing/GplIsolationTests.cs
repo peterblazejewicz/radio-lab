@@ -53,6 +53,24 @@ public sealed class GplIsolationTests
         Assert.Contains(libraries, IsGplPackage);
     }
 
+    /// <summary>No file-based tool references the gpl package or the speech host project.</summary>
+    [Fact]
+    public void Tools_Directives_DoNotReferenceGplPackageOrSpeechHost()
+    {
+        // Arrange
+        string[] tools = Directory.GetFiles(Path.Combine(FindRepositoryRoot(), "tools"), "*.cs");
+
+        // Act
+        List<string> violations = [.. tools.SelectMany(tool => File.ReadLines(tool)
+            .Where(line => line.StartsWith("#:package ", StringComparison.Ordinal) || line.StartsWith("#:project ", StringComparison.Ordinal))
+            .Where(line => line.Contains(GplPackage, StringComparison.OrdinalIgnoreCase) || line.Contains(SpeechHost, StringComparison.OrdinalIgnoreCase))
+            .Select(line => $"{Path.GetFileName(tool)}: {line}"))];
+
+        // Assert
+        Assert.NotEmpty(tools);
+        Assert.Empty(violations);
+    }
+
     private static bool IsGplPackage(string library) =>
         library.StartsWith(GplPackage + "/", StringComparison.OrdinalIgnoreCase);
 

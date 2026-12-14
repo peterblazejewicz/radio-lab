@@ -12,6 +12,7 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 | `A2A`, `A2A.AspNetCore` | 1.0.0-preview4 | Apache-2.0 | all agents |
 | `ModelContextProtocol`, `.Core`, `.AspNetCore` | 2.4.0 (the version MAF pins) | Apache-2.0 (parts MIT) | director host (MCP server tools, from M4) |
 | `org.k2fsa.sherpa.onnx` | 2.0.4 | Apache-2.0 | speech host |
+| ONNX Runtime native library (`libonnxruntime`, inside the `org.k2fsa.sherpa.onnx.runtime.*` packages) | as bundled by sherpa-onnx 2.0.4 | MIT | speech host (published with it) |
 | **`com.github.csukuangfj.piper.phonemize`** | 1.6.1 | **GPL-3.0-or-later** | **speech host only** |
 | `Microsoft.Agents.AI.Abstractions` | 1.29.0 | MIT | all agents |
 | `OpenTelemetry`, `.Extensions.Hosting`, `.Exporter.OpenTelemetryProtocol` | 1.21.0 | Apache-2.0 | both hosts (shared service defaults) |
@@ -30,7 +31,7 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 
 | Asset | Licence | Credit |
 |---|---|---|
-| `espeak-ng-data` | GPL-3.0 | espeak-ng (https://github.com/espeak-ng/espeak-ng) |
+| `espeak-ng-data` | GPL-3.0-or-later | espeak-ng (https://github.com/espeak-ng/espeak-ng) |
 | Kokoro-82M weights and voices | Apache-2.0 | "Kokoro" (https://huggingface.co/hexgrad/Kokoro-82M) |
 | Gemma 4 E4B weights (`gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf`) | Apache-2.0 | Gemma 4 (https://huggingface.co/google/gemma-4-E4B-it) |
 | naist-jdic (M8 stretch, if `DotNetG2P.MeCab` is used) | not verified; its licence file must ship with it | — |

@@ -33,6 +33,9 @@ Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md
 - Q (plan review): where does the fetch step run? → A: on the workstation only; deploy copies the
   verified asset folder to the board, where the speech host's start-up hash check (FR-013)
   verifies it, so the board needs no .NET SDK.
+- Q (board probe, T068 and T079): which sink plays the ident? → A: the named sink of the required
+  setting `LabRadio:Playback:Sink` (contracts/configuration.md), not the default sink; when that
+  sink is absent, the play fails with `sink_unavailable` and no audio goes to another sink.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -87,7 +90,8 @@ host can be replaced by a stored ident file to test playback alone.
    through the speech agent, fetches the audio, plays it whole with the first word audible, and
    reports the outcome.
 2. **Given** the speaker is absent, **When** the ident is triggered, **Then** playback fails, the
-   failure is logged with the reason `sink_unavailable`, and no audio goes to a null sink.
+   failure is logged with the reason `sink_unavailable`, and no audio goes to a null sink or to
+   another sink.
 3. **Given** the speech host is down or times out, **When** the ident is triggered, **Then** the
    director host logs the failure, plays nothing and keeps running.
 
@@ -215,8 +219,9 @@ Director host (M0 skeleton):
 - **FR-015**: The director host MUST fetch audio by `id` into its own state root and MUST accept a
   file only when it is complete and verified (lab-radio §5.2); a partial file is never played and
   is deleted at start-up.
-- **FR-016**: The director host MUST play the ident on the default audio sink, after a silent
-  lead-in of configured length, and MUST log a sink failure with the reason `sink_unavailable`.
+- **FR-016**: The director host MUST play the ident on the named audio sink of the configured
+  sink setting, after a silent lead-in of configured length, MUST NOT play it on another sink, and
+  MUST log a sink failure (the named sink absent) with the reason `sink_unavailable`.
 - **FR-017**: The director host MUST offer an on-demand ident control route (loopback, control
   token) that renders and plays the ident and reports the outcome (played, or failed with its
   reason); a call during playback is refused as busy.

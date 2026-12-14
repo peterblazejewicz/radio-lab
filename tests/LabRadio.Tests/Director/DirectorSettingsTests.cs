@@ -26,6 +26,7 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData("LabRadio:Speech:CallBudget")]
     [InlineData("LabRadio:Speech:DownloadTimeout")]
     [InlineData("LabRadio:Playback:LeadIn")]
+    [InlineData("LabRadio:Playback:Margin")]
     [InlineData("LabRadio:Playback:Sink")]
     public async Task Start_EachRequiredKeyMissing_StopsStartUpAndNamesKeyAsync(string key)
     {
@@ -56,6 +57,10 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData("LabRadio:Playback:LeadIn", "00:00:03.1")]
     [InlineData("LabRadio:Playback:LeadIn", "-00:00:01")]
     [InlineData("LabRadio:Playback:LeadIn", "not-a-duration")]
+    [InlineData("LabRadio:Playback:Margin", "00:00:00.999")]
+    [InlineData("LabRadio:Playback:Margin", "00:00:30.001")]
+    [InlineData("LabRadio:Playback:Margin", "-00:00:05")]
+    [InlineData("LabRadio:Playback:Margin", "not-a-duration")]
     [InlineData("LabRadio:Playback:Sink", "")]
     [InlineData("LabRadio:Playback:Sink", "   ")]
     [InlineData("LabRadio:Playback:Sink", "speaker sink name")]
@@ -84,6 +89,7 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData("LabRadio:Speech:CallBudget")]
     [InlineData("LabRadio:Speech:DownloadTimeout")]
     [InlineData("LabRadio:Playback:LeadIn")]
+    [InlineData("LabRadio:Playback:Margin")]
     public async Task Start_EachInvalidDuration_NamesFormatAsync(string key)
     {
         // Arrange
@@ -118,6 +124,7 @@ public sealed class DirectorSettingsTests : IDisposable
         values["LabRadio:Speech:CallBudget"] = "00:05:00";
         values["LabRadio:Speech:DownloadTimeout"] = "00:01:00";
         values["LabRadio:Playback:LeadIn"] = "00:00:03";
+        values["LabRadio:Playback:Margin"] = "00:00:30";
         WebApplication app = Build(values);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
@@ -129,6 +136,7 @@ public sealed class DirectorSettingsTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(300), settings.CallBudget);
         Assert.Equal(TimeSpan.FromSeconds(60), settings.DownloadTimeout);
         Assert.Equal(TimeSpan.FromSeconds(3), settings.LeadIn);
+        Assert.Equal(TimeSpan.FromSeconds(30), settings.Margin);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }
@@ -206,6 +214,25 @@ public sealed class DirectorSettingsTests : IDisposable
 
         // Assert
         Assert.Equal(TimeSpan.Zero, settings.LeadIn);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
+    /// <summary>The lower limit of the playback margin, 1 s, is accepted and read.</summary>
+    [Fact]
+    public async Task Start_MarginOfOneSecond_IsAcceptedAndReadAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values["LabRadio:Playback:Margin"] = "00:00:01";
+        WebApplication app = Build(values);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds(1), settings.Margin);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }

@@ -213,11 +213,13 @@ public sealed class PwPlayPlayerTests : IDisposable
     }
 
     /// <summary>
-    /// A player that does not exit is killed at lead-in + ident seconds + the fixed margin on the injected clock, and the
-    /// play gives false (the sink is unavailable); one tick earlier it still runs.
+    /// A player that does not exit is killed at lead-in + ident seconds + the configured margin on the injected clock, and
+    /// the play gives false (the sink is unavailable); one tick earlier it still runs.
     /// </summary>
-    [Fact]
-    public async Task PlayAsync_PlayerThatDoesNotExit_IsKilledAtPlaybackLimitAsync()
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(30.0)]
+    public async Task PlayAsync_PlayerThatDoesNotExit_IsKilledAtPlaybackLimitWithConfiguredMarginAsync(double marginSeconds)
     {
         // Arrange
         FakeAudioPlayer runner = new();
@@ -225,8 +227,9 @@ public sealed class PwPlayPlayerTests : IDisposable
         runner.Hang();
         FakeTimeProvider time = new();
         TimeSpan leadIn = TimeSpan.FromSeconds(0.7);
-        PwPlayPlayer player = this.Create(runner, leadIn, time);
-        TimeSpan limit = leadIn + TimeSpan.FromSeconds(IdentSeconds) + PwPlayPlayer.PlaybackMargin;
+        TimeSpan margin = TimeSpan.FromSeconds(marginSeconds);
+        PwPlayPlayer player = this.Create(runner, leadIn, time, margin);
+        TimeSpan limit = leadIn + TimeSpan.FromSeconds(IdentSeconds) + margin;
 
         // Act
         Task<bool> play = player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
@@ -251,12 +254,13 @@ public sealed class PwPlayPlayerTests : IDisposable
         runner.Hang();
         FakeTimeProvider time = new();
         TimeSpan leadIn = TimeSpan.FromSeconds(0.7);
-        PwPlayPlayer player = this.Create(runner, leadIn, time);
+        TimeSpan margin = TimeSpan.FromSeconds(2);
+        PwPlayPlayer player = this.Create(runner, leadIn, time, margin);
 
         // Act
         Task<bool> play = player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
         await runner.WaitForHangAsync(TestContext.Current.CancellationToken);
-        time.Advance(leadIn + TimeSpan.FromSeconds(IdentSeconds) + PwPlayPlayer.PlaybackMargin);
+        time.Advance(leadIn + TimeSpan.FromSeconds(IdentSeconds) + margin);
         bool played = await play.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         // Assert
@@ -273,6 +277,6 @@ public sealed class PwPlayPlayerTests : IDisposable
 
     private string[] SinkArguments(string path) => ["--target", Sink, "-P", "{ node.dont-reconnect = true }", path];
 
-    private PwPlayPlayer Create(IProcessRunner runner, TimeSpan leadIn, TimeProvider? time = null) =>
-        new(runner, this._dir, Sink, leadIn, time ?? TimeProvider.System, NullLogger<PwPlayPlayer>.Instance);
+    private PwPlayPlayer Create(IProcessRunner runner, TimeSpan leadIn, TimeProvider? time = null, TimeSpan? margin = null) =>
+        new(runner, this._dir, Sink, leadIn, margin ?? TimeSpan.FromSeconds(5), time ?? TimeProvider.System, NullLogger<PwPlayPlayer>.Instance);
 }
