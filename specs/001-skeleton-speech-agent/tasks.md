@@ -259,6 +259,7 @@ speech host once, with exit code 78 and no restart.
 - Phase 12 needs Phase 11. T107 is red before T108–T109; T108–T111 are independent.
 - Phase 13 needs Phase 12.
 - Phase 15 needs Phase 14.
+- Phase 16 needs Phase 15.
 
 ### Within each story
 
@@ -379,3 +380,10 @@ The scan and the Phase 11 sweep covered only `LabRadio:` keys; the constitution 
 - [X] T121 [P] Tests first: in `tests/LabRadio.Tests/Conventions/TestStyleTests.cs` make the signature match accept nested generic return types such as `Task<IReadOnlyList<string>>`, with planted rows (such a method without `Async` is reported, with `Async` is clean) shown failing first (`cupid:review` of Phase 14, open question 1). The cast-rule scope and the `PATH` probe on a Linux runner stay as they are, decided 2026-12-14.
 
 **Checkpoint**: delivery gate (Release build 0 warnings with the format check, `dotnet test`, `reuse lint`); stage by explicit path; one commit for Phase 15.
+
+## Phase 16: Phase 15 review follow-up (2026-12-14)
+
+- [X] T122 [P] Constitution 1.2.2 (clarification): in `.specify/memory/constitution.md`, bullet "Literals and constants", state that distinct contract values with equal text stay separate constants (for example the director's telemetry service name and its activity source name) (`cupid:review` of Phase 15, item 1)
+- [X] T123 [P] Tests first: add a director test that the exported telemetry resource has `service.name` `labradio.director`, written as a literal, like the speech host's `Start_Telemetry_ServiceNameIsAgentName`; show it failing with a changed `DirectorApp.ServiceName`, then restore (`cupid:review` of Phase 15, open question 1). The per-download slash trim stays, decided 2026-12-14.
+
+**Checkpoint**: delivery gate (Release build 0 warnings with the format check, `dotnet test`, `reuse lint`); stage by explicit path; one commit for Phase 16.

@@ -8,6 +8,8 @@ using LabRadio.Director.Host.Configuration;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Time.Testing;
+using OpenTelemetry;
+using OpenTelemetry.Trace;
 
 namespace LabRadio.Tests.Director;
 
@@ -19,6 +21,7 @@ public sealed class IdentRouteTests : IAsyncLifetime
     private const string SpeechUnavailable = "speech_unavailable";
     private const string SpeechError = "speech_error";
     private const string SinkUnavailable = "sink_unavailable";
+    private const string ServiceName = "labradio.director";
     private const string IdentText = "This is Lab Radio calling, read by Kokoro, a synthetic voice.";
     private FakeSpeechServer _server = null!;
 
@@ -121,6 +124,20 @@ public sealed class IdentRouteTests : IAsyncLifetime
         // Assert
         Assert.Equal(HttpStatusCode.OK, lastStatus);
         Assert.Equal(scenario == "refused" ? Failed : Played, lastOutcome);
+    }
+
+    /// <summary>The director exports its telemetry under the service name <c>labradio.director</c>.</summary>
+    [Fact]
+    public async Task Start_Telemetry_ServiceNameIsLabRadioDirectorAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, new FakeAudioPlayer()).ConfigureAwait(true);
+
+        // Act
+        OpenTelemetry.Resources.Resource resource = host.Services.GetRequiredService<TracerProvider>().GetResource();
+
+        // Assert
+        Assert.Equal(ServiceName, resource.Attributes.Single(a => a.Key == "service.name").Value);
     }
 
     /// <summary>A second call during a run gets 409 busy and the first run still finishes.</summary>
