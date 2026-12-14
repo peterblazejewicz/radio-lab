@@ -150,6 +150,26 @@ public sealed class DirectorSettingsTests : IDisposable
         Assert.DoesNotContain(value, ex.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A sink name of exactly 256 characters is accepted and read.</summary>
+    [Fact]
+    public async Task Start_SinkNameAtLimit_IsAcceptedAndReadAsync()
+    {
+        // Arrange
+        string value = new('a', 256);
+        Dictionary<string, string?> values = this.Valid();
+        values["LabRadio:Playback:Sink"] = value;
+        WebApplication app = Build(values);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal(value, settings.Sink);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
     /// <summary>A node name of letters, digits and the allowed punctuation is accepted and read.</summary>
     [Theory]
     [InlineData("a")]

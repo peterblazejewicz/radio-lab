@@ -93,9 +93,9 @@ After the deploy steps of `deploy/README.md` (two user units, director after spe
 2. Ident: call `POST /control/ident` 10 times: 10 of 10 play whole with the first word audible
    (listening check, SC-001). Pick the voice (`LabRadio:Synthesis:Sid`) in the first run.
 3. Sink check: unplug the speakerphone and call the route: outcome `failed`, reason
-   `sink_unavailable`, and no audio on another sink (lab-radio §3.5 board check). If `pw-play`
-   falls back to another sink instead, record it: then the player asks for the sink by name
-   (lab-radio §3.5), and the name becomes a required setting.
+   `sink_unavailable`, and no audio on another sink (lab-radio §3.5 board check). The player
+   asks for the sink by name (`LabRadio:Playback:Sink`, `pw-play --target` with
+   `node.dont-reconnect`), so an absent sink ends the play instead of moving it to another sink.
 4. Publish check on the board's copy: the speech host folder holds no `espeak-ng-data`.
 5. Asset check on the board (SC-011): the speech host starts with the copied assets; change one
    byte of a copied file (for example `tokens.txt`): the speech host does not start and logs the

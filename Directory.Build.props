@@ -19,11 +19,12 @@ SPDX-License-Identifier: Apache-2.0
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
-  <!-- Release builds map the repository root to /_/ and embed no Source Link map or commit hash, so assemblies and .pdb
-       files hold no absolute build path and no repository URL. -->
+  <!-- Release builds keep absolute build paths and the repository URL out of assemblies and .pdb files.
+       PathMap: the compiler writes the repository root as /_/ in source paths and .pdb document names.
+       EnableSourceLink: no Source Link map (repository URL) in the .pdb.
+       IncludeSourceRevisionInInformationalVersion: no commit hash in the informational version. -->
   <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
-    <DeterministicSourcePaths>true</DeterministicSourcePaths>
     <EnableSourceLink>false</EnableSourceLink>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>

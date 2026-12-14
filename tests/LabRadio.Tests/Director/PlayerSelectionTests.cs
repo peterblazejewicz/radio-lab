@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using LabRadio.Director.Host;
 using LabRadio.Director.Host.Ident;
 using LabRadio.Director.Host.Playback;
 using LabRadio.Tests.Fakes;
@@ -52,6 +53,24 @@ public sealed class PlayerSelectionTests : IAsyncLifetime
         Assert.IsType<NoAudioPlayer>(player);
     }
 
+    /// <summary>Without the OS seam the player follows the running OS: the PipeWire player on Linux, the no-player provider elsewhere.</summary>
+    [Fact]
+    public async Task Player_NoOsSeam_FollowsRunningOsAsync()
+    {
+        // Arrange
+        string stateRoot = Directory.CreateTempSubdirectory("labradio-director-").FullName;
+        WebApplicationBuilder builder = HostTestConfig.CreateBuilder(DirectorTestHost.ValidConfig(stateRoot, this._server.BaseUrl));
+        builder.AddDirector();
+        await using WebApplication app = builder.Build();
+
+        // Act
+        IAudioPlayer player = app.Services.GetRequiredService<IAudioPlayer>();
+
+        // Assert
+        Assert.IsType(OperatingSystem.IsLinux() ? typeof(PwPlayPlayer) : typeof(NoAudioPlayer), player);
+        Directory.Delete(stateRoot, recursive: true);
+    }
+
     /// <summary>The no-player provider returns false at once, starts no process and logs one line naming the OS.</summary>
     [Fact]
     public async Task PlayAsync_NoAudioPlayer_GivesFalseStartsNoProcessAndLogsOneLineAsync()
@@ -60,6 +79,7 @@ public sealed class PlayerSelectionTests : IAsyncLifetime
         FakeAudioPlayer runner = new();
         using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, runner, isLinux: false).ConfigureAwait(true);
         IAudioPlayer player = host.Services.GetRequiredService<IAudioPlayer>();
+        string os = OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : OperatingSystem.IsLinux() ? "Linux" : "other";
 
         // Act
         bool played = await player.PlayAsync("unused.wav", 1.0, TestContext.Current.CancellationToken);
@@ -68,7 +88,7 @@ public sealed class PlayerSelectionTests : IAsyncLifetime
         Assert.False(played);
         Assert.Empty(runner.Starts);
         string line = Assert.Single(host.Logs.Messages, m => m.Contains("No audio player for this OS", StringComparison.Ordinal));
-        Assert.Contains("(", line, StringComparison.Ordinal);
+        Assert.Contains("(" + os + ")", line, StringComparison.Ordinal);
     }
 
     /// <summary>Through the ident route the no-player provider gives failed, sink_unavailable and starts no process.</summary>

@@ -56,16 +56,15 @@ internal static class DirectorApp
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<AudioDownloader>>()));
 
-        services.AddSingleton(sp => new PwPlayPlayer(
-            sp.GetRequiredService<IProcessRunner>(),
-            AudioDirectory(sp),
-            sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Sink,
-            sp.GetRequiredService<IOptions<DirectorSettings>>().Value.LeadIn,
-            sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILogger<PwPlayPlayer>>()));
         if (isLinux ?? OperatingSystem.IsLinux())
         {
-            services.AddSingleton<IAudioPlayer>(sp => sp.GetRequiredService<PwPlayPlayer>());
+            services.AddSingleton<IAudioPlayer>(sp => new PwPlayPlayer(
+                sp.GetRequiredService<IProcessRunner>(),
+                AudioDirectory(sp),
+                sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Sink,
+                sp.GetRequiredService<IOptions<DirectorSettings>>().Value.LeadIn,
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ILogger<PwPlayPlayer>>()));
         }
         else
         {

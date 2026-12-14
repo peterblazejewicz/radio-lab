@@ -99,6 +99,22 @@ public sealed class StartupExitTests : IDisposable
         Assert.Empty(this._errors.Messages);
     }
 
+    /// <summary>An aggregate that holds a start-up check failure and any other exception is not caught and nothing is logged.</summary>
+    [Fact]
+    public async Task RunAsync_AggregateWithOtherException_IsNotCaughtAsync()
+    {
+        // Arrange
+        WebApplication app = this.Build(HostTestConfig.Valid(this._stateRoot), builder => builder.AddLabRadioHostSettings());
+        AggregateException thrown = new(new StartupCheckException("x"), new InvalidOperationException("y"));
+
+        // Act
+        AggregateException ex = await Assert.ThrowsAsync<AggregateException>(() => StartupExit.RunAsync(app, () => throw thrown));
+
+        // Assert
+        Assert.Same(thrown, ex);
+        Assert.Empty(this._errors.Messages);
+    }
+
     /// <summary>With valid settings the host starts, runs until it is stopped and returns 0 (control case).</summary>
     [Fact]
     public async Task RunAsync_ValidSettings_RunsUntilStoppedAndReturnsZeroAsync()

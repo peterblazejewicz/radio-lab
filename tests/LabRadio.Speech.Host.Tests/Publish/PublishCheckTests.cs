@@ -17,7 +17,8 @@ public sealed class PublishCheckTests : IDisposable
     /// <summary>
     /// A self-contained linux-arm64 publish holds the host assembly and at least one native library, and no
     /// <c>espeak-ng-data</c> path (the data is deployed from the verified asset folder). No file holds the
-    /// absolute repository root path (UTF-8 or UTF-16LE, either slash form), so stack traces show no build path.
+    /// absolute repository root path or NuGet package root path (UTF-8 or UTF-16LE, either slash form), so stack traces
+    /// show no build path.
     /// </summary>
     [Fact]
     [Trait("Category", "Publish")]
@@ -49,6 +50,8 @@ public sealed class PublishCheckTests : IDisposable
         Assert.Contains(files, f => f.EndsWith(".so", StringComparison.Ordinal));
         byte[][] needles = RootPathNeedles(RepositoryRoot());
         Assert.DoesNotContain(files, f => ContainsAny(File.ReadAllBytes(f), needles));
+        byte[][] packageNeedles = RootPathNeedles(NuGetPackageRoot());
+        Assert.DoesNotContain(files, f => ContainsAny(File.ReadAllBytes(f), packageNeedles));
         byte[][] repositoryName = NameNeedles(Path.GetFileName(RepositoryRoot()));
         Assert.DoesNotContain(files, f => Path.GetFileName(f).StartsWith("LabRadio.", StringComparison.Ordinal) && ContainsAny(File.ReadAllBytes(f), repositoryName));
     }
@@ -80,6 +83,12 @@ public sealed class PublishCheckTests : IDisposable
 
         return [.. needles];
     }
+
+    // The NuGet global packages folder is a local path too (AGENTS.md rule 4.1): NUGET_PACKAGES, else the user-profile default.
+    private static string NuGetPackageRoot() =>
+        Path.TrimEndingDirectorySeparator(Environment.GetEnvironmentVariable("NUGET_PACKAGES") is { Length: > 0 } root
+            ? root
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages"));
 
     private static string RepositoryRoot()
     {

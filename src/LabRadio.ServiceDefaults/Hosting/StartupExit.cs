@@ -37,7 +37,7 @@ public static class StartupExit
             try
             {
                 // Validated here and not in StartAsync, because the host logs a failed start-up validation with its stack.
-                app.Services.GetService<IStartupValidator>()?.Validate();
+                app.Services.GetRequiredService<IStartupValidator>().Validate();
                 prepare();
                 await app.StartAsync().ConfigureAwait(false);
             }
