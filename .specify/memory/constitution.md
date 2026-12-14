@@ -140,18 +140,19 @@ Rationale: the radio exists only within the terms of its sources.
   code, reason, wire field name) is declared once, as a constant in the type that owns it.
   Before such a literal is written, the repository is searched for it and the constant is
   reused; a literal's second use promotes it to a constant. Distinct contract values with equal
-  text (for example a service name and an activity source name) stay separate constants. A test
-  that pins a contract (key name, error code, limit, wire format) never takes its expected
-  value from production code, so a changed constant fails it: it writes the value as a literal,
-  declared once per test class as a test-local constant when it is used more than once. Test
-  support code that only feeds configuration or input (test hosts, factories, configuration
-  builders) uses the production constant. Expected numbers are exact: integer arithmetic from
-  named whole parts (for example `44 + (7 * 4800)`), never a cast of a floating-point
-  expression. The source-scan test fails on a cast of an expression with a decimal literal in a
-  test (the form of an inexact expected value); a cast that computes test input from named
-  values, such as a sample count for a fake, is allowed. It also fails on a configuration key
-  literal in test support code, and on a configuration key literal declared more than once in
-  production code.
+  text (for example a service name and an activity source name) stay separate constants. The
+  rule covers this project's own contract values; a name that belongs to a library (for example
+  an upstream telemetry source name) is outside it. A test that pins a contract (key name,
+  error code, limit, wire format) never takes its expected value from production code, so a
+  changed constant fails it: it writes the value as a literal, declared once per test class as
+  a test-local constant when it is used more than once. Test support code that only feeds
+  configuration or input (test hosts, factories, configuration builders) uses the production
+  constant. Expected numbers are exact: integer arithmetic from named whole parts (for example
+  `44 + (7 * 4800)`), never a cast of a floating-point expression. The source-scan test fails
+  on a cast of an expression with a decimal literal in a test (the form of an inexact expected
+  value); a cast that computes test input from named values, such as a sample count for a fake,
+  is allowed. It also fails on a configuration key literal in test support code, and on a
+  configuration key literal declared more than once in production code.
 - **Code style.** `.editorconfig` is the single source for formatting, naming, analyser
   severities and SPDX header templates (IDE0073, with the GPL-3.0-or-later templates for the
   speech host and its tests). No project file lowers a severity set there.
@@ -212,4 +213,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.2.2 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-14
+**Version**: 1.2.3 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-14
