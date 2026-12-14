@@ -15,6 +15,11 @@ internal sealed record IdentResult(string Outcome, string? Reason = null)
     public const string Played = "played";
     public const string Failed = "failed";
     public const string Busy = "busy";
+
+    public const string SpeechUnavailable = "speech_unavailable";
+    public const string SpeechError = "speech_error";
+    public const string DownloadFailed = "download_failed";
+    public const string SinkUnavailable = "sink_unavailable";
 }
 
 /// <summary>Runs the ident: render, download, play (data-model.md "Ident run"). One run at a time; no exception leaves it.</summary>
@@ -73,7 +78,7 @@ internal sealed class IdentService
             detail = call.Detail;
             if (call.Status != SpeechCallStatus.Ok)
             {
-                result = Failed(call.Status == SpeechCallStatus.Unavailable ? "speech_unavailable" : "speech_error");
+                result = Failed(call.Status == SpeechCallStatus.Unavailable ? IdentResult.SpeechUnavailable : IdentResult.SpeechError);
             }
             else
             {
@@ -81,14 +86,14 @@ internal sealed class IdentService
                 string? path = await this._downloader.DownloadAsync(call.Id!, cancellationToken).ConfigureAwait(false);
                 if (path is null)
                 {
-                    result = Failed("download_failed");
+                    result = Failed(IdentResult.DownloadFailed);
                 }
                 else
                 {
                     phase = Phase.Playing;
                     result = await this._player.PlayAsync(path, call.Seconds, cancellationToken).ConfigureAwait(false)
                         ? new IdentResult(IdentResult.Played)
-                        : Failed("sink_unavailable");
+                        : Failed(IdentResult.SinkUnavailable);
                 }
             }
         }
@@ -98,9 +103,9 @@ internal sealed class IdentService
             detail = ex.GetType().Name;
             result = Failed(phase switch
             {
-                Phase.Rendering => "speech_error",
-                Phase.Downloading => "download_failed",
-                _ => "sink_unavailable",
+                Phase.Rendering => IdentResult.SpeechError,
+                Phase.Downloading => IdentResult.DownloadFailed,
+                _ => IdentResult.SinkUnavailable,
             });
         }
         finally

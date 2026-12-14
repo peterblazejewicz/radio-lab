@@ -14,6 +14,11 @@ namespace LabRadio.Speech.Host.Tests.Hosting;
 /// <summary>HTTP tests of the speech host: token on every route, the agent card and the audio route.</summary>
 public sealed class SpeechHostHttpTests : IDisposable
 {
+    private const string AudioPrefix = "/audio/";
+    private const string UnknownAudioPath = "/audio/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private const string Text = "Hello world.";
+    private const string ServiceName = "labradio.speech";
+    private const string TextPlain = "text/plain";
     private const string CardPath = "/speech/.well-known/agent-card.json";
 
     private readonly SpeechHostFactory _factory = new();
@@ -25,8 +30,8 @@ public sealed class SpeechHostHttpTests : IDisposable
     [Theory]
     [InlineData(CardPath, null)]
     [InlineData(CardPath, SpeechHostFactory.WrongToken)]
-    [InlineData("/audio/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", null)]
-    [InlineData("/audio/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", SpeechHostFactory.WrongToken)]
+    [InlineData(UnknownAudioPath, null)]
+    [InlineData(UnknownAudioPath, SpeechHostFactory.WrongToken)]
     public async Task Get_CardAndAudioRoutesWithoutToken_Gives401Async(string path, string? token)
     {
         // Arrange
@@ -52,7 +57,7 @@ public sealed class SpeechHostHttpTests : IDisposable
         using (client)
         {
             // Act
-            Exception ex = await Assert.ThrowsAnyAsync<Exception>(() => SpeechCalls.SpeakAsync(SpeechCalls.CreateAgent(client), "Hello world.")).ConfigureAwait(true);
+            Exception ex = await Assert.ThrowsAnyAsync<Exception>(() => SpeechCalls.SpeakAsync(SpeechCalls.CreateAgent(client), Text)).ConfigureAwait(true);
 
             // Assert
             Assert.True(SpeechCalls.IsRefused(ex), ex.ToString());
@@ -70,7 +75,7 @@ public sealed class SpeechHostHttpTests : IDisposable
         using (client)
         {
             // Act
-            SpeechEnvelope reply = await SpeechCalls.SpeakAsync(SpeechCalls.CreateAgent(client), "Hello world.").ConfigureAwait(true);
+            SpeechEnvelope reply = await SpeechCalls.SpeakAsync(SpeechCalls.CreateAgent(client), Text).ConfigureAwait(true);
 
             // Assert
             Assert.Null(reply.Error);
@@ -91,7 +96,7 @@ public sealed class SpeechHostHttpTests : IDisposable
             AgentCard card = JsonSerializer.Deserialize<AgentCard>(json, A2AJsonUtilities.DefaultOptions)!;
 
             // Assert
-            Assert.Equal("labradio.speech", card.Name);
+            Assert.Equal(ServiceName, card.Name);
             Assert.False(string.IsNullOrWhiteSpace(card.Description));
             Assert.False(string.IsNullOrWhiteSpace(card.Version));
             AgentInterface endpoint = Assert.Single(card.SupportedInterfaces);
@@ -101,8 +106,8 @@ public sealed class SpeechHostHttpTests : IDisposable
             AgentSkill skill = Assert.Single(card.Skills);
             Assert.Equal("speak", skill.Id);
             Assert.Equal(["english", "tts"], skill.Tags!.Order(StringComparer.Ordinal));
-            Assert.Equal(["text/plain"], card.DefaultInputModes);
-            Assert.Equal(["text/plain"], card.DefaultOutputModes);
+            Assert.Equal([TextPlain], card.DefaultInputModes);
+            Assert.Equal([TextPlain], card.DefaultOutputModes);
         }
     }
 
@@ -120,7 +125,7 @@ public sealed class SpeechHostHttpTests : IDisposable
         using (client)
         {
             // Act
-            using HttpResponseMessage response = await client.GetAsync(new Uri("/audio/" + id, UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
+            using HttpResponseMessage response = await client.GetAsync(new Uri(AudioPrefix + id, UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
             // Assert
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -136,7 +141,7 @@ public sealed class SpeechHostHttpTests : IDisposable
         using (client)
         {
             // Act
-            using HttpResponseMessage response = await client.GetAsync(new Uri("/audio/" + new string('e', 64), UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
+            using HttpResponseMessage response = await client.GetAsync(new Uri(AudioPrefix + new string('e', 64), UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
             // Assert
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
@@ -151,11 +156,11 @@ public sealed class SpeechHostHttpTests : IDisposable
         (HttpClient client, _) = this._factory.CreateTokenClient(SpeechHostFactory.ControlToken);
         using (client)
         {
-            SpeechEnvelope reply = await SpeechCalls.SpeakAsync(SpeechCalls.CreateAgent(client), "Hello world.").ConfigureAwait(true);
+            SpeechEnvelope reply = await SpeechCalls.SpeakAsync(SpeechCalls.CreateAgent(client), Text).ConfigureAwait(true);
             string path = Path.Combine(this._factory.StateRoot, "speech", "audio", reply.Result!.Id + ".wav");
 
             // Act
-            using HttpResponseMessage response = await client.GetAsync(new Uri("/audio/" + reply.Result.Id, UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
+            using HttpResponseMessage response = await client.GetAsync(new Uri(AudioPrefix + reply.Result.Id, UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
             byte[] body = await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
 
             // Assert
@@ -177,7 +182,7 @@ public sealed class SpeechHostHttpTests : IDisposable
         OpenTelemetry.Resources.Resource resource = this._factory.Services.GetRequiredService<TracerProvider>().GetResource();
 
         // Assert
-        Assert.Equal("labradio.speech", resource.Attributes.Single(a => a.Key == "service.name").Value);
+        Assert.Equal(ServiceName, resource.Attributes.Single(a => a.Key == "service.name").Value);
     }
 
     /// <summary>Part files left in the store are deleted when the host starts.</summary>

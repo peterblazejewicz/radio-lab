@@ -43,9 +43,9 @@ internal sealed record SynthesisProfile(
     /// <param name="sid">The voice id.</param>
     /// <param name="speed">The speed.</param>
     public static SynthesisProfile From(AssetManifest manifest, string frontEndVersion, int sid, double speed) => new(
-        manifest.ModelFiles["model.onnx"],
-        manifest.ModelFiles["voices.bin"],
-        manifest.ModelFiles["tokens.txt"],
+        manifest.ModelFiles[AssetManifest.ModelFile],
+        manifest.ModelFiles[AssetManifest.VoicesFile],
+        manifest.ModelFiles[AssetManifest.TokensFile],
         manifest.EspeakTreeSha256,
         frontEndVersion,
         sid,

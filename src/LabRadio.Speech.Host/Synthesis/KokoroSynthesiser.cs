@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using LabRadio.Speech.Host.Assets;
 using LabRadio.Speech.Host.Configuration;
 using LabRadio.Speech.Host.Storage;
 using SherpaOnnx;
@@ -19,9 +20,9 @@ internal sealed class KokoroSynthesiser : ISynthesiser, IDisposable
     public KokoroSynthesiser(SpeechSettings settings)
     {
         OfflineTtsConfig config = new();
-        config.Model.Kokoro.Model = Path.Combine(settings.ModelDir, "model.onnx");
-        config.Model.Kokoro.Voices = Path.Combine(settings.ModelDir, "voices.bin");
-        config.Model.Kokoro.Tokens = Path.Combine(settings.ModelDir, "tokens.txt");
+        config.Model.Kokoro.Model = Path.Combine(settings.ModelDir, AssetManifest.ModelFile);
+        config.Model.Kokoro.Voices = Path.Combine(settings.ModelDir, AssetManifest.VoicesFile);
+        config.Model.Kokoro.Tokens = Path.Combine(settings.ModelDir, AssetManifest.TokensFile);
         config.Model.Kokoro.LengthScale = 1.0f;
         config.Model.NumThreads = settings.NumThreads;
         config.Model.Provider = "cpu";

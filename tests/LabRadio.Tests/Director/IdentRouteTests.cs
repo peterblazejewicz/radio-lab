@@ -14,6 +14,11 @@ namespace LabRadio.Tests.Director;
 /// <summary>Tests for the ident route (FR-014 to FR-018, SC-005, data-model.md "Ident run").</summary>
 public sealed class IdentRouteTests : IAsyncLifetime
 {
+    private const string Played = "played";
+    private const string Failed = "failed";
+    private const string SpeechUnavailable = "speech_unavailable";
+    private const string SpeechError = "speech_error";
+    private const string SinkUnavailable = "sink_unavailable";
     private const string IdentText = "This is Lab Radio calling, read by Kokoro, a synthetic voice.";
     private FakeSpeechServer _server = null!;
 
@@ -40,7 +45,7 @@ public sealed class IdentRouteTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal("played", outcome);
+        Assert.Equal(Played, outcome);
         Assert.Null(reason);
         Assert.Equal(IdentText, Assert.Single(this._server.Calls).Text);
         Assert.Equal(2, player.Starts.Count);
@@ -70,14 +75,14 @@ public sealed class IdentRouteTests : IAsyncLifetime
     /// puts its error code in the log line.
     /// </summary>
     [Theory]
-    [InlineData("refused", "speech_unavailable", null)]
-    [InlineData("timeout", "speech_unavailable", null)]
-    [InlineData("typed", "speech_error", "no_phonemes")]
-    [InlineData("invalid_text", "speech_error", "invalid_text")]
-    [InlineData("http", "speech_error", null)]
+    [InlineData("refused", SpeechUnavailable, null)]
+    [InlineData("timeout", SpeechUnavailable, null)]
+    [InlineData("typed", SpeechError, "no_phonemes")]
+    [InlineData("invalid_text", SpeechError, "invalid_text")]
+    [InlineData("http", SpeechError, null)]
     [InlineData("download", "download_failed", null)]
-    [InlineData("exit", "sink_unavailable", null)]
-    [InlineData("start", "sink_unavailable", null)]
+    [InlineData("exit", SinkUnavailable, null)]
+    [InlineData("start", SinkUnavailable, null)]
     public async Task Ident_EachFailure_GivesReasonInThreeOfThreeRunsAndHostKeepsServingAsync(string scenario, string reason, string? detail)
     {
         // Arrange
@@ -96,7 +101,7 @@ public sealed class IdentRouteTests : IAsyncLifetime
             (HttpStatusCode status, string outcome, string? actual) = await CallAsync(host);
 
             Assert.Equal(HttpStatusCode.OK, status);
-            Assert.Equal("failed", outcome);
+            Assert.Equal(Failed, outcome);
             Assert.Equal(reason, actual);
             string[] lines = OutcomeLines(host);
             Assert.Equal(run, lines.Length);
@@ -115,7 +120,7 @@ public sealed class IdentRouteTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, lastStatus);
-        Assert.Equal(scenario == "refused" ? "failed" : "played", lastOutcome);
+        Assert.Equal(scenario == "refused" ? Failed : Played, lastOutcome);
     }
 
     /// <summary>A second call during a run gets 409 busy and the first run still finishes.</summary>
@@ -134,9 +139,9 @@ public sealed class IdentRouteTests : IAsyncLifetime
         // Assert
         Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         Assert.Equal("""{"outcome":"busy"}""", await second.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.Equal("played", (await first.ConfigureAwait(true)).Outcome);
+        Assert.Equal(Played, (await first.ConfigureAwait(true)).Outcome);
         (_, string after, _) = await CallAsync(host);
-        Assert.Equal("played", after);
+        Assert.Equal(Played, after);
     }
 
     /// <summary>A missing or wrong token gives 401 and no run starts.</summary>
@@ -201,9 +206,9 @@ public sealed class IdentRouteTests : IAsyncLifetime
         // Assert
         Assert.False(killedWithoutTheIdentSeconds);
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal("failed", outcome);
-        Assert.Equal("sink_unavailable", reason);
-        Assert.Equal("played", (await CallAsync(host).ConfigureAwait(true)).Outcome);
+        Assert.Equal(Failed, outcome);
+        Assert.Equal(SinkUnavailable, reason);
+        Assert.Equal(Played, (await CallAsync(host).ConfigureAwait(true)).Outcome);
     }
 
     /// <summary>Part files left by a crash are deleted when the host starts.</summary>

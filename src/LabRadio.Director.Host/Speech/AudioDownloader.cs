@@ -122,7 +122,7 @@ internal sealed class AudioDownloader
 
     private async Task<bool> TryFetchAsync(string id, string part, CancellationToken cancellationToken)
     {
-        using HttpResponseMessage response = await this._http.GetAsync(new Uri($"audio/{id}", UriKind.Relative), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this._http.GetAsync(new Uri(SpeechEnvelope.AudioRoute.Replace("{id}", id, StringComparison.Ordinal).TrimStart('/'), UriKind.Relative), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         long? declared = response.Content.Headers.ContentLength;
         if (response.StatusCode != HttpStatusCode.OK || declared is null or < RiffHeaderLength)
         {

@@ -40,7 +40,7 @@ builder.Services.AddSingleton(sp =>
     _ = sp.GetRequiredService<SynthesisProfile>();
     SpeechSettings settings = sp.GetRequiredService<IOptions<SpeechSettings>>().Value;
     PiperFrontEnd.Initialize(settings.EspeakDataDir);
-    return new WordCheck(PiperFrontEnd.Phonemize, TokenMap.Load(Path.Combine(settings.ModelDir, "tokens.txt")));
+    return new WordCheck(PiperFrontEnd.Phonemize, TokenMap.Load(Path.Combine(settings.ModelDir, AssetManifest.TokensFile)));
 });
 builder.Services.AddSingleton<ISynthesiser>(sp =>
 {
@@ -84,7 +84,7 @@ return await StartupExit.RunAsync(app, () =>
 
     app.MapA2AHttpJson(SpeechAgent.AgentName, SpeechEnvelope.AgentPath).RequireAuthorization();
     app.MapWellKnownAgentCard(AgentCardFactory.Create(speechSettings.PublicBaseUrl), SpeechEnvelope.AgentPath).RequireAuthorization();
-    app.MapGet("/audio/{id}", (string id, AudioStore store) =>
+    app.MapGet(SpeechEnvelope.AudioRoute, (string id, AudioStore store) =>
             !SpeechEnvelopeCodec.IsValidId(id) ? Results.BadRequest()
             : store.Find(id) is string path ? Results.File(path, "audio/wav")
             : Results.NotFound())

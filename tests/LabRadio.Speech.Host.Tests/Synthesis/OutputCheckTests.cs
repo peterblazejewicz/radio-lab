@@ -10,6 +10,8 @@ namespace LabRadio.Speech.Host.Tests.Synthesis;
 /// <summary>Tests for the output check (data-model.md "Output check").</summary>
 public sealed class OutputCheckTests
 {
+    private const string Silent = "silent";
+
     // 28 characters and 2 sentences: expected 28 / 14 + 0.3 * 2 = 2.6 s, accepted from 1.3 s to 5.2 s.
     private const int Characters = 28;
     private const int Sentences = 2;
@@ -72,7 +74,7 @@ public sealed class OutputCheckTests
         string? result = OutputCheck.Check(zeros, Characters, Sentences);
 
         // Assert
-        Assert.Equal("silent", result);
+        Assert.Equal(Silent, result);
     }
 
     /// <summary>A peak below 0.05 gives <c>silent</c>.</summary>
@@ -86,7 +88,7 @@ public sealed class OutputCheckTests
         string? result = OutputCheck.Check(quiet, Characters, Sentences);
 
         // Assert
-        Assert.Equal("silent", result);
+        Assert.Equal(Silent, result);
     }
 
     /// <summary>A loud click in a silent buffer has the peak but too few loud frames: <c>silent</c>.</summary>
@@ -102,7 +104,7 @@ public sealed class OutputCheckTests
         string? result = OutputCheck.Check(samples, Characters, Sentences);
 
         // Assert
-        Assert.Equal("silent", result);
+        Assert.Equal(Silent, result);
     }
 
     /// <summary>A quiet tone at -42 dBFS, 2 dB below the -40 dBFS frame floor, does not count as loud and gives <c>silent</c>.</summary>
@@ -116,7 +118,7 @@ public sealed class OutputCheckTests
         string? result = OutputCheck.Check(samples, Characters, Sentences);
 
         // Assert
-        Assert.Equal("silent", result);
+        Assert.Equal(Silent, result);
     }
 
     /// <summary>A quiet tone at -38 dBFS, 2 dB above the -40 dBFS frame floor, counts as loud and passes.</summary>
@@ -144,7 +146,7 @@ public sealed class OutputCheckTests
         string? result = OutputCheck.Check(shortSilence, Characters, Sentences);
 
         // Assert
-        Assert.Equal("silent", result);
+        Assert.Equal(Silent, result);
     }
 
     // A 0.2 s click passes the peak check; the rest is a tone whose RMS is the given level (sine RMS = amplitude / sqrt 2).

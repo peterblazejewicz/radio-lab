@@ -13,6 +13,15 @@ namespace LabRadio.Speech.Host.Assets;
 /// <param name="EspeakTreeSha256">The tree hash of the <c>espeak-ng-data</c> folder.</param>
 internal sealed record AssetManifest(IReadOnlyDictionary<string, string> ModelFiles, string EspeakTreeSha256)
 {
+    /// <summary>The file name of the Kokoro model.</summary>
+    public const string ModelFile = "model.onnx";
+
+    /// <summary>The file name of the voice pack.</summary>
+    public const string VoicesFile = "voices.bin";
+
+    /// <summary>The file name of the phoneme token map.</summary>
+    public const string TokensFile = "tokens.txt";
+
     /// <summary>Reads the manifest that the build embeds from <c>deploy/assets.json</c>.</summary>
     public static AssetManifest LoadEmbedded()
     {

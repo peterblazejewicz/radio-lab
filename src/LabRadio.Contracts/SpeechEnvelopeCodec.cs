@@ -11,6 +11,15 @@ namespace LabRadio.Contracts;
 /// <summary>Reads, validates and writes the speech envelope; used by both sides of the A2A hop.</summary>
 public static partial class SpeechEnvelopeCodec
 {
+    /// <summary>The JSON name of the idempotency key, also the detail of an invalid key.</summary>
+    public const string IdempotencyKeyField = "idempotency_key";
+
+    /// <summary>The JSON name of the payload, also the detail of an invalid payload.</summary>
+    public const string PayloadField = "payload";
+
+    /// <summary>The detail of an envelope that is not a JSON object.</summary>
+    public const string EnvelopeField = "envelope";
+
     private static readonly JsonSerializerOptions s_options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -54,7 +63,7 @@ public static partial class SpeechEnvelopeCodec
             JsonElement root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
-                errorReply = Invalid("envelope");
+                errorReply = Invalid(EnvelopeField);
                 return false;
             }
 
@@ -72,9 +81,9 @@ public static partial class SpeechEnvelopeCodec
                 return false;
             }
 
-            if (!TryString(root, "idempotency_key", out string? key))
+            if (!TryString(root, IdempotencyKeyField, out string? key))
             {
-                errorReply = Invalid("idempotency_key");
+                errorReply = Invalid(IdempotencyKeyField);
                 return false;
             }
 
@@ -95,13 +104,13 @@ public static partial class SpeechEnvelopeCodec
 
             if (echoKey is null)
             {
-                errorReply = Invalid("idempotency_key");
+                errorReply = Invalid(IdempotencyKeyField);
                 return false;
             }
 
-            if (!root.TryGetProperty("payload", out JsonElement payload) || payload.ValueKind != JsonValueKind.Object)
+            if (!root.TryGetProperty(PayloadField, out JsonElement payload) || payload.ValueKind != JsonValueKind.Object)
             {
-                errorReply = SpeechEnvelope.Failure(echoKey, SpeechErrorCode.InvalidEnvelope, "payload");
+                errorReply = SpeechEnvelope.Failure(echoKey, SpeechErrorCode.InvalidEnvelope, PayloadField);
                 return false;
             }
 
@@ -116,7 +125,7 @@ public static partial class SpeechEnvelopeCodec
         }
         catch (JsonException)
         {
-            errorReply = Invalid("envelope");
+            errorReply = Invalid(EnvelopeField);
             return false;
         }
     }

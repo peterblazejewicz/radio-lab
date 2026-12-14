@@ -7,11 +7,12 @@ namespace LabRadio.Tests.Conventions;
 
 /// <summary>
 /// Reads C# source text and reports breaches of the constitution rule "Literals and constants".
-/// Known limits: text-based, so a cast or key literal inside a comment or string is reported too;
-/// a floating-point cast is found only when the decimal literal (digits, point, digits) is on the same line and
-/// before the next semicolon, so <c>(int)Math.Round(x)</c> and <c>(int)someValue</c> are clean while
-/// <c>(int)Math.Round(x, 1.5)</c> is reported; exponent and <c>.5</c> literals are not recognised; a dotted number
-/// such as an IP address on the same line as an integer cast is reported too.
+/// A cast is reported when the decimal literal (digits, point, digits) is on the same line and before the next
+/// semicolon, so <c>(int)Math.Round(x, 1.5)</c> is reported, while a cast that computes test input from named
+/// values, such as <c>(int)Math.Round(seconds * AudioStore.SampleRate)</c>, is allowed by the rule and clean.
+/// Known limits: text-based, so a cast or key literal inside a comment or string is reported too; exponent and
+/// <c>.5</c> literals are not recognised; a dotted number such as an IP address on the same line as an integer
+/// cast is reported too.
 /// A configuration key literal is a string that starts with <c>LabRadio:</c>, <c>OTEL_</c> or <c>Kestrel:</c>.
 /// </summary>
 internal static class LiteralRulesScanner
@@ -95,7 +96,7 @@ public sealed class LiteralRulesTests
         Assert.Equal(expected, repeated.Count);
     }
 
-    /// <summary>No test file casts a floating-point expression to an integer type.</summary>
+    /// <summary>No test file casts an expression with a decimal literal to an integer type.</summary>
     [Fact]
     public void Repository_TestFiles_HaveNoFloatingPointCast()
     {

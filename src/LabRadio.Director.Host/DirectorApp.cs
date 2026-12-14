@@ -28,7 +28,7 @@ internal static class DirectorApp
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.AddLabRadioHostSettings();
-        builder.AddLabRadioTelemetry("labradio.director", IdentService.ActivitySourceName);
+        builder.AddLabRadioTelemetry(IdentService.ActivitySourceName, IdentService.ActivitySourceName);
         IServiceCollection services = builder.Services;
         services.AddOptions<DirectorSettings>()
             .Configure<IConfiguration>((settings, configuration) => settings.Populate(configuration))

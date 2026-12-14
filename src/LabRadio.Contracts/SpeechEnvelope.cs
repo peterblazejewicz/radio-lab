@@ -24,6 +24,9 @@ public sealed record SpeechEnvelope(
     /// <summary>The route path of the speech agent.</summary>
     public const string AgentPath = "/speech";
 
+    /// <summary>The route of an audio download; <c>{id}</c> is the audio id. The client uses it without the leading slash.</summary>
+    public const string AudioRoute = "/audio/{id}";
+
     /// <summary>The A2A message metadata key of the operation.</summary>
     public const string OpMetadataKey = "op";
 

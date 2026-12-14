@@ -14,6 +14,8 @@ namespace LabRadio.Speech.Host.Tests.Hosting;
 /// </summary>
 public sealed class SpeechA2AReplayTests : IDisposable
 {
+    private const string MetadataField = "metadata";
+
     private readonly SpeechHostFactory _factory = new();
 
     /// <summary>Gets the names of the recorded calls.</summary>
@@ -25,7 +27,7 @@ public sealed class SpeechA2AReplayTests : IDisposable
 
     /// <summary>Every error code of contracts/a2a-speak.md has a recording, and there is a success.</summary>
     [Fact]
-    public void Recordings_CoverEveryErrorCodeAndSuccess()
+    public void Recordings_AllRecorded_CoverEveryErrorCodeAndSuccess()
     {
         // Arrange & Act
         List<SpeechEnvelope> replies = [.. Recordings.Select(r => ReadReply(Load(r.Data)))];
@@ -46,8 +48,8 @@ public sealed class SpeechA2AReplayTests : IDisposable
         this._factory.Synthesiser.Output = Enum.Parse<FakeOutput>(root.GetProperty("synthesiser").GetString()!, ignoreCase: true);
         JsonElement request = root.GetProperty("request");
         string textPart = request.ValueKind == JsonValueKind.String ? request.GetString()! : request.GetRawText();
-        AdditionalPropertiesDictionary? metadata = root.GetProperty("metadata").ValueKind == JsonValueKind.Object
-            ? new(root.GetProperty("metadata").EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value.Clone()))
+        AdditionalPropertiesDictionary? metadata = root.GetProperty(MetadataField).ValueKind == JsonValueKind.Object
+            ? new(root.GetProperty(MetadataField).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value.Clone()))
             : null;
 
         (HttpClient client, _) = this._factory.CreateTokenClient(SpeechHostFactory.ControlToken);

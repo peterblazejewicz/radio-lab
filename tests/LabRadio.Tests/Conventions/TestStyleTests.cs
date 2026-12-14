@@ -16,7 +16,7 @@ internal static class TestStyleScanner
     private static readonly string[] s_phases = ["Arrange", "Act", "Assert"];
 
     private static readonly Regex s_testAttribute = new(@"^[ \t]*\[(?:Fact|Theory)\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-    private static readonly Regex s_signature = new(@"\b(?:void|Task|ValueTask)\s+(?<name>\w+)\s*\(", RegexOptions.CultureInvariant);
+    private static readonly Regex s_signature = new(@"\b(?<return>void|Task|ValueTask)(?:<[^>\r\n]*>)?\s+(?<name>\w+)\s*\(", RegexOptions.CultureInvariant);
     private static readonly Regex s_classDeclaration = new(@"^[ \t]*(?<mods>(?:(?:public|internal|private|protected|sealed|static|abstract|partial|file)\s+)*)class\s+(?<name>\w+)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
     private static readonly Regex s_marker = new(@"^[ \t]*//[ \t]*(?<phase>Arrange & Act|Act & Assert|Arrange|Act|Assert)\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
     private static readonly Regex s_segment = new("^[A-Z][A-Za-z0-9]*$", RegexOptions.CultureInvariant);
@@ -44,7 +44,7 @@ internal static class TestStyleScanner
             string name = signature.Groups["name"].Value;
             CheckClass(classes.LastOrDefault(c => c.Index < start), reportedClasses, violations);
 
-            string? nameProblem = NameProblem(name);
+            string? nameProblem = NameProblem(name, signature.Groups["return"].Value);
             if (nameProblem is not null)
             {
                 violations.Add($"{name}: {nameProblem}");
@@ -76,12 +76,12 @@ internal static class TestStyleScanner
         }
     }
 
-    private static string? NameProblem(string name)
+    private static string? NameProblem(string name, string returnType)
     {
         string[] segments = name.Split('_');
-        if (segments.Length < 2)
+        if (segments.Length < 3)
         {
-            return "name has one segment; expected Subject_Condition_Expected";
+            return $"name has {(segments.Length == 1 ? "one segment" : "two segments")}; expected Subject_Condition_Expected";
         }
 
         foreach (string segment in segments)
@@ -90,6 +90,12 @@ internal static class TestStyleScanner
             {
                 return $"segment '{segment}' is not PascalCase (upper-case first, letters and digits only)";
             }
+        }
+
+        bool isAsync = returnType != "void";
+        if (isAsync != name.EndsWith("Async", StringComparison.Ordinal))
+        {
+            return isAsync ? "Task or ValueTask method must end with Async" : "void method must not end with Async";
         }
 
         return null;
@@ -143,7 +149,7 @@ public sealed class TestStyleTests
     public void Scan_CompliantMethod_ReportsNothing()
     {
         // Arrange
-        string source = Source("Speak_RepeatedText_ReturnsSameIdAsync", s_full);
+        string source = Source("Speak_RepeatedText_ReturnsSameIdAsync", s_full, returnType: "async Task");
 
         // Act
         IReadOnlyList<string> violations = TestStyleScanner.Scan(source);
@@ -236,6 +242,37 @@ public sealed class TestStyleTests
         Assert.Contains("one segment", Assert.Single(violations), StringComparison.Ordinal);
     }
 
+    /// <summary>A name with fewer than three segments, or a wrong Async suffix, is reported; good names are clean.</summary>
+    /// <param name="method">The method name.</param>
+    /// <param name="returnType">The return type text.</param>
+    /// <param name="expected">The expected violation text, or empty when none.</param>
+    [Theory]
+    [InlineData("Speak_Returns", "void", "name has two segments")]
+    [InlineData("Subject_Condition_Expected", "Task", "Task or ValueTask method must end with Async")]
+    [InlineData("Subject_Condition_Expected", "ValueTask", "Task or ValueTask method must end with Async")]
+    [InlineData("Subject_Condition_ExpectedAsync", "void", "void method must not end with Async")]
+    [InlineData("Subject_Condition_ExpectedAsync", "Task", "")]
+    [InlineData("Subject_Condition_ExpectedAsync", "async Task<int>", "")]
+    [InlineData("Subject_Condition_Expected", "void", "")]
+    public void Scan_NameAndAsyncSuffix_ReportsOnlyBreaches(string method, string returnType, string expected)
+    {
+        // Arrange
+        string source = Source(method, s_full, returnType: returnType);
+
+        // Act
+        IReadOnlyList<string> violations = TestStyleScanner.Scan(source);
+
+        // Assert
+        if (expected.Length == 0)
+        {
+            Assert.Empty(violations);
+        }
+        else
+        {
+            Assert.Contains(expected, Assert.Single(violations), StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>A class that is not sealed is reported.</summary>
     [Fact]
     public void Scan_NonSealedClass_ReportsViolation()
@@ -321,13 +358,13 @@ public sealed class TestStyleTests
             $"{violations.Count} test style violation(s):{Environment.NewLine}{string.Join(Environment.NewLine, violations)}");
     }
 
-    private static string Source(string method, string[] markers, string classModifiers = "public sealed", string attributes = "[Fact]")
+    private static string Source(string method, string[] markers, string classModifiers = "public sealed", string attributes = "[Fact]", string returnType = "void")
     {
         StringBuilder builder = new();
         builder.AppendLine($"{classModifiers} class SampleTests");
         builder.AppendLine("{");
         builder.AppendLine($"    {attributes}");
-        builder.AppendLine($"    public void {method}()");
+        builder.AppendLine($"    public {returnType} {method}()");
         builder.AppendLine("    {");
         foreach (string marker in markers)
         {

@@ -146,8 +146,10 @@ Rationale: the radio exists only within the terms of its sources.
   feeds configuration or input (test hosts, factories, configuration builders) uses the
   production constant. Expected numbers are exact: integer arithmetic from named whole parts
   (for example `44 + (7 * 4800)`), never a cast of a floating-point expression. The source-scan
-  test fails on a floating-point cast in a test, on a configuration key literal in test support
-  code, and on a configuration key literal declared more than once in production code.
+  test fails on a cast of an expression with a decimal literal in a test (the form of an inexact
+  expected value); a cast that computes test input from named values, such as a sample count
+  for a fake, is allowed. It also fails on a configuration key literal in test support code,
+  and on a configuration key literal declared more than once in production code.
 - **Code style.** `.editorconfig` is the single source for formatting, naming, analyser
   severities and SPDX header templates (IDE0073, with the GPL-3.0-or-later templates for the
   speech host and its tests). No project file lowers a severity set there.
@@ -208,4 +210,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.2.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-14
+**Version**: 1.2.1 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-14

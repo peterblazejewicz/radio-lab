@@ -73,7 +73,7 @@ internal sealed class SpeechAgent(SpeechService speech) : AIAgent
         SpeechEnvelope reply;
         if (texts.Count != 1)
         {
-            reply = SpeechEnvelope.Failure(null, SpeechErrorCode.InvalidEnvelope, "envelope");
+            reply = SpeechEnvelope.Failure(null, SpeechErrorCode.InvalidEnvelope, SpeechEnvelopeCodec.EnvelopeField);
         }
         else if (!SpeechEnvelopeCodec.TryParseRequest(texts[0].Text, out SpeechEnvelope? request, out SpeechEnvelope? error))
         {
