@@ -10,6 +10,14 @@ namespace LabRadio.Speech.Host.Tests.Configuration;
 /// <summary>Tests for the speech host settings (contracts/configuration.md "Speech host", SC-010).</summary>
 public sealed class SpeechSettingsTests : IDisposable
 {
+    private const string EspeakDataDirKey = "LabRadio:Assets:EspeakDataDir";
+    private const string ModelDirKey = "LabRadio:Assets:ModelDir";
+    private const string PublicBaseUrlKey = "LabRadio:PublicBaseUrl";
+    private const string HardLimitKey = "LabRadio:Synthesis:HardLimit";
+    private const string MaxCharactersKey = "LabRadio:Synthesis:MaxCharacters";
+    private const string NumThreadsKey = "LabRadio:Synthesis:NumThreads";
+    private const string SidKey = "LabRadio:Synthesis:Sid";
+    private const string SpeedKey = "LabRadio:Synthesis:Speed";
     private readonly string _root = Directory.CreateTempSubdirectory("labradio-speech-settings-").FullName;
 
     /// <inheritdoc/>
@@ -40,14 +48,14 @@ public sealed class SpeechSettingsTests : IDisposable
 
     /// <summary>Each required key missing stops start-up and is named.</summary>
     [Theory]
-    [InlineData("LabRadio:PublicBaseUrl")]
-    [InlineData("LabRadio:Assets:ModelDir")]
-    [InlineData("LabRadio:Assets:EspeakDataDir")]
-    [InlineData("LabRadio:Synthesis:Sid")]
-    [InlineData("LabRadio:Synthesis:Speed")]
-    [InlineData("LabRadio:Synthesis:NumThreads")]
-    [InlineData("LabRadio:Synthesis:HardLimit")]
-    [InlineData("LabRadio:Synthesis:MaxCharacters")]
+    [InlineData(PublicBaseUrlKey)]
+    [InlineData(ModelDirKey)]
+    [InlineData(EspeakDataDirKey)]
+    [InlineData(SidKey)]
+    [InlineData(SpeedKey)]
+    [InlineData(NumThreadsKey)]
+    [InlineData(HardLimitKey)]
+    [InlineData(MaxCharactersKey)]
     public async Task Start_RequiredKeyMissing_StopsStartUpAndNamesKeyAsync(string key)
     {
         // Arrange
@@ -63,22 +71,22 @@ public sealed class SpeechSettingsTests : IDisposable
 
     /// <summary>Each invalid or out-of-range value stops start-up; only the key is named.</summary>
     [Theory]
-    [InlineData("LabRadio:PublicBaseUrl", "not-a-url-value")]
-    [InlineData("LabRadio:PublicBaseUrl", "ftp://speech.example:8080")]
-    [InlineData("LabRadio:Assets:ModelDir", "relative-model-folder")]
-    [InlineData("LabRadio:Assets:EspeakDataDir", "relative-data-folder")]
-    [InlineData("LabRadio:Synthesis:Sid", "-1")]
-    [InlineData("LabRadio:Synthesis:Sid", "11")]
-    [InlineData("LabRadio:Synthesis:Speed", "0.49")]
-    [InlineData("LabRadio:Synthesis:Speed", "2.01")]
-    [InlineData("LabRadio:Synthesis:Speed", "fast-value")]
-    [InlineData("LabRadio:Synthesis:NumThreads", "0")]
-    [InlineData("LabRadio:Synthesis:NumThreads", "17")]
-    [InlineData("LabRadio:Synthesis:HardLimit", "00:00:04")]
-    [InlineData("LabRadio:Synthesis:HardLimit", "00:05:01")]
-    [InlineData("LabRadio:Synthesis:HardLimit", "long-value")]
-    [InlineData("LabRadio:Synthesis:MaxCharacters", "49")]
-    [InlineData("LabRadio:Synthesis:MaxCharacters", "2001")]
+    [InlineData(PublicBaseUrlKey, "not-a-url-value")]
+    [InlineData(PublicBaseUrlKey, "ftp://speech.example:8080")]
+    [InlineData(ModelDirKey, "relative-model-folder")]
+    [InlineData(EspeakDataDirKey, "relative-data-folder")]
+    [InlineData(SidKey, "-1")]
+    [InlineData(SidKey, "11")]
+    [InlineData(SpeedKey, "0.49")]
+    [InlineData(SpeedKey, "2.01")]
+    [InlineData(SpeedKey, "fast-value")]
+    [InlineData(NumThreadsKey, "0")]
+    [InlineData(NumThreadsKey, "17")]
+    [InlineData(HardLimitKey, "00:00:04")]
+    [InlineData(HardLimitKey, "00:05:01")]
+    [InlineData(HardLimitKey, "long-value")]
+    [InlineData(MaxCharactersKey, "49")]
+    [InlineData(MaxCharactersKey, "2001")]
     public async Task Start_InvalidValue_StopsStartUpAndNamesOnlyKeyAsync(string key, string value)
     {
         // Arrange
@@ -95,8 +103,8 @@ public sealed class SpeechSettingsTests : IDisposable
 
     /// <summary>An asset folder that does not exist stops start-up.</summary>
     [Theory]
-    [InlineData("LabRadio:Assets:ModelDir")]
-    [InlineData("LabRadio:Assets:EspeakDataDir")]
+    [InlineData(ModelDirKey)]
+    [InlineData(EspeakDataDirKey)]
     public async Task Start_AssetFolderDoesNotExist_StopsStartUpAsync(string key)
     {
         // Arrange
@@ -112,15 +120,15 @@ public sealed class SpeechSettingsTests : IDisposable
 
     /// <summary>The range limits are accepted.</summary>
     [Theory]
-    [InlineData("LabRadio:Synthesis:Sid", "0")]
-    [InlineData("LabRadio:Synthesis:Speed", "0.5")]
-    [InlineData("LabRadio:Synthesis:Speed", "2.0")]
-    [InlineData("LabRadio:Synthesis:NumThreads", "1")]
-    [InlineData("LabRadio:Synthesis:NumThreads", "16")]
-    [InlineData("LabRadio:Synthesis:HardLimit", "00:00:05")]
-    [InlineData("LabRadio:Synthesis:HardLimit", "00:05:00")]
-    [InlineData("LabRadio:Synthesis:MaxCharacters", "50")]
-    [InlineData("LabRadio:Synthesis:MaxCharacters", "2000")]
+    [InlineData(SidKey, "0")]
+    [InlineData(SpeedKey, "0.5")]
+    [InlineData(SpeedKey, "2.0")]
+    [InlineData(NumThreadsKey, "1")]
+    [InlineData(NumThreadsKey, "16")]
+    [InlineData(HardLimitKey, "00:00:05")]
+    [InlineData(HardLimitKey, "00:05:00")]
+    [InlineData(MaxCharactersKey, "50")]
+    [InlineData(MaxCharactersKey, "2000")]
     public async Task Start_RangeLimits_AreAcceptedAsync(string key, string value)
     {
         // Arrange
@@ -136,14 +144,14 @@ public sealed class SpeechSettingsTests : IDisposable
 
     private Dictionary<string, string?> Valid() => new()
     {
-        ["LabRadio:PublicBaseUrl"] = "http://speech.example:8080",
-        ["LabRadio:Assets:ModelDir"] = Directory.CreateDirectory(Path.Combine(this._root, "model")).FullName,
-        ["LabRadio:Assets:EspeakDataDir"] = Directory.CreateDirectory(Path.Combine(this._root, "espeak-ng-data")).FullName,
-        ["LabRadio:Synthesis:Sid"] = "10",
-        ["LabRadio:Synthesis:Speed"] = "1.25",
-        ["LabRadio:Synthesis:NumThreads"] = "4",
-        ["LabRadio:Synthesis:HardLimit"] = "00:01:00",
-        ["LabRadio:Synthesis:MaxCharacters"] = "600",
+        [PublicBaseUrlKey] = "http://speech.example:8080",
+        [ModelDirKey] = Directory.CreateDirectory(Path.Combine(this._root, "model")).FullName,
+        [EspeakDataDirKey] = Directory.CreateDirectory(Path.Combine(this._root, "espeak-ng-data")).FullName,
+        [SidKey] = "10",
+        [SpeedKey] = "1.25",
+        [NumThreadsKey] = "4",
+        [HardLimitKey] = "00:01:00",
+        [MaxCharactersKey] = "600",
     };
 
     private WebApplication Build(IDictionary<string, string?> values)

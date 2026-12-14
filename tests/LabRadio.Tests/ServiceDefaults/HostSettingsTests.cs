@@ -14,6 +14,10 @@ namespace LabRadio.Tests.ServiceDefaults;
 /// <summary>Tests for host settings.</summary>
 public sealed class HostSettingsTests : IDisposable
 {
+    private const string BindAddressKey = "LabRadio:BindAddress";
+    private const string ControlTokenKey = "LabRadio:ControlToken";
+    private const string PortKey = "LabRadio:Port";
+    private const string StateRootKey = "LabRadio:StateRoot";
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-settings-").FullName;
 
     /// <inheritdoc/>
@@ -21,9 +25,9 @@ public sealed class HostSettingsTests : IDisposable
 
     /// <summary>Each required key missing stops start up and is named.</summary>
     [Theory]
-    [InlineData("LabRadio:ControlToken")]
-    [InlineData("LabRadio:Port")]
-    [InlineData("LabRadio:StateRoot")]
+    [InlineData(ControlTokenKey)]
+    [InlineData(PortKey)]
+    [InlineData(StateRootKey)]
     [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT")]
     [InlineData("OTEL_EXPORTER_OTLP_HEADERS")]
     public async Task Start_RequiredKeyMissing_StopsStartUpAndNamesKeyAsync(string key)
@@ -41,14 +45,14 @@ public sealed class HostSettingsTests : IDisposable
 
     /// <summary>Each invalid value stops start up and only the key is named.</summary>
     [Theory]
-    [InlineData("LabRadio:ControlToken", "short-secret-value")]
-    [InlineData("LabRadio:Port", "1023")]
-    [InlineData("LabRadio:Port", "65536")]
-    [InlineData("LabRadio:Port", "not-a-port-value")]
-    [InlineData("LabRadio:BindAddress", "192.0.2.10")]
-    [InlineData("LabRadio:BindAddress", "0.0.0.0")]
-    [InlineData("LabRadio:BindAddress", "not-an-address-value")]
-    [InlineData("LabRadio:StateRoot", "relative-state-folder-value")]
+    [InlineData(ControlTokenKey, "short-secret-value")]
+    [InlineData(PortKey, "1023")]
+    [InlineData(PortKey, "65536")]
+    [InlineData(PortKey, "not-a-port-value")]
+    [InlineData(BindAddressKey, "192.0.2.10")]
+    [InlineData(BindAddressKey, "0.0.0.0")]
+    [InlineData(BindAddressKey, "not-an-address-value")]
+    [InlineData(StateRootKey, "relative-state-folder-value")]
     [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "ftp://collector.example:4317")]
     [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "not-a-url-value")]
     [InlineData("OTEL_EXPORTER_OTLP_HEADERS", "no-equals-sign-value")]
@@ -108,13 +112,13 @@ public sealed class HostSettingsTests : IDisposable
     {
         // Arrange
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
-        values["LabRadio:StateRoot"] = Path.Combine(this._stateRoot, "missing-folder");
+        values[StateRootKey] = Path.Combine(this._stateRoot, "missing-folder");
 
         // Act
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
 
         // Assert
-        Assert.Contains("LabRadio:StateRoot", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(StateRootKey, ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Port limits are accepted.</summary>
@@ -157,7 +161,7 @@ public sealed class HostSettingsTests : IDisposable
     {
         // Arrange
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
-        values["LabRadio:BindAddress"] = address;
+        values[BindAddressKey] = address;
         WebApplication app = Build(values);
 
         // Act

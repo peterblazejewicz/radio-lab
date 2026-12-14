@@ -243,8 +243,8 @@ public sealed class SpeechClientTests : IAsyncLifetime
             new FakeAudioPlayer(),
             adjust: v =>
             {
-                v["LabRadio:Speech:CallTimeout"] = "00:00:07";
-                v["LabRadio:Speech:DownloadTimeout"] = "00:00:09";
+                v[DirectorSettings.CallTimeoutKey] = "00:00:07";
+                v[DirectorSettings.DownloadTimeoutKey] = "00:00:09";
             }).ConfigureAwait(true);
         IHttpClientFactory factory = host.Services.GetRequiredService<IHttpClientFactory>();
 
@@ -276,7 +276,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
             [DirectorSettings.DownloadTimeoutKey] = "00:00:01",
             [DirectorSettings.LeadInKey] = "00:00:00",
             [DirectorSettings.MarginKey] = "00:00:05",
-            ["LabRadio:Playback:Sink"] = "test.speaker-sink",
+            [DirectorSettings.SinkKey] = "test.speaker-sink",
         }).Build();
         DirectorSettings settings = new();
         Assert.Empty(settings.Populate(configuration));

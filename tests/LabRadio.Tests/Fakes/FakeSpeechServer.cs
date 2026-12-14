@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.ServiceDefaults.Authentication;
+using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Tests.Support;
 using Microsoft.Agents.AI;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -123,7 +124,7 @@ internal sealed class FakeSpeechServer : IDisposable
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["LabRadio:ControlToken"] = HostTestConfig.ControlToken });
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [HostSettings.ControlTokenKey] = HostTestConfig.ControlToken });
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<IHttpContextAccessor>(accessor);
         builder.Services.AddControlTokenAuthentication();

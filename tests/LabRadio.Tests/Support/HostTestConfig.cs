@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.ServiceDefaults.Configuration;
 using Microsoft.AspNetCore.TestHost;
 
 namespace LabRadio.Tests.Support;
@@ -14,9 +15,9 @@ internal static class HostTestConfig
     /// <summary>A complete, valid set of the shared settings; the state root is an existing temporary folder.</summary>
     public static Dictionary<string, string?> Valid(string stateRoot, int port = 18080) => new()
     {
-        ["LabRadio:ControlToken"] = ControlToken,
-        ["LabRadio:Port"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        ["LabRadio:StateRoot"] = stateRoot,
+        [HostSettings.ControlTokenKey] = ControlToken,
+        [HostSettings.PortKey] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        [HostSettings.StateRootKey] = stateRoot,
         ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:4317",
         ["OTEL_EXPORTER_OTLP_HEADERS"] = OtlpHeaders,
     };

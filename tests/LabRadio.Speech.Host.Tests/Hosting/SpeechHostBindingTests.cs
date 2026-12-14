@@ -12,6 +12,8 @@ namespace LabRadio.Speech.Host.Tests.Hosting;
 public sealed class SpeechHostBindingTests
 {
     private const string StackFrame = "   at ";
+    private const string BindAddressKey = "LabRadio:BindAddress";
+    private const string HardLimitKey = "LabRadio:Synthesis:HardLimit";
 
     /// <summary>A non-loopback bind address stops the host before it serves, with one error line that names only the key.</summary>
     [Theory]
@@ -20,14 +22,14 @@ public sealed class SpeechHostBindingTests
     public void Start_NonLoopbackBindAddress_StopsTheHost(string address)
     {
         // Arrange
-        using SpeechHostFactory factory = new(settings => settings["LabRadio:BindAddress"] = address);
+        using SpeechHostFactory factory = new(settings => settings[BindAddressKey] = address);
 
         // Act
         Assert.ThrowsAny<Exception>(() => factory.CreateClient().Dispose());
 
         // Assert
         string line = Assert.Single(factory.Errors);
-        Assert.Contains("LabRadio:BindAddress", line, StringComparison.Ordinal);
+        Assert.Contains(BindAddressKey, line, StringComparison.Ordinal);
         Assert.DoesNotContain(address, line, StringComparison.Ordinal);
         Assert.DoesNotContain(StackFrame, line, StringComparison.Ordinal);
         Assert.Equal(0, factory.Synthesiser.Calls);
@@ -38,14 +40,14 @@ public sealed class SpeechHostBindingTests
     public void Start_MissingSpeechSetting_StopsTheHost()
     {
         // Arrange
-        using SpeechHostFactory factory = new(settings => settings.Remove("LabRadio:Synthesis:HardLimit"));
+        using SpeechHostFactory factory = new(settings => settings.Remove(HardLimitKey));
 
         // Act
         Assert.ThrowsAny<Exception>(() => factory.CreateClient().Dispose());
 
         // Assert
         string line = Assert.Single(factory.Errors);
-        Assert.Contains("LabRadio:Synthesis:HardLimit", line, StringComparison.Ordinal);
+        Assert.Contains(HardLimitKey, line, StringComparison.Ordinal);
         Assert.DoesNotContain(StackFrame, line, StringComparison.Ordinal);
     }
 

@@ -63,12 +63,14 @@ public sealed class PlayerSelectionTests : IAsyncLifetime
         IAudioPlayer player = host.Services.GetRequiredService<IAudioPlayer>();
         const int WavHeaderBytes = 44;
         const int BytesPerSecond = 24000 * 2;
+        const int LeadInTenthsOfSecond = 7;
+        const int BytesPerTenthOfSecond = BytesPerSecond / 10;
 
         // Act
         await player.PlayAsync("unused.wav", 1.0, TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(WavHeaderBytes + (int)(0.7 * BytesPerSecond), runner.Starts[0].FileLength);
+        Assert.Equal(WavHeaderBytes + (LeadInTenthsOfSecond * BytesPerTenthOfSecond), runner.Starts[0].FileLength);
     }
 
     /// <summary>Without the OS seam the player follows the running OS: the PipeWire player on Linux, the no-player provider elsewhere.</summary>

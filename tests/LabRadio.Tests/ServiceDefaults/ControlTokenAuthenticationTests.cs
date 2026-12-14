@@ -3,6 +3,7 @@
 
 using System.Net;
 using LabRadio.ServiceDefaults.Authentication;
+using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Tests.Support;
 using Microsoft.AspNetCore.TestHost;
 
@@ -125,7 +126,7 @@ public sealed class ControlTokenAuthenticationTests
             builder.Configuration.Sources.Clear();
             if (configuredToken is not null)
             {
-                builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["LabRadio:ControlToken"] = configuredToken });
+                builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [HostSettings.ControlTokenKey] = configuredToken });
             }
 
             ListLoggerProvider logs = new();

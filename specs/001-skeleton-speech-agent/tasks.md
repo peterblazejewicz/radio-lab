@@ -255,6 +255,7 @@ speech host once, with exit code 78 and no restart.
 - Phase 7 needs US1 to US4.
 - Phase 8 needs Phase 7. T073 needs T068 (its outcome picks the sink check); T069–T072 are red before T073–T076, T077 before T078; T078 needs T077 and T073; T079 needs T073–T078.
 - Phase 9 needs Phase 8. Phase 10 needs Phase 9; T093 and T094 are red before their code change; T095 needs T094; T096–T100 are independent.
+- Phase 11 needs Phase 10. T103 is red before T104–T106; T104–T106 are independent.
 
 ### Within each story
 
@@ -327,3 +328,16 @@ Decided 2026-12-14: apply all eight findings of the code and document review of 
 - [X] T100 [P] Point the boot note of the T086 section of `docs/experiments/2026-12-13-m0-exit.md` to the deploy fix (units enabled at boot; bug report `.specify/bugs/units-not-enabled-at-boot/`)
 
 **Checkpoint**: delivery gate: Release build 0 warnings (format check included, AGENTS.md A.7), `dotnet test`, `reuse lint`; stage by explicit path; one commit for Phase 10 (the leak hook runs; constitution "Delivery cadence").
+
+## Phase 11: Literals and constants (decided 2026-12-14)
+
+Constitution 1.2.0 "Literals and constants" (AGENTS.md 1.10.0 A.5) and the `cupid:review` of Phase 10.
+
+- [X] T101 Record: constitution amended to 1.2.0 (bullet "Literals and constants" in ".NET and MAF Technical Standards", `.specify/memory/constitution.md`) and `AGENTS.md` A.5 points to it (1.10.0)
+- [X] T102 Record: `src/LabRadio.Director.Host/DirectorApp.cs` reads `DirectorSettings` once in the `PwPlayPlayer` factory (block lambda like the `AudioDownloader` registration), per the `cupid:review` of Phase 10
+- [X] T103 Tests first: extend the source-scan tests in `tests/LabRadio.Tests/Conventions/` (beside `TestStyleTests.cs`) with three checks, each with Theory rows over planted sample text (violation and clean) before the repository scan: (a) a cast of a floating-point expression in a test file (for example `(int)(0.7 * x)`); (b) a configuration key literal `"LabRadio:…` in test support code (`tests/*/Support/` and `tests/LabRadio.Tests/Fakes/`); (c) a `"LabRadio:…` key literal that occurs more than once across `src/` (without `obj/` and `bin/`); the repository scan is red until T104–T106 are done, per constitution "Literals and constants"
+- [X] T104 [P] Write the expected lead-in length in `tests/LabRadio.Tests/Director/PlayerSelectionTests.cs` in integer arithmetic from named whole parts (0.7 s at 48000 bytes/s = 7 * 4800), per constitution "Literals and constants"
+- [X] T105 [P] Use the production key constants (`DirectorSettings.*Key`, `HostSettings.*Key`, `SpeechSettings.*Key`) instead of key literals in test support code: `tests/LabRadio.Tests/Support/DirectorTestHost.cs`, `tests/LabRadio.Tests/Support/HostTestConfig.cs`, `tests/LabRadio.Tests/Fakes/FakeSpeechServer.cs`, `tests/LabRadio.Speech.Host.Tests/Support/SpeechHostFactory.cs`, per constitution "Literals and constants"
+- [X] T106 Convert the other test files with key literals under `tests/LabRadio.Tests/` and `tests/LabRadio.Speech.Host.Tests/`: a test that asserts a key (contract test: `DirectorSettingsTests`, `SpeechSettingsTests`, `HostSettingsTests`, `StartupExitTests` and any test that checks a key in a message) keeps the literal, declared once per test class as a private const when used more than once; a test that only feeds configuration (`SpeechClientTests`, `IdentRouteTests`, `ControlTokenAuthenticationTests`, `SpeechHostBindingTests`, unless it asserts the key) uses the production constant, per constitution "Literals and constants"
+
+**Checkpoint**: delivery gate: Release build 0 warnings (format check included, AGENTS.md A.7), `dotnet test`, `reuse lint`; stage by explicit path; one commit for Phase 11, with the constitution and `AGENTS.md` amendment and the `DirectorApp` change (the leak hook runs; constitution "Delivery cadence").

@@ -4,6 +4,7 @@
 using System.Net;
 using System.Text.Json;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Time.Testing;
@@ -85,7 +86,7 @@ public sealed class IdentRouteTests : IAsyncLifetime
         using DirectorTestHost host = await DirectorTestHost.StartAsync(
             speech,
             player,
-            adjust: v => v["LabRadio:Speech:CallTimeout"] = "00:00:00.3").ConfigureAwait(true);
+            adjust: v => v[DirectorSettings.CallTimeoutKey] = "00:00:00.3").ConfigureAwait(true);
 
         // Act & Assert
         for (int run = 1; run <= 3; run++)
@@ -187,7 +188,7 @@ public sealed class IdentRouteTests : IAsyncLifetime
             this._server.BaseUrl,
             player,
             time,
-            adjust: v => v["LabRadio:Playback:Margin"] = "00:00:02").ConfigureAwait(true);
+            adjust: v => v[DirectorSettings.MarginKey] = "00:00:02").ConfigureAwait(true);
 
         // Act
         Task<(HttpStatusCode Status, string Outcome, string? Reason)> run = CallAsync(host);

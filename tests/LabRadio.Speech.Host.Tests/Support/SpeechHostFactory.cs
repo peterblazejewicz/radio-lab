@@ -4,7 +4,9 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
+using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Speech.Host.Assets;
+using LabRadio.Speech.Host.Configuration;
 using LabRadio.Speech.Host.Synthesis;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -39,19 +41,19 @@ internal sealed class SpeechHostFactory : WebApplicationFactory<Program>
         this.StateRoot = Directory.CreateDirectory(Path.Combine(this._root, "state")).FullName;
         this._settings = new()
         {
-            ["LabRadio:ControlToken"] = ControlToken,
-            ["LabRadio:Port"] = "18081",
-            ["LabRadio:StateRoot"] = this.StateRoot,
+            [HostSettings.ControlTokenKey] = ControlToken,
+            [HostSettings.PortKey] = "18081",
+            [HostSettings.StateRootKey] = this.StateRoot,
             ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:4317",
             ["OTEL_EXPORTER_OTLP_HEADERS"] = "x-otlp-api-key=test-key",
-            ["LabRadio:PublicBaseUrl"] = PublicBaseUrl,
-            ["LabRadio:Assets:ModelDir"] = modelDir,
-            ["LabRadio:Assets:EspeakDataDir"] = TestAssets.EspeakDataDir,
-            ["LabRadio:Synthesis:Sid"] = "0",
-            ["LabRadio:Synthesis:Speed"] = "1.0",
-            ["LabRadio:Synthesis:NumThreads"] = "1",
-            ["LabRadio:Synthesis:HardLimit"] = "00:01:00",
-            ["LabRadio:Synthesis:MaxCharacters"] = "50",
+            [SpeechSettings.PublicBaseUrlKey] = PublicBaseUrl,
+            [SpeechSettings.ModelDirKey] = modelDir,
+            [SpeechSettings.EspeakDataDirKey] = TestAssets.EspeakDataDir,
+            [SpeechSettings.SidKey] = "0",
+            [SpeechSettings.SpeedKey] = "1.0",
+            [SpeechSettings.NumThreadsKey] = "1",
+            [SpeechSettings.HardLimitKey] = "00:01:00",
+            [SpeechSettings.MaxCharactersKey] = "50",
         };
         change?.Invoke(this._settings);
     }

@@ -13,6 +13,8 @@ namespace LabRadio.Tests.ServiceDefaults;
 public sealed class StartupExitTests : IDisposable
 {
     private const string StackFrame = "   at ";
+    private const string PortKey = "LabRadio:Port";
+    private const string SpeechBaseUrlKey = "LabRadio:Speech:BaseUrl";
 
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-startup-exit-").FullName;
     private readonly ListLoggerProvider _errors = new();
@@ -23,7 +25,7 @@ public sealed class StartupExitTests : IDisposable
     /// <summary>An invalid shared setting exits with 78 and one error line that names the key, not the value, and holds no stack.</summary>
     [Theory]
     [InlineData("LabRadio:ControlToken", "short-secret-value")]
-    [InlineData("LabRadio:Port", "not-a-port-value")]
+    [InlineData(PortKey, "not-a-port-value")]
     [InlineData("OTEL_EXPORTER_OTLP_HEADERS", "other-header=secret-value")]
     public async Task RunAsync_InvalidSetting_Returns78AndOneLineNamingKeyAsync(string key, string value)
     {
@@ -50,8 +52,8 @@ public sealed class StartupExitTests : IDisposable
     {
         // Arrange
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(this._stateRoot, new Uri("http://127.0.0.1:18081/"));
-        values.Remove("LabRadio:Port");
-        values.Remove("LabRadio:Speech:BaseUrl");
+        values.Remove(PortKey);
+        values.Remove(SpeechBaseUrlKey);
         WebApplication app = this.Build(values, builder => builder.AddDirector());
 
         // Act
@@ -60,8 +62,8 @@ public sealed class StartupExitTests : IDisposable
         // Assert
         Assert.Equal(78, exitCode);
         string line = Assert.Single(this._errors.Messages);
-        Assert.Contains("LabRadio:Port", line, StringComparison.Ordinal);
-        Assert.Contains("LabRadio:Speech:BaseUrl", line, StringComparison.Ordinal);
+        Assert.Contains(PortKey, line, StringComparison.Ordinal);
+        Assert.Contains(SpeechBaseUrlKey, line, StringComparison.Ordinal);
         Assert.DoesNotContain(StackFrame, line, StringComparison.Ordinal);
     }
 

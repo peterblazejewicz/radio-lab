@@ -3,7 +3,9 @@
 
 using System.Net.Http.Headers;
 using LabRadio.Director.Host;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playback;
+using LabRadio.ServiceDefaults.Configuration;
 using Microsoft.AspNetCore.TestHost;
 
 namespace LabRadio.Tests.Support;
@@ -43,13 +45,13 @@ internal sealed class DirectorTestHost : IDisposable
     public static Dictionary<string, string?> ValidConfig(string stateRoot, Uri speechBaseUrl)
     {
         Dictionary<string, string?> values = HostTestConfig.Valid(stateRoot);
-        values["LabRadio:Speech:BaseUrl"] = speechBaseUrl.ToString();
-        values["LabRadio:Speech:CallTimeout"] = "00:00:05";
-        values["LabRadio:Speech:CallBudget"] = "00:00:30";
-        values["LabRadio:Speech:DownloadTimeout"] = "00:00:05";
-        values["LabRadio:Playback:LeadIn"] = "00:00:00.7";
-        values["LabRadio:Playback:Margin"] = "00:00:05";
-        values["LabRadio:Playback:Sink"] = SinkName;
+        values[DirectorSettings.SpeechBaseUrlKey] = speechBaseUrl.ToString();
+        values[DirectorSettings.CallTimeoutKey] = "00:00:05";
+        values[DirectorSettings.CallBudgetKey] = "00:00:30";
+        values[DirectorSettings.DownloadTimeoutKey] = "00:00:05";
+        values[DirectorSettings.LeadInKey] = "00:00:00.7";
+        values[DirectorSettings.MarginKey] = "00:00:05";
+        values[DirectorSettings.SinkKey] = SinkName;
         return values;
     }
 
@@ -82,7 +84,7 @@ internal sealed class DirectorTestHost : IDisposable
         app.MapDirector();
         await app.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         HttpClient client = app.GetTestClient();
-        return new DirectorTestHost(app, client, values["LabRadio:StateRoot"]!, logs);
+        return new DirectorTestHost(app, client, values[HostSettings.StateRootKey]!, logs);
     }
 
     /// <summary>Starts a host with a fresh state root (owned by the caller through <see cref="StateRoot"/>).</summary>

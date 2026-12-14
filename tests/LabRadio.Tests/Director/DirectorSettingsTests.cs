@@ -13,6 +13,14 @@ namespace LabRadio.Tests.Director;
 /// <summary>Tests for the director settings (FR-018, FR-020, contracts/configuration.md "Director host").</summary>
 public sealed class DirectorSettingsTests : IDisposable
 {
+    private const string BindAddressKey = "LabRadio:BindAddress";
+    private const string LeadInKey = "LabRadio:Playback:LeadIn";
+    private const string MarginKey = "LabRadio:Playback:Margin";
+    private const string SinkKey = "LabRadio:Playback:Sink";
+    private const string BaseUrlKey = "LabRadio:Speech:BaseUrl";
+    private const string CallBudgetKey = "LabRadio:Speech:CallBudget";
+    private const string CallTimeoutKey = "LabRadio:Speech:CallTimeout";
+    private const string DownloadTimeoutKey = "LabRadio:Speech:DownloadTimeout";
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-director-settings-").FullName;
 
@@ -21,13 +29,13 @@ public sealed class DirectorSettingsTests : IDisposable
 
     /// <summary>Each required director key missing stops start up and is named.</summary>
     [Theory]
-    [InlineData("LabRadio:Speech:BaseUrl")]
-    [InlineData("LabRadio:Speech:CallTimeout")]
-    [InlineData("LabRadio:Speech:CallBudget")]
-    [InlineData("LabRadio:Speech:DownloadTimeout")]
-    [InlineData("LabRadio:Playback:LeadIn")]
-    [InlineData("LabRadio:Playback:Margin")]
-    [InlineData("LabRadio:Playback:Sink")]
+    [InlineData(BaseUrlKey)]
+    [InlineData(CallTimeoutKey)]
+    [InlineData(CallBudgetKey)]
+    [InlineData(DownloadTimeoutKey)]
+    [InlineData(LeadInKey)]
+    [InlineData(MarginKey)]
+    [InlineData(SinkKey)]
     public async Task Start_EachRequiredKeyMissing_StopsStartUpAndNamesKeyAsync(string key)
     {
         // Arrange
@@ -43,29 +51,29 @@ public sealed class DirectorSettingsTests : IDisposable
 
     /// <summary>Each invalid value stops start up and only the key is named.</summary>
     [Theory]
-    [InlineData("LabRadio:Speech:BaseUrl", "ftp://speech-host.example:1234/")]
-    [InlineData("LabRadio:Speech:BaseUrl", "not-a-url-value")]
-    [InlineData("LabRadio:Speech:CallTimeout", "00:00:00")]
-    [InlineData("LabRadio:Speech:CallTimeout", "not-a-duration")]
-    [InlineData("LabRadio:Speech:CallTimeout", "00:00:30")]
-    [InlineData("LabRadio:Speech:CallBudget", "00:00:00")]
-    [InlineData("LabRadio:Speech:CallBudget", "00:05:01")]
-    [InlineData("LabRadio:Speech:CallBudget", "00:00:05")]
-    [InlineData("LabRadio:Speech:DownloadTimeout", "00:00:00")]
-    [InlineData("LabRadio:Speech:DownloadTimeout", "00:01:01")]
-    [InlineData("LabRadio:Speech:DownloadTimeout", "00:00:30")]
-    [InlineData("LabRadio:Playback:LeadIn", "00:00:03.1")]
-    [InlineData("LabRadio:Playback:LeadIn", "-00:00:01")]
-    [InlineData("LabRadio:Playback:LeadIn", "not-a-duration")]
-    [InlineData("LabRadio:Playback:Margin", "00:00:00.999")]
-    [InlineData("LabRadio:Playback:Margin", "00:00:30.001")]
-    [InlineData("LabRadio:Playback:Margin", "-00:00:05")]
-    [InlineData("LabRadio:Playback:Margin", "not-a-duration")]
-    [InlineData("LabRadio:Playback:Sink", "")]
-    [InlineData("LabRadio:Playback:Sink", "   ")]
-    [InlineData("LabRadio:Playback:Sink", "speaker sink name")]
-    [InlineData("LabRadio:Playback:Sink", "sink;touch-x")]
-    [InlineData("LabRadio:Playback:Sink", "--target-sink")]
+    [InlineData(BaseUrlKey, "ftp://speech-host.example:1234/")]
+    [InlineData(BaseUrlKey, "not-a-url-value")]
+    [InlineData(CallTimeoutKey, "00:00:00")]
+    [InlineData(CallTimeoutKey, "not-a-duration")]
+    [InlineData(CallTimeoutKey, "00:00:30")]
+    [InlineData(CallBudgetKey, "00:00:00")]
+    [InlineData(CallBudgetKey, "00:05:01")]
+    [InlineData(CallBudgetKey, "00:00:05")]
+    [InlineData(DownloadTimeoutKey, "00:00:00")]
+    [InlineData(DownloadTimeoutKey, "00:01:01")]
+    [InlineData(DownloadTimeoutKey, "00:00:30")]
+    [InlineData(LeadInKey, "00:00:03.1")]
+    [InlineData(LeadInKey, "-00:00:01")]
+    [InlineData(LeadInKey, "not-a-duration")]
+    [InlineData(MarginKey, "00:00:00.999")]
+    [InlineData(MarginKey, "00:00:30.001")]
+    [InlineData(MarginKey, "-00:00:05")]
+    [InlineData(MarginKey, "not-a-duration")]
+    [InlineData(SinkKey, "")]
+    [InlineData(SinkKey, "   ")]
+    [InlineData(SinkKey, "speaker sink name")]
+    [InlineData(SinkKey, "sink;touch-x")]
+    [InlineData(SinkKey, "--target-sink")]
     public async Task Start_EachInvalidValue_StopsStartUpAndNamesOnlyKeyAsync(string key, string value)
     {
         // Arrange
@@ -85,11 +93,11 @@ public sealed class DirectorSettingsTests : IDisposable
 
     /// <summary>Each invalid duration names the expected format, as the speech host settings do.</summary>
     [Theory]
-    [InlineData("LabRadio:Speech:CallTimeout")]
-    [InlineData("LabRadio:Speech:CallBudget")]
-    [InlineData("LabRadio:Speech:DownloadTimeout")]
-    [InlineData("LabRadio:Playback:LeadIn")]
-    [InlineData("LabRadio:Playback:Margin")]
+    [InlineData(CallTimeoutKey)]
+    [InlineData(CallBudgetKey)]
+    [InlineData(DownloadTimeoutKey)]
+    [InlineData(LeadInKey)]
+    [InlineData(MarginKey)]
     public async Task Start_EachInvalidDuration_NamesFormatAsync(string key)
     {
         // Arrange
@@ -120,11 +128,11 @@ public sealed class DirectorSettingsTests : IDisposable
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
-        values["LabRadio:Speech:CallTimeout"] = "00:04:59";
-        values["LabRadio:Speech:CallBudget"] = "00:05:00";
-        values["LabRadio:Speech:DownloadTimeout"] = "00:01:00";
-        values["LabRadio:Playback:LeadIn"] = "00:00:03";
-        values["LabRadio:Playback:Margin"] = "00:00:30";
+        values[CallTimeoutKey] = "00:04:59";
+        values[CallBudgetKey] = "00:05:00";
+        values[DownloadTimeoutKey] = "00:01:00";
+        values[LeadInKey] = "00:00:03";
+        values[MarginKey] = "00:00:30";
         WebApplication app = Build(values);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
@@ -148,13 +156,13 @@ public sealed class DirectorSettingsTests : IDisposable
         // Arrange
         string value = new('a', 257);
         Dictionary<string, string?> values = this.Valid();
-        values["LabRadio:Playback:Sink"] = value;
+        values[SinkKey] = value;
 
         // Act
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
 
         // Assert
-        Assert.Contains("LabRadio:Playback:Sink", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(SinkKey, ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(value, ex.Message, StringComparison.Ordinal);
     }
 
@@ -165,7 +173,7 @@ public sealed class DirectorSettingsTests : IDisposable
         // Arrange
         string value = new('a', 256);
         Dictionary<string, string?> values = this.Valid();
-        values["LabRadio:Playback:Sink"] = value;
+        values[SinkKey] = value;
         WebApplication app = Build(values);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
@@ -186,7 +194,7 @@ public sealed class DirectorSettingsTests : IDisposable
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
-        values["LabRadio:Playback:Sink"] = name;
+        values[SinkKey] = name;
         WebApplication app = Build(values);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
@@ -205,7 +213,7 @@ public sealed class DirectorSettingsTests : IDisposable
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
-        values["LabRadio:Playback:LeadIn"] = "00:00:00";
+        values[LeadInKey] = "00:00:00";
         WebApplication app = Build(values);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
@@ -224,7 +232,7 @@ public sealed class DirectorSettingsTests : IDisposable
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
-        values["LabRadio:Playback:Margin"] = "00:00:01";
+        values[MarginKey] = "00:00:01";
         WebApplication app = Build(values);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
@@ -244,7 +252,7 @@ public sealed class DirectorSettingsTests : IDisposable
         // Arrange
         int port = FreePort();
         Dictionary<string, string?> values = this.Valid(port);
-        values["LabRadio:BindAddress"] = "192.0.2.10";
+        values[BindAddressKey] = "192.0.2.10";
         WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values, useTestServer: false);
         builder.AddDirector();
 
@@ -257,7 +265,7 @@ public sealed class DirectorSettingsTests : IDisposable
         }).ConfigureAwait(true);
 
         // Assert
-        Assert.Contains("LabRadio:BindAddress", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(BindAddressKey, ex.Message, StringComparison.Ordinal);
         using TcpClient probe = new();
         await Assert.ThrowsAnyAsync<SocketException>(() => probe.ConnectAsync(IPAddress.Loopback, port, TestContext.Current.CancellationToken).AsTask());
     }
