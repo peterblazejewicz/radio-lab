@@ -297,3 +297,17 @@ Phase 1 → Phase 2 → US1; stop and validate with T039 (one `speak` call on th
 - Stage by explicit path. From Phase 8 on, each phase ends with a delivery-gate and commit task
   (AGENTS.md A.1, constitution "Delivery cadence"); never push (AGENTS.md rule 8).
 - Board checks (T064) are not part of `dotnet test` (constitution III).
+
+## Phase 9: Convergence
+
+- [ ] T082 CRITICAL: move the fixed 5 s playback margin of `src/LabRadio.Director.Host/Playback/PwPlayPlayer.cs` (kill limit = lead-in + audio length + margin) into a required director setting in contracts/configuration.md and `DirectorSettings`, tests first in `tests/LabRadio.Tests/Director/`, or record it as a principle IV exception in plan.md Complexity Tracking if so decided, per Constitution IV (unrequested)
+- [ ] T083 Amend FR-016 in spec.md (via `/speckit-specify`) and research R7 and the plan Risks entry (via `/speckit-plan`) from "default sink" to the named-sink rule of contracts/configuration.md, with the fallback risk closed by T068 and T079, per FR-016 (contradicts)
+- [ ] T084 Run the listening check of the 20 `name` items of K3 and record n of 20 in `docs/experiments/2026-12-13-m0-exit.md`; until then record SC-006 there as not passed (the name count is not reported), per SC-006 and US4/AC2 (partial)
+- [ ] T085 Add the ONNX Runtime native library bundled by the sherpa-onnx runtime package (MIT) to `THIRD-PARTY-NOTICES.md` and correct the `espeak-ng-data` licence to `GPL-3.0-or-later`, per AGENTS.md L.7 and research R17 (partial)
+- [ ] T086 Re-run 10 ident triggers on the board with the current build and record in `docs/experiments/2026-12-13-m0-exit.md` whether each plays whole with the first word audible, per SC-001 and US2/AC1 (partial)
+- [ ] T087 Cover the word-check path where no single word yields the missing phoneme (`src/LabRadio.Speech.Host/FrontEnd/WordCheck.cs`, `detail` = `U+XXXX`) with a stub-phonemiser test in `tests/LabRadio.Speech.Host.Tests/FrontEnd/WordCheckTests.cs`, and either name a word in `detail` or record the codepoint form in data-model.md "Front-end word check" and contracts/a2a-speak.md, per FR-003 and US1/AC5 (partial)
+- [ ] T088 Add an `invalid_text` typed-error case to the ident failure tests in `tests/LabRadio.Tests/Director/IdentRouteTests.cs` and assert that the outcome line holds the error code (`detail=`), per SC-005 and contracts/speech-http.md (partial)
+- [ ] T089 State in contracts/configuration.md "Both hosts" that a set `Kestrel:Endpoints` stops start-up (`src/LabRadio.ServiceDefaults/Configuration/HostSettings.cs`), per FR-012 and FR-018 (unrequested)
+- [ ] T090 Extend `tests/LabRadio.Tests/Licensing/GplIsolationTests.cs` to the `#:package` and `#:project` directives of `tools/*.cs`, or state the exclusion in research R13, per FR-023 and AGENTS.md L.2 (partial)
+- [ ] T091 Save `tools/fetch-assets.cs` and `tools/k3-run.cs` as UTF-8 with BOM, or state in AGENTS.md A.7 that `tools/` is outside the Release format check, per AGENTS.md A.7 (partial)
+- [ ] T092 Add to plan.md Constitution Check row I (via `/speckit-plan`) that in M0 the `IAudioPlayer` is the only component that opens the audio sink and moves under playout in M1, per Constitution I (contradicts)
