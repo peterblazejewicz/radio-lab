@@ -62,14 +62,34 @@ public sealed class GplIsolationTests
 
         // Act
         List<string> violations = [.. tools.SelectMany(tool => File.ReadLines(tool)
-            .Where(line => line.StartsWith("#:package ", StringComparison.Ordinal) || line.StartsWith("#:project ", StringComparison.Ordinal))
-            .Where(line => line.Contains(GplPackage, StringComparison.OrdinalIgnoreCase) || line.Contains(SpeechHost, StringComparison.OrdinalIgnoreCase))
+            .Where(IsViolation)
             .Select(line => $"{Path.GetFileName(tool)}: {line}"))];
 
         // Assert
         Assert.NotEmpty(tools);
         Assert.Empty(violations);
     }
+
+    /// <summary>A directive line of a file-based tool is a violation when it names the gpl package or the speech host.</summary>
+    [Theory]
+    [InlineData("#:package com.github.csukuangfj.piper.phonemize@1.0.0", true)]
+    [InlineData("#:project ../src/LabRadio.Speech.Host", true)]
+    [InlineData("#:package SharpZipLib@1.4.2", false)]
+    [InlineData("  #:package com.github.csukuangfj.piper.phonemize@1.0.0", true)]
+    [InlineData("\t#:project ../src/LabRadio.Speech.Host", true)]
+    [InlineData("  #:package SharpZipLib@1.4.2", false)]
+    public void IsViolation_DirectiveLine_MatchesGplPackageAndSpeechHost(string line, bool expected)
+    {
+        // Arrange & Act
+        bool violation = IsViolation(line);
+
+        // Assert
+        Assert.Equal(expected, violation);
+    }
+
+    private static bool IsViolation(string line) =>
+        (line.TrimStart().StartsWith("#:package ", StringComparison.Ordinal) || line.TrimStart().StartsWith("#:project ", StringComparison.Ordinal))
+        && (line.Contains(GplPackage, StringComparison.OrdinalIgnoreCase) || line.Contains(SpeechHost, StringComparison.OrdinalIgnoreCase));
 
     private static bool IsGplPackage(string library) =>
         library.StartsWith(GplPackage + "/", StringComparison.OrdinalIgnoreCase);

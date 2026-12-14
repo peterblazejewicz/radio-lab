@@ -55,8 +55,9 @@ voice or the speed changes, so stored audio from another profile is never return
   before it is fixed.
 - Order: (1) allow-list, (2) the word alone phonemises to something other than punctuation,
   space or stress marks, (3) every phoneme codepoint of the full text (after the `c` + U+0327 →
-  `ç` merge) is in the `tokens.txt` map. The first failing word is reported in `detail`; when only the full text
-  produces the missing phoneme and no single word does, `detail` is its codepoint, `U+XXXX`.
+  `ç` merge) is in the `tokens.txt` map. The first failing word is reported in `detail`; when
+  only the full text produces the missing phoneme and no single word does, `detail` is its
+  codepoint, `U+XXXX`.
 - Empty sentences from the phonemiser are removed before synthesis.
 
 ## K3 expansion fixture (tests)

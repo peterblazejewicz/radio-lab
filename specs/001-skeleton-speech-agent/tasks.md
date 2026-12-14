@@ -133,7 +133,7 @@ board, call the route and listen (Phase 7).
 - [X] T046 [P] [US2] Director settings in `src/LabRadio.Director.Host/Configuration/DirectorSettings.cs` so T045 passes
 - [X] T047 [P] [US2] Speech client in `src/LabRadio.Director.Host/Speech/SpeechClient.cs`: `new A2AAgent(new A2AHttpJsonClient(baseUrl, httpClient))` with `UseOpenTelemetry`, control token header, explicit `HttpClient.Timeout`, `TimeProvider` budget, one retry with the same key (research.md R7) so T041 passes
 - [X] T048 [P] [US2] Audio downloader in `src/LabRadio.Director.Host/Speech/AudioDownloader.cs` (data-model.md "Director audio copy") so T042 passes
-- [X] T049 [P] [US2] Player in `src/LabRadio.Director.Host/Playback/IProcessRunner.cs`, `src/LabRadio.Director.Host/Playback/PwPlayPlayer.cs` and `src/LabRadio.Director.Host/Playback/SilenceWav.cs`: lead-in then ident on the default sink (FR-016) so T043 passes
+- [X] T049 [P] [US2] Player in `src/LabRadio.Director.Host/Playback/IProcessRunner.cs`, `src/LabRadio.Director.Host/Playback/PwPlayPlayer.cs` and `src/LabRadio.Director.Host/Playback/SilenceWav.cs`: lead-in then ident on the default sink (FR-016) so T043 passes (superseded by T073 and T077: named sink, FR-016 as clarified 2026-12-13)
 - [X] T050 [US2] Ident service in `src/LabRadio.Director.Host/Ident/IdentService.cs`: states and outcomes of data-model.md "Ident run", busy guard, catches every exception, one activity and one log line per run (depends on T047–T049)
 - [X] T051 [US2] Host wiring in `src/LabRadio.Director.Host/Program.cs`: settings, `*.part` clean-up, auth with fallback policy, telemetry, `POST /control/ident` returning the bodies of contracts/speech-http.md, so T044 passes
 
@@ -254,6 +254,7 @@ speech host once, with exit code 78 and no restart.
 - US4 (Phase 6): T058–T061 need Phase 2 and T029; T062–T063 need a running speech host (T039).
 - Phase 7 needs US1 to US4.
 - Phase 8 needs Phase 7. T073 needs T068 (its outcome picks the sink check); T069–T072 are red before T073–T076, T077 before T078; T078 needs T077 and T073; T079 needs T073–T078.
+- Phase 9 needs Phase 8. Phase 10 needs Phase 9; T093 and T094 are red before their code change; T095 needs T094; T096–T100 are independent.
 
 ### Within each story
 
@@ -311,3 +312,18 @@ Phase 1 → Phase 2 → US1; stop and validate with T039 (one `speak` call on th
 - [X] T090 Extend `tests/LabRadio.Tests/Licensing/GplIsolationTests.cs` to the `#:package` and `#:project` directives of `tools/*.cs`, or state the exclusion in research R13, per FR-023 and AGENTS.md L.2 (partial)
 - [X] T091 Save `tools/fetch-assets.cs` and `tools/k3-run.cs` as UTF-8 with BOM, or state in AGENTS.md A.7 that `tools/` is outside the Release format check, per AGENTS.md A.7 (partial)
 - [X] T092 Add to plan.md Constitution Check row I (via `/speckit-plan`) that in M0 the `IAudioPlayer` is the only component that opens the audio sink and moves under playout in M1, per Constitution I (contradicts)
+
+## Phase 10: Review findings (Phase 9 review, 2026-12-14)
+
+Decided 2026-12-14: apply all eight findings of the code and document review of the Phase 9 range.
+
+- [X] T093 Tests first: add a test in `tests/LabRadio.Tests/Director/` (DirectorTestHost or `PwPlayPlayer` level) that asserts the lead-in silence length equals the configured `LabRadio:Playback:LeadIn`, so a swap of the lead-in and margin arguments fails; then pass `leadIn:` and `margin:` as named arguments where `src/LabRadio.Director.Host/DirectorApp.cs` builds `PwPlayPlayer`, per FR-016 and Constitution IV
+- [X] T094 Tests first: move the GPL directive line check of `tests/LabRadio.Tests/Licensing/GplIsolationTests.cs` into a helper and add a Theory over sample lines (a `#:package` line of the GPL G2P package: violation; a `#:project` line naming the speech host: violation; a clean `#:package` line: no violation), per AGENTS.md L.2
+- [X] T095 Make the directive check in `tests/LabRadio.Tests/Licensing/GplIsolationTests.cs` also match directives with leading white space (the scan read column-0 directives only), with Theory rows for it, per AGENTS.md L.2
+- [X] T096 [P] Use `DirectorSettings.MarginKey` instead of the literal key in `tests/LabRadio.Tests/Director/SpeechClientTests.cs`
+- [X] T097 [P] Mark completed task T049 in `specs/001-skeleton-speech-agent/tasks.md` as superseded by T073 and T077 (named sink), keeping its mark, per FR-016
+- [X] T098 [P] Rewrap the long line of "Front-end word check" rule 3 in `specs/001-skeleton-speech-agent/data-model.md` to the file's width of about 100 characters, no content change
+- [X] T099 [P] Add the T084 result (names 20 of 20) and the T086 result (ident re-run 10 of 10, 2026-12-14) to the Result line of `docs/experiments/2026-12-13-m0-exit.md`
+- [X] T100 [P] Point the boot note of the T086 section of `docs/experiments/2026-12-13-m0-exit.md` to the deploy fix (units enabled at boot; bug report `.specify/bugs/units-not-enabled-at-boot/`)
+
+**Checkpoint**: delivery gate: Release build 0 warnings (format check included, AGENTS.md A.7), `dotnet test`, `reuse lint`; stage by explicit path; one commit for Phase 10 (the leak hook runs; constitution "Delivery cadence").

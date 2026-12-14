@@ -53,6 +53,24 @@ public sealed class PlayerSelectionTests : IAsyncLifetime
         Assert.IsType<NoAudioPlayer>(player);
     }
 
+    /// <summary>The configured lead-in sets the length of the silence and the configured margin does not.</summary>
+    [Fact]
+    public async Task PlayAsync_ConfiguredLeadIn_SetsLeadInSilenceLengthAsync()
+    {
+        // Arrange
+        FakeAudioPlayer runner = new();
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, runner, isLinux: true).ConfigureAwait(true);
+        IAudioPlayer player = host.Services.GetRequiredService<IAudioPlayer>();
+        const int WavHeaderBytes = 44;
+        const int BytesPerSecond = 24000 * 2;
+
+        // Act
+        await player.PlayAsync("unused.wav", 1.0, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(WavHeaderBytes + (int)(0.7 * BytesPerSecond), runner.Starts[0].FileLength);
+    }
+
     /// <summary>Without the OS seam the player follows the running OS: the PipeWire player on Linux, the no-player provider elsewhere.</summary>
     [Fact]
     public async Task Player_NoOsSeam_FollowsRunningOsAsync()
