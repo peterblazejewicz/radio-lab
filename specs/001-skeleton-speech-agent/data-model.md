@@ -35,8 +35,9 @@ voice or the speed changes, so stored audio from another profile is never return
 
 ## Audio key and stored audio (speech host, internal)
 
-- `id` = lower-case hex SHA-256 over `profile_hash` + `\n` + the UTF-8 request text (exact, not
-  normalised).
+- `id` = lower-case hex SHA-256 over `profile_hash` + `\n` + the UTF-8 spoken text (the request
+  text after expansion; lab-radio §3.3 "Pronunciation"), so a change of the expansion rules
+  changes the key.
 - File: `<state root>/speech/audio/<id>.wav`, 24 kHz mono 16-bit PCM; written as `<id>.part`
   then flushed and renamed; `seconds` = samples / 24000. A stored file whose WAV header or size
   does not validate is deleted and treated as absent. A sidecar is not needed: `seconds` is read from the

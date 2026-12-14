@@ -29,7 +29,7 @@ internal sealed class AudioStore
 
     /// <summary>The audio key: lower-case hexadecimal SHA-256 over the profile hash, a line feed and the exact UTF-8 text.</summary>
     /// <param name="profileHash">The synthesis profile hash.</param>
-    /// <param name="text">The request text, not normalised.</param>
+    /// <param name="text">The spoken text: the request text after written-form expansion, not otherwise normalised.</param>
     public static string KeyFor(string profileHash, string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(profileHash + "\n" + text)));
 

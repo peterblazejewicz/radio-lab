@@ -9,8 +9,10 @@ using LabRadio.Speech.Host.Storage;
 namespace LabRadio.Speech.Host.Synthesis;
 
 /// <summary>
-/// The <c>speak</c> operation without A2A (research.md R6): text cap, word check, one synthesis at a time with the
-/// store checked after the lock, synthesis on a dedicated thread under a hard-limit watchdog, output check, store.
+/// The <c>speak</c> operation without A2A (research.md R6): text cap on the request text, written-form expansion
+/// (<see cref="SpokenForm"/>), word check on the spoken text, one synthesis at a time with the store checked after the
+/// lock, synthesis on a dedicated thread under a hard-limit watchdog, output check, store. The audio key, the word check
+/// and the output check use the spoken text.
 /// </summary>
 /// <param name="wordCheck">The front-end word check.</param>
 /// <param name="synthesiser">The synthesis engine.</param>
@@ -34,7 +36,10 @@ internal sealed partial class SpeechService(
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
 
-    /// <summary>Renders the text, or returns the stored audio of the same text and profile.</summary>
+    /// <summary>
+    /// Renders the spoken form of the text, or returns the stored audio of the same spoken text and profile. A failed
+    /// expansion rule is logged and the request text is spoken unexpanded.
+    /// </summary>
     /// <param name="idempotencyKey">The validated call key, echoed in the reply.</param>
     /// <param name="text">The request text.</param>
     /// <param name="cancellationToken">Cancels the wait for the lock; a running synthesis is not cancelled.</param>
@@ -46,12 +51,18 @@ internal sealed partial class SpeechService(
             return this.Fail(idempotencyKey, SpeechErrorCode.InvalidText, string.Create(CultureInfo.InvariantCulture, $"length={text.Length}"));
         }
 
-        if (!wordCheck.TryPhonemize(text, out int[][]? phonemes, out string? failedWord))
+        string spoken = SpokenForm.Expand(text, out string? failedRule);
+        if (failedRule is not null)
+        {
+            LogExpansionFailed(logger, failedRule);
+        }
+
+        if (!wordCheck.TryPhonemize(spoken, out int[][]? phonemes, out string? failedWord))
         {
             return this.Fail(idempotencyKey, SpeechErrorCode.NoPhonemes, failedWord);
         }
 
-        string id = AudioStore.KeyFor(profileHash, text);
+        string id = AudioStore.KeyFor(profileHash, spoken);
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -69,7 +80,7 @@ internal sealed partial class SpeechService(
                 return this.Fail(idempotencyKey, SpeechErrorCode.SynthesisFailed, null);
             }
 
-            string? check = OutputCheck.Check(samples, text.Length, phonemes.Length);
+            string? check = OutputCheck.Check(samples, spoken.Length, phonemes.Length);
             if (check is not null)
             {
                 return this.Fail(idempotencyKey, SpeechErrorCode.VerifyFailed, check);
@@ -133,6 +144,9 @@ internal sealed partial class SpeechService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "speak: failed with {Code}.")]
     private static partial void LogFailed(ILogger logger, SpeechErrorCode code);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "speak: written-form rule {Rule} failed; the request text is spoken unexpanded.")]
+    private static partial void LogExpansionFailed(ILogger logger, string rule);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "speak: a synthesis call outlived the hard limit of {HardLimitSeconds} s; the host exits.")]
     private static partial void LogHardLimit(ILogger logger, double hardLimitSeconds);

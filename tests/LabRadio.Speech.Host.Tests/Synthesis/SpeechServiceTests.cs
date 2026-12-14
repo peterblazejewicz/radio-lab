@@ -15,6 +15,7 @@ public sealed class SpeechServiceTests : IDisposable
 {
     private const int MaxCharacters = 50;
     private const string Key = "call-1";
+    private const string AmountText = "Tickets cost $5.50.";
     private static readonly TimeSpan s_hardLimit = TimeSpan.FromSeconds(30);
 
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-service-").FullName;
@@ -167,6 +168,48 @@ public sealed class SpeechServiceTests : IDisposable
         Assert.Equal("東京.", reply.Error.Detail);
         Assert.Equal(0, this._synthesiser.Calls);
         Assert.Empty(this.StoredFiles);
+    }
+
+    /// <summary>A written amount is keyed on the spoken text, not on the request text.</summary>
+    [Fact]
+    public async Task Speak_WrittenAmount_IsKeyedOnSpokenTextAsync()
+    {
+        // Arrange
+        this._synthesiser.Seconds = 2.0;
+
+        // Act
+        SpeechEnvelope reply = await this._service.SpeakAsync(Key, AmountText, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        // Assert
+        Assert.Null(reply.Error);
+        Assert.Equal(AudioStore.KeyFor(TestAssets.Profile.Hash, "Tickets cost 5 dollars 50 cents."), reply.Result!.Id);
+    }
+
+    /// <summary>The output check sizes the duration by the spoken text: 4 s passes for 32 spoken characters, not for 19 written ones.</summary>
+    [Fact]
+    public async Task Speak_WrittenAmount_OutputCheckUsesSpokenLengthAsync()
+    {
+        // Arrange
+        this._synthesiser.Seconds = 4.0;
+
+        // Act
+        SpeechEnvelope reply = await this._service.SpeakAsync(Key, AmountText, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        // Assert
+        Assert.Null(reply.Error);
+    }
+
+    /// <summary>The word check runs on the spoken text, so <c>no_phonemes</c> names the spoken word.</summary>
+    [Fact]
+    public async Task Speak_ExpandedWordWithoutPhonemes_GivesSpokenWordAsync()
+    {
+        // Arrange & Act
+        SpeechEnvelope reply = await this._service.SpeakAsync(Key, "Hello $5東京.", TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(SpeechErrorCode.NoPhonemes, reply.Error!.Code);
+        Assert.Equal("dollars東京.", reply.Error.Detail);
+        Assert.Equal(0, this._synthesiser.Calls);
     }
 
     /// <summary>0 samples give <c>synthesis_failed</c> and nothing is stored.</summary>

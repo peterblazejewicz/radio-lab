@@ -36,7 +36,7 @@ internal static class OutputCheck
 
     /// <summary>Checks the samples; silence is checked before duration.</summary>
     /// <param name="samples">Mono samples at 24 kHz.</param>
-    /// <param name="characters">The length of the request text.</param>
+    /// <param name="characters">The length of the spoken text.</param>
     /// <param name="sentences">The number of non-empty phoneme sentences.</param>
     /// <returns>Null when the output passes; otherwise <c>silent</c> or <c>duration</c>.</returns>
     public static string? Check(ReadOnlySpan<float> samples, int characters, int sentences)

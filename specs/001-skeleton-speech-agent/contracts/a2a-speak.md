@@ -31,8 +31,8 @@ Rules:
 - `payload.text`: at least 1 character after trimming and at most `LabRadio:Synthesis:MaxCharacters`
   (FR-009). A character outside the allow-list of [data-model.md](../data-model.md) ("Front-end
   word check") gives `no_phonemes` for its word, not `invalid_text`.
-- The key of the stored audio does not depend on `idempotency_key`; the same text with the same
-  synthesis profile always gives the same `id`.
+- The key of the stored audio does not depend on `idempotency_key`; the same spoken text (the request
+  text after expansion) with the same synthesis profile always gives the same `id`.
 
 ## Reply
 
@@ -69,7 +69,7 @@ Typed error (no `result`):
 | `unsupported_op` | the envelope `op` is not `speak` | the `op` value |
 | `unsupported_version` | the envelope `version` is not 1 | the version |
 | `invalid_text` | empty after trimming, over the cap | `length=<n>` |
-| `no_phonemes` | a word fails the front-end word check | the word, or `U+XXXX` of a phoneme that only the full text produces |
+| `no_phonemes` | a word fails the front-end word check | a word of the spoken text (equal to the request word unless an expansion rule rewrote it), or `U+XXXX` of a phoneme that only the full text produces |
 | `verify_failed` | output silent or duration out of range | `silent` or `duration` |
 | `synthesis_failed` | the engine returned no samples | none |
 

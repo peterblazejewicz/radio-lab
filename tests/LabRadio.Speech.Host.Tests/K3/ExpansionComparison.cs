@@ -29,20 +29,21 @@ internal sealed record ExpansionFixture(IReadOnlyList<ExpansionClass> Classes)
 {
     private static readonly JsonSerializerOptions s_options = new() { PropertyNameCaseInsensitive = true };
 
-    /// <summary>Finds <c>tests/fixtures/k3/expansion.json</c> above the test output folder.</summary>
+    /// <summary>Finds <c>tests/fixtures/k3/&lt;file name&gt;</c> above the test output folder.</summary>
+    /// <param name="fileName">The fixture file name, for example <c>expansion.json</c>.</param>
     /// <returns>The path of the fixture file.</returns>
-    public static string DefaultPath()
+    public static string DefaultPath(string fileName)
     {
         for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            string path = Path.Combine(dir.FullName, "tests", "fixtures", "k3", "expansion.json");
+            string path = Path.Combine(dir.FullName, "tests", "fixtures", "k3", fileName);
             if (File.Exists(path))
             {
                 return path;
             }
         }
 
-        throw new FileNotFoundException("tests/fixtures/k3/expansion.json was not found above the test output folder.");
+        throw new FileNotFoundException($"tests/fixtures/k3/{fileName} was not found above the test output folder.");
     }
 
     /// <summary>Reads the fixture file.</summary>

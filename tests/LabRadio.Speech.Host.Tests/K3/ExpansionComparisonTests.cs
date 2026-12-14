@@ -87,7 +87,7 @@ public sealed class ExpansionComparisonTests
     public void Load_Fixture_Has21ItemsIn7Classes()
     {
         // Arrange & Act
-        ExpansionFixture fixture = ExpansionFixture.Load(ExpansionFixture.DefaultPath());
+        ExpansionFixture fixture = ExpansionFixture.Load(ExpansionFixture.DefaultPath("expansion.json"));
 
         // Assert
         Assert.Equal(7, fixture.Classes.Count);

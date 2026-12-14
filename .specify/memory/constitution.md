@@ -50,6 +50,8 @@ repository Apache-2.0; no endpoint depends on the LAN for its security.
   (`ChatClientAgent`; behind A2A from M6) is the only LLM that the radio calls at run time.
 - Every writer output passes `RestatementGate`, which is code, before air. A failing item is
   dropped. It is never rewritten, and a gate drop is never retried (lab-radio §3.4).
+  The speech agent's expansion of written forms before G2P (lab-radio §3.3 "Pronunciation")
+  changes reading order and spelling, never a value, and is not a rewrite.
 - The v1 cuts of lab-radio §10 hold, among them: no handoff, swarm framework or LLM planner;
   no `Workflow.AsAIAgent` for typed workflows; no `AsAIFunction` for audio; no A2A tasks.
 - Every workflow branch emits exactly one result. It catches its own exceptions, including an
@@ -214,4 +216,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.2.4 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-14
+**Version**: 1.2.5 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-14

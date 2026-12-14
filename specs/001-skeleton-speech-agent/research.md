@@ -72,7 +72,7 @@ versions), the upstream repositories at the pinned tags, Microsoft Learn, and th
   serialised by a native mutex; there is no `int[]` accessor. Probe outputs: kanji and emoji are
   spoken as names; digits are expanded; "$1,250" is misordered; "Dec." becomes a new sentence.
   Read (sherpa-onnx): a codepoint not in `tokens.txt` is skipped and logged only in debug mode.
-- **Known K3 risk**: abbreviations, currency and dates can be misread; v1 has no text normaliser.
+- **Known K3 risk**: abbreviations, currency and dates can be misread; the speech agent expands five written forms before G2P (lab-radio §3.3).
   The K3 expansion measure (lab-radio §9.2) counts it per class; see R18.
 - **Alternatives**: trust espeak output (passes kanji and symbols silently: rejected, rule 3.3
   "Pronunciation"); lexicon-only path (drops unknown words: excluded by lab-radio §10).
@@ -108,7 +108,7 @@ versions), the upstream repositories at the pinned tags, Microsoft Learn, and th
 - **Evidence**: Read: `Generate` has no cancellation; the progress callback can stop only between
   chunks. Internal lab note: a stuck native call cannot be aborted; exit and restart is the
   pattern.
-- **Audio key**: SHA-256 (lower-case hex, 64 characters) of the UTF-8 text and the synthesis
+- **Audio key**: SHA-256 (lower-case hex, 64 characters) of the UTF-8 spoken text (the request text after expansion) and the synthesis
   profile hash (model, voices and tokens file hashes, `espeak-ng-data` tree hash, front-end
   package version, sid, speed). The audio route accepts only `^[0-9a-f]{64}$`.
 

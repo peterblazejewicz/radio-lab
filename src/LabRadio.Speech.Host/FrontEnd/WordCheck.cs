@@ -21,7 +21,7 @@ internal sealed class WordCheck(Func<string, IReadOnlyList<string>> phonemize, T
     private const string StressMarks = "ˈˌ";
 
     /// <summary>Phonemises the text, or names the first word that fails a rule.</summary>
-    /// <param name="text">The request text.</param>
+    /// <param name="text">The spoken text (the request text after written-form expansion).</param>
     /// <param name="phonemes">One codepoint array per non-empty sentence, when every rule passes.</param>
     /// <param name="failedWord">The first failing word, when a rule fails.</param>
     /// <returns>True when every rule passes.</returns>
