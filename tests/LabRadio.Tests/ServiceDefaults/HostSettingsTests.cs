@@ -14,6 +14,9 @@ namespace LabRadio.Tests.ServiceDefaults;
 /// <summary>Tests for host settings.</summary>
 public sealed class HostSettingsTests : IDisposable
 {
+    private const string OtlpEndpointKey = "OTEL_EXPORTER_OTLP_ENDPOINT";
+    private const string OtlpHeadersKey = "OTEL_EXPORTER_OTLP_HEADERS";
+    private const string KestrelEndpointsKey = "Kestrel:Endpoints";
     private const string BindAddressKey = "LabRadio:BindAddress";
     private const string ControlTokenKey = "LabRadio:ControlToken";
     private const string PortKey = "LabRadio:Port";
@@ -28,8 +31,8 @@ public sealed class HostSettingsTests : IDisposable
     [InlineData(ControlTokenKey)]
     [InlineData(PortKey)]
     [InlineData(StateRootKey)]
-    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT")]
-    [InlineData("OTEL_EXPORTER_OTLP_HEADERS")]
+    [InlineData(OtlpEndpointKey)]
+    [InlineData(OtlpHeadersKey)]
     public async Task Start_RequiredKeyMissing_StopsStartUpAndNamesKeyAsync(string key)
     {
         // Arrange
@@ -53,12 +56,12 @@ public sealed class HostSettingsTests : IDisposable
     [InlineData(BindAddressKey, "0.0.0.0")]
     [InlineData(BindAddressKey, "not-an-address-value")]
     [InlineData(StateRootKey, "relative-state-folder-value")]
-    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "ftp://collector.example:4317")]
-    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "not-a-url-value")]
-    [InlineData("OTEL_EXPORTER_OTLP_HEADERS", "no-equals-sign-value")]
-    [InlineData("OTEL_EXPORTER_OTLP_HEADERS", "other-header=test-key")]
-    [InlineData("OTEL_EXPORTER_OTLP_HEADERS", "x-otlp-api-key=")]
-    [InlineData("OTEL_EXPORTER_OTLP_HEADERS", "x-otlp-api-key= ,other-header=test-key")]
+    [InlineData(OtlpEndpointKey, "ftp://collector.example:4317")]
+    [InlineData(OtlpEndpointKey, "not-a-url-value")]
+    [InlineData(OtlpHeadersKey, "no-equals-sign-value")]
+    [InlineData(OtlpHeadersKey, "other-header=test-key")]
+    [InlineData(OtlpHeadersKey, "x-otlp-api-key=")]
+    [InlineData(OtlpHeadersKey, "x-otlp-api-key= ,other-header=test-key")]
     public async Task Start_InvalidValue_StopsStartUpAndNamesOnlyKeyAsync(string key, string value)
     {
         // Arrange
@@ -79,14 +82,14 @@ public sealed class HostSettingsTests : IDisposable
     {
         // Arrange
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
-        values["OTEL_EXPORTER_OTLP_HEADERS"] = "other-header=one, x-otlp-api-key=test-key";
+        values[OtlpHeadersKey] = "other-header=one, x-otlp-api-key=test-key";
         WebApplication app = Build(values);
 
         // Act
         await app.StartAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(values["OTEL_EXPORTER_OTLP_HEADERS"], app.Services.GetRequiredService<IOptions<HostSettings>>().Value.OtlpHeaders);
+        Assert.Equal(values[OtlpHeadersKey], app.Services.GetRequiredService<IOptions<HostSettings>>().Value.OtlpHeaders);
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
 
@@ -102,7 +105,7 @@ public sealed class HostSettingsTests : IDisposable
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
 
         // Assert
-        Assert.Contains("Kestrel:Endpoints", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(KestrelEndpointsKey, ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("192.0.2.10", ex.Message, StringComparison.Ordinal);
     }
 

@@ -17,7 +17,7 @@ public sealed class DirectorSettingsTests : IDisposable
     private const string LeadInKey = "LabRadio:Playback:LeadIn";
     private const string MarginKey = "LabRadio:Playback:Margin";
     private const string SinkKey = "LabRadio:Playback:Sink";
-    private const string BaseUrlKey = "LabRadio:Speech:BaseUrl";
+    private const string SpeechBaseUrlKey = "LabRadio:Speech:BaseUrl";
     private const string CallBudgetKey = "LabRadio:Speech:CallBudget";
     private const string CallTimeoutKey = "LabRadio:Speech:CallTimeout";
     private const string DownloadTimeoutKey = "LabRadio:Speech:DownloadTimeout";
@@ -29,7 +29,7 @@ public sealed class DirectorSettingsTests : IDisposable
 
     /// <summary>Each required director key missing stops start up and is named.</summary>
     [Theory]
-    [InlineData(BaseUrlKey)]
+    [InlineData(SpeechBaseUrlKey)]
     [InlineData(CallTimeoutKey)]
     [InlineData(CallBudgetKey)]
     [InlineData(DownloadTimeoutKey)]
@@ -51,8 +51,8 @@ public sealed class DirectorSettingsTests : IDisposable
 
     /// <summary>Each invalid value stops start up and only the key is named.</summary>
     [Theory]
-    [InlineData(BaseUrlKey, "ftp://speech-host.example:1234/")]
-    [InlineData(BaseUrlKey, "not-a-url-value")]
+    [InlineData(SpeechBaseUrlKey, "ftp://speech-host.example:1234/")]
+    [InlineData(SpeechBaseUrlKey, "not-a-url-value")]
     [InlineData(CallTimeoutKey, "00:00:00")]
     [InlineData(CallTimeoutKey, "not-a-duration")]
     [InlineData(CallTimeoutKey, "00:00:30")]

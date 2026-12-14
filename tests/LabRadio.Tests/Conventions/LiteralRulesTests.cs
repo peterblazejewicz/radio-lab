@@ -10,12 +10,14 @@ namespace LabRadio.Tests.Conventions;
 /// Known limits: text-based, so a cast or key literal inside a comment or string is reported too;
 /// a floating-point cast is found only when the decimal literal (digits, point, digits) is on the same line and
 /// before the next semicolon, so <c>(int)Math.Round(x)</c> and <c>(int)someValue</c> are clean while
-/// <c>(int)Math.Round(x, 1.5)</c> is reported; exponent and <c>.5</c> literals are not recognised.
+/// <c>(int)Math.Round(x, 1.5)</c> is reported; exponent and <c>.5</c> literals are not recognised; a dotted number
+/// such as an IP address on the same line as an integer cast is reported too.
+/// A configuration key literal is a string that starts with <c>LabRadio:</c>, <c>OTEL_</c> or <c>Kestrel:</c>.
 /// </summary>
 internal static class LiteralRulesScanner
 {
     private static readonly Regex s_floatCast = new(@"\((?:int|uint|long|ulong|short|ushort|byte|sbyte)\)[^;\r\n]*\b\d+\.\d+", RegexOptions.CultureInvariant);
-    private static readonly Regex s_keyLiteral = new("\"(?<key>LabRadio:[^\"]*)\"", RegexOptions.CultureInvariant);
+    private static readonly Regex s_keyLiteral = new("\"(?<key>(?:LabRadio:|OTEL_|Kestrel:)[^\"]*)\"", RegexOptions.CultureInvariant);
 
     /// <summary>Returns each line that casts an expression holding a floating-point literal to an integer type.</summary>
     public static IReadOnlyList<string> FloatingPointCasts(string source) =>
@@ -59,7 +61,11 @@ public sealed class LiteralRulesTests
     [InlineData("values[\"LabRadio:Port\"] = \"1\";", 1)]
     [InlineData("values.Remove(\"LabRadio:Speech:BaseUrl\");", 1)]
     [InlineData("values[HostSettings.PortKey] = \"1\";", 0)]
+    [InlineData("values[\"OTEL_EXPORTER_OTLP_ENDPOINT\"] = \"1\";", 1)]
+    [InlineData("values.Remove(\"Kestrel:Endpoints\");", 1)]
     [InlineData("string other = \"Labradio\";", 0)]
+    [InlineData("string other = \"OTEL\";", 0)]
+    [InlineData("string other = \"Kestrel\";", 0)]
     public void KeyLiterals_PlantedText_ReportsExpectedCount(string line, int expected)
     {
         // Arrange

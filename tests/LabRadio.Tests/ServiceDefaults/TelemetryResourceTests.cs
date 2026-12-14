@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Telemetry;
 using LabRadio.Tests.Support;
 using OpenTelemetry;
@@ -14,6 +15,7 @@ namespace LabRadio.Tests.ServiceDefaults;
 [Collection(nameof(EnvironmentSerial))]
 public sealed class TelemetryResourceTests : IDisposable
 {
+    private const string ResourceAttributesKey = "OTEL_RESOURCE_ATTRIBUTES";
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-telemetry-").FullName;
 
     /// <inheritdoc/>
@@ -24,8 +26,8 @@ public sealed class TelemetryResourceTests : IDisposable
     public async Task Resource_EnvironmentSetsOtherKeys_ExportsOnlyServiceAndSdkKeysAsync()
     {
         // Arrange
-        string? before = Environment.GetEnvironmentVariable("OTEL_RESOURCE_ATTRIBUTES");
-        Environment.SetEnvironmentVariable("OTEL_RESOURCE_ATTRIBUTES", "host.name=lab-host-x,process.owner=someone");
+        string? before = Environment.GetEnvironmentVariable(ResourceAttributesKey);
+        Environment.SetEnvironmentVariable(ResourceAttributesKey, "host.name=lab-host-x,process.owner=someone");
         try
         {
             List<Activity> exported = [];
@@ -54,7 +56,7 @@ public sealed class TelemetryResourceTests : IDisposable
         }
         finally
         {
-            Environment.SetEnvironmentVariable("OTEL_RESOURCE_ATTRIBUTES", before);
+            Environment.SetEnvironmentVariable(ResourceAttributesKey, before);
         }
     }
 
@@ -64,7 +66,7 @@ public sealed class TelemetryResourceTests : IDisposable
     {
         // Arrange
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
-        values["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:1";
+        values[HostSettings.OtlpEndpointKey] = "http://127.0.0.1:1";
         WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values);
         builder.AddLabRadioTelemetry("labradio.test");
         using WebApplication app = builder.Build();

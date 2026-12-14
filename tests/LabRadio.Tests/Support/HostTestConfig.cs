@@ -18,8 +18,8 @@ internal static class HostTestConfig
         [HostSettings.ControlTokenKey] = ControlToken,
         [HostSettings.PortKey] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
         [HostSettings.StateRootKey] = stateRoot,
-        ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:4317",
-        ["OTEL_EXPORTER_OTLP_HEADERS"] = OtlpHeaders,
+        [HostSettings.OtlpEndpointKey] = "http://127.0.0.1:4317",
+        [HostSettings.OtlpHeadersKey] = OtlpHeaders,
     };
 
     public static WebApplicationBuilder CreateBuilder(IDictionary<string, string?> values, bool useTestServer = true)

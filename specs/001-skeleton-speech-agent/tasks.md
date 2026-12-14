@@ -256,6 +256,7 @@ speech host once, with exit code 78 and no restart.
 - Phase 8 needs Phase 7. T073 needs T068 (its outcome picks the sink check); T069–T072 are red before T073–T076, T077 before T078; T078 needs T077 and T073; T079 needs T073–T078.
 - Phase 9 needs Phase 8. Phase 10 needs Phase 9; T093 and T094 are red before their code change; T095 needs T094; T096–T100 are independent.
 - Phase 11 needs Phase 10. T103 is red before T104–T106; T104–T106 are independent.
+- Phase 12 needs Phase 11. T107 is red before T108–T109; T108–T111 are independent.
 
 ### Within each story
 
@@ -341,3 +342,15 @@ Constitution 1.2.0 "Literals and constants" (AGENTS.md 1.10.0 A.5) and the `cupi
 - [X] T106 Convert the other test files with key literals under `tests/LabRadio.Tests/` and `tests/LabRadio.Speech.Host.Tests/`: a test that asserts a key (contract test: `DirectorSettingsTests`, `SpeechSettingsTests`, `HostSettingsTests`, `StartupExitTests` and any test that checks a key in a message) keeps the literal, declared once per test class as a private const when used more than once; a test that only feeds configuration (`SpeechClientTests`, `IdentRouteTests`, `ControlTokenAuthenticationTests`, `SpeechHostBindingTests`, unless it asserts the key) uses the production constant, per constitution "Literals and constants"
 
 **Checkpoint**: delivery gate: Release build 0 warnings (format check included, AGENTS.md A.7), `dotnet test`, `reuse lint`; stage by explicit path; one commit for Phase 11, with the constitution and `AGENTS.md` amendment and the `DirectorApp` change (the leak hook runs; constitution "Delivery cadence").
+
+## Phase 12: Literal rule for every configuration key (cupid:review of Phase 11, 2026-12-14)
+
+The scan and the Phase 11 sweep covered only `LabRadio:` keys; the constitution rule covers every configuration key.
+
+- [X] T107 Tests first: widen the key pattern of `LiteralRulesScanner` in `tests/LabRadio.Tests/Conventions/LiteralRulesTests.cs` to the configuration key families in use (`LabRadio:`, `OTEL_`, `Kestrel:`), with Theory rows for an OTEL and a Kestrel key (violation) and a non-key string (clean); the repository scan is red until T108–T109, per constitution "Literals and constants"
+- [X] T108 [P] Use `HostSettings.OtlpEndpointKey` and `HostSettings.OtlpHeadersKey` instead of literals in test support code: `tests/LabRadio.Tests/Support/HostTestConfig.cs` and `tests/LabRadio.Speech.Host.Tests/Support/SpeechHostFactory.cs`, per constitution "Literals and constants"
+- [X] T109 [P] Convert OTEL and Kestrel key literals in `tests/LabRadio.Tests/ServiceDefaults/HostSettingsTests.cs`, `TelemetryResourceTests.cs` and `StartupExitTests.cs`: a test that asserts the key keeps a literal, declared once per test class as a private const; a test that only feeds configuration uses the production constant, per constitution "Literals and constants"
+- [X] T110 [P] Rename the test-local constant `BaseUrlKey` to `SpeechBaseUrlKey` in `tests/LabRadio.Tests/Director/DirectorSettingsTests.cs` (one name per key, as in `StartupExitTests` and production)
+- [X] T111 [P] Add to the `LiteralRulesScanner` "Known limits" summary in `tests/LabRadio.Tests/Conventions/LiteralRulesTests.cs` that the floating-point cast pattern also matches a dotted number, such as an IP address, on the same line as an integer cast
+
+**Checkpoint**: delivery gate: Release build 0 warnings (format check included, AGENTS.md A.7), `dotnet test`, `reuse lint`; stage by explicit path; one commit for Phase 12 (the leak hook runs; constitution "Delivery cadence").
