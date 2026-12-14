@@ -179,6 +179,14 @@ Rationale: the radio exists only within the terms of its sources.
 
 - **Spec Kit.** AGENTS.md A.1, A.2 and A.5: one feature directory under `specs/` per milestone
   (001 = M0).
+- **Fact-check of a draft.** The project skill `spec-fact-check` runs once after
+  `/speckit-specify`, `/speckit-clarify` and `/speckit-plan` (mandatory hooks in
+  `.specify/extensions.yml`), in a fresh-context subagent. It corrects only the files that the
+  step wrote, only where a higher document of the authority order is unambiguous, and lists
+  every correction. A conflict between spec and plan, or with a higher document, is reported
+  for a decision and never corrected. Every hardware or runtime fact that is not yet verified
+  is marked as an assumption, with the task that verifies it. One pass per run of a Spec Kit
+  step: no second check after the corrections.
 - **Constitution Check.** Each `plan.md` lists principles I–VI with a pass, or a Complexity
   Tracking row (Governance).
 - **Debug order.** Local with fakes and replays; then a local process against remote agents;
@@ -187,11 +195,21 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md A.4).
 - **Commit gate.** `reuse lint` passes; `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7);
   the leak check passes (AGENTS.md 8.3, rule 11).
+- **Review gate for a phase.** Before a phase is staged, one fresh-context subagent reviews
+  the phase diff once with `agent-skills:code-review-and-quality`, against the phase's tasks,
+  the spec and contract sections those tasks cite, and this constitution. For each changed
+  argument, constant and branch it asks whether a test fails when it changes. One pass: no
+  second review after the fixes; the done gate runs again instead. Each finding ends fixed in
+  the phase, recorded as a task in `tasks.md`, or rejected with a one-line reason in the
+  implement report. Only a correctness, contract or constitution finding blocks the commit. A
+  finding that needs a rule change is recorded, not fixed in the phase (Governance, "Rule
+  introduction").
 - **Delivery cadence.** `/speckit-implement` commits each phase that stands alone (Setup with
-  Foundational, then each user story, then Polish) after its delivery gate passes: the done gate, the commit
-  gate and the leak hook. It stages by explicit path, writes the message by AGENTS.md 8.7,
-  creates no branch and never pushes (AGENTS.md A.1, rule 8). It makes no commit when the plan,
-  the tasks or the implement input says so. A hook failure stops the run.
+  Foundational, then each user story, then Polish) after its delivery gate passes: the done
+  gate, the review gate, the commit gate and the leak hook. It stages by explicit path, writes
+  the message by AGENTS.md 8.7, creates no branch and never pushes (AGENTS.md A.1, rule 8). It
+  makes no commit when the plan, the tasks or the implement input says so. A hook failure stops
+  the run.
 - **Milestone exit.** Every board check and gate that lab-radio §8 and §9.2 name for the
   milestone passes its counted criterion.
 
@@ -209,11 +227,17 @@ Rationale: the radio exists only within the terms of its sources.
   alternative that was rejected. No exception waives a rule that a principle cites from
   AGENTS.md. Principles I, III and VI take no exceptions; they change only by a MAJOR
   amendment.
-- **Compliance review.** `/speckit-plan` runs the Constitution Check before research and after
-  design; `/speckit-analyze` reports a conflict with this constitution as critical;
-  `cupid:review` checks principle V after each implement.
+- **Rule introduction.** A new or amended engineering rule states, in the same change, its
+  scope (production code, tests, test support code), its exclusions, one example and one
+  counter-example, and its enforcement (a scan test, or review only). The same change brings
+  existing code into line. Outside a blocking defect, the rule findings of a milestone are
+  collected into one amendment at milestone exit.
+- **Compliance review.** `spec-fact-check` checks each specify, clarify and plan draft;
+  `/speckit-plan` runs the Constitution Check before research and after design;
+  `/speckit-analyze` reports a conflict with this constitution as critical; the review gate
+  checks each phase before its commit; `cupid:review` checks principle V after each implement.
 - **Amendments.** Made with `/speckit-constitution` and recorded as "Decided" with a UTC date
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.2.5 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-14
+**Version**: 1.3.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-14

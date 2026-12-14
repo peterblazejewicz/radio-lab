@@ -4,6 +4,27 @@ installed:
 settings:
   auto_execute_hooks: true
 hooks:
+  after_specify:
+  - extension: project
+    command: spec-fact-check
+    enabled: true
+    optional: false
+    prompt: Fact-check the spec draft (mode specify)
+    description: One-pass fact-check of the draft (project skill)
+  after_clarify:
+  - extension: project
+    command: spec-fact-check
+    enabled: true
+    optional: false
+    prompt: Fact-check the clarified spec (mode clarify)
+    description: One-pass fact-check of the draft (project skill)
+  after_plan:
+  - extension: project
+    command: spec-fact-check
+    enabled: true
+    optional: false
+    prompt: Fact-check the plan artifacts (mode plan)
+    description: One-pass fact-check of the draft (project skill)
   before_implement:
   - extension: project
     command: cupid:guard
