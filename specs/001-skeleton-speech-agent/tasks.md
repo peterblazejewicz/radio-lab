@@ -262,6 +262,7 @@ speech host once, with exit code 78 and no restart.
 - Phase 16 needs Phase 15.
 - Phase 17 needs Phase 16.
 - Phase 18 needs Phase 17.
+- Phase 19 needs Phase 18.
 
 ### Within each story
 
@@ -403,3 +404,9 @@ The scan and the Phase 11 sweep covered only `LabRadio:` keys; the constitution 
 - [X] T127 [P] Constitution 1.2.3 (clarification): in `.specify/memory/constitution.md`, bullet "Literals and constants", state that the rule covers this project's own contract values; names that belong to a library (for example an upstream telemetry source name) are outside it (`cupid:review` of Phase 17, item 2 and open question 2; no sweep of upstream names, decided 2026-12-14)
 
 **Checkpoint**: delivery gate (Release build 0 warnings with the format check, `dotnet test`, `reuse lint`); stage by explicit path; one commit for Phase 18.
+
+## Phase 19: Phase 18 review follow-up (2026-12-14)
+
+- [X] T128 Constitution 1.2.4 (clarification): in `.specify/memory/constitution.md`, bullet "Literals and constants", say that the bullet covers this project's own contract values in production code and in tests, and that a name that belongs to a library is outside it; no other wording change (`cupid:review` of Phase 18, item 1)
+
+**Checkpoint**: delivery gate (Release build 0 warnings with the format check, `dotnet test`, `reuse lint`); stage by explicit path; one commit for Phase 19.
