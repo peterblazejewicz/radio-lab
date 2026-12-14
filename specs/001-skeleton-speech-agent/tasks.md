@@ -257,6 +257,7 @@ speech host once, with exit code 78 and no restart.
 - Phase 9 needs Phase 8. Phase 10 needs Phase 9; T093 and T094 are red before their code change; T095 needs T094; T096–T100 are independent.
 - Phase 11 needs Phase 10. T103 is red before T104–T106; T104–T106 are independent.
 - Phase 12 needs Phase 11. T107 is red before T108–T109; T108–T111 are independent.
+- Phase 13 needs Phase 12.
 
 ### Within each story
 
@@ -354,3 +355,9 @@ The scan and the Phase 11 sweep covered only `LabRadio:` keys; the constitution 
 - [X] T111 [P] Add to the `LiteralRulesScanner` "Known limits" summary in `tests/LabRadio.Tests/Conventions/LiteralRulesTests.cs` that the floating-point cast pattern also matches a dotted number, such as an IP address, on the same line as an integer cast
 
 **Checkpoint**: delivery gate: Release build 0 warnings (format check included, AGENTS.md A.7), `dotnet test`, `reuse lint`; stage by explicit path; one commit for Phase 12 (the leak hook runs; constitution "Delivery cadence").
+
+## Phase 13: Phase 12 review follow-up (2026-12-14)
+
+- [X] T112 In `tests/LabRadio.Tests/ServiceDefaults/HostSettingsTests.cs` build the Kestrel endpoint URL key from the test-local constant (`$"{KestrelEndpointsKey}:Lan:Url"`) instead of the literal `"Kestrel:Endpoints:Lan:Url"`, so the key text has one home in the class, per constitution "Literals and constants" (`cupid:review` of Phase 12, finding 1; the fixed prefix list and review-only coverage of configuration-feeding tests stay as they are, decided 2026-12-14)
+
+**Checkpoint**: delivery gate (Release build 0 warnings with the format check, `dotnet test`, `reuse lint`); stage by explicit path; one commit for Phase 13.

@@ -99,7 +99,7 @@ public sealed class HostSettingsTests : IDisposable
     {
         // Arrange
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
-        values["Kestrel:Endpoints:Lan:Url"] = "http://192.0.2.10:18080";
+        values[$"{KestrelEndpointsKey}:Lan:Url"] = "http://192.0.2.10:18080";
 
         // Act
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
