@@ -16,7 +16,7 @@ internal static class TestStyleScanner
     private static readonly string[] s_phases = ["Arrange", "Act", "Assert"];
 
     private static readonly Regex s_testAttribute = new(@"^[ \t]*\[(?:Fact|Theory)\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-    private static readonly Regex s_signature = new(@"\b(?<return>void|Task|ValueTask)(?:<[^>\r\n]*>)?\s+(?<name>\w+)\s*\(", RegexOptions.CultureInvariant);
+    private static readonly Regex s_signature = new(@"\b(?<return>void|Task|ValueTask)(?:<(?>[^<>\r\n]+|<(?<depth>)|>(?<-depth>))*(?(depth)(?!))>)?\s+(?<name>\w+)\s*\(", RegexOptions.CultureInvariant);
     private static readonly Regex s_classDeclaration = new(@"^[ \t]*(?<mods>(?:(?:public|internal|private|protected|sealed|static|abstract|partial|file)\s+)*)class\s+(?<name>\w+)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
     private static readonly Regex s_marker = new(@"^[ \t]*//[ \t]*(?<phase>Arrange & Act|Act & Assert|Arrange|Act|Assert)\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
     private static readonly Regex s_segment = new("^[A-Z][A-Za-z0-9]*$", RegexOptions.CultureInvariant);
@@ -253,6 +253,8 @@ public sealed class TestStyleTests
     [InlineData("Subject_Condition_ExpectedAsync", "void", "void method must not end with Async")]
     [InlineData("Subject_Condition_ExpectedAsync", "Task", "")]
     [InlineData("Subject_Condition_ExpectedAsync", "async Task<int>", "")]
+    [InlineData("Subject_Condition_Expected", "async Task<IReadOnlyList<string>>", "Task or ValueTask method must end with Async")]
+    [InlineData("Subject_Condition_ExpectedAsync", "async Task<IReadOnlyList<string>>", "")]
     [InlineData("Subject_Condition_Expected", "void", "")]
     public void Scan_NameAndAsyncSuffix_ReportsOnlyBreaches(string method, string returnType, string expected)
     {

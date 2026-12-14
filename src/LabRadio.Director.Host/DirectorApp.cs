@@ -19,6 +19,9 @@ internal static class DirectorApp
 {
     private const string AudioFolder = "audio";
 
+    /// <summary>The telemetry service name of the director host.</summary>
+    internal const string ServiceName = "labradio.director";
+
     /// <summary>Registers every service of the director host.</summary>
     /// <param name="builder">The web application builder.</param>
     /// <param name="isLinux">Whether the PipeWire player is chosen; null reads the OS. A seam for tests.</param>
@@ -28,7 +31,7 @@ internal static class DirectorApp
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.AddLabRadioHostSettings();
-        builder.AddLabRadioTelemetry(IdentService.ActivitySourceName, IdentService.ActivitySourceName);
+        builder.AddLabRadioTelemetry(ServiceName, IdentService.ActivitySourceName);
         IServiceCollection services = builder.Services;
         services.AddOptions<DirectorSettings>()
             .Configure<IConfiguration>((settings, configuration) => settings.Populate(configuration))

@@ -11,10 +11,10 @@ namespace LabRadio.Contracts;
 /// <summary>Reads, validates and writes the speech envelope; used by both sides of the A2A hop.</summary>
 public static partial class SpeechEnvelopeCodec
 {
-    /// <summary>The JSON name of the idempotency key, also the detail of an invalid key.</summary>
+    /// <summary>The JSON name of the idempotency key, also the detail of an invalid key. It must match the name the snake-case naming policy derives from the property.</summary>
     public const string IdempotencyKeyField = "idempotency_key";
 
-    /// <summary>The JSON name of the payload, also the detail of an invalid payload.</summary>
+    /// <summary>The JSON name of the payload, also the detail of an invalid payload. It must match the name the snake-case naming policy derives from the property.</summary>
     public const string PayloadField = "payload";
 
     /// <summary>The detail of an envelope that is not a JSON object.</summary>

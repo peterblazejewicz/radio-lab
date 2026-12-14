@@ -258,6 +258,7 @@ speech host once, with exit code 78 and no restart.
 - Phase 11 needs Phase 10. T103 is red before T104–T106; T104–T106 are independent.
 - Phase 12 needs Phase 11. T107 is red before T108–T109; T108–T111 are independent.
 - Phase 13 needs Phase 12.
+- Phase 15 needs Phase 14.
 
 ### Within each story
 
@@ -369,3 +370,12 @@ The scan and the Phase 11 sweep covered only `LabRadio:` keys; the constitution 
 - [X] T115 Tests first: make the name check in `tests/LabRadio.Tests/Conventions/TestStyleTests.cs` require three segments (`Subject_Condition_Expected`) and the `Async` suffix exactly on methods that return `Task` or `ValueTask`, with planted rows; rename `Recordings_CoverEveryErrorCodeAndSuccess` in `tests/LabRadio.Speech.Host.Tests/Hosting/SpeechA2AReplayTests.cs` to the pattern, per Constitution "Test style" (partial)
 - [X] T116 Make the rule text and the scanner agree on floating-point casts that build test inputs (for example `(int)Math.Round(seconds * AudioStore.SampleRate)` in `OutputCheckTests.cs` and `tests/LabRadio.Speech.Host.Tests/Support/FakeSynthesiser.cs`): either narrow the constitution sentence to expected values or widen `LiteralRulesScanner` in `tests/LabRadio.Tests/Conventions/LiteralRulesTests.cs` and convert the casts, per Constitution "Literals and constants" (partial)
 - [X] T117 Add a test of the real `ProcessRunner` (`src/LabRadio.Director.Host/Playback/IProcessRunner.cs`) in `tests/LabRadio.Tests/Director/` that runs a short-lived real process: cleared environment, exit code, kill on cancel, failure on an unknown program, per plan Constitution Check III and FR-016 (partial)
+
+## Phase 15: Phase 14 review follow-up (2026-12-14)
+
+- [X] T118 [P] Declare the director's telemetry service name once as `DirectorApp.ServiceName` (`"labradio.director"`) in `src/LabRadio.Director.Host/DirectorApp.cs` and pass it as the first argument of `AddLabRadioTelemetry`; `IdentService.ActivitySourceName` stays the activity source, so renaming one no longer changes the other, per constitution "Literals and constants" (`cupid:review` of Phase 14, item 1)
+- [X] T119 [P] Declare `SpeechEnvelope.AudioRoutePrefix` (`"/audio/"`) in `src/LabRadio.Contracts/SpeechEnvelope.cs` and build `AudioRoute` from it as a constant expression; in `src/LabRadio.Director.Host/Speech/AudioDownloader.cs` build the relative download path from the prefix and the id instead of replacing `{id}` in the route; the speech host route and the request path stay the same (`cupid:review` of Phase 14, item 2)
+- [X] T120 [P] Add a one-line doc note to `IdempotencyKeyField` and `PayloadField` in `src/LabRadio.Contracts/SpeechEnvelopeCodec.cs`: the value must match the JSON name the snake-case naming policy derives from the record property (`cupid:review` of Phase 14, item 3)
+- [X] T121 [P] Tests first: in `tests/LabRadio.Tests/Conventions/TestStyleTests.cs` make the signature match accept nested generic return types such as `Task<IReadOnlyList<string>>`, with planted rows (such a method without `Async` is reported, with `Async` is clean) shown failing first (`cupid:review` of Phase 14, open question 1). The cast-rule scope and the `PATH` probe on a Linux runner stay as they are, decided 2026-12-14.
+
+**Checkpoint**: delivery gate (Release build 0 warnings with the format check, `dotnet test`, `reuse lint`); stage by explicit path; one commit for Phase 15.
