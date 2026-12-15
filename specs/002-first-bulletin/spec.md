@@ -100,6 +100,22 @@ the LAN page (M4), checkpoints, `started` records and `AddSwitch` (M5), the writ
   `skipped` with the reason of the content skip, so the ident and the sign-off never air alone
   (lab-radio §5.4; FR-029, US2 scenario 4, SC-002).
 
+### Session 2026-12-15 (plan review)
+
+- Q: What does the writer see, given the frozen T prompt has no lead slot? → A: the title alone;
+  the dateline strip and lead cut wait for form F (FR-008, SC-016).
+- Q: Which reason closes a run with a workflow error or no output? → A: `workflow_failed`
+  (FR-048).
+- Q: Does news air when the ident entry fails to play? → A: no; every remaining entry is
+  `skipped`, `ident_unavailable` (FR-029).
+- Q: How is the output-token cap made hard? → A: the request field plus a server-side cap,
+  verified on the board (FR-009).
+- Q: What does the fit check count? → A: each entry's play limit (lead-in when due, seconds, play
+  margin) and its `gap_after`, so no entry ends after `hard_out_at` (FR-029).
+- Q: Are lab-radio's fixed values configuration? → A: no; policy constants in code (FR-039).
+- Q: When is a trigger busy? → A: while a programme is being prepared, waits to air or is airing
+  (FR-037).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Roles: the **listener persona** (JLPT N5–N4 learner, at the room speaker) and the **operator**
@@ -306,8 +322,7 @@ M1 (constitution, "Milestone exit").
 - The item store is empty or stale at the first preparation after a cold boot: the source fetches
   once at start-up when the etiquette allows (FR-046); `Select` reads what the store holds when
   it runs; with no usable item, news takes its fallback.
-- A Mainichi item has an empty lead, or a lead with no complete sentence: the writer sees the
-  title only (form T).
+- A Mainichi item has an empty lead: no change; the writer sees the title only (form T).
 - An item has no `published_at`: its age counts from `fetched_at`.
 - The speech host is down at preparation: news takes its fallback (stored WAVs of the last good
   bulletin are in the director's state root); the ident and the sign-off come from the phrase
@@ -374,13 +389,15 @@ Selection:
 
 Writer:
 
-- **FR-008**: Code MUST build the writer input: strip the dateline, cut the lead at its last
-  complete sentence (a sentence end needs white space or the end of the text after it), and use
-  the title alone when no complete sentence remains (form T) (lab-radio §3.3 "News items").
+- **FR-008**: The writer input MUST be the item's title alone (form T), and the gate's source set
+  the title (lab-radio §3.3 "News items": the Mainichi leads leave no complete sentence). The
+  dateline strip and the lead cut are built only if the G3 counted run picks form F; this
+  specification is then amended.
 - **FR-009**: The writer MUST be a `ChatClientAgent` over Gemma 4 E4B (the model file of lab-radio
   §3.4) on the GPU board's model server, called in process from the news executor with a new
-  session per item, with a hard `max_tokens` on every request and an explicit timeout shorter
-  than the per-item budget.
+  session per item, with a hard output-token cap on every request (the request's output-token
+  field plus a server-side cap set at deploy, verified by a board check) and an explicit timeout
+  shorter than the per-item budget.
 - **FR-010**: The writer prompt MUST be byte-identical to the G3 frozen prompt of the chosen
   form. Its SHA-256, copied from the G3 record into a product constant, MUST be checked at
   start-up; a mismatch stops start-up.
@@ -461,12 +478,18 @@ Playout and as-run log:
   as skipped, reason `sink_unavailable`. A programme-level record wins over a `RunningOrder` for
   the same `programme_id`. A `RunningOrder` found after its `hard_out_at` with no as-run record
   gets a programme-level record, reason `hard_out`; one with records is left as it is.
-- **FR-029**: Playout MUST play a unit whole or skip it: before a unit, now + lead-in (when due) +
-  the unit's seconds and gaps MUST be ≤ `hard_out_at`, else the unit is skipped, reason
-  `hard_out`. A skipped first news unit MUST skip every later news unit. When, before the ident,
+- **FR-029**: Playout MUST play a unit whole or skip it: before a unit, now + the sum over its
+  entries of the play limit (lead-in when due + seconds + the play margin) and `gap_after` MUST
+  be ≤ `hard_out_at`, else the unit is skipped, reason `hard_out`; so no entry ends after
+  `hard_out_at`, player start-up included. A skipped first news unit MUST skip every later news unit. When, before the ident,
   no content unit can fit, the programme MUST be skipped with one programme-level record, reason
   `hard_out`, and nothing plays. Once an entry has played, every remaining entry MUST get its own
-  `ended` record; the sign-off MUST play only after a content unit played and when it fits, else it is `skipped` with the reason of the content skip (`hard_out` or `sink_unavailable`), so the ident and the sign-off never air alone (lab-radio §5.4). A unit stays whole: when one of its
+  `ended` record; the sign-off MUST play only after a content unit played and when it fits,
+  else it is `skipped` with the reason of the content skip (`hard_out`, `sink_unavailable` or
+  `unit_incomplete`), so the ident and the sign-off never air alone (lab-radio §5.4). When the
+  ident entry does not play, every remaining entry MUST be `skipped`, reason
+  `ident_unavailable`: nothing airs without the ident (constitution VI). A unit stays whole:
+  when one of its
   entries fails, or a restart finds part of the unit recorded, its remaining entries MUST be
   `skipped`, reason `unit_incomplete`; when that unit is the first news unit, every later news
   unit MUST be skipped too. After a failed entry, playout MUST probe the sink before the next
@@ -516,7 +539,8 @@ Clocks and the host:
   day's `programme_id` terminal, so the day's scheduled programme still airs; its `played` records mark items as
   aired, as in production. A triggered run MUST use `start_at` = now and the day's
   `hard_out_at`, MUST NOT write the last good bulletin, and MUST be refused outside the on-air
-  hours and as busy while another programme is being prepared or airing. A scheduled preparation
+  hours and as busy while another programme is being prepared, waits to air (written, before
+  its `start_at` or before the probe passes) or is airing. A scheduled preparation
   that falls due during a development run MUST wait until that run ends, then start under the
   normal `missed_slot` check.
 
@@ -532,7 +556,9 @@ Replay, configuration and telemetry:
   limit MUST come from the environment or untracked configuration, and MUST stop start-up when
   missing or invalid (constitution IV). The one optional new value is the User-Agent info URL:
   unset means omitted (constitution IV; lab-radio §3.2). The model server's API key is a
-  separate secret.
+  separate secret. Values that lab-radio fixes (the fetch-etiquette intervals, floors, jitter
+  and caps, the 48 h fallback age, 5 items, 60 s, 8 items, the 8-word overlap, 20 alias rows) are
+  policy constants in code, one constant each, not configuration.
 - **FR-040**: Logs and traces MUST carry `programme_id`; the workflow run MUST appear as one
   trace with the writer and `speak` calls inside it.
 - **FR-041**: JSON state files MUST be written atomically (temporary file, flush, rename), and
@@ -559,7 +585,8 @@ Shutdown, start-up and outcomes:
 - **FR-048**: The workflow MUST end with one typed outcome: the `RunningOrder` written, or a skip
   reason; the host records a skip through the as-run log service. Skip reasons form one closed
   list. Programme level: `missed_slot`, `preparation_timeout`, `preparation_failed`,
-  `news_omitted`, `ident_unavailable`, `running_order_failed`, `sink_unavailable`, `hard_out`.
+  `workflow_failed` (the run ended with a workflow error or no output), `news_omitted`,
+  `ident_unavailable`, `running_order_failed`, `sink_unavailable`, `hard_out`.
   Entry level: `hard_out`, `unit_incomplete`, `sink_unavailable`, `shutdown`, `player_failed`
   (a `pw-play` failure). When news is omitted and the ident is missing, the reason is
   `news_omitted`.
@@ -635,10 +662,9 @@ Shutdown, start-up and outcomes:
   the first is audible (listening check, every entry counted); on a miss, the idle-gap limit is
   set to 0 and the 3 programmes run again.
 - **SC-016**: pass: the source and writer-input cases pass, each with its own test: a redirect
-  chain over the limit is refused, a feed body over the size cap is rejected (FR-004); a lead
-  with a complete sentence is cut at it, a lead without one and an empty lead give the title
-  alone, a dateline is stripped (FR-008); a prompt changed by one byte stops start-up (FR-010):
-  7 of 7.
+  chain over the limit is refused, a feed body over the size cap is rejected (FR-004); an item
+  with a lead gives the title alone as writer input (FR-008); a prompt changed by one byte stops
+  start-up (FR-010): 4 of 4.
 - **SC-017**: pass: the running-order and start-up cases pass, each with its own test: with the
   speech host down, the ident and the sign-off come from the phrase index (FR-020); a missing
   ident skips the programme with `ident_unavailable`, a missing sign-off is left out (FR-025); an
@@ -664,8 +690,10 @@ Shutdown, start-up and outcomes:
   that is not ready at preparation gives the speech-down fallbacks (FR-047); omitted news with a
   missing ident gives `news_omitted` (FR-048); two links that differ only in host case or
   fragment give one `item_id` (FR-001); `GateResult` rows carry `programme_id` (FR-017); a failed
-  download is retried once with no second `speak` (FR-018). One test per clause, SIGTERM during
-  air and during preparation counted apart: 16 of 16.
+  download is retried once with no second `speak` (FR-018); a failed ident entry skips every
+  remaining entry with `ident_unavailable` (FR-029); a run that ends with a workflow error gives
+  `workflow_failed` (FR-048). One test per clause, SIGTERM during air and during preparation
+  counted apart: 18 of 18.
 
 ## Assumptions
 
