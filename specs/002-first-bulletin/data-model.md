@@ -32,9 +32,10 @@ value in a closed list below is one constant in the type that owns it.
 | `request_count` | int | requests of `request_day`, 0–20; robots.txt and redirect hops count |
 | `robots` | object? | `fetched_at`, `status` (`rules`, `unavailable`, `unreachable`), `body` (text, within the size cap) |
 | `validators` | map | per feed URL: `etag`, `last_modified` (strings, as received) |
+| `feed_floor` | duration | the larger of the `ttl` and the `syn` period of the last parsed feed body; 0 when the body has neither |
 
 Transitions: `next_fetch_at` passes → check stop, cap, robots (read again when older than 24 h)
-→ request → 200 (store, reset interval) | 304 (no change, reset interval) | `Retry-After` |
+→ request → 200 (store, `feed_floor` from the body, reset interval) | 304 (no change, reset interval) | `Retry-After` |
 error (double) | 403 or 451 (stop, terminal until the file is deleted).
 
 ## Brief (contracts)
@@ -61,8 +62,9 @@ Readers dedupe by (`programme_id`, `item_id`), last row wins (FR-017).
 
 ## Writer call (internal)
 
-- `WriterInput`: `item_id`, `title`, `user_message` (the rendered `[user]` section, the title
-  alone; the "writer input text" of FR-038).
+- `WriterInput`: `item_id`, `title`, `user_message` (the `[user]` section of the frozen T prompt
+  rendered with the title alone: `Title: <title>`). This rendered user message is the "writer
+  input text" everywhere: in FR-038, in the replay key and in `ReplayRecord.input`.
 - `WriterReply`: `status` (`ok`, `writer_error`), `text`, `error` (`timeout`, `transport`,
   `http_status`, `reasoning`, `replay_miss`), `finish_reason`. Only `ok` goes to the gate.
 
@@ -162,7 +164,7 @@ stored; a lookup counts only when `audio/<id>.wav` exists and validates.
 |---|---|---|
 | `key` | string | SHA-256 hex of `<prompt_sha256>\n<input>\n<model_file>` |
 | `prompt_sha256` | string | the frozen prompt hash |
-| `input` | string | the rendered user message |
+| `input` | string | the writer input text (`WriterInput.user_message`) |
 | `response` | string | reply text |
 | `reasoning` | string? | reasoning text, when the reply had any |
 | `finish_reason` | string? | as returned |

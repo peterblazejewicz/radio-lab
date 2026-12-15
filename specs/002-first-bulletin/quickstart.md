@@ -27,14 +27,14 @@ cases (SC-005, 3 runs each), the etiquette cases (SC-006, 14 of 14), the last go
 (SC-007, 3 of 3), the clock cases (SC-008, 6 of 6), replay (SC-009), restart cases (SC-010,
 4 of 4), the source and writer-input cases (SC-016), the running-order and start-up
 cases (SC-017, 9 of 9), trigger, telemetry and storage (SC-018, 9 of 9) and the outcome cases
-(SC-019, 16 of 16), the reasoning fixture (FR-044) and the fold test with ICU.
+(SC-019, 18 of 18), the reasoning fixture (FR-044) and the fold test with ICU.
 
 ## 2. Replay run of one programme on the workstation (US1, US5, SC-009)
 
 Hosts: the speech host as in M0; the director with `LabRadio__Writer__Mode=replay`, the
 time zone and on-air window set so that now is inside the window, and a state root that holds a
-hand-written item store and a replay corpus from an earlier live run (or written by a test
-helper). On a non-Linux workstation the player plays nothing (M0 no-player provider) and the
+hand-written item store and a replay corpus from an earlier live run (or written by the
+explicit test of `tests/LabRadio.Tests/EndToEnd/ReplaySeedTests.cs`). On a non-Linux workstation the player plays nothing (M0 no-player provider) and the
 clock-sync check is not run.
 
 ```text

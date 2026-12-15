@@ -13,7 +13,7 @@ news executor → `RunningOrderExecutor`) started by a preparation clock with a 
 and ending in one typed `ProgrammeOutcome`; a writer `ChatClientAgent` over the OpenAI adapter
 and the GPU board's model server, called with a new session per item, a hard output-token cap
 (request field plus server `--n-predict`) and a reasoning check; the code `RestatementGate` with
-the G3 rules and data files; record and replay as `DelegatingChatClient`s; `speak` and downloads
+the G3 rules and data files; record and replay as `IChatClient`s (recording as a `DelegatingChatClient`); `speak` and downloads
 through the M0 client; a last good bulletin and a phrase index for fallbacks; a playout hosted
 service that owns the sink, the lead-in, the gain, the hard out and the single as-run log writer;
 a development trigger that replaces the M0 ident route. Exit: K5 (hard out and as-run) in
@@ -116,7 +116,7 @@ src/
     ├── Programme/                   # ProgrammeClock, ProgrammeIds, PreparationScheduler (hosted), PreparationRunner (run + backstop),
     │                                # PreparationCounter, ProgrammeGate, DevelopmentTrigger (route)
     ├── Playout/                     # PlayoutService (hosted), UnitFit, AsRunLog (only writer), AsRunReader,
-    │                                # IAudioPlayer, PwPlayPlayer (+ volume, no built-in lead-in), NoAudioPlayer, IProcessRunner, ProcessRunner, SilenceWav
+    │                                # IAudioPlayer, PwPlayPlayer (+ volume, lead-in length per call), NoAudioPlayer, IProcessRunner, ProcessRunner, SilenceWav
     └── Speech/                      # M0 SpeechClient, AudioDownloader + SpeechReadiness
                                      # removed: Ident/ (IdentService, /control/ident), Playback/ (moved to Playout/)
 
@@ -140,20 +140,25 @@ file goes into the speech host or its tests.
 ## Implementation order (for /speckit-tasks)
 
 1. Setup and foundational: packages and notices; contract records and round-trip tests;
-   `Storage`; settings, validators and start-up checks (budget sum, gain, prompt hash, alias
-   table, clock sync); `IncludeScopes`; `Playback` → `Playout`; the two new scan tests.
+   `Storage`; settings, validators and start-up checks (budget sum, gain, clock sync);
+   `IncludeScopes`; the as-run log service and reader; `Playback` → `Playout` and the removal of
+   the M0 ident route; the two new scan tests.
 2. US1 (prepare through the workflow): writer input, gate and data files, prompt and writer
-   agent over a fake model server, reasoning check (FR-044), `Select`, news executor, phrase
-   index, `RunningOrderExecutor`, workflow and typed outcome, one-trace test.
-3. US2 (air): as-run log service and reader, playout loop with fit, probe, units, gain, restart
-   and shutdown; K5 cases.
-4. US3 (source): reader and `item_id`, item store, robots parser, etiquette provider, state file,
+   agent over a fake model server, reasoning check (FR-044), the prompt-hash and alias-table
+   start-up checks, item store, `Select`, news executor, phrase index, the last good bulletin
+   written by a scheduled run that ends ready, `RunningOrderExecutor`, workflow and typed
+   outcome, one-trace test.
+3. US2 (air): playout loop with fit, probe, units, gain, restart and shutdown; K5 cases.
+4. US3 (source): reader and `item_id`, robots parser, etiquette provider, state file,
    cold-boot fetch; the 14 etiquette cases.
-5. US4 (schedule and fallbacks): programme clock and DST, scheduler, counter, backstop, last
-   good bulletin, development trigger and gate.
+5. US4 (schedule and fallbacks): programme clock and DST, scheduler, counter, backstop, the last
+   good bulletin resolved as the news fallback, development trigger and gate; an end-to-end test
+   of one triggered programme.
 6. US5 (record and replay): recording and replay clients, corpus, replay-miss case.
-7. Deploy: environment sample, model server flags, `deploy/README.md` board checks.
-8. US6 (board): checks of quickstart §3–§9; M1 exit record.
+7. US6 part 8a (deploy files and workstation checks): environment sample, model server flags,
+   `deploy/README.md` board checks; quickstart §1–§2 on the workstation. Polish follows 8a.
+8. US6 part 8b (board): the model server flag check, deploy, then the other checks of quickstart
+   §3–§9; M1 exit record.
 
 ## Board checks of M1
 

@@ -10,7 +10,9 @@ the model server's OpenAI-compatible route. Sample endpoint `http://gpu-board.ex
   frozen T prompt, LF line endings.
 - SHA-256 of the raw bytes: `08b7668f54a32914dddfed3ea5d1e21687daed92ef0b8c0d410a7a97520d240c`
   (G3 record). Checked at start-up; a mismatch stops start-up (FR-010).
-- M1 sends the title alone (form T): the `[user]` section holds only `{title}`. No dateline strip
+- M1 sends the title alone (form T): the `[user]` section is `Title: {title}`, so the user
+  message is `Title: <item title>`, with no lead text. This rendered user message is the writer
+  input text (data-model.md `WriterInput`). No dateline strip
   and no lead cut exist in M1; they are built only if the G3 counted run picks form F.
 - Sections: lines before `[system]` are not sent; `[system]` (trimmed) → agent instructions →
   system message; `[user]` (trimmed), `{title}` replaced by the item title → user message.
@@ -66,7 +68,7 @@ there with rule `empty`.
 ## Replay key and corpus (FR-038)
 
 - Key: lower-case hex SHA-256 over the UTF-8 bytes of
-  `<prompt sha256>` + `\n` + `<user message>` + `\n` + `<Writer:ModelFile>`. No `programme_id`, no
+  `<prompt sha256>` + `\n` + `<writer input text>` + `\n` + `<Writer:ModelFile>`. No `programme_id`, no
   time.
 - `live`: after each answered call, one record in `replay/writer.jsonl`
   ([state-root.md](state-root.md)).

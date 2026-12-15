@@ -19,7 +19,7 @@ the background on the same workflow and playout path as a scheduled programme.
 | 202 | `{"outcome":"started","programme_id":"2026-12-15.1"}` | started: development id = the current on-air day's `programme_id` + `.` + the next sequence number from 1; `start_at` = now; `hard_out_at` = that day's |
 | 409 | `{"outcome":"busy"}` | the programme gate is held: a programme is being prepared, waits to air (running order written, before `start_at` or before the probe passes), or is airing |
 | 409 | `{"outcome":"off_air"}` | now is outside the configured on-air hours |
-| 403 | none | the remote address is not loopback |
+| 403 | none | the remote address is missing or not loopback |
 | 401 | none | missing or wrong control token |
 
 Rules:

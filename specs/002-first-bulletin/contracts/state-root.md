@@ -40,7 +40,7 @@ Folders are created on first write.
 
 ```json
 {"host":"<feed-host>","stop_reason":null,"next_fetch_at":"2026-12-15T09:00:00+00:00",
- "current_interval":10800,"request_day":"2026-12-15","request_count":3,
+ "current_interval":10800,"feed_floor":0,"request_day":"2026-12-15","request_count":3,
  "robots":{"fetched_at":"2026-12-15T06:00:00+00:00","status":"rules","body":"User-agent: *\n..."},
  "validators":{"<feed-url>":{"etag":null,"last_modified":null}}}
 ```

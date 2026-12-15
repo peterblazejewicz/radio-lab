@@ -45,9 +45,13 @@ Policy constants, not keys (FR-002, FR-039): each is one constant in the type th
 Fetch etiquette (the etiquette provider): interval 180 min, floor 30 min, jitter ±10 %,
 `Retry-After` cap 24 h, backoff cap 24 h, 20 requests per UTC day per host, robots.txt cache
 24 h, product token `LabRadio`. Elsewhere: fallback age 48 h (last good bulletin), 5 items,
-60 s cap, 8 items from `Select`, 8-word overlap (gate), 20 alias rows. The fetch interval is
-base × uniform(0.9, 1.1), then clamped to at least the floor, the feed's `ttl` and its `syn`
-period; the floors always hold.
+60 s cap, 8 items from `Select`, 8-word overlap (gate), 20 alias rows. The 180 min interval is
+one constant, owned by the etiquette type; the feed definition references it and declares no
+interval of its own. The fetch interval is base × uniform(0.9, 1.1), then clamped to at least
+the floor, the feed's `ttl` and its `syn` period; the floors always hold. Every next-fetch
+wait (jittered interval, backoff or `Retry-After`) is raised to the largest of the 30 min floor,
+the feed's `ttl` and its `syn` period; the 24 h caps apply before the floors (Decided
+2026-12-15).
 
 ## Director host: writer
 
@@ -75,7 +79,7 @@ period; the floors always hold.
 | `LabRadio:Playback:IdleGapLimit` | yes | 0–60 s; 0 = lead-in before every entry | 00:00:02 |
 | `LabRadio:Playback:Gain:Speech` | yes | −40 to 0 (dB); a positive value stops start-up (FR-030) | 0 |
 
-## M0 keys used by M1 (unchanged rules)
+## M0 keys used by M1 (unchanged rules except one range)
 
 | Key | Start for M1 |
 |---|---|
@@ -85,9 +89,15 @@ period; the floors always hold.
 | `LabRadio:Playback:LeadIn` | 00:00:00.7 |
 | `LabRadio:Playback:Margin` | 00:00:05 |
 
+M1 raises the lower bound of `LabRadio:Playback:LeadIn` from 0 to 0.1 s (valid values 0.1–3 s;
+M0: 0–3 s): the readiness probe is the lead-in played alone, so it is never empty. A lower
+value stops start-up and names the key.
+
 `LabRadio:Playback:Margin` keeps its M0 meaning: one play of an entry is ended when it has not
 finished by the lead-in (when played before it) + the entry's seconds + the margin, and counts as
-failed. The readiness probe (the lead-in alone) is ended at lead-in + margin.
+failed. The lead-in and the entry are one player call, `PlayAsync(path, seconds, volume,
+leadIn)` with `leadIn` zero when not due, so the margin is counted once (research.md R21 step 8).
+The readiness probe (the lead-in alone) is ended at lead-in + margin.
 
 ## Checks with the starting values
 

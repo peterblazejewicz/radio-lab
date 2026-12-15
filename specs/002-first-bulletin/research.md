@@ -64,15 +64,21 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   workflow output. The host reads the event stream: one `WorkflowOutputEvent` with a
   `ProgrammeOutcome` → written: hand the `programme_id` to playout; skipped: record the reason
   through the as-run log service. The backstop is a `CancellationTokenSource(PreparationLead,
-  TimeProvider)` created on every start; its registration calls `StreamingRun.CancelRunAsync()`
-  and the host records `preparation_timeout`. SIGTERM cancels the run the same way and records
+  TimeProvider)` created on every start; its registration starts `StreamingRun.CancelRunAsync()`
+  without waiting for it (fire and forget), and the host records `preparation_timeout`. The host
+  holds the run with `await using`: the disposal waits for the end of the run and releases the
+  `Workflow` for the next run. SIGTERM cancels the run the same way and records
   nothing (the restart rule of R23 applies). A stream that ends with no output, or with a
   `WorkflowErrorEvent` or `ExecutorFailedEvent`, is recorded as `workflow_failed` (Decided
   2026-12-15: a programme-level reason of its own; `preparation_failed` keeps its spec meaning,
   the restart run used up).
 - **Rationale**: Read (1.29.0, OffThread): the token passed to `RunStreamingAsync` covers only
   the start; the token of `WatchStreamAsync` only stops reading; executors get the run-loop
-  token, which only `CancelRunAsync` or `DisposeAsync` cancels; a cancelled run ends quietly. An
+  token, which only `CancelRunAsync` or `DisposeAsync` cancels; a cancelled run ends quietly.
+  `CancelRunAsync` awaits the run loop, so a blocking callback would wait for the run. A run
+  takes ownership of the `Workflow` (`Workflow.TakeOwnership` in `InProcessRunnerContext`) and
+  gives it back only in `EndRunAsync`, which `StreamingRun.DisposeAsync` calls; a second
+  `RunStreamingAsync` on an owned `Workflow` throws `InvalidOperationException`. An
   unhandled executor exception ends the run with `WorkflowErrorEvent` and no output (research
   §9.10).
 - **Alternatives**: `Lockstep` execution so the watch token reaches executors (couples the
@@ -184,9 +190,10 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
 
 ## R9. Writer input (FR-008; lab-radio §3.3 "News items")
 
-- **Decision** (Decided 2026-12-15): `WriterInput.Build(item)` returns the title alone (form T).
-  The writer input text is the rendered user message, whose `[user]` section holds only
-  `{title}`; the gate's source set is the title. The dateline strip and the lead cut are not
+- **Decision** (Decided 2026-12-15): `WriterInput.Build(item)` sends the title alone (form T).
+  The writer input text is the rendered user message: the `[user]` section of the frozen T
+  prompt with `{title}` replaced, `Title: <title>` (data-model.md `WriterInput`); the gate's
+  source set is the title. The dateline strip and the lead cut are not
   built in M1: they are built only if the G3 counted run picks form F, and the spec is then
   amended. No lead-cut code, test or fixture is planned (SC-016 keeps its source and prompt-hash
   cases).
@@ -247,9 +254,11 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
 
 ## R12. Record and replay (FR-038, US5, SC-009)
 
-- **Decision**: two `DelegatingChatClient`s. `RecordingChatClient` (live) passes the request to
-  the adapter and appends one line to `replay/writer.jsonl` per answered call. `ReplayChatClient`
-  (replay) answers only from that file and never builds the adapter; a missing key throws
+- **Decision**: two `IChatClient`s. `RecordingChatClient` (live), a `DelegatingChatClient`, passes
+  the request to the adapter and appends one line to `replay/writer.jsonl` per answered call.
+  `ReplayChatClient` (replay) implements `IChatClient` directly, with no inner client (Read:
+  M.E.AI.Abstractions 11.0.1, the `DelegatingChatClient` constructor throws on a null inner
+  client); it answers only from that file and never builds the adapter; a missing key throws
   `ReplayMissException`, which the news executor maps to a writer error. Replay key = lower-case
   hex SHA-256 over UTF-8 `<prompt sha256>\n<writer input text>\n<model file name>`. The record
   holds the key, prompt hash, input, reply text, reasoning text (if any), finish reason, model
@@ -273,8 +282,9 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   and the fragment removed; an item without one is skipped. The store
   (`source/<feed_id>/items.json`, atomic) merges by `item_id` (first copy kept) and serves
   `LatestItems(feed_id)` and `GetItem(item_id)`. The feed definition `MainichiFeed` holds
-  `feed_id` `mainichi-en`, `source_name` `The Mainichi`, own credit `Mainichi` and the interval of
-  FR-002; the URL comes from configuration (R28).
+  `feed_id` `mainichi-en`, `source_name` `The Mainichi` and own credit `Mainichi`; it references
+  the fetch-interval constant of `FetchEtiquette` (R14) and does not hold it; the URL comes from
+  configuration (R28).
 - **Rationale**: lab-radio §3.5 "Source" and §4.1: RSS 1.0 served as `text/html`. No RSS 2.0
   path in M1 (spec). The URL is an endpoint (constitution IV); the name, credit and interval are
   decisions of lab-radio §3.2.
@@ -289,10 +299,14 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   etiquette type: interval 180 min, floor 30 min, jitter ±10 %, `Retry-After` cap 24 h, backoff
   cap 24 h, 20 requests per UTC day per host, robots cache 24 h. Plan values are configuration
   (R28). Rules:
-  - one `SemaphoreSlim(1)` per host; `User-Agent: LabRadio/<informational version>
-    (+<info-url>)`, the comment left out when the info URL is unset;
+  - one `SemaphoreSlim(1)` per host; `User-Agent: LabRadio/<major.minor.patch>
+    (+<info-url>)`, the version from the assembly version with no `+<commit>` suffix, the
+    comment left out when the info URL is unset;
   - `SocketsHttpHandler { AutomaticDecompression = GZip, AllowAutoRedirect = false }` (sends
-    `Accept-Encoding: gzip`); `HttpClient.Timeout = Feed:RequestTimeout`;
+    `Accept-Encoding: gzip`), the primary handler of a named `IHttpClientFactory` client
+    registered in `DirectorApp.cs`; tests change only its
+    `SslOptions.RemoteCertificateValidationCallback` (a thumbprint pin of the fake feed server's
+    certificate); `HttpClient.Timeout = Feed:RequestTimeout`;
   - redirects followed by hand up to `Feed:RedirectLimit`, only to `https` on the same host;
     another host or a longer chain is an error (no URL that is not a feed); each hop counts
     against the daily cap;
@@ -302,13 +316,21 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   - next fetch = last attempt + the interval, where interval = base (180 min) × uniform(0.9, 1.1)
     from an injected `Random`, then clamped to at least the 30 min floor, the feed's `ttl` and
     its `syn` period, so the floors always hold (Decided 2026-12-15);
+  - every next-fetch wait (jittered interval, backoff or `Retry-After`) is raised to the largest
+    of the 30 min floor, the feed's `ttl` and its `syn` period: the next fetch waits
+    max(wait, 30 min, `ttl`, `syn` period) (Decided 2026-12-15; lab-radio §3.2 says "never
+    below 30 min" and "honour `Retry-After`" without saying which wins; both are minimums, so
+    the largest satisfies all). The 24 h caps apply to `Retry-After` and the backoff before
+    the floors;
   - `Retry-After` (seconds or HTTP-date) → wait it, capped at 24 h; any other error (status,
     transport, timeout, size, redirect) → double the current interval up to 24 h; reset after a
     success;
   - 403 or 451 → `stop_reason` stored, source stopped, one error log line; kept across restarts
     (cleared only by deleting the host's state file, contracts/state-root.md);
   - the daily count is checked and increased, and the state file written, before each request.
-  State: `source/hosts/<host>.json` (atomic).
+  State: `source/hosts/<host>.json` (atomic). `feed_floor` keeps the larger of the last parsed
+  body's `ttl` and `syn` period (0 when absent), so the floors still hold after a 304, an error
+  or a restart.
 - **Rationale**: lab-radio §3.2 and research §8.6; constitution VI asks for one provider per
   source with a test per rule. The same-host redirect rule keeps the per-host cap and the "only
   feeds" rule true.
@@ -322,8 +344,8 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
 - **Decision**: a small own parser of RFC 9309: groups of consecutive `user-agent` lines; the
   group for the product token `LabRadio` (case-insensitive) wins, else `*`; longest matching
   `allow`/`disallow` path wins, `allow` on a tie; `*` and `$` in patterns; comments and unknown
-  lines ignored; an empty pattern ignored. Fetched from `https://<host>/robots.txt` under the
-  same etiquette, cached 24 h in the host state. 4xx → no rules (allow); 5xx, transport error or
+  lines ignored; an empty pattern ignored. Fetched from `/robots.txt` at the feed URL's scheme and
+  authority (host and port) under the same etiquette, cached 24 h in the host state. 4xx → no rules (allow); 5xx, transport error or
   timeout → complete disallow until the next read. The feed path is checked before each feed
   request.
 - **Rationale**: Stated (RFC 9309, research §8.6): 4xx = unavailable, 5xx = unreachable,
@@ -340,7 +362,8 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   a whole word; a bracketed lead credit that is not the own credit), repeats, items older than
   `Feed:MaxItemAge` (from `published_at`, else `fetched_at`, against now) and aired items; orders
   by `published_at` (else `fetched_at`) newest first, then by feed order; sends at most 8, also
-  when the list is empty; catches every exception and sends an empty list.
+  when the list is empty; when `FetchState.stop_reason` of the feed host (read through
+  `FetchStateStore`) is set, sends an empty list; catches every exception and sends an empty list.
 - **Rationale**: lab-radio §3.5 "Item routing". Newest first is the news order for a daily
   bulletin (Inferred); FR-007 asks only for a fixed order.
 - **Alternatives**: feed order (equal for Mainichi, which lists newest first (Inferred), but not
@@ -361,9 +384,11 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   4. end: at least 1 item → ready (scheduled run: store the last good bulletin, R18); 0 items →
      fallback, reason `no_items` (empty list) or `all_items_dropped`; budget expiry stops the
      loop and ends as in step 4 with the items done so far, reason `budget_exhausted` when none;
-  5. a caught exception (any type, including an `OperationCanceledException` when the run token
-     is not cancelled) → fallback, reason `executor_failed`. Only a cancelled run token
-     propagates.
+     an `OperationCanceledException` caught while the news-budget token is cancelled is budget
+     expiry (the news-budget token is checked first);
+  5. a caught exception (any type, including an `OperationCanceledException` when neither the
+     run token nor the news-budget token is cancelled) → fallback, reason `executor_failed`.
+     Only a cancelled run token propagates.
   The fallback path calls the one last-good-bulletin function (R18), which returns fallback or
   omitted. The date line is "Here is the news from Japan of <weekday>, <month> <ordinal day in
   words>." from `start_at` in the configured zone; the attribution is "From The Mainichi.".
@@ -418,25 +443,34 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
 ## R21. Playout (FR-028 to FR-031, FR-045, SC-002, SC-010, SC-019)
 
 - **Decision**: a `BackgroundService` that takes `programme_id`s from an in-process channel
-  (from the scheduler and the trigger) and, at start, from every running-order file whose
-  programme is not terminal. Per programme:
+  (one producer: `PreparationRunner` writes the `programme_id` of each `written` outcome, for a
+  scheduled and a triggered run alike) and, at start, from every running-order file whose
+  programme is not terminal (taking the programme gate for each, R24). Per programme:
   1. a programme-level record exists → nothing; the file found after `hard_out_at` with no
      record → programme-level `hard_out`;
   2. wait until `start_at` (`TimeProvider`); entries with any record are done (idempotency);
   3. units in order; before each unit: lead-in due when no entry has played in this session or
-     the idle gap since the last entry ended (planned gaps included) exceeds
-     `Playback:IdleGapLimit`; fit (FR-029, Decided 2026-12-15): for each entry of the unit,
+     the idle gap since the last entry ended (planned gaps included) is at least
+     `Playback:IdleGapLimit`; a limit of 0 makes it due before every entry. In the fit sum, the
+     lead-in of a later entry of the unit is due when the previous entry's `gap_after` is at
+     least `Playback:IdleGapLimit`; fit (FR-029, Decided 2026-12-15): for each entry of the unit,
      playout counts its play limit (lead-in when due + `seconds` + `Playback:Margin`) plus its
      `gap_after`; the unit plays only when now + that sum ≤ `hard_out_at`. No entry can then end
      after `hard_out_at`, player start-up included (about 0.5–0.8 s, Internal lab measurement,
      is inside the margin);
   4. before the ident: when the ident unit plus the first news unit do not fit → programme-level
-     `hard_out`; the readiness probe is the lead-in played alone, limit lead-in + margin; a failed probe is
-     retried every
-     `Playback:ProbeInterval` until that fit fails → programme-level `sink_unavailable`;
+     `hard_out`; the readiness probe is the lead-in played alone (one `PlayAsync` of the
+     `SilenceWav` file with `seconds` = lead-in and `leadIn` zero), limit lead-in + margin;
+     `Playback:LeadIn` is at least 0.1 s (M1 range, contracts/configuration.md), so the probe
+     always starts the player; a failed probe is retried every
+     `Playback:ProbeInterval` until that fit fails → programme-level `sink_unavailable`. Playout
+     probes only after the wait for `start_at` of step 2. The probe is not an entry: it writes no
+     as-run record and does not count as a played entry in step 3, so the first entry still gets
+     its lead-in;
   5. after a played entry: wait `gap_after`; a failed entry (`player_failed`) → the rest of its
-     unit `skipped` `unit_incomplete`; probe before the next unit as in step 4 (until no unit
-     fits → remaining entries `skipped` `sink_unavailable`);
+     unit `skipped` `unit_incomplete`; then playout keeps probing as in step 4 before each
+     remaining unit while some remaining unit fits; when none fits, the remaining entries are
+     `skipped` `sink_unavailable`;
   6. when the ident entry does not play (it fails, or is skipped), every remaining entry of the
      programme is `skipped` with reason `ident_unavailable`: news never airs without the ident
      (constitution VI; Decided 2026-12-15);
@@ -447,11 +481,15 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
      unit; Decided 2026-12-15);
   7. restart: a unit whose first entry has a record and a later one has none → the rest
      `unit_incomplete`; a unit with no record plays from its start under the fit check;
-  8. each play: `IAudioPlayer.PlayAsync(path, seconds, volume)` with `volume = 10^(gain_db/20)`
-     (`pw-play --volume`); M0's combined limit is unchanged (Decided 2026-12-15): the play is
-     ended when it has not finished by the lead-in (when played before it) + `seconds` +
-     `Playback:Margin`, and the margin keeps its M0 meaning.
-  `PwPlayPlayer` loses its built-in lead-in (playout owns it) and gains the volume argument;
+  8. each play: `IAudioPlayer.PlayAsync(path, seconds, volume, leadIn)` with
+     `volume = 10^(gain_db/20)` (`pw-play --volume`) and `leadIn` the lead-in played
+     immediately before the entry (`Playback:LeadIn` when due by step 3, else zero). As in M0,
+     the player plays the `SilenceWav` file of that length and then the entry, two `pw-play`
+     runs inside one call, so one limit covers both and no margin is counted twice. M0's
+     combined limit is unchanged (Decided 2026-12-15): the play is ended when it has not
+     finished by `leadIn` + `seconds` + `Playback:Margin`, and the margin keeps its M0 meaning.
+  `PwPlayPlayer` no longer takes the lead-in length at construction (playout decides per play
+  whether it is due) and gains the volume argument;
   `IAudioPlayer`, `IProcessRunner`, `ProcessRunner`, `SilenceWav` and `NoAudioPlayer` move to
   `Playout/`. On SIGTERM the stopping token kills the child and the entry is recorded `failed`,
   `shutdown`, with a non-cancellable write.
@@ -460,7 +498,8 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   The M0 limit rule (lead-in + seconds + margin) bounds a play that hangs when the sink disappears (spec assumption; board
   check).
 - **Alternatives**: one `pw-play` per unit with a joined WAV (changes files at air time); keeping
-  the lead-in inside the player (the probe and the idle rule need it separate).
+  the M0 fixed lead-in length in the player (the probe and the idle rule decide it per play);
+  a separate player call for the lead-in (a second margin, and a gap between the two calls).
 
 ## R22. As-run log service (FR-032, FR-006, SC-002)
 
@@ -483,11 +522,13 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   an ambiguous one (overlap) takes the first occurrence (the earlier UTC instant). The rule
   applies to the slot and to `hard_out_at` (= `OnAirEnd`). `programme_id` = `yyyy-MM-dd` of
   `start_at` in UTC; a development id is `<day's id>.<n>`, n from 1, one more than the highest n
-  in the running-order files and as-run records of that day. The scheduler (a
+  in the running-order files and as-run records of that day; a triggered run reads and writes no
+  preparation counter. The scheduler (a
   `BackgroundService`): for the programme of the current local on-air day, if terminal or a
   running order exists → next day; wait until `start_at - PreparationLead`; take the programme
-  gate (R24); `missed_slot` when now + `PreparationLead` > `hard_out_at - Programme:MinimumLength`
-  (also after `hard_out_at`); read `programmes/<programme_id>.preparation.json`: `starts` 2 →
+  gate (R24); `missed_slot` (checked by `PreparationRunner`, for scheduled and triggered runs)
+  when now + `PreparationLead` > `hard_out_at - Programme:MinimumLength` (also after
+  `hard_out_at`); read `programmes/<programme_id>.preparation.json`: `starts` 2 →
   `preparation_failed`; else write `starts + 1`, then run (R4). Delays use
   `Task.Delay(…, TimeProvider, …)`.
 - **Rationale**: lab-radio §3.5 "Clocks" and §12 "Time zone"; ICU is on (constitution IV). The
@@ -498,13 +539,16 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
 ## R24. Development trigger and the programme gate (FR-037, SC-018, SC-019)
 
 - **Decision**: `POST /control/prepare` (contracts/control-routes.md): control token, loopback
-  remote address only, refused outside the on-air hours, refused as busy while the programme
+  remote address only (a missing remote address gives 403), refused outside the on-air hours, refused as busy while the programme
   gate is held, that is while a programme is being prepared, waits to air (running order
   written, before `start_at` or before the probe passes) or is airing (FR-037). The gate is one
   in-process lock held from the start of a preparation until playout ends the programme (or a
   skip is recorded); a scheduled preparation awaits it. A
   triggered run uses a development id, `start_at` = now and the day's `hard_out_at`, the same
-  workflow and playout, and never writes the last good bulletin. `POST /control/prepare` replaces the
+  workflow and playout, and never writes the last good bulletin. `PreparationRunner` owns a
+  triggered run's task and links its token to `IHostApplicationLifetime.ApplicationStopping`:
+  SIGTERM cancels the run, and the host stop waits for its task (FR-045). The playout start-up
+  scan takes the gate for each programme that it adopts. `POST /control/prepare` replaces the
   M0 route `POST /control/ident` (Decided 2026-12-15), which is removed: it opens the sink outside playout (FR-031), and M0 named it
   the first part of this trigger (M0 contracts/speech-http.md).
 - **Rationale**: FR-037; constitution I (playout is the only component that opens the sink).
@@ -613,18 +657,22 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
 ## R30. Tests (constitution III, FR-043)
 
 - **Decision**: all in `LabRadio.Tests`, hand-written fakes, `FakeTimeProvider`, no mocking
-  library. New fakes: `FakeFeedServer` (Kestrel loopback; serves the RDF fixture as
+  library. New fakes: `FakeFeedServer` (Kestrel loopback over HTTPS with a self-signed certificate made in
+  the test by `CertificateRequest.CreateSelfSigned`, no file; serves the RDF fixture as
   `text/html`, `robots.txt`, scripted statuses, `Retry-After`, validators, redirects, gzip,
   oversize bodies; records requests and headers), `FakeModelServer` (OpenAI-compatible
   `/v1/chat/completions` and `/health`; scripted replies, `reasoning_content`, delays,
-  refusals; records request bodies), `FakeTimeSyncProbe`, a scripted `IAudioPlayer`. Reused:
+  refusals; records request bodies), `FakeTimeSyncProbe`, a scripted `IAudioPlayer`, a hand-written `IWorkflowContext` for
+  executor unit tests and a clock pump that advances `FakeTimeProvider` under a bound. Reused:
   `FakeSpeechServer`, `FakeAudioPlayer`, `DirectorTestHost`. Fixtures:
   `tests/LabRadio.Tests/Fixtures/feeds/` with an invented RSS 1.0 feed and a README (no real feed
   item, AGENTS.md L.6, 10.5). Scan tests: the existing `TestStyleTests` and `LiteralRulesTests`
   cover the new code and keys; new `Repository_ProductionCode_ReadsNoSystemClock` (no
   `DateTime.Now`, `DateTime.UtcNow`, `DateTimeOffset.Now`, `DateTimeOffset.UtcNow` under `src/`,
   constitution IV) and `Repository_ProductionCode_OnlyPlayoutOpensSink` (`IAudioPlayer` and
-  `IProcessRunner` referenced only under `Playout/` and the composition root, constitution I).
+  `IProcessRunner` referenced only under `Playout/`, the composition root and
+  `Startup/TimedatectlTimeSyncProbe.cs`, constitution I; the probe runs `timedatectl`, not the
+  sink; Decided 2026-12-15).
   Contract values (reasons, kinds, statuses, field names) are constants in their owning type;
   contract tests write them as literals. One test per counted clause of SC-002 to SC-019.
 - **Rationale**: constitution "Test style" and "Literals and constants"; the two new scans
