@@ -4,6 +4,7 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -393,5 +394,46 @@ public sealed class NewsExecutorTests
         // Assert
         Assert.Equal(SegmentStatus.Ready, result.Status);
         Assert.Equal(["https://feed.example/a"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
+    }
+
+    /// <summary>
+    /// FR-038: in <c>live</c> mode a corpus write that fails is fatal to the segment, as a gate-result write is (FR-017): one writer call,
+    /// no news item, reason <c>executor_failed</c>.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_ReplayCorpusNotWritable_EndsExecutorFailedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        Directory.CreateDirectory(new StateRootPaths(rig.Host.StateRoot).WriterReplay);
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Omitted, result.Status);
+        Assert.Equal(SegmentReason.ExecutorFailed, result.Reason);
+        Assert.DoesNotContain(result.Entries, e => e.Kind == EntryKind.NewsItem);
+        Assert.Single(rig.Model.Requests);
+    }
+
+    /// <summary>FR-017: a gate-result write that fails is fatal to the segment: one writer call, no news item, reason <c>executor_failed</c>.</summary>
+    [Fact]
+    public async Task HandleAsync_GateResultsNotWritable_EndsExecutorFailedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        Directory.CreateDirectory(new StateRootPaths(rig.Host.StateRoot).GateResults);
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Omitted, result.Status);
+        Assert.Equal(SegmentReason.ExecutorFailed, result.Reason);
+        Assert.DoesNotContain(result.Entries, e => e.Kind == EntryKind.NewsItem);
+        Assert.Single(rig.Model.Requests);
     }
 }

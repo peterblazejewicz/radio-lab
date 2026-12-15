@@ -29,6 +29,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="phrases">The phrase index.</param>
 /// <param name="lastGood">The last-good-bulletin store and the one fallback function.</param>
 /// <param name="programme">The programme settings.</param>
+/// <param name="writerSettings">The writer settings: the health wait runs in <c>live</c> mode only.</param>
 /// <param name="time">The clock of the news budget and the time stamps.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class NewsExecutor(
@@ -43,6 +44,7 @@ internal sealed class NewsExecutor(
     PhraseIndex phrases,
     LastGoodBulletinStore lastGood,
     IOptions<ProgrammeSettings> programme,
+    IOptions<WriterSettings> writerSettings,
     TimeProvider time,
     ILogger<NewsExecutor> logger) : Executor<SelectedItems, SegmentResult>(id)
 {
@@ -53,6 +55,7 @@ internal sealed class NewsExecutor(
     public static readonly TimeSpan BulletinLimit = TimeSpan.FromSeconds(60);
 
     private readonly ProgrammeSettings _programme = programme.Value;
+    private readonly WriterSettings _writer = writerSettings.Value;
 
     /// <inheritdoc/>
     public override async ValueTask<SegmentResult> HandleAsync(SelectedItems message, IWorkflowContext context, CancellationToken cancellationToken = default)
@@ -113,7 +116,8 @@ internal sealed class NewsExecutor(
             return SegmentReason.SpeechUnavailable;
         }
 
-        if (!await health.WaitHealthyAsync(cancellationToken).ConfigureAwait(false))
+        // Replay mode has no model server to wait for (research.md R12).
+        if (this._writer.Mode != WriterSettings.ReplayMode && !await health.WaitHealthyAsync(cancellationToken).ConfigureAwait(false))
         {
             return SegmentReason.WriterUnavailable;
         }
@@ -160,7 +164,17 @@ internal sealed class NewsExecutor(
 
     private async Task<string?> WriteAsync(FeedItem item, string programmeId, CancellationToken cancellationToken)
     {
-        WriterReply reply = await writer.WriteAsync(WriterInput.Build(item, prompt), cancellationToken).ConfigureAwait(false);
+        WriterReply reply;
+        try
+        {
+            reply = await writer.WriteAsync(WriterInput.Build(item, prompt), cancellationToken).ConfigureAwait(false);
+        }
+        catch (ReplayMissException)
+        {
+            // A replay miss is a writer error; it never falls back to a live call (US5 scenario 3).
+            reply = WriterReply.Failed(WriterError.ReplayMiss);
+        }
+
         if (reply.Status != WriterReplyStatus.Ok)
         {
             logger.LogWarning("Item {ItemId} dropped: writer error {Error}.", item.ItemId, reply.Error);

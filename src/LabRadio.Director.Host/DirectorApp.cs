@@ -166,6 +166,7 @@ internal static class DirectorApp
     /// </summary>
     private static void AddPreparation(IServiceCollection services)
     {
+        services.AddSingleton<ReplayCorpus>();
         services.AddHttpClient(WriterAgent.HttpClientName, (sp, http) => http.Timeout = sp.GetRequiredService<IOptions<WriterSettings>>().Value.CallTimeout)
             .AddTypedClient<WriterAgent>()
             .AddTypedClient<ModelServerHealth>();

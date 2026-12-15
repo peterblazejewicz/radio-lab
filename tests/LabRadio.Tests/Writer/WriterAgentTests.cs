@@ -5,6 +5,7 @@ using System.ClientModel;
 using System.ClientModel.Primitives;
 using System.Text.Json;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Writer;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -213,6 +214,38 @@ public sealed class WriterAgentTests : IDisposable
         Assert.Equal(2, server.Requests.Count);
     }
 
+    /// <summary>
+    /// The retry of FR-013 reuses the replay key as the idempotency key: both attempts log the same key, the corpus keeps it with the one
+    /// answered call, and no request to the model server carries it (research.md R12).
+    /// </summary>
+    [Fact]
+    public async Task WriteAsync_RetryAfterNoResponse_ReusesTheReplayKeyAsync()
+    {
+        // Arrange
+        const string HallKey = "7a97c5106116e30151bca9ca4786ac89c1339b210f46d62e188a9a7a42a172d2";
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Abort, ModelStep.Reply("The hall opens."));
+        ListLoggerProvider logs = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(logging => logging.AddProvider(logs));
+        WriterAgent writer = this.Create(server.BaseUrl, loggerFactory: loggerFactory);
+
+        // Act
+        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+        await this._time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
+        WriterReply reply = await write.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(WriterReplyStatus.Ok, reply.Status);
+        Assert.Equal(
+            ["Writer call attempt 1 for item item-1, replay key " + HallKey + ".", "Writer call attempt 2 for item item-1, replay key " + HallKey + "."],
+            logs.Messages.Where(m => m.Contains(HallKey, StringComparison.Ordinal)));
+        string record = Assert.Single(await File.ReadAllLinesAsync(Path.Combine(this._stateRoot, "replay", "writer.jsonl"), TestContext.Current.CancellationToken));
+        using JsonDocument corpus = JsonDocument.Parse(record);
+        Assert.Equal(HallKey, corpus.RootElement.GetProperty("key").GetString());
+        Assert.Equal(2, server.Requests.Count);
+        Assert.All(server.Requests, r => Assert.DoesNotContain(HallKey, r.Path + r.Body + r.Authorization, StringComparison.Ordinal));
+    }
+
     private static WriterInput Input(string title) => new("item-1", title, "Title: " + title);
 
     private static string? ContentText(JsonElement message)
@@ -223,10 +256,11 @@ public sealed class WriterAgentTests : IDisposable
             : string.Concat(content.EnumerateArray().Select(part => part.GetProperty("text").GetString()));
     }
 
-    private WriterAgent Create(Uri baseUrl, Action<Dictionary<string, string?>>? change = null)
+    private WriterAgent Create(Uri baseUrl, Action<Dictionary<string, string?>>? change = null, ILoggerFactory? loggerFactory = null)
     {
         IOptions<WriterSettings> settings = TestSettings.Writer(TestSettings.Configuration(this._stateRoot, baseUrl, change: change));
         HttpClient http = new() { Timeout = settings.Value.CallTimeout };
-        return new WriterAgent(http, WriterPrompt.LoadEmbedded(), settings, this._time, NullLoggerFactory.Instance);
+        ReplayCorpus corpus = new(new StateRootPaths(this._stateRoot), NullLogger<ReplayCorpus>.Instance);
+        return new WriterAgent(http, WriterPrompt.LoadEmbedded(), corpus, settings, this._time, loggerFactory ?? NullLoggerFactory.Instance);
     }
 }

@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Writer;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -84,6 +85,7 @@ public sealed class ReasoningCheckTests : IDisposable
     {
         var settings = TestSettings.Writer(TestSettings.Configuration(this._stateRoot, baseUrl));
         HttpClient http = new() { Timeout = settings.Value.CallTimeout };
-        return new WriterAgent(http, WriterPrompt.LoadEmbedded(), settings, new FakeTimeProvider(), NullLoggerFactory.Instance);
+        ReplayCorpus corpus = new(new StateRootPaths(this._stateRoot), NullLogger<ReplayCorpus>.Instance);
+        return new WriterAgent(http, WriterPrompt.LoadEmbedded(), corpus, settings, new FakeTimeProvider(), NullLoggerFactory.Instance);
     }
 }

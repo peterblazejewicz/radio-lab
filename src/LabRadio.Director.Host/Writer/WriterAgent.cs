@@ -58,7 +58,9 @@ internal sealed record WriterReply(WriterReplyStatus Status, string? Text, Write
 /// <summary>
 /// The writer: a <see cref="ChatClientAgent"/> over the OpenAI-compatible model server (FR-009, FR-013, research.md R5 to R7).
 /// No SDK retries and a network timeout of <c>Writer:CallTimeout</c>; one project retry after <c>Writer:RetryDelay</c> on a timeout or
-/// a failure with no HTTP response; every attempt inside <c>Writer:ItemBudget</c>.
+/// a failure with no HTTP response; every attempt inside <c>Writer:ItemBudget</c>. The chat client is chosen by <c>Writer:Mode</c>
+/// (FR-038, research.md R12): <c>live</c> records each answered call through <see cref="RecordingChatClient"/> over the adapter;
+/// <c>replay</c> answers from the corpus through <see cref="ReplayChatClient"/> and builds no adapter.
 /// </summary>
 internal sealed class WriterAgent
 {
@@ -78,6 +80,7 @@ internal sealed class WriterAgent
     private const int Attempts = 2;
 
     private readonly AIAgent _agent;
+    private readonly string _promptHash;
     private readonly WriterSettings _settings;
     private readonly TimeProvider _time;
     private readonly ILogger<WriterAgent> _logger;
@@ -85,26 +88,38 @@ internal sealed class WriterAgent
     /// <summary>Initializes a new instance of the <see cref="WriterAgent"/> class.</summary>
     /// <param name="http">The writer HTTP client; its timeout is <c>Writer:CallTimeout</c>.</param>
     /// <param name="prompt">The frozen prompt.</param>
+    /// <param name="corpus">The replay corpus: recorded in <c>live</c> mode, read in <c>replay</c> mode.</param>
     /// <param name="settings">The writer settings.</param>
-    /// <param name="time">The clock of the item budget and the retry delay.</param>
+    /// <param name="time">The clock of the item budget, the retry delay and the record time.</param>
     /// <param name="loggerFactory">The logger factory.</param>
-    public WriterAgent(HttpClient http, WriterPrompt prompt, IOptions<WriterSettings> settings, TimeProvider time, ILoggerFactory loggerFactory)
+    public WriterAgent(HttpClient http, WriterPrompt prompt, ReplayCorpus corpus, IOptions<WriterSettings> settings, TimeProvider time, ILoggerFactory loggerFactory)
     {
         ArgumentNullException.ThrowIfNull(prompt);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(loggerFactory);
         this._settings = settings.Value;
+        this._promptHash = prompt.Hash;
         this._time = time;
         this._logger = loggerFactory.CreateLogger<WriterAgent>();
 
-        OpenAIClientOptions options = new()
+        IChatClient chat;
+        if (this._settings.Mode == WriterSettings.ReplayMode)
         {
-            Endpoint = new Uri(this._settings.BaseUrl, ApiPath),
-            NetworkTimeout = this._settings.CallTimeout,
-            RetryPolicy = new ClientRetryPolicy(0),
-            Transport = new HttpClientPipelineTransport(http),
-        };
-        IChatClient chat = new ChatClient(this._settings.ModelFile, new ApiKeyCredential(this._settings.ApiKey), options).AsIChatClient();
+            chat = new ReplayChatClient(corpus, this._promptHash, this._settings.ModelFile);
+        }
+        else
+        {
+            OpenAIClientOptions options = new()
+            {
+                Endpoint = new Uri(this._settings.BaseUrl, ApiPath),
+                NetworkTimeout = this._settings.CallTimeout,
+                RetryPolicy = new ClientRetryPolicy(0),
+                Transport = new HttpClientPipelineTransport(http),
+            };
+            IChatClient adapter = new ChatClient(this._settings.ModelFile, new ApiKeyCredential(this._settings.ApiKey), options).AsIChatClient();
+            chat = new RecordingChatClient(adapter, corpus, this._promptHash, this._settings.ModelFile, time);
+        }
+
         this._agent = new ChatClientAgent(chat, instructions: prompt.Instructions, name: AgentName, loggerFactory: loggerFactory)
             .AsBuilder()
             .UseOpenTelemetry()
@@ -115,9 +130,14 @@ internal sealed class WriterAgent
     /// <param name="input">The writer input.</param>
     /// <param name="cancellationToken">The caller's token (the news budget); its cancellation propagates.</param>
     /// <returns>The reply; timeouts, transport faults, HTTP errors and reasoning replies are results, not exceptions.</returns>
+    /// <exception cref="ReplayMissException">In <c>replay</c> mode, the corpus has no record for the input; it is never retried.</exception>
+    /// <remarks>In <c>live</c> mode a corpus write that fails propagates, so the news executor ends with <c>executor_failed</c> (FR-038).</remarks>
     public async Task<WriterReply> WriteAsync(WriterInput input, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
+
+        // The replay key is the call's idempotency key: every attempt reuses it; it is logged, never sent (FR-013, research.md R12).
+        string key = ReplayCorpus.Key(this._promptHash, input.UserMessage, this._settings.ModelFile);
         using CancellationTokenSource itemBudget = new(this._settings.ItemBudget, this._time);
         using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, itemBudget.Token);
         WriterError error = WriterError.Timeout;
@@ -128,6 +148,11 @@ internal sealed class WriterAgent
                 if (attempt > 1)
                 {
                     await Task.Delay(this._settings.RetryDelay, this._time, bounded.Token).ConfigureAwait(false);
+                }
+
+                if (this._logger.IsEnabled(LogLevel.Information))
+                {
+                    this._logger.LogInformation("Writer call attempt {Attempt} for item {ItemId}, replay key {ReplayKey}.", attempt, input.ItemId, key);
                 }
 
                 return await this.CallAsync(input, bounded.Token).ConfigureAwait(false);
