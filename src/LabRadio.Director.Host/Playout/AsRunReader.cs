@@ -22,6 +22,11 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
     public IReadOnlySet<string> TerminalProgrammes() =>
         this.ReadAll().Where(r => r.EntryIndex is null).Select(r => r.ProgrammeId).ToHashSet(StringComparer.Ordinal);
 
+    /// <summary>Gets the ids of every programme with a record.</summary>
+    /// <returns>The programme ids.</returns>
+    public IReadOnlySet<string> ProgrammeIds() =>
+        this.ReadAll().Select(r => r.ProgrammeId).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>Gets the aired item ids: the ref ids of <c>ended</c> records with outcome <c>played</c>.</summary>
     /// <returns>The item ids.</returns>
     public IReadOnlySet<string> AiredItemIds() =>

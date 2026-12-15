@@ -44,7 +44,7 @@ internal static class JsonLines
         }
     }
 
-    /// <summary>Reads every record; unknown fields are ignored, blank lines are passed over, and a line that does not parse is skipped and counted in one log line without its content.</summary>
+    /// <summary>Reads every record; unknown fields are ignored, blank lines are passed over, and a line that does not parse or holds an incomplete record (<see cref="StateJson"/>) is skipped and counted in one log line without its content.</summary>
     /// <typeparam name="T">The record type.</typeparam>
     /// <param name="path">The file path.</param>
     /// <param name="logger">The logger of the skipped-line count.</param>
@@ -71,7 +71,13 @@ internal static class JsonLines
                 T? record = null;
                 try
                 {
-                    record = JsonSerializer.Deserialize<T>(line, RecordJson.Options);
+                    T? parsed = JsonSerializer.Deserialize<T>(line, StateJson.Options);
+                    if (parsed is not null)
+                    {
+                        StateJson.EnsureComplete(parsed);
+                    }
+
+                    record = parsed;
                 }
                 catch (JsonException)
                 {

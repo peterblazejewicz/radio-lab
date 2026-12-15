@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Startup;
 using LabRadio.Tests.Fakes;
@@ -12,20 +13,27 @@ internal static class DirectorTestServices
 {
     /// <summary>
     /// Registers a clock-sync probe that reports synchronised, so start-up does not wait on the real clock, and leaves the feed
-    /// source service out, so no host test fetches unless it opts in with <see cref="AddFeedSourceService"/>.
+    /// source service and the preparation scheduler out, so no host test fetches or prepares by itself unless it opts in with
+    /// <see cref="AddFeedSourceService"/> or <see cref="AddPreparationScheduler"/>.
     /// </summary>
     /// <param name="services">The services of the director host.</param>
     /// <returns>The services.</returns>
     public static IServiceCollection AddDirectorTestServices(this IServiceCollection services)
     {
-        ServiceDescriptor? source = services.SingleOrDefault(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(FeedSourceService));
-        if (source is not null)
+        foreach (ServiceDescriptor hosted in services.Where(d => d.ServiceType == typeof(IHostedService)
+            && (d.ImplementationType == typeof(FeedSourceService) || d.ImplementationType == typeof(PreparationScheduler))).ToList())
         {
-            services.Remove(source);
+            services.Remove(hosted);
         }
 
         return services.AddSingleton<ITimeSyncProbe>(sp => new FakeTimeSyncProbe(sp.GetRequiredService<TimeProvider>()));
     }
+
+    /// <summary>Opts a test host in to the preparation scheduler that <see cref="AddDirectorTestServices"/> leaves out.</summary>
+    /// <param name="services">The services of the director host.</param>
+    /// <returns>The services.</returns>
+    public static IServiceCollection AddPreparationScheduler(this IServiceCollection services) =>
+        services.AddHostedService<PreparationScheduler>();
 
     /// <summary>Opts a test host in to the feed source service that <see cref="AddDirectorTestServices"/> leaves out.</summary>
     /// <param name="services">The services of the director host.</param>

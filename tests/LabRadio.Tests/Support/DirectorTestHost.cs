@@ -1,6 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Net;
+using System.Net.Http.Headers;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
@@ -12,17 +14,23 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Support;
 
-/// <summary>The director host in a test server, with a fake player and a configurable clock.</summary>
+/// <summary>
+/// The director host in a test server, with a fake player, a configurable clock and a remote address: the test server leaves
+/// <c>HttpContext.Connection.RemoteIpAddress</c> null, so a startup filter sets it, loopback unless a test changes it.
+/// </summary>
 internal sealed class DirectorTestHost : IDisposable
 {
     private readonly WebApplication _app;
+    private readonly RemoteAddressFilter _remote;
+    private bool _stopped;
 
-    private DirectorTestHost(WebApplication app, HttpClient client, string stateRoot, ListLoggerProvider logs)
+    private DirectorTestHost(WebApplication app, HttpClient client, string stateRoot, ListLoggerProvider logs, RemoteAddressFilter remote)
     {
         this._app = app;
         this.Client = client;
         this.StateRoot = stateRoot;
         this.Logs = logs;
+        this._remote = remote;
     }
 
     /// <summary>Gets an HTTP client of the test server.</summary>
@@ -36,6 +44,13 @@ internal sealed class DirectorTestHost : IDisposable
 
     /// <summary>Gets the services of the host.</summary>
     public IServiceProvider Services => this._app.Services;
+
+    /// <summary>Gets or sets the remote address of every request; loopback by default, null for a request with none.</summary>
+    public IPAddress? RemoteAddress
+    {
+        get => this._remote.Address;
+        set => this._remote.Address = value;
+    }
 
     /// <summary>The placeholder node name of the speaker sink in the test configuration.</summary>
     public const string SinkName = "test.speaker-sink:0";
@@ -127,19 +142,21 @@ internal sealed class DirectorTestHost : IDisposable
         bool? isLinux = null)
     {
         ListLoggerProvider logs = new();
+        RemoteAddressFilter remote = new();
         WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values);
         builder.Logging.AddProvider(logs);
         builder.AddDirector(isLinux ?? true);
         builder.Services.AddSingleton(player);
         builder.Services.AddDirectorTestServices();
         builder.Services.AddSingleton(time ?? new FakeTimeProvider());
+        builder.Services.AddSingleton<IStartupFilter>(remote);
 
         configure?.Invoke(builder);
         WebApplication app = builder.Build();
         app.MapDirector();
         await app.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         HttpClient client = app.GetTestClient();
-        return new DirectorTestHost(app, client, values[HostSettings.StateRootKey]!, logs);
+        return new DirectorTestHost(app, client, values[HostSettings.StateRootKey]!, logs, remote);
     }
 
     /// <summary>Starts a host with a fresh state root (owned by the caller through <see cref="StateRoot"/>).</summary>
@@ -164,12 +181,59 @@ internal sealed class DirectorTestHost : IDisposable
         return StartAsync(values, player, time, configure, isLinux);
     }
 
+    /// <summary>Sends a POST with an empty body, with the control token unless another credential or none is given.</summary>
+    /// <param name="path">The route.</param>
+    /// <param name="credential">The bearer credential, or null for no <c>Authorization</c> header.</param>
+    /// <returns>The response.</returns>
+    public async Task<HttpResponseMessage> PostAsync(string path, string? credential = HostTestConfig.ControlToken)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, path);
+        if (credential is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+        }
+
+        return await this.Client.SendAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Stops the host as SIGTERM does: <c>ApplicationStopping</c>, then the hosted services in reverse order.</summary>
+    /// <returns>A task that completes when the host has stopped.</returns>
+    public async Task StopAsync()
+    {
+        if (!this._stopped)
+        {
+            this._stopped = true;
+            await this._app.StopAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <inheritdoc/>
     public void Dispose()
     {
         this.Client.Dispose();
-        this._app.StopAsync().GetAwaiter().GetResult();
+        if (!this._stopped)
+        {
+            this._stopped = true;
+            this._app.StopAsync().GetAwaiter().GetResult();
+        }
+
         this._app.DisposeAsync().AsTask().GetAwaiter().GetResult();
         Directory.Delete(this.StateRoot, recursive: true);
+    }
+
+    /// <summary>Sets the remote address of every request before any other middleware runs.</summary>
+    private sealed class RemoteAddressFilter : IStartupFilter
+    {
+        public IPAddress? Address { get; set; } = IPAddress.Loopback;
+
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, nextMiddleware) =>
+            {
+                context.Connection.RemoteIpAddress = this.Address;
+                return nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 }

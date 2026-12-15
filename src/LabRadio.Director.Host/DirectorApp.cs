@@ -122,7 +122,7 @@ internal static class DirectorApp
         return builder;
     }
 
-    /// <summary>Adds authentication; every route needs the control token (FR-019).</summary>
+    /// <summary>Adds authentication, every route needing the control token (FR-019), and the control routes.</summary>
     /// <param name="app">The application.</param>
     /// <returns>The application.</returns>
     public static WebApplication MapDirector(this WebApplication app)
@@ -131,6 +131,7 @@ internal static class DirectorApp
 
         app.UseAuthentication();
         app.UseAuthorization();
+        app.MapDevelopmentTrigger();
         return app;
     }
 
@@ -159,7 +160,10 @@ internal static class DirectorApp
         services.AddHostedService<FeedSourceService>();
     }
 
-    /// <summary>Registers the writer, the gate, the stores, the programme workflow and its runner (research.md R2, R4).</summary>
+    /// <summary>
+    /// Registers the writer, the gate, the stores, the programme workflow, its runner, the programme gate and clock, and the daily
+    /// scheduler (research.md R2, R4, R21, R23).
+    /// </summary>
     private static void AddPreparation(IServiceCollection services)
     {
         services.AddHttpClient(WriterAgent.HttpClientName, (sp, http) => http.Timeout = sp.GetRequiredService<IOptions<WriterSettings>>().Value.CallTimeout)
@@ -175,7 +179,15 @@ internal static class DirectorApp
         services.AddSingleton<LastGoodBulletinStore>();
         services.AddSingleton<RunningOrderStore>();
         services.AddSingleton(ProgrammeWorkflow.Build);
+        services.AddSingleton<ProgrammeGate>();
+        services.AddSingleton<ProgrammeClock>();
+        services.AddSingleton<PreparationCounter>();
+        services.AddSingleton<SpeechReadiness>();
         services.AddSingleton<PreparationRunner>();
+
+        // After playout, so the host stops them first: the scheduler, then the runner's wait for a development run (FR-045).
+        services.AddHostedService(sp => sp.GetRequiredService<PreparationRunner>());
+        services.AddHostedService<PreparationScheduler>();
     }
 
     private static AuthenticationHeaderValue Bearer(IServiceProvider services) =>

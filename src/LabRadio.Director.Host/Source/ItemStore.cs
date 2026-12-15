@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Storage;
 
@@ -11,7 +12,8 @@ namespace LabRadio.Director.Host.Source;
 /// written atomically. The source service is its one writer. No pruning in M1.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
-internal sealed class ItemStore(StateRootPaths paths)
+/// <param name="logger">The logger of an unreadable store.</param>
+internal sealed class ItemStore(StateRootPaths paths, ILogger<ItemStore> logger)
 {
     /// <summary>Merges fetched items into the store of a feed.</summary>
     /// <param name="feedId">The feed id.</param>
@@ -30,11 +32,19 @@ internal sealed class ItemStore(StateRootPaths paths)
     /// <summary>The stored items of a feed, in store order.</summary>
     /// <param name="feedId">The feed id.</param>
     /// <param name="cancellationToken">The caller's token.</param>
-    /// <returns>The items; empty when the feed has no store.</returns>
+    /// <returns>The items; empty when the feed has no store, or when the store is unreadable or incomplete (the next merge replaces it).</returns>
     public async Task<IReadOnlyList<FeedItem>> LatestItemsAsync(string feedId, CancellationToken cancellationToken)
     {
-        StoreFile? file = await AtomicFile.ReadJsonAsync<StoreFile>(paths.Items(feedId), cancellationToken).ConfigureAwait(false);
-        return file?.Items ?? [];
+        try
+        {
+            StoreFile? file = await AtomicFile.ReadJsonAsync<StoreFile>(paths.Items(feedId), cancellationToken).ConfigureAwait(false);
+            return file?.Items ?? [];
+        }
+        catch (JsonException)
+        {
+            logger.LogWarning("Item store of {FeedId} not readable; it counts as empty and the next merge replaces it.", feedId);
+            return [];
+        }
     }
 
     /// <summary>Finds an item of the M1 feed by its id.</summary>

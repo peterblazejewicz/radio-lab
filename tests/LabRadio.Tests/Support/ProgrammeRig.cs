@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
@@ -59,10 +60,11 @@ internal sealed class ProgrammeRig : IDisposable
     /// <summary>Starts the servers and the host.</summary>
     /// <param name="adjust">Changes to the configuration values.</param>
     /// <param name="configure">More changes to the host builder.</param>
+    /// <param name="now">The fake time at the start; null for <see cref="Now"/>.</param>
     /// <returns>The rig.</returns>
-    public static async Task<ProgrammeRig> StartAsync(Action<IDictionary<string, string?>>? adjust = null, Action<WebApplicationBuilder>? configure = null)
+    public static async Task<ProgrammeRig> StartAsync(Action<IDictionary<string, string?>>? adjust = null, Action<WebApplicationBuilder>? configure = null, DateTimeOffset? now = null)
     {
-        TrackingTimeProvider time = new(Now);
+        TrackingTimeProvider time = new(now ?? Now);
         FakeSpeechServer speech = await FakeSpeechServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         FakeModelServer model = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         DirectorTestHost host = await DirectorTestHost.StartAsync(
@@ -76,6 +78,16 @@ internal sealed class ProgrammeRig : IDisposable
             },
             configure: configure).ConfigureAwait(false);
         return new ProgrammeRig(host, speech, model, time);
+    }
+
+    /// <summary>Runs one preparation through the host's runner with the window of <see cref="Window"/> (start 07:00, hard out 22:00).</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <param name="cancellationToken">The caller's token; null for the test's token.</param>
+    /// <returns>The outcome.</returns>
+    public Task<ProgrammeOutcome> RunAsync(string programmeId = "2026-12-15", CancellationToken? cancellationToken = null)
+    {
+        PrepareProgramme window = Window(programmeId: programmeId);
+        return this.Services.GetRequiredService<PreparationRunner>().RunAsync(window.ProgrammeId, window.StartAt, window.HardOutAt, cancellationToken ?? TestContext.Current.CancellationToken);
     }
 
     /// <summary>Creates an executor with its dependencies from the host.</summary>

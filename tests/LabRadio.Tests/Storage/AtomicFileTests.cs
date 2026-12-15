@@ -31,6 +31,25 @@ public sealed class AtomicFileTests : IDisposable
         Assert.False(File.Exists(path + ".tmp"));
     }
 
+    /// <summary>
+    /// A read succeeds while another handle with delete access is open on the file, as the handle of a rename into place is for a
+    /// moment after the new name appears (Windows sharing rules).
+    /// </summary>
+    [Fact]
+    public async Task ReadJsonAsync_HandleWithDeleteAccessOpen_ReadsTheValueAsync()
+    {
+        // Arrange
+        string path = Path.Combine(this._folder, "brief.json");
+        await AtomicFile.WriteJsonAsync(path, new Brief("a", "b"), TestContext.Current.CancellationToken);
+        using Microsoft.Win32.SafeHandles.SafeFileHandle renaming = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, FileOptions.DeleteOnClose);
+
+        // Act
+        Brief? brief = await AtomicFile.ReadJsonAsync<Brief>(path, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new Brief("a", "b"), brief);
+    }
+
     /// <summary>A write cut before the rename leaves the old file whole (SC-018: write cut before the rename).</summary>
     [Fact]
     public async Task WriteAsync_CutBeforeRename_LeavesOldFileWholeAsync()

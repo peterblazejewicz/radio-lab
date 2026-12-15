@@ -7,6 +7,7 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Workflow;
@@ -75,7 +76,7 @@ public sealed class SelectFilterTests : IDisposable
     {
         // Arrange
         using MemoryStream body = new(FakeFeedServer.Fixture());
-        await new ItemStore(new StateRootPaths(this._stateRoot)).MergeAsync(FeedId, FeedReader.Read(body, FeedId, "The Mainichi", s_now.AddHours(-1)).Items, TestContext.Current.CancellationToken);
+        await new ItemStore(new StateRootPaths(this._stateRoot), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, FeedReader.Read(body, FeedId, "The Mainichi", s_now.AddHours(-1)).Items, TestContext.Current.CancellationToken);
 
         // Act
         SelectedItems selected = await this.SelectAsync();
@@ -216,7 +217,7 @@ public sealed class SelectFilterTests : IDisposable
         new("2026-12-14", 3, AsRunEvent.Ended, EntryKind.NewsItem, [itemId], s_now.AddDays(-1), s_now.AddDays(-1), outcome, reason);
 
     private Task StoreAsync(params FeedItem[] items) =>
-        new ItemStore(new StateRootPaths(this._stateRoot)).MergeAsync(FeedId, items, TestContext.Current.CancellationToken);
+        new ItemStore(new StateRootPaths(this._stateRoot), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, items, TestContext.Current.CancellationToken);
 
     private async Task<SelectedItems> SelectAsync() =>
         await TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_now)).HandleAsync(s_start, new FakeWorkflowContext(), TestContext.Current.CancellationToken).ConfigureAwait(false);

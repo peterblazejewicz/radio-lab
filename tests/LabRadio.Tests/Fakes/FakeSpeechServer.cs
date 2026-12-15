@@ -83,10 +83,13 @@ internal sealed record SpeechCall(string? IdempotencyKey, string Text, string? M
 
 /// <summary>
 /// A speech agent in a real loopback server (an <see cref="AIAgent"/> behind <c>MapA2AHttpJson</c>, plus the audio
-/// route), with scripted behaviours. A real listener is used so that trace context travels in headers.
+/// route and the agent card route behind the control token), with scripted behaviours. A real listener is used so that trace context travels in headers.
 /// </summary>
 internal sealed class FakeSpeechServer : IDisposable
 {
+    /// <summary>The agent card route of the speech agent (research.md R19): the A2A well-known path under the agent path.</summary>
+    public const string AgentCardPath = "/speech/.well-known/agent-card.json";
+
     private readonly WebApplication _app;
     private readonly ConcurrentQueue<SpeechStep> _script = new();
     private readonly ConcurrentQueue<SpeechCall> _calls = new();
@@ -95,6 +98,7 @@ internal sealed class FakeSpeechServer : IDisposable
     private readonly SemaphoreSlim _callSignal = new(0);
     private readonly SemaphoreSlim _stallSignal = new(0);
     private int _audioRequests;
+    private int _cardRequests;
 
     private FakeSpeechServer(WebApplication app, Uri baseUrl)
     {
@@ -116,6 +120,15 @@ internal sealed class FakeSpeechServer : IDisposable
 
     /// <summary>Gets the number of audio requests that reached the route.</summary>
     public int AudioRequests => Volatile.Read(ref this._audioRequests);
+
+    /// <summary>Gets or sets a value indicating whether the agent card route answers 503 instead of the card (speech host not ready).</summary>
+    public bool CardFails { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the agent card route holds the request until the caller aborts it.</summary>
+    public bool CardHangs { get; set; }
+
+    /// <summary>Gets the number of agent card requests that passed the control token check.</summary>
+    public int CardRequests => Volatile.Read(ref this._cardRequests);
 
     /// <summary>Starts a server on an ephemeral loopback port.</summary>
     /// <param name="cancellationToken">A cancellation token.</param>
@@ -139,6 +152,7 @@ internal sealed class FakeSpeechServer : IDisposable
         app.UseAuthorization();
         app.MapA2AHttpJson(agent, "/speech").RequireAuthorization();
         app.MapGet("/audio/{id}", (string id, HttpContext context) => holder.Server!.ServeAudioAsync(id, context)).RequireAuthorization();
+        app.MapGet(AgentCardPath, (CancellationToken requestAborted) => holder.Server!.ServeCardAsync(requestAborted)).RequireAuthorization();
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
@@ -231,6 +245,19 @@ internal sealed class FakeSpeechServer : IDisposable
         writer.Write(new byte[dataLength]);
         writer.Flush();
         return stream.ToArray();
+    }
+
+    private async Task<IResult> ServeCardAsync(CancellationToken requestAborted)
+    {
+        Interlocked.Increment(ref this._cardRequests);
+        if (this.CardHangs)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, requestAborted).ConfigureAwait(false);
+        }
+
+        return this.CardFails
+            ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
+            : Results.Json(new Dictionary<string, string> { ["name"] = "labradio.speech", ["version"] = "1.0.0" });
     }
 
     private async Task ServeAudioAsync(string id, HttpContext context)

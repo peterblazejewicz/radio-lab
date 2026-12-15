@@ -5,6 +5,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Writer;
@@ -26,7 +27,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="speech">The speech client.</param>
 /// <param name="downloader">The audio downloader.</param>
 /// <param name="phrases">The phrase index.</param>
-/// <param name="lastGood">The last-good-bulletin store.</param>
+/// <param name="lastGood">The last-good-bulletin store and the one fallback function.</param>
 /// <param name="programme">The programme settings.</param>
 /// <param name="time">The clock of the news budget and the time stamps.</param>
 /// <param name="logger">The logger.</param>
@@ -77,7 +78,9 @@ internal sealed class NewsExecutor(
                 reason = bulletin.Items > 0 ? null : SegmentReason.BudgetExhausted;
             }
 
-            return reason is { } failed ? Omitted(failed) : await this.ReadyAsync(bulletin, cancellationToken).ConfigureAwait(false);
+            return reason is { } failed
+                ? await this.FallbackAsync(failed, cancellationToken).ConfigureAwait(false)
+                : await this.ReadyAsync(bulletin, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -86,12 +89,21 @@ internal sealed class NewsExecutor(
         catch (Exception ex)
         {
             logger.LogError("News executor failed ({Failure}).", ex.GetType().Name);
-            return Omitted(SegmentReason.ExecutorFailed);
+            return await this.FallbackAsync(SegmentReason.ExecutorFailed, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    // The fallback path; T202 (US4) routes it through the last good bulletin.
-    private static SegmentResult Omitted(SegmentReason reason) => new(SegmentKind.News, SegmentStatus.Omitted, reason, []);
+    /// <summary>The fallback path (FR-024): every fresh-news failure goes through the one last-good-bulletin function.</summary>
+    private async Task<SegmentResult> FallbackAsync(SegmentReason reason, CancellationToken cancellationToken)
+    {
+        SegmentResult result = await lastGood.ResolveAsync(reason, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("Fresh news failed ({Reason}); news is {Status}.", reason, result.Status);
+        }
+
+        return result;
+    }
 
     private async Task<SegmentReason?> BuildAsync(IReadOnlyList<FeedItem> items, Bulletin bulletin, CancellationToken cancellationToken)
     {
@@ -198,6 +210,14 @@ internal sealed class NewsExecutor(
     private async Task<SegmentResult> ReadyAsync(Bulletin bulletin, CancellationToken cancellationToken)
     {
         PrepareProgramme window = bulletin.Window!;
+        SegmentResult ready = new(SegmentKind.News, SegmentStatus.Ready, null, [.. bulletin.Entries]);
+
+        // Only a scheduled run stores the last good bulletin; a development run never does (FR-023, FR-037).
+        if (ProgrammeIds.IsDevelopment(window.ProgrammeId))
+        {
+            return ready;
+        }
+
         try
         {
             await lastGood.WriteAsync(
@@ -217,7 +237,7 @@ internal sealed class NewsExecutor(
             logger.LogError("Last good bulletin not stored ({Failure}).", ex.GetType().Name);
         }
 
-        return new SegmentResult(SegmentKind.News, SegmentStatus.Ready, null, [.. bulletin.Entries]);
+        return ready;
     }
 
     private static TimeSpan Length(SegmentEntry entry, TimeSpan gap) => TimeSpan.FromSeconds(entry.Seconds) + gap;

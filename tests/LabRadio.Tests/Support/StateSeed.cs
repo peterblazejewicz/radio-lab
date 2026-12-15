@@ -1,0 +1,61 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Security.Cryptography;
+using System.Text;
+using LabRadio.Contracts;
+using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Storage;
+using LabRadio.Tests.Fakes;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace LabRadio.Tests.Support;
+
+/// <summary>Writes state-root files that an earlier run would have left: a last good bulletin with its WAVs, and phrase index entries.</summary>
+internal static class StateSeed
+{
+    /// <summary>The date line of the stored bulletin: an earlier day than any programme of the tests.</summary>
+    public const string StoredDateLine = "Here is the news from Japan of Sunday, December thirteenth.";
+
+    /// <summary>Stores a last good bulletin of three entries (date line, attribution, one item) with their WAVs.</summary>
+    /// <param name="stateRoot">The state root.</param>
+    /// <param name="buildTime">The build time.</param>
+    /// <returns>The stored bulletin.</returns>
+    public static async Task<LastGoodBulletin> BulletinAsync(string stateRoot, DateTimeOffset buildTime)
+    {
+        StateRootPaths paths = new(stateRoot);
+        SegmentEntry[] entries =
+        [
+            new(EntryKind.DateLine, new string('a', 64), 3.5, StoredDateLine, null, []),
+            new(EntryKind.Attribution, new string('b', 64), 1.5, "From The Mainichi.", null, []),
+            new(EntryKind.NewsItem, new string('c', 64), 4.25, "The ferry adds a late run.", "The Mainichi", ["https://feed.example/old"]),
+        ];
+        foreach (SegmentEntry entry in entries)
+        {
+            await WavAsync(paths, entry.AudioKey).ConfigureAwait(false);
+        }
+
+        LastGoodBulletin bulletin = new(buildTime, "2026-12-13", StoredDateLine, "The Mainichi", ["The ferry adds a late run."], ["https://feed.example/old"], entries);
+        await new LastGoodBulletinStore(paths, NullLogger<LastGoodBulletinStore>.Instance).WriteAsync(bulletin, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return bulletin;
+    }
+
+    /// <summary>Stores a continuity text in the phrase index with its WAV, as an earlier <c>speak</c> would have.</summary>
+    /// <param name="stateRoot">The state root.</param>
+    /// <param name="text">The continuity text.</param>
+    /// <returns>The audio id.</returns>
+    public static async Task<string> PhraseAsync(string stateRoot, string text)
+    {
+        StateRootPaths paths = new(stateRoot);
+        string id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("stored:" + text)));
+        await WavAsync(paths, id).ConfigureAwait(false);
+        await new PhraseIndex(paths, NullLogger<PhraseIndex>.Instance).UpdateAsync(text, id, 2.5, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return id;
+    }
+
+    private static async Task WavAsync(StateRootPaths paths, string id)
+    {
+        Directory.CreateDirectory(paths.Audio);
+        await File.WriteAllBytesAsync(paths.AudioFile(id), FakeSpeechServer.BuildWav(samples: 2400), TestContext.Current.CancellationToken).ConfigureAwait(false);
+    }
+}

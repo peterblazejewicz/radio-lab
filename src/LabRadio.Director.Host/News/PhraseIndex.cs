@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
@@ -17,7 +18,8 @@ internal sealed record PhraseEntry(string Id, double Seconds);
 /// every continuity <c>speak</c> whose WAV is stored; a lookup counts only when <c>audio/&lt;id&gt;.wav</c> exists and validates.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
-internal sealed class PhraseIndex(StateRootPaths paths)
+/// <param name="logger">The logger of an unreadable index.</param>
+internal sealed class PhraseIndex(StateRootPaths paths, ILogger<PhraseIndex> logger)
 {
     private const string WavExtension = ".wav";
 
@@ -27,8 +29,8 @@ internal sealed class PhraseIndex(StateRootPaths paths)
     /// <returns>The entry, or null.</returns>
     public async Task<PhraseEntry?> LookupAsync(string text, CancellationToken cancellationToken)
     {
-        IndexFile? index = await AtomicFile.ReadJsonAsync<IndexFile>(paths.PhraseIndex, cancellationToken).ConfigureAwait(false);
-        if (index?.Phrases is null || !index.Phrases.TryGetValue(text, out PhraseEntry? entry) || !SpeechEnvelopeCodec.IsValidId(entry.Id))
+        IndexFile? index = await this.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (index is null || !index.Phrases.TryGetValue(text, out PhraseEntry? entry) || !SpeechEnvelopeCodec.IsValidId(entry.Id))
         {
             return null;
         }
@@ -45,12 +47,26 @@ internal sealed class PhraseIndex(StateRootPaths paths)
     /// <returns>A task that completes when the file is in place.</returns>
     public async Task UpdateAsync(string text, string id, double seconds, CancellationToken cancellationToken)
     {
-        IndexFile? index = await AtomicFile.ReadJsonAsync<IndexFile>(paths.PhraseIndex, cancellationToken).ConfigureAwait(false);
+        IndexFile? index = await this.ReadAsync(cancellationToken).ConfigureAwait(false);
         Dictionary<string, PhraseEntry> phrases = new(index?.Phrases ?? [], StringComparer.Ordinal)
         {
             [text] = new PhraseEntry(id, seconds),
         };
         await AtomicFile.WriteJsonAsync(paths.PhraseIndex, new IndexFile(phrases), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads the index; an unreadable or incomplete index counts as none, so lookups miss and the next update writes a new one.</summary>
+    private async Task<IndexFile?> ReadAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await AtomicFile.ReadJsonAsync<IndexFile>(paths.PhraseIndex, cancellationToken).ConfigureAwait(false);
+        }
+        catch (JsonException)
+        {
+            logger.LogWarning("Phrase index not readable; it counts as empty and the next update replaces it.");
+            return null;
+        }
     }
 
     /// <summary>The file shape: <c>{"phrases":{"&lt;text&gt;":{"id":...,"seconds":...}}}</c>.</summary>

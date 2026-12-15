@@ -31,6 +31,25 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         return ValueTask.CompletedTask;
     }
 
+    /// <summary>
+    /// The WAV check reads a file while another handle with delete access is open on it, as the handle of a rename into place is for a
+    /// moment after the new name appears (Windows sharing rules).
+    /// </summary>
+    [Fact]
+    public async Task HasValidRiffSize_HandleWithDeleteAccessOpen_ReadsTheFileAsync()
+    {
+        // Arrange
+        string path = Path.Combine(this._audioDir, "a.wav");
+        await File.WriteAllBytesAsync(path, FakeSpeechServer.BuildWav(24_000), TestContext.Current.CancellationToken);
+        using Microsoft.Win32.SafeHandles.SafeFileHandle renaming = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, FileOptions.DeleteOnClose);
+
+        // Act
+        bool valid = AudioDownloader.HasValidRiffSize(path);
+
+        // Assert
+        Assert.True(valid);
+    }
+
     /// <summary>A valid download is renamed to its final name and leaves no part file.</summary>
     [Fact]
     public async Task Download_ValidDownload_RenamesToFinalNameAndLeavesNoPartFileAsync()

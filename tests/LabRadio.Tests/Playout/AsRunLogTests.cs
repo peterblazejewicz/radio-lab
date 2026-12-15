@@ -134,6 +134,32 @@ public sealed class AsRunLogTests : IDisposable
         Assert.Equal([ProgrammeId], this._reader.TerminalProgrammes());
     }
 
+    /// <summary>
+    /// A line that parses but is incomplete (no <c>outcome</c>; a null ref id) is skipped like a line that does not parse; the
+    /// complete line is read.
+    /// </summary>
+    [Fact]
+    public async Task RecordsOf_IncompleteLines_SkipsThemAsync()
+    {
+        // Arrange
+        string[] lines =
+        [
+            """{"programme_id":"2026-12-15","entry_index":3,"event":"ended","kind":"news_item","ref_ids":["https://news.example/articles/1"],"scheduled_at":"2026-12-15T07:00:00+00:00","at":"2026-12-15T07:00:41+00:00","outcome":"played","reason":null}""",
+            """{"programme_id":"2026-12-15","entry_index":4,"event":"ended","kind":"news_item","ref_ids":["https://news.example/articles/2"],"scheduled_at":"2026-12-15T07:00:00+00:00","at":"2026-12-15T07:00:52+00:00","reason":null}""",
+            """{"programme_id":"2026-12-15","entry_index":5,"event":"ended","kind":"news_item","ref_ids":[null],"scheduled_at":"2026-12-15T07:00:00+00:00","at":"2026-12-15T07:01:03+00:00","outcome":"played","reason":null}""",
+        ];
+        string path = new StateRootPaths(this._stateRoot).AsRun;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, string.Join('\n', lines) + "\n", TestContext.Current.CancellationToken);
+
+        // Act
+        IReadOnlyList<AsRunEntry> records = this._reader.RecordsOf(ProgrammeId);
+
+        // Assert
+        Assert.Equal([3], records.Select(r => r.EntryIndex ?? -1));
+        Assert.Equal(["https://news.example/articles/1"], this._reader.AiredItemIds());
+    }
+
     /// <summary>Entry records alone do not make a programme terminal.</summary>
     [Fact]
     public async Task TerminalProgrammes_EntryRecordsOnly_IsEmptyAsync()

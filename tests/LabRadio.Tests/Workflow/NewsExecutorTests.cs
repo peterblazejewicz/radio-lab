@@ -256,6 +256,26 @@ public sealed class NewsExecutorTests
         Assert.Empty(rig.Model.Requests);
     }
 
+    /// <summary>
+    /// An executor failure goes through the last-good-bulletin function too (FR-024): with a fresh stored bulletin the news is its
+    /// fallback, reason <c>executor_failed</c>, with the stored entries.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_ExceptionWithFreshStoredBulletin_EndsFallbackExecutorFailedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        LastGoodBulletin stored = await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
+        FakeWorkflowContext context = new(ProgrammeRig.Window()) { ReadFailure = new InvalidOperationException("state store failed") };
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), context, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Fallback, SegmentReason.ExecutorFailed), (result.Status, result.Reason));
+        Assert.Equal(stored.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));
+    }
+
     /// <summary>An exception, or an <see cref="OperationCanceledException"/> not from the run token, ends as <c>executor_failed</c>.</summary>
     /// <param name="cancelled">Whether the exception is a cancellation.</param>
     [Theory]

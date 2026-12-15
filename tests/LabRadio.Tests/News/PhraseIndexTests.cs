@@ -5,6 +5,7 @@ using System.Text.Json;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Fakes;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.News;
 
@@ -18,6 +19,33 @@ public sealed class PhraseIndexTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
 
+    /// <summary>
+    /// An index that parses but is incomplete (no <c>phrases</c>; a null entry for the text) counts as empty: the lookup misses, and the next update
+    /// replaces it with a complete index.
+    /// </summary>
+    /// <param name="json">The file content.</param>
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"phrases\":{\"" + Text + "\":null}}")]
+    public async Task LookupAsync_IncompleteIndex_MissesAndTheNextUpdateReplacesItAsync(string json)
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        this.WriteWav(FakeSpeechServer.BuildWav(12_000));
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.PhraseIndex)!);
+        await File.WriteAllTextAsync(paths.PhraseIndex, json, TestContext.Current.CancellationToken);
+        PhraseIndex index = new(paths, NullLogger<PhraseIndex>.Instance);
+
+        // Act
+        PhraseEntry? before = await index.LookupAsync(Text, TestContext.Current.CancellationToken);
+        await index.UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
+        PhraseEntry? after = await index.LookupAsync(Text, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Null(before);
+        Assert.Equal(new PhraseEntry(Id, 3.5), after);
+    }
+
     /// <summary>An update is stored in the contract shape and found again when its WAV is valid.</summary>
     [Fact]
     public async Task LookupAsync_UpdatedTextWithValidWav_FindsTheEntryAsync()
@@ -25,10 +53,10 @@ public sealed class PhraseIndexTests : IDisposable
         // Arrange
         StateRootPaths paths = new(this._stateRoot);
         this.WriteWav(FakeSpeechServer.BuildWav(12_000));
-        await new PhraseIndex(paths).UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
+        await new PhraseIndex(paths, NullLogger<PhraseIndex>.Instance).UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
 
         // Act
-        PhraseEntry? entry = await new PhraseIndex(paths).LookupAsync(Text, TestContext.Current.CancellationToken);
+        PhraseEntry? entry = await new PhraseIndex(paths, NullLogger<PhraseIndex>.Instance).LookupAsync(Text, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new PhraseEntry(Id, 3.5), entry);
@@ -43,7 +71,7 @@ public sealed class PhraseIndexTests : IDisposable
     public async Task LookupAsync_WavMissing_FindsNothingAsync()
     {
         // Arrange
-        PhraseIndex index = new(new StateRootPaths(this._stateRoot));
+        PhraseIndex index = new(new StateRootPaths(this._stateRoot), NullLogger<PhraseIndex>.Instance);
         await index.UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
 
         // Act
@@ -58,7 +86,7 @@ public sealed class PhraseIndexTests : IDisposable
     public async Task LookupAsync_WavInvalid_FindsNothingAsync()
     {
         // Arrange
-        PhraseIndex index = new(new StateRootPaths(this._stateRoot));
+        PhraseIndex index = new(new StateRootPaths(this._stateRoot), NullLogger<PhraseIndex>.Instance);
         byte[] wav = FakeSpeechServer.BuildWav(12_000);
         this.WriteWav(wav[..^10]);
         await index.UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
@@ -75,7 +103,7 @@ public sealed class PhraseIndexTests : IDisposable
     public async Task UpdateAsync_SecondText_KeepsBothEntriesAsync()
     {
         // Arrange
-        PhraseIndex index = new(new StateRootPaths(this._stateRoot));
+        PhraseIndex index = new(new StateRootPaths(this._stateRoot), NullLogger<PhraseIndex>.Instance);
         this.WriteWav(FakeSpeechServer.BuildWav(12_000));
         await index.UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
 

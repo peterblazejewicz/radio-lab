@@ -104,7 +104,8 @@ internal sealed class AudioDownloader
     /// <returns>True for a valid WAV copy.</returns>
     internal static bool HasValidRiffSize(string path)
     {
-        using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        // Delete sharing: a rename into place holds a handle with delete access for a moment after the new name appears.
+        using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         Span<byte> header = stackalloc byte[RiffHeaderLength];
         return file.ReadAtLeast(header, RiffHeaderLength, throwOnEndOfStream: false) == RiffHeaderLength
             && header[..4].SequenceEqual("RIFF"u8)

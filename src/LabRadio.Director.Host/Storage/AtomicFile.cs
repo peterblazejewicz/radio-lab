@@ -41,11 +41,15 @@ internal static class AtomicFile
     public static Task WriteJsonAsync<T>(string path, T value, CancellationToken cancellationToken) =>
         WriteAsync(path, (stream, token) => JsonSerializer.SerializeAsync(stream, value, RecordJson.Options, token), cancellationToken);
 
-    /// <summary>Reads a JSON file with <see cref="RecordJson.Options"/>; unknown fields are ignored.</summary>
+    /// <summary>
+    /// Reads a JSON file strictly through <see cref="StateJson"/>; unknown fields are ignored. Malformed JSON and an incomplete record
+    /// (a missing field, or a null its type does not allow) both throw <see cref="JsonException"/>.
+    /// </summary>
     /// <typeparam name="T">The value type.</typeparam>
     /// <param name="path">The file path.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The value, or null when the file does not exist.</returns>
+    /// <exception cref="JsonException">The file does not hold a complete record.</exception>
     public static async Task<T?> ReadJsonAsync<T>(string path, CancellationToken cancellationToken)
         where T : class
     {
@@ -54,10 +58,14 @@ internal static class AtomicFile
             return null;
         }
 
-        FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true);
+        // Delete sharing: a rename into place holds a handle with delete access for a moment after the new name appears.
+        FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 4096, useAsync: true);
         await using (stream.ConfigureAwait(false))
         {
-            return await JsonSerializer.DeserializeAsync<T>(stream, RecordJson.Options, cancellationToken).ConfigureAwait(false);
+            T value = await JsonSerializer.DeserializeAsync<T>(stream, StateJson.Options, cancellationToken).ConfigureAwait(false)
+                ?? throw new JsonException("The state file holds null.");
+            StateJson.EnsureComplete(value);
+            return value;
         }
     }
 }

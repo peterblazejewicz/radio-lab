@@ -4,6 +4,7 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
@@ -48,8 +49,12 @@ internal sealed class PlayoutRig : IDisposable
             Options.Create(director),
             Options.Create(playout),
             time,
+            this.Gate,
             NullLogger<PlayoutService>.Instance);
     }
+
+    /// <summary>Gets the programme gate of the service.</summary>
+    public ProgrammeGate Gate { get; } = new();
 
     /// <summary>Gets the state root folder (deleted on dispose).</summary>
     public string StateRoot { get; }
@@ -160,6 +165,7 @@ internal sealed class PlayoutRig : IDisposable
     public void Dispose()
     {
         this.Service.Dispose();
+        this.Gate.Dispose();
         this.Log.Dispose();
         this.Time.Dispose();
         Directory.Delete(this.StateRoot, recursive: true);

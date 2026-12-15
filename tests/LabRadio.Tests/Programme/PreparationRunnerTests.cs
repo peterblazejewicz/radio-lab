@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Workflow;
@@ -11,7 +12,7 @@ using Microsoft.Agents.AI.Workflows;
 
 namespace LabRadio.Tests.Programme;
 
-/// <summary>Tests for the run part of <see cref="PreparationRunner"/>: outcome mapping and <c>workflow_failed</c> (FR-048, research.md R4).</summary>
+/// <summary>Tests for <see cref="PreparationRunner"/>: outcome mapping, <c>workflow_failed</c>, the backstop and SIGTERM (FR-033, FR-045, FR-048; research.md R4).</summary>
 public sealed class PreparationRunnerTests
 {
     /// <summary>A written outcome is returned with its programme id and writes no as-run record; a second run through the same runner completes.</summary>
@@ -22,11 +23,10 @@ public sealed class PreparationRunnerTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The hall opens."));
-        PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
 
         // Act
-        ProgrammeOutcome first = await runner.RunAsync(ProgrammeRig.Window(programmeId: "2026-12-15.1"), TestContext.Current.CancellationToken);
-        ProgrammeOutcome second = await runner.RunAsync(ProgrammeRig.Window(programmeId: "2026-12-15.2"), TestContext.Current.CancellationToken);
+        ProgrammeOutcome first = await rig.RunAsync("2026-12-15.1");
+        ProgrammeOutcome second = await rig.RunAsync("2026-12-15.2");
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15.1"), first);
@@ -44,11 +44,10 @@ public sealed class PreparationRunnerTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."));
-        PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
         AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
 
         // Act
-        ProgrammeOutcome outcome = await runner.RunAsync(ProgrammeRig.Window(), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.RunAsync();
         RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(15));
         foreach (RunningOrderEntry entry in order.Entries.SkipLast(1))
@@ -71,10 +70,9 @@ public sealed class PreparationRunnerTests
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
-        PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
 
         // Act
-        ProgrammeOutcome outcome = await runner.RunAsync(ProgrammeRig.Window(), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.RunAsync();
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.NewsOmitted), outcome);
@@ -94,10 +92,9 @@ public sealed class PreparationRunnerTests
         ExecutorBinding only = throws ? new ThrowingExecutor().BindExecutor() : new SilentExecutor().BindExecutor();
         Microsoft.Agents.AI.Workflows.Workflow broken = new WorkflowBuilder(only).WithOutputFrom(only).Build();
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(broken));
-        PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
 
         // Act
-        ProgrammeOutcome outcome = await runner.RunAsync(ProgrammeRig.Window(), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.RunAsync();
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.WorkflowFailed), outcome);
@@ -120,16 +117,205 @@ public sealed class PreparationRunnerTests
             ExecutorBinding runningOrder = factory.BindExecutor("running-order");
             return new WorkflowBuilder(start).AddEdge(start, runningOrder).WithOutputFrom(runningOrder).Build();
         }));
-        PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
 
         // Act
-        ProgrammeOutcome outcome = await runner.RunAsync(ProgrammeRig.Window(), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.RunAsync();
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.WorkflowFailed), outcome);
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
         Assert.Equal(AsRunReason.WorkflowFailed, record.Reason);
         Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
+    }
+
+    /// <summary>
+    /// US4 scenario 4, SC-008 case 2: a run past its backstop, now + <c>PreparationLead</c> (15 min) set on every start, is cancelled,
+    /// writes no running order and records <c>preparation_timeout</c>; two runs each get their own backstop.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_PastItsBackstop_IsCancelledAndRecordsPreparationTimeoutAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(Single((id, _) => new HangingExecutor(id))));
+        List<ProgrammeOutcome> outcomes = [];
+
+        // Act
+        foreach (string id in new[] { "2026-12-15.1", "2026-12-15.2" })
+        {
+            Task<ProgrammeOutcome> run = rig.RunAsync(id);
+            await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(15)).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            outcomes.Add(await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        }
+
+        // Assert
+        Assert.Equal([ProgrammeOutcome.Skipped("2026-12-15.1", AsRunReason.PreparationTimeout), ProgrammeOutcome.Skipped("2026-12-15.2", AsRunReason.PreparationTimeout)], outcomes);
+        AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
+        foreach (string id in new[] { "2026-12-15.1", "2026-12-15.2" })
+        {
+            AsRunEntry record = Assert.Single(reader.RecordsOf(id));
+            Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.PreparationTimeout), (record.Kind, record.Outcome, record.Reason));
+        }
+
+        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, "running-orders")));
+    }
+
+    /// <summary>
+    /// When the backstop fires while the last executor runs, that executor still ends with <c>running_order_failed</c> (its budget and the
+    /// run token are both cancelled); the host has stopped reading the stream, so it records exactly one programme-level record,
+    /// <c>preparation_timeout</c>.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_BackstopFiresWhileLastExecutorFails_RecordsOnlyPreparationTimeoutAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(Single((id, _) => new FailsOnCancelExecutor(id))));
+
+        // Act
+        Task<ProgrammeOutcome> run = rig.RunAsync();
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(15)).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.PreparationTimeout), outcome);
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        Assert.Equal(AsRunReason.PreparationTimeout, record.Reason);
+    }
+
+    /// <summary>
+    /// FR-045, SC-019 (SIGTERM during preparation): stopping the host during a scheduled preparation cancels the run, which writes no
+    /// running order and no as-run record; the preparation counter written before the run stays, so a restart counts it.
+    /// </summary>
+    [Fact]
+    public async Task StopAsync_DuringScheduledPreparation_WritesNoRunningOrderAndNoRecordAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddPreparationScheduler());
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        rig.Model.Script(ModelStep.Hang);
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.Host.StopAsync();
+
+        // Assert
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
+        Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        Assert.Equal("""{"programme_id":"2026-12-15","starts":1}""", await File.ReadAllTextAsync(Path.Combine(rig.Host.StateRoot, "programmes", "2026-12-15.preparation.json"), TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// FR-045: stopping the host during the preparation of a triggered run cancels it through <c>ApplicationStopping</c>; the host stop
+    /// returns only after the run's task ended (its last log line is written); no running order and no record.
+    /// </summary>
+    [Fact]
+    public async Task StopAsync_DuringTriggeredPreparation_WaitsForTheRunAndWritesNothingAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        rig.Model.Script(ModelStep.Hang);
+        using HttpResponseMessage response = await rig.Host.PostAsync("/control/prepare");
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.Host.StopAsync();
+
+        // Assert
+        Assert.Equal(System.Net.HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Contains("Development run 2026-12-15.1 cancelled by the host stop.", rig.Host.Logs.Messages);
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.1.json")));
+        Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15.1"));
+    }
+
+    /// <summary>
+    /// FR-033: the speech readiness check runs under the backstop. A card request that never answers is cancelled when the backstop fires
+    /// at 15 min, before the download timeout (60 s here) ends it, and the run ends <c>preparation_timeout</c>.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_ReadinessCheckHangs_BackstopEndsItWithPreparationTimeoutAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(adjust: v =>
+        {
+            v[DirectorSettings.CallBudgetKey] = "00:01:30";
+            v[DirectorSettings.DownloadTimeoutKey] = "00:01:00";
+        });
+        rig.Speech.CardHangs = true;
+        Task<ProgrammeOutcome> run = rig.RunAsync();
+        await Eventually.HoldsAsync(() => rig.Speech.CardRequests == 1);
+
+        // Act
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(15)).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.PreparationTimeout), outcome);
+        Assert.Empty(rig.Model.Requests);
+        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith("Speech host not ready", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// FR-045: the host stop cancels a run whose caller token stays uncancelled; the run throws <see cref="OperationCanceledException"/>
+    /// and writes no record and no running order.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_HostStopsWithCallerTokenUncancelled_ThrowsAndWritesNothingAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        rig.Model.Script(ModelStep.Hang);
+        Task<ProgrammeOutcome> run = rig.RunAsync(cancellationToken: CancellationToken.None);
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.Host.StopAsync();
+
+        // Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, "running-orders")));
+    }
+
+    /// <summary>
+    /// FR-045: the host stop waits for a triggered run's task. An executor that, once cancelled, blocks until the test releases it keeps
+    /// the host stop from completing; after the release the stop completes.
+    /// </summary>
+    [Fact]
+    public async Task StopAsync_TriggeredRunBlocksAfterCancel_CompletesOnlyAfterTheRunEndsAsync()
+    {
+        // Arrange
+        TaskCompletionSource cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(Single((id, _) => new BlockingExecutor(id, started, cancelled, release))));
+        using HttpResponseMessage response = await rig.Host.PostAsync("/control/prepare");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // Act
+        Task stop = rig.Host.StopAsync();
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // Without the wait, the rest of the host stop takes well under this grace time.
+        Task first = await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken));
+        bool stoppedWhileBlocked = stop.IsCompleted;
+        release.SetResult();
+        await stop.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(System.Net.HttpStatusCode.Accepted, response.StatusCode);
+        Assert.NotSame(stop, first);
+        Assert.False(stoppedWhileBlocked);
+        Assert.Contains("Development run 2026-12-15.1 cancelled by the host stop.", rig.Host.Logs.Messages);
+    }
+
+    /// <summary>A workflow of one executor, bound by a factory so that it can run more than once.</summary>
+    private static Microsoft.Agents.AI.Workflows.Workflow Single<T>(Func<string, string, T> create)
+        where T : Executor
+    {
+        Func<string, string, ValueTask<T>> factory = (id, sessionId) => ValueTask.FromResult(create(id, sessionId));
+        ExecutorBinding only = factory.BindExecutor("only");
+        return new WorkflowBuilder(only).WithOutputFrom(only).Build();
     }
 
     /// <summary>Sends a ready news segment without writing the programme window to workflow state.</summary>
@@ -153,5 +339,54 @@ public sealed class PreparationRunnerTests
     {
         public override ValueTask HandleAsync(PrepareProgramme message, IWorkflowContext context, CancellationToken cancellationToken = default) =>
             ValueTask.CompletedTask;
+    }
+
+    /// <summary>Waits on the run token until the run is cancelled.</summary>
+    private sealed class HangingExecutor(string id) : Executor<PrepareProgramme, ProgrammeOutcome>(id)
+    {
+        public override async ValueTask<ProgrammeOutcome> HandleAsync(PrepareProgramme message, IWorkflowContext context, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            return ProgrammeOutcome.Written(message.ProgrammeId);
+        }
+    }
+
+    /// <summary>Ends as <c>RunningOrderExecutor</c> does when its budget and the run token are both cancelled: <c>running_order_failed</c>.</summary>
+    private sealed class FailsOnCancelExecutor(string id) : Executor<PrepareProgramme, ProgrammeOutcome>(id)
+    {
+        public override async ValueTask<ProgrammeOutcome> HandleAsync(PrepareProgramme message, IWorkflowContext context, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Both tokens are cancelled: the executor reports a failure instead of propagating.
+            }
+
+            return ProgrammeOutcome.Skipped(message.ProgrammeId, AsRunReason.RunningOrderFailed);
+        }
+    }
+
+    /// <summary>Signals its start; once cancelled, signals that and blocks until the test releases it, then ends skipped.</summary>
+    private sealed class BlockingExecutor(string id, TaskCompletionSource started, TaskCompletionSource cancelled, TaskCompletionSource release)
+        : Executor<PrepareProgramme, ProgrammeOutcome>(id)
+    {
+        public override async ValueTask<ProgrammeOutcome> HandleAsync(PrepareProgramme message, IWorkflowContext context, CancellationToken cancellationToken = default)
+        {
+            started.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled.TrySetResult();
+                await release.Task.ConfigureAwait(false);
+            }
+
+            return ProgrammeOutcome.Skipped(message.ProgrammeId, AsRunReason.RunningOrderFailed);
+        }
     }
 }

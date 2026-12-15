@@ -1,12 +1,14 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Source;
@@ -31,7 +33,7 @@ public sealed class FeedSourceServiceTests
         await Eventually.HoldsAsync(() => File.Exists(new StateRootPaths(stateRoot).Items(MainichiFeed.FeedId)));
 
         // Assert
-        IReadOnlyList<FeedItem> items = await new ItemStore(new StateRootPaths(stateRoot)).LatestItemsAsync("mainichi-en", TestContext.Current.CancellationToken);
+        IReadOnlyList<FeedItem> items = await new ItemStore(new StateRootPaths(stateRoot), NullLogger<ItemStore>.Instance).LatestItemsAsync("mainichi-en", TestContext.Current.CancellationToken);
         Assert.Equal(9, items.Count);
         Assert.All(items, i => Assert.Equal(s_start, i.FetchedAt));
         Assert.Single(server.RequestsTo(FakeFeedServer.FeedPath));
@@ -46,7 +48,7 @@ public sealed class FeedSourceServiceTests
         using TrackingTimeProvider time = new(s_start);
         string stateRoot = Directory.CreateTempSubdirectory("labradio-source-").FullName;
         DateTimeOffset old = s_start.AddMinutes(-181);
-        await new ItemStore(new StateRootPaths(stateRoot)).MergeAsync(
+        await new ItemStore(new StateRootPaths(stateRoot), NullLogger<ItemStore>.Instance).MergeAsync(
             MainichiFeed.FeedId,
             [new FeedItem("https://news.example/articles/000", MainichiFeed.FeedId, MainichiFeed.SourceName, "An older invented title", string.Empty, old, old, "https://news.example/articles/000")],
             TestContext.Current.CancellationToken);
@@ -116,6 +118,41 @@ public sealed class FeedSourceServiceTests
         // Assert
         Assert.False(service.ExecuteTask!.IsCompleted);
         Assert.Single(server.RequestsTo(FakeFeedServer.FeedPath));
+    }
+
+    /// <summary>
+    /// A fetch state that parses but is incomplete (no <c>request_count</c>) fails the attempt, contained and logged, and sends no
+    /// request: the source fails closed until the file is replaced.
+    /// </summary>
+    [Fact]
+    public async Task Start_IncompleteFetchState_SendsNoRequestAsync()
+    {
+        // Arrange
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = Directory.CreateTempSubdirectory("labradio-source-").FullName;
+        FetchState state = new(
+            "127.0.0.1",
+            StopReason: null,
+            NextFetchAt: s_start,
+            CurrentInterval: 10800,
+            FeedFloor: 0,
+            RequestDay: new DateOnly(2026, 12, 15),
+            RequestCount: 1,
+            Robots: null,
+            Validators: new Dictionary<string, FeedValidators>(StringComparer.Ordinal));
+        await new FetchStateStore(new StateRootPaths(stateRoot)).WriteAsync(state, TestContext.Current.CancellationToken);
+        string path = new StateRootPaths(stateRoot).HostState("127.0.0.1");
+        JsonObject json = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken))!.AsObject();
+        json.Remove("request_count");
+        await File.WriteAllTextAsync(path, json.ToJsonString(), TestContext.Current.CancellationToken);
+
+        // Act
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot);
+        await Eventually.HoldsAsync(() => host.Logs.Messages.Any(m => m.StartsWith("Feed source attempt failed (JsonException)", StringComparison.Ordinal)));
+
+        // Assert
+        Assert.Empty(server.Requests);
     }
 
     /// <summary>A stopped source ends the service loop with no request.</summary>

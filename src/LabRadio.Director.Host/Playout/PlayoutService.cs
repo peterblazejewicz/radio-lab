@@ -15,7 +15,8 @@ namespace LabRadio.Director.Host.Playout;
 /// <summary>
 /// Playout (FR-028 to FR-031, FR-045; research.md R21): the only component that opens the sink. It airs each programme whose id
 /// arrives on its channel, and at start each running order whose programme is not terminal; every unit plays whole or is skipped,
-/// never past <c>hard_out_at</c>, and every record goes through <see cref="AsRunLog"/>.
+/// never past <c>hard_out_at</c>, and every record goes through <see cref="AsRunLog"/>. It releases the programme gate when its start-up
+/// scan ends and when it ends each programme of its channel (FR-037).
 /// </summary>
 internal sealed class PlayoutService : BackgroundService
 {
@@ -34,6 +35,7 @@ internal sealed class PlayoutService : BackgroundService
     private readonly DirectorSettings _director;
     private readonly PlayoutSettings _playout;
     private readonly TimeProvider _time;
+    private readonly ProgrammeGate _gate;
     private readonly ILogger<PlayoutService> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PlayoutService"/> class.</summary>
@@ -45,6 +47,7 @@ internal sealed class PlayoutService : BackgroundService
     /// <param name="director">The director settings: lead-in and play margin.</param>
     /// <param name="playout">The playout settings: probe interval and idle-gap limit.</param>
     /// <param name="time">The clock.</param>
+    /// <param name="gate">The programme gate, held at start until the start-up scan ends.</param>
     /// <param name="logger">The logger.</param>
     public PlayoutService(
         IAudioPlayer player,
@@ -55,6 +58,7 @@ internal sealed class PlayoutService : BackgroundService
         IOptions<DirectorSettings> director,
         IOptions<PlayoutSettings> playout,
         TimeProvider time,
+        ProgrammeGate gate,
         ILogger<PlayoutService> logger)
     {
         ArgumentNullException.ThrowIfNull(director);
@@ -67,6 +71,7 @@ internal sealed class PlayoutService : BackgroundService
         this._director = director.Value;
         this._playout = playout.Value;
         this._time = time;
+        this._gate = gate;
         this._logger = logger;
     }
 
@@ -125,15 +130,30 @@ internal sealed class PlayoutService : BackgroundService
     {
         try
         {
-            IReadOnlySet<string> terminal = this._reader.TerminalProgrammes();
-            foreach (string programmeId in this._store.ProgrammeIds().Where(id => !terminal.Contains(id)))
+            // The gate starts held: no preparation starts before the running orders of an earlier run are aired or ended.
+            try
             {
-                await this.AirContainedAsync(programmeId, stoppingToken).ConfigureAwait(false);
+                IReadOnlySet<string> terminal = this._reader.TerminalProgrammes();
+                foreach (string programmeId in this._store.ProgrammeIds().Where(id => !terminal.Contains(id)))
+                {
+                    await this.AirContainedAsync(programmeId, stoppingToken).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                this._gate.Release();
             }
 
             await foreach (string programmeId in this._programmes.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             {
-                await this.AirContainedAsync(programmeId, stoppingToken).ConfigureAwait(false);
+                try
+                {
+                    await this.AirContainedAsync(programmeId, stoppingToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    this._gate.Release();
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

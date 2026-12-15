@@ -10,25 +10,30 @@ using OpenTelemetry.Trace;
 
 namespace LabRadio.Tests.Telemetry;
 
-/// <summary>Tests for the trace and the logs of one preparation run (FR-040, SC-018; research.md R27).</summary>
+/// <summary>
+/// Tests for the trace and the logs of one preparation run (FR-040, SC-018; research.md R27). Activity listeners are process-wide, so
+/// every host's exporter also sees the <c>prepare_programme</c> roots of other tests: each test runs its own programme id, selects its
+/// root by that <c>programme_id</c> tag, and the class runs alone.
+/// </summary>
+[Collection(nameof(TraceSerial))]
 public sealed class ProgrammeTraceTests
 {
-    private const string ProgrammeId = "2026-12-15";
 
     /// <summary>One <c>prepare_programme</c> trace is tagged with the run's <c>programme_id</c>, and the run's logs carry it (SC-018: logs and trace carry <c>programme_id</c>).</summary>
     [Fact]
     public async Task RunAsync_OneRun_TraceAndLogsCarryTheProgrammeIdAsync()
     {
         // Arrange
+        const string ProgrammeId = "2026-12-15.41";
         List<Activity> exported = [];
         ScopeLoggerProvider logs = new();
         using ProgrammeRig rig = await StartAsync(exported, logs);
 
         // Act
-        await rig.Services.GetRequiredService<PreparationRunner>().RunAsync(ProgrammeRig.Window(), TestContext.Current.CancellationToken);
+        await rig.RunAsync(ProgrammeId);
 
         // Assert
-        Activity root = Assert.Single(await WaitForRunAsync(rig, exported), a => a.ParentSpanId == default);
+        Activity root = Assert.Single(await WaitForRunAsync(rig, exported, ProgrammeId), a => a.ParentSpanId == default);
         Assert.Equal(("labradio.director", "prepare_programme"), (root.Source.Name, root.DisplayName));
         Assert.Equal(ProgrammeId, root.GetTagItem("programme_id"));
         (string Category, string? ProgrammeId)[] runLogs = [.. logs.Records.Where(r => IsRunCategory(r.Category))];
@@ -46,14 +51,15 @@ public sealed class ProgrammeTraceTests
     public async Task RunAsync_OneRun_TraceHoldsWriterAndSpeakSpansAsync()
     {
         // Arrange
+        const string ProgrammeId = "2026-12-15.42";
         List<Activity> exported = [];
         using ProgrammeRig rig = await StartAsync(exported, new ScopeLoggerProvider());
 
         // Act
-        await rig.Services.GetRequiredService<PreparationRunner>().RunAsync(ProgrammeRig.Window(), TestContext.Current.CancellationToken);
+        await rig.RunAsync(ProgrammeId);
 
         // Assert
-        Activity[] spans = await WaitForRunAsync(rig, exported);
+        Activity[] spans = await WaitForRunAsync(rig, exported, ProgrammeId);
         Activity root = Assert.Single(spans, a => a.ParentSpanId == default);
         Assert.All(spans, s => Assert.True(IsUnder(s, root, spans), s.DisplayName));
         string names = string.Join(", ", spans.Select(s => s.Source.Name + ":" + s.DisplayName));
@@ -94,7 +100,7 @@ public sealed class ProgrammeTraceTests
         return current is not null;
     }
 
-    private static async Task<Activity[]> WaitForRunAsync(ProgrammeRig rig, List<Activity> exported)
+    private static async Task<Activity[]> WaitForRunAsync(ProgrammeRig rig, List<Activity> exported, string programmeId)
     {
         TracerProvider provider = rig.Services.GetRequiredService<TracerProvider>();
         Activity[] spans = [];
@@ -102,7 +108,7 @@ public sealed class ProgrammeTraceTests
         {
             provider.ForceFlush(1000);
             spans = Snapshot(exported);
-            Activity? root = spans.FirstOrDefault(a => a.DisplayName == PreparationRunner.ActivityName);
+            Activity? root = spans.FirstOrDefault(a => IsRootOf(a, programmeId));
             if (root is not null && spans.Count(a => a.TraceId == root.TraceId && a.Source.Name == "A2A.AspNetCore") >= 5)
             {
                 return [.. spans.Where(a => a.TraceId == root.TraceId)];
@@ -111,9 +117,13 @@ public sealed class ProgrammeTraceTests
             await Task.Delay(100, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
 
-        Activity? last = spans.FirstOrDefault(a => a.DisplayName == PreparationRunner.ActivityName);
+        Activity? last = spans.FirstOrDefault(a => IsRootOf(a, programmeId));
         return last is null ? [] : [.. spans.Where(a => a.TraceId == last.TraceId)];
     }
+
+    /// <summary>Whether an activity is the <c>prepare_programme</c> activity of one programme.</summary>
+    private static bool IsRootOf(Activity activity, string programmeId) =>
+        activity.DisplayName == PreparationRunner.ActivityName && activity.GetTagItem(PreparationRunner.ProgrammeIdKey) as string == programmeId;
 
     private static Activity[] Snapshot(List<Activity> exported)
     {
@@ -168,3 +178,7 @@ public sealed class ProgrammeTraceTests
         }
     }
 }
+
+/// <summary>The trace tests run alone: no other test's activities reach their exporters while they run.</summary>
+[CollectionDefinition(nameof(TraceSerial), DisableParallelization = true)]
+public sealed class TraceSerial;

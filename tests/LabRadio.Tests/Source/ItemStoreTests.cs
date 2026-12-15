@@ -5,6 +5,7 @@ using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.Source;
 
@@ -17,12 +18,38 @@ public sealed class ItemStoreTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
 
+    /// <summary>
+    /// A store that parses but is incomplete (no <c>items</c>; a null item) counts as empty, and the next merge replaces it with a
+    /// complete store.
+    /// </summary>
+    /// <param name="json">The file content.</param>
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"items":[null]}""")]
+    public async Task LatestItemsAsync_IncompleteStore_IsEmptyAndTheNextMergeReplacesItAsync(string json)
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.Items("mainichi-en"))!);
+        await File.WriteAllTextAsync(paths.Items("mainichi-en"), json, TestContext.Current.CancellationToken);
+        ItemStore store = new(paths, NullLogger<ItemStore>.Instance);
+
+        // Act
+        IReadOnlyList<FeedItem> before = await store.LatestItemsAsync("mainichi-en", TestContext.Current.CancellationToken);
+        await store.MergeAsync("mainichi-en", [Item("a", "First title")], TestContext.Current.CancellationToken);
+        IReadOnlyList<FeedItem> after = await store.LatestItemsAsync("mainichi-en", TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Empty(before);
+        Assert.Equal(["https://feed.example/a"], after.Select(i => i.ItemId));
+    }
+
     /// <summary>A merge keeps the first copy of an item id and appends new items in feed order.</summary>
     [Fact]
     public async Task MergeAsync_RepeatedItemId_KeepsTheFirstCopyAsync()
     {
         // Arrange
-        ItemStore store = new(new StateRootPaths(this._stateRoot));
+        ItemStore store = new(new StateRootPaths(this._stateRoot), NullLogger<ItemStore>.Instance);
         await store.MergeAsync("mainichi-en", [Item("a", "First title"), Item("b", "Second title")], TestContext.Current.CancellationToken);
 
         // Act
@@ -39,7 +66,7 @@ public sealed class ItemStoreTests : IDisposable
     public async Task GetItemAsync_KnownAndUnknownIds_FindsOnlyTheKnownAsync()
     {
         // Arrange
-        ItemStore store = new(new StateRootPaths(this._stateRoot));
+        ItemStore store = new(new StateRootPaths(this._stateRoot), NullLogger<ItemStore>.Instance);
         await store.MergeAsync("mainichi-en", [Item("a", "First title")], TestContext.Current.CancellationToken);
 
         // Act
@@ -56,7 +83,7 @@ public sealed class ItemStoreTests : IDisposable
     public async Task MergeAsync_Items_WritesTheContractFileAtomicallyAsync()
     {
         // Arrange
-        ItemStore store = new(new StateRootPaths(this._stateRoot));
+        ItemStore store = new(new StateRootPaths(this._stateRoot), NullLogger<ItemStore>.Instance);
 
         // Act
         await store.MergeAsync("mainichi-en", [Item("a", "First title")], TestContext.Current.CancellationToken);
@@ -75,7 +102,7 @@ public sealed class ItemStoreTests : IDisposable
     public async Task LatestItemsAsync_NoStoreFile_GivesAnEmptyListAsync()
     {
         // Arrange
-        ItemStore store = new(new StateRootPaths(this._stateRoot));
+        ItemStore store = new(new StateRootPaths(this._stateRoot), NullLogger<ItemStore>.Instance);
 
         // Act
         IReadOnlyList<FeedItem> items = await store.LatestItemsAsync("mainichi-en", TestContext.Current.CancellationToken);

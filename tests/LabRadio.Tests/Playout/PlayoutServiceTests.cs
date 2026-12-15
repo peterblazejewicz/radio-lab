@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Tests.Fakes;
@@ -439,6 +440,31 @@ public sealed class PlayoutServiceTests
         // Assert
         Assert.Empty(rig.Scripted.Plays);
         Assert.Equal(AsRunReason.PreparationTimeout, Assert.Single(rig.Records()).Reason);
+    }
+
+    /// <summary>
+    /// The start-up scan finds a running order that parses but is incomplete (no <c>start_at</c>): it is unusable, so nothing airs and
+    /// nothing is recorded, and the scan still frees the programme gate.
+    /// </summary>
+    [Fact]
+    public async Task StartAsync_IncompleteRunningOrder_AirsNothingAndFreesTheGateAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
+        await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(15)));
+        string path = rig.Paths.RunningOrder(PlayoutRig.ProgrammeId);
+        JsonObject json = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken))!.AsObject();
+        json.Remove("start_at");
+        await File.WriteAllTextAsync(path, json.ToJsonString(), TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Gate.TakeAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Empty(rig.Scripted.Plays);
+        Assert.Empty(rig.Records());
     }
 
     /// <summary>The start-up scan finds a running order after its hard out with no as-run record: one programme-level <c>hard_out</c>.</summary>
