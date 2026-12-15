@@ -1,11 +1,12 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Net.Http.Headers;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Playback;
+using LabRadio.Director.Host.Playout;
 using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.ServiceDefaults.Hosting;
+using LabRadio.Tests.Fakes;
 using Microsoft.AspNetCore.TestHost;
 
 namespace LabRadio.Tests.Support;
@@ -52,7 +53,62 @@ internal sealed class DirectorTestHost : IDisposable
         values[DirectorSettings.LeadInKey] = "00:00:00.7";
         values[DirectorSettings.MarginKey] = "00:00:05";
         values[DirectorSettings.SinkKey] = SinkName;
+        values[ProgrammeSettings.TimeZoneKey] = "Etc/UTC";
+        values[ProgrammeSettings.OnAirStartKey] = "06:00";
+        values[ProgrammeSettings.OnAirEndKey] = "22:00";
+        values[ProgrammeSettings.SlotTimeKey] = "07:00";
+        values[ProgrammeSettings.PreparationLeadKey] = "00:15:00";
+        values[ProgrammeSettings.NewsBudgetKey] = "00:10:00";
+        values[ProgrammeSettings.RunningOrderBudgetKey] = "00:03:00";
+        values[ProgrammeSettings.MinimumLengthKey] = "00:02:00";
+        values[ProgrammeSettings.EntryGapKey] = "00:00:00.5";
+        values[ProgrammeSettings.SyncWaitKey] = "00:05:00";
+        values[ProgrammeSettings.SyncPollIntervalKey] = "00:00:05";
+        values[FeedSettings.UrlKey] = "https://feed.example/rss";
+        values[FeedSettings.RequestTimeoutKey] = "00:00:30";
+        values[FeedSettings.RedirectLimitKey] = "5";
+        values[FeedSettings.MaxBodyBytesKey] = "1048576";
+        values[FeedSettings.MaxItemAgeKey] = "1.12:00:00";
+        values[WriterSettings.ModeKey] = WriterSettings.LiveMode;
+        values[WriterSettings.BaseUrlKey] = "http://127.0.0.1:18082/";
+        values[WriterSettings.ApiKeyKey] = "unit-test-writer-api-key-0123456789";
+        values[WriterSettings.ModelFileKey] = "test-model.gguf";
+        values[WriterSettings.ItemBudgetKey] = "00:00:20";
+        values[WriterSettings.CallTimeoutKey] = "00:00:08";
+        values[WriterSettings.RetryDelayKey] = "00:00:01";
+        values[WriterSettings.MaxOutputTokensKey] = "128";
+        values[WriterSettings.HealthWaitKey] = "00:01:00";
+        values[WriterSettings.HealthPollIntervalKey] = "00:00:02";
+        values[PlayoutSettings.ProbeIntervalKey] = "00:00:30";
+        values[PlayoutSettings.IdleGapLimitKey] = "00:00:02";
+        values[PlayoutSettings.SpeechGainKey] = "0";
         return values;
+    }
+
+    /// <summary>
+    /// Runs the director through <see cref="StartupExit"/> with only error logs collected; a host that starts stops at once.
+    /// </summary>
+    /// <param name="values">The configuration values.</param>
+    /// <param name="configure">More changes to the builder, for example a scripted clock-sync probe.</param>
+    /// <returns>The exit code and the error log lines.</returns>
+    public static async Task<(int ExitCode, IReadOnlyCollection<string> Errors)> RunStartupAsync(IDictionary<string, string?> values, Action<WebApplicationBuilder>? configure = null)
+    {
+        ListLoggerProvider errors = new();
+        WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values);
+        builder.Logging.ClearProviders();
+        builder.Logging.AddProvider(errors);
+        builder.Logging.SetMinimumLevel(LogLevel.Error);
+        builder.AddDirector(isLinux: true);
+        builder.Services.AddSingleton<IProcessRunner>(new FakeAudioPlayer());
+        builder.Services.AddDirectorTestServices();
+        configure?.Invoke(builder);
+        WebApplication app = builder.Build();
+        int exitCode = await StartupExit.RunAsync(app, () =>
+        {
+            app.MapDirector();
+            app.Lifetime.ApplicationStarted.Register(app.Lifetime.StopApplication);
+        }).ConfigureAwait(false);
+        return (exitCode, errors.Messages);
     }
 
     /// <summary>Builds a director host from a configuration and starts it.</summary>
@@ -74,6 +130,7 @@ internal sealed class DirectorTestHost : IDisposable
         builder.Logging.AddProvider(logs);
         builder.AddDirector(isLinux ?? true);
         builder.Services.AddSingleton(player);
+        builder.Services.AddDirectorTestServices();
         if (time is not null)
         {
             builder.Services.AddSingleton(time);
@@ -107,20 +164,6 @@ internal sealed class DirectorTestHost : IDisposable
         Dictionary<string, string?> values = ValidConfig(stateRoot, speechBaseUrl);
         adjust?.Invoke(values);
         return StartAsync(values, player, time, configure, isLinux);
-    }
-
-    /// <summary>Calls <c>POST /control/ident</c> with the control token.</summary>
-    /// <param name="credential">The bearer token; null sends none.</param>
-    /// <returns>The response.</returns>
-    public async Task<HttpResponseMessage> PostIdentAsync(string? credential = HostTestConfig.ControlToken)
-    {
-        using HttpRequestMessage request = new(HttpMethod.Post, "/control/ident");
-        if (credential is not null)
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
-        }
-
-        return await this.Client.SendAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>

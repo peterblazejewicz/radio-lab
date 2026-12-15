@@ -1,0 +1,255 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Collections.Concurrent;
+using LabRadio.Director.Host;
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Startup;
+using LabRadio.ServiceDefaults.Hosting;
+using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+
+namespace LabRadio.Tests.Startup;
+
+/// <summary>Tests for the start-up checks: the clock-sync wait (FR-036, SC-017; research.md R25).</summary>
+public sealed class StartupChecksTests : IDisposable
+{
+    private const string SyncWaitKey = "LabRadio:Clock:SyncWait";
+    private const string SyncPollIntervalKey = "LabRadio:Clock:SyncPollInterval";
+    private const int ConfigExitCode = 78;
+    private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
+    private static readonly DateTimeOffset s_boot = new(2026, 12, 15, 5, 0, 0, TimeSpan.Zero);
+    private static readonly TimeSpan s_poll = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_pumpLimit = TimeSpan.FromMinutes(1);
+    private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-startup-checks-").FullName;
+    private readonly FakeTimeProvider _time = new(s_boot);
+
+    /// <inheritdoc/>
+    public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
+
+    /// <summary>A clock still unsynchronised after the sync wait stops start-up with a check failure that names the key (SC-017).</summary>
+    [Fact]
+    public async Task StartAsync_ClockUnsynchronisedPastSyncWait_ThrowsCheckFailureNamingKeyAsync()
+    {
+        // Arrange
+        FakeTimeSyncProbe probe = new(this._time);
+        probe.Script([.. Enumerable.Repeat(TimeSyncStatus.Unsynchronised, 10)]);
+        StartupChecks checks = this.Create(probe);
+
+        // Act
+        Task start = checks.StartAsync(TestContext.Current.CancellationToken);
+        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, s_poll, s_pumpLimit);
+
+        // Assert
+        StartupCheckException ex = await Assert.ThrowsAsync<StartupCheckException>(() => start);
+        Assert.Contains(SyncWaitKey, ex.Message, StringComparison.Ordinal);
+        Assert.Equal(5, probe.Calls.Count);
+        Assert.Equal(s_boot.AddSeconds(20), probe.Calls[^1]);
+    }
+
+    /// <summary>A probe that never completes is cut at the sync wait, and start-up stops with a check failure that names the key.</summary>
+    [Fact]
+    public async Task StartAsync_ProbeNeverCompletes_ThrowsCheckFailureAtSyncWaitAsync()
+    {
+        // Arrange
+        HangingProbe probe = new();
+        StartupChecks checks = this.Create(probe);
+
+        // Act
+        Task start = checks.StartAsync(TestContext.Current.CancellationToken);
+        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, s_poll, s_pumpLimit);
+
+        // Assert
+        StartupCheckException ex = await Assert.ThrowsAsync<StartupCheckException>(() => start);
+        Assert.Contains(SyncWaitKey, ex.Message, StringComparison.Ordinal);
+        Assert.Equal(1, probe.Calls);
+        Assert.Equal(s_boot.AddSeconds(20), this._time.GetUtcNow());
+    }
+
+    /// <summary>With the OS seam set to Linux, the registered clock-sync probe is the <c>timedatectl</c> probe.</summary>
+    [Fact]
+    public void AddDirector_OnLinux_RegistersTimedatectlProbe()
+    {
+        // Arrange
+        WebApplicationBuilder builder = HostTestConfig.CreateBuilder(DirectorTestHost.ValidConfig(this._stateRoot, s_speech));
+
+        // Act
+        builder.AddDirector(isLinux: true);
+
+        // Assert
+        ServiceDescriptor probe = Assert.Single(builder.Services, d => d.ServiceType == typeof(ITimeSyncProbe));
+        Assert.Equal(typeof(TimedatectlTimeSyncProbe), probe.ImplementationType);
+    }
+
+    /// <summary>With the OS seam set to another OS, the registered clock-sync probe is the unchecked probe.</summary>
+    [Fact]
+    public void AddDirector_OnOtherOs_RegistersUncheckedProbe()
+    {
+        // Arrange
+        WebApplicationBuilder builder = HostTestConfig.CreateBuilder(DirectorTestHost.ValidConfig(this._stateRoot, s_speech));
+
+        // Act
+        builder.AddDirector(isLinux: false);
+
+        // Assert
+        ServiceDescriptor probe = Assert.Single(builder.Services, d => d.ServiceType == typeof(ITimeSyncProbe));
+        Assert.Equal(typeof(UncheckedTimeSyncProbe), probe.ImplementationType);
+    }
+
+    /// <summary>A clock that becomes synchronised within the bound lets start-up go on.</summary>
+    [Fact]
+    public async Task StartAsync_ClockSynchronisedWithinBound_CompletesAsync()
+    {
+        // Arrange
+        FakeTimeSyncProbe probe = new(this._time);
+        probe.Script(TimeSyncStatus.Unsynchronised, TimeSyncStatus.Unsynchronised, TimeSyncStatus.Synchronised);
+        StartupChecks checks = this.Create(probe);
+
+        // Act
+        Task start = checks.StartAsync(TestContext.Current.CancellationToken);
+        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, s_poll, s_pumpLimit);
+
+        // Assert
+        await start.ConfigureAwait(true);
+        Assert.Equal(3, probe.Calls.Count);
+    }
+
+    /// <summary>The probe is polled every sync poll interval.</summary>
+    [Fact]
+    public async Task StartAsync_UnsynchronisedClock_ProbesEverySyncPollIntervalAsync()
+    {
+        // Arrange
+        FakeTimeSyncProbe probe = new(this._time);
+        probe.Script(TimeSyncStatus.Unsynchronised, TimeSyncStatus.Unsynchronised, TimeSyncStatus.Unsynchronised);
+        StartupChecks checks = this.Create(probe);
+
+        // Act
+        Task start = checks.StartAsync(TestContext.Current.CancellationToken);
+        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, TimeSpan.FromSeconds(1), s_pumpLimit);
+
+        // Assert
+        await start.ConfigureAwait(true);
+        Assert.Equal([s_boot, s_boot.AddSeconds(5), s_boot.AddSeconds(10), s_boot.AddSeconds(15)], probe.Calls);
+    }
+
+    /// <summary>The unchecked probe logs "not checked" with the OS name, and start-up goes on (plan.md Complexity Tracking).</summary>
+    [Fact]
+    public async Task StartAsync_UncheckedProbe_LogsNotCheckedWithOsNameAndCompletesAsync()
+    {
+        // Arrange
+        ListLoggerProvider logs = new();
+        using ILoggerFactory factory = LoggerFactory.Create(logging => logging.AddProvider(logs));
+        UncheckedTimeSyncProbe probe = new(factory.CreateLogger<UncheckedTimeSyncProbe>());
+        StartupChecks checks = this.Create(probe);
+        string os = OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : OperatingSystem.IsLinux() ? "Linux" : "other";
+
+        // Act
+        await checks.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        string line = Assert.Single(logs.Messages);
+        Assert.Contains("not checked", line, StringComparison.Ordinal);
+        Assert.Contains(os, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>In the host, the checks finish before any other director hosted service starts.</summary>
+    [Fact]
+    public async Task Start_Host_ChecksFinishBeforeOtherHostedServicesStartAsync()
+    {
+        // Arrange
+        ConcurrentQueue<string> order = new();
+        FakeTimeSyncProbe probe = new(this._time);
+        probe.Script(TimeSyncStatus.Unsynchronised);
+        Task<DirectorTestHost> starting = DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            this._time,
+            configure: builder =>
+            {
+                builder.Services.AddSingleton<ITimeSyncProbe>(new RecordingProbe(probe, order));
+                builder.Services.AddHostedService(_ => new RecordingService(order));
+            });
+
+        // Act
+        await ClockPump.AdvanceUntilAsync(this._time, () => starting.IsCompleted, s_poll, s_pumpLimit);
+        using DirectorTestHost host = await starting.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(["probe Unsynchronised", "probe Synchronised", "service"], order);
+    }
+
+    /// <summary>Through the start-up exit, a clock never synchronised ends the director with exit code 78 and names the key.</summary>
+    [Fact]
+    public async Task RunStartup_ClockNeverSynchronised_Exits78AndNamesKeyAsync()
+    {
+        // Arrange
+        FakeTimeSyncProbe probe = new(this._time);
+        probe.Script([.. Enumerable.Repeat(TimeSyncStatus.Unsynchronised, 100)]);
+        Dictionary<string, string?> values = DirectorTestHost.ValidConfig(this._stateRoot, s_speech);
+        values[SyncWaitKey] = "00:00:20";
+
+        // Act
+        Task<(int ExitCode, IReadOnlyCollection<string> Errors)> run = DirectorTestHost.RunStartupAsync(values, builder =>
+        {
+            builder.Services.AddSingleton<TimeProvider>(this._time);
+            builder.Services.AddSingleton<ITimeSyncProbe>(probe);
+        });
+        await ClockPump.AdvanceUntilAsync(this._time, () => run.IsCompleted, s_poll, s_pumpLimit);
+        (int exitCode, IReadOnlyCollection<string> errors) = await run.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(errors, line => line.StartsWith("Start-up check failed", StringComparison.Ordinal) && line.Contains(SyncWaitKey, StringComparison.Ordinal));
+    }
+
+    private StartupChecks Create(ITimeSyncProbe probe)
+    {
+        Dictionary<string, string?> values = DirectorTestHost.ValidConfig(this._stateRoot, s_speech);
+        values[SyncWaitKey] = "00:00:20";
+        values[SyncPollIntervalKey] = "00:00:05";
+        ProgrammeSettings settings = new();
+        Assert.Empty(settings.Populate(new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
+        return new StartupChecks(probe, Options.Create(settings), this._time, NullLogger<StartupChecks>.Instance);
+    }
+
+    /// <summary>A probe that never completes until its token is cancelled.</summary>
+    private sealed class HangingProbe : ITimeSyncProbe
+    {
+        private int _calls;
+
+        public int Calls => Volatile.Read(ref this._calls);
+
+        public async Task<TimeSyncStatus> ProbeAsync(CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref this._calls);
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            return TimeSyncStatus.Synchronised;
+        }
+    }
+
+    /// <summary>Wraps a probe and records each answer in the shared order.</summary>
+    private sealed class RecordingProbe(FakeTimeSyncProbe inner, ConcurrentQueue<string> order) : ITimeSyncProbe
+    {
+        public async Task<TimeSyncStatus> ProbeAsync(CancellationToken cancellationToken)
+        {
+            TimeSyncStatus status = await inner.ProbeAsync(cancellationToken).ConfigureAwait(false);
+            order.Enqueue($"probe {status}");
+            return status;
+        }
+    }
+
+    /// <summary>A hosted service registered after the director's own; it records its start in the shared order.</summary>
+    private sealed class RecordingService(ConcurrentQueue<string> order) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            order.Enqueue("service");
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+}

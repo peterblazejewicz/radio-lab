@@ -1,14 +1,12 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Text.Json;
 using LabRadio.Director.Host;
-using LabRadio.Director.Host.Ident;
-using LabRadio.Director.Host.Playback;
+using LabRadio.Director.Host.Playout;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 
-namespace LabRadio.Tests.Director;
+namespace LabRadio.Tests.Playout;
 
 /// <summary>Tests for the choice of the audio player by OS (FR-016, research.md R7).</summary>
 public sealed class PlayerSelectionTests : IAsyncLifetime
@@ -109,38 +107,5 @@ public sealed class PlayerSelectionTests : IAsyncLifetime
         Assert.Empty(runner.Starts);
         string line = Assert.Single(host.Logs.Messages, m => m.Contains("No audio player for this OS", StringComparison.Ordinal));
         Assert.Contains("(" + os + ")", line, StringComparison.Ordinal);
-    }
-
-    /// <summary>Through the ident route the no-player provider gives failed, sink_unavailable and starts no process.</summary>
-    [Fact]
-    public async Task Ident_OnOtherOs_ReportsSinkUnavailableAndStartsNoProcessAsync()
-    {
-        // Arrange
-        FakeAudioPlayer runner = new();
-        using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, runner, isLinux: false).ConfigureAwait(true);
-
-        // Act
-        using HttpResponseMessage response = await host.PostIdentAsync();
-        using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-
-        // Assert
-        Assert.Equal("failed", body.RootElement.GetProperty("outcome").GetString());
-        Assert.Equal("sink_unavailable", body.RootElement.GetProperty("reason").GetString());
-        Assert.Empty(runner.Starts);
-    }
-
-    /// <summary>The ident service depends on the player interface, not on a player class.</summary>
-    [Fact]
-    public void IdentService_Constructor_TakesAudioPlayerInterface()
-    {
-        // Arrange
-        Type[] parameters = [.. typeof(IdentService).GetConstructors().Single().GetParameters().Select(p => p.ParameterType)];
-
-        // Act
-        bool takesInterface = parameters.Contains(typeof(IAudioPlayer));
-
-        // Assert
-        Assert.True(takesInterface);
-        Assert.DoesNotContain(typeof(PwPlayPlayer), parameters);
     }
 }

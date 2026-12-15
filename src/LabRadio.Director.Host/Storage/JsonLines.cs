@@ -1,0 +1,99 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Text.Json;
+using LabRadio.Contracts;
+
+namespace LabRadio.Director.Host.Storage;
+
+/// <summary>Appends and reads JSONL files of the state root (contracts/state-root.md "Write rules"). One writer per file.</summary>
+internal static class JsonLines
+{
+    private const byte NewLine = (byte)'\n';
+
+    /// <summary>Appends one JSON object and <c>\n</c>, then flushes to disk. A file that does not end with <c>\n</c> gets <c>\n</c> first.</summary>
+    /// <typeparam name="T">The record type.</typeparam>
+    /// <param name="path">The file path; its folder is created when missing.</param>
+    /// <param name="record">The record.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A task that completes when the line is on disk.</returns>
+    public static async Task AppendAsync<T>(string path, T record, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(record, RecordJson.Options);
+        FileStream stream = new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, bufferSize: 4096, useAsync: true);
+        await using (stream.ConfigureAwait(false))
+        {
+            bool torn = false;
+            if (stream.Length > 0)
+            {
+                stream.Seek(-1, SeekOrigin.End);
+                torn = stream.ReadByte() != NewLine;
+            }
+
+            stream.Seek(0, SeekOrigin.End);
+            if (torn)
+            {
+                stream.WriteByte(NewLine);
+            }
+
+            await stream.WriteAsync(json, cancellationToken).ConfigureAwait(false);
+            stream.WriteByte(NewLine);
+            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            stream.Flush(flushToDisk: true);
+        }
+    }
+
+    /// <summary>Reads every record; unknown fields are ignored, blank lines are passed over, and a line that does not parse is skipped and counted in one log line without its content.</summary>
+    /// <typeparam name="T">The record type.</typeparam>
+    /// <param name="path">The file path.</param>
+    /// <param name="logger">The logger of the skipped-line count.</param>
+    /// <returns>The records in file order; empty when the file does not exist.</returns>
+    public static IReadOnlyList<T> Read<T>(string path, ILogger logger)
+        where T : class
+    {
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        List<T> records = [];
+        int skipped = 0;
+        using (StreamReader reader = new(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
+        {
+            while (reader.ReadLine() is string line)
+            {
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
+
+                T? record = null;
+                try
+                {
+                    record = JsonSerializer.Deserialize<T>(line, RecordJson.Options);
+                }
+                catch (JsonException)
+                {
+                    // Counted below; the content is never logged.
+                }
+
+                if (record is null)
+                {
+                    skipped++;
+                }
+                else
+                {
+                    records.Add(record);
+                }
+            }
+        }
+
+        if (skipped > 0)
+        {
+            logger.LogWarning("{File}: skipped {Count} line(s) that do not parse.", Path.GetFileName(path), skipped);
+        }
+
+        return records;
+    }
+}

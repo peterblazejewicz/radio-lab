@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using LabRadio.Director.Host;
+using LabRadio.Director.Host.Speech;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using OpenTelemetry.Trace;
@@ -13,9 +15,9 @@ public sealed class TracePropagationTests
 {
     private const string ActivitySourceName = "labradio.director";
 
-    /// <summary>An ident call gives one trace id across the director host and the fake speech server.</summary>
+    /// <summary>A <c>speak</c> call under a director activity gives one trace id across the director host and the fake speech server.</summary>
     [Fact]
-    public async Task PostIdent_Call_GivesOneTraceIdAcrossDirectorHostAndFakeSpeechServerAsync()
+    public async Task Speak_CallUnderDirectorActivity_GivesOneTraceIdAcrossDirectorHostAndFakeSpeechServerAsync()
     {
         // Arrange
         List<Activity> exported = [];
@@ -25,20 +27,24 @@ public sealed class TracePropagationTests
             new FakeAudioPlayer(),
             configure: b => b.Services.ConfigureOpenTelemetryTracerProvider(t => t.AddInMemoryExporter(exported))).ConfigureAwait(true);
 
+        SpeechClient client = host.Services.GetRequiredService<SpeechClient>();
+
         // Act
-        using HttpResponseMessage response = await host.PostIdentAsync();
-        string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        SpeechCallResult result;
+        using (Activity? activity = DirectorApp.Source.StartActivity("trace_probe"))
+        {
+            result = await client.SpeakAsync("A trace probe.", TestContext.Current.CancellationToken);
+        }
 
         // Assert
-        Assert.Equal("""{"outcome":"played"}""", body);
+        Assert.Equal(SpeechCallStatus.Ok, result.Status);
         SpeechCall call = Assert.Single(speech.Calls);
         Assert.NotNull(call.TraceId);
         ActivityTraceId trace = ActivityTraceId.CreateFromString(call.TraceId);
         Activity[] spans = await WaitForSpansAsync(host, exported, trace);
 
-        Activity root = Assert.Single(spans, a => a.Source.Name == "Microsoft.AspNetCore" && a.ParentSpanId == default);
-        Activity ident = Assert.Single(spans, a => a.Source.Name == ActivitySourceName);
-        Assert.Equal(root.SpanId, ident.ParentSpanId);
+        Activity root = Assert.Single(spans, a => a.ParentSpanId == default);
+        Assert.Equal(ActivitySourceName, root.Source.Name);
 
         // The speech server's request span is a child of the director's outgoing HTTP call: the trace context crossed the hop.
         Activity[] outgoing = [.. spans.Where(a => a.Kind == ActivityKind.Client && a.Source.Name == "System.Net.Http")];
@@ -57,9 +63,8 @@ public sealed class TracePropagationTests
         {
             provider.ForceFlush(1000);
             Activity[] spans = Snapshot(exported, trace);
-            if (spans.Any(a => a.Source.Name == "Microsoft.AspNetCore" && a.ParentSpanId == default)
-                && spans.Count(a => a.Source.Name == "Microsoft.AspNetCore") >= 3
-                && spans.Any(a => a.Source.Name == ActivitySourceName))
+            if (spans.Any(a => a.Source.Name == ActivitySourceName && a.ParentSpanId == default)
+                && spans.Any(a => a.Source.Name == "Microsoft.AspNetCore" && a.ParentSpanId != default))
             {
                 return spans;
             }

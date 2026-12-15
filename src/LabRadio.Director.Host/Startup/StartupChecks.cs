@@ -1,0 +1,66 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using LabRadio.Director.Host.Configuration;
+using LabRadio.ServiceDefaults.Hosting;
+using Microsoft.Extensions.Options;
+
+namespace LabRadio.Director.Host.Startup;
+
+/// <summary>
+/// The start-up checks that read data, registered as the first hosted service so they finish before anything is
+/// scheduled (research.md R25). M1 phase 2: the clock-sync wait. A failure throws <see cref="StartupCheckException"/> (exit 78).
+/// </summary>
+/// <param name="probe">The clock-sync probe.</param>
+/// <param name="settings">The programme and clock settings.</param>
+/// <param name="time">The clock.</param>
+/// <param name="logger">The logger.</param>
+internal sealed class StartupChecks(ITimeSyncProbe probe, IOptions<ProgrammeSettings> settings, TimeProvider time, ILogger<StartupChecks> logger) : IHostedService
+{
+    /// <inheritdoc/>
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        ProgrammeSettings clock = settings.Value;
+        DateTimeOffset deadline = time.GetUtcNow() + clock.SyncWait;
+        while (true)
+        {
+            TimeSyncStatus status = await this.ProbeUntilAsync(deadline, cancellationToken).ConfigureAwait(false);
+            if (status == TimeSyncStatus.Synchronised)
+            {
+                logger.LogInformation("Clock sync check passed.");
+                return;
+            }
+
+            if (status == TimeSyncStatus.NotChecked)
+            {
+                return;
+            }
+
+            if (time.GetUtcNow() >= deadline)
+            {
+                throw new StartupCheckException($"The clock is not synchronised within {ProgrammeSettings.SyncWaitKey}.");
+            }
+
+            await Task.Delay(clock.SyncPollInterval, time, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc/>
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>Probes once, cut at the deadline; a cut probe counts as unsynchronised.</summary>
+    private async Task<TimeSyncStatus> ProbeUntilAsync(DateTimeOffset deadline, CancellationToken cancellationToken)
+    {
+        TimeSpan remaining = deadline - time.GetUtcNow();
+        using CancellationTokenSource timeout = new(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, time);
+        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        try
+        {
+            return await probe.ProbeAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return TimeSyncStatus.Unsynchronised;
+        }
+    }
+}

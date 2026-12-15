@@ -3,7 +3,7 @@
 
 using System.Buffers.Binary;
 
-namespace LabRadio.Director.Host.Playback;
+namespace LabRadio.Director.Host.Playout;
 
 /// <summary>A silent WAV in the format of the speech audio: 24 kHz, mono, 16-bit PCM.</summary>
 internal static class SilenceWav

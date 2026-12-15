@@ -33,6 +33,7 @@ internal sealed class DirectorSettings
 
     private static readonly TimeSpan s_maxBudget = TimeSpan.FromSeconds(300);
     private static readonly TimeSpan s_maxDownloadTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan s_minLeadIn = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan s_maxLeadIn = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan s_minMargin = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan s_maxMargin = TimeSpan.FromSeconds(30);
@@ -49,7 +50,7 @@ internal sealed class DirectorSettings
     /// <summary>Gets the timeout of one audio download (at most 60 s; less than <see cref="CallBudget"/>).</summary>
     public TimeSpan DownloadTimeout { get; private set; }
 
-    /// <summary>Gets the silent lead-in (0 to 3 s).</summary>
+    /// <summary>Gets the silent lead-in (0.1 to 3 s; the readiness probe plays it alone, so it is never empty).</summary>
     public TimeSpan LeadIn { get; private set; }
 
     /// <summary>Gets the time a play may take beyond the lead-in and the audio (1 to 30 s): player start-up and sink latency.</summary>
@@ -103,13 +104,13 @@ internal sealed class DirectorSettings
             failures.Add($"{DownloadTimeoutKey} must be less than {CallBudgetKey}.");
         }
 
-        if (TryDuration(configuration[LeadInKey], out TimeSpan leadIn) && leadIn >= TimeSpan.Zero && leadIn <= s_maxLeadIn)
+        if (TryDuration(configuration[LeadInKey], out TimeSpan leadIn) && leadIn >= s_minLeadIn && leadIn <= s_maxLeadIn)
         {
             this.LeadIn = leadIn;
         }
         else
         {
-            failures.Add($"{LeadInKey} is missing or not a duration (hh:mm:ss) from 0 to {s_maxLeadIn.TotalSeconds:0} s.");
+            failures.Add($"{LeadInKey} is missing or not a duration (hh:mm:ss) from {s_minLeadIn.TotalSeconds:0.0} to {s_maxLeadIn.TotalSeconds:0} s.");
         }
 
         if (TryDuration(configuration[MarginKey], out TimeSpan margin) && margin >= s_minMargin && margin <= s_maxMargin)
@@ -140,6 +141,24 @@ internal sealed class DirectorSettings
         text is { Length: > 0 and <= MaxSinkLength }
         && text[0] != '-'
         && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or ':');
+
+    /// <summary>Reads a duration (<c>hh:mm:ss</c>, invariant culture) within an inclusive range, or adds a failure that names the key.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="key">The key.</param>
+    /// <param name="min">The smallest valid value.</param>
+    /// <param name="max">The largest valid value.</param>
+    /// <param name="failures">The failure messages.</param>
+    /// <returns>The value, or null when it is missing or invalid.</returns>
+    internal static TimeSpan? ReadDuration(IConfiguration configuration, string key, TimeSpan min, TimeSpan max, List<string> failures)
+    {
+        if (TryDuration(configuration[key], out TimeSpan value) && value >= min && value <= max)
+        {
+            return value;
+        }
+
+        failures.Add($"{key} is missing or not a duration (hh:mm:ss) from {min.TotalSeconds:0.###} to {max.TotalSeconds:0.###} s.");
+        return null;
+    }
 
     private static bool TryDuration(string? text, out TimeSpan value)
     {

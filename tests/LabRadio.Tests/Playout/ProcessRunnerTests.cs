@@ -3,11 +3,11 @@
 
 using System.ComponentModel;
 using System.Diagnostics;
-using LabRadio.Director.Host.Playback;
+using LabRadio.Director.Host.Playout;
 
-namespace LabRadio.Tests.Director;
+namespace LabRadio.Tests.Playout;
 
-/// <summary>Tests for the real process runner: exit code, cleared environment, kill on cancel, failed start (FR-016).</summary>
+/// <summary>Tests for the real process runner: exit code, cleared environment, kill on cancel, failed start (FR-016), bounded standard output (research.md R25).</summary>
 public sealed class ProcessRunnerTests
 {
     private const int FailureExitCode = 7;
@@ -112,6 +112,41 @@ public sealed class ProcessRunnerTests
 
         // Assert
         await Assert.ThrowsAsync<Win32Exception>(() => run).ConfigureAwait(true);
+    }
+
+    /// <summary>Standard output is returned with its exit code.</summary>
+    [Fact]
+    public async Task RunForOutputAsync_ShortOutput_ReturnsOutputAndExitCodeAsync()
+    {
+        // Arrange
+        ProcessRunner runner = new();
+        (string file, string[] arguments) = Shell($"echo yes& exit {FailureExitCode}", $"echo yes; exit {FailureExitCode}");
+
+        // Act
+        (int code, string output) = await runner.RunForOutputAsync(file, arguments, NoEnvironment, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(FailureExitCode, code);
+        Assert.Equal("yes\n", output);
+    }
+
+    /// <summary>Standard output beyond the bound is truncated, and the program still runs to its exit.</summary>
+    [Fact]
+    public async Task RunForOutputAsync_OutputBeyondBound_IsTruncatedAndProgramRunsToExitAsync()
+    {
+        // Arrange
+        ProcessRunner runner = new();
+        (string file, string[] arguments) = Shell(
+            $"(for /L %i in (1,1,2000) do @echo 0123456789) & exit {SetExitCode}",
+            $"i=0; while [ $i -lt 2000 ]; do echo 0123456789; i=$((i+1)); done; exit {SetExitCode}");
+
+        // Act
+        (int code, string output) = await runner.RunForOutputAsync(file, arguments, NoEnvironment, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(SetExitCode, code);
+        Assert.Equal(4096, output.Length);
+        Assert.StartsWith("0123456789\n0123456789\n", output, StringComparison.Ordinal);
     }
 
     private static Dictionary<string, string> NoEnvironment => [];

@@ -59,7 +59,7 @@ public static class TelemetryExtensions
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.Clear().AddService(serviceName).AddTelemetrySdk())
             .WithTracing(tracing => tracing.AddSource(sources).AddOtlpExporter(ConfigureOtlp))
-            .WithLogging(logging => logging.AddOtlpExporter(ConfigureOtlp));
+            .WithLogging(logging => logging.AddOtlpExporter(ConfigureOtlp), options => options.IncludeScopes = true);
         return builder;
     }
 }

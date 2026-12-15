@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
-using LabRadio.Director.Host.Playback;
+using LabRadio.Director.Host.Playout;
 
 namespace LabRadio.Tests.Fakes;
 
@@ -14,11 +14,11 @@ namespace LabRadio.Tests.Fakes;
 /// <param name="Token">The token the player got; cancelling it kills the child.</param>
 internal sealed record PlayerStart(string FileName, IReadOnlyList<string> Arguments, IReadOnlyDictionary<string, string> Environment, long FileLength, CancellationToken Token);
 
-/// <summary>A fake process runner: records each start and returns scripted exit codes, throws, or runs until killed.</summary>
+/// <summary>A fake process runner: records each start and returns scripted exit codes and output, throws, or runs until killed.</summary>
 internal sealed class FakeAudioPlayer : IProcessRunner
 {
     private readonly ConcurrentQueue<PlayerStart> _starts = new();
-    private readonly ConcurrentQueue<Func<CancellationToken, Task<int>>> _script = new();
+    private readonly ConcurrentQueue<Func<CancellationToken, Task<(int ExitCode, string Output)>>> _script = new();
     private readonly TaskCompletionSource _hung = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Gets the starts so far, in order.</summary>
@@ -26,7 +26,12 @@ internal sealed class FakeAudioPlayer : IProcessRunner
 
     /// <summary>Queues an exit code for the next start.</summary>
     /// <param name="exitCode">The exit code.</param>
-    public void ExitWith(int exitCode) => this._script.Enqueue(_ => Task.FromResult(exitCode));
+    public void ExitWith(int exitCode) => this.Print(string.Empty, exitCode);
+
+    /// <summary>Queues standard output and an exit code for the next start.</summary>
+    /// <param name="output">The standard output, as the bounded-output method returns it.</param>
+    /// <param name="exitCode">The exit code.</param>
+    public void Print(string output, int exitCode) => this._script.Enqueue(_ => Task.FromResult((exitCode, output)));
 
     /// <summary>Queues a failure to start for the next start.</summary>
     public void FailToStart() => this._script.Enqueue(_ => throw new System.ComponentModel.Win32Exception("The program cannot start."));
@@ -36,7 +41,7 @@ internal sealed class FakeAudioPlayer : IProcessRunner
     {
         this._hung.TrySetResult();
         await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
-        return 0;
+        return (0, string.Empty);
     });
 
     /// <summary>Waits until a hanging start has begun.</summary>
@@ -45,11 +50,15 @@ internal sealed class FakeAudioPlayer : IProcessRunner
     public Task WaitForHangAsync(CancellationToken cancellationToken) => this._hung.Task.WaitAsync(cancellationToken);
 
     /// <inheritdoc/>
-    public Task<int> RunAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
+    public async Task<int> RunAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken) =>
+        (await this.RunForOutputAsync(fileName, arguments, environment, cancellationToken).ConfigureAwait(false)).ExitCode;
+
+    /// <inheritdoc/>
+    public Task<(int ExitCode, string Output)> RunForOutputAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
     {
         string? file = arguments.Count > 0 ? arguments[^1] : null;
         long length = file is not null && File.Exists(file) ? new FileInfo(file).Length : -1;
         this._starts.Enqueue(new PlayerStart(fileName, [.. arguments], new Dictionary<string, string>(environment), length, cancellationToken));
-        return this._script.TryDequeue(out Func<CancellationToken, Task<int>>? next) ? next(cancellationToken) : Task.FromResult(0);
+        return this._script.TryDequeue(out Func<CancellationToken, Task<(int ExitCode, string Output)>>? next) ? next(cancellationToken) : Task.FromResult((0, string.Empty));
     }
 }

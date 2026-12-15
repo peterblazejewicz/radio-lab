@@ -1,0 +1,116 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using LabRadio.Contracts;
+using LabRadio.Director.Host.Speech;
+using LabRadio.Director.Host.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace LabRadio.Tests.Storage;
+
+/// <summary>Tests for the atomic JSON write and the start-up clean-up of the state root (FR-041, SC-018; contracts/state-root.md).</summary>
+public sealed class AtomicFileTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("labradio-atomic-").FullName;
+
+    /// <inheritdoc/>
+    public void Dispose() => Directory.Delete(this._folder, recursive: true);
+
+    /// <summary>A written value reads back whole, and the folder is created on first write.</summary>
+    [Fact]
+    public async Task WriteJsonAsync_Value_ReadsBackWholeAsync()
+    {
+        // Arrange
+        string path = Path.Combine(this._folder, "news", "brief.json");
+
+        // Act
+        await AtomicFile.WriteJsonAsync(path, new Brief("a", "b"), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new Brief("a", "b"), await AtomicFile.ReadJsonAsync<Brief>(path, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(path + ".tmp"));
+    }
+
+    /// <summary>A write cut before the rename leaves the old file whole (SC-018: write cut before the rename).</summary>
+    [Fact]
+    public async Task WriteAsync_CutBeforeRename_LeavesOldFileWholeAsync()
+    {
+        // Arrange
+        string path = Path.Combine(this._folder, "items.json");
+        const string Old = """{"item_id":"old","text":"whole"}""";
+        await File.WriteAllTextAsync(path, Old, TestContext.Current.CancellationToken);
+
+        // Act
+        IOException ex = await Assert.ThrowsAsync<IOException>(() => AtomicFile.WriteAsync(
+            path,
+            async (stream, cancellationToken) =>
+            {
+                await stream.WriteAsync("""{"item_id":"new","te"""u8.ToArray(), cancellationToken).ConfigureAwait(false);
+                throw new IOException("cut");
+            },
+            TestContext.Current.CancellationToken));
+
+        // Assert
+        Assert.Equal("cut", ex.Message);
+        Assert.Equal(Old, await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>The temporary file is <c>&lt;name&gt;.tmp</c> in the same folder.</summary>
+    [Fact]
+    public async Task WriteAsync_TemporaryFile_IsNameDotTmpInSameFolderAsync()
+    {
+        // Arrange
+        string path = Path.Combine(this._folder, "items.json");
+        string? written = null;
+
+        // Act
+        await AtomicFile.WriteAsync(
+            path,
+            (stream, cancellationToken) =>
+            {
+                written = ((FileStream)stream).Name;
+                return stream.WriteAsync("{}"u8.ToArray(), cancellationToken).AsTask();
+            },
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(Path.Combine(this._folder, "items.json.tmp"), written);
+        Assert.Equal("{}", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>At start-up every <c>*.tmp</c> file of the state root and every <c>*.part</c> file of the audio folder is deleted; other files stay.</summary>
+    [Fact]
+    public async Task StartAsync_TempAndPartFiles_AreDeletedAndOtherFilesStayAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._folder);
+        Directory.CreateDirectory(paths.Audio);
+        Directory.CreateDirectory(Path.Combine(this._folder, "news"));
+        string[] deleted =
+        [
+            Path.Combine(this._folder, "news", "last-good-bulletin.json.tmp"),
+            Path.Combine(this._folder, "top.json.tmp"),
+            Path.Combine(paths.Audio, new string('e', 64) + ".part"),
+        ];
+        string[] kept =
+        [
+            Path.Combine(this._folder, "news", "last-good-bulletin.json"),
+            Path.Combine(paths.Audio, new string('e', 64) + ".wav"),
+        ];
+        foreach (string file in deleted.Concat(kept))
+        {
+            await File.WriteAllBytesAsync(file, [1], TestContext.Current.CancellationToken);
+        }
+
+        using HttpClient http = new();
+        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
+        TempFileCleanup cleanup = new(paths, downloader);
+
+        // Act
+        await cleanup.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.All(deleted, file => Assert.False(File.Exists(file), file));
+        Assert.All(kept, file => Assert.True(File.Exists(file), file));
+    }
+}

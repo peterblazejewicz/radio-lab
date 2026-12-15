@@ -1,0 +1,346 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Text.Json;
+using LabRadio.Contracts;
+
+namespace LabRadio.Tests.Contracts;
+
+/// <summary>
+/// Round-trip tests of the M1 handoff records through <see cref="RecordJson"/> (FR-042, SC-018): snake_case names,
+/// snake_case string enums and UTC times with offset <c>+00:00</c>. The expected JSON is written as literals.
+/// </summary>
+public sealed class HandoffRecordTests
+{
+    private const string ItemId = "https://news.example/articles/1";
+    private const string AudioKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private static readonly DateTimeOffset s_start = new(2026, 12, 15, 7, 0, 0, TimeSpan.Zero);
+
+    /// <summary>A feed item round-trips with its field names and UTC times.</summary>
+    [Fact]
+    public void FeedItem_RoundTrip_KeepsSnakeCaseFieldsAndUtcTimes()
+    {
+        // Arrange
+        FeedItem item = new(ItemId, "mainichi-en", "The Mainichi", "Invented title", "Invented lead.", s_start.AddMinutes(-30), s_start.AddMinutes(-15), ItemId + "#top");
+        const string Expected = """{"item_id":"https://news.example/articles/1","feed_id":"mainichi-en","source_name":"The Mainichi","title":"Invented title","lead":"Invented lead.","published_at":"2026-12-15T06:30:00+00:00","fetched_at":"2026-12-15T06:45:00+00:00","url":"https://news.example/articles/1#top"}""";
+
+        // Act
+        string json = JsonSerializer.Serialize(item, RecordJson.Options);
+        FeedItem back = JsonSerializer.Deserialize<FeedItem>(json, RecordJson.Options)!;
+
+        // Assert
+        Assert.Equal(Expected, json);
+        Assert.Equal(item, back);
+    }
+
+    /// <summary>A feed item without a published time writes null.</summary>
+    [Fact]
+    public void FeedItem_NoPublishedTime_WritesNull()
+    {
+        // Arrange
+        FeedItem item = new(ItemId, "mainichi-en", "The Mainichi", "Invented title", string.Empty, null, s_start, ItemId);
+
+        // Act
+        string json = JsonSerializer.Serialize(item, RecordJson.Options);
+
+        // Assert
+        Assert.Contains("\"published_at\":null", json, StringComparison.Ordinal);
+        Assert.Null(JsonSerializer.Deserialize<FeedItem>(json, RecordJson.Options)!.PublishedAt);
+    }
+
+    /// <summary>A time with a non-zero offset is written in UTC with offset <c>+00:00</c> (data-model.md).</summary>
+    [Fact]
+    public void GateResult_TimeWithOffset_IsWrittenInUtc()
+    {
+        // Arrange
+        DateTimeOffset tokyo = new(2026, 12, 15, 15, 47, 0, TimeSpan.FromHours(9));
+        GateResult result = new(ItemId, GateVerdict.Pass, null, null, 0, "2026-12-15", "mainichi-en", tokyo);
+
+        // Act
+        string json = JsonSerializer.Serialize(result, RecordJson.Options);
+
+        // Assert
+        Assert.Contains("\"at\":\"2026-12-15T06:47:00+00:00\"", json, StringComparison.Ordinal);
+        Assert.Equal(tokyo, JsonSerializer.Deserialize<GateResult>(json, RecordJson.Options)!.At);
+    }
+
+    /// <summary>A nullable time with a non-zero offset is written in UTC with offset <c>+00:00</c>.</summary>
+    [Fact]
+    public void FeedItem_PublishedAtWithOffset_IsWrittenInUtc()
+    {
+        // Arrange
+        FeedItem item = new(ItemId, "mainichi-en", "The Mainichi", "Invented title", string.Empty, new DateTimeOffset(2026, 12, 15, 15, 30, 0, TimeSpan.FromHours(9)), s_start, ItemId);
+
+        // Act
+        string json = JsonSerializer.Serialize(item, RecordJson.Options);
+
+        // Assert
+        Assert.Contains("\"published_at\":\"2026-12-15T06:30:00+00:00\"", json, StringComparison.Ordinal);
+    }
+
+    /// <summary>A brief round-trips with its two fields.</summary>
+    [Fact]
+    public void Brief_RoundTrip_KeepsSnakeCaseFields()
+    {
+        // Arrange
+        Brief brief = new(ItemId, "An invented brief.");
+        const string Expected = """{"item_id":"https://news.example/articles/1","text":"An invented brief."}""";
+
+        // Act
+        string json = JsonSerializer.Serialize(brief, RecordJson.Options);
+        Brief back = JsonSerializer.Deserialize<Brief>(json, RecordJson.Options)!;
+
+        // Assert
+        Assert.Equal(Expected, json);
+        Assert.Equal(brief, back);
+    }
+
+    /// <summary>A gate result round-trips with its verdict and rule as snake_case strings.</summary>
+    [Fact]
+    public void GateResult_RoundTrip_KeepsSnakeCaseEnumsAndUtcTime()
+    {
+        // Arrange
+        GateResult result = new(ItemId, GateVerdict.Drop, GateRule.Number, "two decades", 3, "2026-12-15", "mainichi-en", s_start.AddMinutes(-13));
+        const string Expected = """{"item_id":"https://news.example/articles/1","verdict":"drop","rule":"number","token":"two decades","overlap_score":3,"programme_id":"2026-12-15","feed_id":"mainichi-en","at":"2026-12-15T06:47:00+00:00"}""";
+
+        // Act
+        string json = JsonSerializer.Serialize(result, RecordJson.Options);
+        GateResult back = JsonSerializer.Deserialize<GateResult>(json, RecordJson.Options)!;
+
+        // Assert
+        Assert.Equal(Expected, json);
+        Assert.Equal(result, back);
+    }
+
+    /// <summary>Every gate verdict and rule has its contract text.</summary>
+    [Theory]
+    [InlineData(GateVerdict.Pass, "\"pass\"")]
+    [InlineData(GateVerdict.Drop, "\"drop\"")]
+    public void GateVerdict_EachValue_HasContractText(GateVerdict verdict, string expected)
+    {
+        // Arrange
+        GateVerdict value = verdict;
+
+        // Act
+        string json = JsonSerializer.Serialize(value, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(expected, json);
+    }
+
+    /// <summary>Every gate rule has its contract text.</summary>
+    [Theory]
+    [InlineData(GateRule.Number, "\"number\"")]
+    [InlineData(GateRule.Name, "\"name\"")]
+    [InlineData(GateRule.Overlap, "\"overlap\"")]
+    [InlineData(GateRule.Empty, "\"empty\"")]
+    public void GateRule_EachValue_HasContractText(GateRule rule, string expected)
+    {
+        // Arrange
+        GateRule value = rule;
+
+        // Act
+        string json = JsonSerializer.Serialize(value, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(expected, json);
+    }
+
+    /// <summary>A segment result round-trips with its entries.</summary>
+    [Fact]
+    public void SegmentResult_RoundTrip_KeepsSnakeCaseFieldsAndEntries()
+    {
+        // Arrange
+        SegmentResult result = new(
+            SegmentKind.News,
+            SegmentStatus.Ready,
+            null,
+            [new SegmentEntry(EntryKind.NewsItem, AudioKey, 3.5, "An invented brief.", "The Mainichi", [ItemId])]);
+        const string Expected = """{"kind":"news","status":"ready","reason":null,"entries":[{"kind":"news_item","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":3.5,"display_text":"An invented brief.","credit":"The Mainichi","ref_ids":["https://news.example/articles/1"]}]}""";
+
+        // Act
+        string json = JsonSerializer.Serialize(result, RecordJson.Options);
+        SegmentResult back = JsonSerializer.Deserialize<SegmentResult>(json, RecordJson.Options)!;
+
+        // Assert
+        Assert.Equal(Expected, json);
+        Assert.Equal(Expected, JsonSerializer.Serialize(back, RecordJson.Options));
+    }
+
+    /// <summary>Every segment status and reason has its contract text.</summary>
+    [Theory]
+    [InlineData(SegmentStatus.Ready, "\"ready\"")]
+    [InlineData(SegmentStatus.Fallback, "\"fallback\"")]
+    [InlineData(SegmentStatus.Omitted, "\"omitted\"")]
+    public void SegmentStatus_EachValue_HasContractText(SegmentStatus status, string expected)
+    {
+        // Arrange
+        SegmentStatus value = status;
+
+        // Act
+        string json = JsonSerializer.Serialize(value, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(expected, json);
+    }
+
+    /// <summary>Every fresh-news failure reason has its contract text.</summary>
+    [Theory]
+    [InlineData(SegmentReason.SpeechUnavailable, "\"speech_unavailable\"")]
+    [InlineData(SegmentReason.WriterUnavailable, "\"writer_unavailable\"")]
+    [InlineData(SegmentReason.ContinuityFailed, "\"continuity_failed\"")]
+    [InlineData(SegmentReason.NoItems, "\"no_items\"")]
+    [InlineData(SegmentReason.AllItemsDropped, "\"all_items_dropped\"")]
+    [InlineData(SegmentReason.BudgetExhausted, "\"budget_exhausted\"")]
+    [InlineData(SegmentReason.ExecutorFailed, "\"executor_failed\"")]
+    public void SegmentReason_EachValue_HasContractText(SegmentReason reason, string expected)
+    {
+        // Arrange
+        SegmentReason value = reason;
+
+        // Act
+        string json = JsonSerializer.Serialize(value, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(expected, json);
+    }
+
+    /// <summary>A running order round-trips with its entries, gaps and gain.</summary>
+    [Fact]
+    public void RunningOrder_RoundTrip_KeepsSnakeCaseFieldsAndUtcTimes()
+    {
+        // Arrange
+        RunningOrder order = new(
+            "2026-12-15.1",
+            s_start,
+            s_start.AddHours(15),
+            [
+                new RunningOrderEntry(0, 0, EntryKind.Ident, AudioKey, 4.25, 0.5, -3, "An invented ident.", null, []),
+                new RunningOrderEntry(1, 1, EntryKind.NewsItem, AudioKey, 3.5, 0, 0, "An invented brief.", "The Mainichi", [ItemId]),
+            ]);
+        const string Expected = """{"programme_id":"2026-12-15.1","start_at":"2026-12-15T07:00:00+00:00","hard_out_at":"2026-12-15T22:00:00+00:00","entries":[{"index":0,"unit":0,"kind":"ident","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":4.25,"gap_after":0.5,"gain_db":-3,"display_text":"An invented ident.","credit":null,"ref_ids":[]},{"index":1,"unit":1,"kind":"news_item","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":3.5,"gap_after":0,"gain_db":0,"display_text":"An invented brief.","credit":"The Mainichi","ref_ids":["https://news.example/articles/1"]}]}""";
+
+        // Act
+        string json = JsonSerializer.Serialize(order, RecordJson.Options);
+        RunningOrder back = JsonSerializer.Deserialize<RunningOrder>(json, RecordJson.Options)!;
+
+        // Assert
+        Assert.Equal(Expected, json);
+        Assert.Equal(Expected, JsonSerializer.Serialize(back, RecordJson.Options));
+    }
+
+    /// <summary>Every entry kind has its contract text.</summary>
+    [Theory]
+    [InlineData(EntryKind.Ident, "\"ident\"")]
+    [InlineData(EntryKind.DateLine, "\"date_line\"")]
+    [InlineData(EntryKind.Attribution, "\"attribution\"")]
+    [InlineData(EntryKind.NewsItem, "\"news_item\"")]
+    [InlineData(EntryKind.SignOff, "\"sign_off\"")]
+    [InlineData(EntryKind.Programme, "\"programme\"")]
+    public void EntryKind_EachValue_HasContractText(EntryKind kind, string expected)
+    {
+        // Arrange
+        EntryKind value = kind;
+
+        // Act
+        string json = JsonSerializer.Serialize(value, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(expected, json);
+    }
+
+    /// <summary>An entry-level as-run record round-trips (contracts/state-root.md example).</summary>
+    [Fact]
+    public void AsRunEntry_EntryRecord_RoundTripsAsContractExample()
+    {
+        // Arrange
+        AsRunEntry entry = new("2026-12-15", 3, AsRunEvent.Ended, EntryKind.NewsItem, [ItemId], s_start, s_start.AddSeconds(41), AsRunOutcome.Played, null);
+        const string Expected = """{"programme_id":"2026-12-15","entry_index":3,"event":"ended","kind":"news_item","ref_ids":["https://news.example/articles/1"],"scheduled_at":"2026-12-15T07:00:00+00:00","at":"2026-12-15T07:00:41+00:00","outcome":"played","reason":null}""";
+
+        // Act
+        string json = JsonSerializer.Serialize(entry, RecordJson.Options);
+        AsRunEntry back = JsonSerializer.Deserialize<AsRunEntry>(json, RecordJson.Options)!;
+
+        // Assert
+        Assert.Equal(Expected, json);
+        Assert.Equal(Expected, JsonSerializer.Serialize(back, RecordJson.Options));
+    }
+
+    /// <summary>A programme-level as-run record round-trips (contracts/state-root.md example).</summary>
+    [Fact]
+    public void AsRunEntry_ProgrammeRecord_RoundTripsAsContractExample()
+    {
+        // Arrange
+        DateTimeOffset scheduled = s_start.AddDays(1);
+        AsRunEntry entry = new("2026-12-16", null, AsRunEvent.Ended, EntryKind.Programme, [], scheduled, scheduled.AddMinutes(-15), AsRunOutcome.Skipped, AsRunReason.NewsOmitted);
+        const string Expected = """{"programme_id":"2026-12-16","entry_index":null,"event":"ended","kind":"programme","ref_ids":[],"scheduled_at":"2026-12-16T07:00:00+00:00","at":"2026-12-16T06:45:00+00:00","outcome":"skipped","reason":"news_omitted"}""";
+
+        // Act
+        string json = JsonSerializer.Serialize(entry, RecordJson.Options);
+        AsRunEntry back = JsonSerializer.Deserialize<AsRunEntry>(json, RecordJson.Options)!;
+
+        // Assert
+        Assert.Equal(Expected, json);
+        Assert.Equal(Expected, JsonSerializer.Serialize(back, RecordJson.Options));
+    }
+
+    /// <summary>Every as-run outcome has its contract text.</summary>
+    [Theory]
+    [InlineData(AsRunOutcome.Played, "\"played\"")]
+    [InlineData(AsRunOutcome.Skipped, "\"skipped\"")]
+    [InlineData(AsRunOutcome.Failed, "\"failed\"")]
+    [InlineData(AsRunOutcome.Muted, "\"muted\"")]
+    public void AsRunOutcome_EachValue_HasContractText(AsRunOutcome outcome, string expected)
+    {
+        // Arrange
+        AsRunOutcome value = outcome;
+
+        // Act
+        string json = JsonSerializer.Serialize(value, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(expected, json);
+    }
+
+    /// <summary>Every as-run reason of the closed lists has its contract text (FR-048).</summary>
+    [Theory]
+    [InlineData(AsRunReason.MissedSlot, "\"missed_slot\"")]
+    [InlineData(AsRunReason.PreparationTimeout, "\"preparation_timeout\"")]
+    [InlineData(AsRunReason.PreparationFailed, "\"preparation_failed\"")]
+    [InlineData(AsRunReason.WorkflowFailed, "\"workflow_failed\"")]
+    [InlineData(AsRunReason.NewsOmitted, "\"news_omitted\"")]
+    [InlineData(AsRunReason.IdentUnavailable, "\"ident_unavailable\"")]
+    [InlineData(AsRunReason.RunningOrderFailed, "\"running_order_failed\"")]
+    [InlineData(AsRunReason.SinkUnavailable, "\"sink_unavailable\"")]
+    [InlineData(AsRunReason.HardOut, "\"hard_out\"")]
+    [InlineData(AsRunReason.UnitIncomplete, "\"unit_incomplete\"")]
+    [InlineData(AsRunReason.Shutdown, "\"shutdown\"")]
+    [InlineData(AsRunReason.PlayerFailed, "\"player_failed\"")]
+    public void AsRunReason_EachValue_HasContractText(AsRunReason reason, string expected)
+    {
+        // Arrange
+        AsRunReason value = reason;
+
+        // Act
+        string json = JsonSerializer.Serialize(value, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(expected, json);
+    }
+
+    /// <summary>An enum value outside the closed list is refused on read, and an integer is not a value.</summary>
+    [Theory]
+    [InlineData("\"maybe\"")]
+    [InlineData("1")]
+    public void GateVerdict_ValueOutsideList_IsRefused(string json)
+    {
+        // Arrange
+        string text = json;
+
+        // Act
+        Exception? ex = Record.Exception(() => JsonSerializer.Deserialize<GateVerdict>(text, RecordJson.Options));
+
+        // Assert
+        Assert.IsType<JsonException>(ex);
+    }
+}

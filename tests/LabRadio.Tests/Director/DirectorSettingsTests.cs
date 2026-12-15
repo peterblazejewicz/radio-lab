@@ -21,6 +21,8 @@ public sealed class DirectorSettingsTests : IDisposable
     private const string CallBudgetKey = "LabRadio:Speech:CallBudget";
     private const string CallTimeoutKey = "LabRadio:Speech:CallTimeout";
     private const string DownloadTimeoutKey = "LabRadio:Speech:DownloadTimeout";
+    private const string RunningOrderBudgetKey = "LabRadio:Programme:RunningOrderBudget";
+    private const string PreparationLeadKey = "LabRadio:Programme:PreparationLead";
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-director-settings-").FullName;
 
@@ -130,6 +132,8 @@ public sealed class DirectorSettingsTests : IDisposable
         Dictionary<string, string?> values = this.Valid();
         values[CallTimeoutKey] = "00:04:59";
         values[CallBudgetKey] = "00:05:00";
+        values[RunningOrderBudgetKey] = "00:05:01";
+        values[PreparationLeadKey] = "00:20:00";
         values[DownloadTimeoutKey] = "00:01:00";
         values[LeadInKey] = "00:00:03";
         values[MarginKey] = "00:00:30";
@@ -207,13 +211,30 @@ public sealed class DirectorSettingsTests : IDisposable
         await app.DisposeAsync();
     }
 
-    /// <summary>A lead-in of zero is accepted.</summary>
-    [Fact]
-    public async Task Start_LeadInOfZero_IsAcceptedAsync()
+    /// <summary>A lead-in below 0.1 s, zero included, stops start-up and names the key: the readiness probe is never empty (M1).</summary>
+    [Theory]
+    [InlineData("00:00:00")]
+    [InlineData("00:00:00.099")]
+    public async Task Start_LeadInBelowLowerBound_StopsStartUpAndNamesKeyAsync(string value)
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
-        values[LeadInKey] = "00:00:00";
+        values[LeadInKey] = value;
+
+        // Act
+        OptionsValidationException ex = await StartExpectingFailureAsync(values);
+
+        // Assert
+        Assert.Contains(LeadInKey, ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A lead-in of 0.1 s, the lower bound, is accepted and read.</summary>
+    [Fact]
+    public async Task Start_LeadInAtLowerBound_IsAcceptedAndReadAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[LeadInKey] = "00:00:00.1";
         WebApplication app = Build(values);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
@@ -221,7 +242,7 @@ public sealed class DirectorSettingsTests : IDisposable
         DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
 
         // Assert
-        Assert.Equal(TimeSpan.Zero, settings.LeadIn);
+        Assert.Equal(TimeSpan.FromMilliseconds(100), settings.LeadIn);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }
@@ -281,6 +302,7 @@ public sealed class DirectorSettingsTests : IDisposable
     {
         WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values);
         builder.AddDirector();
+        builder.Services.AddDirectorTestServices();
         WebApplication app = builder.Build();
         app.MapDirector();
         return app;

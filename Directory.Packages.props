@@ -7,9 +7,13 @@ SPDX-License-Identifier: Apache-2.0
   <ItemGroup Label="Microsoft Agent Framework">
     <PackageVersion Include="Microsoft.Agents.AI.Abstractions" Version="1.29.0" />
     <PackageVersion Include="Microsoft.Agents.AI" Version="1.29.0" />
+    <PackageVersion Include="Microsoft.Agents.AI.Workflows" Version="1.29.0" />
     <PackageVersion Include="Microsoft.Agents.AI.A2A" Version="1.29.0-rc1" />
     <PackageVersion Include="Microsoft.Agents.AI.Hosting.A2A" Version="1.29.0-preview.261207.1" />
     <PackageVersion Include="Microsoft.Agents.AI.Hosting.A2A.AspNetCore" Version="1.29.0-preview.261207.1" />
+  </ItemGroup>
+  <ItemGroup Label="Microsoft.Extensions.AI (the version MAF pins)">
+    <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup Label="A2A SDK (pin all A2A layers together)">
     <PackageVersion Include="A2A" Version="1.0.0-preview4" />

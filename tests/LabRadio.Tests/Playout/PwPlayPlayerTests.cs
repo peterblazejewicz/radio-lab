@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Buffers.Binary;
-using LabRadio.Director.Host.Playback;
+using LabRadio.Director.Host.Playout;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.ServiceDefaults;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
-namespace LabRadio.Tests.Director;
+namespace LabRadio.Tests.Playout;
 
 /// <summary>Tests for the pw-play player and the silent lead-in (FR-016, research.md R7).</summary>
 [Collection(nameof(EnvironmentSerial))]

@@ -3,7 +3,7 @@
 
 using System.ComponentModel;
 
-namespace LabRadio.Director.Host.Playback;
+namespace LabRadio.Director.Host.Playout;
 
 /// <summary>
 /// Plays a WAV on the named sink with <c>pw-play</c>: a silent lead-in first, then the audio (FR-016). A player that

@@ -1,11 +1,13 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Ident;
-using LabRadio.Director.Host.Playback;
+using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Speech;
+using LabRadio.Director.Host.Startup;
+using LabRadio.Director.Host.Storage;
 using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Telemetry;
@@ -14,32 +16,54 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host;
 
-/// <summary>Registers and maps the director host: settings, authentication, telemetry, the speech client and the ident route.</summary>
+/// <summary>Registers and maps the director host: settings, authentication, telemetry, start-up checks, storage, the speech client and playout.</summary>
 internal static class DirectorApp
 {
-    private const string AudioFolder = "audio";
-
     /// <summary>The telemetry service name of the director host.</summary>
     internal const string ServiceName = "labradio.director";
 
+    /// <summary>The name of the director host's activity source (research.md R27).</summary>
+    internal const string ActivitySourceName = "labradio.director";
+
+    /// <summary>The activity source of the MAF workflow runtime, the default of <c>WithOpenTelemetry</c> (research.md R27).</summary>
+    private const string WorkflowsSourceName = "Microsoft.Agents.AI.Workflows";
+
+    /// <summary>The activity source of the director host (research.md R27).</summary>
+    internal static readonly ActivitySource Source = new(ActivitySourceName);
+
     /// <summary>Registers every service of the director host.</summary>
     /// <param name="builder">The web application builder.</param>
-    /// <param name="isLinux">Whether the PipeWire player is chosen; null reads the OS. A seam for tests.</param>
+    /// <param name="isLinux">Whether the PipeWire player and the <c>timedatectl</c> probe are chosen; null reads the OS. A seam for tests.</param>
     /// <returns>The builder.</returns>
     public static WebApplicationBuilder AddDirector(this WebApplicationBuilder builder, bool? isLinux = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.AddLabRadioHostSettings();
-        builder.AddLabRadioTelemetry(ServiceName, IdentService.ActivitySourceName);
+        builder.AddLabRadioTelemetry(ServiceName, ActivitySourceName, WorkflowsSourceName);
         IServiceCollection services = builder.Services;
-        services.AddOptions<DirectorSettings>()
-            .Configure<IConfiguration>((settings, configuration) => settings.Populate(configuration))
-            .ValidateOnStart();
-        services.AddSingleton<IValidateOptions<DirectorSettings>, DirectorSettingsValidator>();
+        AddSettings<DirectorSettings>(services, (settings, configuration) => settings.Populate(configuration));
+        AddSettings<ProgrammeSettings>(services, (settings, configuration) => settings.Populate(configuration));
+        AddSettings<FeedSettings>(services, (settings, configuration) => settings.Populate(configuration));
+        AddSettings<WriterSettings>(services, (settings, configuration) => settings.Populate(configuration));
+        AddSettings<PlayoutSettings>(services, (settings, configuration) => settings.Populate(configuration));
         services.AddControlTokenAuthentication();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IProcessRunner, ProcessRunner>();
+        services.AddSingleton(sp => new StateRootPaths(sp.GetRequiredService<IOptions<HostSettings>>().Value.StateRoot));
+        bool linux = isLinux ?? OperatingSystem.IsLinux();
+
+        // The first hosted service: its checks finish before any other hosted service starts (research.md R25).
+        if (linux)
+        {
+            services.AddSingleton<ITimeSyncProbe, TimedatectlTimeSyncProbe>();
+        }
+        else
+        {
+            services.AddSingleton<ITimeSyncProbe, UncheckedTimeSyncProbe>();
+        }
+
+        services.AddHostedService<StartupChecks>();
 
         services.AddHttpClient<SpeechClient>(SpeechClient.HttpClientName, (sp, http) =>
         {
@@ -54,19 +78,19 @@ internal static class DirectorApp
             http.DefaultRequestHeaders.Authorization = Bearer(sp);
         }).AddTypedClient((http, sp) => new AudioDownloader(
             http,
-            AudioDirectory(sp),
+            sp.GetRequiredService<StateRootPaths>().Audio,
             sp.GetRequiredService<IOptions<DirectorSettings>>().Value.DownloadTimeout,
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<AudioDownloader>>()));
 
-        if (isLinux ?? OperatingSystem.IsLinux())
+        if (linux)
         {
             services.AddSingleton<IAudioPlayer>(sp =>
             {
                 DirectorSettings settings = sp.GetRequiredService<IOptions<DirectorSettings>>().Value;
                 return new PwPlayPlayer(
                     sp.GetRequiredService<IProcessRunner>(),
-                    AudioDirectory(sp),
+                    sp.GetRequiredService<StateRootPaths>().Audio,
                     settings.Sink,
                     leadIn: settings.LeadIn,
                     margin: settings.Margin,
@@ -79,12 +103,13 @@ internal static class DirectorApp
             services.AddSingleton<IAudioPlayer, NoAudioPlayer>();
         }
 
-        services.AddSingleton<IdentService>();
-        services.AddHostedService<PartFileCleanup>();
+        services.AddSingleton<AsRunReader>();
+        services.AddSingleton<AsRunLog>();
+        services.AddHostedService<TempFileCleanup>();
         return builder;
     }
 
-    /// <summary>Adds authentication and the ident route; every route needs the control token (FR-019).</summary>
+    /// <summary>Adds authentication; every route needs the control token (FR-019).</summary>
     /// <param name="app">The application.</param>
     /// <returns>The application.</returns>
     public static WebApplication MapDirector(this WebApplication app)
@@ -93,42 +118,29 @@ internal static class DirectorApp
 
         app.UseAuthentication();
         app.UseAuthorization();
-        app.MapPost("/control/ident", async (IdentService ident, IHostApplicationLifetime lifetime) =>
-        {
-            IdentResult result = await ident.RunAsync(lifetime.ApplicationStopping).ConfigureAwait(false);
-            return Results.Json(new IdentBody(result.Outcome, result.Reason), statusCode: result.Outcome == IdentResult.Busy ? StatusCodes.Status409Conflict : StatusCodes.Status200OK);
-        }).RequireAuthorization();
         return app;
     }
 
     private static AuthenticationHeaderValue Bearer(IServiceProvider services) =>
         new("Bearer", services.GetRequiredService<IOptions<HostSettings>>().Value.ControlToken);
 
-    private static string AudioDirectory(IServiceProvider services) =>
-        Path.Combine(services.GetRequiredService<IOptions<HostSettings>>().Value.StateRoot, AudioFolder);
-
-    private sealed record IdentBody(
-        string Outcome,
-        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Reason);
-
-    private sealed class DirectorSettingsValidator(IConfiguration configuration) : IValidateOptions<DirectorSettings>
+    /// <summary>Binds a settings type through its <c>Populate</c> method and validates it on start (exit 78 through <c>StartupExit</c>).</summary>
+    private static void AddSettings<TSettings>(IServiceCollection services, Func<TSettings, IConfiguration, List<string>> populate)
+        where TSettings : class, new()
     {
-        public ValidateOptionsResult Validate(string? name, DirectorSettings options)
-        {
-            List<string> failures = new DirectorSettings().Populate(configuration);
-            return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
-        }
+        services.AddOptions<TSettings>()
+            .Configure<IConfiguration>((settings, configuration) => populate(settings, configuration))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<TSettings>>(sp => new SettingsValidator<TSettings>(sp.GetRequiredService<IConfiguration>(), populate));
     }
 
-    /// <summary>Deletes part files of an interrupted download before the first run (FR-015).</summary>
-    private sealed class PartFileCleanup(AudioDownloader downloader) : IHostedService
+    private sealed class SettingsValidator<TSettings>(IConfiguration configuration, Func<TSettings, IConfiguration, List<string>> populate) : IValidateOptions<TSettings>
+        where TSettings : class, new()
     {
-        public Task StartAsync(CancellationToken cancellationToken)
+        public ValidateOptionsResult Validate(string? name, TSettings options)
         {
-            downloader.DeletePartFiles();
-            return Task.CompletedTask;
+            List<string> failures = populate(new TSettings(), configuration);
+            return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
         }
-
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

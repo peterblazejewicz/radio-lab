@@ -274,7 +274,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
             [DirectorSettings.CallTimeoutKey] = "00:00:01",
             [DirectorSettings.CallBudgetKey] = (callBudget ?? TimeSpan.FromSeconds(120)).ToString("c", CultureInfo.InvariantCulture),
             [DirectorSettings.DownloadTimeoutKey] = "00:00:01",
-            [DirectorSettings.LeadInKey] = "00:00:00",
+            [DirectorSettings.LeadInKey] = "00:00:00.7",
             [DirectorSettings.MarginKey] = "00:00:05",
             [DirectorSettings.SinkKey] = "test.speaker-sink",
         }).Build();

@@ -1,7 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-namespace LabRadio.Director.Host.Playback;
+namespace LabRadio.Director.Host.Playout;
 
 /// <summary>Plays a WAV on the speaker; one provider per OS.</summary>
 internal interface IAudioPlayer

@@ -1,7 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-namespace LabRadio.Director.Host.Playback;
+namespace LabRadio.Director.Host.Playout;
 
 /// <summary>The player of every OS without a provider: it plays nothing, starts no process and fails at once.</summary>
 internal sealed class NoAudioPlayer : IAudioPlayer
@@ -15,10 +15,7 @@ internal sealed class NoAudioPlayer : IAudioPlayer
     /// <inheritdoc/>
     public Task<bool> PlayAsync(string wavPath, double seconds, CancellationToken cancellationToken)
     {
-        this._logger.LogWarning("No audio player for this OS ({Os}); nothing is played.", OsName());
+        this._logger.LogWarning("No audio player for this OS ({Os}); nothing is played.", OsNames.Current());
         return Task.FromResult(false);
     }
-
-    private static string OsName() =>
-        OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : OperatingSystem.IsLinux() ? "Linux" : "other";
 }

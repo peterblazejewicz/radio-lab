@@ -50,7 +50,8 @@ On the board, read the sink name with `wpctl inspect @DEFAULT_AUDIO_SINK@` (prop
 
 ## 5. Board checks
 
-Quickstart §6, checks 1 to 5: exit check, ident, sink check, publish check, asset check.
+M0 quickstart §6, checks 1, 4 and 5: exit check, publish check, asset check. Checks 2 (ident)
+and 3 (sink) called the ident route, which M1 removed; the M1 board checks replace them.
 Enabled check: `systemctl --user is-enabled labradio-speech labradio-director` prints `enabled` twice.
 Risk closed (T068): `pw-play` could fall back to another sink when the speaker is absent; the
 player call names the sink with `--target` and sets `node.dont-reconnect = true`, so an absent
