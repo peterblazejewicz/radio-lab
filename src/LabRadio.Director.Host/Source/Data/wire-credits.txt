@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Wire services whose copy Select drops (FR-005, research.md R11): one credit per line, the short
+# and the long form on separate lines. Select matches each as a whole word, case ignored, in a lead
+# dateline and in a bracketed or dateline credit of the title. These are the entries the G3 filter
+# was measured with. The list changes by commit only.
+Kyodo
+Kyodo News
+AP
+Associated Press
+Reuters
+AFP
+Agence France-Presse
+Jiji
+Jiji Press
+Bloomberg
+Yonhap
+Xinhua

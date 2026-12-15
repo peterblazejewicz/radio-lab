@@ -14,4 +14,7 @@ internal static class MainichiFeed
 
     /// <summary>The feed's own credit in a bracketed lead credit; not wire copy.</summary>
     public const string OwnCredit = "Mainichi";
+
+    /// <summary>Gets the fetch interval of the feed: the etiquette's one declaration, referenced, not held (research.md R13).</summary>
+    public static TimeSpan FetchInterval => FetchEtiquette.Interval;
 }

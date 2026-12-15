@@ -17,6 +17,7 @@ SPDX-License-Identifier: Apache-2.0
   <ItemGroup>
     <EmbeddedResource Include="Gate/Data/stop-list.txt" LogicalName="LabRadio.Director.Host.Gate.Data.stop-list.txt" />
     <EmbeddedResource Include="Gate/Data/alias-table.txt" LogicalName="LabRadio.Director.Host.Gate.Data.alias-table.txt" />
+    <EmbeddedResource Include="Source/Data/wire-credits.txt" LogicalName="LabRadio.Director.Host.Source.Data.wire-credits.txt" />
     <EmbeddedResource Include="Writer/writer-v2-title.txt" LogicalName="LabRadio.Director.Host.Writer.writer-v2-title.txt" />
   </ItemGroup>
   <ItemGroup>

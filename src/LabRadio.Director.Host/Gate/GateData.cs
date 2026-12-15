@@ -1,6 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Director.Host.Source;
+
 namespace LabRadio.Director.Host.Gate;
 
 /// <summary>
@@ -20,6 +22,9 @@ internal sealed class GateData
 
     /// <summary>The manifest name of the embedded alias table.</summary>
     internal const string AliasTableResource = "LabRadio.Director.Host.Gate.Data.alias-table.txt";
+
+    /// <summary>The manifest name of the embedded wire list of <c>Select</c>.</summary>
+    internal const string WireCreditsResource = "LabRadio.Director.Host.Source.Data.wire-credits.txt";
 
     private const char CommentMark = '#';
     private const string FormSeparator = " = ";
@@ -43,6 +48,10 @@ internal sealed class GateData
     /// <summary>Loads both tables from the embedded resources.</summary>
     /// <returns>The gate data.</returns>
     public static GateData LoadEmbedded() => FromLines(ReadResource(StopListResource), ReadResource(AliasTableResource));
+
+    /// <summary>Loads the wire list of <c>Select</c> from its embedded resource with the same loader; <c>#</c> and blank lines are skipped.</summary>
+    /// <returns>The wire credits.</returns>
+    public static WireCredits LoadWireCredits() => new([.. Content(ReadResource(WireCreditsResource))]);
 
     /// <summary>Builds the gate data from the lines of the two files; <c>#</c> lines (comments and SPDX headers) and blank lines are skipped.</summary>
     /// <param name="stopListLines">The stop-list lines; each holds one or more words.</param>

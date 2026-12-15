@@ -8,6 +8,7 @@ using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.Tests.Fakes;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Support;
 
@@ -114,7 +115,7 @@ internal sealed class DirectorTestHost : IDisposable
     /// <summary>Builds a director host from a configuration and starts it.</summary>
     /// <param name="values">The configuration values.</param>
     /// <param name="player">The fake process runner.</param>
-    /// <param name="time">The clock; null keeps the system clock.</param>
+    /// <param name="time">The clock; null gives a <see cref="FakeTimeProvider"/>, so a host test that needs the system clock passes it.</param>
     /// <param name="configure">More changes to the builder, for example more telemetry.</param>
     /// <param name="isLinux">The OS seam of the player choice; null chooses the PipeWire player, so the fake process runner is used on any OS.</param>
     /// <returns>The running host.</returns>
@@ -131,10 +132,7 @@ internal sealed class DirectorTestHost : IDisposable
         builder.AddDirector(isLinux ?? true);
         builder.Services.AddSingleton(player);
         builder.Services.AddDirectorTestServices();
-        if (time is not null)
-        {
-            builder.Services.AddSingleton(time);
-        }
+        builder.Services.AddSingleton(time ?? new FakeTimeProvider());
 
         configure?.Invoke(builder);
         WebApplication app = builder.Build();
@@ -147,7 +145,7 @@ internal sealed class DirectorTestHost : IDisposable
     /// <summary>Starts a host with a fresh state root (owned by the caller through <see cref="StateRoot"/>).</summary>
     /// <param name="speechBaseUrl">The speech base URL.</param>
     /// <param name="player">The fake process runner.</param>
-    /// <param name="time">The clock.</param>
+    /// <param name="time">The clock; null gives a <see cref="FakeTimeProvider"/>.</param>
     /// <param name="adjust">Changes to the configuration values.</param>
     /// <param name="configure">More changes to the builder.</param>
     /// <param name="isLinux">The OS seam of the player choice; null chooses the PipeWire player, so the fake process runner is used on any OS.</param>

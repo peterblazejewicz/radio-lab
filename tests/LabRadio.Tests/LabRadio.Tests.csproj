@@ -23,4 +23,7 @@ SPDX-License-Identifier: Apache-2.0
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="Fixtures/feeds/feed.rdf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

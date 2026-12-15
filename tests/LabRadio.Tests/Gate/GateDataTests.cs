@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Gate;
+using LabRadio.Director.Host.Source;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Gate;
@@ -124,5 +125,35 @@ public sealed class GateDataTests : IDisposable
 
         // Assert
         Assert.Equal(ConfigExitCode, exitCode);
+    }
+
+    /// <summary>The wire list loads from its embedded file with the gate data loader; header and comment lines are skipped (research.md R11).</summary>
+    [Fact]
+    public void LoadWireCredits_EmbeddedFile_HoldsTheWireList()
+    {
+        // Arrange & Act
+        WireCredits wire = GateData.LoadWireCredits();
+
+        // Assert
+        Assert.Equal(
+            ["Kyodo", "Kyodo News", "AP", "Associated Press", "Reuters", "AFP", "Agence France-Presse", "Jiji", "Jiji Press", "Bloomberg", "Yonhap", "Xinhua"],
+            wire.Credits);
+    }
+
+    /// <summary>An empty wire list stops start-up with exit 78 and names the list.</summary>
+    [Fact]
+    public async Task Start_EmptyWireList_StopsWithExit78Async()
+    {
+        // Arrange
+        WireCredits empty = new([]);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(
+            DirectorTestHost.ValidConfig(this._stateRoot, s_speech),
+            builder => builder.Services.AddSingleton(empty));
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(errors, e => e.Contains("wire", StringComparison.OrdinalIgnoreCase));
     }
 }

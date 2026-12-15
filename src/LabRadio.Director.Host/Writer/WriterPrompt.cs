@@ -25,6 +25,9 @@ internal sealed class WriterPrompt
     private const string SystemMarker = "[system]";
     private const string UserMarker = "[user]";
 
+    /// <summary>A leading UTF-8 byte order mark, dropped from the parsed text only; the hash covers the raw bytes.</summary>
+    private const char ByteOrderMark = '\uFEFF';
+
     private WriterPrompt(string hash, string instructions, string userTemplate, string? failure)
     {
         this.Hash = hash;
@@ -67,7 +70,7 @@ internal sealed class WriterPrompt
     {
         ArgumentNullException.ThrowIfNull(bytes);
         string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        string[] lines = Encoding.UTF8.GetString(bytes).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        string[] lines = Encoding.UTF8.GetString(bytes).TrimStart(ByteOrderMark).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         int system = Array.FindIndex(lines, l => l.Trim() == SystemMarker);
         int user = system < 0 ? -1 : Array.FindIndex(lines, system + 1, l => l.Trim() == UserMarker);
         if (system < 0 || user < 0)

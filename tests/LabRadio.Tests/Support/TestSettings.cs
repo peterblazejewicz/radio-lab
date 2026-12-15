@@ -38,4 +38,14 @@ internal static class TestSettings
         settings.Populate(configuration);
         return Options.Create(settings);
     }
+
+    /// <summary>Reads the feed settings; values out of range stay unset, as <c>Populate</c> leaves them.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <returns>The settings.</returns>
+    public static IOptions<FeedSettings> Feed(IConfiguration configuration)
+    {
+        FeedSettings settings = new();
+        settings.Populate(configuration);
+        return Options.Create(settings);
+    }
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
@@ -71,7 +72,9 @@ internal static class DirectorApp
 
         services.AddSingleton(_ => WriterPrompt.LoadEmbedded());
         services.AddSingleton(_ => GateData.LoadEmbedded());
+        services.AddSingleton(_ => GateData.LoadWireCredits());
         services.AddHostedService<StartupChecks>();
+        AddFeedSource(services);
 
         services.AddHttpClient<SpeechClient>(SpeechClient.HttpClientName, (sp, http) =>
         {
@@ -129,6 +132,31 @@ internal static class DirectorApp
         app.UseAuthentication();
         app.UseAuthorization();
         return app;
+    }
+
+    /// <summary>
+    /// Registers the named feed client (research.md R14): a <see cref="SocketsHttpHandler"/> with gzip and no automatic redirect as the
+    /// primary handler, and <c>Feed:RequestTimeout</c> as its timeout.
+    /// </summary>
+    /// <param name="services">The services.</param>
+    /// <returns>The client builder.</returns>
+    internal static IHttpClientBuilder AddFeedClient(IServiceCollection services) =>
+        services.AddHttpClient(FetchEtiquette.HttpClientName, (sp, http) => http.Timeout = sp.GetRequiredService<IOptions<FeedSettings>>().Value.RequestTimeout)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.GZip, AllowAutoRedirect = false });
+
+    /// <summary>Registers the feed source: its client, the fetch state, the etiquette provider and the hosted service, after the start-up checks.</summary>
+    private static void AddFeedSource(IServiceCollection services)
+    {
+        AddFeedClient(services);
+        services.AddSingleton<FetchStateStore>();
+        services.AddSingleton(sp => new FetchEtiquette(
+            sp.GetRequiredService<IHttpClientFactory>(),
+            sp.GetRequiredService<FetchStateStore>(),
+            sp.GetRequiredService<IOptions<FeedSettings>>(),
+            sp.GetRequiredService<TimeProvider>(),
+            Random.Shared,
+            sp.GetRequiredService<ILogger<FetchEtiquette>>()));
+        services.AddHostedService<FeedSourceService>();
     }
 
     /// <summary>Registers the writer, the gate, the stores, the programme workflow and its runner (research.md R2, R4).</summary>

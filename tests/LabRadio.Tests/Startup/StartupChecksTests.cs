@@ -233,7 +233,7 @@ public sealed class StartupChecksTests : IDisposable
         values[SyncPollIntervalKey] = "00:00:05";
         ProgrammeSettings settings = new();
         Assert.Empty(settings.Populate(new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
-        return new StartupChecks(probe, Options.Create(settings), WriterPrompt.LoadEmbedded(), GateData.LoadEmbedded(), this._time, NullLogger<StartupChecks>.Instance);
+        return new StartupChecks(probe, Options.Create(settings), WriterPrompt.LoadEmbedded(), GateData.LoadEmbedded(), GateData.LoadWireCredits(), this._time, NullLogger<StartupChecks>.Instance);
     }
 
     /// <summary>A probe that never completes until its token is cancelled.</summary>

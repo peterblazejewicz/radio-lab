@@ -3,6 +3,7 @@
 
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
+using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Writer;
 using LabRadio.ServiceDefaults.Hosting;
 using Microsoft.Extensions.Options;
@@ -11,13 +12,14 @@ namespace LabRadio.Director.Host.Startup;
 
 /// <summary>
 /// The start-up checks that read data, registered as the first hosted service so they finish before anything is
-/// scheduled (research.md R25): the writer prompt hash, the alias table and the stop list, then the clock-sync wait.
+/// scheduled (research.md R25): the writer prompt hash, the alias table, the stop list and the wire list, then the clock-sync wait.
 /// A failure throws <see cref="StartupCheckException"/> (exit 78).
 /// </summary>
 /// <param name="probe">The clock-sync probe.</param>
 /// <param name="settings">The programme and clock settings.</param>
 /// <param name="prompt">The frozen writer prompt.</param>
 /// <param name="gateData">The stop list and the alias table.</param>
+/// <param name="wireCredits">The wire list of <c>Select</c>; an empty list stops start-up.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class StartupChecks(
@@ -25,6 +27,7 @@ internal sealed class StartupChecks(
     IOptions<ProgrammeSettings> settings,
     WriterPrompt prompt,
     GateData gateData,
+    WireCredits wireCredits,
     TimeProvider time,
     ILogger<StartupChecks> logger) : IHostedService
 {
@@ -37,12 +40,17 @@ internal sealed class StartupChecks(
             failures.Insert(0, promptFailure);
         }
 
+        if (wireCredits.Credits.Count == 0)
+        {
+            failures.Add("The wire list of Select is empty.");
+        }
+
         if (failures.Count > 0)
         {
             throw new StartupCheckException(string.Join(" ", failures));
         }
 
-        logger.LogInformation("Writer prompt hash, alias table and stop list checks passed.");
+        logger.LogInformation("Writer prompt hash, alias table, stop list and wire list checks passed.");
         ProgrammeSettings clock = settings.Value;
         DateTimeOffset deadline = time.GetUtcNow() + clock.SyncWait;
         while (true)

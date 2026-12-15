@@ -6,7 +6,8 @@ using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
-using Microsoft.Extensions.Logging.Abstractions;
+using LabRadio.Tests.Support;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Workflow;
 
@@ -35,7 +36,7 @@ public sealed class SelectExecutorTests : IDisposable
                 Item("d", s_fetched.AddHours(-3)),
             ],
             TestContext.Current.CancellationToken);
-        SelectExecutor select = new("select", store, NullLogger<SelectExecutor>.Instance);
+        SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched));
 
         // Act
         SelectedItems selected = await select.HandleAsync(s_start, new FakeWorkflowContext(), TestContext.Current.CancellationToken);
@@ -51,7 +52,7 @@ public sealed class SelectExecutorTests : IDisposable
         // Arrange
         ItemStore store = new(new StateRootPaths(this._stateRoot));
         await store.MergeAsync("mainichi-en", [.. Enumerable.Range(0, 12).Select(i => Item(i.ToString("00", System.Globalization.CultureInfo.InvariantCulture), s_fetched.AddMinutes(-i)))], TestContext.Current.CancellationToken);
-        SelectExecutor select = new("select", store, NullLogger<SelectExecutor>.Instance);
+        SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched));
 
         // Act
         SelectedItems selected = await select.HandleAsync(s_start, new FakeWorkflowContext(), TestContext.Current.CancellationToken);
@@ -65,7 +66,7 @@ public sealed class SelectExecutorTests : IDisposable
     public async Task HandleAsync_EmptyStore_SendsAnEmptyListAndWritesTheWindowAsync()
     {
         // Arrange
-        SelectExecutor select = new("select", new ItemStore(new StateRootPaths(this._stateRoot)), NullLogger<SelectExecutor>.Instance);
+        SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched));
         FakeWorkflowContext context = new();
 
         // Act
@@ -84,7 +85,7 @@ public sealed class SelectExecutorTests : IDisposable
         string items = Path.Combine(this._stateRoot, "source", "mainichi-en", "items.json");
         Directory.CreateDirectory(Path.GetDirectoryName(items)!);
         await File.WriteAllTextAsync(items, "{ not json", TestContext.Current.CancellationToken);
-        SelectExecutor select = new("select", new ItemStore(new StateRootPaths(this._stateRoot)), NullLogger<SelectExecutor>.Instance);
+        SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched));
 
         // Act
         SelectedItems selected = await select.HandleAsync(s_start, new FakeWorkflowContext(), TestContext.Current.CancellationToken);

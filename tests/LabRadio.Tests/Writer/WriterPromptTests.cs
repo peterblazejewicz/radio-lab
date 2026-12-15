@@ -53,6 +53,22 @@ public sealed class WriterPromptTests
         Assert.Equal("Title: {title}", prompt.UserTemplate);
     }
 
+    /// <summary>A leading UTF-8 byte order mark stays in the hashed bytes, so the hash fails; the sections still parse.</summary>
+    [Fact]
+    public void FromBytes_LeadingByteOrderMark_HashesItAndParsesTheSections()
+    {
+        // Arrange
+        byte[] bytes = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("[system]\nLine one.\n[user]\nTitle: {title}\n")];
+
+        // Act
+        WriterPrompt prompt = WriterPrompt.FromBytes(bytes);
+
+        // Assert
+        Assert.Equal("Line one.", prompt.Instructions);
+        Assert.Equal("Title: {title}", prompt.UserTemplate);
+        Assert.Contains("SHA-256", prompt.Failure, StringComparison.Ordinal);
+    }
+
     /// <summary>A prompt changed by one byte reports a hash failure.</summary>
     [Fact]
     public void FromBytes_OneByteChanged_ReportsHashFailure()
