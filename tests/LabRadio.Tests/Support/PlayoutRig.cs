@@ -1,0 +1,167 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Source;
+using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
+using LabRadio.Tests.Fakes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace LabRadio.Tests.Support;
+
+/// <summary>
+/// A playout service over a fresh state root, the valid test settings and a fake clock, for the playout, hard-out, restart and
+/// shutdown tests (research.md R21, R30). The player is a <see cref="ScriptedAudioPlayer"/>, or the PipeWire player over a fake
+/// process runner.
+/// </summary>
+internal sealed class PlayoutRig : IDisposable
+{
+    /// <summary>The programme id of the standard running order.</summary>
+    public const string ProgrammeId = "2026-12-15";
+
+    /// <summary>The programme start of the standard running order.</summary>
+    public static readonly DateTimeOffset StartAt = new(2026, 12, 15, 7, 0, 0, TimeSpan.Zero);
+
+    private static readonly Uri s_speechPlaceholder = new("http://127.0.0.1:18081/");
+
+    private PlayoutRig(string stateRoot, TrackingTimeProvider time, DirectorSettings director, PlayoutSettings playout, IProcessRunner? runner)
+    {
+        this.StateRoot = stateRoot;
+        this.Time = time;
+        this.Paths = new StateRootPaths(stateRoot);
+        this.Reader = new AsRunReader(this.Paths, NullLogger<AsRunReader>.Instance);
+        this.Log = new AsRunLog(this.Paths, this.Reader, time);
+        this.Scripted = new ScriptedAudioPlayer(time, director.Margin);
+        IAudioPlayer player = runner is null
+            ? this.Scripted
+            : new PwPlayPlayer(runner, this.Paths.Audio, director.Sink, director.Margin, time, NullLogger<PwPlayPlayer>.Instance);
+        this.Service = new PlayoutService(
+            player,
+            new RunningOrderStore(this.Paths),
+            this.Log,
+            this.Reader,
+            this.Paths,
+            Options.Create(director),
+            Options.Create(playout),
+            time,
+            NullLogger<PlayoutService>.Instance);
+    }
+
+    /// <summary>Gets the state root folder (deleted on dispose).</summary>
+    public string StateRoot { get; }
+
+    /// <summary>Gets the fake clock.</summary>
+    public TrackingTimeProvider Time { get; }
+
+    /// <summary>Gets the state-root paths.</summary>
+    public StateRootPaths Paths { get; }
+
+    /// <summary>Gets the as-run reader.</summary>
+    public AsRunReader Reader { get; }
+
+    /// <summary>Gets the as-run log service, also for records of an earlier session.</summary>
+    public AsRunLog Log { get; }
+
+    /// <summary>Gets the scripted player; unused when the rig plays through a process runner.</summary>
+    public ScriptedAudioPlayer Scripted { get; }
+
+    /// <summary>Gets the playout service.</summary>
+    public PlayoutService Service { get; }
+
+    /// <summary>Creates a rig.</summary>
+    /// <param name="now">The fake time at the start.</param>
+    /// <param name="adjust">Changes to the configuration values.</param>
+    /// <param name="runner">A fake process runner: the rig then plays through the PipeWire player.</param>
+    /// <returns>The rig.</returns>
+    public static PlayoutRig Create(DateTimeOffset now, Action<Dictionary<string, string?>>? adjust = null, IProcessRunner? runner = null)
+    {
+        string stateRoot = Directory.CreateTempSubdirectory("labradio-playout-").FullName;
+        Dictionary<string, string?> values = DirectorTestHost.ValidConfig(stateRoot, s_speechPlaceholder);
+        adjust?.Invoke(values);
+        IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        DirectorSettings director = new();
+        Assert.Empty(director.Populate(configuration));
+        PlayoutSettings playout = new();
+        Assert.Empty(playout.Populate(configuration));
+        return new PlayoutRig(stateRoot, new TrackingTimeProvider(now), director, playout, runner);
+    }
+
+    /// <summary>
+    /// The standard running order: the ident (unit 0); the date line, the attribution and the first item (unit 1); two further
+    /// items (units 2 and 3); the sign-off (unit 4). Seconds 3, 2, 2, 10, 10, 10, 3; every gap 0.5 s except 0 on the last entry.
+    /// </summary>
+    /// <param name="hardOutAt">The hard out.</param>
+    /// <param name="gainDb">The gain of every entry.</param>
+    /// <param name="gaps">The gap after each entry, in seconds; null for the standard gaps.</param>
+    /// <returns>The running order.</returns>
+    public static RunningOrder Order(DateTimeOffset hardOutAt, double gainDb = 0, double[]? gaps = null)
+    {
+        (int Unit, EntryKind Kind, double Seconds)[] shape =
+        [
+            (0, EntryKind.Ident, 3),
+            (1, EntryKind.DateLine, 2),
+            (1, EntryKind.Attribution, 2),
+            (1, EntryKind.NewsItem, 10),
+            (2, EntryKind.NewsItem, 10),
+            (3, EntryKind.NewsItem, 10),
+            (4, EntryKind.SignOff, 3),
+        ];
+        RunningOrderEntry[] entries = [.. shape.Select((s, i) => Entry(i, s.Unit, s.Kind, s.Seconds, gaps?[i] ?? (i == shape.Length - 1 ? 0 : 0.5), gainDb))];
+        return new RunningOrder(ProgrammeId, StartAt, hardOutAt, entries);
+    }
+
+    /// <summary>One running-order entry; its audio key is its index digit 64 times.</summary>
+    /// <param name="index">The index.</param>
+    /// <param name="unit">The unit.</param>
+    /// <param name="kind">The kind.</param>
+    /// <param name="seconds">The length.</param>
+    /// <param name="gapAfter">The gap after it.</param>
+    /// <param name="gainDb">The gain.</param>
+    /// <returns>The entry.</returns>
+    public static RunningOrderEntry Entry(int index, int unit, EntryKind kind, double seconds, double gapAfter, double gainDb = 0) =>
+        new(
+            index,
+            unit,
+            kind,
+            new string((char)('0' + index), 64),
+            seconds,
+            gapAfter,
+            gainDb,
+            "Entry " + index + ".",
+            kind == EntryKind.NewsItem ? MainichiFeed.SourceName : null,
+            kind == EntryKind.NewsItem ? ["https://news.example/" + index] : []);
+
+    /// <summary>Gets the audio file of an entry in the rig's state root.</summary>
+    /// <param name="entry">The entry.</param>
+    /// <returns>The path.</returns>
+    public string AudioOf(RunningOrderEntry entry) => this.Paths.AudioFile(entry.AudioKey);
+
+    /// <summary>Writes the running-order file.</summary>
+    /// <param name="order">The running order.</param>
+    /// <returns>A task that completes when the file is written.</returns>
+    public Task WriteAsync(RunningOrder order) => new RunningOrderStore(this.Paths).WriteAsync(order, TestContext.Current.CancellationToken);
+
+    /// <summary>Airs one programme through the playout service, advancing each timer that playout creates.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The due times of the timers that playout waited on, in order.</returns>
+    public Task<IReadOnlyList<TimeSpan>> AirAsync(string programmeId = ProgrammeId) =>
+        this.Time.AdvanceTimersUntilAsync(this.Service.AirAsync(programmeId, TestContext.Current.CancellationToken));
+
+    /// <summary>Gets the as-run records of a programme.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The records, in file order.</returns>
+    public IReadOnlyList<AsRunEntry> Records(string programmeId = ProgrammeId) => this.Reader.RecordsOf(programmeId);
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        this.Service.Dispose();
+        this.Log.Dispose();
+        this.Time.Dispose();
+        Directory.Delete(this.StateRoot, recursive: true);
+    }
+}

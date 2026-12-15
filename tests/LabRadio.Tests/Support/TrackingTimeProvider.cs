@@ -12,6 +12,9 @@ namespace LabRadio.Tests.Support;
 /// <param name="start">The start time.</param>
 internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvider(start), IDisposable
 {
+    /// <summary>The real time of one bounded wait for a new timer.</summary>
+    private static readonly TimeSpan s_poll = TimeSpan.FromMilliseconds(5);
+
     private readonly List<TimeSpan> _created = [];
     private readonly SemaphoreSlim _signal = new(0);
 
@@ -54,6 +57,47 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
     {
         await this.WaitForTimerAsync(dueTime).ConfigureAwait(false);
         this.Advance(dueTime);
+    }
+
+    /// <summary>
+    /// Advances the clock by each timer's due time, in the order the timers were created, until <paramref name="work"/> ends. Use it
+    /// only when the work under test is the one creator of timers and waits on nothing but them, so each step is lockstep.
+    /// </summary>
+    /// <param name="work">The work under test.</param>
+    /// <param name="maxTimers">The most timers the work may create before the test fails.</param>
+    /// <returns>The due times advanced, in order.</returns>
+    public async Task<IReadOnlyList<TimeSpan>> AdvanceTimersUntilAsync(Task work, int maxTimers = 100)
+    {
+        List<TimeSpan> taken = [];
+        while (true)
+        {
+            TimeSpan? next = null;
+            lock (this._created)
+            {
+                if (this._created.Count > 0)
+                {
+                    next = this._created[0];
+                    this._created.RemoveAt(0);
+                }
+            }
+
+            if (next is { } due)
+            {
+                Assert.True(taken.Count < maxTimers, $"The work created more than {maxTimers} timers.");
+                taken.Add(due);
+                this.Advance(due);
+                continue;
+            }
+
+            if (work.IsCompleted)
+            {
+                await work.ConfigureAwait(false);
+                return taken;
+            }
+
+            // A bounded wait leaves no waiter behind on the signal when the work ends without a new timer.
+            await this._signal.WaitAsync(s_poll, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>

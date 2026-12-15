@@ -20,6 +20,17 @@ internal sealed class RunningOrderStore(StateRootPaths paths)
         return AtomicFile.WriteJsonAsync(paths.RunningOrder(order.ProgrammeId), order, cancellationToken);
     }
 
+    /// <summary>Gets the ids of the programmes that have a running-order file, in ordinal order.</summary>
+    /// <returns>The programme ids; empty when the folder does not exist.</returns>
+    public IReadOnlyList<string> ProgrammeIds() =>
+        Directory.Exists(paths.RunningOrders)
+            ? [.. Directory.EnumerateFiles(paths.RunningOrders)
+                .Select(file => (File: file, Id: Path.GetFileNameWithoutExtension(file)))
+                .Where(f => string.Equals(paths.RunningOrder(f.Id), f.File, StringComparison.Ordinal))
+                .Select(f => f.Id)
+                .Order(StringComparer.Ordinal)]
+            : [];
+
     /// <summary>Reads the running order of a programme.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <param name="cancellationToken">The caller's token.</param>

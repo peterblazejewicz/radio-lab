@@ -13,6 +13,11 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the folder of downloaded speech audio and the lead-in WAV.</summary>
     public string Audio => Path.Combine(this.Root, "audio");
 
+    /// <summary>Gets the stored WAV of one speech audio id.</summary>
+    /// <param name="id">The audio id (64 lower-case hexadecimal characters).</param>
+    /// <returns>The path.</returns>
+    public string AudioFile(string id) => Path.Combine(this.Audio, id + ".wav");
+
     /// <summary>Gets the gate results (JSONL, one writer: the news executor).</summary>
     public string GateResults => Path.Combine(this.Root, "gate", "gate-results.jsonl");
 
@@ -38,10 +43,13 @@ internal sealed class StateRootPaths(string root)
     /// <returns>The path.</returns>
     public string Items(string feedId) => Path.Combine(this.Root, "source", feedId, "items.json");
 
+    /// <summary>Gets the folder of the running orders, one file per programme.</summary>
+    public string RunningOrders => Path.Combine(this.Root, "running-orders");
+
     /// <summary>Gets the running order of one programme.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>The path.</returns>
-    public string RunningOrder(string programmeId) => Path.Combine(this.Root, "running-orders", programmeId + ".json");
+    public string RunningOrder(string programmeId) => Path.Combine(this.RunningOrders, programmeId + ".json");
 
     /// <summary>Gets the preparation counter of one programme.</summary>
     /// <param name="programmeId">The programme id.</param>

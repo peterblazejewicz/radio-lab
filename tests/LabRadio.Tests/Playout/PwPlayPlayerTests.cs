@@ -10,7 +10,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Playout;
 
-/// <summary>Tests for the pw-play player and the silent lead-in (FR-016, research.md R7).</summary>
+/// <summary>Tests for the pw-play player: the silent lead-in passed per play, the volume and the one play limit (FR-031, research.md R21 step 8).</summary>
 [Collection(nameof(EnvironmentSerial))]
 public sealed class PwPlayPlayerTests : IDisposable
 {
@@ -18,6 +18,8 @@ public sealed class PwPlayPlayerTests : IDisposable
     private const string PipeWireKey = "PIPEWIRE_RUNTIME_DIR";
     private const double IdentSeconds = 2.5;
     private const string Sink = "test.speaker-sink:0";
+    private const double FullVolume = 1.0;
+    private static readonly TimeSpan s_leadIn = TimeSpan.FromMilliseconds(700);
     private readonly string _dir = Directory.CreateTempSubdirectory("labradio-player-").FullName;
     private readonly string? _xdgBefore = Environment.GetEnvironmentVariable(XdgKey);
     private readonly string? _pipeWireBefore = Environment.GetEnvironmentVariable(PipeWireKey);
@@ -41,13 +43,14 @@ public sealed class PwPlayPlayerTests : IDisposable
         Environment.SetEnvironmentVariable(XdgKey, xdg);
         Environment.SetEnvironmentVariable(PipeWireKey, pipeWire);
         FakeAudioPlayer runner = new();
-        PwPlayPlayer player = this.Create(runner, TimeSpan.FromSeconds(0.7));
+        PwPlayPlayer player = this.Create(runner);
 
         // Act
-        bool played = await player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
+        bool played = await player.PlayAsync(this.Ident(), IdentSeconds, FullVolume, s_leadIn, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(played);
+        Assert.Equal(2, runner.Starts.Count);
         Assert.All(runner.Starts, s => Assert.Equal(expectedKeys.Order(), s.Environment.Keys.Order()));
         if (xdg is not null)
         {
@@ -55,26 +58,67 @@ public sealed class PwPlayPlayerTests : IDisposable
         }
     }
 
-    /// <summary>The lead-in plays first and the ident second, both on the named sink.</summary>
+    /// <summary>A non-zero lead-in plays the silence of that length first and the entry second, in one call, both on the named sink.</summary>
     [Fact]
-    public async Task PlayAsync_LeadIn_PlaysFirstThenIdentOnNamedSinkAsync()
+    public async Task PlayAsync_NonZeroLeadIn_PlaysSilenceOfThatLengthThenEntryAsync()
     {
         // Arrange
         FakeAudioPlayer runner = new();
-        PwPlayPlayer player = this.Create(runner, TimeSpan.FromSeconds(0.7));
+        PwPlayPlayer player = this.Create(runner);
         string ident = this.Ident();
 
         // Act
-        bool played = await player.PlayAsync(ident, IdentSeconds, TestContext.Current.CancellationToken);
+        bool played = await player.PlayAsync(ident, IdentSeconds, FullVolume, s_leadIn, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(played);
         Assert.Equal(2, runner.Starts.Count);
         Assert.All(runner.Starts, s => Assert.Equal("pw-play", s.FileName));
-        Assert.Equal(44 + (2 * 16800), runner.Starts[0].FileLength);
-        Assert.Equal(ident, runner.Starts[1].Arguments[^1]);
-        Assert.Equal(this.SinkArguments(runner.Starts[0].Arguments[^1]), runner.Starts[0].Arguments);
-        Assert.Equal(this.SinkArguments(ident), runner.Starts[1].Arguments);
+        Assert.Equal(44 + (7 * 4800), runner.Starts[0].FileLength);
+        Assert.Equal(SinkArguments("1", runner.Starts[0].Arguments[^1]), runner.Starts[0].Arguments);
+        Assert.Equal(SinkArguments("1", ident), runner.Starts[1].Arguments);
+    }
+
+    /// <summary>A zero lead-in plays the entry only.</summary>
+    [Fact]
+    public async Task PlayAsync_ZeroLeadIn_PlaysEntryOnlyAsync()
+    {
+        // Arrange
+        FakeAudioPlayer runner = new();
+        PwPlayPlayer player = this.Create(runner);
+        string ident = this.Ident();
+
+        // Act
+        bool played = await player.PlayAsync(ident, IdentSeconds, FullVolume, TimeSpan.Zero, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(played);
+        Assert.Equal(SinkArguments("1", ident), Assert.Single(runner.Starts).Arguments);
+    }
+
+    /// <summary>The volume is passed to <c>pw-play --volume</c> as the linear value, in invariant culture.</summary>
+    /// <param name="volume">The linear volume.</param>
+    /// <param name="expected">The expected argument text.</param>
+    [Theory]
+    [InlineData(1.0, "1")]
+    [InlineData(0.5, "0.5")]
+    [InlineData(0.5011872336272722, "0.5011872336272722")]
+    public async Task PlayAsync_Volume_IsPassedAsLinearValueAsync(double volume, string expected)
+    {
+        // Arrange
+        FakeAudioPlayer runner = new();
+        PwPlayPlayer player = this.Create(runner);
+
+        // Act
+        await player.PlayAsync(this.Ident(), IdentSeconds, volume, s_leadIn, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.All(runner.Starts, s =>
+        {
+            int index = s.Arguments.ToList().IndexOf("--volume");
+            Assert.True(index >= 0);
+            Assert.Equal(expected, s.Arguments[index + 1]);
+        });
     }
 
     /// <summary>Both starts name the sink with <c>--target</c> and do not reconnect to another target.</summary>
@@ -83,12 +127,13 @@ public sealed class PwPlayPlayerTests : IDisposable
     {
         // Arrange
         FakeAudioPlayer runner = new();
-        PwPlayPlayer player = this.Create(runner, TimeSpan.FromSeconds(0.7));
+        PwPlayPlayer player = this.Create(runner);
 
         // Act
-        await player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
+        await player.PlayAsync(this.Ident(), IdentSeconds, FullVolume, s_leadIn, TestContext.Current.CancellationToken);
 
         // Assert
+        Assert.Equal(2, runner.Starts.Count);
         Assert.All(runner.Starts, s =>
         {
             int target = s.Arguments.ToList().IndexOf("--target");
@@ -100,36 +145,38 @@ public sealed class PwPlayPlayerTests : IDisposable
         });
     }
 
-    /// <summary>An absent sink makes pw-play exit non-zero (no fallback to another sink): false, and the ident does not start.</summary>
+    /// <summary>An absent sink makes pw-play exit non-zero (no fallback to another sink): false, and the entry does not start.</summary>
     [Fact]
     public async Task PlayAsync_AbsentSinkExitsNonZero_GivesFalseWithNoSecondStartAsync()
     {
         // Arrange
         FakeAudioPlayer runner = new();
         runner.ExitWith(1);
-        PwPlayPlayer player = this.Create(runner, TimeSpan.FromSeconds(0.7));
+        PwPlayPlayer player = this.Create(runner);
 
         // Act
-        bool played = await player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
+        bool played = await player.PlayAsync(this.Ident(), IdentSeconds, FullVolume, s_leadIn, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(played);
         Assert.Single(runner.Starts);
     }
 
-    /// <summary>The lead-in file has the configured length and is silent 24 kHz mono 16-bit PCM.</summary>
+    /// <summary>The lead-in file has the length passed as <c>leadIn</c> and is silent 24 kHz mono 16-bit PCM.</summary>
+    /// <param name="leadInMilliseconds">The lead-in length.</param>
+    /// <param name="expectedDataBytes">The expected data length: 48 bytes per millisecond.</param>
     [Theory]
-    [InlineData(0.7)]
-    [InlineData(3.0)]
-    [InlineData(0.25)]
-    public async Task PlayAsync_LeadInFile_HasConfiguredLengthAsync(double seconds)
+    [InlineData(700, 700 * 48)]
+    [InlineData(3000, 3000 * 48)]
+    [InlineData(250, 250 * 48)]
+    public async Task PlayAsync_LeadInFile_HasConfiguredLengthAsync(int leadInMilliseconds, int expectedDataBytes)
     {
         // Arrange
         FakeAudioPlayer runner = new();
-        PwPlayPlayer player = this.Create(runner, TimeSpan.FromSeconds(seconds));
+        PwPlayPlayer player = this.Create(runner);
 
         // Act
-        await player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
+        await player.PlayAsync(this.Ident(), IdentSeconds, FullVolume, TimeSpan.FromMilliseconds(leadInMilliseconds), TestContext.Current.CancellationToken);
 
         // Assert
         byte[] wav = await File.ReadAllBytesAsync(runner.Starts[0].Arguments[^1], TestContext.Current.CancellationToken);
@@ -140,28 +187,11 @@ public sealed class PwPlayPlayerTests : IDisposable
         Assert.Equal(16, BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(34)));
         int dataLength = BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(40));
         Assert.Equal(wav.Length - 44, dataLength);
-        Assert.Equal(seconds, dataLength / 48000.0, precision: 3);
+        Assert.Equal(expectedDataBytes, dataLength);
         Assert.All(wav.Skip(44), b => Assert.Equal(0, b));
     }
 
-    /// <summary>A lead-in of zero plays the ident only.</summary>
-    [Fact]
-    public async Task PlayAsync_LeadInOfZero_PlaysIdentOnlyAsync()
-    {
-        // Arrange
-        FakeAudioPlayer runner = new();
-        PwPlayPlayer player = this.Create(runner, TimeSpan.Zero);
-        string ident = this.Ident();
-
-        // Act
-        bool played = await player.PlayAsync(ident, IdentSeconds, TestContext.Current.CancellationToken);
-
-        // Assert
-        Assert.True(played);
-        Assert.Equal(this.SinkArguments(ident), Assert.Single(runner.Starts).Arguments);
-    }
-
-    /// <summary>A non-zero exit of the ident gives false.</summary>
+    /// <summary>A non-zero exit of the entry gives false.</summary>
     [Fact]
     public async Task PlayAsync_NonZeroExitOfIdent_GivesFalseAsync()
     {
@@ -169,27 +199,27 @@ public sealed class PwPlayPlayerTests : IDisposable
         FakeAudioPlayer runner = new();
         runner.ExitWith(0);
         runner.ExitWith(1);
-        PwPlayPlayer player = this.Create(runner, TimeSpan.FromSeconds(0.7));
+        PwPlayPlayer player = this.Create(runner);
 
         // Act
-        bool played = await player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
+        bool played = await player.PlayAsync(this.Ident(), IdentSeconds, FullVolume, s_leadIn, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(played);
         Assert.Equal(2, runner.Starts.Count);
     }
 
-    /// <summary>A non-zero exit of the lead-in gives false and the ident does not start.</summary>
+    /// <summary>A non-zero exit of the lead-in gives false and the entry does not start.</summary>
     [Fact]
     public async Task PlayAsync_NonZeroExitOfLeadIn_GivesFalseAndDoesNotStartIdentAsync()
     {
         // Arrange
         FakeAudioPlayer runner = new();
         runner.ExitWith(1);
-        PwPlayPlayer player = this.Create(runner, TimeSpan.FromSeconds(0.7));
+        PwPlayPlayer player = this.Create(runner);
 
         // Act
-        bool played = await player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
+        bool played = await player.PlayAsync(this.Ident(), IdentSeconds, FullVolume, s_leadIn, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(played);
@@ -203,49 +233,56 @@ public sealed class PwPlayPlayerTests : IDisposable
         // Arrange
         FakeAudioPlayer runner = new();
         runner.FailToStart();
-        PwPlayPlayer player = this.Create(runner, TimeSpan.FromSeconds(0.7));
+        PwPlayPlayer player = this.Create(runner);
 
         // Act
-        bool played = await player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
+        bool played = await player.PlayAsync(this.Ident(), IdentSeconds, FullVolume, s_leadIn, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(played);
     }
 
     /// <summary>
-    /// A player that does not exit is killed at lead-in + ident seconds + the configured margin on the injected clock, and
-    /// the play gives false (the sink is unavailable); one tick earlier it still runs.
+    /// An entry that does not exit is killed at one limit, <c>leadIn</c> + seconds + the margin, on the injected clock: the lead-in
+    /// passed with the call (zero when not due) is counted once and no second margin is added; one tick earlier it still runs.
     /// </summary>
+    /// <param name="leadInMilliseconds">The lead-in passed with the call.</param>
+    /// <param name="marginSeconds">The play margin.</param>
+    /// <param name="limitMilliseconds">The expected limit.</param>
     [Theory]
-    [InlineData(1.0)]
-    [InlineData(30.0)]
-    public async Task PlayAsync_PlayerThatDoesNotExit_IsKilledAtPlaybackLimitWithConfiguredMarginAsync(double marginSeconds)
+    [InlineData(700, 1, 700 + 2500 + 1000)]
+    [InlineData(700, 30, 700 + 2500 + 30000)]
+    [InlineData(0, 5, 2500 + 5000)]
+    public async Task PlayAsync_EntryThatDoesNotExit_IsKilledAtLeadInPlusSecondsPlusMarginAsync(int leadInMilliseconds, int marginSeconds, int limitMilliseconds)
     {
         // Arrange
         FakeAudioPlayer runner = new();
-        runner.ExitWith(0);
+        TimeSpan leadIn = TimeSpan.FromMilliseconds(leadInMilliseconds);
+        if (leadIn > TimeSpan.Zero)
+        {
+            runner.ExitWith(0);
+        }
+
         runner.Hang();
         FakeTimeProvider time = new();
-        TimeSpan leadIn = TimeSpan.FromSeconds(0.7);
-        TimeSpan margin = TimeSpan.FromSeconds(marginSeconds);
-        PwPlayPlayer player = this.Create(runner, leadIn, time, margin);
-        TimeSpan limit = leadIn + TimeSpan.FromSeconds(IdentSeconds) + margin;
+        PwPlayPlayer player = this.Create(runner, time, TimeSpan.FromSeconds(marginSeconds));
+        TimeSpan limit = TimeSpan.FromMilliseconds(limitMilliseconds);
 
         // Act
-        Task<bool> play = player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
+        Task<bool> play = player.PlayAsync(this.Ident(), IdentSeconds, FullVolume, leadIn, TestContext.Current.CancellationToken);
         await runner.WaitForHangAsync(TestContext.Current.CancellationToken);
         time.Advance(limit - TimeSpan.FromTicks(1));
-        bool killedEarly = runner.Starts[1].Token.IsCancellationRequested;
+        bool killedEarly = runner.Starts[^1].Token.IsCancellationRequested;
         time.Advance(TimeSpan.FromTicks(1));
         bool played = await play.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(killedEarly);
-        Assert.True(runner.Starts[1].Token.IsCancellationRequested);
+        Assert.True(runner.Starts[^1].Token.IsCancellationRequested);
         Assert.False(played);
     }
 
-    /// <summary>A lead-in that does not exit is killed by the same limit and the ident does not start.</summary>
+    /// <summary>A lead-in that does not exit is killed by the same limit and the entry does not start.</summary>
     [Fact]
     public async Task PlayAsync_LeadInThatDoesNotExit_IsKilledAndIdentDoesNotStartAsync()
     {
@@ -253,14 +290,13 @@ public sealed class PwPlayPlayerTests : IDisposable
         FakeAudioPlayer runner = new();
         runner.Hang();
         FakeTimeProvider time = new();
-        TimeSpan leadIn = TimeSpan.FromSeconds(0.7);
         TimeSpan margin = TimeSpan.FromSeconds(2);
-        PwPlayPlayer player = this.Create(runner, leadIn, time, margin);
+        PwPlayPlayer player = this.Create(runner, time, margin);
 
         // Act
-        Task<bool> play = player.PlayAsync(this.Ident(), IdentSeconds, TestContext.Current.CancellationToken);
+        Task<bool> play = player.PlayAsync(this.Ident(), IdentSeconds, FullVolume, s_leadIn, TestContext.Current.CancellationToken);
         await runner.WaitForHangAsync(TestContext.Current.CancellationToken);
-        time.Advance(leadIn + TimeSpan.FromSeconds(IdentSeconds) + margin);
+        time.Advance(s_leadIn + TimeSpan.FromSeconds(IdentSeconds) + margin);
         bool played = await play.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         // Assert
@@ -275,8 +311,8 @@ public sealed class PwPlayPlayerTests : IDisposable
         return path;
     }
 
-    private string[] SinkArguments(string path) => ["--target", Sink, "-P", "{ node.dont-reconnect = true }", path];
+    private static string[] SinkArguments(string volume, string path) => ["--target", Sink, "-P", "{ node.dont-reconnect = true }", "--volume", volume, path];
 
-    private PwPlayPlayer Create(IProcessRunner runner, TimeSpan leadIn, TimeProvider? time = null, TimeSpan? margin = null) =>
-        new(runner, this._dir, Sink, leadIn, margin ?? TimeSpan.FromSeconds(5), time ?? TimeProvider.System, NullLogger<PwPlayPlayer>.Instance);
+    private PwPlayPlayer Create(IProcessRunner runner, TimeProvider? time = null, TimeSpan? margin = null) =>
+        new(runner, this._dir, Sink, margin ?? TimeSpan.FromSeconds(5), time ?? TimeProvider.System, NullLogger<PwPlayPlayer>.Instance);
 }

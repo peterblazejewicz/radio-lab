@@ -10,13 +10,15 @@ using Microsoft.Agents.AI.Workflows;
 namespace LabRadio.Director.Host.Programme;
 
 /// <summary>
-/// Runs one preparation through the programme workflow and maps its outcome (research.md R4, R27): written returns the outcome;
-/// skipped, an error event or no output is recorded as one programme-level as-run record.
+/// Runs one preparation through the programme workflow and maps its outcome (research.md R4, R27): written puts the programme id
+/// on the playout channel (research.md R21) and returns the outcome; skipped, an error event or no output is recorded as one
+/// programme-level as-run record.
 /// </summary>
 /// <param name="workflow">The programme workflow, built once.</param>
 /// <param name="asRun">The as-run log service.</param>
+/// <param name="playout">The playout service; this runner is the only producer of its channel.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class PreparationRunner(Microsoft.Agents.AI.Workflows.Workflow workflow, AsRunLog asRun, ILogger<PreparationRunner> logger)
+internal sealed class PreparationRunner(Microsoft.Agents.AI.Workflows.Workflow workflow, AsRunLog asRun, PlayoutService playout, ILogger<PreparationRunner> logger)
 {
     /// <summary>The name of the activity around one preparation run.</summary>
     public const string ActivityName = "prepare_programme";
@@ -65,6 +67,10 @@ internal sealed class PreparationRunner(Microsoft.Agents.AI.Workflows.Workflow w
         if (outcome is { Status: ProgrammeStatus.Skipped, Reason: { } reason })
         {
             await asRun.RecordProgrammeSkipAsync(start.ProgrammeId, start.StartAt, reason, cancellationToken).ConfigureAwait(false);
+        }
+        else if (outcome.Status == ProgrammeStatus.Written)
+        {
+            playout.Enqueue(start.ProgrammeId);
         }
 
         if (logger.IsEnabled(LogLevel.Information))

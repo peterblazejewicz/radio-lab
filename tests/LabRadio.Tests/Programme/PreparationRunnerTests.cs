@@ -36,6 +36,35 @@ public sealed class PreparationRunnerTests
         Assert.Empty(reader.RecordsOf("2026-12-15.2"));
     }
 
+    /// <summary>A written outcome puts its programme id on the playout channel, and playout airs that programme: one <c>played</c> record per entry.</summary>
+    [Fact]
+    public async Task RunAsync_WrittenOutcome_IsAiredByPlayoutAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+        PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
+        AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
+
+        // Act
+        ProgrammeOutcome outcome = await runner.RunAsync(ProgrammeRig.Window(), TestContext.Current.CancellationToken);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(15));
+        foreach (RunningOrderEntry entry in order.Entries.SkipLast(1))
+        {
+            await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(entry.GapAfter));
+        }
+
+        await Eventually.HoldsAsync(() => reader.RecordsOf("2026-12-15").Count == order.Entries.Count);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        IReadOnlyList<AsRunEntry> records = reader.RecordsOf("2026-12-15");
+        Assert.Equal(order.Entries.Select(e => (int?)e.Index), records.Select(r => r.EntryIndex));
+        Assert.All(records, r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+    }
+
     /// <summary>A skipped outcome records its reason as one programme-level record.</summary>
     [Fact]
     public async Task RunAsync_Skipped_RecordsOneProgrammeLevelRecordAsync()

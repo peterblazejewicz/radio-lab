@@ -51,9 +51,9 @@ public sealed class PlayerSelectionTests : IAsyncLifetime
         Assert.IsType<NoAudioPlayer>(player);
     }
 
-    /// <summary>The configured lead-in sets the length of the silence and the configured margin does not.</summary>
+    /// <summary>The <c>leadIn</c> argument of a play sets the length of the silence; the configured lead-in and margin do not.</summary>
     [Fact]
-    public async Task PlayAsync_ConfiguredLeadIn_SetsLeadInSilenceLengthAsync()
+    public async Task PlayAsync_LeadInArgument_SetsLeadInSilenceLengthAsync()
     {
         // Arrange
         FakeAudioPlayer runner = new();
@@ -61,11 +61,11 @@ public sealed class PlayerSelectionTests : IAsyncLifetime
         IAudioPlayer player = host.Services.GetRequiredService<IAudioPlayer>();
         const int WavHeaderBytes = 44;
         const int BytesPerSecond = 24000 * 2;
-        const int LeadInTenthsOfSecond = 7;
+        const int LeadInTenthsOfSecond = 12;
         const int BytesPerTenthOfSecond = BytesPerSecond / 10;
 
         // Act
-        await player.PlayAsync("unused.wav", 1.0, TestContext.Current.CancellationToken);
+        await player.PlayAsync("unused.wav", 1.0, 1.0, TimeSpan.FromMilliseconds(1200), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(WavHeaderBytes + (LeadInTenthsOfSecond * BytesPerTenthOfSecond), runner.Starts[0].FileLength);
@@ -100,7 +100,7 @@ public sealed class PlayerSelectionTests : IAsyncLifetime
         string os = OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : OperatingSystem.IsLinux() ? "Linux" : "other";
 
         // Act
-        bool played = await player.PlayAsync("unused.wav", 1.0, TestContext.Current.CancellationToken);
+        bool played = await player.PlayAsync("unused.wav", 1.0, 1.0, TimeSpan.Zero, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(played);

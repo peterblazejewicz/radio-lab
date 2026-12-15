@@ -100,7 +100,6 @@ internal static class DirectorApp
                     sp.GetRequiredService<IProcessRunner>(),
                     sp.GetRequiredService<StateRootPaths>().Audio,
                     settings.Sink,
-                    leadIn: settings.LeadIn,
                     margin: settings.Margin,
                     sp.GetRequiredService<TimeProvider>(),
                     sp.GetRequiredService<ILogger<PwPlayPlayer>>());
@@ -113,6 +112,8 @@ internal static class DirectorApp
 
         services.AddSingleton<AsRunReader>();
         services.AddSingleton<AsRunLog>();
+        services.AddSingleton<PlayoutService>();
+        services.AddHostedService(sp => sp.GetRequiredService<PlayoutService>());
         AddPreparation(services);
         services.AddHostedService<TempFileCleanup>();
         return builder;

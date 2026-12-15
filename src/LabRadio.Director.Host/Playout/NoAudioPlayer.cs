@@ -13,7 +13,7 @@ internal sealed class NoAudioPlayer : IAudioPlayer
     public NoAudioPlayer(ILogger<NoAudioPlayer> logger) => this._logger = logger;
 
     /// <inheritdoc/>
-    public Task<bool> PlayAsync(string wavPath, double seconds, CancellationToken cancellationToken)
+    public Task<bool> PlayAsync(string wavPath, double seconds, double volume, TimeSpan leadIn, CancellationToken cancellationToken)
     {
         this._logger.LogWarning("No audio player for this OS ({Os}); nothing is played.", OsNames.Current());
         return Task.FromResult(false);
