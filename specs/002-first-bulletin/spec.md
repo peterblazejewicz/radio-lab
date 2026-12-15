@@ -103,7 +103,8 @@ the LAN page (M4), checkpoints, `started` records and `AddSwitch` (M5), the writ
 ### Session 2026-12-15 (plan review)
 
 - Q: What does the writer see, given the frozen T prompt has no lead slot? → A: the title alone;
-  the dateline strip and lead cut wait for form F (FR-008, SC-016).
+  the writer input text is the rendered user message `Title: <title>` of the frozen prompt; the
+  dateline strip and lead cut wait for form F (FR-008, SC-016).
 - Q: Which reason closes a run with a workflow error or no output? → A: `workflow_failed`
   (FR-048).
 - Q: Does news air when the ident entry fails to play? → A: no; every remaining entry is
@@ -115,6 +116,10 @@ the LAN page (M4), checkpoints, `started` records and `AddSwitch` (M5), the writ
 - Q: Are lab-radio's fixed values configuration? → A: no; policy constants in code (FR-039).
 - Q: When is a trigger busy? → A: while a programme is being prepared, waits to air or is airing
   (FR-037).
+- Q: Does a short `Retry-After` beat the fetch floors? → A: no; the next fetch waits the largest
+  of `Retry-After`, 30 min, the feed's `ttl` and its `syn` period (FR-002, US3 scenario 3).
+- Q: When is the lead-in due after an idle gap? → A: when the gap is at least the configured
+  limit; a limit of 0 plays it before every entry (FR-030).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -208,7 +213,8 @@ RSS 1.0 (RDF) feed served as text/html, a fake robots.txt and a fake `TimeProvid
    at the interval (never under 30 min, the feed's `ttl` or its `syn` period) with ±10 % jitter.
 2. **Given** a 304 reply, **When** the source handles it, **Then** the store does not change.
 3. **Given** a reply with `Retry-After`, or an error without it, **When** the source handles it,
-   **Then** it waits `Retry-After` (cap 24 h), or doubles the interval up to 24 h.
+   **Then** it waits at least `Retry-After` (cap 24 h), or doubles the interval up to 24 h; the
+   wait is never under 30 min, the feed's `ttl` or its `syn` period.
 4. **Given** a 403 or 451 reply, **When** the source handles it, **Then** it stops the source,
    logs the reason, and keeps the stop across a restart.
 5. **Given** 20 requests to the host today (UTC), **When** another fetch is due, **Then** no
@@ -367,7 +373,8 @@ Source and fetch etiquette:
   source: User-Agent `LabRadio/<version> (+<info-url>)` with the info URL omitted when unset;
   interval 180 min with ±10 % jitter, never under 30 min, the feed's `ttl` or its `syn` period;
   one request at a time per host; gzip; conditional GET with stored validators; `Retry-After`
-  (cap 24 h), else a doubled interval up to 24 h; stop and log on 403 or 451; at most 20 requests
+  (cap 24 h), else a doubled interval up to 24 h; every wait (jittered interval, backoff or
+  `Retry-After`) is raised to the largest of 30 min, the feed's `ttl` and its `syn` period; stop and log on 403 or 451; at most 20 requests
   a day per host (UTC day); robots.txt read daily, its `*` group and the radio's own token obeyed;
   no URL that is not a feed.
 - **FR-003**: Per-host fetch state (stop reason, backoff end, the day's request count, the
@@ -391,6 +398,7 @@ Writer:
 
 - **FR-008**: The writer input MUST be the item's title alone (form T), and the gate's source set
   the title (lab-radio §3.3 "News items": the Mainichi leads leave no complete sentence). The
+  writer input text is the rendered user message `Title: <title>` of the frozen prompt. The
   dateline strip and the lead cut are built only if the G3 counted run picks form F; this
   specification is then amended.
 - **FR-009**: The writer MUST be a `ChatClientAgent` over Gemma 4 E4B (the model file of lab-radio
@@ -411,7 +419,7 @@ Writer:
 Restatement gate:
 
 - **FR-014**: `RestatementGate` MUST check the writer's text against the source set (the title
-  plus the lead text the writer saw) with the numbers, names, overlap and empty rules of
+  alone, the text the writer saw, FR-008) with the numbers, names, overlap and empty rules of
   lab-radio §3.4, and MUST drop a failing item; it never rewrites one.
 - **FR-015**: The names rule MUST normalise with NFKC, the ’ fold, lower case, possessive and
   abbreviation-dot strip, hyphen split and macron fold; MUST use the stop list and an alias table
@@ -498,7 +506,8 @@ Playout and as-run log:
 - **FR-030**: Each `RunningOrder` entry MUST carry `gap_after` (seconds of silence after it),
   set by `RunningOrderExecutor` from the gap setting of FR-021; playout MUST wait `gap_after`
   after the entry and count it in the fit check of FR-029. Playout MUST play the lead-in before
-  the first entry and before an entry that follows an idle gap longer than the configured limit;
+  the first entry and before an entry that follows an idle gap of at least the configured limit
+  (a limit of 0: before every entry);
   the idle gap is the time since the previous entry ended, planned gaps included. Playout MUST
   apply the configured `gain_db`
   of the entry's source kind as linear volume 10^(gain_db/20). A positive `gain_db` MUST stop
@@ -587,9 +596,9 @@ Shutdown, start-up and outcomes:
   list. Programme level: `missed_slot`, `preparation_timeout`, `preparation_failed`,
   `workflow_failed` (the run ended with a workflow error or no output), `news_omitted`,
   `ident_unavailable`, `running_order_failed`, `sink_unavailable`, `hard_out`.
-  Entry level: `hard_out`, `unit_incomplete`, `sink_unavailable`, `shutdown`, `player_failed`
-  (a `pw-play` failure). When news is omitted and the ident is missing, the reason is
-  `news_omitted`.
+  Entry level: `hard_out`, `ident_unavailable`, `unit_incomplete`, `sink_unavailable`,
+  `shutdown`, `player_failed` (a `pw-play` failure). When news is omitted and the ident is
+  missing, the reason is `news_omitted`.
 
 ### Key Entities
 
@@ -636,8 +645,8 @@ Shutdown, start-up and outcomes:
   ends with exactly one news `SegmentResult` and either a `RunningOrder` or a programme-level
   skip record, in 3 of 3 runs per case, with 0 workflow error events.
 - **SC-006**: pass: each fetch-etiquette case has a test that passes: User-Agent (with and
-  without the info URL), gzip, interval floor and jitter, `ttl` and `syn` floor, conditional GET
-  and 304, `Retry-After` cap, backoff, stop on 403, stop on 451, daily cap, robots.txt, one
+  without the info URL), gzip, jitter, then the clamp to the feed's `ttl` and `syn` period, `ttl`
+  and `syn` floor, conditional GET and 304, `Retry-After` cap and the 30 min floor, backoff, stop on 403, stop on 451, daily cap, robots.txt, one
   request at a time, state kept across a restart, no URL that is not a feed: 14 of 14.
 - **SC-007**: pass: the last-good-bulletin cases (47 h old airs as fallback, 49 h old is omitted,
   a fallback run leaves the stored bulletin unchanged) pass 3 of 3.
