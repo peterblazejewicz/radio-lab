@@ -4,10 +4,16 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Gate;
+using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Startup;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
+using LabRadio.Director.Host.Writer;
 using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Telemetry;
@@ -16,7 +22,7 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host;
 
-/// <summary>Registers and maps the director host: settings, authentication, telemetry, start-up checks, storage, the speech client and playout.</summary>
+/// <summary>Registers and maps the director host: settings, authentication, telemetry, start-up checks, storage, the speech client, preparation and playout.</summary>
 internal static class DirectorApp
 {
     /// <summary>The telemetry service name of the director host.</summary>
@@ -63,6 +69,8 @@ internal static class DirectorApp
             services.AddSingleton<ITimeSyncProbe, UncheckedTimeSyncProbe>();
         }
 
+        services.AddSingleton(_ => WriterPrompt.LoadEmbedded());
+        services.AddSingleton(_ => GateData.LoadEmbedded());
         services.AddHostedService<StartupChecks>();
 
         services.AddHttpClient<SpeechClient>(SpeechClient.HttpClientName, (sp, http) =>
@@ -105,6 +113,7 @@ internal static class DirectorApp
 
         services.AddSingleton<AsRunReader>();
         services.AddSingleton<AsRunLog>();
+        AddPreparation(services);
         services.AddHostedService<TempFileCleanup>();
         return builder;
     }
@@ -119,6 +128,25 @@ internal static class DirectorApp
         app.UseAuthentication();
         app.UseAuthorization();
         return app;
+    }
+
+    /// <summary>Registers the writer, the gate, the stores, the programme workflow and its runner (research.md R2, R4).</summary>
+    private static void AddPreparation(IServiceCollection services)
+    {
+        services.AddHttpClient(WriterAgent.HttpClientName, (sp, http) => http.Timeout = sp.GetRequiredService<IOptions<WriterSettings>>().Value.CallTimeout)
+            .AddTypedClient<WriterAgent>()
+            .AddTypedClient<ModelServerHealth>();
+        services.AddSingleton(sp => new RestatementGate(
+            sp.GetRequiredService<GateData>(),
+            MainichiFeed.SourceName,
+            sp.GetRequiredService<IOptions<FeedSettings>>().Value.Url.Host));
+        services.AddSingleton<GateResultLog>();
+        services.AddSingleton<ItemStore>();
+        services.AddSingleton<PhraseIndex>();
+        services.AddSingleton<LastGoodBulletinStore>();
+        services.AddSingleton<RunningOrderStore>();
+        services.AddSingleton(ProgrammeWorkflow.Build);
+        services.AddSingleton<PreparationRunner>();
     }
 
     private static AuthenticationHeaderValue Bearer(IServiceProvider services) =>

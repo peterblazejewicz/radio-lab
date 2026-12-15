@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Gate;
+using LabRadio.Director.Host.Writer;
 using LabRadio.ServiceDefaults.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -9,17 +11,38 @@ namespace LabRadio.Director.Host.Startup;
 
 /// <summary>
 /// The start-up checks that read data, registered as the first hosted service so they finish before anything is
-/// scheduled (research.md R25). M1 phase 2: the clock-sync wait. A failure throws <see cref="StartupCheckException"/> (exit 78).
+/// scheduled (research.md R25): the writer prompt hash, the alias table and the stop list, then the clock-sync wait.
+/// A failure throws <see cref="StartupCheckException"/> (exit 78).
 /// </summary>
 /// <param name="probe">The clock-sync probe.</param>
 /// <param name="settings">The programme and clock settings.</param>
+/// <param name="prompt">The frozen writer prompt.</param>
+/// <param name="gateData">The stop list and the alias table.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class StartupChecks(ITimeSyncProbe probe, IOptions<ProgrammeSettings> settings, TimeProvider time, ILogger<StartupChecks> logger) : IHostedService
+internal sealed class StartupChecks(
+    ITimeSyncProbe probe,
+    IOptions<ProgrammeSettings> settings,
+    WriterPrompt prompt,
+    GateData gateData,
+    TimeProvider time,
+    ILogger<StartupChecks> logger) : IHostedService
 {
     /// <inheritdoc/>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        List<string> failures = [.. gateData.Failures];
+        if (prompt.Failure is { } promptFailure)
+        {
+            failures.Insert(0, promptFailure);
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new StartupCheckException(string.Join(" ", failures));
+        }
+
+        logger.LogInformation("Writer prompt hash, alias table and stop list checks passed.");
         ProgrammeSettings clock = settings.Value;
         DateTimeOffset deadline = time.GetUtcNow() + clock.SyncWait;
         while (true)

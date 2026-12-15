@@ -99,7 +99,10 @@ internal sealed class AudioDownloader
         return null;
     }
 
-    private static bool HasValidRiffSize(string path)
+    /// <summary>Whether a file starts with <c>RIFF</c> and its RIFF size matches the file size.</summary>
+    /// <param name="path">The file path.</param>
+    /// <returns>True for a valid WAV copy.</returns>
+    internal static bool HasValidRiffSize(string path)
     {
         using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         Span<byte> header = stackalloc byte[RiffHeaderLength];

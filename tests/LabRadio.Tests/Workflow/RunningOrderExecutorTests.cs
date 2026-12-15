@@ -1,0 +1,218 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using LabRadio.Contracts;
+using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Workflow;
+using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Support;
+
+namespace LabRadio.Tests.Workflow;
+
+/// <summary>Tests for <c>RunningOrderExecutor</c> (FR-020, FR-025 to FR-027, FR-030, FR-048; research.md R19, R20).</summary>
+public sealed class RunningOrderExecutorTests
+{
+    private const string IdentText = "This is Lab Radio calling, read by Kokoro, a synthetic voice.";
+    private const string SignOffText = "This is Lab Radio. That is the end of today's programme.";
+    private static readonly string s_keyA = new('a', 64);
+    private static readonly string s_keyB = new('b', 64);
+    private static readonly string s_keyC = new('c', 64);
+    private static readonly string s_keyD = new('d', 64);
+
+    private static SegmentResult Ready { get; } = new(
+        SegmentKind.News,
+        SegmentStatus.Ready,
+        null,
+        [
+            new SegmentEntry(EntryKind.DateLine, s_keyA, 2, "Here is the news.", null, []),
+            new SegmentEntry(EntryKind.Attribution, s_keyB, 1, "From The Mainichi.", null, []),
+            new SegmentEntry(EntryKind.NewsItem, s_keyC, 7, "The hall opens.", "The Mainichi", ["https://feed.example/a"]),
+            new SegmentEntry(EntryKind.NewsItem, s_keyD, 6, "The dock opens.", "The Mainichi", ["https://feed.example/b"]),
+        ]);
+
+    /// <summary>A ready segment gives the ident, the news units and the sign-off, written atomically, and both texts into the phrase index.</summary>
+    [Fact]
+    public async Task HandleAsync_ReadySegment_WritesTheRunningOrderAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values => values["LabRadio:Playback:Gain:Speech"] = "-3");
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder? order = await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken);
+        Assert.NotNull(order);
+        Assert.Equal(ProgrammeRig.Window().StartAt, order.StartAt);
+        Assert.Equal(ProgrammeRig.Window().HardOutAt, order.HardOutAt);
+        Assert.Equal([0, 1, 2, 3, 4, 5], order.Entries.Select(e => e.Index));
+        Assert.Equal([0, 1, 1, 1, 2, 3], order.Entries.Select(e => e.Unit));
+        Assert.Equal([EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
+        Assert.Equal([0.5, 0.5, 0.5, 0.5, 0.5, 0], order.Entries.Select(e => e.GapAfter));
+        Assert.All(order.Entries, e => Assert.Equal(-3, e.GainDb));
+        Assert.Equal(IdentText, order.Entries[0].DisplayText);
+        Assert.Equal(SignOffText, order.Entries[5].DisplayText);
+        Assert.Equal([null, null, null, "The Mainichi", "The Mainichi", null], order.Entries.Select(e => e.Credit));
+        Assert.Equal(["https://feed.example/b"], order.Entries[4].RefIds);
+        Assert.Equal([IdentText, SignOffText], rig.Speech.Calls.Select(c => c.Text));
+        Assert.Empty(Directory.GetFiles(Path.Combine(rig.Host.StateRoot, "running-orders"), "*.tmp"));
+        PhraseIndex phrases = rig.Services.GetRequiredService<PhraseIndex>();
+        PhraseEntry? ident = await phrases.LookupAsync(IdentText, TestContext.Current.CancellationToken);
+        PhraseEntry? signOff = await phrases.LookupAsync(SignOffText, TestContext.Current.CancellationToken);
+        Assert.Equal(new PhraseEntry(order.Entries[0].AudioKey, 0.5), ident);
+        Assert.Equal(new PhraseEntry(order.Entries[5].AudioKey, 0.5), signOff);
+    }
+
+    /// <summary>With the speech host down, the ident and the sign-off come from the phrase index (SC-017: ident and sign-off from the phrase index).</summary>
+    [Fact]
+    public async Task HandleAsync_SpeechDown_TakesIdentAndSignOffFromThePhraseIndexAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedPhraseAsync(rig, IdentText, s_keyA, 3);
+        await SeedPhraseAsync(rig, SignOffText, s_keyB, 4);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeStatus.Written, outcome.Status);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal((s_keyA, 3.0), (order.Entries[0].AudioKey, order.Entries[0].Seconds));
+        Assert.Equal((s_keyB, 4.0), (order.Entries[^1].AudioKey, order.Entries[^1].Seconds));
+        Assert.Empty(rig.Speech.Calls);
+    }
+
+    /// <summary>An ident neither rendered nor in the phrase index gives no running order and <c>ident_unavailable</c> (SC-017: missing ident).</summary>
+    /// <param name="speechReady">Whether the speech host is ready; when it is, <c>speak</c> fails.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_NoIdent_SkipsIdentUnavailableAsync(bool speechReady)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Speech.Script(SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window(speechReady)), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
+    }
+
+    /// <summary>A missing sign-off is left out; the running order is written and its last entry has no gap (SC-017: missing sign-off).</summary>
+    [Fact]
+    public async Task HandleAsync_NoSignOff_WritesTheRunningOrderWithoutItAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeStatus.Written, outcome.Status);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal(5, order.Entries.Count);
+        Assert.Equal(EntryKind.NewsItem, order.Entries[^1].Kind);
+        Assert.Equal(0, order.Entries[^1].GapAfter);
+    }
+
+    /// <summary>An exception gives <c>running_order_failed</c> (SC-017: exception).</summary>
+    [Fact]
+    public async Task HandleAsync_WriteFails_SkipsRunningOrderFailedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json"));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.RunningOrderFailed), outcome);
+    }
+
+    /// <summary>
+    /// A <c>Programme:RunningOrderBudget</c> overrun gives <c>running_order_failed</c> (SC-017: budget overrun). Each call budget is shorter
+    /// than the running-order budget, so the overrun comes from two stalled download attempts of the ident in a row.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_BudgetOverrun_SkipsRunningOrderFailedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
+        {
+            values["LabRadio:Programme:RunningOrderBudget"] = "00:00:10";
+            values["LabRadio:Speech:CallBudget"] = "00:00:08";
+            values["LabRadio:Speech:DownloadTimeout"] = "00:00:07";
+        });
+        rig.Speech.ScriptAudio(AudioBehaviour.Stall, AudioBehaviour.Stall);
+
+        // Act
+        Task<ProgrammeOutcome> run = rig.Create<RunningOrderExecutor>("running-order")
+            .HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
+            .AsTask();
+        await rig.Speech.WaitForStallAsync(TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromSeconds(7));
+        await rig.Speech.WaitForStallAsync(TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromSeconds(3));
+        ProgrammeOutcome outcome = await run.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.RunningOrderFailed), outcome);
+    }
+
+    /// <summary>Omitted news gives no running order and <c>news_omitted</c>, also with a missing ident (FR-026; SC-019: omitted news with a missing ident).</summary>
+    /// <param name="speechReady">Whether the speech host is ready; when it is not, no ident exists.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_NewsOmitted_SkipsNewsOmittedAsync(bool speechReady)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        SegmentResult omitted = new(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(omitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady)), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.NewsOmitted), outcome);
+        Assert.Empty(rig.Speech.Calls);
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
+    }
+
+    /// <summary>A cancelled run token propagates out of the executor while the running-order budget still runs; no running order is written.</summary>
+    [Fact]
+    public async Task HandleAsync_RunTokenCancelledDuringIdentDownload_ThrowsAndWritesNothingAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Speech.ScriptAudio(AudioBehaviour.Stall);
+        using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        Task<ProgrammeOutcome> run = rig.Create<RunningOrderExecutor>("running-order")
+            .HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), runToken.Token)
+            .AsTask();
+        await rig.Speech.WaitForStallAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        await runToken.CancelAsync();
+
+        // Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
+    }
+
+    private static async Task SeedPhraseAsync(ProgrammeRig rig, string text, string id, double seconds)
+    {
+        string audio = Path.Combine(rig.Host.StateRoot, "audio");
+        Directory.CreateDirectory(audio);
+        await File.WriteAllBytesAsync(Path.Combine(audio, id + ".wav"), FakeSpeechServer.BuildWav(12000), TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await rig.Services.GetRequiredService<PhraseIndex>().UpdateAsync(text, id, seconds, TestContext.Current.CancellationToken).ConfigureAwait(false);
+    }
+}

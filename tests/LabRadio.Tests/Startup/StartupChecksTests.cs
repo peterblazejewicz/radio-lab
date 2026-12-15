@@ -4,7 +4,9 @@
 using System.Collections.Concurrent;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.Startup;
+using LabRadio.Director.Host.Writer;
 using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -205,6 +207,25 @@ public sealed class StartupChecksTests : IDisposable
         Assert.Contains(errors, line => line.StartsWith("Start-up check failed", StringComparison.Ordinal) && line.Contains(SyncWaitKey, StringComparison.Ordinal));
     }
 
+    /// <summary>A writer prompt changed by one byte stops start-up with exit 78 (FR-010, SC-016: prompt changed by one byte).</summary>
+    [Fact]
+    public async Task RunStartup_PromptChangedByOneByte_Exits78Async()
+    {
+        // Arrange
+        byte[] bytes = WriterPrompt.ReadEmbeddedBytes();
+        bytes[^3] ^= 0x01;
+        WriterPrompt changed = WriterPrompt.FromBytes(bytes);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(
+            DirectorTestHost.ValidConfig(this._stateRoot, s_speech),
+            builder => builder.Services.AddSingleton(changed));
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(errors, line => line.StartsWith("Start-up check failed", StringComparison.Ordinal) && line.Contains("prompt", StringComparison.Ordinal));
+    }
+
     private StartupChecks Create(ITimeSyncProbe probe)
     {
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(this._stateRoot, s_speech);
@@ -212,7 +233,7 @@ public sealed class StartupChecksTests : IDisposable
         values[SyncPollIntervalKey] = "00:00:05";
         ProgrammeSettings settings = new();
         Assert.Empty(settings.Populate(new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
-        return new StartupChecks(probe, Options.Create(settings), this._time, NullLogger<StartupChecks>.Instance);
+        return new StartupChecks(probe, Options.Create(settings), WriterPrompt.LoadEmbedded(), GateData.LoadEmbedded(), this._time, NullLogger<StartupChecks>.Instance);
     }
 
     /// <summary>A probe that never completes until its token is cancelled.</summary>

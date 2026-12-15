@@ -1,0 +1,232 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.ClientModel;
+using System.ClientModel.Primitives;
+using System.Text.Json;
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Writer;
+using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Support;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using OpenAI;
+using OpenAI.Chat;
+
+namespace LabRadio.Tests.Writer;
+
+/// <summary>Tests for the writer agent: the chat request and the retry rules (FR-009, FR-013; contracts/writer-request.md).</summary>
+public sealed class WriterAgentTests : IDisposable
+{
+    private const string Instructions =
+        "You write short items for a radio news bulletin.\n"
+        + "Restate the news item as a newsroom flash: one or two short spoken English sentences.\n"
+        + "Use only the facts in the title. Do not add any name, number, date, place, cause or background that is not in it.\n"
+        + "Keep the names of the people, organisations and places in the title.\n"
+        + "Keep every number as written.\n"
+        + "Never name a news agency, newspaper, publisher or other source.\n"
+        + "Use your own wording. Do not copy long phrases from the input.\n"
+        + "Reply with the flash text only: no heading, no quotes, no comments.";
+
+    private static readonly DateTimeOffset s_start = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
+    private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-writer-").FullName;
+    private readonly TrackingTimeProvider _time = new(s_start);
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        this._time.Dispose();
+        Directory.Delete(this._stateRoot, recursive: true);
+    }
+
+    /// <summary>The request holds exactly the system and user messages, temperature 0, seed 42, the token cap and the bearer key.</summary>
+    [Fact]
+    public async Task WriteAsync_OneItem_SendsTheContractRequestAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Reply("The ferry adds a late run."));
+        WriterAgent writer = this.Create(server.BaseUrl);
+
+        // Act
+        WriterReply reply = await writer.WriteAsync(Input("Ferry adds a late run"), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new WriterReply(WriterReplyStatus.Ok, "The ferry adds a late run.", null, "stop"), reply);
+        ModelRequest request = Assert.Single(server.Requests);
+        Assert.Equal("/v1/chat/completions", request.Path);
+        Assert.Equal("Bearer unit-test-writer-api-key-0123456789", request.Authorization);
+        using JsonDocument body = JsonDocument.Parse(request.Body);
+        JsonElement root = body.RootElement;
+        Assert.Equal("test-model.gguf", root.GetProperty("model").GetString());
+        JsonElement[] messages = [.. root.GetProperty("messages").EnumerateArray()];
+        Assert.Equal(2, messages.Length);
+        Assert.Equal("system", messages[0].GetProperty("role").GetString());
+        Assert.Equal(Instructions, ContentText(messages[0]));
+        Assert.Equal("user", messages[1].GetProperty("role").GetString());
+        Assert.Equal("Title: Ferry adds a late run", ContentText(messages[1]));
+        Assert.Equal(0, root.GetProperty("temperature").GetInt32());
+        Assert.Equal(42, root.GetProperty("seed").GetInt64());
+        Assert.Equal(128, root.GetProperty("max_completion_tokens").GetInt32());
+        Assert.False(root.TryGetProperty("chat_template_kwargs", out _));
+        Assert.False(root.TryGetProperty("tools", out _));
+    }
+
+    /// <summary>Each item gets a new session: the second request holds no history of the first (FR-009).</summary>
+    [Fact]
+    public async Task WriteAsync_TwoItems_SendsNoHistoryAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        WriterAgent writer = this.Create(server.BaseUrl);
+
+        // Act
+        await writer.WriteAsync(Input("Ferry adds a late run"), TestContext.Current.CancellationToken);
+        await writer.WriteAsync(Input("Market opens a new hall"), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(2, server.Requests.Count);
+        using JsonDocument second = JsonDocument.Parse(server.Requests[1].Body);
+        JsonElement[] messages = [.. second.RootElement.GetProperty("messages").EnumerateArray()];
+        Assert.Equal(2, messages.Length);
+        Assert.Equal("Title: Market opens a new hall", ContentText(messages[1]));
+    }
+
+    /// <summary>Pinned first: a refused connection surfaces as <see cref="ClientResultException"/> with status 0 (research.md R5).</summary>
+    [Fact]
+    public async Task GetResponseAsync_RefusedConnection_ThrowsClientResultExceptionWithStatusZeroAsync()
+    {
+        // Arrange
+        using HttpClient http = new();
+        IChatClient chat = new ChatClient(
+            "test-model.gguf",
+            new ApiKeyCredential("unit-test-writer-api-key-0123456789"),
+            new OpenAIClientOptions { Endpoint = new Uri(FakeSpeechServer.ClosedPortUrl(), "v1"), RetryPolicy = new ClientRetryPolicy(0), Transport = new HttpClientPipelineTransport(http) })
+            .AsIChatClient();
+
+        // Act
+        ClientResultException ex = await Assert.ThrowsAsync<ClientResultException>(() => chat.GetResponseAsync("ping", cancellationToken: TestContext.Current.CancellationToken));
+
+        // Assert
+        Assert.Equal(0, ex.Status);
+    }
+
+    /// <summary>A failure with no HTTP response is retried once after <c>Writer:RetryDelay</c>.</summary>
+    [Fact]
+    public async Task WriteAsync_NoResponseThenReply_RetriesOnceAfterRetryDelayAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Abort, ModelStep.Reply("The hall opens."));
+        WriterAgent writer = this.Create(server.BaseUrl);
+
+        // Act
+        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+        await this._time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
+        WriterReply reply = await write.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(new WriterReply(WriterReplyStatus.Ok, "The hall opens.", null, "stop"), reply);
+        Assert.Equal(2, server.Requests.Count);
+        Assert.Equal(TimeSpan.FromSeconds(1), this._time.GetUtcNow() - s_start);
+    }
+
+    /// <summary>A failure with no HTTP response on both attempts gives a transport error after one retry.</summary>
+    [Fact]
+    public async Task WriteAsync_NoResponseTwice_GivesTransportErrorAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Abort, ModelStep.Abort, ModelStep.Reply("Too late."));
+        WriterAgent writer = this.Create(server.BaseUrl);
+
+        // Act
+        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+        await this._time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
+        WriterReply reply = await write.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(new WriterReply(WriterReplyStatus.WriterError, null, WriterError.Transport, null), reply);
+        Assert.Equal(2, server.Requests.Count);
+        Assert.Equal(TimeSpan.FromSeconds(1), this._time.GetUtcNow() - s_start);
+    }
+
+    /// <summary>An HTTP status is a writer error with no retry; the SDK retries nothing.</summary>
+    [Fact]
+    public async Task WriteAsync_HttpStatus_GivesHttpStatusErrorWithNoRetryAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Status(503), ModelStep.Reply("Too late."));
+        WriterAgent writer = this.Create(server.BaseUrl);
+
+        // Act
+        WriterReply reply = await writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new WriterReply(WriterReplyStatus.WriterError, null, WriterError.HttpStatus, null), reply);
+        Assert.Single(server.Requests);
+    }
+
+    /// <summary>A hanging server is cut when the item budget expires on the time provider: a timeout error, no attempt past the budget.</summary>
+    [Fact]
+    public async Task WriteAsync_HangingServer_EndsAtTheItemBudgetAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Hang, ModelStep.Hang, ModelStep.Hang);
+        WriterAgent writer = this.Create(server.BaseUrl);
+
+        // Act
+        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+        await server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+        this._time.Advance(TimeSpan.FromSeconds(20));
+        WriterReply reply = await write.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(new WriterReply(WriterReplyStatus.WriterError, null, WriterError.Timeout, null), reply);
+        Assert.Single(server.Requests);
+    }
+
+    /// <summary>
+    /// A call ends at <c>Writer:CallTimeout</c> and is retried once. The one writer test that waits in real time: the call timeout is
+    /// the validator floor (1 s) and the first reply is delayed past it.
+    /// </summary>
+    [Fact]
+    public async Task WriteAsync_ReplyPastCallTimeout_EndsTheCallAndRetriesAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.DelayThenReply(TimeSpan.FromSeconds(30), "Too late."), ModelStep.Reply("The hall opens."));
+        WriterAgent writer = this.Create(server.BaseUrl, values =>
+        {
+            values["LabRadio:Writer:CallTimeout"] = "00:00:01";
+            values["LabRadio:Writer:RetryDelay"] = "00:00:00";
+        });
+
+        // Act
+        WriterReply reply = await writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+
+        // Assert: the second reply, so the first call was cut at the call timeout and not waited for.
+        Assert.Equal(new WriterReply(WriterReplyStatus.Ok, "The hall opens.", null, "stop"), reply);
+        Assert.Equal(2, server.Requests.Count);
+    }
+
+    private static WriterInput Input(string title) => new("item-1", title, "Title: " + title);
+
+    private static string? ContentText(JsonElement message)
+    {
+        JsonElement content = message.GetProperty("content");
+        return content.ValueKind == JsonValueKind.String
+            ? content.GetString()
+            : string.Concat(content.EnumerateArray().Select(part => part.GetProperty("text").GetString()));
+    }
+
+    private WriterAgent Create(Uri baseUrl, Action<Dictionary<string, string?>>? change = null)
+    {
+        IOptions<WriterSettings> settings = TestSettings.Writer(TestSettings.Configuration(this._stateRoot, baseUrl, change: change));
+        HttpClient http = new() { Timeout = settings.Value.CallTimeout };
+        return new WriterAgent(http, WriterPrompt.LoadEmbedded(), settings, this._time, NullLoggerFactory.Instance);
+    }
+}

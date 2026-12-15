@@ -1,0 +1,188 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.ClientModel;
+using System.ClientModel.Primitives;
+using LabRadio.Director.Host.Configuration;
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Options;
+using OpenAI;
+using OpenAI.Chat;
+
+namespace LabRadio.Director.Host.Writer;
+
+/// <summary>How a writer call ended (data-model.md <c>WriterReply.status</c>).</summary>
+internal enum WriterReplyStatus
+{
+    /// <summary>A reply that goes to the gate.</summary>
+    Ok,
+
+    /// <summary>No usable reply; the item drops with no gate result.</summary>
+    WriterError,
+}
+
+/// <summary>The kind of a writer error (data-model.md <c>WriterReply.error</c>).</summary>
+internal enum WriterError
+{
+    /// <summary>The call or the item budget timed out.</summary>
+    Timeout,
+
+    /// <summary>No HTTP response (refused or reset connection).</summary>
+    Transport,
+
+    /// <summary>The server answered with an HTTP error status.</summary>
+    HttpStatus,
+
+    /// <summary>The reply held reasoning content or a thinking marker.</summary>
+    Reasoning,
+
+    /// <summary>Replay mode had no record for the input.</summary>
+    ReplayMiss,
+}
+
+/// <summary>The outcome of one writer call (data-model.md <c>WriterReply</c>).</summary>
+/// <param name="Status">Ok or writer error.</param>
+/// <param name="Text">The reply text when <paramref name="Status"/> is ok.</param>
+/// <param name="Error">The error kind when <paramref name="Status"/> is a writer error.</param>
+/// <param name="FinishReason">The finish reason the server returned, when it answered.</param>
+internal sealed record WriterReply(WriterReplyStatus Status, string? Text, WriterError? Error, string? FinishReason)
+{
+    /// <summary>A writer error.</summary>
+    /// <param name="error">The error kind.</param>
+    /// <param name="finishReason">The finish reason, when the server answered.</param>
+    /// <returns>The reply.</returns>
+    public static WriterReply Failed(WriterError error, string? finishReason = null) => new(WriterReplyStatus.WriterError, null, error, finishReason);
+}
+
+/// <summary>
+/// The writer: a <see cref="ChatClientAgent"/> over the OpenAI-compatible model server (FR-009, FR-013, research.md R5 to R7).
+/// No SDK retries and a network timeout of <c>Writer:CallTimeout</c>; one project retry after <c>Writer:RetryDelay</c> on a timeout or
+/// a failure with no HTTP response; every attempt inside <c>Writer:ItemBudget</c>.
+/// </summary>
+internal sealed class WriterAgent
+{
+    /// <summary>The name of the HTTP client of the writer and the health wait; its timeout is <c>Writer:CallTimeout</c>.</summary>
+    public const string HttpClientName = "writer";
+
+    /// <summary>The agent name.</summary>
+    public const string AgentName = "labradio.writer";
+
+    /// <summary>The sampling seed of every request (the G3 request).</summary>
+    public const long Seed = 42;
+
+    /// <summary>The sampling temperature of every request (the G3 request).</summary>
+    public const float Temperature = 0;
+
+    private const string ApiPath = "v1";
+    private const int Attempts = 2;
+
+    private readonly AIAgent _agent;
+    private readonly WriterSettings _settings;
+    private readonly TimeProvider _time;
+    private readonly ILogger<WriterAgent> _logger;
+
+    /// <summary>Initializes a new instance of the <see cref="WriterAgent"/> class.</summary>
+    /// <param name="http">The writer HTTP client; its timeout is <c>Writer:CallTimeout</c>.</param>
+    /// <param name="prompt">The frozen prompt.</param>
+    /// <param name="settings">The writer settings.</param>
+    /// <param name="time">The clock of the item budget and the retry delay.</param>
+    /// <param name="loggerFactory">The logger factory.</param>
+    public WriterAgent(HttpClient http, WriterPrompt prompt, IOptions<WriterSettings> settings, TimeProvider time, ILoggerFactory loggerFactory)
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(loggerFactory);
+        this._settings = settings.Value;
+        this._time = time;
+        this._logger = loggerFactory.CreateLogger<WriterAgent>();
+
+        OpenAIClientOptions options = new()
+        {
+            Endpoint = new Uri(this._settings.BaseUrl, ApiPath),
+            NetworkTimeout = this._settings.CallTimeout,
+            RetryPolicy = new ClientRetryPolicy(0),
+            Transport = new HttpClientPipelineTransport(http),
+        };
+        IChatClient chat = new ChatClient(this._settings.ModelFile, new ApiKeyCredential(this._settings.ApiKey), options).AsIChatClient();
+        this._agent = new ChatClientAgent(chat, instructions: prompt.Instructions, name: AgentName, loggerFactory: loggerFactory)
+            .AsBuilder()
+            .UseOpenTelemetry()
+            .Build();
+    }
+
+    /// <summary>Writes the brief text of one item, in a new session.</summary>
+    /// <param name="input">The writer input.</param>
+    /// <param name="cancellationToken">The caller's token (the news budget); its cancellation propagates.</param>
+    /// <returns>The reply; timeouts, transport faults, HTTP errors and reasoning replies are results, not exceptions.</returns>
+    public async Task<WriterReply> WriteAsync(WriterInput input, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        using CancellationTokenSource itemBudget = new(this._settings.ItemBudget, this._time);
+        using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, itemBudget.Token);
+        WriterError error = WriterError.Timeout;
+        for (int attempt = 1; attempt <= Attempts; attempt++)
+        {
+            try
+            {
+                if (attempt > 1)
+                {
+                    await Task.Delay(this._settings.RetryDelay, this._time, bounded.Token).ConfigureAwait(false);
+                }
+
+                return await this.CallAsync(input, bounded.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (OperationCanceledException) when (itemBudget.IsCancellationRequested)
+            {
+                this._logger.LogWarning("Writer call for item {ItemId} ended at {Key}.", input.ItemId, WriterSettings.ItemBudgetKey);
+                return WriterReply.Failed(WriterError.Timeout);
+            }
+            catch (OperationCanceledException)
+            {
+                error = WriterError.Timeout;
+            }
+            catch (ClientResultException ex) when (ex.Status == 0)
+            {
+                error = WriterError.Transport;
+            }
+            catch (HttpRequestException)
+            {
+                error = WriterError.Transport;
+            }
+            catch (ClientResultException ex)
+            {
+                this._logger.LogWarning("Writer call for item {ItemId} failed with HTTP status {Status}.", input.ItemId, ex.Status);
+                return WriterReply.Failed(WriterError.HttpStatus);
+            }
+
+            this._logger.LogWarning("Writer call attempt {Attempt} for item {ItemId} failed ({Error}).", attempt, input.ItemId, error);
+        }
+
+        return WriterReply.Failed(error);
+    }
+
+    private async Task<WriterReply> CallAsync(WriterInput input, CancellationToken cancellationToken)
+    {
+        ChatClientAgentRunOptions options = new(new ChatOptions
+        {
+            Temperature = Temperature,
+            Seed = Seed,
+            MaxOutputTokens = this._settings.MaxOutputTokens,
+        });
+
+        // A null session makes a new session per item: no history.
+        AgentResponse response = await this._agent.RunAsync(input.UserMessage, session: null, options, cancellationToken).ConfigureAwait(false);
+        string? finishReason = response.FinishReason?.Value;
+        if (ReasoningCheck.HasReasoning(response))
+        {
+            this._logger.LogWarning("Writer reply for item {ItemId} rejected: reasoning in the reply.", input.ItemId);
+            return WriterReply.Failed(WriterError.Reasoning, finishReason);
+        }
+
+        return new WriterReply(WriterReplyStatus.Ok, response.Text, null, finishReason);
+    }
+}

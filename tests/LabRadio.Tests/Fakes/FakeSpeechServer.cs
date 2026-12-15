@@ -108,6 +108,9 @@ internal sealed class FakeSpeechServer : IDisposable
     /// <summary>Gets or sets what the audio route sends.</summary>
     public AudioBehaviour Audio { get; set; }
 
+    /// <summary>Gets or sets the audio length that every successful <c>speak</c> reports.</summary>
+    public double Seconds { get; set; } = 0.5;
+
     /// <summary>Gets the requests the agent has seen, in order.</summary>
     public IReadOnlyList<SpeechCall> Calls => [.. this._calls];
 
@@ -384,7 +387,7 @@ internal sealed class FakeSpeechServer : IDisposable
             }
 
             string id = server.Store(request.Payload.Text, samples: 12000);
-            return SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Success(request.IdempotencyKey, id, 0.5));
+            return SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Success(request.IdempotencyKey, id, server.Seconds));
         }
 
         private sealed class EmptySession : AgentSession;

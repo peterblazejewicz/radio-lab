@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Stop list of the names rule (research.md R11). A capitalised word on this list is never
+# taken for a name. Words are separated by spaces; each is normalised like an output word.
+# The list holds closed word classes, weekdays, months, "Japan" and "Japanese" only, never a
+# place name. It changes by commit only.
+
+# Determiners: articles and demonstratives
+a an the this that these those
+
+# Personal, possessive and reflexive pronouns
+i me my mine myself
+we us our ours ourselves
+you your yours yourself yourselves
+he him his himself
+she her hers herself
+it its itself
+they them their theirs themselves
+
+# Question words and relative pronouns
+who whom whose which what whatever whichever whoever
+when whenever where wherever why how
+
+# Conjunctions
+and or but nor so yet if then than because as although though while whereas unless until since whether once
+
+# Prepositions
+about above across after against along amid amidst among amongst around at
+before behind below beneath beside besides between beyond by despite down during
+except for from in inside into like near of off on onto out outside over past per
+through throughout to toward towards under underneath unlike up upon via with within without
+
+# Auxiliary and modal verbs (the modal "may" also covers the month)
+be am is are was were been being have has had having do does did
+will would shall should can could may might must
+
+# Negation, existential words and quantifiers
+not no there here all any both each either every few many more most much
+neither other another several some such
+
+# Number words (the numbers rule checks their values)
+zero one two three four five six seven eight nine ten
+eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen
+twenty thirty forty fifty sixty seventy eighty ninety
+hundred thousand million billion trillion
+first second third fourth fifth sixth seventh eighth ninth tenth
+
+# Days of the week
+monday tuesday wednesday thursday friday saturday sunday
+
+# Months (abbreviations such as "Dec." fold to these names)
+january february march april june july august september october november december
+
+# The country of every item
+japan japanese
