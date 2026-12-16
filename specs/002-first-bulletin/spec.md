@@ -140,6 +140,13 @@ the LAN page (M4), checkpoints, `started` records and `AddSwitch` (M5), the writ
 - Q: Is the cap on a child process's captured standard output a setting? → A: no; a policy
   constant of 4096 characters (FR-039).
 
+### Session 2026-12-16 (fetch cap)
+
+- Q: When the daily limit of 20 requests to the feed's host runs out during a fetch attempt
+  (after the robots.txt request or a redirect hop), when is the next fetch? → A: the later of the
+  next UTC midnight and the normal next fetch (the attempt's time + the jittered interval, raised
+  to 30 min, the feed's `ttl` and its `syn` period), stored in the fetch state (FR-002, FR-003).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Roles: the **listener persona** (JLPT N5–N4 learner, at the room speaker) and the **operator**
@@ -237,7 +244,8 @@ RSS 1.0 (RDF) feed served as text/html, a fake robots.txt and a fake `TimeProvid
 4. **Given** a 403 or 451 reply, **When** the source handles it, **Then** it stops the source,
    logs the reason, and keeps the stop across a restart.
 5. **Given** 20 requests to the host today (UTC), **When** another fetch is due, **Then** no
-   request is sent.
+   request is sent, and the next fetch is the later of the next UTC midnight and the attempt's
+   time + the interval of scenario 1.
 6. **Given** robots.txt disallows the feed path for the `*` group or the radio's own token,
    **When** a fetch is due, **Then** no feed request is sent.
 7. **Given** stored items, **When** `Select` runs, **Then** it drops wire copy (a dateline or
@@ -394,9 +402,10 @@ Source and fetch etiquette:
   one request at a time per host; gzip; conditional GET with stored validators; `Retry-After`
   (cap 24 h), else a doubled interval up to 24 h; every wait (jittered interval, backoff or
   `Retry-After`) is raised to the largest of 30 min, the feed's `ttl` and its `syn` period; stop and log on 403 or 451; at most 20 requests
-  a day per host (UTC day); robots.txt read daily, its `*` group and the radio's own token obeyed;
+  a day per host (UTC day), and when the cap stops an attempt the next fetch is the later of the
+  next UTC midnight and the attempt's time + the raised jittered interval; robots.txt read daily, its `*` group and the radio's own token obeyed;
   no URL that is not a feed.
-- **FR-003**: Per-host fetch state (stop reason, backoff end, the day's request count, the
+- **FR-003**: Per-host fetch state (stop reason, next fetch time, backoff end, the day's request count, the
   robots.txt cache, `ETag`, `Last-Modified`) MUST persist in the state root, so a restart keeps
   every etiquette rule.
 - **FR-004**: The source MUST follow redirects only within a configured limit and MUST reject a
@@ -633,8 +642,8 @@ Shutdown, start-up and outcomes:
 
 - **FeedItem**: one stored feed item: `item_id`, `feed_id`, `source_name`, title, lead,
   `published_at`, `fetched_at`, url.
-- **Fetch state**: per host: stop reason, backoff end, the day's request count, robots.txt cache,
-  validators.
+- **Fetch state**: per host: stop reason, next fetch time, backoff end, the day's request count,
+  robots.txt cache, validators.
 - **Brief**: `item_id` (stamped by the host) and the writer's text.
 - **GateResult**: `item_id`, verdict, rule (number | name | overlap | empty), token,
   overlap score, `programme_id`, `feed_id`, time.
