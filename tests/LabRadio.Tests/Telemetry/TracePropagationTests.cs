@@ -56,12 +56,13 @@ public sealed class TracePropagationTests
         Assert.Contains(spans, a => a.Source.Name == "Experimental.Microsoft.Agents.AI");
     }
 
+    /// <summary>Flushes and reads the exported spans of the trace until it holds the director's root span and the speech server's span.</summary>
     private static async Task<Activity[]> WaitForSpansAsync(DirectorTestHost host, List<Activity> exported, ActivityTraceId trace)
     {
         TracerProvider provider = host.Services.GetRequiredService<TracerProvider>();
-        for (int attempt = 0; attempt < 50; attempt++)
+        while (true)
         {
-            provider.ForceFlush(1000);
+            provider.ForceFlush();
             Activity[] spans = Snapshot(exported, trace);
             if (spans.Any(a => a.Source.Name == ActivitySourceName && a.ParentSpanId == default)
                 && spans.Any(a => a.Source.Name == "Microsoft.AspNetCore" && a.ParentSpanId != default))
@@ -71,8 +72,6 @@ public sealed class TracePropagationTests
 
             await Task.Delay(100, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
-
-        return Snapshot(exported, trace);
     }
 
     private static Activity[] Snapshot(List<Activity> exported, ActivityTraceId trace)

@@ -28,7 +28,6 @@ public sealed class DevelopmentTriggerTests
     /// <summary>The log line of a run that ended written: the runner has handed the programme to playout and its backstop is gone.</summary>
     private const string WrittenLog = "Preparation ended: Written, reason (null).";
     private static readonly DateTimeOffset s_hardOut = new(2026, 12, 15, 22, 0, 0, TimeSpan.Zero);
-    private static readonly TimeSpan s_waitLimit = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// Development <c>programme_id</c>: a trigger gives 202 with the day's id and sequence 1; the run's <c>start_at</c> is now and
@@ -69,7 +68,7 @@ public sealed class DevelopmentTriggerTests
         rig.Time.Advance(new DateTimeOffset(2026, 12, 15, 6, 45, 0, TimeSpan.Zero) - rig.Time.GetUtcNow());
         await Eventually.HoldsAsync(() => rig.Host.Logs.Messages.Count(m => m == WrittenLog) == 2);
         rig.Time.Advance(new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero) - rig.Time.GetUtcNow());
-        await ClockPump.AdvanceUntilAsync(rig.Time, () => Played(rig, "2026-12-15") == 5, TimeSpan.FromMilliseconds(500), TimeSpan.FromMinutes(1));
+        await AirAsync(rig, "2026-12-15");
 
         // Assert
         Assert.All(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
@@ -107,7 +106,7 @@ public sealed class DevelopmentTriggerTests
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Hang);
         using HttpResponseMessage first = await rig.Host.PostAsync(Route);
-        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
 
         // Act
         using HttpResponseMessage second = await rig.Host.PostAsync(Route);
@@ -126,7 +125,7 @@ public sealed class DevelopmentTriggerTests
         using ProgrammeRig rig = await StartAsync(new DateTimeOffset(2026, 12, 15, 6, 44, 0, TimeSpan.Zero), scheduler: true);
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."));
-        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(1)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(1));
         await Eventually.HoldsAsync(() => File.Exists(OrderPath(rig, "2026-12-15")));
 
         // Act
@@ -146,7 +145,7 @@ public sealed class DevelopmentTriggerTests
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."));
         using HttpResponseMessage first = await rig.Host.PostAsync(Route);
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromMilliseconds(500)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMilliseconds(500));
 
         // Act
         using HttpResponseMessage second = await rig.Host.PostAsync(Route);
@@ -174,7 +173,7 @@ public sealed class DevelopmentTriggerTests
         // Act
         using HttpResponseMessage whileAdopted = await rig.Host.PostAsync(Route);
         rig.Time.Advance(PlayoutRig.StartAt - rig.Time.GetUtcNow());
-        await ClockPump.AdvanceUntilAsync(rig.Time, () => Played(rig, "2026-12-15") == 7, TimeSpan.FromMilliseconds(500), TimeSpan.FromMinutes(2));
+        await AirAsync(rig, "2026-12-15");
         using HttpResponseMessage afterEnd = await rig.Host.PostAsync(Route);
 
         // Assert
@@ -386,13 +385,28 @@ public sealed class DevelopmentTriggerTests
             },
             now: now);
 
-    /// <summary>Triggers a development run and pumps the clock until playout has played its five entries.</summary>
+    /// <summary>Triggers a development run and airs its running order.</summary>
     private static async Task AirDevelopmentRunAsync(ProgrammeRig rig, string programmeId)
     {
         using HttpResponseMessage response = await rig.Host.PostAsync(Route).ConfigureAwait(false);
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         await Eventually.HoldsAsync(() => File.Exists(OrderPath(rig, programmeId))).ConfigureAwait(false);
-        await ClockPump.AdvanceUntilAsync(rig.Time, () => Played(rig, programmeId) == 5, TimeSpan.FromMilliseconds(500), TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+        await AirAsync(rig, programmeId).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Advances the clock by each entry gap of the programme's running order once playout waits on it (the scripted player moves
+    /// the clock through each play), then waits until every entry has played.
+    /// </summary>
+    private static async Task AirAsync(ProgrammeRig rig, string programmeId)
+    {
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync(programmeId, TestContext.Current.CancellationToken).ConfigureAwait(false))!;
+        foreach (RunningOrderEntry entry in order.Entries.Where(e => e.GapAfter > 0))
+        {
+            await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(entry.GapAfter)).ConfigureAwait(false);
+        }
+
+        await Eventually.HoldsAsync(() => Played(rig, programmeId) == order.Entries.Count).ConfigureAwait(false);
     }
 
     private static int Played(ProgrammeRig rig, string programmeId) =>

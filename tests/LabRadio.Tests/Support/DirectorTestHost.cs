@@ -66,6 +66,7 @@ internal sealed class DirectorTestHost : IDisposable
         values[DirectorSettings.CallTimeoutKey] = "00:00:05";
         values[DirectorSettings.CallBudgetKey] = "00:00:30";
         values[DirectorSettings.DownloadTimeoutKey] = "00:00:05";
+        values[DirectorSettings.SegmentLimitKey] = "00:01:00";
         values[DirectorSettings.LeadInKey] = "00:00:00.7";
         values[DirectorSettings.MarginKey] = "00:00:05";
         values[DirectorSettings.SinkKey] = SinkName;

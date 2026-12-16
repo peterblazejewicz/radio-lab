@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
@@ -50,6 +51,18 @@ public sealed class AtomicFileTests : IDisposable
         Assert.Equal(new Brief("a", "b"), brief);
     }
 
+    /// <summary>A JSON file with a missing required field is unreadable as a whole.</summary>
+    [Fact]
+    public async Task ReadJsonAsync_MissingRequiredField_ThrowsJsonExceptionAsync()
+    {
+        // Arrange
+        string path = Path.Combine(this._folder, "brief.json");
+        await File.WriteAllTextAsync(path, """{"item_id":"a"}""", TestContext.Current.CancellationToken);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<JsonException>(() => AtomicFile.ReadJsonAsync<Brief>(path, TestContext.Current.CancellationToken));
+    }
+
     /// <summary>A write cut before the rename leaves the old file whole.</summary>
     [Fact]
     public async Task WriteAsync_CutBeforeRename_LeavesOldFileWholeAsync()
@@ -97,7 +110,10 @@ public sealed class AtomicFileTests : IDisposable
         Assert.Equal("{}", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>At start-up every <c>*.tmp</c> file of the state root and every <c>*.part</c> file of the audio folder is deleted; other files stay.</summary>
+    /// <summary>
+    /// At start-up every <c>*.tmp</c> file of the state root and every <c>*.part</c> file of the audio folder is deleted; other files
+    /// stay, an item store renamed aside included.
+    /// </summary>
     [Fact]
     public async Task StartAsync_TempAndPartFiles_AreDeletedAndOtherFilesStayAsync()
     {
@@ -105,6 +121,7 @@ public sealed class AtomicFileTests : IDisposable
         StateRootPaths paths = new(this._folder);
         Directory.CreateDirectory(paths.Audio);
         Directory.CreateDirectory(Path.Combine(this._folder, "news"));
+        Directory.CreateDirectory(Path.Combine(this._folder, "source", "mainichi-en"));
         string[] deleted =
         [
             Path.Combine(this._folder, "news", "last-good-bulletin.json.tmp"),
@@ -115,6 +132,7 @@ public sealed class AtomicFileTests : IDisposable
         [
             Path.Combine(this._folder, "news", "last-good-bulletin.json"),
             Path.Combine(paths.Audio, new string('e', 64) + ".wav"),
+            Path.Combine(this._folder, "source", "mainichi-en", "items.json.bad-20261215T030405678Z"),
         ];
         foreach (string file in deleted.Concat(kept))
         {

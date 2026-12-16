@@ -304,7 +304,8 @@ internal sealed class FetchEtiquette : IDisposable
 
     /// <summary>
     /// Sends one GET and follows redirects by hand: each request is counted and the state written before it is sent; a redirect over
-    /// the limit, to another host or to a non-<c>https</c> URL is a failure; a 200 body is read under the size cap.
+    /// the limit, to another host or to a non-<c>https</c> URL is a failure; a 200 body is read under the size cap. Each request, its
+    /// headers and its body, ends at <c>Feed:RequestTimeout</c> on the time provider.
     /// </summary>
     private async Task<(FetchState State, Exchange Exchange)> SendAsync(FetchState state, Uri url, FeedValidators? validators, CancellationToken cancellationToken)
     {
@@ -332,9 +333,11 @@ internal sealed class FetchEtiquette : IDisposable
                 request.Headers.TryAddWithoutValidation(IfModifiedSince, lastModified);
             }
 
+            using CancellationTokenSource timeout = new(settings.RequestTimeout, this._time);
+            using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
             try
             {
-                using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, bounded.Token).ConfigureAwait(false);
                 if (IsRedirect(response.StatusCode))
                 {
                     Uri? location = response.Headers.Location;
@@ -356,7 +359,7 @@ internal sealed class FetchEtiquette : IDisposable
                 byte[]? body = null;
                 if (response.StatusCode == HttpStatusCode.OK)
                 {
-                    body = await this.ReadBodyAsync(response.Content, settings, cancellationToken).ConfigureAwait(false);
+                    body = await ReadBodyAsync(response.Content, settings, bounded.Token).ConfigureAwait(false);
                     if (body is null)
                     {
                         return (state, Exchange.Fail(BodyTooLargeFailure));
@@ -377,18 +380,16 @@ internal sealed class FetchEtiquette : IDisposable
         }
     }
 
-    /// <summary>Reads a body, counting decompressed bytes, under <c>Feed:RequestTimeout</c>; null when it is over <c>Feed:MaxBodyBytes</c>.</summary>
-    private async Task<byte[]?> ReadBodyAsync(HttpContent content, FeedSettings settings, CancellationToken cancellationToken)
+    /// <summary>Reads a body, counting decompressed bytes; null when it is over <c>Feed:MaxBodyBytes</c>.</summary>
+    private static async Task<byte[]?> ReadBodyAsync(HttpContent content, FeedSettings settings, CancellationToken cancellationToken)
     {
-        using CancellationTokenSource timeout = new(settings.RequestTimeout, this._time);
-        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-        Stream stream = await content.ReadAsStreamAsync(linked.Token).ConfigureAwait(false);
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using (stream.ConfigureAwait(false))
         {
             using MemoryStream copy = new();
             byte[] buffer = new byte[ReadBufferBytes];
             int read;
-            while ((read = await stream.ReadAsync(buffer, linked.Token).ConfigureAwait(false)) > 0)
+            while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
             {
                 if (copy.Length + read > settings.MaxBodyBytes)
                 {

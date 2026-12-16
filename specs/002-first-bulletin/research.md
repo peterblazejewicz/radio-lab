@@ -284,7 +284,9 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   `LatestItems(feed_id)` and `GetItem(item_id)`. The feed definition `MainichiFeed` holds
   `feed_id` `mainichi-en`, `source_name` `The Mainichi` and own credit `Mainichi`; it references
   the fetch-interval constant of `FetchEtiquette` (R14) and does not hold it; the URL comes from
-  configuration (R28).
+  configuration (R28). A store that does not parse, or holds a record with a missing required
+  field, is renamed aside on any read to `items.json.bad-<yyyyMMddTHHmmssfffZ>` (UTC); one error
+  log names its state-root-relative path and the store is empty (FR-041).
 - **Rationale**: lab-radio §3.5 "Source" and §4.1: RSS 1.0 served as `text/html`. No RSS 2.0
   path in M1 (spec). The URL is an endpoint (constitution IV); the name, credit and interval are
   decisions of lab-radio §3.2.
@@ -379,7 +381,8 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   3. per item in order: writer call (R5) → reasoning check (R7) → `Brief` (host stamps
      `item_id`) → gate (R10); on the first pass, `speak` and download the date line and the
      attribution (a failure → fallback, reason `continuity_failed`); then `speak` and download
-     the item (a failure drops it); if the summed `seconds + EntryGap` of date line,
+     the item (a failure drops it; so does a reply with `seconds` ≤ 0 or above
+     `Speech:SegmentLimit`, R19); if the summed `seconds + EntryGap` of date line,
      attribution, kept items and this item is 60 or more, discard it and stop; stop at 5 items;
   4. end: at least 1 item → ready (scheduled run: store the last good bulletin, R18); 0 items →
      fallback, reason `no_items` (empty list) or `all_items_dropped`; budget expiry stops the
@@ -420,7 +423,9 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   the start of preparation: `GET /speech/.well-known/agent-card.json` with the control token on
   the `speech-download` client (its timeout); 200 = ready. `phrases/index.json` (atomic) maps a
   continuity text to `{id, seconds}`; every continuity `speak` that ends with a stored WAV updates
-  it; a lookup succeeds only when the WAV is in `audio/`.
+  it; a lookup succeeds only when the WAV is in `audio/`. A `speak` reply with `seconds` ≤ 0 or
+  above `Speech:SegmentLimit` is a failed `speak` (FR-018): an item drops, a date line or
+  attribution gives `continuity_failed`, an ident or sign-off falls back to the phrase index.
 - **Rationale**: lab-radio §3.5 "Service lifecycle" and §5.2; the M0 code already implements the
   download rules; the card route needs the token and no new speech route.
 - **Alternatives**: a `/health` route on the speech host (a speech-host change for one probe).
@@ -447,7 +452,8 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   scheduled and a triggered run alike) and, at start, from every running-order file whose
   programme is not terminal (taking the programme gate for each, R24). Per programme:
   1. a programme-level record exists → nothing; the file found after `hard_out_at` with no
-     record → programme-level `hard_out`;
+     record → programme-level `hard_out`; with some records → one `skipped` record per
+     unrecorded entry (reasons of step 6 and FR-029, else `hard_out`), no programme-level record;
   2. wait until `start_at` (`TimeProvider`); entries with any record are done (idempotency);
   3. units in order; before each unit: lead-in due when no entry has played in this session or
      the idle gap since the last entry ended (planned gaps included) is at least
@@ -542,13 +548,14 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   remote address only (a missing remote address gives 403), refused outside the on-air hours, refused as busy while the programme
   gate is held, that is while a programme is being prepared, waits to air (running order
   written, before `start_at` or before the probe passes) or is airing (FR-037). The gate is one
-  in-process lock held from the start of a preparation until playout ends the programme (or a
-  skip is recorded); a scheduled preparation awaits it. A
+  in-process lock that starts held at host start; playout releases it when its start-up scan
+  adopts nothing (before its start returns) or has ended the adopted programmes. After that it is
+  held from the start of a preparation until playout ends the programme (or a skip is recorded);
+  a scheduled preparation awaits it. A
   triggered run uses a development id, `start_at` = now and the day's `hard_out_at`, the same
   workflow and playout, and never writes the last good bulletin. `PreparationRunner` owns a
   triggered run's task and links its token to `IHostApplicationLifetime.ApplicationStopping`:
-  SIGTERM cancels the run, and the host stop waits for its task (FR-045). The playout start-up
-  scan takes the gate for each programme that it adopts. `POST /control/prepare` replaces the
+  SIGTERM cancels the run, and the host stop waits for its task (FR-045). `POST /control/prepare` replaces the
   M0 route `POST /control/ident` (Decided 2026-12-15), which is removed: it opens the sink outside playout (FR-031), and M0 named it
   the first part of this trigger (M0 contracts/speech-http.md).
 - **Rationale**: FR-037; constitution I (playout is the only component that opens the sink).
@@ -570,7 +577,7 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
 - **Rationale**: lab-radio §3.6 "Deploy": a user unit cannot wait for `time-sync.target`.
   `NTPSynchronized` reports the kernel's synchronised flag for timesyncd and chrony alike
   (Inferred from systemd-timedated; Board check). `IProcessRunner` gains one method that returns
-  standard output (bounded).
+  standard output (bounded to the policy constant 4096 characters in `ProcessRunner`, FR-039).
 - **Alternatives**: P/Invoke `adjtimex` (native interop for one flag); the timesyncd flag file
   (works only with timesyncd).
 
@@ -580,7 +587,9 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   `Flush(true)`, `File.Move(overwrite: true)`; `.tmp` files are deleted at start-up with the M0
   `.part` cleanup. JSON: `System.Text.Json`, snake_case names, string enums in snake_case,
   unknown fields ignored, one options instance per project. JSONL: append, `\n`, `Flush(true)`;
-  readers skip an unparsable line. A test cuts a write (a stream that throws) and finds the old
+  readers skip an unreadable line. A record with a missing required field is unreadable, read
+  through one strict reader; an unreadable JSON file is a whole-file failure, and the item store
+  is renamed aside (R13). A test cuts a write (a stream that throws) and finds the old
   file whole; another reads a record with an unknown field.
 - **Rationale**: rename is atomic on one POSIX file system (Stated); .NET has no folder fsync, so
   a power cut can lose the rename but not corrupt the file (Inferred; accepted for M1).
@@ -633,6 +642,7 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   | Probe interval | 30 s | the hard out is the end of the on-air window |
   | Idle-gap limit | 2 s | above one gap plus player start (about 0.5–0.8 s, from the M0 ident timing, Internal lab measurement); the board check may set 0 |
   | Play margin / lead-in | 5 s / 0.7 s | M0 board values; the play limit is lead-in (when due) + seconds + margin, as in M0 |
+  | Speech segment limit | 60 s | the 60 s cap of the segment; a longer reply is a failed `speak`; the tracked sample holds the placeholder `<duration>` (AGENTS.md 9.2) |
   | Speech gain | 0 dB | M0: audible only at stream volume 1.0 at the default sink level |
 
   Budget-sum check: 900 s > 600 s + 180 s = 780 s. Values that lab-radio fixes are policy constants, not keys

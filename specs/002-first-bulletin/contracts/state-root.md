@@ -10,7 +10,7 @@ reads them (constitution I). Record fields are in [../data-model.md](../data-mod
 ├── audio/<id>.wav                         # M0: downloaded speech audio, by content hash; lead-in WAV
 ├── source/
 │   ├── hosts/<feed-host>.json             # fetch state per host (FR-003)
-│   └── mainichi-en/items.json             # FeedItem store (FR-001)
+│   └── mainichi-en/items.json             # FeedItem store (FR-001); unreadable: items.json.bad-<time>
 ├── gate/gate-results.jsonl                # GateResult rows (FR-017)
 ├── news/last-good-bulletin.json           # last good bulletin (FR-023)
 ├── phrases/index.json                     # phrase index (FR-020)
@@ -29,8 +29,9 @@ Folders are created on first write.
 - **JSONL file**: append one UTF-8 JSON object and `\n`, then flush to disk. If the file does not
   end with `\n`, write `\n` first. Only one writer per file: `as-run.jsonl` (the as-run log
   service), `gate-results.jsonl` (the news executor), `writer.jsonl` (the recording client).
-- **Read**: unknown fields are ignored; a JSONL line that does not parse is skipped and logged
-  (count only, no content).
+- **Read**: unknown fields are ignored; a record with a missing required field, or a null where
+  its type allows none, is unreadable: a JSONL line that is unreadable is skipped and counted
+  (count only, no content), a JSON file is unreadable as a whole.
 - JSON form: snake_case names, string enums in snake_case, UTC times with offset, numbers of
   seconds for durations.
 
@@ -50,7 +51,10 @@ deleting this file (operator action); the daily count and robots cache start aga
 
 ### `source/mainichi-en/items.json`
 
-`{"items":[FeedItem, ...]}`; merged by `item_id`, first copy kept. No pruning in M1.
+`{"items":[FeedItem, ...]}`; merged by `item_id`, first copy kept. No pruning in M1. An
+unreadable store is renamed to `items.json.bad-<yyyyMMddTHHmmssfffZ>` (UTC) on any read; one
+error log names its state-root-relative path and the store counts as empty. Start-up does not
+delete `.bad-` files.
 
 ### `gate/gate-results.jsonl`
 

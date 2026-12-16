@@ -84,10 +84,10 @@ public sealed class SpeechReadinessTests
         }
 
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
-        await rig.Services.GetRequiredService<ProgrammeGate>().TakeAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await rig.Services.GetRequiredService<ProgrammeGate>().TakeAsync(TestContext.Current.CancellationToken);
 
         // Act
-        await rig.Services.GetRequiredService<PreparationRunner>().PrepareScheduledAsync(new DateOnly(2026, 12, 15), TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await rig.Services.GetRequiredService<PreparationRunner>().PrepareScheduledAsync(new DateOnly(2026, 12, 15), TestContext.Current.CancellationToken).WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(1, rig.Speech.CardRequests);

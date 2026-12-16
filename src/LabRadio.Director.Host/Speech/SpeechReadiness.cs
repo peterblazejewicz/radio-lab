@@ -3,16 +3,20 @@
 
 using System.Net;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
+using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Speech;
 
 /// <summary>
 /// The speech readiness check at the start of a preparation: a GET of the speech agent card, with the control
-/// token, answered 200 is ready; any other answer or a transport failure is not ready.
+/// token, answered 200 is ready; any other answer, a transport failure or no answer within the download timeout is not ready.
 /// </summary>
-/// <param name="clients">The HTTP client factory; the download client carries the base URL, the token and a timeout.</param>
+/// <param name="clients">The HTTP client factory; the download client carries the base URL and the token.</param>
+/// <param name="settings">The director settings: the download timeout.</param>
+/// <param name="time">The clock of the download timeout.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class SpeechReadiness(IHttpClientFactory clients, ILogger<SpeechReadiness> logger)
+internal sealed class SpeechReadiness(IHttpClientFactory clients, IOptions<DirectorSettings> settings, TimeProvider time, ILogger<SpeechReadiness> logger)
 {
     /// <summary>The agent card route below the agent path (A2A well-known agent card).</summary>
     public const string AgentCardRoute = "/.well-known/agent-card.json";
@@ -24,10 +28,12 @@ internal sealed class SpeechReadiness(IHttpClientFactory clients, ILogger<Speech
     /// <returns>True when the agent card route answers 200.</returns>
     public async Task<bool> IsReadyAsync(CancellationToken cancellationToken)
     {
+        using CancellationTokenSource timeout = new(settings.Value.DownloadTimeout, time);
+        using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
             using HttpClient http = clients.CreateClient(AudioDownloader.HttpClientName);
-            using HttpResponseMessage response = await http.GetAsync(s_card, cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await http.GetAsync(s_card, bounded.Token).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.OK)
             {
                 return true;

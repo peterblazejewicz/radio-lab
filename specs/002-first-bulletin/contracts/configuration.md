@@ -45,7 +45,8 @@ Policy constants, not keys (FR-002, FR-039): each is one constant in the type th
 Fetch etiquette (the etiquette provider): interval 180 min, floor 30 min, jitter ±10 %,
 `Retry-After` cap 24 h, backoff cap 24 h, 20 requests per UTC day per host, robots.txt cache
 24 h, product token `LabRadio`. Elsewhere: fallback age 48 h (last good bulletin), 5 items,
-60 s cap, 8 items from `Select`, 8-word overlap (gate), 20 alias rows. The 180 min interval is
+60 s cap, 8 items from `Select`, 8-word overlap (gate), 20 alias rows, 4096 characters of a
+child process's captured standard output (`ProcessRunner`). The 180 min interval is
 one constant, owned by the etiquette type; the feed definition references it and declares no
 interval of its own. The fetch interval is base × uniform(0.9, 1.1), then clamped to at least
 the floor, the feed's `ttl` and its `syn` period; the floors always hold. Every next-fetch
@@ -78,6 +79,15 @@ the feed's `ttl` and its `syn` period; the 24 h caps apply before the floors (De
 | `LabRadio:Playback:ProbeInterval` | yes | 1 s–10 min | 00:00:30 |
 | `LabRadio:Playback:IdleGapLimit` | yes | 0–60 s; 0 = lead-in before every entry | 00:00:02 |
 | `LabRadio:Playback:Gain:Speech` | yes | −40 to 0 (dB); a positive value stops start-up (FR-030) | 0 |
+
+## Director host: speech segment limit
+
+| Key | Required | Valid values | Start |
+|---|---|---|---|
+| `LabRadio:Speech:SegmentLimit` | yes | 00:00:01–00:10:00; a `speak` reply with `seconds` ≤ 0 or above it is a failed `speak` (FR-018) | 00:01:00 |
+
+The sample in `deploy/labradio.env.example` holds the placeholder `<duration>`, as for every
+key (AGENTS.md 9.2); 00:01:00 is the recommended value in `deploy/README.md`.
 
 ## M0 keys used by M1 (unchanged rules except one range)
 

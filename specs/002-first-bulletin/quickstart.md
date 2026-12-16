@@ -26,8 +26,8 @@ includes the K5 cases (SC-002, 4 of 4), the gate cases (SC-003), the cap (SC-004
 cases (SC-005, 3 runs each), the etiquette cases (SC-006, 14 of 14), the last good bulletin
 (SC-007, 3 of 3), the clock cases (SC-008, 6 of 6), replay (SC-009), restart cases (SC-010,
 4 of 4), the source and writer-input cases (SC-016), the running-order and start-up
-cases (SC-017, 9 of 9), trigger, telemetry and storage (SC-018, 9 of 9) and the outcome cases
-(SC-019, 18 of 18), the reasoning fixture (FR-044) and the fold test with ICU.
+cases (SC-017, 9 of 9), trigger, telemetry and storage (SC-018, 11 of 11) and the outcome cases
+(SC-019, 20 of 20), the reasoning fixture (FR-044) and the fold test with ICU.
 
 ## 2. Replay run of one programme on the workstation (US1, US5, SC-009)
 
@@ -54,6 +54,11 @@ leaves just more than `PreparationLead` + `MinimumLength` after now: the run pas
 `sink_unavailable`. Run it again on the same items and corpus: equal briefs, `GateResult`s
 and running-order entries (SC-009). Remove one record from the corpus: the item drops as a writer
 error and no request leaves the host.
+
+When the day's slot minus `PreparationLead` is already past at host start and the day's
+programme is not terminal, the scheduler prepares the day's programme (or records `missed_slot`)
+first and holds the programme gate, so a trigger then gets 409 `busy`: set `SlotTime` later than
+now + `PreparationLead`, or use a day whose programme is terminal.
 
 ## 3. Board checks: model server (US6 scenarios 1 and 5, SC-011)
 

@@ -143,8 +143,8 @@ public sealed class PreparationRunnerTests
         foreach (string id in new[] { "2026-12-15.1", "2026-12-15.2" })
         {
             Task<ProgrammeOutcome> run = rig.RunAsync(id);
-            await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(15)).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-            outcomes.Add(await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+            await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(15));
+            outcomes.Add(await run.WaitAsync(TestContext.Current.CancellationToken));
         }
 
         // Assert
@@ -172,8 +172,8 @@ public sealed class PreparationRunnerTests
 
         // Act
         Task<ProgrammeOutcome> run = rig.RunAsync();
-        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(15)).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        ProgrammeOutcome outcome = await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(15));
+        ProgrammeOutcome outcome = await run.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.PreparationTimeout), outcome);
@@ -192,8 +192,8 @@ public sealed class PreparationRunnerTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddPreparationScheduler(), now: new DateTimeOffset(2026, 12, 15, 6, 44, 0, TimeSpan.Zero));
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Hang);
-        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(1)).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(1));
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
 
         // Act
         await rig.Host.StopAsync();
@@ -216,7 +216,7 @@ public sealed class PreparationRunnerTests
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Hang);
         using HttpResponseMessage response = await rig.Host.PostAsync("/control/prepare");
-        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
 
         // Act
         await rig.Host.StopAsync();
@@ -229,11 +229,11 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// The speech readiness check runs under the backstop. A card request that never answers is cancelled when the backstop fires
-    /// at 15 min, before the download timeout (60 s here) ends it, and the run ends <c>preparation_timeout</c>.
+    /// A card request that never answers ends at the download timeout (60 s here) on the time provider: the speech host is not ready,
+    /// the run takes the speech-down fallbacks with no writer call, and with no last good bulletin it ends <c>news_omitted</c>.
     /// </summary>
     [Fact]
-    public async Task RunAsync_ReadinessCheckHangs_BackstopEndsItWithPreparationTimeoutAsync()
+    public async Task RunAsync_ReadinessCheckHangs_EndsAtTheDownloadTimeoutAsNotReadyAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(adjust: v =>
@@ -246,13 +246,13 @@ public sealed class PreparationRunnerTests
         await Eventually.HoldsAsync(() => rig.Speech.CardRequests == 1);
 
         // Act
-        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(15)).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        ProgrammeOutcome outcome = await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(1));
+        ProgrammeOutcome outcome = await run.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.PreparationTimeout), outcome);
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.NewsOmitted), outcome);
         Assert.Empty(rig.Model.Requests);
-        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith("Speech host not ready", StringComparison.Ordinal));
+        Assert.Contains("Speech host not ready (TaskCanceledException).", rig.Host.Logs.Messages);
     }
 
     /// <summary>
@@ -267,20 +267,21 @@ public sealed class PreparationRunnerTests
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Hang);
         Task<ProgrammeOutcome> run = rig.RunAsync(cancellationToken: CancellationToken.None);
-        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
 
         // Act
         await rig.Host.StopAsync();
 
         // Assert
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TestContext.Current.CancellationToken));
         Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
         Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, "running-orders")));
     }
 
     /// <summary>
     /// The host stop waits for a triggered run's task. An executor that, once cancelled, blocks until the test releases it keeps
-    /// the host stop from completing; after the release the stop completes.
+    /// the host stop and the runner's own stop from completing; after the release the stop completes. The run cannot end before the
+    /// release, so a stop that is complete before it did not wait for the run.
     /// </summary>
     [Fact]
     public async Task StopAsync_TriggeredRunBlocksAfterCancel_CompletesOnlyAfterTheRunEndsAsync()
@@ -291,21 +292,20 @@ public sealed class PreparationRunnerTests
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(Single((id, _) => new BlockingExecutor(id, started, cancelled, release))));
         using HttpResponseMessage response = await rig.Host.PostAsync("/control/prepare");
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await started.Task.WaitAsync(TestContext.Current.CancellationToken);
+        PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
 
         // Act
         Task stop = rig.Host.StopAsync();
-        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-
-        // Without the wait, the rest of the host stop takes well under this grace time.
-        Task first = await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken));
-        bool stoppedWhileBlocked = stop.IsCompleted;
+        await cancelled.Task.WaitAsync(TestContext.Current.CancellationToken);
+        Task runnerStop = runner.StopAsync(TestContext.Current.CancellationToken);
+        bool stoppedWhileBlocked = stop.IsCompleted || runnerStop.IsCompleted;
         release.SetResult();
-        await stop.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await stop.WaitAsync(TestContext.Current.CancellationToken);
+        await runnerStop.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(System.Net.HttpStatusCode.Accepted, response.StatusCode);
-        Assert.NotSame(stop, first);
         Assert.False(stoppedWhileBlocked);
         Assert.Contains("Development run 2026-12-15.1 cancelled by the host stop.", rig.Host.Logs.Messages);
     }

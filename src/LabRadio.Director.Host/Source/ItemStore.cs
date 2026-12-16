@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Storage;
@@ -9,12 +10,20 @@ namespace LabRadio.Director.Host.Source;
 
 /// <summary>
 /// The item store <c>source/&lt;feed_id&gt;/items.json</c>: merged by <c>item_id</c>, first copy kept,
-/// written atomically. The source service is its one writer. No pruning in M1.
+/// written atomically. The source service is its one writer. No pruning in M1. A store that does not parse is renamed aside on
+/// any read, with the suffix <c>.bad-&lt;UTC time&gt;</c>, and counts as empty. One lock covers each read with its rename and each
+/// merge, so a reader never renames a store that a merge has just written.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
+/// <param name="time">The clock of the suffix of a store renamed aside.</param>
 /// <param name="logger">The logger of an unreadable store.</param>
-internal sealed class ItemStore(StateRootPaths paths, ILogger<ItemStore> logger)
+internal sealed class ItemStore(StateRootPaths paths, TimeProvider time, ILogger<ItemStore> logger) : IDisposable
 {
+    private const string RenamedSuffix = ".bad-";
+    private const string RenamedTimeFormat = "yyyyMMdd'T'HHmmssfff'Z'";
+
+    private readonly SemaphoreSlim _lock = new(1, 1);
+
     /// <summary>Merges fetched items into the store of a feed.</summary>
     /// <param name="feedId">The feed id.</param>
     /// <param name="items">The fetched items in feed order.</param>
@@ -22,26 +31,52 @@ internal sealed class ItemStore(StateRootPaths paths, ILogger<ItemStore> logger)
     /// <returns>A task that completes when the file is in place.</returns>
     public async Task MergeAsync(string feedId, IReadOnlyList<FeedItem> items, CancellationToken cancellationToken)
     {
-        List<FeedItem> stored = [.. await this.LatestItemsAsync(feedId, cancellationToken).ConfigureAwait(false)];
-        HashSet<string> known = [.. stored.Select(i => i.ItemId)];
-        stored.AddRange(items.Where(i => known.Add(i.ItemId)));
-        await AtomicFile.WriteJsonAsync(paths.Items(feedId), new StoreFile(stored), cancellationToken).ConfigureAwait(false);
+        await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            List<FeedItem> stored = [.. await this.ReadAsync(feedId, cancellationToken).ConfigureAwait(false)];
+            HashSet<string> known = [.. stored.Select(i => i.ItemId)];
+            stored.AddRange(items.Where(i => known.Add(i.ItemId)));
+            await AtomicFile.WriteJsonAsync(paths.Items(feedId), new StoreFile(stored), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this._lock.Release();
+        }
     }
 
     /// <summary>The stored items of a feed, in store order.</summary>
     /// <param name="feedId">The feed id.</param>
     /// <param name="cancellationToken">The caller's token.</param>
-    /// <returns>The items; empty when the feed has no store, or when the store is unreadable or incomplete (the next merge replaces it).</returns>
+    /// <returns>The items; empty when the feed has no store, or when the store is unreadable or incomplete (it is renamed aside).</returns>
     public async Task<IReadOnlyList<FeedItem>> LatestItemsAsync(string feedId, CancellationToken cancellationToken)
     {
+        await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            StoreFile? file = await AtomicFile.ReadJsonAsync<StoreFile>(paths.Items(feedId), cancellationToken).ConfigureAwait(false);
+            return await this.ReadAsync(feedId, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this._lock.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public void Dispose() => this._lock.Dispose();
+
+    /// <summary>Reads the store, and renames it aside when it does not parse; the caller holds the lock.</summary>
+    private async Task<IReadOnlyList<FeedItem>> ReadAsync(string feedId, CancellationToken cancellationToken)
+    {
+        string path = paths.Items(feedId);
+        try
+        {
+            StoreFile? file = await AtomicFile.ReadJsonAsync<StoreFile>(path, cancellationToken).ConfigureAwait(false);
             return file?.Items ?? [];
         }
         catch (JsonException)
         {
-            logger.LogWarning("Item store of {FeedId} not readable; it counts as empty and the next merge replaces it.", feedId);
+            this.RenameAside(path);
             return [];
         }
     }
@@ -54,6 +89,17 @@ internal sealed class ItemStore(StateRootPaths paths, ILogger<ItemStore> logger)
     {
         IReadOnlyList<FeedItem> items = await this.LatestItemsAsync(MainichiFeed.FeedId, cancellationToken).ConfigureAwait(false);
         return items.FirstOrDefault(i => i.ItemId == itemId);
+    }
+
+    /// <summary>
+    /// Moves an unreadable store to <c>&lt;name&gt;.bad-&lt;UTC time&gt;</c> without overwrite and logs its state-root-relative path, never
+    /// its content.
+    /// </summary>
+    private void RenameAside(string path)
+    {
+        string aside = path + RenamedSuffix + time.GetUtcNow().ToString(RenamedTimeFormat, CultureInfo.InvariantCulture);
+        File.Move(path, aside, overwrite: false);
+        logger.LogError("Item store {Path} is unreadable; it is renamed to {Aside} and counts as empty.", paths.Relative(path), paths.Relative(aside));
     }
 
     /// <summary>The file shape: <c>{"items":[FeedItem, ...]}</c>.</summary>

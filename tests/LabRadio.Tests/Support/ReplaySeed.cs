@@ -6,6 +6,7 @@ using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Writer;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Support;
 
@@ -35,7 +36,7 @@ internal static class ReplaySeed
         WriterPrompt prompt = WriterPrompt.LoadEmbedded();
         FeedItem[] items = [.. s_items.Select((s, i) => new FeedItem(
             "https://feed.example/" + s.Key, MainichiFeed.FeedId, MainichiFeed.SourceName, s.Title, "An invented lead.", now.AddMinutes(-1 - i), now, "https://feed.example/" + s.Key))];
-        await new ItemStore(paths, NullLogger<ItemStore>.Instance).MergeAsync(MainichiFeed.FeedId, items, cancellationToken).ConfigureAwait(false);
+        await new ItemStore(paths, new FakeTimeProvider(now), NullLogger<ItemStore>.Instance).MergeAsync(MainichiFeed.FeedId, items, cancellationToken).ConfigureAwait(false);
         ReplayCorpus corpus = new(paths, NullLogger<ReplayCorpus>.Instance);
         for (int i = 0; i < items.Length; i++)
         {

@@ -23,7 +23,6 @@ public sealed class PreparationSchedulerTests
     private const string WaitsForGate = "The programme gate is held; the scheduled preparation waits.";
     private static readonly DateTimeOffset s_slot = new(2026, 12, 15, 7, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset s_hardOut = new(2026, 12, 15, 22, 0, 0, TimeSpan.Zero);
-    private static readonly TimeSpan s_waitLimit = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// At the slot time minus the lead (06:45) one run starts for the day's <c>programme_id</c>, with its <c>start_at</c> and
@@ -36,7 +35,7 @@ public sealed class PreparationSchedulerTests
         using ProgrammeRig rig = await StartAsync(new DateTimeOffset(2026, 12, 15, 6, 0, 0, TimeSpan.Zero));
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."));
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(45)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(45));
         bool earlyCounter = File.Exists(CounterPath(rig));
 
         // Act
@@ -69,7 +68,7 @@ public sealed class PreparationSchedulerTests
 
         // Act
         using ProgrammeRig rig = await StartAsync(start);
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(minutesToNextDue)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(minutesToNextDue));
 
         // Assert
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
@@ -88,7 +87,7 @@ public sealed class PreparationSchedulerTests
 
         // Act
         using ProgrammeRig rig = await StartAsync(start, configure: b => Directory.CreateDirectory(Path.Combine(b.Configuration[HostSettings.StateRootKey]!, "as-run", "as-run.jsonl")));
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(541)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(541));
 
         // Assert
         Assert.Contains(rig.Host.Logs.Messages, m => m.StartsWith("Scheduled preparation of 2026-12-15 failed. System.UnauthorizedAccessException", StringComparison.Ordinal));
@@ -123,8 +122,8 @@ public sealed class PreparationSchedulerTests
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
 
         // Act
-        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(45)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromDays(1)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(45));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromDays(1));
 
         // Assert
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
@@ -153,14 +152,14 @@ public sealed class PreparationSchedulerTests
 
         // Each entry plays 10 s; the third (the attribution) passes 06:45, when the scheduled preparation falls due. Playout then waits
         // in the entry gap after it.
-        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
-        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromMilliseconds(500)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500));
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMilliseconds(500));
         await Eventually.HoldsAsync(() => rig.Host.Logs.Messages.Contains(WaitsForGate));
         bool counterWhileAiring = File.Exists(CounterPath(rig));
         int recordsWhileAiring = reader.RecordsOf("2026-12-15.1").Count;
         rig.Time.Advance(TimeSpan.FromMilliseconds(500));
-        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500));
         await Eventually.HoldsAsync(() => File.Exists(CounterPath(rig)));
 
         // Assert
@@ -187,8 +186,8 @@ public sealed class PreparationSchedulerTests
         });
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Hang);
-        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(1)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
-        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(1));
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
 
         // Act
         await rig.Host.StopAsync();
@@ -215,7 +214,10 @@ public sealed class PreparationSchedulerTests
 
     private static string CounterPath(ProgrammeRig rig) => Path.Combine(rig.Host.StateRoot, "programmes", ProgrammeId + ".preparation.json");
 
-    /// <summary>Registered after the scheduler, so it stops first: waits (at most 10 s) for the scheduler's loop to end.</summary>
+    /// <summary>
+    /// Registered after the scheduler, so it stops first: waits for the scheduler's loop to end, which only the host stopping token
+    /// can cause at that point, as the scheduler's own stop has not run yet.
+    /// </summary>
     private sealed class StopBarrier(IServiceProvider services) : IHostedService
     {
         /// <summary>Gets a value indicating whether the scheduler's loop had ended when this service stopped.</summary>
@@ -228,7 +230,7 @@ public sealed class PreparationSchedulerTests
             Task? loop = services.GetServices<IHostedService>().OfType<PreparationScheduler>().Single().ExecuteTask;
             if (loop is not null)
             {
-                await Task.WhenAny(loop, Task.Delay(TimeSpan.FromSeconds(10), cancellationToken)).ConfigureAwait(false);
+                await loop.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
 
             this.SchedulerEnded = loop?.IsCompleted == true;

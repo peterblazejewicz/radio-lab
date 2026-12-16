@@ -117,7 +117,7 @@ public sealed class ReplayChatClientTests : IDisposable
         ReplayCorpus corpus = this.Corpus();
         await corpus.AppendAsync(Record(HallKey, "Title: Hall opens", "The hall opens."), TestContext.Current.CancellationToken);
         IOptions<WriterSettings> settings = TestSettings.Writer(TestSettings.Configuration(this._stateRoot, server.BaseUrl, values => values[WriterSettings.ModeKey] = WriterSettings.ReplayMode));
-        using HttpClient http = new() { Timeout = settings.Value.CallTimeout };
+        using HttpClient http = new();
         WriterAgent writer = new(http, WriterPrompt.LoadEmbedded(), corpus, settings, new FakeTimeProvider(), NullLoggerFactory.Instance);
 
         // Act
@@ -142,7 +142,7 @@ public sealed class ReplayChatClientTests : IDisposable
         SegmentResult result = await rig.Create<NewsExecutor>("news")
             .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask()
-            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            .WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Ready, result.Status);
@@ -162,7 +162,7 @@ public sealed class ReplayChatClientTests : IDisposable
         SegmentResult result = await rig.Create<NewsExecutor>("news")
             .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask()
-            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            .WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Omitted, result.Status);

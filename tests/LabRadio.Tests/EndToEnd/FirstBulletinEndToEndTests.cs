@@ -10,14 +10,13 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
-using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.EndToEnd;
 
 /// <summary>
 /// The first bulletin end to end: the feed source reads the fake
 /// feed, a development trigger prepares through the fake model and speech servers, and playout airs it on a scripted player; a
-/// <see cref="FakeTimeProvider"/> driven by <see cref="ClockPump"/> is the only clock.
+/// <see cref="TrackingTimeProvider"/> that moves only for playout's entry gaps and the scripted plays is the only clock.
 /// </summary>
 public sealed class FirstBulletinEndToEndTests
 {
@@ -34,7 +33,7 @@ public sealed class FirstBulletinEndToEndTests
         using FakeFeedServer feed = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
         using FakeModelServer model = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
         using FakeSpeechServer speech = await FakeSpeechServer.StartAsync(TestContext.Current.CancellationToken);
-        FakeTimeProvider time = new(s_start);
+        using TrackingTimeProvider time = new(s_start);
         using DirectorTestHost host = await DirectorTestHost.StartAsync(
             speech.BaseUrl,
             new FakeAudioPlayer(),
@@ -51,13 +50,23 @@ public sealed class FirstBulletinEndToEndTests
                 builder.Services.AddSingleton<IAudioPlayer>(sp => new ScriptedAudioPlayer(time, TimeSpan.FromSeconds(5)));
             });
         StateRootPaths paths = new(host.StateRoot);
-        await ClockPump.AdvanceUntilAsync(time, () => File.Exists(paths.Items(MainichiFeed.FeedId)), TimeSpan.FromMilliseconds(500), TimeSpan.FromMinutes(1));
+        await Eventually.HoldsAsync(() => File.Exists(paths.Items(MainichiFeed.FeedId)));
         AsRunReader reader = host.Services.GetRequiredService<AsRunReader>();
         RunningOrderStore orders = host.Services.GetRequiredService<RunningOrderStore>();
 
         // Act
         using HttpResponseMessage response = await host.PostAsync("/control/prepare");
-        await ClockPump.AdvanceUntilAsync(time, () => AllPlayed(orders, reader), TimeSpan.FromMilliseconds(500), TimeSpan.FromMinutes(10));
+
+        // The clock stands still while the feed is read and the programme is prepared, so no timeout of that work can expire
+        // because the clock ran ahead of slow I/O; it moves only for playout: by each entry gap once playout waits on it.
+        await Eventually.HoldsAsync(() => orders.ProgrammeIds().Contains("2026-12-15.1"));
+        RunningOrder written = (await orders.ReadAsync("2026-12-15.1", TestContext.Current.CancellationToken))!;
+        foreach (RunningOrderEntry entry in written.Entries.Where(e => e.GapAfter > 0))
+        {
+            await time.AdvanceTimerAsync(TimeSpan.FromSeconds(entry.GapAfter));
+        }
+
+        await Eventually.HoldsAsync(() => AllPlayed(orders, reader));
 
         // Assert
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);

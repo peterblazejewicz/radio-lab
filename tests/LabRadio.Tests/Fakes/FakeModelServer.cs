@@ -22,9 +22,6 @@ internal enum ModelStepKind
     /// <summary>Waits until the client gives up, then ends.</summary>
     Hang,
 
-    /// <summary>Waits, then answers with a reply.</summary>
-    Delay,
-
     /// <summary>Closes the connection with no response.</summary>
     Abort,
 }
@@ -34,9 +31,8 @@ internal enum ModelStepKind
 /// <param name="Text">The reply text.</param>
 /// <param name="Reasoning">The <c>reasoning_content</c> of the reply, or null for none.</param>
 /// <param name="StatusCode">The HTTP status of a <see cref="ModelStepKind.Status"/> step.</param>
-/// <param name="Wait">The wait of a <see cref="ModelStepKind.Delay"/> step.</param>
 /// <param name="FinishReason">The finish reason of the reply.</param>
-internal sealed record ModelStep(ModelStepKind Kind, string Text = "", string? Reasoning = null, int StatusCode = 200, TimeSpan Wait = default, string FinishReason = "stop")
+internal sealed record ModelStep(ModelStepKind Kind, string Text = "", string? Reasoning = null, int StatusCode = 200, string FinishReason = "stop")
 {
     /// <summary>Gets a step that closes the connection.</summary>
     public static ModelStep Abort { get; } = new(ModelStepKind.Abort);
@@ -54,12 +50,6 @@ internal sealed record ModelStep(ModelStepKind Kind, string Text = "", string? R
     /// <param name="statusCode">The status.</param>
     /// <returns>The step.</returns>
     public static ModelStep Status(int statusCode) => new(ModelStepKind.Status, StatusCode: statusCode);
-
-    /// <summary>A reply after a wait in real time.</summary>
-    /// <param name="wait">The wait.</param>
-    /// <param name="text">The reply text.</param>
-    /// <returns>The step.</returns>
-    public static ModelStep DelayThenReply(TimeSpan wait, string text) => new(ModelStepKind.Delay, text, Wait: wait);
 }
 
 /// <summary>One request that reached the fake model server.</summary>
@@ -99,6 +89,9 @@ internal sealed class FakeModelServer : IDisposable
     /// <summary>Gets the health requests in arrival order.</summary>
     public IReadOnlyList<ModelRequest> HealthRequests => [.. this._healthRequests];
 
+    /// <summary>Gets or sets a value indicating whether the health route never answers until the client gives up.</summary>
+    public bool HealthHangs { get; set; }
+
     /// <summary>Starts a server on a free loopback port.</summary>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The started server.</returns>
@@ -110,7 +103,7 @@ internal sealed class FakeModelServer : IDisposable
         WebApplication app = builder.Build();
         FakeModelServer? server = null;
         app.MapPost("/v1/chat/completions", (HttpContext context) => server!.ChatAsync(context));
-        app.MapGet("/health", (HttpContext context) => server!.Health(context));
+        app.MapGet("/health", (HttpContext context) => server!.HealthAsync(context));
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         string address = app.Services.GetRequiredService<IServer>().Features.GetRequiredFeature<IServerAddressesFeature>().Addresses.First();
         server = new FakeModelServer(app, new Uri(address.TrimEnd('/') + "/"));
@@ -202,17 +195,6 @@ internal sealed class FakeModelServer : IDisposable
                 }
 
                 return;
-            case ModelStepKind.Delay:
-                try
-                {
-                    await Task.Delay(step.Wait, context.RequestAborted).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
-
-                break;
         }
 
         context.Response.StatusCode = (int)HttpStatusCode.OK;
@@ -220,10 +202,14 @@ internal sealed class FakeModelServer : IDisposable
         await context.Response.WriteAsync(ReplyBody(step), context.RequestAborted).ConfigureAwait(false);
     }
 
-    private IResult Health(HttpContext context)
+    private async Task HealthAsync(HttpContext context)
     {
         this._healthRequests.Enqueue(new ModelRequest(context.Request.Path, string.Empty, context.Request.Headers.Authorization.FirstOrDefault()));
-        int status = this._healthScript.TryDequeue(out int next) ? next : (int)HttpStatusCode.OK;
-        return Results.StatusCode(status);
+        if (this.HealthHangs)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted).ConfigureAwait(false);
+        }
+
+        context.Response.StatusCode = this._healthScript.TryDequeue(out int next) ? next : (int)HttpStatusCode.OK;
     }
 }

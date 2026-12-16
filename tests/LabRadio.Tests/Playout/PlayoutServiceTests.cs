@@ -23,6 +23,18 @@ public sealed class PlayoutServiceTests
     private static readonly TimeSpan s_probeInterval = TimeSpan.FromSeconds(30);
     private static readonly DateTimeOffset s_lateHardOut = PlayoutRig.StartAt + TimeSpan.FromHours(15);
 
+    /// <summary>The records of the standard running order found after its hard out with the ident and the date line played.</summary>
+    private static readonly (int? EntryIndex, AsRunOutcome Outcome, AsRunReason? Reason)[] s_afterHardOutWithIdentAndDateLine =
+    [
+        (0, AsRunOutcome.Played, null),
+        (1, AsRunOutcome.Played, null),
+        (2, AsRunOutcome.Skipped, AsRunReason.UnitIncomplete),
+        (3, AsRunOutcome.Skipped, AsRunReason.UnitIncomplete),
+        (4, AsRunOutcome.Skipped, AsRunReason.HardOut),
+        (5, AsRunOutcome.Skipped, AsRunReason.HardOut),
+        (6, AsRunOutcome.Skipped, AsRunReason.HardOut),
+    ];
+
     /// <summary>
     /// The probe (the lead-in alone) passes and writes no record; then the lead-in before the ident and each unit whole
     /// with the volume 10^(−6/20); one <c>ended</c> <c>played</c> record per entry; each <c>gap_after</c> waited.
@@ -460,7 +472,7 @@ public sealed class PlayoutServiceTests
 
         // Act
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Gate.TakeAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await rig.Gate.TakeAsync(TestContext.Current.CancellationToken);
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
@@ -503,22 +515,84 @@ public sealed class PlayoutServiceTests
         Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.HardOut), (record.Kind, record.Outcome, record.Reason));
     }
 
-    /// <summary>A running order found after its hard out that has records is left as it is: nothing plays, nothing is added.</summary>
+    /// <summary>
+    /// A running order found after its hard out with the ident and the date line played: the rest of that unit gets
+    /// <c>unit_incomplete</c>, every further entry <c>hard_out</c>; the earlier records stay, no programme-level record, nothing plays.
+    /// </summary>
     [Fact]
-    public async Task AirAsync_RunningOrderWithRecordsFoundAfterHardOut_IsLeftAsItIsAsync()
+    public async Task AirAsync_RunningOrderWithRecordsFoundAfterHardOut_SkipsEachUnrecordedEntryAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromHours(2));
         RunningOrder order = PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(1));
         await rig.WriteAsync(order);
         await rig.Log.RecordEntryAsync(order, order.Entries[0], AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+        await rig.Log.RecordEntryAsync(order, order.Entries[1], AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+        string[] earlier = await File.ReadAllLinesAsync(rig.Paths.AsRun, TestContext.Current.CancellationToken);
 
         // Act
         await rig.AirAsync();
 
         // Assert
         Assert.Empty(rig.Scripted.Plays);
-        Assert.Equal(0, Assert.Single(rig.Records()).EntryIndex);
+        Assert.Equal(earlier, (await File.ReadAllLinesAsync(rig.Paths.AsRun, TestContext.Current.CancellationToken)).Take(2));
+        Assert.Equal(s_afterHardOutWithIdentAndDateLine, rig.Records().Select(r => (r.EntryIndex, r.Outcome, r.Reason)));
+    }
+
+    /// <summary>A running order found after its hard out with only a failed ident: every other entry gets <c>ident_unavailable</c>.</summary>
+    [Fact]
+    public async Task AirAsync_RunningOrderWithFailedIdentFoundAfterHardOut_SkipsEveryOtherEntryWithIdentUnavailableAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromHours(2));
+        RunningOrder order = PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(1));
+        await rig.WriteAsync(order);
+        await rig.Log.RecordEntryAsync(order, order.Entries[0], AsRunOutcome.Failed, AsRunReason.PlayerFailed, TestContext.Current.CancellationToken);
+        string earlier = Assert.Single(await File.ReadAllLinesAsync(rig.Paths.AsRun, TestContext.Current.CancellationToken));
+        (int? EntryIndex, AsRunOutcome Outcome, AsRunReason? Reason)[] expected =
+        [
+            (0, AsRunOutcome.Failed, AsRunReason.PlayerFailed),
+            (1, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),
+            (2, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),
+            (3, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),
+            (4, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),
+            (5, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),
+            (6, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),
+        ];
+
+        // Act
+        await rig.AirAsync();
+
+        // Assert
+        Assert.Empty(rig.Scripted.Plays);
+        Assert.Equal(earlier, (await File.ReadAllLinesAsync(rig.Paths.AsRun, TestContext.Current.CancellationToken))[0]);
+        Assert.Equal(expected, rig.Records().Select(r => (r.EntryIndex, r.Outcome, r.Reason)));
+    }
+
+    /// <summary>
+    /// The start-up scan finds a running order after its hard out with the ident and the date line played: the same records as on
+    /// the channel path, nothing plays, and the programme gate is free when the scan ends.
+    /// </summary>
+    [Fact]
+    public async Task StartAsync_RunningOrderWithRecordsFoundAfterHardOut_SkipsEachUnrecordedEntryAndFreesTheGateAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromHours(2));
+        RunningOrder order = PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(1));
+        await rig.WriteAsync(order);
+        await rig.Log.RecordEntryAsync(order, order.Entries[0], AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+        await rig.Log.RecordEntryAsync(order, order.Entries[1], AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+        string[] earlier = await File.ReadAllLinesAsync(rig.Paths.AsRun, TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Gate.TakeAsync(TestContext.Current.CancellationToken);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Empty(rig.Scripted.Plays);
+        Assert.Equal(earlier, (await File.ReadAllLinesAsync(rig.Paths.AsRun, TestContext.Current.CancellationToken)).Take(2));
+        Assert.Equal(s_afterHardOutWithIdentAndDateLine, rig.Records().Select(r => (r.EntryIndex, r.Outcome, r.Reason)));
     }
 
     /// <summary>A failed ident entry gives every remaining entry <c>skipped</c>, <c>ident_unavailable</c>: nothing airs without the ident.</summary>

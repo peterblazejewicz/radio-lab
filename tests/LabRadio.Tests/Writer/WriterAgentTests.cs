@@ -191,27 +191,28 @@ public sealed class WriterAgentTests : IDisposable
     }
 
     /// <summary>
-    /// A call ends at <c>Writer:CallTimeout</c> and is retried once. The one writer test that waits in real time: the call timeout is
-    /// the validator floor (1 s) and the first reply is delayed past it.
+    /// A call with no reply ends at <c>Writer:CallTimeout</c> (8 s) on the time provider and is retried once after the retry delay
+    /// (1 s).
     /// </summary>
     [Fact]
     public async Task WriteAsync_ReplyPastCallTimeout_EndsTheCallAndRetriesAsync()
     {
         // Arrange
         using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
-        server.Script(ModelStep.DelayThenReply(TimeSpan.FromSeconds(30), "Too late."), ModelStep.Reply("The hall opens."));
-        WriterAgent writer = this.Create(server.BaseUrl, values =>
-        {
-            values["LabRadio:Writer:CallTimeout"] = "00:00:01";
-            values["LabRadio:Writer:RetryDelay"] = "00:00:00";
-        });
+        server.Script(ModelStep.Hang, ModelStep.Reply("The hall opens."));
+        WriterAgent writer = this.Create(server.BaseUrl);
 
         // Act
-        WriterReply reply = await writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+        await server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+        await this._time.AdvanceTimerAsync(TimeSpan.FromSeconds(8));
+        await this._time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
+        WriterReply reply = await write.ConfigureAwait(true);
 
         // Assert: the second reply, so the first call was cut at the call timeout and not waited for.
         Assert.Equal(new WriterReply(WriterReplyStatus.Ok, "The hall opens.", null, "stop"), reply);
         Assert.Equal(2, server.Requests.Count);
+        Assert.Equal(TimeSpan.FromSeconds(9), this._time.GetUtcNow() - s_start);
     }
 
     /// <summary>
@@ -256,10 +257,10 @@ public sealed class WriterAgentTests : IDisposable
             : string.Concat(content.EnumerateArray().Select(part => part.GetProperty("text").GetString()));
     }
 
-    private WriterAgent Create(Uri baseUrl, Action<Dictionary<string, string?>>? change = null, ILoggerFactory? loggerFactory = null)
+    private WriterAgent Create(Uri baseUrl, ILoggerFactory? loggerFactory = null)
     {
-        IOptions<WriterSettings> settings = TestSettings.Writer(TestSettings.Configuration(this._stateRoot, baseUrl, change: change));
-        HttpClient http = new() { Timeout = settings.Value.CallTimeout };
+        IOptions<WriterSettings> settings = TestSettings.Writer(TestSettings.Configuration(this._stateRoot, baseUrl));
+        HttpClient http = new();
         ReplayCorpus corpus = new(new StateRootPaths(this._stateRoot), NullLogger<ReplayCorpus>.Instance);
         return new WriterAgent(http, WriterPrompt.LoadEmbedded(), corpus, settings, this._time, loggerFactory ?? NullLoggerFactory.Instance);
     }

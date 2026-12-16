@@ -77,16 +77,16 @@ internal static class DirectorApp
         services.AddHostedService<TempFileCleanup>();
         AddFeedSource(services);
 
+        // The speech and download clients have no timeout of their own: each call takes its configured timeout on the time provider.
         services.AddHttpClient<SpeechClient>(SpeechClient.HttpClientName, (sp, http) =>
         {
-            http.Timeout = sp.GetRequiredService<IOptions<DirectorSettings>>().Value.CallTimeout;
+            http.Timeout = Timeout.InfiniteTimeSpan;
             http.DefaultRequestHeaders.Authorization = Bearer(sp);
         });
         services.AddHttpClient(AudioDownloader.HttpClientName, (sp, http) =>
         {
-            DirectorSettings settings = sp.GetRequiredService<IOptions<DirectorSettings>>().Value;
-            http.BaseAddress = settings.SpeechBaseUrl;
-            http.Timeout = settings.DownloadTimeout;
+            http.BaseAddress = sp.GetRequiredService<IOptions<DirectorSettings>>().Value.SpeechBaseUrl;
+            http.Timeout = Timeout.InfiniteTimeSpan;
             http.DefaultRequestHeaders.Authorization = Bearer(sp);
         }).AddTypedClient((http, sp) => new AudioDownloader(
             http,
@@ -135,12 +135,12 @@ internal static class DirectorApp
 
     /// <summary>
     /// Registers the named feed client: a <see cref="SocketsHttpHandler"/> with gzip and no automatic redirect as the
-    /// primary handler, and <c>Feed:RequestTimeout</c> as its timeout.
+    /// primary handler, and no timeout of its own (the etiquette provider applies <c>Feed:RequestTimeout</c> on the time provider).
     /// </summary>
     /// <param name="services">The services.</param>
     /// <returns>The client builder.</returns>
     internal static IHttpClientBuilder AddFeedClient(IServiceCollection services) =>
-        services.AddHttpClient(FetchEtiquette.HttpClientName, (sp, http) => http.Timeout = sp.GetRequiredService<IOptions<FeedSettings>>().Value.RequestTimeout)
+        services.AddHttpClient(FetchEtiquette.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.GZip, AllowAutoRedirect = false });
 
     /// <summary>Registers the feed source: its client, the fetch state, the etiquette provider and the hosted service, after the start-up checks and the clean-up.</summary>
@@ -165,7 +165,7 @@ internal static class DirectorApp
     private static void AddPreparation(IServiceCollection services)
     {
         services.AddSingleton<ReplayCorpus>();
-        services.AddHttpClient(WriterAgent.HttpClientName, (sp, http) => http.Timeout = sp.GetRequiredService<IOptions<WriterSettings>>().Value.CallTimeout)
+        services.AddHttpClient(WriterAgent.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
             .AddTypedClient<WriterAgent>()
             .AddTypedClient<ModelServerHealth>();
         services.AddSingleton(sp => new RestatementGate(

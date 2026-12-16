@@ -55,4 +55,9 @@ internal sealed class StateRootPaths(string root)
     /// <param name="programmeId">The programme id.</param>
     /// <returns>The path.</returns>
     public string Preparation(string programmeId) => Path.Combine(this.Root, "programmes", programmeId + ".preparation.json");
+
+    /// <summary>Gives a path under the state root relative to the root, with forward slashes, so a log line holds no absolute path.</summary>
+    /// <param name="path">A path under the state root.</param>
+    /// <returns>The relative path.</returns>
+    public string Relative(string path) => Path.GetRelativePath(this.Root, path).Replace('\\', '/');
 }

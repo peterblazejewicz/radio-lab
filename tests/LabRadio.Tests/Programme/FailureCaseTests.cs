@@ -22,7 +22,6 @@ namespace LabRadio.Tests.Programme;
 public sealed class FailureCaseTests
 {
     private const int Runs = 3;
-    private static readonly TimeSpan s_waitLimit = TimeSpan.FromSeconds(30);
 
     /// <summary>Failure case: a model server that never reports healthy.</summary>
     [Fact]
@@ -38,7 +37,7 @@ public sealed class FailureCaseTests
         {
             for (int poll = 1; poll <= 30; poll++)
             {
-                await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(2)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken).ConfigureAwait(false);
+                await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
             }
         });
 
@@ -63,8 +62,8 @@ public sealed class FailureCaseTests
             arrange: () => rig.Model.Script(ModelStep.Hang),
             drive: async () =>
             {
-                await rig.Model.WaitForRequestsAsync(++requests, TestContext.Current.CancellationToken).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken).ConfigureAwait(false);
-                await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(20)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken).ConfigureAwait(false);
+                await rig.Model.WaitForRequestsAsync(++requests, TestContext.Current.CancellationToken).ConfigureAwait(false);
+                await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(false);
             });
 
         // Assert
@@ -205,7 +204,7 @@ public sealed class FailureCaseTests
             arrange();
             Task<WatchedRun> watching = WatchAsync(workflow, ProgrammeRig.Window(speechReady, watchedId));
             await drive().ConfigureAwait(false);
-            WatchedRun watched = await watching.WaitAsync(s_waitLimit, TestContext.Current.CancellationToken).ConfigureAwait(false);
+            WatchedRun watched = await watching.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
             Assert.Equal(0, watched.ErrorEvents);
             SegmentResult news = Assert.Single(watched.News);
             Assert.Equal(SegmentStatus.Omitted, news.Status);
@@ -216,7 +215,7 @@ public sealed class FailureCaseTests
             arrange();
             Task<ProgrammeOutcome> running = rig.RunAsync(recordedId);
             await drive().ConfigureAwait(false);
-            ProgrammeOutcome outcome = await running.WaitAsync(s_waitLimit, TestContext.Current.CancellationToken).ConfigureAwait(false);
+            ProgrammeOutcome outcome = await running.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
             Assert.Equal(ProgrammeOutcome.Skipped(recordedId, AsRunReason.NewsOmitted), outcome);
             AsRunEntry record = Assert.Single(reader.RecordsOf(recordedId));
             Assert.Equal((EntryKind.Programme, AsRunReason.NewsOmitted), (record.Kind, record.Reason));

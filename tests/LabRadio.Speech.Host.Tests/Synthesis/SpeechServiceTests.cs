@@ -112,7 +112,7 @@ public sealed class SpeechServiceTests : IDisposable
 
         // Act
         Task<SpeechEnvelope> a = this._service.SpeakAsync("call-a", "Hello world.", TestContext.Current.CancellationToken);
-        Assert.True(this._synthesiser.Entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        this._synthesiser.Entered.Wait(TestContext.Current.CancellationToken);
         Task<SpeechEnvelope> b = this._service.SpeakAsync("call-b", "Hello world.", TestContext.Current.CancellationToken);
         gate.Set();
         SpeechEnvelope[] replies = await Task.WhenAll(a, b).ConfigureAwait(true);
@@ -268,7 +268,7 @@ public sealed class SpeechServiceTests : IDisposable
 
         // Act
         Task<SpeechEnvelope> call = this._service.SpeakAsync(Key, "Hello world.", TestContext.Current.CancellationToken);
-        Assert.True(this._synthesiser.Entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        this._synthesiser.Entered.Wait(TestContext.Current.CancellationToken);
         this._time.Advance(s_hardLimit - TimeSpan.FromSeconds(1));
         int exitsBefore = Volatile.Read(ref this._exits);
         this._time.Advance(TimeSpan.FromSeconds(2));

@@ -57,15 +57,15 @@ internal sealed record WriterReply(WriterReplyStatus Status, string? Text, Write
 
 /// <summary>
 /// The writer: a <see cref="ChatClientAgent"/> over the OpenAI-compatible model server.
-/// No SDK retries and a network timeout of <c>Writer:CallTimeout</c>; one project retry after <c>Writer:RetryDelay</c> on a timeout or
-/// a failure with no HTTP response; every attempt inside <c>Writer:ItemBudget</c>. The chat client
-/// is chosen by <c>Writer:Mode</c>: <c>live</c> records each answered call through <see
+/// No SDK retries and no SDK or transport timeout; each call ends at <c>Writer:CallTimeout</c> on the time provider; one project retry
+/// after <c>Writer:RetryDelay</c> on a timeout or a failure with no HTTP response; every attempt inside <c>Writer:ItemBudget</c>.
+/// The chat client is chosen by <c>Writer:Mode</c>: <c>live</c> records each answered call through <see
 /// cref="RecordingChatClient"/> over the adapter;
 /// <c>replay</c> answers from the corpus through <see cref="ReplayChatClient"/> and builds no adapter.
 /// </summary>
 internal sealed class WriterAgent
 {
-    /// <summary>The name of the HTTP client of the writer and the health wait; its timeout is <c>Writer:CallTimeout</c>.</summary>
+    /// <summary>The name of the HTTP client of the writer and the health wait; it has no timeout of its own.</summary>
     public const string HttpClientName = "writer";
 
     /// <summary>The agent name.</summary>
@@ -87,11 +87,11 @@ internal sealed class WriterAgent
     private readonly ILogger<WriterAgent> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="WriterAgent"/> class.</summary>
-    /// <param name="http">The writer HTTP client; its timeout is <c>Writer:CallTimeout</c>.</param>
+    /// <param name="http">The writer HTTP client.</param>
     /// <param name="prompt">The frozen prompt.</param>
     /// <param name="corpus">The replay corpus: recorded in <c>live</c> mode, read in <c>replay</c> mode.</param>
     /// <param name="settings">The writer settings.</param>
-    /// <param name="time">The clock of the item budget, the retry delay and the record time.</param>
+    /// <param name="time">The clock of the call timeout, the item budget, the retry delay and the record time.</param>
     /// <param name="loggerFactory">The logger factory.</param>
     public WriterAgent(HttpClient http, WriterPrompt prompt, ReplayCorpus corpus, IOptions<WriterSettings> settings, TimeProvider time, ILoggerFactory loggerFactory)
     {
@@ -110,7 +110,7 @@ internal sealed class WriterAgent
             OpenAIClientOptions options = new()
             {
                 Endpoint = new Uri(this._settings.BaseUrl, ApiPath),
-                NetworkTimeout = this._settings.CallTimeout,
+                NetworkTimeout = Timeout.InfiniteTimeSpan,
                 RetryPolicy = new ClientRetryPolicy(0),
                 Transport = new HttpClientPipelineTransport(http),
             };
@@ -195,8 +195,11 @@ internal sealed class WriterAgent
             MaxOutputTokens = this._settings.MaxOutputTokens,
         });
 
+        using CancellationTokenSource callTimeout = new(this._settings.CallTimeout, this._time);
+        using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, callTimeout.Token);
+
         // A null session makes a new session per item: no history.
-        AgentResponse response = await this._agent.RunAsync(input.UserMessage, session: null, options, cancellationToken).ConfigureAwait(false);
+        AgentResponse response = await this._agent.RunAsync(input.UserMessage, session: null, options, bounded.Token).ConfigureAwait(false);
         string? finishReason = response.FinishReason?.Value;
         if (ReasoningCheck.HasReasoning(response))
         {

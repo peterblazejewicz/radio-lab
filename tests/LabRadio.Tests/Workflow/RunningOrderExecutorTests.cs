@@ -84,6 +84,48 @@ public sealed class RunningOrderExecutorTests
         Assert.Empty(rig.Speech.Calls);
     }
 
+    /// <summary>
+    /// With the speech host down, an ident phrase-index entry above the segment limit of 60 s (stored before the limit was lowered)
+    /// counts as absent: no running order and <c>ident_unavailable</c>.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_IdentPhraseAboveSegmentLimit_SkipsIdentUnavailableAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedPhraseAsync(rig, IdentText, s_keyA, 60.001);
+        await SeedPhraseAsync(rig, SignOffText, s_keyB, 4);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
+    }
+
+    /// <summary>
+    /// With the speech host down, a sign-off phrase-index entry above the segment limit of 60 s counts as absent: the running order
+    /// is written without the sign-off.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_SignOffPhraseAboveSegmentLimit_LeavesItOutAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedPhraseAsync(rig, IdentText, s_keyA, 3);
+        await SeedPhraseAsync(rig, SignOffText, s_keyB, 60.001);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeStatus.Written, outcome.Status);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal(5, order.Entries.Count);
+        Assert.Equal(EntryKind.NewsItem, order.Entries[^1].Kind);
+    }
+
     /// <summary>An ident neither rendered nor in the phrase index gives no running order and <c>ident_unavailable</c>.</summary>
     /// <param name="speechReady">Whether the speech host is ready; when it is, <c>speak</c> fails.</param>
     [Theory]
@@ -120,6 +162,78 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal(5, order.Entries.Count);
         Assert.Equal(EntryKind.NewsItem, order.Entries[^1].Kind);
         Assert.Equal(0, order.Entries[^1].GapAfter);
+    }
+
+    /// <summary>An ident reply above the segment limit of 60 s counts as not rendered: the phrase-index entry is used and stays as it was.</summary>
+    [Fact]
+    public async Task HandleAsync_IdentReplyAboveSegmentLimitWithPhrase_TakesIdentFromThePhraseIndexAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedPhraseAsync(rig, IdentText, s_keyA, 3);
+        rig.Speech.Script(SpeechStep.SuccessWithRawSeconds(60.001));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeStatus.Written, outcome.Status);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal((s_keyA, 3.0), (order.Entries[0].AudioKey, order.Entries[0].Seconds));
+        Assert.Equal(new PhraseEntry(s_keyA, 3), await rig.Services.GetRequiredService<PhraseIndex>().LookupAsync(IdentText, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>An ident reply above the segment limit of 60 s with no phrase-index entry gives <c>ident_unavailable</c> and no index entry.</summary>
+    [Fact]
+    public async Task HandleAsync_IdentReplyAboveSegmentLimitWithoutPhrase_SkipsIdentUnavailableAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Speech.Script(SpeechStep.SuccessWithRawSeconds(60.001));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
+        Assert.Null(await rig.Services.GetRequiredService<PhraseIndex>().LookupAsync(IdentText, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A sign-off reply above the segment limit of 60 s is taken from the phrase index when it is there.</summary>
+    [Fact]
+    public async Task HandleAsync_SignOffReplyAboveSegmentLimitWithPhrase_TakesSignOffFromThePhraseIndexAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedPhraseAsync(rig, SignOffText, s_keyB, 4);
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.SuccessWithRawSeconds(60.001));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeStatus.Written, outcome.Status);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal((EntryKind.SignOff, s_keyB, 4.0), (order.Entries[^1].Kind, order.Entries[^1].AudioKey, order.Entries[^1].Seconds));
+    }
+
+    /// <summary>A sign-off reply above the segment limit of 60 s with no phrase-index entry is left out.</summary>
+    [Fact]
+    public async Task HandleAsync_SignOffReplyAboveSegmentLimitWithoutPhrase_LeavesItOutAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.SuccessWithRawSeconds(60.001));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeStatus.Written, outcome.Status);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal(5, order.Entries.Count);
+        Assert.Equal(EntryKind.NewsItem, order.Entries[^1].Kind);
+        Assert.Null(await rig.Services.GetRequiredService<PhraseIndex>().LookupAsync(SignOffText, TestContext.Current.CancellationToken));
     }
 
     /// <summary>An exception gives <c>running_order_failed</c>.</summary>

@@ -274,7 +274,7 @@ public sealed class PwPlayPlayerTests : IDisposable
         time.Advance(limit - TimeSpan.FromTicks(1));
         bool killedEarly = runner.Starts[^1].Token.IsCancellationRequested;
         time.Advance(TimeSpan.FromTicks(1));
-        bool played = await play.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        bool played = await play.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(killedEarly);
@@ -297,7 +297,7 @@ public sealed class PwPlayPlayerTests : IDisposable
         Task<bool> play = player.PlayAsync(this.Ident(), IdentSeconds, FullVolume, s_leadIn, TestContext.Current.CancellationToken);
         await runner.WaitForHangAsync(TestContext.Current.CancellationToken);
         time.Advance(s_leadIn + TimeSpan.FromSeconds(IdentSeconds) + margin);
-        bool played = await play.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        bool played = await play.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(played);
@@ -314,5 +314,5 @@ public sealed class PwPlayPlayerTests : IDisposable
     private static string[] SinkArguments(string volume, string path) => ["--target", Sink, "-P", "{ node.dont-reconnect = true }", "--volume", volume, path];
 
     private PwPlayPlayer Create(IProcessRunner runner, TimeProvider? time = null, TimeSpan? margin = null) =>
-        new(runner, this._dir, Sink, margin ?? TimeSpan.FromSeconds(5), time ?? TimeProvider.System, NullLogger<PwPlayPlayer>.Instance);
+        new(runner, this._dir, Sink, margin ?? TimeSpan.FromSeconds(5), time ?? new FakeTimeProvider(), NullLogger<PwPlayPlayer>.Instance);
 }

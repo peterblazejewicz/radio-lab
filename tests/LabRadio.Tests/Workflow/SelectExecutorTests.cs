@@ -27,7 +27,7 @@ public sealed class SelectExecutorTests : IDisposable
     public async Task HandleAsync_StoredItems_OrdersNewestFirstThenFeedOrderAsync()
     {
         // Arrange
-        ItemStore store = new(new StateRootPaths(this._stateRoot), NullLogger<ItemStore>.Instance);
+        ItemStore store = new(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_fetched), NullLogger<ItemStore>.Instance);
         await store.MergeAsync(
             "mainichi-en",
             [
@@ -51,7 +51,7 @@ public sealed class SelectExecutorTests : IDisposable
     public async Task HandleAsync_TwelveItems_SendsEightAsync()
     {
         // Arrange
-        ItemStore store = new(new StateRootPaths(this._stateRoot), NullLogger<ItemStore>.Instance);
+        ItemStore store = new(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_fetched), NullLogger<ItemStore>.Instance);
         await store.MergeAsync("mainichi-en", [.. Enumerable.Range(0, 12).Select(i => Item(i.ToString("00", System.Globalization.CultureInfo.InvariantCulture), s_fetched.AddMinutes(-i)))], TestContext.Current.CancellationToken);
         SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched));
 

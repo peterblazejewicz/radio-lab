@@ -127,6 +127,22 @@ public sealed class JsonLinesTests : IDisposable
         Assert.DoesNotContain("secret-content", line, StringComparison.Ordinal);
     }
 
+    /// <summary>A line with a missing required field is skipped and counted, as a line that does not parse.</summary>
+    [Fact]
+    public void Read_LineWithMissingRequiredField_IsSkippedAndCounted()
+    {
+        // Arrange
+        string path = Path.Combine(this._folder, "records.jsonl");
+        File.WriteAllText(path, """{"item_id":"a","text":"b"}""" + "\n" + """{"item_id":"c"}""" + "\n");
+
+        // Act
+        IReadOnlyList<Brief> records = JsonLines.Read<Brief>(path, this.Logger());
+
+        // Assert
+        Assert.Equal(new Brief("a", "b"), Assert.Single(records));
+        Assert.Contains("1 line", Assert.Single(this._logs.Messages), StringComparison.Ordinal);
+    }
+
     /// <summary>A missing JSONL file reads as no records.</summary>
     [Fact]
     public void Read_MissingFile_GivesNoRecords()

@@ -117,8 +117,8 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// A body that stops half-way is bounded by the download timeout on the injected clock (the HttpClient timeout does
-    /// not cover the body), retried once, then fails and leaves no file.
+    /// A body that stops half-way is bounded by the download timeout on the injected clock, retried once, then fails and leaves
+    /// no file.
     /// </summary>
     [Fact]
     public async Task Download_StalledBody_IsBoundedByDownloadTimeoutAndRetriedOnceAsync()
@@ -135,7 +135,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         time.Advance(s_downloadTimeout);
         await this._server.WaitForStallAsync(TestContext.Current.CancellationToken);
         time.Advance(s_downloadTimeout);
-        string? path = await download.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        string? path = await download.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Null(path);
@@ -266,9 +266,9 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
 
     private AudioDownloader CreateDownloader(Uri baseUrl, TimeProvider? time = null)
     {
-        HttpClient http = new() { BaseAddress = baseUrl, Timeout = s_downloadTimeout };
+        HttpClient http = new() { BaseAddress = baseUrl };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", HostTestConfig.ControlToken);
         this._clients.Add(http);
-        return new AudioDownloader(http, this._audioDir, s_downloadTimeout, time ?? TimeProvider.System, NullLogger<AudioDownloader>.Instance);
+        return new AudioDownloader(http, this._audioDir, s_downloadTimeout, time ?? new FakeTimeProvider(), NullLogger<AudioDownloader>.Instance);
     }
 }

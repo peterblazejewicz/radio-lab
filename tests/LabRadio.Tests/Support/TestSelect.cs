@@ -22,7 +22,7 @@ internal static class TestSelect
         StateRootPaths paths = new(stateRoot);
         return new SelectExecutor(
             "select",
-            new ItemStore(paths, NullLogger<ItemStore>.Instance),
+            new ItemStore(paths, time, NullLogger<ItemStore>.Instance),
             GateData.LoadWireCredits(),
             new AsRunReader(paths, NullLogger<AsRunReader>.Instance),
             new FetchStateStore(paths),

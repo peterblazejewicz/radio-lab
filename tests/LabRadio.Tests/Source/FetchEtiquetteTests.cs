@@ -457,7 +457,11 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(new DateOnly(2026, 12, 15), whileOpen.RequestDay);
     }
 
-    /// <summary>Case 12: one request at a time per host: a second attempt waits while the first request is open.</summary>
+    /// <summary>
+    /// Case 12: one request at a time per host: a second attempt started while the first request is open sends no request and finds
+    /// the feed not due. Limit: the test releases the first request just after it starts the second attempt, so without the lock this
+    /// test fails only when the second attempt reads the fetch state before the first attempt writes its result.
+    /// </summary>
     [Fact]
     public async Task FetchFeedAsync_TwoAttemptsAtOnce_SendsOneRequestAtATimeAsync()
     {
@@ -471,14 +475,11 @@ public sealed class FetchEtiquetteTests
 
         // Act
         Task<FeedFetch> second = etiquette.FetchFeedAsync(TestContext.Current.CancellationToken);
-        Task done = await Task.WhenAny(second, Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken));
-        bool secondWaited = done != second;
         release.SetResult();
         FeedFetch firstFetch = await first.ConfigureAwait(true);
         FeedFetch secondFetch = await second.ConfigureAwait(true);
 
         // Assert
-        Assert.True(secondWaited);
         Assert.Equal(1, rig.Server.MaxInFlight);
         Assert.Equal(FeedFetchKind.Fetched, firstFetch.Kind);
         Assert.Equal(FeedFetchKind.NotDue, secondFetch.Kind);

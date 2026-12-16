@@ -12,7 +12,7 @@ namespace LabRadio.Tests.Support;
 /// <param name="start">The start time.</param>
 internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvider(start), IDisposable
 {
-    /// <summary>The real time of one bounded wait for a new timer.</summary>
+    /// <summary>The real time between two checks for a new timer or the end of the work.</summary>
     private static readonly TimeSpan s_poll = TimeSpan.FromMilliseconds(5);
 
     private readonly List<TimeSpan> _created = [];
@@ -95,8 +95,8 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
                 return taken;
             }
 
-            // A bounded wait leaves no waiter behind on the signal when the work ends without a new timer.
-            await this._signal.WaitAsync(s_poll, TestContext.Current.CancellationToken).ConfigureAwait(false);
+            // A poll, not a wait on the signal: a waiter left on the signal would take a release meant for the next timer wait.
+            await Task.Delay(s_poll, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 

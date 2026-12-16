@@ -76,7 +76,7 @@ public sealed class SelectFilterTests : IDisposable
     {
         // Arrange
         using MemoryStream body = new(FakeFeedServer.Fixture());
-        await new ItemStore(new StateRootPaths(this._stateRoot), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, FeedReader.Read(body, FeedId, "The Mainichi", s_now.AddHours(-1)).Items, TestContext.Current.CancellationToken);
+        await new ItemStore(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, FeedReader.Read(body, FeedId, "The Mainichi", s_now.AddHours(-1)).Items, TestContext.Current.CancellationToken);
 
         // Act
         SelectedItems selected = await this.SelectAsync();
@@ -182,6 +182,24 @@ public sealed class SelectFilterTests : IDisposable
         Assert.Empty(selected.Items);
     }
 
+    /// <summary>A store that does not parse gives an empty list and stays renamed aside.</summary>
+    [Fact]
+    public async Task HandleAsync_UnparsableStore_SendsAnEmptyListAndLeavesTheRenamedFileAsync()
+    {
+        // Arrange
+        string folder = Path.Combine(this._stateRoot, "source", FeedId);
+        Directory.CreateDirectory(folder);
+        await File.WriteAllTextAsync(Path.Combine(folder, "items.json"), """{"items":[""", TestContext.Current.CancellationToken);
+
+        // Act
+        SelectedItems selected = await this.SelectAsync();
+
+        // Assert
+        Assert.Empty(selected.Items);
+        Assert.False(File.Exists(Path.Combine(folder, "items.json")));
+        Assert.Equal("items.json.bad-20261215T064500000Z", Path.GetFileName(Assert.Single(Directory.GetFiles(folder))));
+    }
+
     /// <summary>A fetch state without a stop reason does not stop <c>Select</c>.</summary>
     [Fact]
     public async Task HandleAsync_RunningSource_SendsTheItemsAsync()
@@ -217,7 +235,7 @@ public sealed class SelectFilterTests : IDisposable
         new("2026-12-14", 3, AsRunEvent.Ended, EntryKind.NewsItem, [itemId], s_now.AddDays(-1), s_now.AddDays(-1), outcome, reason);
 
     private Task StoreAsync(params FeedItem[] items) =>
-        new ItemStore(new StateRootPaths(this._stateRoot), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, items, TestContext.Current.CancellationToken);
+        new ItemStore(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, items, TestContext.Current.CancellationToken);
 
     private async Task<SelectedItems> SelectAsync() =>
         await TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_now)).HandleAsync(s_start, new FakeWorkflowContext(), TestContext.Current.CancellationToken).ConfigureAwait(false);

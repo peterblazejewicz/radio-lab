@@ -52,7 +52,7 @@ error (double) | 403 or 451 (stop, terminal until the file is deleted).
 | `item_id` | string | |
 | `verdict` | enum | `pass`, `drop` |
 | `rule` | enum? | `number`, `name`, `overlap`, `empty`; null on pass |
-| `token` | string? | the failing span, name part or shared run; null on pass |
+| `token` | string? | the failing span, name part or shared run; `""` for rule `empty`; null on pass |
 | `overlap_score` | int | longest shared run in words, 0 when not computed (`empty`) |
 | `programme_id` | string | |
 | `feed_id` | string | |
@@ -78,7 +78,7 @@ Readers dedupe by (`programme_id`, `item_id`), last row wins (FR-017).
 | `entries` | list | `SegmentEntry`; ready and fallback: date line, attribution, 1–5 items; omitted: empty |
 
 `SegmentEntry`: `kind` (`date_line`, `attribution`, `news_item`), `audio_key` (64 lower hex),
-`seconds` (> 0), `display_text`, `credit` (`The Mainichi` on news entries), `ref_ids` (the
+`seconds` (> 0 and ≤ `LabRadio:Speech:SegmentLimit`), `display_text`, `credit` (`The Mainichi` on news entries), `ref_ids` (the
 `item_id` of a news item; empty otherwise).
 
 Invariant: Σ(`seconds` + entry gap) over the entries < 60 and at most 5 `news_item`s (SC-004).
@@ -106,7 +106,7 @@ Its `audio_key`s are kept from pruning.
 
 | Field | Type | Rules |
 |---|---|---|
-| `programme_id` | string | `yyyy-MM-dd`, or `yyyy-MM-dd.<n>` for a development run |
+| `programme_id` | string | `yyyy-MM-dd` (the UTC date of `start_at`, FR-034), or `yyyy-MM-dd.<n>` for a development run |
 | `start_at` | time | |
 | `hard_out_at` | time | > `start_at` |
 | `entries` | list | `RunningOrderEntry`, `index` 0..n-1 in play order |
@@ -117,9 +117,9 @@ Its `audio_key`s are kept from pruning.
 |---|---|---|
 | `index` | int | 0-based, unique |
 | `unit` | int | 0 ident; 1 date line + attribution + first item; 2.. each further item; last: sign-off |
-| `kind` | enum | `ident`, `date_line`, `attribution`, `news_item`, `sign_off` |
+| `kind` | enum | `EntryKind`: `ident`, `date_line`, `attribution`, `news_item`, `sign_off` |
 | `audio_key` | string | 64 lower hex; `audio/<audio_key>.wav` exists when written |
-| `seconds` | double | > 0 |
+| `seconds` | double | > 0 and ≤ `LabRadio:Speech:SegmentLimit` |
 | `gap_after` | double | `Programme:EntryGap`; 0 on the last entry |
 | `gain_db` | double | ≤ 0 (speech kind gain) |
 | `display_text` | string | the spoken text |
@@ -133,7 +133,7 @@ Its `audio_key`s are kept from pruning.
 | `programme_id` | string | |
 | `entry_index` | int? | null on a programme-level record |
 | `event` | enum | `ended` in M1 (`started` from M5) |
-| `kind` | enum | an entry kind, or `programme` |
+| `kind` | enum | `EntryKind`: an entry kind, or `programme` (programme-level records only) |
 | `ref_ids` | list of string | copied from the entry |
 | `scheduled_at` | time | the programme's `start_at` |
 | `at` | time | when the record is written |
@@ -201,4 +201,5 @@ Transitions: scheduled → preparing (`start_at - lead`, `missed_slot` check pas
 `ident_unavailable`, `running_order_failed`, `preparation_timeout`, `preparation_failed`,
 `workflow_failed`);
 preparing → preparing (one restart run) ; running order written → airing | skipped (`hard_out`,
-`sink_unavailable`, or found after `hard_out_at`); airing → done.
+`sink_unavailable`, or found after `hard_out_at` with no record); airing → done (also a file found
+after `hard_out_at` with some records: each unrecorded entry `skipped`, reasons of FR-028).

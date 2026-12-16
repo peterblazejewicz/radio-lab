@@ -5,7 +5,9 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
+using LabRadio.Director.Host.Writer;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -36,7 +38,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
     public async Task SpeakAsync_Success_GivesIdAndSendsOpAndVersionAsMetadataAsync()
     {
         // Arrange
-        using HttpClient http = CreateHttp(this._server.BaseUrl, TimeSpan.FromSeconds(5));
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
         SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
 
         // Act
@@ -51,12 +53,70 @@ public sealed class SpeechClientTests : IAsyncLifetime
         Assert.Equal("1", call.MetadataVersion);
     }
 
+    /// <summary>A reply whose seconds are 0 or less is an invalid reply, after one call and no retry.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task SpeakAsync_SecondsNotAboveZero_GivesInvalidReplyErrorAfterOneCallAsync(double seconds)
+    {
+        // Arrange
+        this._server.Script(SpeechStep.SuccessWithRawSeconds(seconds));
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
+        SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
+
+        // Act
+        SpeechCallResult result = await client.SpeakAsync(Text, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SpeechCallStatus.Error, result.Status);
+        Assert.Equal("invalid_reply", result.Detail);
+        Assert.Single(this._server.Calls);
+    }
+
+    /// <summary>A reply whose seconds are above the segment limit of 60 s is an error with detail <c>invalid_seconds</c>, after one call and no retry.</summary>
+    [Fact]
+    public async Task SpeakAsync_SecondsAboveSegmentLimit_GivesInvalidSecondsErrorAfterOneCallAsync()
+    {
+        // Arrange
+        this._server.Script(SpeechStep.SuccessWithRawSeconds(60.001));
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
+        SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
+
+        // Act
+        SpeechCallResult result = await client.SpeakAsync(Text, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SpeechCallStatus.Error, result.Status);
+        Assert.Equal("invalid_seconds", result.Detail);
+        Assert.Single(this._server.Calls);
+    }
+
+    /// <summary>A reply whose seconds are above 0 and at most the segment limit of 60 s is a result.</summary>
+    [Theory]
+    [InlineData(0.001)]
+    [InlineData(60)]
+    public async Task SpeakAsync_SecondsWithinSegmentLimit_GivesOkAsync(double seconds)
+    {
+        // Arrange
+        this._server.Script(SpeechStep.SuccessWithRawSeconds(seconds));
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
+        SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
+
+        // Act
+        SpeechCallResult result = await client.SpeakAsync(Text, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SpeechCallStatus.Ok, result.Status);
+        Assert.Equal(seconds, result.Seconds);
+        Assert.Single(this._server.Calls);
+    }
+
     /// <summary>The idempotency key is valid, built from the op, and differs between calls.</summary>
     [Fact]
     public async Task SpeakAsync_IdempotencyKey_IsValidAndDiffersBetweenCallsAsync()
     {
         // Arrange
-        using HttpClient http = CreateHttp(this._server.BaseUrl, TimeSpan.FromSeconds(5));
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
         SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
 
         // Act
@@ -76,7 +136,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
     {
         // Arrange
         this._server.Script(SpeechStep.Abort, SpeechStep.Success);
-        using HttpClient http = CreateHttp(this._server.BaseUrl, TimeSpan.FromSeconds(5));
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
         SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
 
         // Act
@@ -95,7 +155,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
     {
         // Arrange
         this._server.Script(SpeechStep.Abort, SpeechStep.Abort, SpeechStep.Success);
-        using HttpClient http = CreateHttp(this._server.BaseUrl, TimeSpan.FromSeconds(5));
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
         SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
 
         // Act
@@ -106,17 +166,21 @@ public sealed class SpeechClientTests : IAsyncLifetime
         Assert.Equal(2, this._server.Calls.Count);
     }
 
-    /// <summary>A timeout of the HTTP client is retried once with the same key.</summary>
+    /// <summary>An attempt with no answer ends at the call timeout of 1 s on the time provider and is retried once with the same key.</summary>
     [Fact]
     public async Task SpeakAsync_Timeout_RetriesOnceWithSameKeyAsync()
     {
         // Arrange
-        this._server.Script(SpeechStep.DelayThenSuccess(TimeSpan.FromSeconds(10)), SpeechStep.Success);
-        using HttpClient http = CreateHttp(this._server.BaseUrl, TimeSpan.FromMilliseconds(300));
-        SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
+        this._server.Script(SpeechStep.Hang, SpeechStep.Success);
+        FakeTimeProvider time = new();
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
+        SpeechClient client = CreateClient(http, this._server.BaseUrl, time);
 
         // Act
-        SpeechCallResult result = await client.SpeakAsync(Text, TestContext.Current.CancellationToken);
+        Task<SpeechCallResult> pending = client.SpeakAsync(Text, TestContext.Current.CancellationToken);
+        await this._server.WaitForCallsAsync(1, TestContext.Current.CancellationToken);
+        time.Advance(TimeSpan.FromSeconds(1));
+        SpeechCallResult result = await pending.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SpeechCallStatus.Ok, result.Status);
@@ -131,7 +195,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
     {
         // Arrange
         Uri closed = FakeSpeechServer.ClosedPortUrl();
-        using HttpClient http = CreateHttp(closed, TimeSpan.FromSeconds(5));
+        using HttpClient http = CreateHttp(closed);
         SpeechClient client = CreateClient(http, closed, new FakeTimeProvider());
 
         // Act
@@ -147,7 +211,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
     {
         // Arrange
         this._server.Script(SpeechStep.Crash, SpeechStep.Success);
-        using HttpClient http = CreateHttp(this._server.BaseUrl, TimeSpan.FromSeconds(5));
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
         SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
 
         // Act
@@ -164,7 +228,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
     {
         // Arrange
         this._server.Script(SpeechStep.TypedError(SpeechErrorCode.NoPhonemes), SpeechStep.Success);
-        using HttpClient http = CreateHttp(this._server.BaseUrl, TimeSpan.FromSeconds(5));
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
         SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
 
         // Act
@@ -181,7 +245,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
     public async Task SpeakAsync_WrongToken_IsRefusedBeforeAgentRunsAndNotRetriedAsync()
     {
         // Arrange
-        using HttpClient http = CreateHttp(this._server.BaseUrl, TimeSpan.FromSeconds(5), credential: WrongToken);
+        using HttpClient http = CreateHttp(this._server.BaseUrl, credential: WrongToken);
         SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
 
         // Act
@@ -192,25 +256,30 @@ public sealed class SpeechClientTests : IAsyncLifetime
         Assert.Empty(this._server.Calls);
     }
 
-    /// <summary>The budget runs on the time provider: past it the call gives unavailable without a retry.</summary>
+    /// <summary>
+    /// The budget runs on the time provider: with a call timeout of 20 s and a budget of 30 s, the retry that gets no answer ends at
+    /// the budget, 10 s before its own call timeout, and the call gives unavailable after two calls.
+    /// </summary>
     [Fact]
-    public async Task SpeakAsync_Budget_ComesFromTimeProviderAndEndsCallWithoutRetryAsync()
+    public async Task SpeakAsync_Budget_ComesFromTimeProviderAndEndsTheRetryAsync()
     {
         // Arrange
-        this._server.Script(SpeechStep.DelayThenSuccess(TimeSpan.FromSeconds(20)), SpeechStep.Success);
+        this._server.Script(SpeechStep.Hang, SpeechStep.Hang, SpeechStep.Success);
         FakeTimeProvider time = new();
-        using HttpClient http = CreateHttp(this._server.BaseUrl, TimeSpan.FromSeconds(60));
-        SpeechClient client = CreateClient(http, this._server.BaseUrl, time, callBudget: TimeSpan.FromSeconds(30));
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
+        SpeechClient client = CreateClient(http, this._server.BaseUrl, time, callTimeout: TimeSpan.FromSeconds(20), callBudget: TimeSpan.FromSeconds(30));
 
         // Act
         Task<SpeechCallResult> pending = client.SpeakAsync(Text, TestContext.Current.CancellationToken);
         await this._server.WaitForCallsAsync(1, TestContext.Current.CancellationToken);
-        time.Advance(TimeSpan.FromSeconds(31));
-        SpeechCallResult result = await pending.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        time.Advance(TimeSpan.FromSeconds(20));
+        await this._server.WaitForCallsAsync(2, TestContext.Current.CancellationToken);
+        time.Advance(TimeSpan.FromSeconds(10));
+        SpeechCallResult result = await pending.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SpeechCallStatus.Unavailable, result.Status);
-        Assert.Single(this._server.Calls);
+        Assert.Equal(2, this._server.Calls.Count);
     }
 
     /// <summary>A cancelled caller token is not a retry case and reaches the caller.</summary>
@@ -218,8 +287,8 @@ public sealed class SpeechClientTests : IAsyncLifetime
     public async Task SpeakAsync_CancelledCallerToken_ReachesCallerWithoutRetryAsync()
     {
         // Arrange
-        this._server.Script(SpeechStep.DelayThenSuccess(TimeSpan.FromSeconds(20)), SpeechStep.Success);
-        using HttpClient http = CreateHttp(this._server.BaseUrl, TimeSpan.FromSeconds(60));
+        this._server.Script(SpeechStep.Hang, SpeechStep.Success);
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
         SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
         using CancellationTokenSource caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
@@ -233,47 +302,45 @@ public sealed class SpeechClientTests : IAsyncLifetime
         Assert.Single(this._server.Calls);
     }
 
-    /// <summary>The HTTP clients of the host carry the configured timeouts.</summary>
+    /// <summary>
+    /// The speech, download, feed and writer clients of the host set no transport timeout of their own: each configured timeout
+    /// runs on the time provider.
+    /// </summary>
     [Fact]
-    public async Task HttpClient_Timeouts_AreConfiguredValuesAsync()
+    public async Task HttpClient_HostClients_HaveNoTransportTimeoutAsync()
     {
         // Arrange
-        using DirectorTestHost host = await DirectorTestHost.StartAsync(
-            this._server.BaseUrl,
-            new FakeAudioPlayer(),
-            adjust: v =>
-            {
-                v[DirectorSettings.CallTimeoutKey] = "00:00:07";
-                v[DirectorSettings.DownloadTimeoutKey] = "00:00:09";
-            }).ConfigureAwait(true);
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, new FakeAudioPlayer()).ConfigureAwait(true);
         IHttpClientFactory factory = host.Services.GetRequiredService<IHttpClientFactory>();
 
-
         // Act
-        TimeSpan speechTimeout = factory.CreateClient(SpeechClient.HttpClientName).Timeout;
-        TimeSpan downloadTimeout = factory.CreateClient(AudioDownloader.HttpClientName).Timeout;
+        TimeSpan[] timeouts =
+        [
+            .. new[] { SpeechClient.HttpClientName, AudioDownloader.HttpClientName, FetchEtiquette.HttpClientName, WriterAgent.HttpClientName }
+                .Select(name => factory.CreateClient(name).Timeout),
+        ];
 
         // Assert
-        Assert.Equal(TimeSpan.FromSeconds(7), speechTimeout);
-        Assert.Equal(TimeSpan.FromSeconds(9), downloadTimeout);
+        Assert.All(timeouts, timeout => Assert.Equal(Timeout.InfiniteTimeSpan, timeout));
     }
 
-    private static HttpClient CreateHttp(Uri baseUrl, TimeSpan timeout, string credential = HostTestConfig.ControlToken)
+    private static HttpClient CreateHttp(Uri baseUrl, string credential = HostTestConfig.ControlToken)
     {
-        HttpClient http = new() { BaseAddress = baseUrl, Timeout = timeout };
+        HttpClient http = new() { BaseAddress = baseUrl };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", credential);
         return http;
     }
 
-    private static SpeechClient CreateClient(HttpClient http, Uri baseUrl, TimeProvider time, TimeSpan? callBudget = null)
+    private static SpeechClient CreateClient(HttpClient http, Uri baseUrl, TimeProvider time, TimeSpan? callTimeout = null, TimeSpan? callBudget = null)
     {
-        // The client reads only the base URL and the budget; the transport timeout is the HttpClient's own.
+        // The client reads the base URL, the call timeout, the budget and the segment limit.
         IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             [DirectorSettings.SpeechBaseUrlKey] = baseUrl.ToString(),
-            [DirectorSettings.CallTimeoutKey] = "00:00:01",
+            [DirectorSettings.CallTimeoutKey] = (callTimeout ?? TimeSpan.FromSeconds(1)).ToString("c", CultureInfo.InvariantCulture),
             [DirectorSettings.CallBudgetKey] = (callBudget ?? TimeSpan.FromSeconds(120)).ToString("c", CultureInfo.InvariantCulture),
             [DirectorSettings.DownloadTimeoutKey] = "00:00:01",
+            [DirectorSettings.SegmentLimitKey] = "00:01:00",
             [DirectorSettings.LeadInKey] = "00:00:00.7",
             [DirectorSettings.MarginKey] = "00:00:05",
             [DirectorSettings.SinkKey] = "test.speaker-sink",

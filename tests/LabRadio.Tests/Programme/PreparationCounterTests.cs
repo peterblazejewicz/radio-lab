@@ -145,8 +145,8 @@ public sealed class PreparationCounterTests
     /// <summary>Takes the programme gate, as the scheduler does (once playout has released it after its start-up scan), and runs the scheduled preparation of the day.</summary>
     private static async Task PrepareAsync(ProgrammeRig rig)
     {
-        await rig.Services.GetRequiredService<ProgrammeGate>().TakeAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken).ConfigureAwait(false);
-        await rig.Services.GetRequiredService<PreparationRunner>().PrepareScheduledAsync(s_day, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await rig.Services.GetRequiredService<ProgrammeGate>().TakeAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await rig.Services.GetRequiredService<PreparationRunner>().PrepareScheduledAsync(s_day, TestContext.Current.CancellationToken).WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private static Task<string> ReadCounterAsync(ProgrammeRig rig) =>

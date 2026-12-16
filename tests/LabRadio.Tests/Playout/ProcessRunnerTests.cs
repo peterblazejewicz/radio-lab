@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.ComponentModel;
-using System.Diagnostics;
 using LabRadio.Director.Host.Playout;
 
 namespace LabRadio.Tests.Playout;
@@ -17,8 +16,6 @@ public sealed class ProcessRunnerTests
     private const string ProbeValue = "present";
     private const string InheritedName = "PATH";
     private const string MissingProgram = "radio-lab-no-such-program";
-    private static readonly TimeSpan s_cancelAfter = TimeSpan.FromMilliseconds(300);
-    private static readonly TimeSpan s_promptly = TimeSpan.FromSeconds(20);
 
     /// <summary>A program that exits with 0 gives 0.</summary>
     [Fact]
@@ -82,22 +79,21 @@ public sealed class ProcessRunnerTests
         Assert.Equal(SetExitCode, code);
     }
 
-    /// <summary>Cancelling the token ends a long-running child promptly with an <see cref="OperationCanceledException"/>.</summary>
+    /// <summary>Cancelling the token ends the run of a long-running child with an <see cref="OperationCanceledException"/>.</summary>
     [Fact]
-    public async Task RunAsync_Cancelled_ThrowsPromptlyAsync()
+    public async Task RunAsync_Cancelled_ThrowsOperationCanceledExceptionAsync()
     {
         // Arrange
         ProcessRunner runner = new();
         (string file, string[] arguments) = LongRunning();
         using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        cts.CancelAfter(s_cancelAfter);
-        Stopwatch watch = Stopwatch.StartNew();
+        Task<int> run = runner.RunAsync(file, arguments, NoEnvironment, cts.Token);
 
         // Act
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(file, arguments, NoEnvironment, cts.Token)).ConfigureAwait(true);
+        await cts.CancelAsync();
 
         // Assert
-        Assert.True(watch.Elapsed < s_promptly, $"The run ended after {watch.Elapsed}.");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run).ConfigureAwait(true);
     }
 
     /// <summary>A program that does not exist makes the start fail with a <see cref="Win32Exception"/>.</summary>

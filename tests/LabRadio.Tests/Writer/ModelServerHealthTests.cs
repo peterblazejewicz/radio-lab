@@ -86,6 +86,30 @@ public sealed class ModelServerHealthTests : IDisposable
         Assert.Equal(31, server.HealthRequests.Count);
     }
 
+    /// <summary>
+    /// A poll with no answer ends at <c>Writer:CallTimeout</c> (8 s) on the time provider and counts as not healthy; with a health wait
+    /// of 8 s the wait then ends not healthy after the one poll.
+    /// </summary>
+    [Fact]
+    public async Task WaitHealthyAsync_PollGetsNoAnswer_EndsThePollAtTheCallTimeoutAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.HealthHangs = true;
+        ModelServerHealth health = this.Create(server.BaseUrl, values => values["LabRadio:Writer:HealthWait"] = "00:00:08");
+
+        // Act
+        Task<bool> wait = health.WaitHealthyAsync(TestContext.Current.CancellationToken);
+        await Eventually.HoldsAsync(() => server.HealthRequests.Count == 1);
+        await this._time.AdvanceTimerAsync(TimeSpan.FromSeconds(8));
+        bool healthy = await wait.ConfigureAwait(true);
+
+        // Assert
+        Assert.False(healthy);
+        Assert.Single(server.HealthRequests);
+        Assert.Equal(TimeSpan.FromSeconds(8), this._time.GetUtcNow() - s_start);
+    }
+
     /// <summary>A refused connection counts as not healthy and the poll goes on.</summary>
     [Fact]
     public async Task WaitHealthyAsync_RefusedConnection_IsUnhealthyAfterHealthWaitAsync()
@@ -106,7 +130,7 @@ public sealed class ModelServerHealthTests : IDisposable
     private ModelServerHealth Create(Uri baseUrl, Action<Dictionary<string, string?>>? change = null)
     {
         var settings = TestSettings.Writer(TestSettings.Configuration(this._stateRoot, baseUrl, change));
-        HttpClient http = new() { Timeout = settings.Value.CallTimeout };
+        HttpClient http = new();
         return new ModelServerHealth(http, settings, this._time, NullLogger<ModelServerHealth>.Instance);
     }
 }

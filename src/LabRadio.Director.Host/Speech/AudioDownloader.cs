@@ -78,7 +78,6 @@ internal sealed class AudioDownloader
         {
             try
             {
-                // The HttpClient timeout ends at the response headers; this token also bounds the body.
                 using CancellationTokenSource attemptTimeout = new(this._timeout, this._time);
                 using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, attemptTimeout.Token);
                 if (await this.TryFetchAsync(id, part, bounded.Token).ConfigureAwait(false))

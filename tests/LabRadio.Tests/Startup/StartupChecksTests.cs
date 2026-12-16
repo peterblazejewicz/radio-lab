@@ -25,7 +25,6 @@ public sealed class StartupChecksTests : IDisposable
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private static readonly DateTimeOffset s_boot = new(2026, 12, 15, 5, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan s_poll = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan s_pumpLimit = TimeSpan.FromMinutes(1);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-startup-checks-").FullName;
     private readonly FakeTimeProvider _time = new(s_boot);
 
@@ -43,7 +42,7 @@ public sealed class StartupChecksTests : IDisposable
 
         // Act
         Task start = checks.StartAsync(TestContext.Current.CancellationToken);
-        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, s_poll, s_pumpLimit);
+        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, s_poll);
 
         // Assert
         StartupCheckException ex = await Assert.ThrowsAsync<StartupCheckException>(() => start);
@@ -62,7 +61,7 @@ public sealed class StartupChecksTests : IDisposable
 
         // Act
         Task start = checks.StartAsync(TestContext.Current.CancellationToken);
-        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, s_poll, s_pumpLimit);
+        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, s_poll);
 
         // Assert
         StartupCheckException ex = await Assert.ThrowsAsync<StartupCheckException>(() => start);
@@ -112,7 +111,7 @@ public sealed class StartupChecksTests : IDisposable
 
         // Act
         Task start = checks.StartAsync(TestContext.Current.CancellationToken);
-        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, s_poll, s_pumpLimit);
+        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, s_poll);
 
         // Assert
         await start.ConfigureAwait(true);
@@ -130,7 +129,7 @@ public sealed class StartupChecksTests : IDisposable
 
         // Act
         Task start = checks.StartAsync(TestContext.Current.CancellationToken);
-        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, TimeSpan.FromSeconds(1), s_pumpLimit);
+        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, TimeSpan.FromSeconds(1));
 
         // Assert
         await start.ConfigureAwait(true);
@@ -176,7 +175,7 @@ public sealed class StartupChecksTests : IDisposable
             });
 
         // Act
-        await ClockPump.AdvanceUntilAsync(this._time, () => starting.IsCompleted, s_poll, s_pumpLimit);
+        await ClockPump.AdvanceUntilAsync(this._time, () => starting.IsCompleted, s_poll);
         using DirectorTestHost host = await starting.ConfigureAwait(true);
 
         // Assert
@@ -199,7 +198,7 @@ public sealed class StartupChecksTests : IDisposable
             builder.Services.AddSingleton<TimeProvider>(this._time);
             builder.Services.AddSingleton<ITimeSyncProbe>(probe);
         });
-        await ClockPump.AdvanceUntilAsync(this._time, () => run.IsCompleted, s_poll, s_pumpLimit);
+        await ClockPump.AdvanceUntilAsync(this._time, () => run.IsCompleted, s_poll);
         (int exitCode, IReadOnlyCollection<string> errors) = await run.ConfigureAwait(true);
 
         // Assert

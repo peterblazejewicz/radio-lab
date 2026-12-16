@@ -19,6 +19,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="downloader">The audio downloader.</param>
 /// <param name="phrases">The phrase index.</param>
 /// <param name="store">The running-order store.</param>
+/// <param name="director">The director settings: the segment limit of a phrase-index entry.</param>
 /// <param name="programme">The programme settings.</param>
 /// <param name="playout">The playout settings.</param>
 /// <param name="time">The clock of the budget.</param>
@@ -29,6 +30,7 @@ internal sealed class RunningOrderExecutor(
     AudioDownloader downloader,
     PhraseIndex phrases,
     RunningOrderStore store,
+    IOptions<DirectorSettings> director,
     IOptions<ProgrammeSettings> programme,
     IOptions<PlayoutSettings> playout,
     TimeProvider time,
@@ -40,6 +42,7 @@ internal sealed class RunningOrderExecutor(
     /// <summary>The sign-off.</summary>
     public const string SignOff = "This is Lab Radio. That is the end of today's programme.";
 
+    private readonly DirectorSettings _director = director.Value;
     private readonly ProgrammeSettings _programme = programme.Value;
     private readonly PlayoutSettings _playout = playout.Value;
 
@@ -94,7 +97,15 @@ internal sealed class RunningOrderExecutor(
             return rendered;
         }
 
-        return await phrases.LookupAsync(text, cancellationToken).ConfigureAwait(false);
+        // An entry stored before the segment limit was lowered can be longer than the limit: it counts as absent.
+        PhraseEntry? stored = await phrases.LookupAsync(text, cancellationToken).ConfigureAwait(false);
+        if (stored is not null && stored.Seconds > this._director.SegmentLimit.TotalSeconds)
+        {
+            logger.LogWarning("Phrase index entry of {Seconds} s is above {Key}; it counts as absent.", stored.Seconds, DirectorSettings.SegmentLimitKey);
+            return null;
+        }
+
+        return stored;
     }
 
     private List<RunningOrderEntry> Entries(PhraseEntry ident, IReadOnlyList<SegmentEntry> news, PhraseEntry? signOff)

@@ -21,6 +21,8 @@ public sealed class DirectorSettingsTests : IDisposable
     private const string CallBudgetKey = "LabRadio:Speech:CallBudget";
     private const string CallTimeoutKey = "LabRadio:Speech:CallTimeout";
     private const string DownloadTimeoutKey = "LabRadio:Speech:DownloadTimeout";
+    private const string SegmentLimitKey = "LabRadio:Speech:SegmentLimit";
+    private const int ConfigExitCode = 78;
     private const string RunningOrderBudgetKey = "LabRadio:Programme:RunningOrderBudget";
     private const string PreparationLeadKey = "LabRadio:Programme:PreparationLead";
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
@@ -262,6 +264,64 @@ public sealed class DirectorSettingsTests : IDisposable
 
         // Assert
         Assert.Equal(TimeSpan.FromSeconds(1), settings.Margin);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
+    /// <summary>A missing segment limit stops start-up with exit 78 and one line that names the key.</summary>
+    [Fact]
+    public async Task Start_SegmentLimitMissing_Exits78AndNamesKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values.Remove(SegmentLimitKey);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(SegmentLimitKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A segment limit that is not a duration or is outside 1 s to 600 s stops start-up with exit 78 and one line that names the key, never the value.</summary>
+    [Theory]
+    [InlineData("not-a-duration")]
+    [InlineData("00:00:00.999")]
+    [InlineData("00:10:00.001")]
+    public async Task Start_SegmentLimitInvalid_Exits78AndNamesOnlyKeyAsync(string value)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[SegmentLimitKey] = value;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(SegmentLimitKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>The bounds of the segment limit, 1 s and 600 s, are accepted and read.</summary>
+    [Theory]
+    [InlineData("00:00:01", 1)]
+    [InlineData("00:10:00", 600)]
+    public async Task Start_SegmentLimitAtBound_IsAcceptedAndReadAsync(string value, int seconds)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[SegmentLimitKey] = value;
+        WebApplication app = Build(values);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds(seconds), settings.SegmentLimit);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }

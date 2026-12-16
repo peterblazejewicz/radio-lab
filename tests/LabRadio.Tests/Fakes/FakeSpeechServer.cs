@@ -30,18 +30,21 @@ internal enum SpeechStepKind
     /// <summary>Throw, which the A2A server turns into an HTTP error.</summary>
     Crash,
 
-    /// <summary>Wait, then reply with a result.</summary>
-    Delay,
+    /// <summary>Wait until the client gives up; never reply.</summary>
+    Hang,
 
     /// <summary>Close the connection without a reply.</summary>
     Abort,
+
+    /// <summary>Reply with a result whose seconds are written as given, without the range check of a success reply.</summary>
+    RawSeconds,
 }
 
 /// <summary>One scripted behaviour of the fake speech agent.</summary>
 /// <param name="Kind">What to do.</param>
 /// <param name="ErrorCode">The code of a typed error.</param>
-/// <param name="Wait">The wait of a delay step.</param>
-internal sealed record SpeechStep(SpeechStepKind Kind, SpeechErrorCode ErrorCode = SpeechErrorCode.SynthesisFailed, TimeSpan Wait = default)
+/// <param name="Seconds">The seconds that a raw-seconds step writes in its reply.</param>
+internal sealed record SpeechStep(SpeechStepKind Kind, SpeechErrorCode ErrorCode = SpeechErrorCode.SynthesisFailed, double Seconds = 0)
 {
     public static SpeechStep Success { get; } = new(SpeechStepKind.Success);
 
@@ -51,7 +54,9 @@ internal sealed record SpeechStep(SpeechStepKind Kind, SpeechErrorCode ErrorCode
 
     public static SpeechStep TypedError(SpeechErrorCode code) => new(SpeechStepKind.TypedError, code);
 
-    public static SpeechStep DelayThenSuccess(TimeSpan wait) => new(SpeechStepKind.Delay, Wait: wait);
+    public static SpeechStep Hang { get; } = new(SpeechStepKind.Hang);
+
+    public static SpeechStep SuccessWithRawSeconds(double seconds) => new(SpeechStepKind.RawSeconds, Seconds: seconds);
 }
 
 /// <summary>What the fake <c>/audio/{id}</c> route sends.</summary>
@@ -402,19 +407,29 @@ internal sealed class FakeSpeechServer : IDisposable
                     throw new InvalidOperationException("Scripted failure of the fake speech agent.");
                 case SpeechStepKind.Abort:
                     accessor.HttpContext?.Abort();
-                    await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+                    await this.WaitUntilAbortedAsync(cancellationToken).ConfigureAwait(false);
                     break;
                 case SpeechStepKind.TypedError:
                     return SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Failure(request.IdempotencyKey, step.ErrorCode, "scripted"));
-                case SpeechStepKind.Delay:
-                    await Task.Delay(step.Wait, cancellationToken).ConfigureAwait(false);
+                case SpeechStepKind.Hang:
+                    await this.WaitUntilAbortedAsync(cancellationToken).ConfigureAwait(false);
                     break;
+                case SpeechStepKind.RawSeconds:
+                    string rawId = server.Store(request.Payload.Text, samples: 12000);
+                    return SpeechEnvelopeCodec.Serialize(new SpeechEnvelope(SpeechEnvelope.SpeakOp, SpeechEnvelope.CurrentVersion, request.IdempotencyKey, Result: new SpeakResult(rawId, step.Seconds)));
                 default:
                     break;
             }
 
             string id = server.Store(request.Payload.Text, samples: 12000);
             return SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Success(request.IdempotencyKey, id, server.Seconds));
+        }
+
+        /// <summary>Waits until the request is aborted or the agent call is cancelled; ends with <see cref="OperationCanceledException"/>.</summary>
+        private async Task WaitUntilAbortedAsync(CancellationToken cancellationToken)
+        {
+            using CancellationTokenSource aborted = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, accessor.HttpContext?.RequestAborted ?? CancellationToken.None);
+            await Task.Delay(Timeout.InfiniteTimeSpan, aborted.Token).ConfigureAwait(false);
         }
 
         private sealed class EmptySession : AgentSession;

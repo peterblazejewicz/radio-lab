@@ -84,7 +84,7 @@ public sealed class ReasoningCheckTests : IDisposable
     private WriterAgent Create(Uri baseUrl)
     {
         var settings = TestSettings.Writer(TestSettings.Configuration(this._stateRoot, baseUrl));
-        HttpClient http = new() { Timeout = settings.Value.CallTimeout };
+        HttpClient http = new();
         ReplayCorpus corpus = new(new StateRootPaths(this._stateRoot), NullLogger<ReplayCorpus>.Instance);
         return new WriterAgent(http, WriterPrompt.LoadEmbedded(), corpus, settings, new FakeTimeProvider(), NullLoggerFactory.Instance);
     }

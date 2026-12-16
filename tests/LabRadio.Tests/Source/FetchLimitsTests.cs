@@ -93,7 +93,7 @@ public sealed class FetchLimitsTests
 
     /// <summary>
     /// A body that stops after the headers is a failure once <c>Feed:RequestTimeout</c> passes on the clock: the interval doubles. The
-    /// first 20 s timer is the robots.txt body read, the second the feed body read.
+    /// first 20 s timer is the robots.txt request, the second the feed request.
     /// </summary>
     [Fact]
     public async Task FetchFeedAsync_BodyStalls_FailsAfterTheRequestTimeoutAsync()
@@ -105,9 +105,33 @@ public sealed class FetchLimitsTests
         Task<FeedFetch> fetch = rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
 
         // Act
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(20)).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(20)).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        FeedFetch result = await fetch.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(20));
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(20));
+        FeedFetch result = await fetch.WaitAsync(TestContext.Current.CancellationToken);
+        release.SetResult();
+
+        // Assert
+        Assert.Equal(FeedFetchKind.Failed, result.Kind);
+        Assert.Equal(FeedRig.Start.AddMinutes(360), result.NextFetchAt);
+    }
+
+    /// <summary>
+    /// A request whose response headers never arrive is a failure once <c>Feed:RequestTimeout</c> passes on the clock: the interval
+    /// doubles. The first 20 s timer is the robots.txt request, the second the feed request.
+    /// </summary>
+    [Fact]
+    public async Task FetchFeedAsync_HeadersNeverArrive_FailsAfterTheRequestTimeoutAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync(values => values[RequestTimeoutKey] = "00:00:20");
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Server.Script("/rss", FeedAnswer.Feed() with { Hold = release.Task });
+        Task<FeedFetch> fetch = rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(20));
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(20));
+        FeedFetch result = await fetch.WaitAsync(TestContext.Current.CancellationToken);
         release.SetResult();
 
         // Assert

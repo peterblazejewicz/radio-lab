@@ -101,14 +101,17 @@ public sealed class ProgrammeTraceTests
         return current is not null;
     }
 
+    /// <summary>
+    /// Flushes and reads the exported spans until the run's trace holds its root and the five speak calls' server spans; the server
+    /// spans end after the client has its reply, so they can arrive after the run has ended.
+    /// </summary>
     private static async Task<Activity[]> WaitForRunAsync(ProgrammeRig rig, List<Activity> exported, string programmeId)
     {
         TracerProvider provider = rig.Services.GetRequiredService<TracerProvider>();
-        Activity[] spans = [];
-        for (int attempt = 0; attempt < 50; attempt++)
+        while (true)
         {
-            provider.ForceFlush(1000);
-            spans = Snapshot(exported);
+            provider.ForceFlush();
+            Activity[] spans = Snapshot(exported);
             Activity? root = spans.FirstOrDefault(a => IsRootOf(a, programmeId));
             if (root is not null && spans.Count(a => a.TraceId == root.TraceId && a.Source.Name == "A2A.AspNetCore") >= 5)
             {
@@ -117,9 +120,6 @@ public sealed class ProgrammeTraceTests
 
             await Task.Delay(100, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
-
-        Activity? last = spans.FirstOrDefault(a => IsRootOf(a, programmeId));
-        return last is null ? [] : [.. spans.Where(a => a.TraceId == last.TraceId)];
     }
 
     /// <summary>Whether an activity is the <c>prepare_programme</c> activity of one programme.</summary>

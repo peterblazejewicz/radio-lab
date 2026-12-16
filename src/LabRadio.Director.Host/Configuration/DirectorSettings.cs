@@ -20,6 +20,9 @@ internal sealed class DirectorSettings
     /// <summary>Configuration key of the timeout of one audio download.</summary>
     public const string DownloadTimeoutKey = "LabRadio:Speech:DownloadTimeout";
 
+    /// <summary>Configuration key of the longest audio a <c>speak</c> reply may report.</summary>
+    public const string SegmentLimitKey = "LabRadio:Speech:SegmentLimit";
+
     /// <summary>Configuration key of the silent lead-in before the ident.</summary>
     public const string LeadInKey = "LabRadio:Playback:LeadIn";
 
@@ -33,6 +36,8 @@ internal sealed class DirectorSettings
 
     private static readonly TimeSpan s_maxBudget = TimeSpan.FromSeconds(300);
     private static readonly TimeSpan s_maxDownloadTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan s_minSegmentLimit = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_maxSegmentLimit = TimeSpan.FromSeconds(600);
     private static readonly TimeSpan s_minLeadIn = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan s_maxLeadIn = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan s_minMargin = TimeSpan.FromSeconds(1);
@@ -49,6 +54,9 @@ internal sealed class DirectorSettings
 
     /// <summary>Gets the timeout of one audio download (at most 60 s; less than <see cref="CallBudget"/>).</summary>
     public TimeSpan DownloadTimeout { get; private set; }
+
+    /// <summary>Gets the longest audio a <c>speak</c> reply may report (1 to 600 s); a longer reply is a failed <c>speak</c>.</summary>
+    public TimeSpan SegmentLimit { get; private set; }
 
     /// <summary>Gets the silent lead-in (0.1 to 3 s; the readiness probe plays it alone, so it is never empty).</summary>
     public TimeSpan LeadIn { get; private set; }
@@ -131,6 +139,7 @@ internal sealed class DirectorSettings
             failures.Add($"{SinkKey} is missing or not a node name (1 to {MaxSinkLength} letters, digits, '.', '_', '-' or ':', not starting with '-').");
         }
 
+        this.SegmentLimit = ReadDuration(configuration, SegmentLimitKey, s_minSegmentLimit, s_maxSegmentLimit, failures) ?? default;
         this.CallTimeout = callTimeout;
         this.CallBudget = budget;
         this.DownloadTimeout = download;

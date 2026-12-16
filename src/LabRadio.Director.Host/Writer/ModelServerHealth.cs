@@ -10,11 +10,11 @@ namespace LabRadio.Director.Host.Writer;
 
 /// <summary>
 /// The model server health wait: <c>GET &lt;BaseUrl&gt;/health</c> with the bearer
-/// key every <c>Writer:HealthPollInterval</c> until 200 or <c>Writer:HealthWait</c>.
+/// key every <c>Writer:HealthPollInterval</c> until 200 or <c>Writer:HealthWait</c>; each poll ends at <c>Writer:CallTimeout</c>.
 /// </summary>
-/// <param name="http">The writer HTTP client; its timeout is <c>Writer:CallTimeout</c>.</param>
+/// <param name="http">The writer HTTP client.</param>
 /// <param name="settings">The writer settings.</param>
-/// <param name="time">The clock of the poll.</param>
+/// <param name="time">The clock of the poll and its timeout.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class ModelServerHealth(HttpClient http, IOptions<WriterSettings> settings, TimeProvider time, ILogger<ModelServerHealth> logger)
 {
@@ -33,7 +33,7 @@ internal sealed class ModelServerHealth(HttpClient http, IOptions<WriterSettings
         while (true)
         {
             polls++;
-            if (await this.ProbeAsync(health, writer.ApiKey, cancellationToken).ConfigureAwait(false))
+            if (await this.ProbeAsync(health, writer.ApiKey, writer.CallTimeout, cancellationToken).ConfigureAwait(false))
             {
                 if (logger.IsEnabled(LogLevel.Information))
                 {
@@ -54,13 +54,15 @@ internal sealed class ModelServerHealth(HttpClient http, IOptions<WriterSettings
         }
     }
 
-    private async Task<bool> ProbeAsync(Uri health, string apiKey, CancellationToken cancellationToken)
+    private async Task<bool> ProbeAsync(Uri health, string apiKey, TimeSpan timeout, CancellationToken cancellationToken)
     {
         using HttpRequestMessage request = new(HttpMethod.Get, health);
         request.Headers.Authorization = new AuthenticationHeaderValue(BearerScheme, apiKey);
+        using CancellationTokenSource probeTimeout = new(timeout, time);
+        using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, probeTimeout.Token);
         try
         {
-            using HttpResponseMessage response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await http.SendAsync(request, bounded.Token).ConfigureAwait(false);
             return response.StatusCode == HttpStatusCode.OK;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException)

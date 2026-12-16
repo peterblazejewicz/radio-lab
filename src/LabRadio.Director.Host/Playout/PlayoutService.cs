@@ -80,8 +80,8 @@ internal sealed class PlayoutService : BackgroundService
 
     /// <summary>
     /// Airs one programme: a programme-level record wins; a running order found after its hard out
-    /// with no record gets a programme-level <c>hard_out</c>; else playout waits for <c>start_at</c> and plays the entries that have no
-    /// record yet.
+    /// with no record gets a programme-level <c>hard_out</c>, one with some records a <c>skipped</c> record per entry without one;
+    /// else playout waits for <c>start_at</c> and plays the entries that have no record yet.
     /// </summary>
     /// <param name="programmeId">The programme id.</param>
     /// <param name="stoppingToken">The host's stopping token; cancelling it ends the running player and records its entry <c>shutdown</c>.</param>
@@ -110,8 +110,10 @@ internal sealed class PlayoutService : BackgroundService
             if (records.Count == 0)
             {
                 await this._asRun.RecordProgrammeSkipAsync(programmeId, order.StartAt, AsRunReason.HardOut, CancellationToken.None).ConfigureAwait(false);
+                return;
             }
 
+            await this.SkipUnrecordedAsync(order, records).ConfigureAwait(false);
             return;
         }
 
@@ -197,6 +199,25 @@ internal sealed class PlayoutService : BackgroundService
         catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
         {
             this._logger.LogError(ex, "Playout of programme {ProgrammeId} failed.", programmeId);
+        }
+    }
+
+    /// <summary>
+    /// Ends a running order found after its hard out with some records: each entry without a record is skipped in index order,
+    /// <c>ident_unavailable</c> when the ident did not play (the ident entry itself <c>hard_out</c>), <c>unit_incomplete</c> in a
+    /// unit with some record, else <c>hard_out</c>. The writes are not cancellable, so the programme ends with one record per entry.
+    /// </summary>
+    private async Task SkipUnrecordedAsync(RunningOrder order, IReadOnlyList<AsRunEntry> records)
+    {
+        HashSet<int> recorded = [.. records.Select(r => r.EntryIndex!.Value)];
+        bool identPlayed = order.Entries.Any(e => e.Kind == EntryKind.Ident && records.Any(r => r.EntryIndex == e.Index && r.Outcome == AsRunOutcome.Played));
+        HashSet<int> recordedUnits = [.. order.Entries.Where(e => recorded.Contains(e.Index)).Select(e => e.Unit)];
+        foreach (RunningOrderEntry entry in order.Entries.Where(e => !recorded.Contains(e.Index)).OrderBy(e => e.Index))
+        {
+            AsRunReason reason = !identPlayed && entry.Kind != EntryKind.Ident ? AsRunReason.IdentUnavailable
+                : recordedUnits.Contains(entry.Unit) ? AsRunReason.UnitIncomplete
+                : AsRunReason.HardOut;
+            await this._asRun.RecordEntryAsync(order, entry, AsRunOutcome.Skipped, reason, CancellationToken.None).ConfigureAwait(false);
         }
     }
 

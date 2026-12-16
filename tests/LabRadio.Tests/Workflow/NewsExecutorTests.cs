@@ -185,6 +185,65 @@ public sealed class NewsExecutorTests
         Assert.Equal(["https://feed.example/c"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
     }
 
+    /// <summary>
+    /// An item reply whose seconds are 0, or above the segment limit of 60 s, drops the item like a failed <c>speak</c>: its
+    /// audio is not downloaded, the next item is tried and its gate row stays.
+    /// </summary>
+    /// <param name="seconds">The seconds of the item reply.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(60.001)]
+    public async Task HandleAsync_ItemReplySecondsOutOfRange_DropsTheItemAsync(double seconds)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The dock opens."));
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, SpeechStep.SuccessWithRawSeconds(seconds), SpeechStep.Success);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]),
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal(["https://feed.example/b"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
+        Assert.Equal(4, rig.Speech.Calls.Count);
+        Assert.Equal(3, rig.Speech.AudioRequests);
+        IReadOnlyList<GateResult> rows = rig.Services.GetRequiredService<GateResultLog>().ReadLatest();
+        Assert.Contains(rows, r => r.ItemId == "https://feed.example/a" && r.Verdict == GateVerdict.Pass);
+    }
+
+    /// <summary>
+    /// A date-line or attribution reply above the segment limit of 60 s ends fresh news with <c>continuity_failed</c> and leaves
+    /// that text out of the phrase index; with no last good bulletin the news is omitted.
+    /// </summary>
+    /// <param name="successesBefore">The successful <c>speak</c> calls before the rejected one.</param>
+    /// <param name="text">The text of the rejected reply.</param>
+    [Theory]
+    [InlineData(0, DateLineText)]
+    [InlineData(1, AttributionText)]
+    public async Task HandleAsync_ContinuityReplyAboveSegmentLimit_EndsContinuityFailedWithoutPhraseAsync(int successesBefore, string text)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+        rig.Speech.Script([.. Enumerable.Repeat(SpeechStep.Success, successesBefore), SpeechStep.SuccessWithRawSeconds(60.001)]);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentReason.ContinuityFailed, result.Reason);
+        Assert.Equal(SegmentStatus.Omitted, result.Status);
+        Assert.Equal(successesBefore + 1, rig.Speech.Calls.Count);
+        Assert.Null(await rig.Services.GetRequiredService<PhraseIndex>().LookupAsync(text, TestContext.Current.CancellationToken));
+    }
+
     /// <summary>A failed item download is retried once, with no second <c>speak</c>.</summary>
     [Fact]
     public async Task HandleAsync_ItemDownloadFailsOnce_RetriesTheDownloadWithoutASecondSpeakAsync()
