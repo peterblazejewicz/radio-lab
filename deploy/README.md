@@ -50,8 +50,9 @@ Required director setting: `LabRadio__Speech__SegmentLimit` (00:00:01–00:10:00
 00:01:00.
 
 Durations of both hosts use `[d.]hh:mm:ss[.fff]`; fractions are valid (for example `00:00:00.5`). A bare
-number or `hh:mm` stops start-up with exit 78 naming the key, so check each host's env file before deploying
-this release (`0` becomes `00:00:00`).
+number, `hh:mm` or 24 hours and more without the day part (`36:00:00`, written `1.12:00:00`) stops start-up
+with exit 78 naming the key, so check each host's env file before deploying this release (`0` becomes
+`00:00:00`).
 
 An item store that does not parse is renamed to `source/mainichi-en/items.json.bad-<UTC time>`
 under the state root, with one error log line. The source refills the store at the next fetch

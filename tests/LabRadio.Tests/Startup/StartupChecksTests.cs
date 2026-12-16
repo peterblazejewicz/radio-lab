@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
+using System.Globalization;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
@@ -25,8 +26,8 @@ public sealed class StartupChecksTests : IDisposable
     private const int ConfigExitCode = 78;
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private static readonly DateTimeOffset s_boot = new(2026, 12, 15, 5, 0, 0, TimeSpan.Zero);
-    private static readonly TimeSpan s_poll = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan s_syncWait = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan s_poll = TimeSpan.ParseExact(SyncPollInterval, "c", CultureInfo.InvariantCulture);
+    private static readonly TimeSpan s_syncWait = TimeSpan.ParseExact(SyncWait, "c", CultureInfo.InvariantCulture);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-startup-checks-").FullName;
     private readonly TrackingTimeProvider _time = new(s_boot);
 

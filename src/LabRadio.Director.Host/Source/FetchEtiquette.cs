@@ -203,7 +203,7 @@ internal sealed class FetchEtiquette : IDisposable
 
         if (!Allows(state.Robots!, url))
         {
-            DateTimeOffset next = now + Max(this.Jittered(), floor);
+            DateTimeOffset next = this.NormalNext(now, floor);
             await this._store.WriteAsync(state with { NextFetchAt = next }, cancellationToken).ConfigureAwait(false);
             this._logger.LogWarning("robots.txt ({Status}) does not allow the feed path; no feed request.", state.Robots!.Status);
             return new FeedFetch(FeedFetchKind.Disallowed, next);
@@ -227,7 +227,7 @@ internal sealed class FetchEtiquette : IDisposable
                 return await this.FetchedAsync(state, now, key, exchange, floor, cancellationToken).ConfigureAwait(false);
             case HttpStatusCode.NotModified:
             {
-                DateTimeOffset next = now + Max(this.Jittered(), floor);
+                DateTimeOffset next = this.NormalNext(now, floor);
                 await this._store.WriteAsync(state with { CurrentInterval = Interval.TotalSeconds, NextFetchAt = next }, cancellationToken).ConfigureAwait(false);
                 return new FeedFetch(FeedFetchKind.NotModified, next);
             }
@@ -270,7 +270,7 @@ internal sealed class FetchEtiquette : IDisposable
         {
             [key] = new FeedValidators(exchange.ETag, exchange.LastModified),
         };
-        DateTimeOffset next = now + Max(this.Jittered(), Max(Floor, document.Floor));
+        DateTimeOffset next = this.NormalNext(now, Max(Floor, document.Floor));
         await this._store.WriteAsync(
             state with { CurrentInterval = Interval.TotalSeconds, FeedFloor = document.Floor.TotalSeconds, Validators = validators, NextFetchAt = next },
             cancellationToken).ConfigureAwait(false);
@@ -295,12 +295,15 @@ internal sealed class FetchEtiquette : IDisposable
     private async Task<FeedFetch> CappedAsync(FetchState state, DateTimeOffset now, DateOnly today, TimeSpan floor, CancellationToken cancellationToken)
     {
         DateTimeOffset nextDay = new(today.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        DateTimeOffset normal = now + Max(this.Jittered(), floor);
+        DateTimeOffset normal = this.NormalNext(now, floor);
         DateTimeOffset next = normal > nextDay ? normal : nextDay;
         await this._store.WriteAsync(state with { NextFetchAt = next }, cancellationToken).ConfigureAwait(false);
         this._logger.LogWarning("Daily request cap of {Cap} reached; no request until {Next}.", DailyRequestCap, next);
         return new FeedFetch(FeedFetchKind.Capped, next);
     }
+
+    /// <summary>The normal next fetch: now plus the jittered interval, at least the floor.</summary>
+    private DateTimeOffset NormalNext(DateTimeOffset now, TimeSpan floor) => now + Max(this.Jittered(), floor);
 
     /// <summary>The base interval × uniform(1 − jitter, 1 + jitter), before the floors.</summary>
     private TimeSpan Jittered() => Interval * (1 - Jitter + (2 * Jitter * this._random.NextDouble()));
