@@ -156,6 +156,23 @@ Rationale: the radio exists only within the terms of its sources.
   values, such as a sample count for a fake, is allowed. It also fails on a configuration key
   literal in test support code, and on a configuration key literal declared more than once in
   production code.
+- **Comments.** A code comment (line or XML doc comment) states behaviour, a reason or a
+  constraint in its own words. It cites no planning or governance document: no identifier or
+  file name of a spec, plan, research, data model, contract, quickstart or task list
+  (`FR-nnn`, `SC-nnn`, `US<n>`, `R<n>`, `T<n>`, `research.md`, a section sign), and no
+  reference to lab-radio, AGENTS.md or this constitution (a section, a rule number, a gate or
+  check id such as `G1`–`G4` or `K<n>`). These identifiers restart in each feature and
+  documents are renumbered, so a reference goes stale or names the wrong requirement; the
+  trace from requirement to code is the task list and the git history. Scope: production
+  code, tests and test support code, including project and embedded data files under `src/`
+  and `tests/`, both licences. Exclusions: documents (Markdown under `docs/`, `specs/` and
+  `deploy/`), SPDX headers, vendored files, string literals, and the names of public
+  standards and upstream documents (RFC 9309, ISO 8601, an upstream package's
+  documentation). Example:
+  `/// Deletes leftover temp files under the state root at start-up, before any state writer starts.`
+  Counter-example: `/// Temp-file sweep (FR-015, FR-041, research.md R12).` The source-scan
+  test fails on such a reference in a `.cs` comment; project and data files are checked by
+  review.
 - **Code style.** `.editorconfig` is the single source for formatting, naming, analyser
   severities and SPDX header templates (IDE0073, with the GPL-3.0-or-later templates for the
   speech host and its tests). No project file lowers a severity set there.
@@ -240,4 +257,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.3.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-14
+**Version**: 1.4.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-16
