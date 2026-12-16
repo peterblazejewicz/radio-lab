@@ -148,7 +148,7 @@ public sealed class DevelopmentTriggerTests
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."));
         using HttpResponseMessage first = await rig.Host.PostAsync(Route);
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromMilliseconds(500));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
 
         // Act
         using HttpResponseMessage second = await rig.Host.PostAsync(Route);

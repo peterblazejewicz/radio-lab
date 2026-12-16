@@ -79,12 +79,12 @@ public sealed class FeedSourceServiceTests
         string stateRoot = Directory.CreateTempSubdirectory("labradio-source-").FullName;
         string itemsPath = Path.Combine(stateRoot, "source", FeedId, "items.json");
         using DirectorTestHost host = await StartAsync(server, time, stateRoot);
-        await time.WaitForTimerAsync(s_jitteredInterval);
+        await time.WaitForTimerAsync(s_jitteredInterval, TestContext.Current.CancellationToken);
         byte[] afterFirst = await File.ReadAllBytesAsync(itemsPath, TestContext.Current.CancellationToken);
 
         // Act
         time.Advance(s_jitteredInterval);
-        await time.WaitForTimerAsync(s_jitteredInterval);
+        await time.WaitForTimerAsync(s_jitteredInterval, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ETag, server.RequestsTo(FakeFeedServer.FeedPath)[1].Header("if-none-match"));
@@ -111,7 +111,7 @@ public sealed class FeedSourceServiceTests
             Validators: new Dictionary<string, FeedValidators>(StringComparer.Ordinal));
         await new FetchStateStore(new StateRootPaths(stateRoot)).WriteAsync(state, TestContext.Current.CancellationToken);
         using DirectorTestHost host = await StartAsync(server, time, stateRoot);
-        await time.WaitForTimerAsync(TimeSpan.FromMinutes(60));
+        await time.WaitForTimerAsync(TimeSpan.FromMinutes(60), TestContext.Current.CancellationToken);
         int before = server.Requests.Count;
 
         // Act
@@ -138,11 +138,11 @@ public sealed class FeedSourceServiceTests
         string stateRoot = Directory.CreateTempSubdirectory("labradio-source-").FullName;
         using DirectorTestHost host = await StartAsync(server, time, stateRoot);
         FeedSourceService service = host.Services.GetServices<IHostedService>().OfType<FeedSourceService>().Single();
-        await time.WaitForTimerAsync(TimeSpan.FromHours(24));
+        await time.WaitForTimerAsync(TimeSpan.FromHours(24), TestContext.Current.CancellationToken);
 
         // Act
         time.Advance(TimeSpan.FromHours(24));
-        await time.WaitForTimerAsync(TimeSpan.FromHours(24));
+        await time.WaitForTimerAsync(TimeSpan.FromHours(24), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(service.ExecuteTask!.IsCompleted);
@@ -228,7 +228,7 @@ public sealed class FeedSourceServiceTests
 
         // Act
         using DirectorTestHost host = await StartAsync(server, time, stateRoot);
-        await time.WaitForTimerAsync(TimeSpan.FromMinutes(180));
+        await time.WaitForTimerAsync(TimeSpan.FromMinutes(180), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Contains(host.Logs.Messages, m => m.StartsWith("Feed source attempt failed (JsonException)", StringComparison.Ordinal));

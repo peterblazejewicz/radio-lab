@@ -108,7 +108,7 @@ public sealed class FetchLimitsTests
         Task<FeedFetch> fetch = rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
 
         // Act
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(20));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(20));
         FeedFetch result = await fetch.WaitAsync(TestContext.Current.CancellationToken);
         release.SetResult();
@@ -132,7 +132,7 @@ public sealed class FetchLimitsTests
         Task<FeedFetch> fetch = rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
 
         // Act
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(20));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(20));
         FeedFetch result = await fetch.WaitAsync(TestContext.Current.CancellationToken);
         release.SetResult();

@@ -146,11 +146,8 @@ public sealed class HostSettings
     /// <param name="text">The configured text.</param>
     /// <param name="value">The duration; zero when the text is refused.</param>
     /// <returns>True when the text is a duration in the accepted form.</returns>
-    public static bool TryParseDuration(string? text, out TimeSpan value)
-    {
-        value = default;
-        return !string.IsNullOrWhiteSpace(text) && TimeSpan.TryParseExact(text, s_durationForms, CultureInfo.InvariantCulture, out value);
-    }
+    public static bool TryParseDuration(string? text, out TimeSpan value) =>
+        TimeSpan.TryParseExact(text, s_durationForms, CultureInfo.InvariantCulture, out value);
 
     /// <summary>True when the comma-separated <c>name=value</c> list holds the API key header with a non-empty value.</summary>
     private static bool HasApiKey(string headers) =>

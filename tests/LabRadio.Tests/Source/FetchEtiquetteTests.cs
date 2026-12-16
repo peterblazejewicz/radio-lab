@@ -309,24 +309,27 @@ public sealed class FetchEtiquetteTests
     }
 
     /// <summary>
-    /// Case 10: the robots.txt request counts against the cap. At 23:50 UTC the attempt it stops waits the normal next fetch of
-    /// 162 min, because that ends after the next UTC midnight.
+    /// Case 10: the robots.txt request counts against the cap. At 23:50 UTC the attempt it stops waits the normal next fetch, because
+    /// that ends after the next UTC midnight: 162 min after the robots.txt request, or the stored feed floor of 240 min when the cap
+    /// already stops the robots.txt request.
     /// </summary>
-    [Fact]
-    public async Task FetchFeedAsync_RobotsRequestReachesCap_SendsNoFeedRequestAsync()
+    [Theory]
+    [InlineData(19, 0, 1, 2, 32)]
+    [InlineData(20, 14400, 0, 3, 50)]
+    public async Task FetchFeedAsync_RobotsRequestReachesCap_SendsNoFeedRequestAsync(int seededCount, int feedFloor, int expectedRobotsRequests, int expectedHour, int expectedMinute)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
-        await SeedAsync(rig, requestCount: 19, robotsFresh: false);
+        await SeedAsync(rig, requestCount: seededCount, robotsFresh: false, feedFloor: feedFloor);
         rig.Time.SetUtcNow(new DateTimeOffset(2026, 12, 15, 23, 50, 0, TimeSpan.Zero));
-        DateTimeOffset expectedNext = new(2026, 12, 16, 2, 32, 0, TimeSpan.Zero);
+        DateTimeOffset expectedNext = new(2026, 12, 16, expectedHour, expectedMinute, 0, TimeSpan.Zero);
 
         // Act
         FeedFetch fetch = await rig.Etiquette(new FixedRandom(0)).FetchFeedAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Capped, fetch.Kind);
-        Assert.Equal([Robots], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal(Enumerable.Repeat(Robots, expectedRobotsRequests), rig.Server.Requests.Select(r => r.Path));
         Assert.Equal(expectedNext, fetch.NextFetchAt);
         Assert.Equal(expectedNext, (await rig.StateAsync()).NextFetchAt);
     }

@@ -33,9 +33,11 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
 
     /// <summary>Waits until a timer with this due time is created, and takes it, so the next call waits for the next such timer.</summary>
     /// <param name="dueTime">The due time of the timer (a <c>Task.Delay</c> or a <c>CancellationTokenSource</c> delay).</param>
+    /// <param name="cancellationToken">The token that ends the wait; the test's token when none is given.</param>
     /// <returns>A task that completes when the timer exists.</returns>
-    public async Task WaitForTimerAsync(TimeSpan dueTime)
+    public async Task WaitForTimerAsync(TimeSpan dueTime, CancellationToken cancellationToken = default)
     {
+        CancellationToken ending = cancellationToken.CanBeCanceled ? cancellationToken : TestContext.Current.CancellationToken;
         while (true)
         {
             lock (this._created)
@@ -46,7 +48,7 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
                 }
             }
 
-            await this._signal.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+            await this._signal.WaitAsync(ending).ConfigureAwait(false);
         }
     }
 

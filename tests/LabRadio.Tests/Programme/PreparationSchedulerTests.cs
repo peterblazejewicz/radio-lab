@@ -35,7 +35,7 @@ public sealed class PreparationSchedulerTests
         using ProgrammeRig rig = await StartAsync(new DateTimeOffset(2026, 12, 15, 6, 0, 0, TimeSpan.Zero));
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."));
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(45));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(45), TestContext.Current.CancellationToken);
         bool earlyCounter = File.Exists(CounterPath(rig));
 
         // Act
@@ -68,7 +68,7 @@ public sealed class PreparationSchedulerTests
 
         // Act
         using ProgrammeRig rig = await StartAsync(start);
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(minutesToNextDue));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(minutesToNextDue), TestContext.Current.CancellationToken);
 
         // Assert
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
@@ -87,7 +87,7 @@ public sealed class PreparationSchedulerTests
 
         // Act
         using ProgrammeRig rig = await StartAsync(start, configure: b => Directory.CreateDirectory(Path.Combine(b.Configuration[HostSettings.StateRootKey]!, "as-run", "as-run.jsonl")));
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(541));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(541), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Contains(rig.Host.Logs.Messages, m => m.StartsWith("Scheduled preparation of 2026-12-15 failed. System.UnauthorizedAccessException", StringComparison.Ordinal));
@@ -123,7 +123,7 @@ public sealed class PreparationSchedulerTests
 
         // Act
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(45));
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromDays(1));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromDays(1), TestContext.Current.CancellationToken);
 
         // Assert
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
@@ -154,7 +154,7 @@ public sealed class PreparationSchedulerTests
         // in the entry gap after it.
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500));
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500));
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromMilliseconds(500));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
         await Eventually.HoldsAsync(() => rig.Host.Logs.Messages.Contains(WaitsForGate));
         bool counterWhileAiring = File.Exists(CounterPath(rig));
         int recordsWhileAiring = reader.RecordsOf("2026-12-15.1").Count;

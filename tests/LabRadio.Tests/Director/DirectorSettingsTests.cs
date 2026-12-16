@@ -95,18 +95,26 @@ public sealed class DirectorSettingsTests : IDisposable
         }
     }
 
-    /// <summary>Each invalid duration names the expected format, as the speech host settings do.</summary>
+    /// <summary>
+    /// Each invalid duration names the expected format, as the speech host settings do. A single-digit hour is refused, although a
+    /// lenient parser reads <c>0:00:01</c> as 1 s, a value in range for every key.
+    /// </summary>
     [Theory]
-    [InlineData(CallTimeoutKey)]
-    [InlineData(CallBudgetKey)]
-    [InlineData(DownloadTimeoutKey)]
-    [InlineData(LeadInKey)]
-    [InlineData(MarginKey)]
-    public async Task Start_EachInvalidDuration_NamesFormatAsync(string key)
+    [InlineData(CallTimeoutKey, "not-a-duration")]
+    [InlineData(CallBudgetKey, "not-a-duration")]
+    [InlineData(DownloadTimeoutKey, "not-a-duration")]
+    [InlineData(LeadInKey, "not-a-duration")]
+    [InlineData(MarginKey, "not-a-duration")]
+    [InlineData(CallTimeoutKey, "0:00:01")]
+    [InlineData(CallBudgetKey, "0:00:01")]
+    [InlineData(DownloadTimeoutKey, "0:00:01")]
+    [InlineData(LeadInKey, "0:00:01")]
+    [InlineData(MarginKey, "0:00:01")]
+    public async Task Start_EachInvalidDuration_NamesFormatAsync(string key, string value)
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
-        values[key] = "not-a-duration";
+        values[key] = value;
 
         // Act
         OptionsValidationException ex = await StartExpectingFailureAsync(values);

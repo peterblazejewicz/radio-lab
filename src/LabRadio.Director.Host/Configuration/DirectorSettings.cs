@@ -112,23 +112,8 @@ internal sealed class DirectorSettings
             failures.Add($"{DownloadTimeoutKey} must be less than {CallBudgetKey}.");
         }
 
-        if (HostSettings.TryParseDuration(configuration[LeadInKey], out TimeSpan leadIn) && leadIn >= s_minLeadIn && leadIn <= s_maxLeadIn)
-        {
-            this.LeadIn = leadIn;
-        }
-        else
-        {
-            failures.Add($"{LeadInKey} is missing or not a duration ({HostSettings.DurationForm}) from {s_minLeadIn.TotalSeconds:0.0} to {s_maxLeadIn.TotalSeconds:0} s.");
-        }
-
-        if (HostSettings.TryParseDuration(configuration[MarginKey], out TimeSpan margin) && margin >= s_minMargin && margin <= s_maxMargin)
-        {
-            this.Margin = margin;
-        }
-        else
-        {
-            failures.Add($"{MarginKey} is missing or not a duration ({HostSettings.DurationForm}) from {s_minMargin.TotalSeconds:0} to {s_maxMargin.TotalSeconds:0} s.");
-        }
+        this.LeadIn = ReadDuration(configuration, LeadInKey, s_minLeadIn, s_maxLeadIn, failures) ?? default;
+        this.Margin = ReadDuration(configuration, MarginKey, s_minMargin, s_maxMargin, failures) ?? default;
 
         if (IsNodeName(configuration[SinkKey]))
         {

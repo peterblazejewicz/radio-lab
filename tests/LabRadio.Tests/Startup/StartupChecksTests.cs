@@ -239,29 +239,46 @@ public sealed class StartupChecksTests : IDisposable
 
     /// <summary>
     /// Advances the clock one sync poll at a time until <paramref name="work"/> completes. Each probe is cut at the time left to the
-    /// sync wait, so each poll first creates that cut timer and then the poll timer; the clock moves only after both exist.
+    /// sync wait, so each poll first creates that cut timer and then the poll timer; the clock moves only after both exist. When the
+    /// work completes, the pending wait for the next poll is cancelled, so it takes no timer that the host creates later. More polls
+    /// than the sync wait holds fail the test.
     /// </summary>
     /// <param name="work">The start-up under test.</param>
     /// <param name="syncWait">The configured sync wait: the cut timer of the first probe.</param>
     /// <returns>A task that completes when the work completes.</returns>
     private async Task AdvancePollsUntilAsync(Task work, TimeSpan syncWait)
     {
+        int maxPolls = (int)(syncWait / s_poll);
+        using CancellationTokenSource pending = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        int polls = 0;
         for (TimeSpan left = syncWait; ; left -= s_poll)
         {
-            if (await Task.WhenAny(work, this.WaitForPollAsync(left)).ConfigureAwait(false) == work)
+            Assert.True(polls <= maxPolls, $"The start-up made more than {maxPolls} sync polls.");
+            Task poll = this.WaitForPollAsync(left, pending.Token);
+            if (await Task.WhenAny(work, poll).ConfigureAwait(false) == work)
             {
+                await pending.CancelAsync().ConfigureAwait(false);
+                try
+                {
+                    await poll.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (pending.IsCancellationRequested)
+                {
+                }
+
                 return;
             }
 
             this._time.Advance(s_poll);
+            polls++;
         }
     }
 
     /// <summary>Waits for the cut timer of one probe and then for the poll timer after it.</summary>
-    private async Task WaitForPollAsync(TimeSpan left)
+    private async Task WaitForPollAsync(TimeSpan left, CancellationToken cancellationToken)
     {
-        await this._time.WaitForTimerAsync(left).ConfigureAwait(false);
-        await this._time.WaitForTimerAsync(s_poll).ConfigureAwait(false);
+        await this._time.WaitForTimerAsync(left, cancellationToken).ConfigureAwait(false);
+        await this._time.WaitForTimerAsync(s_poll, cancellationToken).ConfigureAwait(false);
     }
 
     private StartupChecks Create(ITimeSyncProbe probe)

@@ -63,7 +63,7 @@ public sealed class FeedSettingsTests : IDisposable
     [InlineData(MaxItemAgeKey, "00:59:59")]
     [InlineData(MaxItemAgeKey, "7.00:00:01")]
     [InlineData(MaxItemAgeKey, "2")]
-    [InlineData(MaxItemAgeKey, "00:05")]
+    [InlineData(MaxItemAgeKey, "02:00")]
     public async Task Start_EachInvalidValue_Exits78AndNamesOnlyKeyAsync(string key, string value)
     {
         // Arrange
