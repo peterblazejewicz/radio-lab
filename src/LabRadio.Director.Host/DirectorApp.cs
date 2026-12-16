@@ -60,7 +60,7 @@ internal static class DirectorApp
         services.AddSingleton(sp => new StateRootPaths(sp.GetRequiredService<IOptions<HostSettings>>().Value.StateRoot));
         bool linux = isLinux ?? OperatingSystem.IsLinux();
 
-        // The first hosted service: its checks finish before any other hosted service starts (research.md R25).
+        // The first hosted service: its checks finish before any other hosted service starts, the clean-up second (research.md R25).
         if (linux)
         {
             services.AddSingleton<ITimeSyncProbe, TimedatectlTimeSyncProbe>();
@@ -74,6 +74,9 @@ internal static class DirectorApp
         services.AddSingleton(_ => GateData.LoadEmbedded());
         services.AddSingleton(_ => GateData.LoadWireCredits());
         services.AddHostedService<StartupChecks>();
+
+        // Second: the clean-up of cut writes finishes before any hosted service that writes the state root starts (FR-041).
+        services.AddHostedService<TempFileCleanup>();
         AddFeedSource(services);
 
         services.AddHttpClient<SpeechClient>(SpeechClient.HttpClientName, (sp, http) =>
@@ -118,7 +121,6 @@ internal static class DirectorApp
         services.AddSingleton<PlayoutService>();
         services.AddHostedService(sp => sp.GetRequiredService<PlayoutService>());
         AddPreparation(services);
-        services.AddHostedService<TempFileCleanup>();
         return builder;
     }
 
@@ -145,7 +147,7 @@ internal static class DirectorApp
         services.AddHttpClient(FetchEtiquette.HttpClientName, (sp, http) => http.Timeout = sp.GetRequiredService<IOptions<FeedSettings>>().Value.RequestTimeout)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.GZip, AllowAutoRedirect = false });
 
-    /// <summary>Registers the feed source: its client, the fetch state, the etiquette provider and the hosted service, after the start-up checks.</summary>
+    /// <summary>Registers the feed source: its client, the fetch state, the etiquette provider and the hosted service, after the start-up checks and the clean-up.</summary>
     private static void AddFeedSource(IServiceCollection services)
     {
         AddFeedClient(services);

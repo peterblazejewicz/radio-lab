@@ -123,9 +123,10 @@ public sealed class DevelopmentTriggerTests
     public async Task PostPrepare_WhileAProgrammeWaitsToAir_GivesBusyAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now, scheduler: true);
+        using ProgrammeRig rig = await StartAsync(new DateTimeOffset(2026, 12, 15, 6, 44, 0, TimeSpan.Zero), scheduler: true);
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."));
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(1)).WaitAsync(s_waitLimit, TestContext.Current.CancellationToken);
         await Eventually.HoldsAsync(() => File.Exists(OrderPath(rig, "2026-12-15")));
 
         // Act

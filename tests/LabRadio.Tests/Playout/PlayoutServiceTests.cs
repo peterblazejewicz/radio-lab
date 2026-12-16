@@ -467,6 +467,22 @@ public sealed class PlayoutServiceTests
         Assert.Empty(rig.Records());
     }
 
+    /// <summary>With no running order to adopt, the programme gate is free as soon as playout has started, with no wait (FR-037).</summary>
+    [Fact]
+    public async Task StartAsync_NoRunningOrder_GateIsFreeWhenStartReturnsAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+
+        // Act
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        bool taken = rig.Gate.TryTake();
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(taken);
+    }
+
     /// <summary>The start-up scan finds a running order after its hard out with no as-run record: one programme-level <c>hard_out</c>.</summary>
     [Fact]
     public async Task StartAsync_RunningOrderFoundAfterHardOut_RecordsProgrammeHardOutAsync()

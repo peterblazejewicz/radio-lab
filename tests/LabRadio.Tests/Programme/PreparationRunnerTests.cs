@@ -189,9 +189,10 @@ public sealed class PreparationRunnerTests
     public async Task StopAsync_DuringScheduledPreparation_WritesNoRunningOrderAndNoRecordAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddPreparationScheduler());
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddPreparationScheduler(), now: new DateTimeOffset(2026, 12, 15, 6, 44, 0, TimeSpan.Zero));
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Hang);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(1)).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         // Act

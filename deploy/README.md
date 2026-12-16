@@ -48,7 +48,29 @@ do not restart on 78 (`RestartPreventExitStatus=78`). Fix the cause, then
 
 On the board, read the sink name with `wpctl inspect @DEFAULT_AUDIO_SINK@` (property `node.name`) and set `LabRadio__Playback__Sink` to it.
 
-## 5. Board checks
+## 5. Model server (GPU board)
+
+The writer calls a llama.cpp server (`LabRadio__Writer__BaseUrl`). Start it with:
+
+```text
+<llama-server> -m <model-root>/<model-file>.gguf --host <bind-address> --port PORT \
+  --reasoning off --reasoning-format deepseek --n-predict <MaxOutputTokens> -np 1
+```
+
+- `<model-file>.gguf` equals `LabRadio__Writer__ModelFile`; the replay key holds it.
+- `--n-predict` equals `LabRadio__Writer__MaxOutputTokens`: the server-side output cap. The
+  request field is the second layer.
+- `--reasoning off` sets thinking off for the whole server; `--reasoning-format deepseek` puts
+  any thoughts in `reasoning_content`, which the writer treats as an error.
+- `-np 1`: one slot, so each request has the full context.
+- The API key comes from the server's environment, never from the command line; it equals
+  `LabRadio__Writer__ApiKey`. `--help` names the environment variable of `--api-key`.
+
+Confirm each flag with `--help` on the board's build first (M1 quickstart §3). If `--reasoning`
+is missing, use `--chat-template-kwargs '{"enable_thinking":false}'` and run the render
+comparison with it.
+
+## 6. Board checks
 
 M0 quickstart §6, checks 1, 4 and 5: exit check, publish check, asset check. Checks 2 (ident)
 and 3 (sink) called the ident route, which M1 removed; the M1 board checks replace them.
@@ -56,3 +78,21 @@ Enabled check: `systemctl --user is-enabled labradio-speech labradio-director` p
 Risk closed (T068): `pw-play` could fall back to another sink when the speaker is absent; the
 player call names the sink with `--target` and sets `node.dont-reconnect = true`, so an absent
 sink exits non-zero and plays nothing.
+
+## 7. M1 board checks
+
+The M1 quickstart (`specs/002-first-bulletin/quickstart.md`) §3–§9 gives the commands. Record
+each count in the M1 exit record under `docs/experiments/` (redacted, AGENTS.md 5.8).
+
+| Check | Quickstart | Pass |
+|---|---|---|
+| Model server flags | §3, `--help` on the GPU board | `--reasoning`, `--reasoning-format`, `--n-predict`, `-np`, `--api-key` listed |
+| Model file | §3, `GET /v1/models` and `GET /props` | the file name equals `LabRadio__Writer__ModelFile`, 1 of 1; record the field |
+| Thinking off | §3, `/apply-template` without and with `enable_thinking=false` | byte-identical renders, no `<\|think\|>` |
+| Reasoning replies | §3, 10 writer calls | 0 of 10 replies with reasoning content |
+| Output-token cap | §4, one request that asks for a long reply | `finish_reason` `length`, `completion_tokens` equal to `LabRadio__Writer__MaxOutputTokens` |
+| Clock sync | §5, `timedatectl show --property=NTPSynchronized --value` | `yes`; the director log shows the sync check passed before the source and the scheduler started |
+| Three programmes | §6, room speaker | 3 of 3 whole before the hard out; every writer call within 20 s; the first word of every entry after the first audible. On a miss, set `LabRadio__Playback__IdleGapLimit=00:00:00` and run the 3 again |
+| Speakerphone unplugged during an entry | §7, development run | entry `failed`, `player_failed`, within its play limit; rest of the unit `skipped`, `unit_incomplete`; the sink probed at the probe interval; the next unit plays when the speakerphone is back; record whether `pw-play` exited non-zero or was ended by the margin |
+| K3 re-run | §8, `tools/k3-run.cs` on the 20 counted G3 items | 0 words without phonemes; 20 of 20 briefs synthesised whole |
+| Session re-estimate | §9 | recorded, 1 of 1 |

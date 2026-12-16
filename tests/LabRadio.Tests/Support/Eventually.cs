@@ -1,6 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
+
 namespace LabRadio.Tests.Support;
 
 /// <summary>Waits in real time for background work that waits on no timer, such as a hosted service that writes a record.</summary>
@@ -9,7 +11,7 @@ internal static class Eventually
     /// <summary>The real time between two checks.</summary>
     private static readonly TimeSpan s_poll = TimeSpan.FromMilliseconds(5);
 
-    /// <summary>The real time after which the test fails.</summary>
+    /// <summary>The real time after which the test fails, measured on a stopwatch (a delay can last longer than asked).</summary>
     private static readonly TimeSpan s_limit = TimeSpan.FromSeconds(10);
 
     /// <summary>Checks <paramref name="condition"/> until it holds; fails the test when it does not hold within the limit.</summary>
@@ -17,7 +19,8 @@ internal static class Eventually
     /// <returns>A task that completes when the condition holds.</returns>
     public static async Task HoldsAsync(Func<bool> condition)
     {
-        for (TimeSpan waited = TimeSpan.Zero; waited < s_limit; waited += s_poll)
+        long started = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(started) < s_limit)
         {
             if (condition())
             {

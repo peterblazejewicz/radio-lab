@@ -1,6 +1,12 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Director.Host;
+using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Source;
+using LabRadio.Director.Host.Startup;
+using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using OpenTelemetry;
@@ -8,7 +14,7 @@ using OpenTelemetry.Trace;
 
 namespace LabRadio.Tests.Director;
 
-/// <summary>Host-level start tests of the director: its telemetry service name and the clean-up before the first run.</summary>
+/// <summary>Host-level start tests of the director: its telemetry service name, the order of its hosted services and the clean-up before the first run.</summary>
 public sealed class DirectorStartTests : IAsyncLifetime
 {
     private const string ServiceName = "labradio.director";
@@ -55,5 +61,27 @@ public sealed class DirectorStartTests : IAsyncLifetime
 
         // Assert
         Assert.False(File.Exists(part));
+    }
+
+    /// <summary>
+    /// The production registration starts the hosted services in this order: the start-up checks, then the clean-up of <c>*.tmp</c> and
+    /// <c>*.part</c> files, then every service that writes the state root, so no writer races the clean-up (FR-041).
+    /// </summary>
+    [Fact]
+    public async Task AddDirector_ProductionRegistration_StartsCleanUpBeforeEveryStateWriterAsync()
+    {
+        // Arrange
+        string stateRoot = Directory.CreateTempSubdirectory("labradio-director-").FullName;
+        WebApplicationBuilder builder = HostTestConfig.CreateBuilder(DirectorTestHost.ValidConfig(stateRoot, this._server.BaseUrl));
+        builder.AddDirector(isLinux: false);
+        await using WebApplication app = builder.Build();
+
+        // Act
+        Type[] order = [.. app.Services.GetServices<IHostedService>().Select(s => s.GetType()).Where(t => t.Assembly == typeof(DirectorApp).Assembly)];
+
+        // Assert
+        Assert.Equal(
+            [typeof(StartupChecks), typeof(TempFileCleanup), typeof(FeedSourceService), typeof(PlayoutService), typeof(PreparationRunner), typeof(PreparationScheduler)],
+            order);
     }
 }

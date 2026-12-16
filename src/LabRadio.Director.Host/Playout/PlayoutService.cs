@@ -16,7 +16,8 @@ namespace LabRadio.Director.Host.Playout;
 /// Playout (FR-028 to FR-031, FR-045; research.md R21): the only component that opens the sink. It airs each programme whose id
 /// arrives on its channel, and at start each running order whose programme is not terminal; every unit plays whole or is skipped,
 /// never past <c>hard_out_at</c>, and every record goes through <see cref="AsRunLog"/>. It releases the programme gate when its start-up
-/// scan ends and when it ends each programme of its channel (FR-037).
+/// scan adopts nothing (before its start returns) or has ended the adopted programmes, and when it ends each programme of its channel
+/// (FR-037).
 /// </summary>
 internal sealed class PlayoutService : BackgroundService
 {
@@ -37,6 +38,7 @@ internal sealed class PlayoutService : BackgroundService
     private readonly TimeProvider _time;
     private readonly ProgrammeGate _gate;
     private readonly ILogger<PlayoutService> _logger;
+    private IReadOnlyList<string> _adopted = [];
 
     /// <summary>Initializes a new instance of the <see cref="PlayoutService"/> class.</summary>
     /// <param name="player">The audio player.</param>
@@ -125,23 +127,49 @@ internal sealed class PlayoutService : BackgroundService
         await new ProgrammeAir(this, order, records).RunAsync(stoppingToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Runs the start-up scan before the background air starts: it adopts each running order whose programme is not terminal. The gate
+    /// starts held, so no preparation starts before those programmes are aired or ended; with none adopted, or when the scan fails, the
+    /// gate is released here, before this call returns.
+    /// </summary>
+    /// <param name="cancellationToken">The host's start token.</param>
+    /// <returns>A task that completes when the background air has started.</returns>
+    public override Task StartAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            IReadOnlySet<string> terminal = this._reader.TerminalProgrammes();
+            this._adopted = [.. this._store.ProgrammeIds().Where(id => !terminal.Contains(id))];
+        }
+        finally
+        {
+            if (this._adopted.Count == 0)
+            {
+                this._gate.Release();
+            }
+        }
+
+        return base.StartAsync(cancellationToken);
+    }
+
     /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
         {
-            // The gate starts held: no preparation starts before the running orders of an earlier run are aired or ended.
-            try
+            if (this._adopted.Count > 0)
             {
-                IReadOnlySet<string> terminal = this._reader.TerminalProgrammes();
-                foreach (string programmeId in this._store.ProgrammeIds().Where(id => !terminal.Contains(id)))
+                try
                 {
-                    await this.AirContainedAsync(programmeId, stoppingToken).ConfigureAwait(false);
+                    foreach (string programmeId in this._adopted)
+                    {
+                        await this.AirContainedAsync(programmeId, stoppingToken).ConfigureAwait(false);
+                    }
                 }
-            }
-            finally
-            {
-                this._gate.Release();
+                finally
+                {
+                    this._gate.Release();
+                }
             }
 
             await foreach (string programmeId in this._programmes.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
