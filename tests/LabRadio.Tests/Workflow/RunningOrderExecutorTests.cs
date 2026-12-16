@@ -89,14 +89,17 @@ public sealed class RunningOrderExecutorTests
 
     /// <summary>
     /// With the speech host down, an ident phrase-index entry above the segment limit of 60 s (stored before the limit was lowered)
-    /// counts as absent: no running order and <c>ident_unavailable</c>.
+    /// or of 0 s (a damaged entry) counts as absent: no running order and <c>ident_unavailable</c>.
     /// </summary>
-    [Fact]
-    public async Task HandleAsync_IdentPhraseAboveSegmentLimit_SkipsIdentUnavailableAsync()
+    /// <param name="seconds">The stored length of the ident.</param>
+    [Theory]
+    [InlineData(60.001)]
+    [InlineData(0)]
+    public async Task HandleAsync_IdentPhraseOutsideSegmentLimit_SkipsIdentUnavailableAsync(double seconds)
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
-        await SeedPhraseAsync(rig, IdentText, s_keyA, 60.001);
+        await SeedPhraseAsync(rig, IdentText, s_keyA, seconds);
         await SeedPhraseAsync(rig, SignOffText, s_keyB, 4);
 
         // Act

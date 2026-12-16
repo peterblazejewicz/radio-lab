@@ -10,6 +10,12 @@ namespace LabRadio.Speech.Host.Hosting;
 /// <summary>Builds the hand-made agent card from configuration.</summary>
 internal static class AgentCardFactory
 {
+    /// <summary>The id of the one skill on the card.</summary>
+    private const string SkillId = "speak";
+
+    /// <summary>The display name of the one skill on the card.</summary>
+    private const string SkillName = "speak";
+
     /// <summary>Creates the card; the one interface is HTTP+JSON at the public base URL plus <see cref="SpeechEnvelope.AgentPath"/>.</summary>
     /// <param name="publicBaseUrl">The configured public base URL.</param>
     public static AgentCard Create(Uri publicBaseUrl) => new()
@@ -31,8 +37,8 @@ internal static class AgentCardFactory
         [
             new AgentSkill
             {
-                Id = "speak",
-                Name = "speak",
+                Id = SkillId,
+                Name = SkillName,
                 Description = "Renders English text to stored audio; the reply holds the audio id and its duration.",
                 Tags = ["tts", "english"],
             },

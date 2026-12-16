@@ -359,8 +359,15 @@ public sealed class DevelopmentTriggerTests
     /// <summary>Waits until the run's task has freed the programme gate (it releases it just after its last record or log line), then posts.</summary>
     private static async Task<HttpResponseMessage> PostWhenGateFreeAsync(ProgrammeRig rig)
     {
+        await WaitForGateFreeAsync(rig).ConfigureAwait(false);
+        return await rig.Host.PostAsync(Route).ConfigureAwait(false);
+    }
+
+    /// <summary>Waits until the programme gate is free: a probe takes it and gives it back at once.</summary>
+    private static Task WaitForGateFreeAsync(ProgrammeRig rig)
+    {
         ProgrammeGate gate = rig.Services.GetRequiredService<ProgrammeGate>();
-        await Eventually.HoldsAsync(() =>
+        return Eventually.HoldsAsync(() =>
         {
             bool free = gate.TryTake();
             if (free)
@@ -369,8 +376,7 @@ public sealed class DevelopmentTriggerTests
             }
 
             return free;
-        }).ConfigureAwait(false);
-        return await rig.Host.PostAsync(Route).ConfigureAwait(false);
+        });
     }
 
     /// <summary>Starts a rig with a scripted player on the rig's clock, and the scheduler when asked.</summary>
@@ -399,7 +405,8 @@ public sealed class DevelopmentTriggerTests
 
     /// <summary>
     /// Advances the clock by each entry gap of the programme's running order once playout waits on it (the scripted player moves
-    /// the clock through each play), then waits until every entry has played.
+    /// the clock through each play), then waits until every entry has played and playout has freed the programme gate, which it
+    /// does just after the last as-run record.
     /// </summary>
     private static async Task AirAsync(ProgrammeRig rig, string programmeId)
     {
@@ -410,6 +417,7 @@ public sealed class DevelopmentTriggerTests
         }
 
         await Eventually.HoldsAsync(() => Played(rig, programmeId) == order.Entries.Count).ConfigureAwait(false);
+        await WaitForGateFreeAsync(rig).ConfigureAwait(false);
     }
 
     private static int Played(ProgrammeRig rig, string programmeId) =>

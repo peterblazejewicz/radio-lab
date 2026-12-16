@@ -107,6 +107,7 @@ public sealed class SpeechHostHttpTests : IDisposable
             Assert.False(card.Capabilities.Streaming ?? false);
             AgentSkill skill = Assert.Single(card.Skills);
             Assert.Equal("speak", skill.Id);
+            Assert.Equal("speak", skill.Name);
             Assert.Equal(["english", "tts"], skill.Tags!.Order(StringComparer.Ordinal));
             Assert.Equal([TextPlain], card.DefaultInputModes);
             Assert.Equal([TextPlain], card.DefaultOutputModes);

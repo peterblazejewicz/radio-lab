@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
@@ -110,6 +111,47 @@ public sealed class LastGoodBulletinTests : IDisposable
     }
 
     /// <summary>
+    /// A fresh bulletin with valid WAVs and one item entry of 0 s, or above the segment limit of 60 s (stored before the limit was
+    /// lowered), gives omitted with the fresh-news failure as the reason and leaves the stored file byte for byte unchanged.
+    /// </summary>
+    /// <param name="seconds">The seconds of the item entry.</param>
+    [Theory]
+    [InlineData(61)]
+    [InlineData(0)]
+    public async Task ResolveAsync_EntrySecondsOutOfRange_GivesOmittedAndLeavesTheFileUnchangedAsync(double seconds)
+    {
+        // Arrange
+        await this.StoreItemSecondsAsync(seconds);
+        string path = new StateRootPaths(this._stateRoot).LastGoodBulletin;
+        byte[] before = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
+
+        // Act
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.WriterUnavailable, []), result with { Entries = [] });
+        Assert.Empty(result.Entries);
+        Assert.Equal(before, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>The same bulletin with every entry at most the segment limit of 60 s is the fallback.</summary>
+    [Fact]
+    public async Task ResolveAsync_EveryEntryAtMostSegmentLimit_GivesFallbackAsync()
+    {
+        // Arrange
+        LastGoodBulletin bulletin = await this.StoreItemSecondsAsync(60);
+
+        // Act
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Fallback, result.Status);
+        Assert.Equal(SegmentReason.WriterUnavailable, result.Reason);
+        Assert.Equal(bulletin.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));
+        Assert.Equal(60, result.Entries[2].Seconds);
+    }
+
+    /// <summary>
     /// A file that parses but is incomplete (only a build time; or a null entry) is unusable: omitted with the fresh-news reason, not an
     /// exception.
     /// </summary>
@@ -186,5 +228,18 @@ public sealed class LastGoodBulletinTests : IDisposable
 
     private Task<LastGoodBulletin> StoreAsync(DateTimeOffset buildTime) => StateSeed.BulletinAsync(this._stateRoot, buildTime);
 
-    private LastGoodBulletinStore Store() => new(new StateRootPaths(this._stateRoot), NullLogger<LastGoodBulletinStore>.Instance);
+    /// <summary>Stores a bulletin 1 h old with valid WAVs whose item entry has the given seconds.</summary>
+    private async Task<LastGoodBulletin> StoreItemSecondsAsync(double seconds)
+    {
+        LastGoodBulletin stored = await this.StoreAsync(s_now - TimeSpan.FromHours(1)).ConfigureAwait(false);
+        LastGoodBulletin bulletin = stored with { Entries = [stored.Entries[0], stored.Entries[1], stored.Entries[2] with { Seconds = seconds }] };
+        await this.Store().WriteAsync(bulletin, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return bulletin;
+    }
+
+    /// <summary>The store under a segment limit of 60 s.</summary>
+    private LastGoodBulletinStore Store() => new(
+        new StateRootPaths(this._stateRoot),
+        TestSettings.Director(TestSettings.Configuration(this._stateRoot, change: values => values[DirectorSettings.SegmentLimitKey] = "00:01:00")),
+        NullLogger<LastGoodBulletinStore>.Instance);
 }

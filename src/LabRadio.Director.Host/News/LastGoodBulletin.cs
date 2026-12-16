@@ -3,8 +3,10 @@
 
 using System.Text.Json;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
+using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.News;
 
@@ -30,15 +32,19 @@ internal sealed record LastGoodBulletin(
 /// last-good-bulletin function of the news fallback.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
+/// <param name="director">The director settings: the segment limit of a stored entry.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class LastGoodBulletinStore(StateRootPaths paths, ILogger<LastGoodBulletinStore> logger)
+internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<DirectorSettings> director, ILogger<LastGoodBulletinStore> logger)
 {
     /// <summary>The oldest last good bulletin that may air, counted from its build time (policy value).</summary>
     public static readonly TimeSpan MaxAge = TimeSpan.FromHours(48);
 
+    private readonly DirectorSettings _director = director.Value;
+
     /// <summary>
-    /// The news fallback: the stored bulletin with its own date line when it is at most <see cref="MaxAge"/> old and every
-    /// entry's WAV is in <c>audio/</c> with a valid RIFF size; else omitted. Both carry the fresh-news failure as the reason.
+    /// The news fallback: the stored bulletin with its own date line when it is at most <see cref="MaxAge"/> old, every
+    /// entry's WAV is in <c>audio/</c> with a valid RIFF size and every entry lasts more than 0 s and at most the segment limit;
+    /// else omitted. Both carry the fresh-news failure as the reason.
     /// </summary>
     /// <param name="freshFailureReason">Why fresh news failed.</param>
     /// <param name="now">The current time.</param>
@@ -49,7 +55,7 @@ internal sealed class LastGoodBulletinStore(StateRootPaths paths, ILogger<LastGo
         try
         {
             LastGoodBulletin? bulletin = await this.ReadAsync(cancellationToken).ConfigureAwait(false);
-            if (bulletin is not null && now - bulletin.BuildTime <= MaxAge && bulletin.Entries.All(this.HasValidWav))
+            if (bulletin is not null && now - bulletin.BuildTime <= MaxAge && bulletin.Entries.All(this.HasValidWav) && this.IsWithinSegmentLimit(bulletin.Entries))
             {
                 return new SegmentResult(SegmentKind.News, SegmentStatus.Fallback, freshFailureReason, bulletin.Entries);
             }
@@ -74,6 +80,23 @@ internal sealed class LastGoodBulletinStore(StateRootPaths paths, ILogger<LastGo
     /// <returns>The bulletin, or null when there is none.</returns>
     public Task<LastGoodBulletin?> ReadAsync(CancellationToken cancellationToken) =>
         AtomicFile.ReadJsonAsync<LastGoodBulletin>(paths.LastGoodBulletin, cancellationToken);
+
+    /// <summary>
+    /// Whether every entry lasts more than 0 s and at most the segment limit. An entry stored before the limit was lowered can be
+    /// longer: it counts like a missing WAV, with one warning that names the setting and the seconds, never the text.
+    /// </summary>
+    private bool IsWithinSegmentLimit(IReadOnlyList<SegmentEntry> entries)
+    {
+        double limit = this._director.SegmentLimit.TotalSeconds;
+        SegmentEntry? outside = entries.FirstOrDefault(entry => !(entry.Seconds > 0 && entry.Seconds <= limit));
+        if (outside is null)
+        {
+            return true;
+        }
+
+        logger.LogWarning("Last good bulletin entry of {Seconds} s is 0 s or less or above {Key}; news is omitted.", outside.Seconds, DirectorSettings.SegmentLimitKey);
+        return false;
+    }
 
     /// <summary>Whether an entry's audio id is valid and its WAV is in <c>audio/</c> with a valid RIFF size.</summary>
     private bool HasValidWav(SegmentEntry entry) =>

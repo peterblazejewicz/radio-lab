@@ -58,6 +58,12 @@ An item store that does not parse is renamed to `source/mainichi-en/items.json.b
 under the state root, with one error log line. The source refills the store at the next fetch
 that returns the feed; the renamed file may be inspected and deleted.
 
+A 403 or 451 from the feed host stops the source, and the stop survives restarts. `Select` then gets an
+empty list, so news takes the last good bulletin or is omitted. To resume, stop the director, delete
+`source/hosts/<feed-host>.json` under the state root and start the director. The file holds the whole fetch
+state: the daily request count, the robots.txt cache, the validators, the feed floor and the backoff start
+again, so the source may send up to the daily cap again on the same UTC day.
+
 On the board, read the sink name with `wpctl inspect @DEFAULT_AUDIO_SINK@` (property `node.name`) and set `LabRadio__Playback__Sink` to it.
 
 ## 5. Model server (GPU board)

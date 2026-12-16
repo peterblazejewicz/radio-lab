@@ -36,7 +36,7 @@ internal static class StateSeed
         }
 
         LastGoodBulletin bulletin = new(buildTime, "2026-12-13", StoredDateLine, "The Mainichi", ["The ferry adds a late run."], ["https://feed.example/old"], entries);
-        await new LastGoodBulletinStore(paths, NullLogger<LastGoodBulletinStore>.Instance).WriteAsync(bulletin, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await new LastGoodBulletinStore(paths, TestSettings.Director(TestSettings.Configuration(stateRoot)), NullLogger<LastGoodBulletinStore>.Instance).WriteAsync(bulletin, TestContext.Current.CancellationToken).ConfigureAwait(false);
         return bulletin;
     }
 

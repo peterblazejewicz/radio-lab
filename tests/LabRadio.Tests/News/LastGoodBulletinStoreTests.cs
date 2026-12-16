@@ -5,6 +5,7 @@ using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.News;
@@ -23,7 +24,7 @@ public sealed class LastGoodBulletinStoreTests : IDisposable
     public async Task WriteAsync_Bulletin_ReadsBackWithEveryFieldAsync()
     {
         // Arrange
-        LastGoodBulletinStore store = new(new StateRootPaths(this._stateRoot), NullLogger<LastGoodBulletinStore>.Instance);
+        LastGoodBulletinStore store = new(new StateRootPaths(this._stateRoot), TestSettings.Director(TestSettings.Configuration(this._stateRoot)), NullLogger<LastGoodBulletinStore>.Instance);
         LastGoodBulletin bulletin = new(
             new DateTimeOffset(2026, 12, 15, 6, 50, 0, TimeSpan.Zero),
             "2026-12-15",
@@ -64,7 +65,7 @@ public sealed class LastGoodBulletinStoreTests : IDisposable
     public async Task ReadAsync_NoFile_GivesNullAsync()
     {
         // Arrange
-        LastGoodBulletinStore store = new(new StateRootPaths(this._stateRoot), NullLogger<LastGoodBulletinStore>.Instance);
+        LastGoodBulletinStore store = new(new StateRootPaths(this._stateRoot), TestSettings.Director(TestSettings.Configuration(this._stateRoot)), NullLogger<LastGoodBulletinStore>.Instance);
 
         // Act
         LastGoodBulletin? read = await store.ReadAsync(TestContext.Current.CancellationToken);

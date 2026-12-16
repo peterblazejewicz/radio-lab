@@ -7,7 +7,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Source;
 
-/// <summary>The 14 fetch-etiquette cases, against the fake feed server.</summary>
+/// <summary>The fetch etiquette, against the fake feed server.</summary>
 public sealed class FetchEtiquetteTests
 {
     private const string InfoUrlKey = "LabRadio:Feed:InfoUrl";
@@ -16,7 +16,7 @@ public sealed class FetchEtiquetteTests
     private const string RedirectTarget = "/rss2";
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);
 
-    /// <summary>Case 1: the User-Agent is <c>LabRadio/&lt;major.minor.patch&gt; (+&lt;info-url&gt;)</c> on every request.</summary>
+    /// <summary>The User-Agent is <c>LabRadio/&lt;major.minor.patch&gt; (+&lt;info-url&gt;)</c> on every request.</summary>
     [Fact]
     public async Task FetchFeedAsync_InfoUrlSet_SendsUserAgentWithCommentAsync()
     {
@@ -31,7 +31,7 @@ public sealed class FetchEtiquetteTests
         Assert.All(rig.Server.Requests, r => Assert.Matches(@"^LabRadio/\d+\.\d+\.\d+ \(\+https://info\.example/radio\)$", r.Header("user-agent")));
     }
 
-    /// <summary>Case 1: with the info URL unset the User-Agent is the product alone, with no <c>+&lt;commit&gt;</c> suffix.</summary>
+    /// <summary>With the info URL unset the User-Agent is the product alone, with no <c>+&lt;commit&gt;</c> suffix.</summary>
     [Fact]
     public async Task FetchFeedAsync_InfoUrlUnset_SendsUserAgentWithoutCommentAsync()
     {
@@ -46,7 +46,7 @@ public sealed class FetchEtiquetteTests
         Assert.All(rig.Server.Requests, r => Assert.Matches(@"^LabRadio/\d+\.\d+\.\d+$", r.Header("user-agent")));
     }
 
-    /// <summary>Case 2: <c>Accept-Encoding: gzip</c> is sent and a gzip body is read.</summary>
+    /// <summary><c>Accept-Encoding: gzip</c> is sent and a gzip body is read.</summary>
     [Fact]
     public async Task FetchFeedAsync_GzipBody_AsksForGzipAndReadsItAsync()
     {
@@ -63,7 +63,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(10, fetch.Document!.Items.Count);
     }
 
-    /// <summary>Case 3: the next fetch is 180 min × uniform(0.9, 1.1) after the attempt; the factor 0.9 gives 162 min with no floor.</summary>
+    /// <summary>The next fetch is 180 min × uniform(0.9, 1.1) after the attempt; the factor 0.9 gives 162 min with no floor.</summary>
     [Theory]
     [InlineData(0.0, 162)]
     [InlineData(0.5, 180)]
@@ -82,7 +82,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(s_start.AddMinutes(expectedMinutes), (await rig.StateAsync()).NextFetchAt);
     }
 
-    /// <summary>Case 4: jitter first, then the clamp: a <c>syn</c> period of 180 min gives 180, not 162; a <c>ttl</c> of 240 gives 240.</summary>
+    /// <summary>Jitter first, then the clamp: a <c>syn</c> period of 180 min gives 180, not 162; a <c>ttl</c> of 240 gives 240.</summary>
     [Theory]
     [InlineData(null, "daily", 8, 180)]
     [InlineData(240, null, null, 240)]
@@ -100,7 +100,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(s_start.AddMinutes(expectedMinutes), fetch.NextFetchAt);
     }
 
-    /// <summary>Case 5: stored validators are sent as <c>If-None-Match</c> and <c>If-Modified-Since</c>; a 304 changes nothing.</summary>
+    /// <summary>Stored validators are sent as <c>If-None-Match</c> and <c>If-Modified-Since</c>; a 304 changes nothing.</summary>
     [Fact]
     public async Task FetchFeedAsync_StoredValidators_SendsThemAndA304ChangesNothingAsync()
     {
@@ -131,7 +131,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(first.NextFetchAt.AddMinutes(162), second.NextFetchAt);
     }
 
-    /// <summary>Case 6: <c>Retry-After</c> in seconds or as an HTTP date is waited, capped at 24 h, and never under 30 min.</summary>
+    /// <summary><c>Retry-After</c> in seconds or as an HTTP date is waited, capped at 24 h, and never under 30 min.</summary>
     [Theory]
     [InlineData("7200", 120)]
     [InlineData("Tue, 15 Dec 2026 09:00:00 GMT", 180)]
@@ -152,7 +152,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(10800, (await rig.StateAsync()).CurrentInterval);
     }
 
-    /// <summary>Case 6: with a feed <c>ttl</c> of 60 min, a <c>Retry-After</c> of 600 s gives 60 min (Decided 2026-12-15).</summary>
+    /// <summary>With a feed <c>ttl</c> of 60 min, a <c>Retry-After</c> of 600 s gives 60 min.</summary>
     [Fact]
     public async Task FetchFeedAsync_RetryAfterUnderTtl_WaitsTheTtlAsync()
     {
@@ -170,7 +170,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(first.NextFetchAt.AddMinutes(60), second.NextFetchAt);
     }
 
-    /// <summary>Case 7: an error without <c>Retry-After</c> doubles the interval up to 24 h; a 200 or a 304 resets it.</summary>
+    /// <summary>An error without <c>Retry-After</c> doubles the interval up to 24 h; a 200 or a 304 resets it.</summary>
     [Fact]
     public async Task FetchFeedAsync_ErrorsThenSuccess_DoublesUpTo24HoursThenResetsAsync()
     {
@@ -198,7 +198,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal([21600, 43200, 86400, 86400, 10800, 21600, 10800], intervals);
     }
 
-    /// <summary>Case 7: the feed floor (<c>ttl</c> 480 min) also floors the backoff wait: a 500 after it waits 480 min, not 360.</summary>
+    /// <summary>The feed floor (<c>ttl</c> 480 min) also floors the backoff wait: a 500 after it waits 480 min, not 360.</summary>
     [Fact]
     public async Task FetchFeedAsync_ErrorAfterTtlFeed_WaitsTheFeedFloorAsync()
     {
@@ -219,7 +219,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(21600, (await rig.StateAsync()).CurrentInterval);
     }
 
-    /// <summary>Case 11: a stored feed floor of 240 min also floors the wait after robots.txt disallows the feed: 240 min, not 162.</summary>
+    /// <summary>A stored feed floor of 240 min also floors the wait after robots.txt disallows the feed: 240 min, not 162.</summary>
     [Fact]
     public async Task FetchFeedAsync_RobotsDisallowsWithFeedFloor_WaitsTheFeedFloorAsync()
     {
@@ -236,7 +236,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(s_start.AddMinutes(240), fetch.NextFetchAt);
     }
 
-    /// <summary>Case 7: a 200 body that is not a readable feed (no XML, or a DTD) is an error: the interval doubles.</summary>
+    /// <summary>A 200 body that is not a readable feed (no XML, or a DTD) is an error: the interval doubles.</summary>
     [Theory]
     [InlineData("not a feed")]
     [InlineData("<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY e \"v\">]><x>&e;</x>")]
@@ -255,7 +255,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(21600, (await rig.StateAsync()).CurrentInterval);
     }
 
-    /// <summary>Cases 8 and 9: a 403 or 451 stops the source, logs the reason once, and no request is sent after a restart.</summary>
+    /// <summary>A 403 or 451 stops the source, logs the reason once, and no request is sent after a restart.</summary>
     [Theory]
     [InlineData(403, "http_403")]
     [InlineData(451, "http_451")]
@@ -281,7 +281,7 @@ public sealed class FetchEtiquetteTests
     }
 
     /// <summary>
-    /// Case 10: after 20 requests to the host in the UTC day no request is sent until the next UTC day; at 10:00 UTC the next UTC
+    /// After 20 requests to the host in the UTC day no request is sent until the next UTC day; at 10:00 UTC the next UTC
     /// midnight is later than the normal next fetch, so it is returned and stored.
     /// </summary>
     [Fact]
@@ -309,7 +309,7 @@ public sealed class FetchEtiquetteTests
     }
 
     /// <summary>
-    /// Case 10: the robots.txt request counts against the cap. At 23:50 UTC the attempt it stops waits the normal next fetch, because
+    /// The robots.txt request counts against the cap. At 23:50 UTC the attempt it stops waits the normal next fetch, because
     /// that ends after the next UTC midnight: 162 min after the robots.txt request, or the stored feed floor of 240 min when the cap
     /// already stops the robots.txt request.
     /// </summary>
@@ -335,7 +335,7 @@ public sealed class FetchEtiquetteTests
     }
 
     /// <summary>
-    /// Case 10: each redirect hop counts against the cap. At 23:50 UTC a hop stopped by the cap waits the normal next fetch, as a
+    /// Each redirect hop counts against the cap. At 23:50 UTC a hop stopped by the cap waits the normal next fetch, as a
     /// fetch does, because it ends after the next UTC midnight: 162 min, or the stored feed floor of 240 min.
     /// </summary>
     [Theory]
@@ -364,7 +364,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(expectedNext, state.NextFetchAt);
     }
 
-    /// <summary>Case 10: the count starts again on a new UTC day.</summary>
+    /// <summary>The count starts again on a new UTC day.</summary>
     [Fact]
     public async Task FetchFeedAsync_CapReachedYesterday_SendsRequestTodayAsync()
     {
@@ -382,7 +382,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(1, state.RequestCount);
     }
 
-    /// <summary>Case 11: robots.txt that disallows the feed path for <c>*</c> or for <c>LabRadio</c> gives no feed request.</summary>
+    /// <summary>Robots.txt that disallows the feed path for <c>*</c> or for <c>LabRadio</c> gives no feed request.</summary>
     [Theory]
     [InlineData("User-agent: *\nDisallow: /rss\n")]
     [InlineData("User-agent: *\nAllow: /\n\nUser-agent: LabRadio\nDisallow: /\n")]
@@ -402,7 +402,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(s_start.AddMinutes(162), fetch.NextFetchAt);
     }
 
-    /// <summary>Case 11: robots.txt is read again 24 h after it was read, not before.</summary>
+    /// <summary>Robots.txt is read again 24 h after it was read, not before.</summary>
     [Fact]
     public async Task FetchFeedAsync_RobotsCache_IsReadAgainAfter24HoursAsync()
     {
@@ -421,7 +421,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal([Robots, Feed, Feed, Robots, Feed], rig.Server.Requests.Select(r => r.Path));
     }
 
-    /// <summary>Case 11: a 4xx robots.txt allows the feed.</summary>
+    /// <summary>A 4xx robots.txt allows the feed.</summary>
     [Fact]
     public async Task FetchFeedAsync_Robots4xx_AllowsAsync()
     {
@@ -437,7 +437,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal([Robots, Feed], rig.Server.Requests.Select(r => r.Path));
     }
 
-    /// <summary>Case 11: a 5xx or a transport error on robots.txt disallows until the next read 24 h later.</summary>
+    /// <summary>A 5xx or a transport error on robots.txt disallows until the next read 24 h later.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -462,7 +462,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal([Robots, Robots, Feed], rig.Server.Requests.Select(r => r.Path));
     }
 
-    /// <summary>Case 11: each request is counted and the count written before the request is sent, so a crash cannot lose it.</summary>
+    /// <summary>Each request is counted and the count written before the request is sent, so a crash cannot lose it.</summary>
     [Fact]
     public async Task FetchFeedAsync_OpenRequest_IsAlreadyCountedInTheStateAsync()
     {
@@ -484,7 +484,7 @@ public sealed class FetchEtiquetteTests
     }
 
     /// <summary>
-    /// Case 12: one request at a time per host: a second attempt started while the first request is open sends no request and finds
+    /// One request at a time per host: a second attempt started while the first request is open sends no request and finds
     /// the feed not due. Limit: the test releases the first request just after it starts the second attempt, so without the lock this
     /// test fails only when the second attempt reads the fetch state before the first attempt writes its result.
     /// </summary>
@@ -512,7 +512,7 @@ public sealed class FetchEtiquetteTests
         Assert.Single(rig.Server.RequestsTo(Feed));
     }
 
-    /// <summary>Case 13: the feed floor, the validators, the robots cache and the daily count survive a restart.</summary>
+    /// <summary>The feed floor, the validators, the robots cache and the daily count survive a restart.</summary>
     [Fact]
     public async Task FetchFeedAsync_Restart_KeepsFloorValidatorsRobotsAndCountAsync()
     {
@@ -537,7 +537,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(14400, state.FeedFloor);
     }
 
-    /// <summary>Case 13: a backoff end survives a restart: no request before it.</summary>
+    /// <summary>A backoff end survives a restart: no request before it.</summary>
     [Fact]
     public async Task FetchFeedAsync_RestartDuringBackoff_WaitsForTheBackoffEndAsync()
     {
@@ -558,7 +558,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(requests, rig.Server.Requests.Count);
     }
 
-    /// <summary>Case 14: only the feed URL and robots.txt are requested.</summary>
+    /// <summary>Only the feed URL and robots.txt are requested.</summary>
     [Fact]
     public async Task FetchFeedAsync_NormalFetch_RequestsOnlyRobotsAndFeedAsync()
     {
@@ -573,7 +573,7 @@ public sealed class FetchEtiquetteTests
         Assert.All(rig.Server.Requests, r => Assert.Equal("https", r.Scheme));
     }
 
-    /// <summary>Case 14: a redirect to another host or to a non-<c>https</c> URL is refused; nothing more is requested.</summary>
+    /// <summary>A redirect to another host or to a non-<c>https</c> URL is refused; nothing more is requested.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -595,7 +595,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(21600, (await rig.StateAsync()).CurrentInterval);
     }
 
-    /// <summary>Case 14: a redirect to <c>https</c> on the feed host is followed.</summary>
+    /// <summary>A redirect to <c>https</c> on the feed host is followed.</summary>
     [Fact]
     public async Task FetchFeedAsync_RedirectOnTheFeedHost_IsFollowedAsync()
     {

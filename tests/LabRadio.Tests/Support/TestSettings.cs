@@ -49,6 +49,16 @@ internal static class TestSettings
         return Options.Create(settings);
     }
 
+    /// <summary>Reads the director settings and asserts that they are valid.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <returns>The settings.</returns>
+    public static IOptions<DirectorSettings> Director(IConfiguration configuration)
+    {
+        DirectorSettings settings = new();
+        Assert.Empty(settings.Populate(configuration));
+        return Options.Create(settings);
+    }
+
     /// <summary>Reads the feed settings; values out of range stay unset, as <c>Populate</c> leaves them.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The settings.</returns>

@@ -22,6 +22,9 @@ internal sealed record AssetManifest(IReadOnlyDictionary<string, string> ModelFi
     /// <summary>The file name of the phoneme token map.</summary>
     public const string TokensFile = "tokens.txt";
 
+    /// <summary>The manifest field that holds a SHA-256 hash.</summary>
+    private const string Sha256Field = "sha256";
+
     /// <summary>Reads the manifest that the build embeds from <c>deploy/assets.json</c>.</summary>
     public static AssetManifest LoadEmbedded()
     {
@@ -45,12 +48,12 @@ internal sealed record AssetManifest(IReadOnlyDictionary<string, string> ModelFi
                 case "model":
                     foreach (JsonElement file in asset.GetProperty("files").EnumerateArray())
                     {
-                        modelFiles.Add(Path.GetFileName(file.GetProperty("from").GetString()!), file.GetProperty("sha256").GetString()!);
+                        modelFiles.Add(Path.GetFileName(file.GetProperty("from").GetString()!), file.GetProperty(Sha256Field).GetString()!);
                     }
 
                     break;
                 case "espeak-ng-data":
-                    tree = asset.GetProperty("tree").GetProperty("sha256").GetString();
+                    tree = asset.GetProperty("tree").GetProperty(Sha256Field).GetString();
                     break;
             }
         }
