@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.News;
 
-/// <summary>Tests for the one last-good-bulletin function (FR-024, SC-007; research.md R18).</summary>
+/// <summary>Tests for the one last-good-bulletin function.</summary>
 public sealed class LastGoodBulletinTests : IDisposable
 {
     private const string StoredDateLine = "Here is the news from Japan of Sunday, December thirteenth.";
@@ -22,7 +22,7 @@ public sealed class LastGoodBulletinTests : IDisposable
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
 
     /// <summary>
-    /// SC-007 case 1: a bulletin 47 h old, and one exactly 48 h old, counted from its build, is the fallback: its own entries, its own
+    /// A bulletin 47 h old, and one exactly 48 h old, counted from its build, is the fallback: its own entries, its own
     /// date line first, and the fresh-news failure as the reason.
     /// </summary>
     /// <param name="hours">The age of the bulletin in hours.</param>
@@ -45,7 +45,7 @@ public sealed class LastGoodBulletinTests : IDisposable
         Assert.Equal(StoredDateLine, result.Entries[0].DisplayText);
     }
 
-    /// <summary>SC-007 case 2: a bulletin 49 h old gives omitted with the fresh-news failure as the reason.</summary>
+    /// <summary>A bulletin 49 h old gives omitted with the fresh-news failure as the reason.</summary>
     [Fact]
     public async Task ResolveAsync_Bulletin49HoursOld_GivesOmittedAsync()
     {
@@ -60,7 +60,7 @@ public sealed class LastGoodBulletinTests : IDisposable
         Assert.Empty(result.Entries);
     }
 
-    /// <summary>SC-007 case 2: a fresh bulletin with one WAV missing, or one WAV with a wrong RIFF size, gives omitted.</summary>
+    /// <summary>A fresh bulletin with one WAV missing, or one WAV with a wrong RIFF size, gives omitted.</summary>
     /// <param name="truncate">Whether the WAV is cut instead of deleted.</param>
     [Theory]
     [InlineData(false)]
@@ -156,7 +156,7 @@ public sealed class LastGoodBulletinTests : IDisposable
     }
 
     /// <summary>
-    /// SC-007 case 3: a fallback run (speech not ready, a fresh stored bulletin) and an omitted run (a stored bulletin 49 h old) of the
+    /// A fallback run (speech not ready, a fresh stored bulletin) and an omitted run (a stored bulletin 49 h old) of the
     /// news executor leave the stored bulletin byte for byte unchanged.
     /// </summary>
     /// <param name="hours">The age of the stored bulletin in hours.</param>

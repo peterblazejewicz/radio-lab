@@ -16,7 +16,7 @@ namespace LabRadio.Tests.Support;
 
 /// <summary>
 /// A playout service over a fresh state root, the valid test settings and a fake clock, for the playout, hard-out, restart and
-/// shutdown tests (research.md R21, R30). The player is a <see cref="ScriptedAudioPlayer"/>, or the PipeWire player over a fake
+/// shutdown tests. The player is a <see cref="ScriptedAudioPlayer"/>, or the PipeWire player over a fake
 /// process runner.
 /// </summary>
 internal sealed class PlayoutRig : IDisposable

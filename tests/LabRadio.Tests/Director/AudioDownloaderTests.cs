@@ -10,7 +10,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Director;
 
-/// <summary>Tests for the audio downloader (FR-015, data-model.md "Director audio copy").</summary>
+/// <summary>Tests for the audio downloader.</summary>
 public sealed class AudioDownloaderTests : IAsyncLifetime
 {
     private const int WavLength = 44 + 24000;

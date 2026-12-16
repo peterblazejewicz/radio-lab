@@ -6,7 +6,7 @@ using LabRadio.Director.Host.Writer;
 
 namespace LabRadio.Tests.Writer;
 
-/// <summary>Tests for the writer input: the title alone, form T (FR-008, SC-016: title alone).</summary>
+/// <summary>Tests for the writer input: the title alone.</summary>
 public sealed class WriterInputTests
 {
     /// <summary>An item with a lead gives <c>Title: &lt;title&gt;</c> and no lead text.</summary>

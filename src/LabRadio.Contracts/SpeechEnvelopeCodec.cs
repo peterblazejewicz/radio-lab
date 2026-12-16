@@ -87,7 +87,7 @@ public static partial class SpeechEnvelopeCodec
                 return false;
             }
 
-            // Order (contracts/a2a-speak.md): op and version before the payload; the key before the payload, so that a
+            // Order: op and version before the payload; the key before the payload, so that a
             // payload error echoes a valid key.
             string? echoKey = IsValidIdempotencyKey(key) ? key : null;
             if (op != SpeechEnvelope.SpeakOp)

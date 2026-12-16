@@ -3,7 +3,7 @@
 
 namespace LabRadio.Director.Host.Storage;
 
-/// <summary>The paths of the director state root (contracts/state-root.md "Layout"). Folders are created on first write.</summary>
+/// <summary>The paths of the director state root. Folders are created on first write.</summary>
 /// <param name="root">The state root (<c>LabRadio:StateRoot</c>).</param>
 internal sealed class StateRootPaths(string root)
 {

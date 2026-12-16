@@ -43,11 +43,11 @@ internal enum FeedFetchKind
 internal sealed record FeedFetch(FeedFetchKind Kind, DateTimeOffset NextFetchAt, FeedDocument? Document = null);
 
 /// <summary>
-/// The fetch etiquette provider of the feed host (FR-002 to FR-004, research.md R14, R15; lab-radio §3.2 "Fetch etiquette"): one
+/// The fetch etiquette provider of the feed host: one
 /// request at a time; the User-Agent <c>LabRadio/&lt;major.minor.patch&gt; (+&lt;info-url&gt;)</c>; gzip; conditional GET; the jittered
 /// interval raised to the floors; <c>Retry-After</c> or a doubled interval after an error; a stop on 403 or 451; a daily cap; robots.txt
 /// read daily; redirects by hand, only to <c>https</c> on the feed host; a size cap on decompressed bodies. Every rule value is a
-/// policy constant here (FR-039). The per-host state lives in <see cref="FetchStateStore"/>, so a restart keeps every rule (FR-003).
+/// policy constant here. The per-host state lives in <see cref="FetchStateStore"/>, so a restart keeps every rule.
 /// </summary>
 internal sealed class FetchEtiquette : IDisposable
 {
@@ -63,7 +63,7 @@ internal sealed class FetchEtiquette : IDisposable
     /// <summary>The most requests to the host in one UTC day, robots.txt and redirect hops included (policy value).</summary>
     public const int DailyRequestCap = 20;
 
-    /// <summary>The fetch interval of the feed, 180 min (policy value; the one declaration, contracts/configuration.md).</summary>
+    /// <summary>The fetch interval of the feed, 180 min (policy value; the one declaration).</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(180);
 
     /// <summary>The floor of every next-fetch wait, 30 min (policy value).</summary>

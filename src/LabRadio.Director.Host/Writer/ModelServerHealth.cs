@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Writer;
 
 /// <summary>
-/// The model server health wait (FR-012, contracts/writer-request.md "Health"): <c>GET &lt;BaseUrl&gt;/health</c> with the bearer
+/// The model server health wait: <c>GET &lt;BaseUrl&gt;/health</c> with the bearer
 /// key every <c>Writer:HealthPollInterval</c> until 200 or <c>Writer:HealthWait</c>.
 /// </summary>
 /// <param name="http">The writer HTTP client; its timeout is <c>Writer:CallTimeout</c>.</param>

@@ -9,7 +9,7 @@ using LabRadio.Speech.Host.Storage;
 namespace LabRadio.Speech.Host.Synthesis;
 
 /// <summary>
-/// The <c>speak</c> operation without A2A (research.md R6): text cap on the request text, written-form expansion
+/// The <c>speak</c> operation without A2A: text cap on the request text, written-form expansion
 /// (<see cref="SpokenForm"/>), word check on the spoken text, one synthesis at a time with the store checked after the
 /// lock, synthesis on a dedicated thread under a hard-limit watchdog, output check, store. The audio key, the word check
 /// and the output check use the spoken text.

@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 namespace LabRadio.Contracts;
 
 /// <summary>
-/// The JSON options of the handoff records and state files (FR-042): snake_case names, snake_case string enums, times in
+/// The JSON options of the handoff records and state files: snake_case names, snake_case string enums, times in
 /// UTC with offset <c>+00:00</c>, unknown fields ignored.
 /// </summary>
 public static class RecordJson

@@ -15,7 +15,7 @@ using Microsoft.Agents.AI.Workflows;
 namespace LabRadio.Tests.Programme;
 
 /// <summary>
-/// The failure cases of SC-005 (US4 scenarios 2 and 3): each case runs 3 times; every run ends with exactly one news
+/// The failure cases: each case runs 3 times; every run ends with exactly one news
 /// <see cref="SegmentResult"/> and no workflow error event (watched on the workflow's own event stream), and, through the preparation
 /// runner, with one programme-level skip record and no running order (no last good bulletin exists, so the news is omitted).
 /// </summary>
@@ -24,7 +24,7 @@ public sealed class FailureCaseTests
     private const int Runs = 3;
     private static readonly TimeSpan s_waitLimit = TimeSpan.FromSeconds(30);
 
-    /// <summary>SC-005 case 1: a model server that never reports healthy.</summary>
+    /// <summary>Failure case: a model server that never reports healthy.</summary>
     [Fact]
     public async Task Run_ModelServerUnhealthy_EndsWithOneNewsResultAndOneSkipAsync()
     {
@@ -47,7 +47,7 @@ public sealed class FailureCaseTests
         Assert.Empty(rig.Model.Requests);
     }
 
-    /// <summary>SC-005 case 2: a writer timeout; the <see cref="TimeProvider"/> item budget expires against a hanging model server.</summary>
+    /// <summary>Failure case: a writer timeout; the <see cref="TimeProvider"/> item budget expires against a hanging model server.</summary>
     [Fact]
     public async Task Run_WriterTimeout_EndsWithOneNewsResultAndOneSkipAsync()
     {
@@ -72,7 +72,7 @@ public sealed class FailureCaseTests
         Assert.Equal(2 * Runs, rig.Model.Requests.Count);
     }
 
-    /// <summary>SC-005 case 3: a reasoning reply on every item.</summary>
+    /// <summary>Failure case: a reasoning reply on every item.</summary>
     [Fact]
     public async Task Run_ReasoningReplyOnEveryItem_EndsWithOneNewsResultAndOneSkipAsync()
     {
@@ -90,7 +90,7 @@ public sealed class FailureCaseTests
         Assert.All(news, r => Assert.Equal("\"all_items_dropped\"", Literal(r.Reason)));
     }
 
-    /// <summary>SC-005 case 4: the speech host is down at preparation.</summary>
+    /// <summary>Failure case: the speech host is down at preparation.</summary>
     [Fact]
     public async Task Run_SpeechHostDown_EndsWithOneNewsResultAndOneSkipAsync()
     {
@@ -107,7 +107,7 @@ public sealed class FailureCaseTests
         Assert.Empty(rig.Speech.Calls);
     }
 
-    /// <summary>SC-005 case 5: the date-line <c>speak</c> fails; the news reason is <c>continuity_failed</c>.</summary>
+    /// <summary>Failure case: the date-line <c>speak</c> fails; the news reason is <c>continuity_failed</c>.</summary>
     [Fact]
     public async Task Run_DateLineSpeakFails_EndsContinuityFailedAsync()
     {
@@ -129,7 +129,7 @@ public sealed class FailureCaseTests
         Assert.All(news, r => Assert.Equal("\"continuity_failed\"", Literal(r.Reason)));
     }
 
-    /// <summary>SC-005 case 6: every item is dropped at the gate; the news reason is <c>all_items_dropped</c>.</summary>
+    /// <summary>Failure case: every item is dropped at the gate; the news reason is <c>all_items_dropped</c>.</summary>
     [Fact]
     public async Task Run_AllItemsDroppedAtTheGate_EndsAllItemsDroppedAsync()
     {
@@ -144,7 +144,7 @@ public sealed class FailureCaseTests
         Assert.All(news, r => Assert.Equal("\"all_items_dropped\"", Literal(r.Reason)));
     }
 
-    /// <summary>SC-005 case 7: an empty item list; the news reason is <c>no_items</c>.</summary>
+    /// <summary>Failure case: an empty item list; the news reason is <c>no_items</c>.</summary>
     [Fact]
     public async Task Run_EmptyItemList_EndsNoItemsAsync()
     {
@@ -160,7 +160,7 @@ public sealed class FailureCaseTests
     }
 
     /// <summary>
-    /// SC-005 case 8, US4 scenario 3: a feed stopped by a 403 leaves no items; with the news omitted the programme is skipped
+    /// Failure case: a feed stopped by a 403 leaves no items; with the news omitted the programme is skipped
     /// <c>news_omitted</c> and nothing airs.
     /// </summary>
     [Fact]

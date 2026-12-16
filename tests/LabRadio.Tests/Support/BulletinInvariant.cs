@@ -6,7 +6,7 @@ using LabRadio.Director.Host.Workflow;
 
 namespace LabRadio.Tests.Support;
 
-/// <summary>The bulletin invariant of SC-004, called by every test that builds a bulletin.</summary>
+/// <summary>The bulletin invariant, called by every test that builds a bulletin.</summary>
 internal static class BulletinInvariant
 {
     /// <summary>Asserts at most 5 news items and summed seconds plus gaps under 60 s, in exact integer ticks.</summary>

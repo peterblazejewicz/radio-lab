@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Director;
 
-/// <summary>Tests for the feed settings (FR-039; contracts/configuration.md "feed and fetch").</summary>
+/// <summary>Tests for the feed settings.</summary>
 public sealed class FeedSettingsTests : IDisposable
 {
     private const string UrlKey = "LabRadio:Feed:Url";
@@ -78,7 +78,7 @@ public sealed class FeedSettingsTests : IDisposable
         Assert.DoesNotContain(value, line, StringComparison.Ordinal);
     }
 
-    /// <summary>An unset info URL is valid: the one optional key (FR-039).</summary>
+    /// <summary>An unset info URL is valid: the one optional key.</summary>
     [Fact]
     public async Task Start_InfoUrlUnset_IsAcceptedAsNullAsync()
     {

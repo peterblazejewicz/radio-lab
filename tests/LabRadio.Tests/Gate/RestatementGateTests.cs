@@ -7,10 +7,10 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Gate;
 
-/// <summary>Tests for the restatement gate: rule order, the first failure and the overlap score (FR-014, SC-003).</summary>
+/// <summary>Tests for the restatement gate: rule order, the first failure and the overlap score.</summary>
 public sealed class RestatementGateTests
 {
-    /// <summary>Blank or white-space text drops with rule <c>empty</c> and score 0 (SC-003 empty).</summary>
+    /// <summary>Blank or white-space text drops with rule <c>empty</c> and score 0.</summary>
     /// <param name="text">The brief text.</param>
     [Theory]
     [InlineData("")]

@@ -5,7 +5,7 @@ using System.Globalization;
 
 namespace LabRadio.Director.Host.Configuration;
 
-/// <summary>The feed and fetch settings (contracts/configuration.md "feed and fetch"). Failures name the key, never the value.</summary>
+/// <summary>The feed and fetch settings. Failures name the key, never the value.</summary>
 internal sealed class FeedSettings
 {
     /// <summary>Configuration key of the feed URL.</summary>

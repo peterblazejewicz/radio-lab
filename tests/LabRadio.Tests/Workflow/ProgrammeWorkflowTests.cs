@@ -9,7 +9,7 @@ using Microsoft.Agents.AI.Workflows;
 
 namespace LabRadio.Tests.Workflow;
 
-/// <summary>Tests for the programme workflow: factory-bound executors, reuse and one output per run (research.md R2, R3).</summary>
+/// <summary>Tests for the programme workflow: factory-bound executors, reuse and one output per run.</summary>
 public sealed class ProgrammeWorkflowTests
 {
     /// <summary>

@@ -12,7 +12,7 @@ namespace LabRadio.Director.Host.Startup;
 
 /// <summary>
 /// The start-up checks that read data, registered as the first hosted service so they finish before anything is
-/// scheduled (research.md R25): the writer prompt hash, the alias table, the stop list and the wire list, then the clock-sync wait.
+/// scheduled: the writer prompt hash, the alias table, the stop list and the wire list, then the clock-sync wait.
 /// A failure throws <see cref="StartupCheckException"/> (exit 78).
 /// </summary>
 /// <param name="probe">The clock-sync probe.</param>

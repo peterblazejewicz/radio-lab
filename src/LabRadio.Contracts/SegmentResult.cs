@@ -3,7 +3,7 @@
 
 namespace LabRadio.Contracts;
 
-/// <summary>The result of one segment run (data-model.md "SegmentResult").</summary>
+/// <summary>The result of one segment run.</summary>
 /// <param name="Kind">The segment kind.</param>
 /// <param name="Status">Ready, fallback or omitted.</param>
 /// <param name="Reason">Null when ready; else the fresh-news failure.</param>

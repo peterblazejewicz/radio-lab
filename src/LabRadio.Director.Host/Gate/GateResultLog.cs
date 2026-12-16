@@ -6,7 +6,7 @@ using LabRadio.Director.Host.Storage;
 
 namespace LabRadio.Director.Host.Gate;
 
-/// <summary>The gate result log <c>gate/gate-results.jsonl</c> (FR-017): one row per checked brief.</summary>
+/// <summary>The gate result log <c>gate/gate-results.jsonl</c>: one row per checked brief.</summary>
 /// <param name="paths">The state-root layout.</param>
 /// <param name="logger">The logger of skipped lines.</param>
 internal sealed class GateResultLog(StateRootPaths paths, ILogger<GateResultLog> logger)

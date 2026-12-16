@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.News;
 
-/// <summary>Tests for the phrase index <c>phrases/index.json</c> (FR-020).</summary>
+/// <summary>Tests for the phrase index <c>phrases/index.json</c>.</summary>
 public sealed class PhraseIndexTests : IDisposable
 {
     private const string Text = "This is Lab Radio calling, read by Kokoro, a synthetic voice.";

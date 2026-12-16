@@ -9,7 +9,7 @@ using Microsoft.Extensions.AI;
 namespace LabRadio.Speech.Host.Tests.Hosting;
 
 /// <summary>
-/// Replays recorded <c>speak</c> calls through A2A HTTP+JSON (FR-026): one success and one case per error code,
+/// Replays recorded <c>speak</c> calls through A2A HTTP+JSON: one success and one case per error code,
 /// metadata that disagrees with the envelope, and the key-echo rule.
 /// </summary>
 public sealed class SpeechA2AReplayTests : IDisposable
@@ -25,7 +25,7 @@ public sealed class SpeechA2AReplayTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => this._factory.Dispose();
 
-    /// <summary>Every error code of contracts/a2a-speak.md has a recording, and there is a success.</summary>
+    /// <summary>Every error code of the speak contract has a recording, and there is a success.</summary>
     [Fact]
     public void Recordings_AllRecorded_CoverEveryErrorCodeAndSuccess()
     {

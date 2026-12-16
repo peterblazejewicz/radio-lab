@@ -5,7 +5,7 @@ using Microsoft.Extensions.AI;
 
 namespace LabRadio.Director.Host.Writer;
 
-/// <summary>A writer call in <c>replay</c> mode whose key has no record in the corpus (US5 scenario 3); the news executor maps it to a writer error.</summary>
+/// <summary>A writer call in <c>replay</c> mode whose key has no record in the corpus; the news executor maps it to a writer error.</summary>
 /// <param name="key">The replay key.</param>
 internal sealed class ReplayMissException(string key) : Exception($"The replay corpus has no record for key {key}.")
 {
@@ -14,7 +14,7 @@ internal sealed class ReplayMissException(string key) : Exception($"The replay c
 }
 
 /// <summary>
-/// The <c>replay</c> writer client (FR-038, research.md R12): answers each call only from <c>replay/writer.jsonl</c>, by the key of the call's
+/// The <c>replay</c> writer client: answers each call only from <c>replay/writer.jsonl</c>, by the key of the call's
 /// writer input text. It has no inner client and builds no adapter, so no request leaves the host; a key with no record throws
 /// <see cref="ReplayMissException"/>.
 /// </summary>

@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Director;
 
-/// <summary>Tests for the programme and clock settings (FR-036, FR-039, SC-017; contracts/configuration.md "programme and clocks").</summary>
+/// <summary>Tests for the programme and clock settings.</summary>
 public sealed class ProgrammeSettingsTests : IDisposable
 {
     private const string TimeZoneKey = "LabRadio:Programme:TimeZone";
@@ -120,7 +120,7 @@ public sealed class ProgrammeSettingsTests : IDisposable
         Assert.DoesNotContain("Tokyo Standard Time", line, StringComparison.Ordinal);
     }
 
-    /// <summary>Each broken cross-check of contracts/configuration.md stops start-up and names the key.</summary>
+    /// <summary>Each broken cross-check of the configuration stops start-up and names the key.</summary>
     /// <param name="namedKey">The key the line must name.</param>
     /// <param name="changes">The changed values, <c>key=value</c> pairs separated by <c>;</c>.</param>
     [Theory]
@@ -144,7 +144,7 @@ public sealed class ProgrammeSettingsTests : IDisposable
         Assert.Contains(namedKey, Assert.Single(errors), StringComparison.Ordinal);
     }
 
-    /// <summary>A preparation lead equal to the news budget plus the running-order budget breaks the budget-sum invariant (FR-036).</summary>
+    /// <summary>A preparation lead equal to the news budget plus the running-order budget breaks the budget-sum invariant.</summary>
     [Fact]
     public async Task Start_PreparationLeadEqualToBudgetSum_Exits78AndNamesKeyAsync()
     {

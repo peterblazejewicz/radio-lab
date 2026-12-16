@@ -8,13 +8,13 @@ using LabRadio.Director.Host.Storage;
 
 namespace LabRadio.Director.Host.News;
 
-/// <summary>One stored rendering of a continuity text (data-model.md <c>PhraseIndex</c>).</summary>
+/// <summary>One stored rendering of a continuity text.</summary>
 /// <param name="Id">The audio id.</param>
 /// <param name="Seconds">The audio length.</param>
 internal sealed record PhraseEntry(string Id, double Seconds);
 
 /// <summary>
-/// The phrase index <c>phrases/index.json</c> (FR-020, research.md R19): continuity text → audio id and length. It is updated after
+/// The phrase index <c>phrases/index.json</c>: continuity text → audio id and length. It is updated after
 /// every continuity <c>speak</c> whose WAV is stored; a lookup counts only when <c>audio/&lt;id&gt;.wav</c> exists and validates.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>

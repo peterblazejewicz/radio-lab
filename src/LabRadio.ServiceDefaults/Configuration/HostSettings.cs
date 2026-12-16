@@ -6,7 +6,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace LabRadio.ServiceDefaults.Configuration;
 
-/// <summary>The settings both hosts share (contracts/configuration.md "Both hosts"). Failures name the key, never the value.</summary>
+/// <summary>The settings both hosts share. Failures name the key, never the value.</summary>
 public sealed class HostSettings
 {
     /// <summary>Configuration key of the control token.</summary>

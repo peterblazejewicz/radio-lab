@@ -6,7 +6,7 @@ using LabRadio.Speech.Host.Tests.Support;
 
 namespace LabRadio.Speech.Host.Tests.FrontEnd;
 
-/// <summary>Tests for the front-end word check (data-model.md "Front-end word check").</summary>
+/// <summary>Tests for the front-end word check.</summary>
 public sealed class WordCheckTests
 {
     private readonly WordCheck _check = TestAssets.CreateWordCheck();

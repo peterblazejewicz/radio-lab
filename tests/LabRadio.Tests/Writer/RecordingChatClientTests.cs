@@ -11,8 +11,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.Writer;
 
 /// <summary>
-/// Tests for the recording client (US5 scenario 1; FR-038; data-model.md <c>ReplayRecord</c>; contracts/state-root.md
-/// <c>replay/writer.jsonl</c>): in <c>live</c> mode each answered call appends one record.
+/// Tests for the recording client (<c>ReplayRecord</c>, <c>replay/writer.jsonl</c>): in <c>live</c> mode each answered call appends one record.
 /// </summary>
 public sealed class RecordingChatClientTests : IDisposable
 {

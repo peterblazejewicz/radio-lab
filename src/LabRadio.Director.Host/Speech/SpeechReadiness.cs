@@ -7,7 +7,7 @@ using LabRadio.Contracts;
 namespace LabRadio.Director.Host.Speech;
 
 /// <summary>
-/// The speech readiness check at the start of a preparation (FR-047, research.md R19): a GET of the speech agent card, with the control
+/// The speech readiness check at the start of a preparation: a GET of the speech agent card, with the control
 /// token, answered 200 is ready; any other answer or a transport failure is not ready.
 /// </summary>
 /// <param name="clients">The HTTP client factory; the download client carries the base URL, the token and a timeout.</param>

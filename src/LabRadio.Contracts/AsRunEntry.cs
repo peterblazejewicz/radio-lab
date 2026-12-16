@@ -3,7 +3,7 @@
 
 namespace LabRadio.Contracts;
 
-/// <summary>One as-run record (data-model.md "AsRunEntry"): one per entry, or one per programme, never both.</summary>
+/// <summary>One as-run record: one per entry, or one per programme, never both.</summary>
 /// <param name="ProgrammeId">The programme id.</param>
 /// <param name="EntryIndex">The entry index; null on a programme-level record.</param>
 /// <param name="Event"><c>ended</c> in M1.</param>
@@ -47,7 +47,7 @@ public enum AsRunOutcome
     Muted,
 }
 
-/// <summary>The closed list of as-run reasons (FR-048). On the wire each is its snake_case name.</summary>
+/// <summary>The closed list of as-run reasons. On the wire each is its snake_case name.</summary>
 public enum AsRunReason
 {
     /// <summary>Programme level: the slot passed before preparation.</summary>

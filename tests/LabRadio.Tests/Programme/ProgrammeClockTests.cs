@@ -7,7 +7,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Programme;
 
-/// <summary>Tests for the programme clock and the programme ids (FR-034, SC-008 cases 5 and 6, SC-019; research.md R23).</summary>
+/// <summary>Tests for the programme clock and the programme ids.</summary>
 public sealed class ProgrammeClockTests : IDisposable
 {
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-clock-").FullName;
@@ -84,7 +84,7 @@ public sealed class ProgrammeClockTests : IDisposable
     }
 
     /// <summary>
-    /// SC-019 (run before UTC midnight): a slot at 00:05 UTC is prepared from 23:50 UTC of the day before; the run keeps the
+    /// Run before UTC midnight: a slot at 00:05 UTC is prepared from 23:50 UTC of the day before; the run keeps the
     /// <c>programme_id</c> of its <c>start_at</c>.
     /// </summary>
     [Fact]
@@ -102,7 +102,7 @@ public sealed class ProgrammeClockTests : IDisposable
         Assert.Equal("2026-12-16", day.ProgrammeId);
     }
 
-    /// <summary>SC-008 case 5: a slot in a daylight-saving gap moves forward by the gap (02:30 → 03:30 local).</summary>
+    /// <summary>A slot in a daylight-saving gap moves forward by the gap (02:30 → 03:30 local).</summary>
     /// <param name="zone">The IANA zone.</param>
     /// <param name="year">The year of the gap day.</param>
     /// <param name="month">The month of the gap day.</param>
@@ -123,7 +123,7 @@ public sealed class ProgrammeClockTests : IDisposable
         Assert.Equal(DateTimeOffset.Parse(utc, System.Globalization.CultureInfo.InvariantCulture), day.StartAt);
     }
 
-    /// <summary>SC-008 case 6: a slot in an overlap takes its first occurrence, the earlier UTC instant.</summary>
+    /// <summary>A slot in an overlap takes its first occurrence, the earlier UTC instant.</summary>
     /// <param name="zone">The IANA zone.</param>
     /// <param name="year">The year of the overlap day.</param>
     /// <param name="month">The month of the overlap day.</param>

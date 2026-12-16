@@ -3,7 +3,7 @@
 
 namespace LabRadio.Contracts;
 
-/// <summary>One feed item as the director stores it (data-model.md "FeedItem").</summary>
+/// <summary>One feed item as the director stores it.</summary>
 /// <param name="ItemId">The canonical link: <c>rdf:about</c>, else <c>link</c>; absolute, scheme and host lower case, no fragment.</param>
 /// <param name="FeedId">The feed id, for example <c>mainichi-en</c>.</param>
 /// <param name="SourceName">The source name spoken in the attribution.</param>

@@ -11,8 +11,7 @@ namespace LabRadio.ServiceDefaults.Hosting;
 
 /// <summary>
 /// Runs a host so that a failed start-up check ends the process once, with exit code 78 (sysexits <c>EX_CONFIG</c>) and
-/// one error log line, and not with an unhandled exception that the service manager restarts
-/// (contracts/configuration.md "Start-up exit").
+/// one error log line, and not with an unhandled exception that the service manager restarts.
 /// </summary>
 public static class StartupExit
 {

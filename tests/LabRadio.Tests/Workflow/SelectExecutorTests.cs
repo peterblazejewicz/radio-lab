@@ -12,7 +12,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Workflow;
 
-/// <summary>Tests for <c>Select</c>: order, the 8-item cap, the empty list and the catch-all (FR-007, research.md R16).</summary>
+/// <summary>Tests for <c>Select</c>: order, the 8-item cap, the empty list and the catch-all.</summary>
 public sealed class SelectExecutorTests : IDisposable
 {
     private static readonly DateTimeOffset s_fetched = new(2026, 12, 15, 3, 0, 0, TimeSpan.Zero);

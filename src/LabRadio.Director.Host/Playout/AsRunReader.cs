@@ -6,7 +6,7 @@ using LabRadio.Director.Host.Storage;
 
 namespace LabRadio.Director.Host.Playout;
 
-/// <summary>Reads the as-run log (FR-006, FR-032; research.md R22). A line that does not parse is skipped and counted.</summary>
+/// <summary>Reads the as-run log. A line that does not parse is skipped and counted.</summary>
 /// <param name="paths">The state-root paths.</param>
 /// <param name="logger">The logger of skipped lines.</param>
 internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> logger)

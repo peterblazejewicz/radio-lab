@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace LabRadio.Tests.Deploy;
 
-/// <summary>Format of the tracked asset manifest <c>deploy/assets.json</c> (contracts/asset-manifest.md, FR-027).</summary>
+/// <summary>Format of the tracked asset manifest <c>deploy/assets.json</c>.</summary>
 public sealed class AssetManifestFormatTests
 {
     private static readonly string s_text = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "deploy", "assets.json"));

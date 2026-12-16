@@ -4,7 +4,7 @@
 namespace LabRadio.Director.Host.Source;
 
 /// <summary>
-/// A robots.txt parser after RFC 9309 (research.md R15): groups of consecutive <c>user-agent</c> lines; the groups for the product
+/// A robots.txt parser after RFC 9309: groups of consecutive <c>user-agent</c> lines; the groups for the product
 /// token (case-insensitive) win, else the <c>*</c> groups, each set combined; the longest matching <c>allow</c> or <c>disallow</c>
 /// pattern wins and <c>allow</c> wins a tie; <c>*</c> matches any sequence and a final <c>$</c> anchors the end. A group that names
 /// the token wins even with no rules. Any rule line, also one with an empty pattern, ends the run of <c>user-agent</c> lines. A leading

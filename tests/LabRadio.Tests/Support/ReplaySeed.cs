@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace LabRadio.Tests.Support;
 
 /// <summary>
-/// Seeds a state root for a workstation replay run (quickstart.md §2): invented items (no real feed item, AGENTS.md L.6, 10.5) in
+/// Seeds a state root for a workstation replay run: invented items, with no third-party text in a fixture, in
 /// the item store, and one replay record per item whose brief passes the gate, keyed as the <c>replay</c> writer client looks it up.
 /// </summary>
 internal static class ReplaySeed
@@ -47,7 +47,7 @@ internal static class ReplaySeed
         return items;
     }
 
-    /// <summary>Reads a required configuration value from its environment variable (<c>:</c> becomes <c>__</c>, AGENTS.md 9.1).</summary>
+    /// <summary>Reads a required configuration value from its environment variable (<c>:</c> becomes <c>__</c>).</summary>
     /// <param name="key">The configuration key constant.</param>
     /// <returns>The value.</returns>
     public static string FromEnvironment(string key) =>

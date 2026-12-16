@@ -6,8 +6,8 @@ using LabRadio.Speech.Host.Tests.Support;
 namespace LabRadio.Speech.Host.Tests.Hosting;
 
 /// <summary>
-/// Start-up tests of the real speech host (FR-012, FR-013, SC-010). A failed check ends the program with exit code 78
-/// and one error line (contracts/configuration.md "Start-up exit"); the test factory sees a host that never serves.
+/// Start-up tests of the real speech host. A failed check ends the program with exit code 78
+/// and one error line; the test factory sees a host that never serves.
 /// </summary>
 public sealed class SpeechHostBindingTests
 {
@@ -51,7 +51,8 @@ public sealed class SpeechHostBindingTests
         Assert.DoesNotContain(StackFrame, line, StringComparison.Ordinal);
     }
 
-    /// <summary>A model file changed by one byte stops start-up with one error line that names the file, before the model or the front end loads (FR-013).</summary>
+    /// <summary>A model file changed by one byte stops start-up with one error line that names the
+    /// file, before the model or the front end loads.</summary>
     [Fact]
     public void Start_ModelFileChangedByOneByte_StopsBeforeModelLoads()
     {

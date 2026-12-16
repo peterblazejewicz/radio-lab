@@ -7,7 +7,7 @@ using LabRadio.Director.Host.Playout;
 
 namespace LabRadio.Tests.Playout;
 
-/// <summary>Tests for the real process runner: exit code, cleared environment, kill on cancel, failed start (FR-016), bounded standard output (research.md R25).</summary>
+/// <summary>Tests for the real process runner: exit code, cleared environment, kill on cancel, failed start, bounded standard output.</summary>
 public sealed class ProcessRunnerTests
 {
     private const int FailureExitCode = 7;

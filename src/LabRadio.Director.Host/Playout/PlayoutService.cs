@@ -13,11 +13,10 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Playout;
 
 /// <summary>
-/// Playout (FR-028 to FR-031, FR-045; research.md R21): the only component that opens the sink. It airs each programme whose id
+/// Playout: the only component that opens the sink. It airs each programme whose id
 /// arrives on its channel, and at start each running order whose programme is not terminal; every unit plays whole or is skipped,
 /// never past <c>hard_out_at</c>, and every record goes through <see cref="AsRunLog"/>. It releases the programme gate when its start-up
-/// scan adopts nothing (before its start returns) or has ended the adopted programmes, and when it ends each programme of its channel
-/// (FR-037).
+/// scan adopts nothing (before its start returns) or has ended the adopted programmes, and when it ends each programme of its channel.
 /// </summary>
 internal sealed class PlayoutService : BackgroundService
 {
@@ -82,7 +81,7 @@ internal sealed class PlayoutService : BackgroundService
     public void Enqueue(string programmeId) => this._programmes.Writer.TryWrite(programmeId);
 
     /// <summary>
-    /// Airs one programme (research.md R21 steps 1 to 8): a programme-level record wins; a running order found after its hard out
+    /// Airs one programme: a programme-level record wins; a running order found after its hard out
     /// with no record gets a programme-level <c>hard_out</c>; else playout waits for <c>start_at</c> and plays the entries that have no
     /// record yet.
     /// </summary>
@@ -275,7 +274,7 @@ internal sealed class PlayoutService : BackgroundService
 
         private static bool IsContent(RunningOrderEntry[] unit) => !IsIdent(unit) && !IsSignOff(unit);
 
-        /// <summary>The skip a unit takes before any fit check (FR-029), or null when it may play.</summary>
+        /// <summary>The skip a unit takes before any fit check, or null when it may play.</summary>
         private AsRunReason? SkipReason(RunningOrderEntry[] unit, RunningOrderEntry[] open)
         {
             if (!IsIdent(unit) && !this._identPlayed)
@@ -334,7 +333,7 @@ internal sealed class PlayoutService : BackgroundService
         }
 
         /// <summary>
-        /// Probes the sink with the lead-in alone until it passes, retrying every probe interval (FR-028, research.md R21 steps 4 and 5).
+        /// Probes the sink with the lead-in alone until it passes, retrying every probe interval.
         /// </summary>
         /// <returns>Null when ready; the skip reason when no remaining unit fits any more.</returns>
         private async Task<AsRunReason?> AwaitSinkAsync(int from, CancellationToken stoppingToken)
@@ -386,7 +385,7 @@ internal sealed class PlayoutService : BackgroundService
         private bool Fits(RunningOrderEntry[] entries) =>
             UnitFit.Fits(this.Now, this._order.HardOutAt, entries, this.LeadInDue(), this.LeadIn, this._playout._director.Margin, this._playout._playout.IdleGapLimit);
 
-        /// <summary>The lead-in is due before the session's first entry and after an idle gap of at least the limit (FR-030).</summary>
+        /// <summary>The lead-in is due before the session's first entry and after an idle gap of at least the limit.</summary>
         private bool LeadInDue() => this._lastEnded is not { } ended || this.Now - ended >= this._playout._playout.IdleGapLimit;
 
         /// <summary>Plays a unit entry by entry; returns null when all played, or <c>unit_incomplete</c> after a failed entry.</summary>
@@ -435,7 +434,7 @@ internal sealed class PlayoutService : BackgroundService
         }
 
         /// <summary>
-        /// Ends the programme when no unit fits: one programme-level record when no entry has a record yet (FR-029, FR-032), else one
+        /// Ends the programme when no unit fits: one programme-level record when no entry has a record yet, else one
         /// record per remaining entry.
         /// </summary>
         private async Task SkipRestAsync(int from, AsRunReason reason)
@@ -452,7 +451,7 @@ internal sealed class PlayoutService : BackgroundService
             }
         }
 
-        /// <summary>Records entries; the write is not cancellable, so an entry's outcome lands also during shutdown (FR-045).</summary>
+        /// <summary>Records entries; the write is not cancellable, so an entry's outcome lands also during shutdown.</summary>
         private async Task RecordAsync(IEnumerable<RunningOrderEntry> entries, AsRunOutcome outcome, AsRunReason? reason)
         {
             foreach (RunningOrderEntry entry in entries)

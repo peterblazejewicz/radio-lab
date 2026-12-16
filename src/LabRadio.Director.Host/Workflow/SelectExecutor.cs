@@ -12,7 +12,7 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
-/// <c>Select</c> (FR-005 to FR-007, research.md R16): writes the programme window to the shared scope, then sends the stored items
+/// <c>Select</c>: writes the programme window to the shared scope, then sends the stored items
 /// that are the feed's own, not repeated, not older than <c>Feed:MaxItemAge</c> and not aired, newest first, at most
 /// <see cref="MaxItems"/>. A stopped source and every exception send an empty list.
 /// </summary>
@@ -21,7 +21,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
     /// <summary>The most items sent to the news executor (policy value).</summary>
     public const int MaxItems = 8;
 
-    /// <summary>The dash forms that end a dateline: <c>--</c>, em dash, en dash and a spaced hyphen (G3 wire filter).</summary>
+    /// <summary>The dash forms that end a dateline: <c>--</c>, em dash, en dash and a spaced hyphen.</summary>
     private static readonly string[] s_datelineEnds = ["--", "—", "–", " - "];
 
     private static readonly Regex s_bracketed = new(@"\(([^()]*)\)", RegexOptions.CultureInvariant);
@@ -112,7 +112,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
     }
 
     /// <summary>
-    /// Wire copy (FR-005): a lead dateline that names a wire service or holds a bracketed credit that is not the feed's own, or a
+    /// Wire copy: a lead dateline that names a wire service or holds a bracketed credit that is not the feed's own, or a
     /// title whose dateline or bracketed credit names a wire service.
     /// </summary>
     private bool IsWireCopy(FeedItem item)

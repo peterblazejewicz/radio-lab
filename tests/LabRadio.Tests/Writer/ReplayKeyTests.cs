@@ -7,7 +7,7 @@ using LabRadio.Tests.Support;
 namespace LabRadio.Tests.Writer;
 
 /// <summary>
-/// Tests for the replay key (FR-038; data-model.md <c>ReplayRecord.key</c>, <c>WriterInput.user_message</c>): lower-case hex SHA-256 over
+/// Tests for the replay key: lower-case hex SHA-256 over
 /// UTF-8 <c>&lt;prompt sha256&gt;\n&lt;writer input text&gt;\n&lt;model file&gt;</c>, with no programme id and no time.
 /// </summary>
 public sealed class ReplayKeyTests

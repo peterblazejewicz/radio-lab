@@ -7,7 +7,7 @@ using LabRadio.Director.Host.Storage;
 
 namespace LabRadio.Director.Host.Writer;
 
-/// <summary>One answered writer call (data-model.md <c>ReplayRecord</c>).</summary>
+/// <summary>One answered writer call.</summary>
 /// <param name="Key">The replay key (<see cref="ReplayCorpus.Key"/>).</param>
 /// <param name="PromptSha256">The frozen prompt hash.</param>
 /// <param name="Input">The writer input text: the rendered user message.</param>
@@ -19,7 +19,7 @@ namespace LabRadio.Director.Host.Writer;
 internal sealed record ReplayRecord(string Key, string PromptSha256, string Input, string Response, string? Reasoning, string? FinishReason, string ModelFile, DateTimeOffset At);
 
 /// <summary>
-/// The writer replay corpus <c>replay/writer.jsonl</c> (FR-038, research.md R12, contracts/state-root.md): appended by the recording client,
+/// The writer replay corpus <c>replay/writer.jsonl</c>: appended by the recording client,
 /// read by the replay client; on load the last record per key wins.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>

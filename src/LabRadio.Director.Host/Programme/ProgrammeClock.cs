@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Programme;
 
-/// <summary>The UTC times and the id of one local on-air day (FR-033, FR-034).</summary>
+/// <summary>The UTC times and the id of one local on-air day.</summary>
 /// <param name="ProgrammeId">The id of the day's scheduled programme: the UTC date of <paramref name="StartAt"/>.</param>
 /// <param name="OnAirStartAt">The start of the on-air hours.</param>
 /// <param name="StartAt">The slot: the start of the scheduled programme.</param>
@@ -14,9 +14,9 @@ namespace LabRadio.Director.Host.Programme;
 internal sealed record ProgrammeDay(string ProgrammeId, DateTimeOffset OnAirStartAt, DateTimeOffset StartAt, DateTimeOffset HardOutAt);
 
 /// <summary>
-/// The programme clock (research.md R23): converts the local <c>OnAirStart</c>, <c>SlotTime</c> and <c>OnAirEnd</c> of a local day to
+/// The programme clock: converts the local <c>OnAirStart</c>, <c>SlotTime</c> and <c>OnAirEnd</c> of a local day to
 /// UTC in <c>Programme:TimeZone</c>. A local time in a daylight-saving gap moves forward by the gap; one in an overlap takes its first
-/// occurrence (FR-034).
+/// occurrence.
 /// </summary>
 /// <param name="settings">The programme settings.</param>
 internal sealed class ProgrammeClock(IOptions<ProgrammeSettings> settings)
@@ -41,7 +41,7 @@ internal sealed class ProgrammeClock(IOptions<ProgrammeSettings> settings)
             ToUtc(localDay, this._settings.OnAirEnd, this._settings.TimeZone));
     }
 
-    /// <summary>Converts a local date and time in a zone to UTC under the gap and overlap rules of FR-034.</summary>
+    /// <summary>Converts a local date and time in a zone to UTC; a gap moves forward, an overlap takes its first occurrence.</summary>
     private static DateTimeOffset ToUtc(DateOnly day, TimeOnly time, TimeZoneInfo zone)
     {
         DateTime local = day.ToDateTime(time, DateTimeKind.Unspecified);

@@ -7,7 +7,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Gate;
 
-/// <summary>Tests for the gate data files: the stop list and the alias table (research.md R11, SC-003).</summary>
+/// <summary>Tests for the gate data files: the stop list and the alias table.</summary>
 public sealed class GateDataTests : IDisposable
 {
     private const int ConfigExitCode = 78;
@@ -17,7 +17,7 @@ public sealed class GateDataTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
 
-    /// <summary>An alias table of 21 rows is refused (SC-003: alias table over 20 rows).</summary>
+    /// <summary>An alias table of 21 rows is refused.</summary>
     [Fact]
     public void FromLines_AliasTableOf21Rows_IsRefused()
     {
@@ -93,7 +93,7 @@ public sealed class GateDataTests : IDisposable
         Assert.Equal(9, data.AliasRows.Count);
     }
 
-    /// <summary>An alias table over 20 rows stops start-up with exit 78 (SC-003).</summary>
+    /// <summary>An alias table over 20 rows stops start-up with exit 78.</summary>
     [Fact]
     public async Task Start_AliasTableOver20Rows_StopsWithExit78Async()
     {
@@ -127,7 +127,7 @@ public sealed class GateDataTests : IDisposable
         Assert.Equal(ConfigExitCode, exitCode);
     }
 
-    /// <summary>The wire list loads from its embedded file with the gate data loader; header and comment lines are skipped (research.md R11).</summary>
+    /// <summary>The wire list loads from its embedded file with the gate data loader; header and comment lines are skipped.</summary>
     [Fact]
     public void LoadWireCredits_EmbeddedFile_HoldsTheWireList()
     {

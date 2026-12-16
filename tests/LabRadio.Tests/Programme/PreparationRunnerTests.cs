@@ -12,7 +12,7 @@ using Microsoft.Agents.AI.Workflows;
 
 namespace LabRadio.Tests.Programme;
 
-/// <summary>Tests for <see cref="PreparationRunner"/>: outcome mapping, <c>workflow_failed</c>, the backstop and SIGTERM (FR-033, FR-045, FR-048; research.md R4).</summary>
+/// <summary>Tests for <see cref="PreparationRunner"/>: outcome mapping, <c>workflow_failed</c>, the backstop and SIGTERM.</summary>
 public sealed class PreparationRunnerTests
 {
     /// <summary>A written outcome is returned with its programme id and writes no as-run record; a second run through the same runner completes.</summary>
@@ -81,7 +81,7 @@ public sealed class PreparationRunnerTests
         Assert.Equal(ProgrammeRig.Window().StartAt, record.ScheduledAt);
     }
 
-    /// <summary>A run that ends with an error event, or with no output, records <c>workflow_failed</c> (SC-019: workflow error gives <c>workflow_failed</c>).</summary>
+    /// <summary>A run that ends with an error event, or with no output, records <c>workflow_failed</c>.</summary>
     /// <param name="throws">Whether the only executor throws; otherwise it yields no output.</param>
     [Theory]
     [InlineData(true)]
@@ -104,7 +104,7 @@ public sealed class PreparationRunnerTests
 
     /// <summary>
     /// A <c>RunningOrderExecutor</c> run with no programme window in workflow state fails the executor, and the runner records
-    /// <c>workflow_failed</c> (FR-048): with no window there is no programme id for a skipped outcome.
+    /// <c>workflow_failed</c>: with no window there is no programme id for a skipped outcome.
     /// </summary>
     [Fact]
     public async Task RunAsync_RunningOrderWithoutWindow_RecordsWorkflowFailedAsync()
@@ -129,7 +129,7 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// US4 scenario 4, SC-008 case 2: a run past its backstop, now + <c>PreparationLead</c> (15 min) set on every start, is cancelled,
+    /// A run past its backstop, now + <c>PreparationLead</c> (15 min) set on every start, is cancelled,
     /// writes no running order and records <c>preparation_timeout</c>; two runs each get their own backstop.
     /// </summary>
     [Fact]
@@ -182,7 +182,7 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// FR-045, SC-019 (SIGTERM during preparation): stopping the host during a scheduled preparation cancels the run, which writes no
+    /// SIGTERM during preparation: stopping the host during a scheduled preparation cancels the run, which writes no
     /// running order and no as-run record; the preparation counter written before the run stays, so a restart counts it.
     /// </summary>
     [Fact]
@@ -205,7 +205,7 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// FR-045: stopping the host during the preparation of a triggered run cancels it through <c>ApplicationStopping</c>; the host stop
+    /// Stopping the host during the preparation of a triggered run cancels it through <c>ApplicationStopping</c>; the host stop
     /// returns only after the run's task ended (its last log line is written); no running order and no record.
     /// </summary>
     [Fact]
@@ -229,7 +229,7 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// FR-033: the speech readiness check runs under the backstop. A card request that never answers is cancelled when the backstop fires
+    /// The speech readiness check runs under the backstop. A card request that never answers is cancelled when the backstop fires
     /// at 15 min, before the download timeout (60 s here) ends it, and the run ends <c>preparation_timeout</c>.
     /// </summary>
     [Fact]
@@ -256,7 +256,7 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// FR-045: the host stop cancels a run whose caller token stays uncancelled; the run throws <see cref="OperationCanceledException"/>
+    /// The host stop cancels a run whose caller token stays uncancelled; the run throws <see cref="OperationCanceledException"/>
     /// and writes no record and no running order.
     /// </summary>
     [Fact]
@@ -279,7 +279,7 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// FR-045: the host stop waits for a triggered run's task. An executor that, once cancelled, blocks until the test releases it keeps
+    /// The host stop waits for a triggered run's task. An executor that, once cancelled, blocks until the test releases it keeps
     /// the host stop from completing; after the release the stop completes.
     /// </summary>
     [Fact]

@@ -12,7 +12,7 @@ using Microsoft.Extensions.AI;
 namespace LabRadio.Speech.Host.Agent;
 
 /// <summary>
-/// The speech agent <c>labradio.speech</c> (research.md R2): a code-only <see cref="AIAgent"/> without a model. The request
+/// The speech agent <c>labradio.speech</c>: a code-only <see cref="AIAgent"/> without a model. The request
 /// is the envelope JSON in one <see cref="TextContent"/>, with <c>op</c> and <c>version</c> also in the run options'
 /// additional properties (A2A message metadata); the reply is the envelope JSON in one <see cref="TextContent"/>.
 /// It is stateless per call, so its session is empty.

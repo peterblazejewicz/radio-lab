@@ -7,7 +7,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Gate;
 
-/// <summary>Tests for the numbers rule of the restatement gate (FR-015, SC-003 numbers).</summary>
+/// <summary>Tests for the numbers rule of the restatement gate.</summary>
 public sealed class NumberRuleTests
 {
     /// <summary>Every number value of the output must be a source value of the same kind; one pass and one drop per form.</summary>

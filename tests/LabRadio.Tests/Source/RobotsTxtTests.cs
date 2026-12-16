@@ -5,7 +5,7 @@ using LabRadio.Director.Host.Source;
 
 namespace LabRadio.Tests.Source;
 
-/// <summary>Tests for the robots.txt parser (research.md R15, RFC 9309).</summary>
+/// <summary>Tests for the robots.txt parser (RFC 9309).</summary>
 public sealed class RobotsTxtTests
 {
     private const string Token = "LabRadio";

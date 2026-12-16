@@ -6,7 +6,7 @@ using LabRadio.Director.Host.Storage;
 
 namespace LabRadio.Director.Host.Workflow;
 
-/// <summary>The store of <c>running-orders/&lt;programme_id&gt;.json</c> (FR-025, research.md R20): atomic write and read.</summary>
+/// <summary>The store of <c>running-orders/&lt;programme_id&gt;.json</c>: atomic write and read.</summary>
 /// <param name="paths">The state-root layout.</param>
 internal sealed class RunningOrderStore(StateRootPaths paths)
 {

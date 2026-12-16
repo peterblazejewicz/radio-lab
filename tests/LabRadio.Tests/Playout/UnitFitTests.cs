@@ -7,7 +7,7 @@ using LabRadio.Director.Host.Playout;
 namespace LabRadio.Tests.Playout;
 
 /// <summary>
-/// Tests for the fit check of a unit (FR-029): now + Σ(lead-in when due + seconds + margin + gap_after) ≤ hard_out_at. Expected
+/// Tests for the fit check of a unit: now + Σ(lead-in when due + seconds + margin + gap_after) ≤ hard_out_at. Expected
 /// lengths are whole milliseconds.
 /// </summary>
 public sealed class UnitFitTests

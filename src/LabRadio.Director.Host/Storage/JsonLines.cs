@@ -6,7 +6,7 @@ using LabRadio.Contracts;
 
 namespace LabRadio.Director.Host.Storage;
 
-/// <summary>Appends and reads JSONL files of the state root (contracts/state-root.md "Write rules"). One writer per file.</summary>
+/// <summary>Appends and reads JSONL files of the state root. One writer per file.</summary>
 internal static class JsonLines
 {
     private const byte NewLine = (byte)'\n';

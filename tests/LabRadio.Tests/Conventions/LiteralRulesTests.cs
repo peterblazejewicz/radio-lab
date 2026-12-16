@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace LabRadio.Tests.Conventions;
 
 /// <summary>
-/// Reads C# source text and reports breaches of the constitution rule "Literals and constants".
+/// Reads C# source text and reports breaches of the engineering rule "Literals and constants".
 /// A cast is reported when the decimal literal (digits, point, digits) is on the same line and before the next
 /// semicolon, so <c>(int)Math.Round(x, 1.5)</c> is reported, while a cast that computes test input from named
 /// values, such as <c>(int)Math.Round(seconds * AudioStore.SampleRate)</c>, is allowed by the rule and clean.
@@ -33,7 +33,7 @@ internal static class LiteralRulesScanner
         [.. sources.SelectMany(KeyLiterals).GroupBy(k => k, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).Order(StringComparer.Ordinal)];
 }
 
-/// <summary>Enforces the "Literals and constants" rule of the constitution on test and production sources.</summary>
+/// <summary>Enforces the "Literals and constants" rule on test and production sources.</summary>
 public sealed class LiteralRulesTests
 {
     /// <summary>A cast of an expression with a decimal literal is reported; other casts are clean.</summary>

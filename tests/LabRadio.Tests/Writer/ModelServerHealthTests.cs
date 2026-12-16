@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.Writer;
 
-/// <summary>Tests for the model server health wait (FR-012, contracts/writer-request.md "Health").</summary>
+/// <summary>Tests for the model server health wait.</summary>
 public sealed class ModelServerHealthTests : IDisposable
 {
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);

@@ -6,7 +6,7 @@ using LabRadio.Director.Host.Source;
 namespace LabRadio.Director.Host.Gate;
 
 /// <summary>
-/// The data files of the names rule: the stop list and the alias table, embedded resources (research.md R11).
+/// The data files of the names rule: the stop list and the alias table, embedded resources.
 /// A table that breaks a rule is reported in <see cref="Failures"/>; the start-up checks stop start-up on it.
 /// </summary>
 internal sealed class GateData

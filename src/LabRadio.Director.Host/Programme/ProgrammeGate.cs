@@ -4,7 +4,7 @@
 namespace LabRadio.Director.Host.Programme;
 
 /// <summary>
-/// The programme gate (FR-037, research.md R21): one programme at a time, from the start of its preparation to its end in playout. The
+/// The programme gate: one programme at a time, from the start of its preparation to its end in playout. The
 /// scheduler and the development trigger take it; the preparation runner releases it when a run ends without a running order, and
 /// playout releases it when it ends a programme. It starts held: playout releases it first when its start-up scan has aired or ended
 /// the running orders of an earlier run.

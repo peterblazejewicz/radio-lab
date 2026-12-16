@@ -8,12 +8,12 @@ using LabRadio.Tests.Support;
 namespace LabRadio.Tests.Gate;
 
 /// <summary>
-/// The rule cases of the G3 spike gate's unit tests, each written again in invented wording as one row of
-/// <see cref="RestatementGate.Check"/> against a source title (research.md R10). No real feed item.
+/// The rule cases of the writer quality gate record, each written again in invented wording as one row of
+/// <see cref="RestatementGate.Check"/> against a source title. No real feed item.
 /// </summary>
 public sealed class G3CaseTests
 {
-    /// <summary>Each G3 rule case gives its verdict, rule and token.</summary>
+    /// <summary>Each rule case gives its verdict, rule and token.</summary>
     /// <param name="text">The brief text.</param>
     /// <param name="title">The source title.</param>
     /// <param name="verdict">The expected verdict.</param>

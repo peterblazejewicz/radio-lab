@@ -13,7 +13,7 @@ namespace LabRadio.Director.Host.Gate;
 /// <param name="OverlapScore">The longest shared run in words; 0 when not computed (<c>empty</c>).</param>
 internal sealed record GateCheck(string ItemId, GateVerdict Verdict, GateRule? Rule, string? Token, int OverlapScore)
 {
-    /// <summary>Makes the contract record of this check (data-model.md <c>GateResult</c>).</summary>
+    /// <summary>Makes the contract record of this check.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <param name="feedId">The feed id.</param>
     /// <param name="at">The time of the check.</param>
@@ -23,7 +23,7 @@ internal sealed record GateCheck(string ItemId, GateVerdict Verdict, GateRule? R
 }
 
 /// <summary>
-/// The restatement gate (FR-014 to FR-016, research.md R10): a code check on the writer's text against its source texts.
+/// The restatement gate: a code check on the writer's text against its source texts.
 /// Rules run in the order empty, number, name, overlap; the first failure is the result. A failing brief is dropped, never rewritten.
 /// </summary>
 internal sealed class RestatementGate

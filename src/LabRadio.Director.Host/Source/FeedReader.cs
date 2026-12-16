@@ -11,11 +11,11 @@ namespace LabRadio.Director.Host.Source;
 
 /// <summary>A parsed feed body: its items and its floor, the larger of the channel's <c>ttl</c> and <c>syn</c> period (0 when neither).</summary>
 /// <param name="Items">The items in feed order.</param>
-/// <param name="Floor">The feed floor of every next-fetch wait (data-model.md <c>FetchState.feed_floor</c>).</param>
+/// <param name="Floor">The feed floor of every next-fetch wait.</param>
 internal sealed record FeedDocument(IReadOnlyList<FeedItem> Items, TimeSpan Floor);
 
 /// <summary>
-/// The RSS 1.0 (RDF) reader (FR-001, research.md R13): reads the body whatever its content type, with DTD processing prohibited;
+/// The RSS 1.0 (RDF) reader: reads the body whatever its content type, with DTD processing prohibited;
 /// collapses white space; skips an item without a title or an id; an unparsable <c>dc:date</c> gives null.
 /// </summary>
 internal static partial class FeedReader

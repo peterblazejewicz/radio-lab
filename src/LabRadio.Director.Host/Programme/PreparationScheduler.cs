@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Programme;
 
 /// <summary>
-/// The daily scheduler (FR-033, FR-037; research.md R23): for each local on-air day, from the day of the host start, it waits until the
+/// The daily scheduler: for each local on-air day, from the day of the host start, it waits until the
 /// slot minus <c>PreparationLead</c>, takes the programme gate (waiting while a development programme holds it) and starts the day's
 /// scheduled preparation. A failure of one day is logged and the next day goes on.
 /// </summary>

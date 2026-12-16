@@ -12,7 +12,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Workflow;
 
-/// <summary>The filters of <c>Select</c>: wire copy, repeats, age, aired items and a stopped source (US3 scenario 7; FR-005 to FR-007).</summary>
+/// <summary>The filters of <c>Select</c>: wire copy, repeats, age, aired items and a stopped source.</summary>
 public sealed class SelectFilterTests : IDisposable
 {
     private const string FeedId = "mainichi-en";

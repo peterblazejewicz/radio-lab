@@ -6,8 +6,8 @@ using System.Globalization;
 namespace LabRadio.Director.Host.Configuration;
 
 /// <summary>
-/// The writer settings (contracts/configuration.md "writer"). Failures name the key, never the value; the API key is
-/// reported as present or missing only (AGENTS.md 7.4).
+/// The writer settings. Failures name the key, never the value; the API key is
+/// reported as present or missing only.
 /// </summary>
 internal sealed class WriterSettings
 {

@@ -7,7 +7,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Source;
 
-/// <summary>The redirect limit and the body size cap of the source (FR-004, SC-016).</summary>
+/// <summary>The redirect limit and the body size cap of the source.</summary>
 public sealed class FetchLimitsTests
 {
     private const string RedirectLimitKey = "LabRadio:Feed:RedirectLimit";

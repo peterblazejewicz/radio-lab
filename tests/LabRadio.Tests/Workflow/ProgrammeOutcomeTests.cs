@@ -7,7 +7,7 @@ using LabRadio.Director.Host.Workflow;
 
 namespace LabRadio.Tests.Workflow;
 
-/// <summary>Tests for <see cref="ProgrammeOutcome"/>: a skipped outcome always carries its reason (research.md R4).</summary>
+/// <summary>Tests for <see cref="ProgrammeOutcome"/>: a skipped outcome always carries its reason.</summary>
 public sealed class ProgrammeOutcomeTests
 {
     /// <summary>Only the factories create an outcome: every constructor is private.</summary>

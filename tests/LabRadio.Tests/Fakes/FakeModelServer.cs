@@ -69,7 +69,7 @@ internal sealed record ModelStep(ModelStepKind Kind, string Text = "", string? R
 internal sealed record ModelRequest(string Path, string Body, string? Authorization);
 
 /// <summary>
-/// An OpenAI-compatible model server on loopback Kestrel (research.md R30): <c>/v1/chat/completions</c> with scripted replies,
+/// An OpenAI-compatible model server on loopback Kestrel: <c>/v1/chat/completions</c> with scripted replies,
 /// <c>reasoning_content</c>, delays, aborts and HTTP statuses, and <c>/health</c> with scripted statuses; it records every request.
 /// </summary>
 internal sealed class FakeModelServer : IDisposable

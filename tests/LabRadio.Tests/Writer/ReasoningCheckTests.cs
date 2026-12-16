@@ -10,7 +10,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Writer;
 
-/// <summary>Tests for the reply checks: reasoning content and thinking markers are writer errors (FR-011, FR-044, SC-011).</summary>
+/// <summary>Tests for the reply checks: reasoning content and thinking markers are writer errors.</summary>
 public sealed class ReasoningCheckTests : IDisposable
 {
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-reasoning-").FullName;
@@ -18,7 +18,7 @@ public sealed class ReasoningCheckTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
 
-    /// <summary>A fixture reply with <c>reasoning_content</c> through the real adapter gives a writer error (SC-011: 1 of 1).</summary>
+    /// <summary>A fixture reply with <c>reasoning_content</c> through the real adapter gives a writer error.</summary>
     [Fact]
     public async Task WriteAsync_ReplyWithReasoningContent_GivesReasoningErrorAsync()
     {
@@ -50,7 +50,7 @@ public sealed class ReasoningCheckTests : IDisposable
         Assert.Equal(WriterReplyStatus.Ok, reply.Status);
     }
 
-    /// <summary>Each thinking marker, in any case, gives a writer error (contracts/writer-request.md "Reply checks").</summary>
+    /// <summary>Each thinking marker, in any case, gives a writer error.</summary>
     /// <param name="marker">The marker in the reply text.</param>
     [Theory]
     [InlineData("<|think|>")]

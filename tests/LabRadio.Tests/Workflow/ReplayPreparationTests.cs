@@ -13,7 +13,7 @@ using LabRadio.Tests.Support;
 namespace LabRadio.Tests.Workflow;
 
 /// <summary>
-/// Preparation from a replay corpus (US5 independent test, SC-009: same results): a programme prepared against the fake writer in
+/// Preparation from a replay corpus (same results): a programme prepared against the fake writer in
 /// <c>live</c> mode records the corpus; 2 preparations in <c>replay</c> mode from the same items and that corpus give the same briefs,
 /// <c>GateResult</c>s and <c>RunningOrder</c> entries, with no request to the model server.
 /// </summary>

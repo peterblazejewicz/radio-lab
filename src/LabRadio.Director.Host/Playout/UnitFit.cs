@@ -6,7 +6,7 @@ using LabRadio.Contracts;
 namespace LabRadio.Director.Host.Playout;
 
 /// <summary>
-/// The fit check of a unit (FR-029; research.md R21 step 3): for each entry, its play limit (lead-in when due + seconds + the play
+/// The fit check of a unit: for each entry, its play limit (lead-in when due + seconds + the play
 /// margin) plus its <c>gap_after</c>; the unit plays only when now + that sum ≤ <c>hard_out_at</c>, so no entry ends after the hard out.
 /// </summary>
 internal static class UnitFit

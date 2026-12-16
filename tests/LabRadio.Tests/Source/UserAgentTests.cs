@@ -5,7 +5,7 @@ using LabRadio.Director.Host.Source;
 
 namespace LabRadio.Tests.Source;
 
-/// <summary>Tests for the User-Agent of the fetch etiquette (FR-002, FR-039, SC-017: unset info URL).</summary>
+/// <summary>Tests for the User-Agent of the fetch etiquette, including an unset info URL.</summary>
 public sealed class UserAgentTests
 {
     /// <summary>An unset info URL gives <c>LabRadio/&lt;major.minor.patch&gt;</c> with no comment; the revision is left out.</summary>

@@ -15,8 +15,8 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.Programme;
 
 /// <summary>
-/// Tests for the development trigger <c>POST /control/prepare</c> (FR-037, SC-018, SC-019; contracts/control-routes.md; research.md
-/// R24), with the test configuration: zone <c>Etc/UTC</c>, on air 06:00–22:00, slot 07:00, lead 15 min, minimum length 2 min.
+/// Tests for the development trigger <c>POST /control/prepare</c>, with the test configuration:
+/// zone <c>Etc/UTC</c>, on air 06:00–22:00, slot 07:00, lead 15 min, minimum length 2 min.
 /// </summary>
 public sealed class DevelopmentTriggerTests
 {
@@ -31,7 +31,7 @@ public sealed class DevelopmentTriggerTests
     private static readonly TimeSpan s_waitLimit = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// SC-018 (development <c>programme_id</c>): a trigger gives 202 with the day's id and sequence 1; the run's <c>start_at</c> is now and
+    /// Development <c>programme_id</c>: a trigger gives 202 with the day's id and sequence 1; the run's <c>start_at</c> is now and
     /// its <c>hard_out_at</c> the day's.
     /// </summary>
     [Fact]
@@ -54,7 +54,7 @@ public sealed class DevelopmentTriggerTests
         Assert.Equal((ProgrammeRig.Now, s_hardOut), (order.StartAt, order.HardOutAt));
     }
 
-    /// <summary>SC-018 (day's programme still airs): after a triggered run has aired, the day's scheduled programme prepares and airs.</summary>
+    /// <summary>Day's programme still airs: after a triggered run has aired, the day's scheduled programme prepares and airs.</summary>
     [Fact]
     public async Task PostPrepare_BeforeTheScheduledRun_LeavesTheDaysProgrammeToAirAsync()
     {
@@ -75,7 +75,7 @@ public sealed class DevelopmentTriggerTests
         Assert.All(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
     }
 
-    /// <summary>SC-018 (<c>played</c> items marked as aired): the items a triggered run played are not selected again.</summary>
+    /// <summary><c>played</c> items marked as aired: the items a triggered run played are not selected again.</summary>
     [Fact]
     public async Task PostPrepare_AfterATriggeredRunAired_SelectsOnlyItemsNotAiredAsync()
     {
@@ -98,7 +98,7 @@ public sealed class DevelopmentTriggerTests
         Assert.Equal(["https://feed.example/b"], order.Entries.SelectMany(e => e.RefIds).Distinct());
     }
 
-    /// <summary>SC-018 (second trigger refused as busy): a trigger while a programme is being prepared gives 409 busy.</summary>
+    /// <summary>Second trigger refused as busy: a trigger while a programme is being prepared gives 409 busy.</summary>
     [Fact]
     public async Task PostPrepare_WhileARunPrepares_GivesBusyAsync()
     {
@@ -118,7 +118,7 @@ public sealed class DevelopmentTriggerTests
         Assert.Equal(Busy, await second.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>SC-018: a trigger while a scheduled programme waits to air (running order written, before <c>start_at</c>) gives 409 busy.</summary>
+    /// <summary>A trigger while a scheduled programme waits to air (running order written, before <c>start_at</c>) gives 409 busy.</summary>
     [Fact]
     public async Task PostPrepare_WhileAProgrammeWaitsToAir_GivesBusyAsync()
     {
@@ -137,7 +137,7 @@ public sealed class DevelopmentTriggerTests
         Assert.Equal(Busy, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>SC-018: a trigger while a programme airs (playout waits in an entry gap) gives 409 busy.</summary>
+    /// <summary>A trigger while a programme airs (playout waits in an entry gap) gives 409 busy.</summary>
     [Fact]
     public async Task PostPrepare_WhileAProgrammeAirs_GivesBusyAsync()
     {
@@ -158,7 +158,7 @@ public sealed class DevelopmentTriggerTests
     }
 
     /// <summary>
-    /// Research.md R24: a running order of an earlier run that the playout start-up scan adopts holds the programme gate; a trigger gives
+    /// A running order of an earlier run that the playout start-up scan adopts holds the programme gate; a trigger gives
     /// 409 busy until playout ends that programme, then 202.
     /// </summary>
     [Fact]
@@ -184,7 +184,7 @@ public sealed class DevelopmentTriggerTests
     }
 
     /// <summary>
-    /// SC-019 (trigger outside the on-air hours): before <c>OnAirStart</c> and from <c>OnAirEnd</c> on a trigger gives 409 off_air; at
+    /// Trigger outside the on-air hours: before <c>OnAirStart</c> and from <c>OnAirEnd</c> on a trigger gives 409 off_air; at
     /// <c>OnAirStart</c> it starts.
     /// </summary>
     /// <param name="hour">The hour of now.</param>
@@ -208,7 +208,7 @@ public sealed class DevelopmentTriggerTests
         Assert.Equal(body, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>SC-019 (development run writes no last good bulletin): a triggered run that ends ready leaves no last good bulletin.</summary>
+    /// <summary>Development run writes no last good bulletin: a triggered run that ends ready leaves no last good bulletin.</summary>
     [Fact]
     public async Task PostPrepare_RunEndsReady_WritesNoLastGoodBulletinAsync()
     {
@@ -227,7 +227,7 @@ public sealed class DevelopmentTriggerTests
         Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "news", "last-good-bulletin.json")));
     }
 
-    /// <summary>Contracts/control-routes.md: a non-loopback and a missing remote address each give 403 with no body.</summary>
+    /// <summary>A non-loopback and a missing remote address each give 403 with no body.</summary>
     /// <param name="address">The remote address, or null for none.</param>
     [Theory]
     [InlineData("192.0.2.10")]
@@ -247,7 +247,7 @@ public sealed class DevelopmentTriggerTests
         Assert.Empty(rig.Model.Requests);
     }
 
-    /// <summary>Contracts/control-routes.md: a missing or wrong control token gives 401.</summary>
+    /// <summary>A missing or wrong control token gives 401.</summary>
     /// <param name="credential">The bearer credential, or null for no header.</param>
     [Theory]
     [InlineData("wrong-token")]
@@ -266,7 +266,7 @@ public sealed class DevelopmentTriggerTests
     }
 
     /// <summary>
-    /// Contracts/control-routes.md: any other failure (here the as-run log cannot be written) gives 500 with no body and frees the
+    /// Any other failure (here the as-run log cannot be written) gives 500 with no body and frees the
     /// programme gate, so the next trigger starts.
     /// </summary>
     [Fact]
@@ -290,7 +290,7 @@ public sealed class DevelopmentTriggerTests
     }
 
     /// <summary>
-    /// Contracts/control-routes.md "Rules": a trigger inside the on-air hours when now + lead is later than <c>hard_out_at</c> −
+    /// A trigger inside the on-air hours when now + lead is later than <c>hard_out_at</c> −
     /// <c>MinimumLength</c> (21:50 + 15 min &gt; 21:58) gives 202 started, starts no run, writes no running order and no counter, and records
     /// one skip <c>missed_slot</c> under the development id.
     /// </summary>

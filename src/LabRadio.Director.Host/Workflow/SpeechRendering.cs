@@ -6,7 +6,7 @@ using LabRadio.Director.Host.Speech;
 
 namespace LabRadio.Director.Host.Workflow;
 
-/// <summary>One rendering of a text: <c>speak</c>, then the download of its WAV into <c>audio/</c> (research.md R19).</summary>
+/// <summary>One rendering of a text: <c>speak</c>, then the download of its WAV into <c>audio/</c>.</summary>
 internal static class SpeechRendering
 {
     /// <summary>Renders a text and stores its WAV; the M0 client and downloader carry their own single retries.</summary>

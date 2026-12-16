@@ -16,7 +16,7 @@ internal enum ProgrammeStatus
 }
 
 /// <summary>
-/// The only workflow output (data-model.md "Workflow messages", research.md R4). Only the factories create one, so a skipped outcome
+/// The only workflow output. Only the factories create one, so a skipped outcome
 /// always carries its reason.
 /// </summary>
 internal sealed record ProgrammeOutcome

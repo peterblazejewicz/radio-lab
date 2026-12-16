@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Speech.Host.Configuration;
 
-/// <summary>The settings of the speech host (contracts/configuration.md "Speech host"). Failures name the key, never the value.</summary>
+/// <summary>The settings of the speech host. Failures name the key, never the value.</summary>
 internal sealed class SpeechSettings
 {
     public const string PublicBaseUrlKey = "LabRadio:PublicBaseUrl";
@@ -27,7 +27,7 @@ internal sealed class SpeechSettings
     /// <summary>Gets the <c>espeak-ng-data</c> folder.</summary>
     public string EspeakDataDir { get; private set; } = string.Empty;
 
-    /// <summary>Gets the voice id, 0-10; sherpa-onnx replaces an out-of-range id silently (research.md R5).</summary>
+    /// <summary>Gets the voice id, 0-10; sherpa-onnx replaces an out-of-range id silently.</summary>
     public int Sid { get; private set; }
 
     /// <summary>Gets the speed, 0.5-2.0.</summary>

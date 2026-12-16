@@ -11,7 +11,7 @@ using OpenTelemetry.Trace;
 namespace LabRadio.Tests.Telemetry;
 
 /// <summary>
-/// Tests for the trace and the logs of one preparation run (FR-040, SC-018; research.md R27). Activity listeners are process-wide, so
+/// Tests for the trace and the logs of one preparation run. Activity listeners are process-wide, so
 /// every host's exporter also sees the <c>prepare_programme</c> roots of other tests: each test runs its own programme id, selects its
 /// root by that <c>programme_id</c> tag, and the class runs alone.
 /// </summary>
@@ -19,7 +19,7 @@ namespace LabRadio.Tests.Telemetry;
 public sealed class ProgrammeTraceTests
 {
 
-    /// <summary>One <c>prepare_programme</c> trace is tagged with the run's <c>programme_id</c>, and the run's logs carry it (SC-018: logs and trace carry <c>programme_id</c>).</summary>
+    /// <summary>One <c>prepare_programme</c> trace is tagged with the run's <c>programme_id</c>, and the run's logs carry it.</summary>
     [Fact]
     public async Task RunAsync_OneRun_TraceAndLogsCarryTheProgrammeIdAsync()
     {
@@ -46,7 +46,8 @@ public sealed class ProgrammeTraceTests
             r => r.Category.StartsWith("LabRadio.Director.Host.Writer.", StringComparison.Ordinal) || r.Category.StartsWith("LabRadio.Director.Host.Workflow.", StringComparison.Ordinal));
     }
 
-    /// <summary>The run's trace holds the workflow, the writer <c>invoke_agent</c> and <c>chat</c> spans and the <c>speak</c> spans as children (SC-018).</summary>
+    /// <summary>The run's trace holds the workflow, the writer <c>invoke_agent</c> and <c>chat</c>
+    /// spans and the <c>speak</c> spans as children.</summary>
     [Fact]
     public async Task RunAsync_OneRun_TraceHoldsWriterAndSpeakSpansAsync()
     {

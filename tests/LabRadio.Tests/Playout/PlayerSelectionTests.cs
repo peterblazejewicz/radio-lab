@@ -8,7 +8,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Playout;
 
-/// <summary>Tests for the choice of the audio player by OS (FR-016, research.md R7).</summary>
+/// <summary>Tests for the choice of the audio player by OS.</summary>
 public sealed class PlayerSelectionTests : IAsyncLifetime
 {
     private FakeSpeechServer _server = null!;

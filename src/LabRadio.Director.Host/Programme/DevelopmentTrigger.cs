@@ -8,7 +8,7 @@ using LabRadio.Contracts;
 namespace LabRadio.Director.Host.Programme;
 
 /// <summary>
-/// The development trigger <c>POST /control/prepare</c> (FR-037, contracts/control-routes.md): behind the control token and from a
+/// The development trigger <c>POST /control/prepare</c>: behind the control token and from a
 /// loopback remote address only, it starts one development run of the current on-air day when the programme gate is free.
 /// </summary>
 internal static class DevelopmentTrigger

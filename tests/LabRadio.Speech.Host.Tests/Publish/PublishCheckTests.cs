@@ -6,7 +6,7 @@ using System.Text;
 
 namespace LabRadio.Speech.Host.Tests.Publish;
 
-/// <summary>Publish check of the speech host (FR-024, research.md R13).</summary>
+/// <summary>Publish check of the speech host.</summary>
 public sealed class PublishCheckTests : IDisposable
 {
     private readonly string _output = Directory.CreateTempSubdirectory("labradio-publish-").FullName;
@@ -84,7 +84,7 @@ public sealed class PublishCheckTests : IDisposable
         return [.. needles];
     }
 
-    // The NuGet global packages folder is a local path too (AGENTS.md rule 4.1): NUGET_PACKAGES, else the user-profile default.
+    // The NuGet global packages folder is a local path too (no absolute path in a tracked file): NUGET_PACKAGES, else the user-profile default.
     private static string NuGetPackageRoot() =>
         Path.TrimEndingDirectorySeparator(Environment.GetEnvironmentVariable("NUGET_PACKAGES") is { Length: > 0 } root
             ? root

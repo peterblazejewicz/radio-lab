@@ -9,7 +9,7 @@ using LabRadio.Speech.Host.Tests.Support;
 
 namespace LabRadio.Speech.Host.Tests.Storage;
 
-/// <summary>Tests for the synthesis profile, the audio key and the store (data-model.md).</summary>
+/// <summary>Tests for the synthesis profile, the audio key and the store.</summary>
 public sealed class AudioStoreTests : IDisposable
 {
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-store-").FullName;

@@ -7,7 +7,7 @@ using OpenTelemetry.Logs;
 
 namespace LabRadio.Tests.ServiceDefaults;
 
-/// <summary>Tests that exported logs carry the attributes of their logger scope (FR-040; research.md R27).</summary>
+/// <summary>Tests that exported logs carry the attributes of their logger scope.</summary>
 public sealed class TelemetryLogScopeTests : IDisposable
 {
     private const string ProgrammeIdAttribute = "programme_id";

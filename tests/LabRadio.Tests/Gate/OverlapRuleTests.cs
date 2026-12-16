@@ -7,7 +7,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Gate;
 
-/// <summary>Tests for the overlap rule of the restatement gate (FR-016, SC-003 overlap).</summary>
+/// <summary>Tests for the overlap rule of the restatement gate.</summary>
 public sealed class OverlapRuleTests
 {
     private const string Title = "The town will cut bus fares for older riders from spring";

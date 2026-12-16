@@ -3,7 +3,7 @@
 
 namespace LabRadio.Contracts;
 
-/// <summary>The running order of one programme (data-model.md "RunningOrder").</summary>
+/// <summary>The running order of one programme.</summary>
 /// <param name="ProgrammeId"><c>yyyy-MM-dd</c>, or <c>yyyy-MM-dd.&lt;n&gt;</c> for a development run.</param>
 /// <param name="StartAt">The programme start.</param>
 /// <param name="HardOutAt">The hard out; later than <paramref name="StartAt"/>.</param>

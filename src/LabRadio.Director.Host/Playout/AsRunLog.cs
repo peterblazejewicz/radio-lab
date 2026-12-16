@@ -7,7 +7,7 @@ using LabRadio.Director.Host.Storage;
 namespace LabRadio.Director.Host.Playout;
 
 /// <summary>
-/// The only writer of <c>as-run/as-run.jsonl</c> (FR-032; research.md R22): one <c>ended</c> line per call, under one lock.
+/// The only writer of <c>as-run/as-run.jsonl</c>: one <c>ended</c> line per call, under one lock.
 /// A programme has either one record per entry or one programme-level record, never both.
 /// </summary>
 /// <param name="paths">The state-root paths.</param>

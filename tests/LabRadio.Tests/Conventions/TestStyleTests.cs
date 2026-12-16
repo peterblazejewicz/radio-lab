@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace LabRadio.Tests.Conventions;
 
 /// <summary>
-/// Reads C# test source text and reports breaches of the constitution test style.
+/// Reads C# test source text and reports breaches of the test style rule.
 /// Known limits: text-based, so a test attribute inside a comment or string counts as a test, and nested classes,
 /// expression-bodied tests and several attributes on one line are not handled.
 /// </summary>
@@ -139,7 +139,7 @@ internal static class TestStyleScanner
     }
 }
 
-/// <summary>Enforces the test style of the constitution on every test source file.</summary>
+/// <summary>Enforces the test style rule on every test source file.</summary>
 public sealed class TestStyleTests
 {
     private static readonly string[] s_full = ["Arrange", "Act", "Assert"];

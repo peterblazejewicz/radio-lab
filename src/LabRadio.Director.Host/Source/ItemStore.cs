@@ -8,7 +8,7 @@ using LabRadio.Director.Host.Storage;
 namespace LabRadio.Director.Host.Source;
 
 /// <summary>
-/// The item store <c>source/&lt;feed_id&gt;/items.json</c> (FR-001, research.md R13): merged by <c>item_id</c>, first copy kept,
+/// The item store <c>source/&lt;feed_id&gt;/items.json</c>: merged by <c>item_id</c>, first copy kept,
 /// written atomically. The source service is its one writer. No pruning in M1.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>

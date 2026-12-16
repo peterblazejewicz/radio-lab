@@ -17,7 +17,7 @@ using OpenAI.Chat;
 
 namespace LabRadio.Tests.Writer;
 
-/// <summary>Tests for the writer agent: the chat request and the retry rules (FR-009, FR-013; contracts/writer-request.md).</summary>
+/// <summary>Tests for the writer agent: the chat request and the retry rules.</summary>
 public sealed class WriterAgentTests : IDisposable
 {
     private const string Instructions =
@@ -74,7 +74,7 @@ public sealed class WriterAgentTests : IDisposable
         Assert.False(root.TryGetProperty("tools", out _));
     }
 
-    /// <summary>Each item gets a new session: the second request holds no history of the first (FR-009).</summary>
+    /// <summary>Each item gets a new session: the second request holds no history of the first.</summary>
     [Fact]
     public async Task WriteAsync_TwoItems_SendsNoHistoryAsync()
     {
@@ -94,7 +94,7 @@ public sealed class WriterAgentTests : IDisposable
         Assert.Equal("Title: Market opens a new hall", ContentText(messages[1]));
     }
 
-    /// <summary>Pinned first: a refused connection surfaces as <see cref="ClientResultException"/> with status 0 (research.md R5).</summary>
+    /// <summary>Pinned first: a refused connection surfaces as <see cref="ClientResultException"/> with status 0.</summary>
     [Fact]
     public async Task GetResponseAsync_RefusedConnection_ThrowsClientResultExceptionWithStatusZeroAsync()
     {
@@ -215,8 +215,8 @@ public sealed class WriterAgentTests : IDisposable
     }
 
     /// <summary>
-    /// The retry of FR-013 reuses the replay key as the idempotency key: both attempts log the same key, the corpus keeps it with the one
-    /// answered call, and no request to the model server carries it (research.md R12).
+    /// The retry reuses the replay key as the idempotency key: both attempts log the same key, the corpus keeps it with the one
+    /// answered call, and no request to the model server carries it.
     /// </summary>
     [Fact]
     public async Task WriteAsync_RetryAfterNoResponse_ReusesTheReplayKeyAsync()

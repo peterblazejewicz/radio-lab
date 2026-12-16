@@ -7,7 +7,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Playout;
 
-/// <summary>Shutdown of playout during air (FR-045, SC-019: SIGTERM during air), through the PipeWire player and a fake process runner.</summary>
+/// <summary>Shutdown of playout during air, through the PipeWire player and a fake process runner.</summary>
 public sealed class PlayoutShutdownTests
 {
     /// <summary>

@@ -15,7 +15,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.EndToEnd;
 
 /// <summary>
-/// The first bulletin end to end (FR-001, FR-028, FR-037; implementation strategy "Stop and validate"): the feed source reads the fake
+/// The first bulletin end to end: the feed source reads the fake
 /// feed, a development trigger prepares through the fake model and speech servers, and playout airs it on a scripted player; a
 /// <see cref="FakeTimeProvider"/> driven by <see cref="ClockPump"/> is the only clock.
 /// </summary>

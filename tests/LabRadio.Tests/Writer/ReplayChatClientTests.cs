@@ -16,7 +16,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.Writer;
 
 /// <summary>
-/// Tests for the replay client and the <c>replay</c> mode (US5 scenarios 2 and 3, FR-038, SC-009: replay miss): writer calls are answered
+/// Tests for the replay client and the <c>replay</c> mode: writer calls are answered
 /// only from <c>replay/writer.jsonl</c>, the last record per key wins, a miss is a writer error, and no request leaves the host.
 /// </summary>
 public sealed class ReplayChatClientTests : IDisposable
@@ -36,7 +36,7 @@ public sealed class ReplayChatClientTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
 
-    /// <summary>Scenario 2: a recorded key gives the recorded reply text and finish reason, with no reasoning content.</summary>
+    /// <summary>A recorded key gives the recorded reply text and finish reason, with no reasoning content.</summary>
     [Fact]
     public async Task GetResponseAsync_RecordedKey_GivesTheRecordedResponseAsync()
     {
@@ -91,7 +91,7 @@ public sealed class ReplayChatClientTests : IDisposable
         Assert.Equal("The last reply.", response.Text);
     }
 
-    /// <summary>Scenario 3: a key with no record throws <see cref="ReplayMissException"/> that names the key.</summary>
+    /// <summary>A key with no record throws <see cref="ReplayMissException"/> that names the key.</summary>
     [Fact]
     public async Task GetResponseAsync_KeyWithNoRecord_ThrowsReplayMissAsync()
     {
@@ -108,7 +108,7 @@ public sealed class ReplayChatClientTests : IDisposable
         Assert.Equal(FerryKey, miss.Key);
     }
 
-    /// <summary>Scenario 2 through the writer agent in <c>replay</c> mode: the recorded reply, and 0 requests reach the model server.</summary>
+    /// <summary>Through the writer agent in <c>replay</c> mode: the recorded reply, and 0 requests reach the model server.</summary>
     [Fact]
     public async Task WriteAsync_ReplayModeRecordedKey_SendsNoRequestAsync()
     {
@@ -130,7 +130,7 @@ public sealed class ReplayChatClientTests : IDisposable
         Assert.Single(await File.ReadAllLinesAsync(Path.Combine(this._stateRoot, "replay", "writer.jsonl"), TestContext.Current.CancellationToken));
     }
 
-    /// <summary>In <c>replay</c> mode the news executor waits for no model server health check (research.md R12).</summary>
+    /// <summary>In <c>replay</c> mode the news executor waits for no model server health check.</summary>
     [Fact]
     public async Task HandleAsync_ReplayMode_WaitsForNoHealthCheckAsync()
     {
@@ -151,7 +151,7 @@ public sealed class ReplayChatClientTests : IDisposable
         Assert.Empty(rig.Model.Requests);
     }
 
-    /// <summary>Scenario 3 through the news executor: a miss is a writer error that drops the item; it never falls back to a live call (1 of 1).</summary>
+    /// <summary>Through the news executor: a miss is a writer error that drops the item; it never falls back to a live call (1 of 1).</summary>
     [Fact]
     public async Task HandleAsync_ReplayModeKeyWithNoRecord_DropsTheItemWithNoLiveCallAsync()
     {

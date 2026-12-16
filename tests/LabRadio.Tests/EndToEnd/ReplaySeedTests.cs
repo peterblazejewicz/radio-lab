@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace LabRadio.Tests.EndToEnd;
 
 /// <summary>
-/// The replay seed of the workstation replay run (quickstart.md §2, US5): invented items in the item store and one replay record per
+/// The replay seed of the workstation replay run: invented items in the item store and one replay record per
 /// item, keyed as the <c>replay</c> writer client looks them up. The explicit case seeds the state root of the environment.
 /// </summary>
 public sealed class ReplaySeedTests : IDisposable
@@ -64,7 +64,7 @@ public sealed class ReplaySeedTests : IDisposable
     }
 
     /// <summary>
-    /// Seeds the state root of <c>LabRadio__StateRoot</c> for the model file of <c>LabRadio__Writer__ModelFile</c> (quickstart.md §2).
+    /// Seeds the state root of <c>LabRadio__StateRoot</c> for the model file of <c>LabRadio__Writer__ModelFile</c>.
     /// Run only on request: <c>dotnet test --project tests/LabRadio.Tests -- --filter-method *SeedAsync_EnvironmentStateRoot* --explicit only</c>.
     /// </summary>
     [Fact(Explicit = true)]

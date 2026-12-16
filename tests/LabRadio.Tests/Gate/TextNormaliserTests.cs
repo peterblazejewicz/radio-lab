@@ -5,7 +5,7 @@ using LabRadio.Director.Host.Gate;
 
 namespace LabRadio.Tests.Gate;
 
-/// <summary>Tests for the shared text normaliser of the restatement gate (research.md R10, SC-003).</summary>
+/// <summary>Tests for the shared text normaliser of the restatement gate.</summary>
 public sealed class TextNormaliserTests
 {
     /// <summary>Full-width letters fold to their ASCII forms (NFKC).</summary>
@@ -38,7 +38,7 @@ public sealed class TextNormaliserTests
         Assert.Equal("Kato's", part.Original);
     }
 
-    /// <summary>The macron fold gives "tokyo" for "Tōkyō"; it needs ICU and fails under invariant globalisation (SC-003, constitution IV).</summary>
+    /// <summary>The macron fold gives "tokyo" for "Tōkyō"; it needs ICU and fails under invariant globalisation.</summary>
     [Fact]
     public void Parts_MacronVowels_FoldToPlainVowelsWithIcu()
     {

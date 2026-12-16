@@ -6,7 +6,7 @@ using LabRadio.Tests.Fakes;
 
 namespace LabRadio.Tests.Startup;
 
-/// <summary>Tests for the Linux clock-sync probe through a fake process runner (FR-036; research.md R25).</summary>
+/// <summary>Tests for the Linux clock-sync probe through a fake process runner.</summary>
 public sealed class TimedatectlTimeSyncProbeTests
 {
     /// <summary>

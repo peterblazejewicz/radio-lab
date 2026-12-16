@@ -10,7 +10,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Source;
 
-/// <summary>Tests for the RSS 1.0 reader (FR-001, research.md R13; data-model.md "FeedItem").</summary>
+/// <summary>Tests for the RSS 1.0 reader.</summary>
 public sealed class FeedReaderTests
 {
     private const string FeedId = "mainichi-en";

@@ -8,7 +8,7 @@ using LabRadio.Speech.Host.Assets;
 
 namespace LabRadio.Speech.Host.Tests.Assets;
 
-/// <summary>Tests for the start-up asset check (FR-013, contracts/asset-manifest.md).</summary>
+/// <summary>Tests for the start-up asset check.</summary>
 public sealed class AssetCheckTests : IDisposable
 {
     private static readonly string[] s_modelFiles = ["model.onnx", "voices.bin", "tokens.txt", "LICENSE"];

@@ -11,7 +11,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Programme;
 
-/// <summary>Tests for the speech readiness check at the start of preparation (FR-047, SC-019: speech host not ready; research.md R19).</summary>
+/// <summary>Tests for the speech readiness check at the start of preparation.</summary>
 public sealed class SpeechReadinessTests
 {
     /// <summary>The agent card route, called with the control token, answers 200: ready.</summary>

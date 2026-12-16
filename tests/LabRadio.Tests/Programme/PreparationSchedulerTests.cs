@@ -14,7 +14,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.Programme;
 
 /// <summary>
-/// Tests for the daily scheduler (US4 scenarios 1, 5 and 6, FR-033, FR-037, SC-008 cases 1 and 4, SC-019; research.md R23), with the
+/// Tests for the daily scheduler, with the
 /// test configuration: zone <c>Etc/UTC</c>, on air 06:00–22:00, slot 07:00, lead 15 min, minimum length 2 min.
 /// </summary>
 public sealed class PreparationSchedulerTests
@@ -26,7 +26,7 @@ public sealed class PreparationSchedulerTests
     private static readonly TimeSpan s_waitLimit = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Scenario 1: at the slot time minus the lead (06:45) one run starts for the day's <c>programme_id</c>, with its <c>start_at</c> and
+    /// At the slot time minus the lead (06:45) one run starts for the day's <c>programme_id</c>, with its <c>start_at</c> and
     /// <c>hard_out_at</c>; nothing starts before.
     /// </summary>
     [Fact]
@@ -53,7 +53,7 @@ public sealed class PreparationSchedulerTests
     }
 
     /// <summary>
-    /// Scenario 5, SC-008 case 1: when now + lead is later than <c>hard_out_at</c> − <c>MinimumLength</c> (21:58), no run starts and one skip
+    /// When now + lead is later than <c>hard_out_at</c> − <c>MinimumLength</c> (21:58), no run starts and one skip
     /// <c>missed_slot</c> is recorded, also for a host that starts after <c>hard_out_at</c>; the scheduler then waits for the next day.
     /// </summary>
     /// <param name="hour">The start hour.</param>
@@ -111,7 +111,7 @@ public sealed class PreparationSchedulerTests
     }
 
     /// <summary>
-    /// Scenario 6, SC-008 case 4: with a programme-level record for the day, the host starts no run, re-runs nothing and writes no
+    /// With a programme-level record for the day, the host starts no run, re-runs nothing and writes no
     /// second skip; it waits for the next day.
     /// </summary>
     [Fact]
@@ -135,7 +135,7 @@ public sealed class PreparationSchedulerTests
     }
 
     /// <summary>
-    /// FR-037, SC-019 (scheduled preparation waits): the scheduled preparation that falls due (06:45) while a development programme airs
+    /// Scheduled preparation waits: the scheduled preparation that falls due (06:45) while a development programme airs
     /// waits for the programme gate; it starts, under the <c>missed_slot</c> check, only after playout ended the development programme.
     /// </summary>
     [Fact]
@@ -173,7 +173,7 @@ public sealed class PreparationSchedulerTests
     }
 
     /// <summary>
-    /// FR-045, SC-019: the host stop cancels a scheduled run through <c>ApplicationStopping</c> before it stops the scheduler; the scheduler
+    /// The host stop cancels a scheduled run through <c>ApplicationStopping</c> before it stops the scheduler; the scheduler
     /// ends as on a stop, with no failure log. A test service that stops before the scheduler waits for the scheduler's loop to end.
     /// </summary>
     [Fact]

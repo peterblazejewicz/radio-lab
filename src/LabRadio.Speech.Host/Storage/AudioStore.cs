@@ -8,8 +8,8 @@ using System.Text;
 namespace LabRadio.Speech.Host.Storage;
 
 /// <summary>
-/// Stored audio under <c>&lt;state root&gt;/speech/audio/&lt;id&gt;.wav</c> (data-model.md "Audio key and stored
-/// audio"): 24 kHz mono 16-bit PCM, written as <c>&lt;id&gt;.part</c> and then renamed. Callers pass validated ids.
+/// Stored audio under <c>&lt;state root&gt;/speech/audio/&lt;id&gt;.wav</c>: 24 kHz mono 16-bit
+/// PCM, written as <c>&lt;id&gt;.part</c> and then renamed. Callers pass validated ids.
 /// </summary>
 internal sealed class AudioStore
 {

@@ -4,7 +4,7 @@
 namespace LabRadio.Director.Host.Source;
 
 /// <summary>
-/// The canonical <c>item_id</c> (FR-001; data-model.md <c>FeedItem.item_id</c>): <c>rdf:about</c>, else <c>link</c>, as an absolute
+/// The canonical <c>item_id</c>: <c>rdf:about</c>, else <c>link</c>, as an absolute
 /// <c>http</c> or <c>https</c> URI with scheme and host in lower case and the fragment removed. Other schemes are not ids: on Linux a
 /// root-relative path parses as an absolute <c>file</c> URI.
 /// </summary>

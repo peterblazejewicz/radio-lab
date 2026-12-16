@@ -25,7 +25,7 @@ internal enum NumberKind
 internal sealed record NumberValue(NumberKind Kind, decimal Value, string Span, bool Exempt);
 
 /// <summary>
-/// The numbers rule of the restatement gate (FR-015, research.md R10): every number of the output that is not exempt must be
+/// The numbers rule of the restatement gate: every number of the output that is not exempt must be
 /// a source value of the same kind. Currency signs and unit words are ignored.
 /// </summary>
 internal static partial class NumberRule

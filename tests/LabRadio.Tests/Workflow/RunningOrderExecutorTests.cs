@@ -9,7 +9,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Workflow;
 
-/// <summary>Tests for <c>RunningOrderExecutor</c> (FR-020, FR-025 to FR-027, FR-030, FR-048; research.md R19, R20).</summary>
+/// <summary>Tests for <c>RunningOrderExecutor</c>.</summary>
 public sealed class RunningOrderExecutorTests
 {
     private const string IdentText = "This is Lab Radio calling, read by Kokoro, a synthetic voice.";
@@ -64,7 +64,7 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal(new PhraseEntry(order.Entries[5].AudioKey, 0.5), signOff);
     }
 
-    /// <summary>With the speech host down, the ident and the sign-off come from the phrase index (SC-017: ident and sign-off from the phrase index).</summary>
+    /// <summary>With the speech host down, the ident and the sign-off come from the phrase index.</summary>
     [Fact]
     public async Task HandleAsync_SpeechDown_TakesIdentAndSignOffFromThePhraseIndexAsync()
     {
@@ -84,7 +84,7 @@ public sealed class RunningOrderExecutorTests
         Assert.Empty(rig.Speech.Calls);
     }
 
-    /// <summary>An ident neither rendered nor in the phrase index gives no running order and <c>ident_unavailable</c> (SC-017: missing ident).</summary>
+    /// <summary>An ident neither rendered nor in the phrase index gives no running order and <c>ident_unavailable</c>.</summary>
     /// <param name="speechReady">Whether the speech host is ready; when it is, <c>speak</c> fails.</param>
     [Theory]
     [InlineData(false)]
@@ -103,7 +103,7 @@ public sealed class RunningOrderExecutorTests
         Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
     }
 
-    /// <summary>A missing sign-off is left out; the running order is written and its last entry has no gap (SC-017: missing sign-off).</summary>
+    /// <summary>A missing sign-off is left out; the running order is written and its last entry has no gap.</summary>
     [Fact]
     public async Task HandleAsync_NoSignOff_WritesTheRunningOrderWithoutItAsync()
     {
@@ -122,7 +122,7 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal(0, order.Entries[^1].GapAfter);
     }
 
-    /// <summary>An exception gives <c>running_order_failed</c> (SC-017: exception).</summary>
+    /// <summary>An exception gives <c>running_order_failed</c>.</summary>
     [Fact]
     public async Task HandleAsync_WriteFails_SkipsRunningOrderFailedAsync()
     {
@@ -138,7 +138,7 @@ public sealed class RunningOrderExecutorTests
     }
 
     /// <summary>
-    /// A <c>Programme:RunningOrderBudget</c> overrun gives <c>running_order_failed</c> (SC-017: budget overrun). Each call budget is shorter
+    /// A <c>Programme:RunningOrderBudget</c> overrun gives <c>running_order_failed</c>. Each call budget is shorter
     /// than the running-order budget, so the overrun comes from two stalled download attempts of the ident in a row.
     /// </summary>
     [Fact]
@@ -167,7 +167,7 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.RunningOrderFailed), outcome);
     }
 
-    /// <summary>Omitted news gives no running order and <c>news_omitted</c>, also with a missing ident (FR-026; SC-019: omitted news with a missing ident).</summary>
+    /// <summary>Omitted news gives no running order and <c>news_omitted</c>, also with a missing ident.</summary>
     /// <param name="speechReady">Whether the speech host is ready; when it is not, no ident exists.</param>
     [Theory]
     [InlineData(true)]

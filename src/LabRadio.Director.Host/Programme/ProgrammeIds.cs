@@ -6,7 +6,7 @@ using System.Globalization;
 namespace LabRadio.Director.Host.Programme;
 
 /// <summary>
-/// Programme ids (data-model.md <c>RunningOrder.programme_id</c>, research.md R23): <c>yyyy-MM-dd</c>, the UTC date of the programme's
+/// Programme ids: <c>yyyy-MM-dd</c>, the UTC date of the programme's
 /// <c>start_at</c>, or <c>yyyy-MM-dd.&lt;n&gt;</c> for a development run, n from 1.
 /// </summary>
 internal static class ProgrammeIds

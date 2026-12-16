@@ -6,9 +6,10 @@ using Microsoft.Extensions.AI;
 namespace LabRadio.Director.Host.Writer;
 
 /// <summary>
-/// The <c>live</c> writer client (FR-038, research.md R12): passes each call to the model server adapter and appends one
-/// <see cref="ReplayRecord"/> per answered call to <c>replay/writer.jsonl</c>, of which it is the only writer. A failed write propagates
-/// (FR-038). The writer calls the agent's non-streaming run, which calls <see cref="GetResponseAsync"/> only; a streaming call is refused,
+/// The <c>live</c> writer client: passes each call to the model server adapter and appends one
+/// <see cref="ReplayRecord"/> per answered call to <c>replay/writer.jsonl</c>, of which it is the
+/// only writer. A failed write propagates. The writer calls the agent's non-streaming run, which
+/// calls <see cref="GetResponseAsync"/> only; a streaming call is refused,
 /// so no call goes unrecorded.
 /// </summary>
 /// <param name="inner">The model server adapter.</param>

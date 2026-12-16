@@ -71,8 +71,8 @@ internal sealed record FeedRequest(string Scheme, string Host, string Path, IRea
 }
 
 /// <summary>
-/// A feed server on loopback Kestrel over HTTPS with a self-signed certificate made in the test, plus one plain HTTP listener
-/// (research.md R30). It serves the fixture feed as <c>text/html</c> at <c>/rss</c> and an allow-all <c>robots.txt</c> by default;
+/// A feed server on loopback Kestrel over HTTPS with a self-signed certificate made in the test, plus one plain HTTP listener.
+/// It serves the fixture feed as <c>text/html</c> at <c>/rss</c> and an allow-all <c>robots.txt</c> by default;
 /// scripted answers per path give statuses, <c>Retry-After</c>, validators, redirects, gzip, holds and aborts. It records every
 /// request with its headers and the most requests in flight at once.
 /// </summary>

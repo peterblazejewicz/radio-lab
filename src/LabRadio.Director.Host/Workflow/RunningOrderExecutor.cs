@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
-/// <c>RunningOrderExecutor</c> (FR-025 to FR-027, research.md R20): ident, news units and sign-off into the running order, under
+/// <c>RunningOrderExecutor</c>: ident, news units and sign-off into the running order, under
 /// <c>Programme:RunningOrderBudget</c>. Every failure ends as a skipped <see cref="ProgrammeOutcome"/>.
 /// </summary>
 /// <param name="id">The executor id.</param>
@@ -34,10 +34,10 @@ internal sealed class RunningOrderExecutor(
     TimeProvider time,
     ILogger<RunningOrderExecutor> logger) : Executor<SegmentResult, ProgrammeOutcome>(id)
 {
-    /// <summary>The station ident (FR-020).</summary>
+    /// <summary>The station ident.</summary>
     public const string Ident = "This is Lab Radio calling, read by Kokoro, a synthetic voice.";
 
-    /// <summary>The sign-off (FR-020).</summary>
+    /// <summary>The sign-off.</summary>
     public const string SignOff = "This is Lab Radio. That is the end of today's programme.";
 
     private readonly ProgrammeSettings _programme = programme.Value;
@@ -54,7 +54,7 @@ internal sealed class RunningOrderExecutor(
             ?? throw new InvalidOperationException("No programme window in workflow state.");
         try
         {
-            // Omitted news is decided before any ident work, so a missing ident cannot change the reason (FR-048).
+            // Omitted news is decided before any ident work, so a missing ident cannot change the reason.
             if (message.Status == SegmentStatus.Omitted)
             {
                 return ProgrammeOutcome.Skipped(window.ProgrammeId, AsRunReason.NewsOmitted);

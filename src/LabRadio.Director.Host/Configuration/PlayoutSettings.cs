@@ -6,7 +6,7 @@ using System.Globalization;
 namespace LabRadio.Director.Host.Configuration;
 
 /// <summary>
-/// The playout settings of M1 (contracts/configuration.md "playout"); the M0 lead-in, margin and sink stay in
+/// The playout settings of M1; the M0 lead-in, margin and sink stay in
 /// <see cref="DirectorSettings"/>. Failures name the key, never the value.
 /// </summary>
 internal sealed class PlayoutSettings
@@ -34,7 +34,7 @@ internal sealed class PlayoutSettings
     /// <summary>Gets the idle gap from which the lead-in is played again (0 to 60 s; 0 = before every entry).</summary>
     public TimeSpan IdleGapLimit { get; private set; }
 
-    /// <summary>Gets the gain of speech entries (−40 to 0 dB; a positive value stops start-up, FR-030).</summary>
+    /// <summary>Gets the gain of speech entries (−40 to 0 dB; a positive value stops start-up).</summary>
     public double SpeechGainDb { get; private set; }
 
     /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>

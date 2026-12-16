@@ -8,7 +8,7 @@ using LabRadio.Director.Host.Storage;
 
 namespace LabRadio.Director.Host.News;
 
-/// <summary>The last good bulletin (data-model.md <c>LastGoodBulletin</c>); its <c>audio_key</c>s are kept from pruning.</summary>
+/// <summary>The last good bulletin; its <c>audio_key</c>s are kept from pruning.</summary>
 /// <param name="BuildTime">When the ready run ended.</param>
 /// <param name="ProgrammeId">The programme id of the run.</param>
 /// <param name="DateLine">Its own date line text.</param>
@@ -26,18 +26,18 @@ internal sealed record LastGoodBulletin(
     IReadOnlyList<SegmentEntry> Entries);
 
 /// <summary>
-/// The store of <c>news/last-good-bulletin.json</c> (FR-023, research.md R18): atomic write and read, and <see cref="ResolveAsync"/>, the one
-/// last-good-bulletin function of the news fallback (FR-024).
+/// The store of <c>news/last-good-bulletin.json</c>: atomic write and read, and <see cref="ResolveAsync"/>, the one
+/// last-good-bulletin function of the news fallback.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class LastGoodBulletinStore(StateRootPaths paths, ILogger<LastGoodBulletinStore> logger)
 {
-    /// <summary>The oldest last good bulletin that may air, counted from its build time (policy value, FR-024).</summary>
+    /// <summary>The oldest last good bulletin that may air, counted from its build time (policy value).</summary>
     public static readonly TimeSpan MaxAge = TimeSpan.FromHours(48);
 
     /// <summary>
-    /// The news fallback (FR-024): the stored bulletin with its own date line when it is at most <see cref="MaxAge"/> old and every
+    /// The news fallback: the stored bulletin with its own date line when it is at most <see cref="MaxAge"/> old and every
     /// entry's WAV is in <c>audio/</c> with a valid RIFF size; else omitted. Both carry the fresh-news failure as the reason.
     /// </summary>
     /// <param name="freshFailureReason">Why fresh news failed.</param>

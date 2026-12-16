@@ -34,7 +34,7 @@ internal enum SpeechCallStatus
 /// <param name="Seconds">The length of the audio when <paramref name="Status"/> is <see cref="SpeechCallStatus.Ok"/>.</param>
 internal sealed record SpeechCallResult(SpeechCallStatus Status, string? Id = null, string? Detail = null, double Seconds = 0);
 
-/// <summary>Calls the speech agent over A2A (research.md R7): one retry for transport faults, a budget on the time provider.</summary>
+/// <summary>Calls the speech agent over A2A: one retry for transport faults, a budget on the time provider.</summary>
 internal sealed class SpeechClient
 {
     /// <summary>The name of the HTTP client that carries the token and the call timeout.</summary>
@@ -56,7 +56,7 @@ internal sealed class SpeechClient
         this._time = time;
         this._logger = logger;
 
-        // No card fetch: the interface URL comes from configuration (AGENTS.md 9.4).
+        // No card fetch: the interface URL comes from configuration.
         A2AAgent a2a = new(new A2AHttpJsonClient(new Uri(this._settings.SpeechBaseUrl, SpeechEnvelope.AgentPath), http));
         this._agent = a2a.AsBuilder().UseOpenTelemetry().Build();
     }

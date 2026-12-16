@@ -11,14 +11,14 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Workflow;
 
-/// <summary>Tests for the news executor (FR-012 to FR-024, US1 scenarios 1 to 6, SC-004; research.md R17).</summary>
+/// <summary>Tests for the news executor.</summary>
 public sealed class NewsExecutorTests
 {
     private const string DateLineText = "Here is the news from Japan of Tuesday, December fifteenth.";
     private const string AttributionText = "From The Mainichi.";
     private static readonly TimeSpan s_gap = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>Scenario 1: eight passing items give at most 5 items, under 60 s summed (SC-004).</summary>
+    /// <summary>Eight passing items give at most 5 items, under 60 s summed.</summary>
     [Fact]
     public async Task HandleAsync_EightPassingItems_KeepsFiveItemsUnderSixtySecondsAsync()
     {
@@ -40,7 +40,7 @@ public sealed class NewsExecutorTests
         BulletinInvariant.Holds(result.Entries, s_gap);
     }
 
-    /// <summary>Scenario 2: a gate drop is not retried and appends its gate result; scenario 3: a reasoning reply drops the item with no gate result.</summary>
+    /// <summary>A gate drop is not retried and appends its gate result; a reasoning reply drops the item with no gate result.</summary>
     [Fact]
     public async Task HandleAsync_GateDropAndReasoningReply_DropBothWithOneGateRowAsync()
     {
@@ -66,7 +66,7 @@ public sealed class NewsExecutorTests
         Assert.DoesNotContain(rows, r => r.ItemId == "https://feed.example/b");
     }
 
-    /// <summary>Scenario 4: the item that brings the sum to 60 s or more is discarded, and the loop stops.</summary>
+    /// <summary>The item that brings the sum to 60 s or more is discarded, and the loop stops.</summary>
     [Fact]
     public async Task HandleAsync_ItemReachingSixtySeconds_IsDiscardedAndStopsAsync()
     {
@@ -87,7 +87,7 @@ public sealed class NewsExecutorTests
     }
 
     /// <summary>
-    /// Scenario 5: the date line and the attribution are rendered with <c>speak</c> on the first pass and counted; <c>speak</c> runs one call
+    /// The date line and the attribution are rendered with <c>speak</c> on the first pass and counted; <c>speak</c> runs one call
     /// at a time in entry order; the continuity texts go into the phrase index.
     /// </summary>
     [Fact]
@@ -112,7 +112,7 @@ public sealed class NewsExecutorTests
         Assert.NotNull(await phrases.LookupAsync(AttributionText, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>Scenario 6: a scheduled run that ends ready stores the last good bulletin, its build time the run's end (FR-023).</summary>
+    /// <summary>A scheduled run that ends ready stores the last good bulletin, its build time the run's end.</summary>
     [Fact]
     public async Task HandleAsync_ReadyRun_StoresTheLastGoodBulletinAsync()
     {
@@ -142,7 +142,7 @@ public sealed class NewsExecutorTests
         Assert.Equal(result.Entries.Select(e => e.AudioKey), stored.Entries.Select(e => e.AudioKey));
     }
 
-    /// <summary>The gate's source is the title only: a number or a name from the lead, used by the writer, drops the item (FR-008, FR-014).</summary>
+    /// <summary>The gate's source is the title only: a number or a name from the lead, used by the writer, drops the item.</summary>
     /// <param name="reply">The writer text.</param>
     /// <param name="rule">The expected rule.</param>
     [Theory]
@@ -165,7 +165,7 @@ public sealed class NewsExecutorTests
         Assert.Equal(rule, row.Rule);
     }
 
-    /// <summary>A failed item <c>speak</c> or a failed item download drops the item (FR-018, FR-021).</summary>
+    /// <summary>A failed item <c>speak</c> or a failed item download drops the item.</summary>
     [Fact]
     public async Task HandleAsync_ItemSpeakOrDownloadFails_DropsTheItemAsync()
     {
@@ -185,7 +185,7 @@ public sealed class NewsExecutorTests
         Assert.Equal(["https://feed.example/c"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
     }
 
-    /// <summary>A failed item download is retried once, with no second <c>speak</c> (FR-018, SC-019: download retried once).</summary>
+    /// <summary>A failed item download is retried once, with no second <c>speak</c>.</summary>
     [Fact]
     public async Task HandleAsync_ItemDownloadFailsOnce_RetriesTheDownloadWithoutASecondSpeakAsync()
     {
@@ -206,7 +206,7 @@ public sealed class NewsExecutorTests
         Assert.Equal(4, rig.Speech.AudioRequests);
     }
 
-    /// <summary>Each fresh-news failure ends with exactly one omitted result and its reason (FR-022; the last good bulletin comes in US4).</summary>
+    /// <summary>Each fresh-news failure ends with exactly one omitted result and its reason.</summary>
     [Fact]
     public async Task HandleAsync_FreshNewsFailures_EndOmittedWithTheirReasonsAsync()
     {
@@ -232,7 +232,7 @@ public sealed class NewsExecutorTests
         Assert.All([speechDown, noItems, dropped, continuity], r => Assert.Equal(SegmentStatus.Omitted, r.Status));
     }
 
-    /// <summary>A model server that never answers health ends as <c>writer_unavailable</c> (FR-012).</summary>
+    /// <summary>A model server that never answers health ends as <c>writer_unavailable</c>.</summary>
     [Fact]
     public async Task HandleAsync_WriterNeverHealthy_EndsWriterUnavailableAsync()
     {
@@ -258,7 +258,7 @@ public sealed class NewsExecutorTests
     }
 
     /// <summary>
-    /// An executor failure goes through the last-good-bulletin function too (FR-024): with a fresh stored bulletin the news is its
+    /// An executor failure goes through the last-good-bulletin function too: with a fresh stored bulletin the news is its
     /// fallback, reason <c>executor_failed</c>, with the stored entries.
     /// </summary>
     [Fact]
@@ -376,7 +376,7 @@ public sealed class NewsExecutorTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
     }
 
-    /// <summary>A failed write of the last good bulletin does not discard the ready bulletin (FR-023).</summary>
+    /// <summary>A failed write of the last good bulletin does not discard the ready bulletin.</summary>
     [Fact]
     public async Task HandleAsync_LastGoodBulletinWriteFails_StillEndsReadyAsync()
     {
@@ -397,7 +397,7 @@ public sealed class NewsExecutorTests
     }
 
     /// <summary>
-    /// FR-038: in <c>live</c> mode a corpus write that fails is fatal to the segment, as a gate-result write is (FR-017): one writer call,
+    /// In <c>live</c> mode a corpus write that fails is fatal to the segment, as a gate-result write is: one writer call,
     /// no news item, reason <c>executor_failed</c>.
     /// </summary>
     [Fact]
@@ -418,7 +418,7 @@ public sealed class NewsExecutorTests
         Assert.Single(rig.Model.Requests);
     }
 
-    /// <summary>FR-017: a gate-result write that fails is fatal to the segment: one writer call, no news item, reason <c>executor_failed</c>.</summary>
+    /// <summary>A gate-result write that fails is fatal to the segment: one writer call, no news item, reason <c>executor_failed</c>.</summary>
     [Fact]
     public async Task HandleAsync_GateResultsNotWritable_EndsExecutorFailedAsync()
     {

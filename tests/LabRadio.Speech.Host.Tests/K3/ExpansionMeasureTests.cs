@@ -8,7 +8,7 @@ using LabRadio.Speech.Host.Tests.Support;
 
 namespace LabRadio.Speech.Host.Tests.K3;
 
-/// <summary>The K3 expansion measure with the real front end (explicit; quickstart.md section 5).</summary>
+/// <summary>The expansion measure with the real front end (explicit).</summary>
 public sealed class ExpansionMeasureTests
 {
     private static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };

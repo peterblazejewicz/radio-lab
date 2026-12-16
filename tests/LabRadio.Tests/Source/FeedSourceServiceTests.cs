@@ -13,7 +13,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Source;
 
-/// <summary>Tests for the source hosted service: the cold-boot fetch (FR-046, SC-019) and the test-host default.</summary>
+/// <summary>Tests for the source hosted service: the cold-boot fetch and the test-host default.</summary>
 public sealed class FeedSourceServiceTests
 {
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);

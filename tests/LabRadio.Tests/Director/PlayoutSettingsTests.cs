@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Director;
 
-/// <summary>Tests for the playout settings (FR-030, FR-039; contracts/configuration.md "playout").</summary>
+/// <summary>Tests for the playout settings.</summary>
 public sealed class PlayoutSettingsTests : IDisposable
 {
     private const string ProbeIntervalKey = "LabRadio:Playback:ProbeInterval";
@@ -66,7 +66,7 @@ public sealed class PlayoutSettingsTests : IDisposable
         Assert.DoesNotContain(value, line, StringComparison.Ordinal);
     }
 
-    /// <summary>A positive speech gain stops start-up (FR-030).</summary>
+    /// <summary>A positive speech gain stops start-up.</summary>
     [Theory]
     [InlineData("0.5")]
     [InlineData("6")]

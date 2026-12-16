@@ -3,7 +3,7 @@
 
 namespace LabRadio.Contracts;
 
-/// <summary>The verdict of the content gate on one brief (data-model.md "GateResult").</summary>
+/// <summary>The verdict of the content gate on one brief.</summary>
 /// <param name="ItemId">The item id.</param>
 /// <param name="Verdict">Pass or drop.</param>
 /// <param name="Rule">The failing rule; null on pass.</param>

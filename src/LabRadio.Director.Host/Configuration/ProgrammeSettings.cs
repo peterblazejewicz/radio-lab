@@ -6,8 +6,8 @@ using System.Globalization;
 namespace LabRadio.Director.Host.Configuration;
 
 /// <summary>
-/// The programme and clock settings (contracts/configuration.md "programme and clocks"), with the cross-checks against
-/// the writer and speech settings and the budget-sum invariant (FR-036). Failures name the key, never the value.
+/// The programme and clock settings, with the cross-checks against
+/// the writer and speech settings and the budget-sum invariant. Failures name the key, never the value.
 /// </summary>
 internal sealed class ProgrammeSettings
 {

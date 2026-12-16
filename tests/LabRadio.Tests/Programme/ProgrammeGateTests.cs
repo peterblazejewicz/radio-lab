@@ -5,7 +5,7 @@ using LabRadio.Director.Host.Programme;
 
 namespace LabRadio.Tests.Programme;
 
-/// <summary>Tests for the programme gate (FR-037, research.md R24).</summary>
+/// <summary>Tests for the programme gate.</summary>
 public sealed class ProgrammeGateTests
 {
     /// <summary>The gate starts held (playout frees it after its start-up scan); a release frees it once, and a second release does nothing.</summary>

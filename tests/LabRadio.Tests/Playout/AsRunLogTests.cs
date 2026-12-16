@@ -10,7 +10,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Playout;
 
-/// <summary>Tests for the as-run log service and reader (FR-006, FR-032; research.md R22). Field names and texts are literals.</summary>
+/// <summary>Tests for the as-run log service and reader. Field names and texts are literals.</summary>
 public sealed class AsRunLogTests : IDisposable
 {
     private const string ProgrammeId = "2026-12-15";
@@ -86,7 +86,7 @@ public sealed class AsRunLogTests : IDisposable
         Assert.Equal(3, this._reader.RecordsOf(ProgrammeId).Count);
     }
 
-    /// <summary>A programme-level record is refused when the programme has entry records (one or the other, FR-032).</summary>
+    /// <summary>A programme-level record is refused when the programme has entry records (one or the other).</summary>
     [Fact]
     public async Task RecordProgrammeSkipAsync_ProgrammeWithEntryRecords_IsRefusedAsync()
     {
@@ -174,7 +174,7 @@ public sealed class AsRunLogTests : IDisposable
         Assert.Empty(this._reader.TerminalProgrammes());
     }
 
-    /// <summary>The aired set holds the ref ids of <c>ended</c> records with outcome <c>played</c> only (FR-006).</summary>
+    /// <summary>The aired set holds the ref ids of <c>ended</c> records with outcome <c>played</c> only.</summary>
     [Fact]
     public async Task AiredItemIds_MixedOutcomes_HoldsPlayedRefIdsOnlyAsync()
     {

@@ -5,7 +5,7 @@ using LabRadio.Director.Host.Storage;
 
 namespace LabRadio.Director.Host.Source;
 
-/// <summary>The status of a robots.txt read (research.md R15). On the wire each is its snake_case name.</summary>
+/// <summary>The status of a robots.txt read. On the wire each is its snake_case name.</summary>
 internal enum RobotsStatus
 {
     /// <summary>The body was read: its rules apply.</summary>
@@ -18,18 +18,18 @@ internal enum RobotsStatus
     Unreachable,
 }
 
-/// <summary>The robots.txt cache of a host (data-model.md <c>FetchState.robots</c>).</summary>
+/// <summary>The robots.txt cache of a host.</summary>
 /// <param name="FetchedAt">When it was read.</param>
 /// <param name="Status">The read status.</param>
 /// <param name="Body">The body when <see cref="RobotsStatus.Rules"/>, else null.</param>
 internal sealed record RobotsCache(DateTimeOffset FetchedAt, RobotsStatus Status, string? Body);
 
-/// <summary>The validators of a feed URL, as received (data-model.md <c>FetchState.validators</c>).</summary>
+/// <summary>The validators of a feed URL, as received.</summary>
 /// <param name="Etag">The <c>ETag</c>, or null.</param>
 /// <param name="LastModified">The <c>Last-Modified</c>, or null.</param>
 internal sealed record FeedValidators(string? Etag, string? LastModified);
 
-/// <summary>The fetch state of one feed host (data-model.md "Fetch state"; contracts/state-root.md <c>source/hosts/&lt;feed-host&gt;.json</c>).</summary>
+/// <summary>The fetch state of one feed host.</summary>
 /// <param name="Host">The host, lower case.</param>
 /// <param name="StopReason"><see cref="Http403"/> or <see cref="Http451"/>; set means no request to the host.</param>
 /// <param name="NextFetchAt">The earliest next feed request.</param>
@@ -57,7 +57,7 @@ internal sealed record FetchState(
     public const string Http451 = "http_451";
 }
 
-/// <summary>Reads and writes <c>source/hosts/&lt;feed-host&gt;.json</c> atomically (FR-003, FR-041).</summary>
+/// <summary>Reads and writes <c>source/hosts/&lt;feed-host&gt;.json</c> atomically.</summary>
 /// <param name="paths">The state-root layout.</param>
 internal sealed class FetchStateStore(StateRootPaths paths)
 {

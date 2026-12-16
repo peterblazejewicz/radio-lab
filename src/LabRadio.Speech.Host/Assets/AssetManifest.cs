@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace LabRadio.Speech.Host.Assets;
 
 /// <summary>
-/// The pinned hashes of the asset manifest (contracts/asset-manifest.md) that the host checks: the files of the
+/// The pinned hashes of the asset manifest that the host checks: the files of the
 /// <c>model</c> target by file name, and the tree hash of the <c>espeak-ng-data</c> target.
 /// </summary>
 /// <param name="ModelFiles">SHA-256 per model file name.</param>

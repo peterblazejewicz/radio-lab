@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.Gate;
 
-/// <summary>Tests for the gate result log <c>gate/gate-results.jsonl</c> (FR-017, SC-019).</summary>
+/// <summary>Tests for the gate result log <c>gate/gate-results.jsonl</c>.</summary>
 public sealed class GateResultLogTests : IDisposable
 {
     private static readonly DateTimeOffset s_at = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
@@ -18,7 +18,7 @@ public sealed class GateResultLogTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
 
-    /// <summary>Each appended row carries <c>programme_id</c>, <c>feed_id</c> and <c>at</c> (SC-019).</summary>
+    /// <summary>Each appended row carries <c>programme_id</c>, <c>feed_id</c> and <c>at</c>.</summary>
     [Fact]
     public async Task AppendAsync_Result_WritesOneRowWithProgrammeFeedAndTimeAsync()
     {

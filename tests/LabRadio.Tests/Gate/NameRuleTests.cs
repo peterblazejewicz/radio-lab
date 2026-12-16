@@ -7,7 +7,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Gate;
 
-/// <summary>Tests for the names rule of the restatement gate (FR-015, SC-003 names).</summary>
+/// <summary>Tests for the names rule of the restatement gate.</summary>
 public sealed class NameRuleTests
 {
     /// <summary>A capitalised output part passes only when it is a source word, a stop word or an alias of a source word.</summary>

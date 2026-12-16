@@ -12,7 +12,7 @@ using OpenAI.Chat;
 
 namespace LabRadio.Director.Host.Writer;
 
-/// <summary>How a writer call ended (data-model.md <c>WriterReply.status</c>).</summary>
+/// <summary>How a writer call ended.</summary>
 internal enum WriterReplyStatus
 {
     /// <summary>A reply that goes to the gate.</summary>
@@ -22,7 +22,7 @@ internal enum WriterReplyStatus
     WriterError,
 }
 
-/// <summary>The kind of a writer error (data-model.md <c>WriterReply.error</c>).</summary>
+/// <summary>The kind of a writer error.</summary>
 internal enum WriterError
 {
     /// <summary>The call or the item budget timed out.</summary>
@@ -41,7 +41,7 @@ internal enum WriterError
     ReplayMiss,
 }
 
-/// <summary>The outcome of one writer call (data-model.md <c>WriterReply</c>).</summary>
+/// <summary>The outcome of one writer call.</summary>
 /// <param name="Status">Ok or writer error.</param>
 /// <param name="Text">The reply text when <paramref name="Status"/> is ok.</param>
 /// <param name="Error">The error kind when <paramref name="Status"/> is a writer error.</param>
@@ -56,10 +56,11 @@ internal sealed record WriterReply(WriterReplyStatus Status, string? Text, Write
 }
 
 /// <summary>
-/// The writer: a <see cref="ChatClientAgent"/> over the OpenAI-compatible model server (FR-009, FR-013, research.md R5 to R7).
+/// The writer: a <see cref="ChatClientAgent"/> over the OpenAI-compatible model server.
 /// No SDK retries and a network timeout of <c>Writer:CallTimeout</c>; one project retry after <c>Writer:RetryDelay</c> on a timeout or
-/// a failure with no HTTP response; every attempt inside <c>Writer:ItemBudget</c>. The chat client is chosen by <c>Writer:Mode</c>
-/// (FR-038, research.md R12): <c>live</c> records each answered call through <see cref="RecordingChatClient"/> over the adapter;
+/// a failure with no HTTP response; every attempt inside <c>Writer:ItemBudget</c>. The chat client
+/// is chosen by <c>Writer:Mode</c>: <c>live</c> records each answered call through <see
+/// cref="RecordingChatClient"/> over the adapter;
 /// <c>replay</c> answers from the corpus through <see cref="ReplayChatClient"/> and builds no adapter.
 /// </summary>
 internal sealed class WriterAgent
@@ -70,10 +71,10 @@ internal sealed class WriterAgent
     /// <summary>The agent name.</summary>
     public const string AgentName = "labradio.writer";
 
-    /// <summary>The sampling seed of every request (the G3 request).</summary>
+    /// <summary>The sampling seed of every request: the value the writer quality gate was measured with.</summary>
     public const long Seed = 42;
 
-    /// <summary>The sampling temperature of every request (the G3 request).</summary>
+    /// <summary>The sampling temperature of every request: the value the writer quality gate was measured with.</summary>
     public const float Temperature = 0;
 
     private const string ApiPath = "v1";
@@ -131,12 +132,12 @@ internal sealed class WriterAgent
     /// <param name="cancellationToken">The caller's token (the news budget); its cancellation propagates.</param>
     /// <returns>The reply; timeouts, transport faults, HTTP errors and reasoning replies are results, not exceptions.</returns>
     /// <exception cref="ReplayMissException">In <c>replay</c> mode, the corpus has no record for the input; it is never retried.</exception>
-    /// <remarks>In <c>live</c> mode a corpus write that fails propagates, so the news executor ends with <c>executor_failed</c> (FR-038).</remarks>
+    /// <remarks>In <c>live</c> mode a corpus write that fails propagates, so the news executor ends with <c>executor_failed</c>.</remarks>
     public async Task<WriterReply> WriteAsync(WriterInput input, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
 
-        // The replay key is the call's idempotency key: every attempt reuses it; it is logged, never sent (FR-013, research.md R12).
+        // The replay key is the call's idempotency key: every attempt reuses it; it is logged, never sent.
         string key = ReplayCorpus.Key(this._promptHash, input.UserMessage, this._settings.ModelFile);
         using CancellationTokenSource itemBudget = new(this._settings.ItemBudget, this._time);
         using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, itemBudget.Token);

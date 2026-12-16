@@ -65,7 +65,7 @@ public sealed class DirectorStartTests : IAsyncLifetime
 
     /// <summary>
     /// The production registration starts the hosted services in this order: the start-up checks, then the clean-up of <c>*.tmp</c> and
-    /// <c>*.part</c> files, then every service that writes the state root, so no writer races the clean-up (FR-041).
+    /// <c>*.part</c> files, then every service that writes the state root, so no writer races the clean-up.
     /// </summary>
     [Fact]
     public async Task AddDirector_ProductionRegistration_StartsCleanUpBeforeEveryStateWriterAsync()

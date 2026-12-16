@@ -87,7 +87,7 @@ internal sealed record SpeechCall(string? IdempotencyKey, string Text, string? M
 /// </summary>
 internal sealed class FakeSpeechServer : IDisposable
 {
-    /// <summary>The agent card route of the speech agent (research.md R19): the A2A well-known path under the agent path.</summary>
+    /// <summary>The agent card route of the speech agent: the A2A well-known path under the agent path.</summary>
     public const string AgentCardPath = "/speech/.well-known/agent-card.json";
 
     private readonly WebApplication _app;

@@ -5,7 +5,7 @@ using System.Globalization;
 
 namespace LabRadio.Director.Host.Configuration;
 
-/// <summary>The settings of the director host (contracts/configuration.md "Director host"). Failures name the key, never the value.</summary>
+/// <summary>The settings of the director host. Failures name the key, never the value.</summary>
 internal sealed class DirectorSettings
 {
     /// <summary>Configuration key of the speech host base URL.</summary>

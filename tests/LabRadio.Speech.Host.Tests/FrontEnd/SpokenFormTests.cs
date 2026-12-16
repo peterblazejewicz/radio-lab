@@ -115,7 +115,7 @@ public sealed partial class SpokenFormTests
         "45%",
     ];
 
-    /// <summary>Gets each sentence of the K3 expansion fixture with its exact spoken form.</summary>
+    /// <summary>Gets each sentence of the expansion fixture with its exact spoken form.</summary>
     public static TheoryData<string, string> FixtureSentences { get; } = new()
     {
         { "The vote was held on Dec. 13 in Tokyo.", "The vote was held on December 13 in Tokyo." },
@@ -176,7 +176,7 @@ public sealed partial class SpokenFormTests
         Assert.Null(failedRule);
     }
 
-    /// <summary>Each K3 fixture sentence gives its exact spoken form; percent and clock times stay as written.</summary>
+    /// <summary>Each expansion fixture sentence gives its exact spoken form; percent and clock times stay as written.</summary>
     /// <param name="sentence">The fixture sentence.</param>
     /// <param name="expected">The spoken sentence.</param>
     [Theory]

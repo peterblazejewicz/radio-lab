@@ -13,7 +13,7 @@ namespace LabRadio.Director.Host.Gate;
 /// <param name="Capitalised">Whether the first letter or digit is an upper-case letter.</param>
 internal sealed record WordPart(string Original, string Form, bool Capitalised);
 
-/// <summary>The shared normaliser of the restatement gate (research.md R10). It needs ICU for the folds (constitution IV).</summary>
+/// <summary>The shared normaliser of the restatement gate. It needs ICU for the folds.</summary>
 internal static class TextNormaliser
 {
     private const char Apostrophe = '\'';

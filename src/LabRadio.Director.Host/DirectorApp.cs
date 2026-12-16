@@ -29,13 +29,13 @@ internal static class DirectorApp
     /// <summary>The telemetry service name of the director host.</summary>
     internal const string ServiceName = "labradio.director";
 
-    /// <summary>The name of the director host's activity source (research.md R27).</summary>
+    /// <summary>The name of the director host's activity source.</summary>
     internal const string ActivitySourceName = "labradio.director";
 
-    /// <summary>The activity source of the MAF workflow runtime, the default of <c>WithOpenTelemetry</c> (research.md R27).</summary>
+    /// <summary>The activity source of the MAF workflow runtime, the default of <c>WithOpenTelemetry</c>.</summary>
     private const string WorkflowsSourceName = "Microsoft.Agents.AI.Workflows";
 
-    /// <summary>The activity source of the director host (research.md R27).</summary>
+    /// <summary>The activity source of the director host.</summary>
     internal static readonly ActivitySource Source = new(ActivitySourceName);
 
     /// <summary>Registers every service of the director host.</summary>
@@ -60,7 +60,7 @@ internal static class DirectorApp
         services.AddSingleton(sp => new StateRootPaths(sp.GetRequiredService<IOptions<HostSettings>>().Value.StateRoot));
         bool linux = isLinux ?? OperatingSystem.IsLinux();
 
-        // The first hosted service: its checks finish before any other hosted service starts, the clean-up second (research.md R25).
+        // The first hosted service: its checks finish before any other hosted service starts, the clean-up second.
         if (linux)
         {
             services.AddSingleton<ITimeSyncProbe, TimedatectlTimeSyncProbe>();
@@ -75,7 +75,7 @@ internal static class DirectorApp
         services.AddSingleton(_ => GateData.LoadWireCredits());
         services.AddHostedService<StartupChecks>();
 
-        // Second: the clean-up of cut writes finishes before any hosted service that writes the state root starts (FR-041).
+        // Second: the clean-up of cut writes finishes before any hosted service that writes the state root starts.
         services.AddHostedService<TempFileCleanup>();
         AddFeedSource(services);
 
@@ -124,7 +124,7 @@ internal static class DirectorApp
         return builder;
     }
 
-    /// <summary>Adds authentication, every route needing the control token (FR-019), and the control routes.</summary>
+    /// <summary>Adds authentication, every route needing the control token, and the control routes.</summary>
     /// <param name="app">The application.</param>
     /// <returns>The application.</returns>
     public static WebApplication MapDirector(this WebApplication app)
@@ -138,7 +138,7 @@ internal static class DirectorApp
     }
 
     /// <summary>
-    /// Registers the named feed client (research.md R14): a <see cref="SocketsHttpHandler"/> with gzip and no automatic redirect as the
+    /// Registers the named feed client: a <see cref="SocketsHttpHandler"/> with gzip and no automatic redirect as the
     /// primary handler, and <c>Feed:RequestTimeout</c> as its timeout.
     /// </summary>
     /// <param name="services">The services.</param>
@@ -164,7 +164,7 @@ internal static class DirectorApp
 
     /// <summary>
     /// Registers the writer, the gate, the stores, the programme workflow, its runner, the programme gate and clock, and the daily
-    /// scheduler (research.md R2, R4, R21, R23).
+    /// scheduler.
     /// </summary>
     private static void AddPreparation(IServiceCollection services)
     {
@@ -188,7 +188,7 @@ internal static class DirectorApp
         services.AddSingleton<SpeechReadiness>();
         services.AddSingleton<PreparationRunner>();
 
-        // After playout, so the host stops them first: the scheduler, then the runner's wait for a development run (FR-045).
+        // After playout, so the host stops them first: the scheduler, then the runner's wait for a development run.
         services.AddHostedService(sp => sp.GetRequiredService<PreparationRunner>());
         services.AddHostedService<PreparationScheduler>();
     }

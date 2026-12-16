@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.Storage;
 
-/// <summary>Tests for the atomic JSON write and the start-up clean-up of the state root (FR-041, SC-018; contracts/state-root.md).</summary>
+/// <summary>Tests for the atomic JSON write and the start-up clean-up of the state root.</summary>
 public sealed class AtomicFileTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("labradio-atomic-").FullName;
@@ -50,7 +50,7 @@ public sealed class AtomicFileTests : IDisposable
         Assert.Equal(new Brief("a", "b"), brief);
     }
 
-    /// <summary>A write cut before the rename leaves the old file whole (SC-018: write cut before the rename).</summary>
+    /// <summary>A write cut before the rename leaves the old file whole.</summary>
     [Fact]
     public async Task WriteAsync_CutBeforeRename_LeavesOldFileWholeAsync()
     {

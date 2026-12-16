@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Director;
 
-/// <summary>Tests for the director settings (FR-018, FR-020, contracts/configuration.md "Director host").</summary>
+/// <summary>Tests for the director settings.</summary>
 public sealed class DirectorSettingsTests : IDisposable
 {
     private const string BindAddressKey = "LabRadio:BindAddress";
@@ -113,7 +113,7 @@ public sealed class DirectorSettingsTests : IDisposable
         Assert.Contains(key + " is missing or not a duration (hh:mm:ss)", ex.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Settings that were not read from configuration hold no endpoint (no literal default, AGENTS.md 9.1).</summary>
+    /// <summary>Settings that were not read from configuration hold no endpoint (no literal default).</summary>
     [Fact]
     public void SpeechBaseUrl_UnreadSettings_HoldsNoEndpoint()
     {
@@ -211,7 +211,7 @@ public sealed class DirectorSettingsTests : IDisposable
         await app.DisposeAsync();
     }
 
-    /// <summary>A lead-in below 0.1 s, zero included, stops start-up and names the key: the readiness probe is never empty (M1).</summary>
+    /// <summary>A lead-in below 0.1 s, zero included, stops start-up and names the key: the readiness probe is never empty.</summary>
     [Theory]
     [InlineData("00:00:00")]
     [InlineData("00:00:00.099")]

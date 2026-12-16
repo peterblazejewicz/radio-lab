@@ -7,13 +7,13 @@ using System.Text;
 namespace LabRadio.Director.Host.Writer;
 
 /// <summary>
-/// The frozen writer prompt <c>writer-v2-title.txt</c>, an embedded resource (FR-010, research.md R8). The hash is taken over the
+/// The frozen writer prompt <c>writer-v2-title.txt</c>, an embedded resource. The hash is taken over the
 /// raw bytes; CRLF becomes LF only after it. A hash mismatch or a missing section is reported in <see cref="Failure"/>, and the
 /// start-up checks stop start-up on it.
 /// </summary>
 internal sealed class WriterPrompt
 {
-    /// <summary>The SHA-256 of the frozen prompt, from the G3 record.</summary>
+    /// <summary>The SHA-256 of the frozen prompt.</summary>
     public const string Sha256 = "08b7668f54a32914dddfed3ea5d1e21687daed92ef0b8c0d410a7a97520d240c";
 
     /// <summary>The placeholder of the item title in the user section.</summary>

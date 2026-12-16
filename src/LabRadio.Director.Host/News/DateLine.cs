@@ -7,7 +7,7 @@ using LabRadio.Director.Host.Source;
 
 namespace LabRadio.Director.Host.News;
 
-/// <summary>The date line and the attribution of the news segment (FR-019, research.md R17).</summary>
+/// <summary>The date line and the attribution of the news segment.</summary>
 internal static class DateLine
 {
     /// <summary>The attribution read after the date line.</summary>

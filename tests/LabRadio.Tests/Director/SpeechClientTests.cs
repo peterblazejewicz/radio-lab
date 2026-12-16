@@ -14,7 +14,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Director;
 
-/// <summary>Tests for the speech client (FR-014, research.md R7).</summary>
+/// <summary>Tests for the speech client.</summary>
 public sealed class SpeechClientTests : IAsyncLifetime
 {
     private const string Text = "This is a test sentence.";

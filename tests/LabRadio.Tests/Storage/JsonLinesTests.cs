@@ -8,7 +8,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Storage;
 
-/// <summary>Tests for the JSON and JSONL rules of the state root (FR-041, SC-018; contracts/state-root.md "Write rules").</summary>
+/// <summary>Tests for the JSON and JSONL rules of the state root.</summary>
 public sealed class JsonLinesTests : IDisposable
 {
     private const string BriefLine = """{"item_id":"https://news.example/articles/1","text":"An invented brief."}""";
@@ -18,7 +18,7 @@ public sealed class JsonLinesTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._folder, recursive: true);
 
-    /// <summary>A JSON file with an unknown field is read; the field is ignored (SC-018: record with an unknown field).</summary>
+    /// <summary>A JSON file with an unknown field is read; the field is ignored.</summary>
     [Fact]
     public async Task ReadJsonAsync_UnknownField_IsReadAndFieldIgnoredAsync()
     {
@@ -47,7 +47,7 @@ public sealed class JsonLinesTests : IDisposable
         Assert.Null(brief);
     }
 
-    /// <summary>A JSONL record with an unknown field is read; the field is ignored (SC-018: record with an unknown field).</summary>
+    /// <summary>A JSONL record with an unknown field is read; the field is ignored.</summary>
     [Fact]
     public void Read_RecordWithUnknownField_IsRead()
     {

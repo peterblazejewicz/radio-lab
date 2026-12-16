@@ -4,7 +4,7 @@
 namespace LabRadio.Director.Host.Gate;
 
 /// <summary>
-/// The names rule of the restatement gate (FR-015, research.md R10). A candidate is a capitalised output part that is not on
+/// The names rule of the restatement gate. A candidate is a capitalised output part that is not on
 /// the stop list, sentence-initial parts included; it passes when its normal form is a source form, with alias expansion.
 /// A part whose form is a word of the feed's source name or of its domain fails in any case, even when the source has it.
 /// </summary>

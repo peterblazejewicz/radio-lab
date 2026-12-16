@@ -7,7 +7,7 @@ using LabRadio.Contracts;
 namespace LabRadio.Tests.Contracts;
 
 /// <summary>
-/// Round-trip tests of the M1 handoff records through <see cref="RecordJson"/> (FR-042, SC-018): snake_case names,
+/// Round-trip tests of the handoff records through <see cref="RecordJson"/>: snake_case names,
 /// snake_case string enums and UTC times with offset <c>+00:00</c>. The expected JSON is written as literals.
 /// </summary>
 public sealed class HandoffRecordTests
@@ -48,7 +48,7 @@ public sealed class HandoffRecordTests
         Assert.Null(JsonSerializer.Deserialize<FeedItem>(json, RecordJson.Options)!.PublishedAt);
     }
 
-    /// <summary>A time with a non-zero offset is written in UTC with offset <c>+00:00</c> (data-model.md).</summary>
+    /// <summary>A time with a non-zero offset is written in UTC with offset <c>+00:00</c>.</summary>
     [Fact]
     public void GateResult_TimeWithOffset_IsWrittenInUtc()
     {
@@ -249,7 +249,7 @@ public sealed class HandoffRecordTests
         Assert.Equal(expected, json);
     }
 
-    /// <summary>An entry-level as-run record round-trips (contracts/state-root.md example).</summary>
+    /// <summary>An entry-level as-run record round-trips.</summary>
     [Fact]
     public void AsRunEntry_EntryRecord_RoundTripsAsContractExample()
     {
@@ -266,7 +266,7 @@ public sealed class HandoffRecordTests
         Assert.Equal(Expected, JsonSerializer.Serialize(back, RecordJson.Options));
     }
 
-    /// <summary>A programme-level as-run record round-trips (contracts/state-root.md example).</summary>
+    /// <summary>A programme-level as-run record round-trips.</summary>
     [Fact]
     public void AsRunEntry_ProgrammeRecord_RoundTripsAsContractExample()
     {
@@ -302,7 +302,7 @@ public sealed class HandoffRecordTests
         Assert.Equal(expected, json);
     }
 
-    /// <summary>Every as-run reason of the closed lists has its contract text (FR-048).</summary>
+    /// <summary>Every as-run reason of the closed lists has its contract text.</summary>
     [Theory]
     [InlineData(AsRunReason.MissedSlot, "\"missed_slot\"")]
     [InlineData(AsRunReason.PreparationTimeout, "\"preparation_timeout\"")]

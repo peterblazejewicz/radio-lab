@@ -11,7 +11,7 @@ using LabRadio.Tests.Support;
 namespace LabRadio.Tests.Playout;
 
 /// <summary>
-/// Tests for playout (FR-028 to FR-030, US2 scenarios 1 to 5; research.md R21) with the scripted player and a fake clock. The
+/// Tests for playout with the scripted player and a fake clock. The
 /// standard running order (seconds 3, 2, 2, 10, 10, 10, 3; gaps 0.5 s) with lead-in 0.7 s, margin 5 s, idle-gap limit 2 s and probe
 /// interval 30 s. Times are whole milliseconds after the programme start.
 /// </summary>
@@ -24,7 +24,7 @@ public sealed class PlayoutServiceTests
     private static readonly DateTimeOffset s_lateHardOut = PlayoutRig.StartAt + TimeSpan.FromHours(15);
 
     /// <summary>
-    /// Scenario 1: the probe (the lead-in alone) passes and writes no record; then the lead-in before the ident and each unit whole
+    /// The probe (the lead-in alone) passes and writes no record; then the lead-in before the ident and each unit whole
     /// with the volume 10^(−6/20); one <c>ended</c> <c>played</c> record per entry; each <c>gap_after</c> waited.
     /// </summary>
     [Fact]
@@ -58,7 +58,7 @@ public sealed class PlayoutServiceTests
         Assert.All(records, r => Assert.Equal(PlayoutRig.StartAt, r.ScheduledAt));
     }
 
-    /// <summary>Scenario 2: a unit that cannot end by the hard out (46.4 s needed, 46 s left) is skipped <c>hard_out</c>; the sign-off still plays.</summary>
+    /// <summary>A unit that cannot end by the hard out (46.4 s needed, 46 s left) is skipped <c>hard_out</c>; the sign-off still plays.</summary>
     [Fact]
     public async Task AirAsync_UnitThatCannotEndByHardOut_SkipsItsEntriesWithHardOutAsync()
     {
@@ -79,7 +79,7 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
-    /// Scenario 3: with the ident played in an earlier session and 20 s left, the first news unit (31.2 s with its lead-in) is
+    /// With the ident played in an earlier session and 20 s left, the first news unit (31.2 s with its lead-in) is
     /// skipped, and so is every later news unit, although one alone (16.2 s) would fit.
     /// </summary>
     [Fact]
@@ -138,7 +138,8 @@ public sealed class PlayoutServiceTests
         Assert.Equal(Enumerable.Repeat(s_leadIn, 7), rig.Scripted.Plays.Skip(1).Select(p => p.LeadIn));
     }
 
-    /// <summary>Scenario 4: when no content unit fits before the ident (39.7 s needed, 30 s left), one programme-level <c>hard_out</c> and nothing plays.</summary>
+    /// <summary>When no content unit fits before the ident (39.7 s needed, 30 s left), one
+    /// programme-level <c>hard_out</c> and nothing plays.</summary>
     [Fact]
     public async Task AirAsync_NoContentUnitFitsBeforeIdent_RecordsProgrammeHardOutAndPlaysNothingAsync()
     {
@@ -181,7 +182,7 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
-    /// Scenario 5: a failed probe is retried every probe interval while the ident and the first news unit fit (90 s): probes at 0 and
+    /// A failed probe is retried every probe interval while the ident and the first news unit fit (90 s): probes at 0 and
     /// 30 s; at 60 s nothing fits, so one programme-level <c>sink_unavailable</c>.
     /// </summary>
     [Fact]
@@ -243,7 +244,7 @@ public sealed class PlayoutServiceTests
 
     /// <summary>
     /// After a failed entry, when no remaining unit fits even before a probe, the remaining entries are <c>skipped</c>,
-    /// <c>sink_unavailable</c> (FR-029): the second item hangs from 20.4 s to its limit at 35.4 s; then the third item needs 16.2 s and
+    /// <c>sink_unavailable</c>: the second item hangs from 20.4 s to its limit at 35.4 s; then the third item needs 16.2 s and
     /// the sign-off 8.7 s, both with the lead-in, and 43 s is the hard out. No probe follows.
     /// </summary>
     [Fact]
@@ -467,7 +468,7 @@ public sealed class PlayoutServiceTests
         Assert.Empty(rig.Records());
     }
 
-    /// <summary>With no running order to adopt, the programme gate is free as soon as playout has started, with no wait (FR-037).</summary>
+    /// <summary>With no running order to adopt, the programme gate is free as soon as playout has started, with no wait.</summary>
     [Fact]
     public async Task StartAsync_NoRunningOrder_GateIsFreeWhenStartReturnsAsync()
     {
@@ -543,7 +544,7 @@ public sealed class PlayoutServiceTests
 
     /// <summary>
     /// A stop while the player runs, where the player returns false instead of throwing, records the entry <c>failed</c>,
-    /// <c>shutdown</c> (FR-045), not <c>player_failed</c>, and nothing after it.
+    /// <c>shutdown</c>, not <c>player_failed</c>, and nothing after it.
     /// </summary>
     [Fact]
     public async Task StopAsync_PlayerReturnsFalseOnStop_RecordsEntryShutdownAsync()
@@ -564,7 +565,7 @@ public sealed class PlayoutServiceTests
         Assert.Equal((0, AsRunOutcome.Failed, AsRunReason.Shutdown), (record.EntryIndex, record.Outcome, record.Reason));
     }
 
-    /// <summary>The air of a programme is one <c>air_programme</c> activity on the director source, tagged with its <c>programme_id</c> (FR-040).</summary>
+    /// <summary>The air of a programme is one <c>air_programme</c> activity on the director source, tagged with its <c>programme_id</c>.</summary>
     [Fact]
     public async Task AirAsync_OneProgramme_EmitsOneAirProgrammeActivityTaggedWithProgrammeIdAsync()
     {

@@ -10,7 +10,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Playout;
 
-/// <summary>Tests for the pw-play player: the silent lead-in passed per play, the volume and the one play limit (FR-031, research.md R21 step 8).</summary>
+/// <summary>Tests for the pw-play player: the silent lead-in passed per play, the volume and the one play limit.</summary>
 [Collection(nameof(EnvironmentSerial))]
 public sealed class PwPlayPlayerTests : IDisposable
 {

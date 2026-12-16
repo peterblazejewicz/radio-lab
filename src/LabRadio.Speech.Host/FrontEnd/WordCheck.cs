@@ -8,7 +8,7 @@ using System.Text;
 namespace LabRadio.Speech.Host.FrontEnd;
 
 /// <summary>
-/// The front-end word check (data-model.md "Front-end word check", FR-003). espeak reads unknown scripts as names, so
+/// The front-end word check. espeak reads unknown scripts as names, so
 /// "a word without phonemes" is three rules, in order: (1) every character is in the allow-list; (2) each word alone
 /// phonemises to more than punctuation, space or stress marks; (3) every phoneme codepoint of the text is in the token map.
 /// </summary>

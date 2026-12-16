@@ -37,7 +37,7 @@ internal enum ScriptedResult
 internal sealed record ScriptedPlay(string Path, double Seconds, double Volume, TimeSpan LeadIn, DateTimeOffset StartedAt, DateTimeOffset EndedAt, ScriptedResult Result);
 
 /// <summary>
-/// A scripted <see cref="IAudioPlayer"/> on a fake clock (research.md R21 step 8, R30): each play takes the next scripted result
+/// A scripted <see cref="IAudioPlayer"/> on a fake clock: each play takes the next scripted result
 /// (played when none is queued), records its arguments and advances the clock by the time it takes, so a test drives only the
 /// timers of playout itself.
 /// </summary>

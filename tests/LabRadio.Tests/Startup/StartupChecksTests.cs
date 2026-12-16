@@ -16,7 +16,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Startup;
 
-/// <summary>Tests for the start-up checks: the clock-sync wait (FR-036, SC-017; research.md R25).</summary>
+/// <summary>Tests for the start-up checks: the clock-sync wait.</summary>
 public sealed class StartupChecksTests : IDisposable
 {
     private const string SyncWaitKey = "LabRadio:Clock:SyncWait";
@@ -32,7 +32,7 @@ public sealed class StartupChecksTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
 
-    /// <summary>A clock still unsynchronised after the sync wait stops start-up with a check failure that names the key (SC-017).</summary>
+    /// <summary>A clock still unsynchronised after the sync wait stops start-up with a check failure that names the key.</summary>
     [Fact]
     public async Task StartAsync_ClockUnsynchronisedPastSyncWait_ThrowsCheckFailureNamingKeyAsync()
     {
@@ -137,7 +137,7 @@ public sealed class StartupChecksTests : IDisposable
         Assert.Equal([s_boot, s_boot.AddSeconds(5), s_boot.AddSeconds(10), s_boot.AddSeconds(15)], probe.Calls);
     }
 
-    /// <summary>The unchecked probe logs "not checked" with the OS name, and start-up goes on (plan.md Complexity Tracking).</summary>
+    /// <summary>The unchecked probe logs "not checked" with the OS name, and start-up goes on.</summary>
     [Fact]
     public async Task StartAsync_UncheckedProbe_LogsNotCheckedWithOsNameAndCompletesAsync()
     {
@@ -207,7 +207,7 @@ public sealed class StartupChecksTests : IDisposable
         Assert.Contains(errors, line => line.StartsWith("Start-up check failed", StringComparison.Ordinal) && line.Contains(SyncWaitKey, StringComparison.Ordinal));
     }
 
-    /// <summary>A writer prompt changed by one byte stops start-up with exit 78 (FR-010, SC-016: prompt changed by one byte).</summary>
+    /// <summary>A writer prompt changed by one byte stops start-up with exit 78.</summary>
     [Fact]
     public async Task RunStartup_PromptChangedByOneByte_Exits78Async()
     {

@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Director;
 
-/// <summary>Tests for the writer settings (FR-038, FR-039, AGENTS.md 7.4; contracts/configuration.md "writer").</summary>
+/// <summary>Tests for the writer settings.</summary>
 public sealed class WriterSettingsTests : IDisposable
 {
     private const string ModeKey = "LabRadio:Writer:Mode";
@@ -116,7 +116,7 @@ public sealed class WriterSettingsTests : IDisposable
         Assert.DoesNotContain(apiKey, line, StringComparison.Ordinal);
     }
 
-    /// <summary>The API key is reported as missing or present only (AGENTS.md 7.4).</summary>
+    /// <summary>The API key is reported as missing or present only.</summary>
     /// <param name="value">The API key; null removes it.</param>
     /// <param name="word">The word the line must hold.</param>
     [Theory]

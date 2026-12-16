@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.News;
 
-/// <summary>Tests for the last good bulletin store <c>news/last-good-bulletin.json</c> (FR-023).</summary>
+/// <summary>Tests for the last good bulletin store <c>news/last-good-bulletin.json</c>.</summary>
 public sealed class LastGoodBulletinStoreTests : IDisposable
 {
     private const string Key = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

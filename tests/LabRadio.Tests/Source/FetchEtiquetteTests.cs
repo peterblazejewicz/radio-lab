@@ -7,7 +7,7 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Source;
 
-/// <summary>The 14 fetch-etiquette cases of SC-006 (FR-002, FR-003, research.md R14, R15), against the fake feed server.</summary>
+/// <summary>The 14 fetch-etiquette cases, against the fake feed server.</summary>
 public sealed class FetchEtiquetteTests
 {
     private const string InfoUrlKey = "LabRadio:Feed:InfoUrl";

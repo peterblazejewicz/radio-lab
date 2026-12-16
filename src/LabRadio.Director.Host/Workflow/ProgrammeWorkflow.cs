@@ -6,7 +6,7 @@ using Microsoft.Agents.AI.Workflows;
 namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
-/// The programme workflow (research.md R2): <c>Select</c> → news → <c>RunningOrderExecutor</c>, each bound by a factory so that every
+/// The programme workflow: <c>Select</c> → news → <c>RunningOrderExecutor</c>, each bound by a factory so that every
 /// run gets new executor instances and the one <see cref="Microsoft.Agents.AI.Workflows.Workflow"/> object can run again.
 /// </summary>
 internal static class ProgrammeWorkflow

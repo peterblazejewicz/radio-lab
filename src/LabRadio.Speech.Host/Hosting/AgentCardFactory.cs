@@ -7,7 +7,7 @@ using LabRadio.Speech.Host.Agent;
 
 namespace LabRadio.Speech.Host.Hosting;
 
-/// <summary>Builds the hand-made agent card of contracts/a2a-speak.md "Agent card" from configuration.</summary>
+/// <summary>Builds the hand-made agent card from configuration.</summary>
 internal static class AgentCardFactory
 {
     /// <summary>Creates the card; the one interface is HTTP+JSON at the public base URL plus <see cref="SpeechEnvelope.AgentPath"/>.</summary>

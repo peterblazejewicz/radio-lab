@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The radio-lab contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Stop list of the names rule (research.md R11). A capitalised word on this list is never
+# Stop list of the names rule. A capitalised word on this list is never
 # taken for a name. Words are separated by spaces; each is normalised like an output word.
 # The list holds closed word classes, weekdays, months, "Japan" and "Japanese" only, never a
 # place name. It changes by commit only.

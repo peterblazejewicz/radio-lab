@@ -7,7 +7,7 @@ using LabRadio.ServiceDefaults.Hosting;
 
 namespace LabRadio.Speech.Host.Assets;
 
-/// <summary>The start-up hash check of the model files and the <c>espeak-ng-data</c> tree (FR-013).</summary>
+/// <summary>The start-up hash check of the model files and the <c>espeak-ng-data</c> tree.</summary>
 internal static class AssetCheck
 {
     /// <summary>Checks every model file and the data tree against the manifest; a failure names the file, never a path.</summary>
@@ -38,7 +38,7 @@ internal static class AssetCheck
     }
 
     /// <summary>
-    /// The tree hash of contracts/asset-manifest.md: SHA-256 over the lines
+    /// The tree hash of the asset manifest: SHA-256 over the lines
     /// <c>&lt;relative path with '/'&gt;\t&lt;file sha256&gt;\n</c>, sorted by path (ordinal).
     /// </summary>
     /// <param name="folder">The tree root.</param>

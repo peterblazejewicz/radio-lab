@@ -15,7 +15,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <ProjectReference Include="..\LabRadio.ServiceDefaults\LabRadio.ServiceDefaults.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- One source of hashes for the fetch tool and the start-up check (FR-013, research.md R14). -->
+    <!-- One source of hashes for the fetch tool and the start-up check. -->
     <EmbeddedResource Include="..\..\deploy\assets.json" LogicalName="assets.json" />
   </ItemGroup>
   <ItemGroup>

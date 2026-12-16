@@ -6,7 +6,7 @@ using Microsoft.Extensions.AI;
 
 namespace LabRadio.Director.Host.Writer;
 
-/// <summary>The reasoning check of a writer reply (FR-011, research.md R7).</summary>
+/// <summary>The reasoning check of a writer reply.</summary>
 internal static class ReasoningCheck
 {
     /// <summary>The thinking markers; a reply text that holds one, in any case, is a writer error.</summary>

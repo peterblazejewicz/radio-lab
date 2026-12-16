@@ -25,7 +25,7 @@ builder.AddLabRadioTelemetry(SpeechAgent.AgentName);
 builder.Services.AddControlTokenAuthentication();
 builder.Services.AddSingleton(TimeProvider.System);
 
-// Start-up chain (resolved below, before serving). The synthesis profile runs the asset hash check (FR-013); the front
+// Start-up chain (resolved below, before serving). The synthesis profile runs the asset hash check; the front
 // end and the model resolve the profile first, so no native code touches an asset before its hash is checked.
 builder.Services.AddSingleton(_ => AssetManifest.LoadEmbedded());
 builder.Services.AddSingleton(sp =>
@@ -71,8 +71,8 @@ builder.AddA2AServer(SpeechAgent.AgentName, options => options.ServerOptions = n
 
 WebApplication app = builder.Build();
 
-// The guard validates the settings; then the asset check (FR-013), then the front end and the model, before the host
-// serves. A failed check ends the process with exit code 78 (contracts/configuration.md "Start-up exit").
+// The guard validates the settings; then the asset check, then the front end and the model, before the host
+// serves. A failed check ends the process with exit code 78.
 return await StartupExit.RunAsync(app, () =>
 {
     SpeechSettings speechSettings = app.Services.GetRequiredService<IOptions<SpeechSettings>>().Value;

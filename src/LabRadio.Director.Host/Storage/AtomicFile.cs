@@ -6,7 +6,7 @@ using LabRadio.Contracts;
 
 namespace LabRadio.Director.Host.Storage;
 
-/// <summary>Writes a JSON file of the state root atomically: <c>&lt;name&gt;.tmp</c> in the same folder, flush to disk, rename (contracts/state-root.md "Write rules").</summary>
+/// <summary>Writes a JSON file of the state root atomically: <c>&lt;name&gt;.tmp</c> in the same folder, flush to disk, rename.</summary>
 internal static class AtomicFile
 {
     /// <summary>The extension of the temporary file; such files are deleted at start-up.</summary>

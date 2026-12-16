@@ -5,7 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Support;
 
-/// <summary>Advances a <see cref="FakeTimeProvider"/> step by step until a condition holds, under a fake-time bound (research.md R30).</summary>
+/// <summary>Advances a <see cref="FakeTimeProvider"/> step by step until a condition holds, under a fake-time bound.</summary>
 internal static class ClockPump
 {
     /// <summary>The real time given to background work after each step.</summary>

@@ -5,7 +5,7 @@ using LabRadio.Director.Host.News;
 
 namespace LabRadio.Tests.News;
 
-/// <summary>Tests for the date line and the attribution of the news segment (FR-019).</summary>
+/// <summary>Tests for the date line and the attribution of the news segment.</summary>
 public sealed class DateLineTests
 {
     /// <summary>The date line names the weekday, the month and the day in ordinal words of <c>start_at</c> in the zone.</summary>

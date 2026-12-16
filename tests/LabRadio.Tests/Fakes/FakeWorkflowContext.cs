@@ -9,7 +9,7 @@ namespace LabRadio.Tests.Fakes;
 
 /// <summary>
 /// A hand-written <see cref="IWorkflowContext"/> of Microsoft.Agents.AI.Workflows 1.29.0 for executor unit tests that call
-/// <c>HandleAsync(message, context, cancellationToken)</c> (research.md R3, R30). State is kept per scope and is visible at once;
+/// <c>HandleAsync(message, context, cancellationToken)</c>. State is kept per scope and is visible at once;
 /// sent messages, outputs and events are recorded.
 /// </summary>
 internal sealed class FakeWorkflowContext : IWorkflowContext

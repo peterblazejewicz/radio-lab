@@ -8,7 +8,7 @@ using LabRadio.Tests.Support;
 namespace LabRadio.Tests.Playout;
 
 /// <summary>
-/// Restart cases of playout (FR-029, FR-031, SC-010, US2 scenario 6; research.md R21 step 7): the as-run records of an earlier
+/// Restart cases of playout: the as-run records of an earlier
 /// session decide what plays after a restart. The standard running order, one minute after its start, with a late hard out.
 /// </summary>
 public sealed class PlayoutRestartTests
@@ -16,7 +16,7 @@ public sealed class PlayoutRestartTests
     private static readonly DateTimeOffset s_restartAt = PlayoutRig.StartAt + TimeSpan.FromMinutes(1);
     private static readonly DateTimeOffset s_hardOut = PlayoutRig.StartAt + TimeSpan.FromHours(15);
 
-    /// <summary>Case 1: after a restart following 5 ended entries, 0 of those 5 play again; the remaining entries play.</summary>
+    /// <summary>After a restart following 5 ended entries, 0 of those 5 play again; the remaining entries play.</summary>
     [Fact]
     public async Task AirAsync_RestartAfterFiveEndedEntries_PlaysNoneOfThemAgainAsync()
     {
@@ -37,7 +37,7 @@ public sealed class PlayoutRestartTests
         Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
     }
 
-    /// <summary>Case 2: a failed entry (the attribution) gives the rest of its unit <c>skipped</c>, <c>unit_incomplete</c>.</summary>
+    /// <summary>A failed entry (the attribution) gives the rest of its unit <c>skipped</c>, <c>unit_incomplete</c>.</summary>
     [Fact]
     public async Task AirAsync_EntryFails_SkipsRestOfItsUnitWithUnitIncompleteAsync()
     {
@@ -58,7 +58,7 @@ public sealed class PlayoutRestartTests
     }
 
     /// <summary>
-    /// Case 3: a restart inside a unit (the date line ended, the attribution has no record) gives the rest of the unit
+    /// A restart inside a unit (the date line ended, the attribution has no record) gives the rest of the unit
     /// <c>unit_incomplete</c>; it is the first news unit, so every later unit is skipped too and nothing plays.
     /// </summary>
     [Fact]
@@ -79,7 +79,7 @@ public sealed class PlayoutRestartTests
         Assert.All(rig.Records().Skip(2), r => Assert.Equal((AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (r.Outcome, r.Reason)));
     }
 
-    /// <summary>Case 3: a unit with no record (the crash came during its first entry) plays from its start under the fit check.</summary>
+    /// <summary>A unit with no record (the crash came during its first entry) plays from its start under the fit check.</summary>
     [Fact]
     public async Task AirAsync_RestartBeforeUnitRecorded_PlaysUnitFromItsStartAsync()
     {
@@ -98,7 +98,7 @@ public sealed class PlayoutRestartTests
         Assert.Equal(7, rig.Records().Count);
     }
 
-    /// <summary>Case 4: a broken first news unit (date line failed, rest <c>unit_incomplete</c>) skips every later news unit after a restart.</summary>
+    /// <summary>A broken first news unit (date line failed, rest <c>unit_incomplete</c>) skips every later news unit after a restart.</summary>
     [Fact]
     public async Task AirAsync_BrokenFirstNewsUnit_SkipsEveryLaterNewsUnitAsync()
     {

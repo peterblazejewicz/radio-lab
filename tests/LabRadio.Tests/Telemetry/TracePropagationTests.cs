@@ -10,7 +10,7 @@ using OpenTelemetry.Trace;
 
 namespace LabRadio.Tests.Telemetry;
 
-/// <summary>Tests for trace propagation from the director to the speech agent (FR-021, SC-009 workstation half).</summary>
+/// <summary>Tests for trace propagation from the director to the speech agent.</summary>
 public sealed class TracePropagationTests
 {
     private const string ActivitySourceName = "labradio.director";

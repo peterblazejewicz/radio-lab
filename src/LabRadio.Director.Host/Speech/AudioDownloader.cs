@@ -7,7 +7,7 @@ using LabRadio.Contracts;
 
 namespace LabRadio.Director.Host.Speech;
 
-/// <summary>Fetches the stored audio of the speech host into the director's own folder (FR-015, data-model.md "Director audio copy").</summary>
+/// <summary>Fetches the stored audio of the speech host into the director's own folder.</summary>
 internal sealed class AudioDownloader
 {
     /// <summary>The name of the HTTP client that carries the token and the download timeout.</summary>

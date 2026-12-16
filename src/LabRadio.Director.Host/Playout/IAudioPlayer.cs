@@ -8,7 +8,7 @@ internal interface IAudioPlayer
 {
     /// <summary>
     /// Plays the silent lead-in of length <paramref name="leadIn"/> and then the file, in one call under one limit: lead-in +
-    /// <paramref name="seconds"/> + the play margin (research.md R21 step 8).
+    /// <paramref name="seconds"/> + the play margin.
     /// </summary>
     /// <param name="wavPath">The audio file.</param>
     /// <param name="seconds">The length of the audio, from the speech reply.</param>

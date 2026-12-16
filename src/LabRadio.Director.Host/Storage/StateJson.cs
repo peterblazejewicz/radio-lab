@@ -9,7 +9,7 @@ using LabRadio.Contracts;
 namespace LabRadio.Director.Host.Storage;
 
 /// <summary>
-/// Reads a state-root record strictly (contracts/state-root.md "Read"): the <see cref="RecordJson.Options"/> form, every constructor
+/// Reads a state-root record strictly: the <see cref="RecordJson.Options"/> form, every constructor
 /// parameter present, and no null where the record type does not allow one, in its members or in the elements of its collections. An
 /// incomplete record is a <see cref="JsonException"/>, as malformed JSON is, so each reader handles both the same way.
 /// </summary>

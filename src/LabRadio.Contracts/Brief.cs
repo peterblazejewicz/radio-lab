@@ -3,7 +3,7 @@
 
 namespace LabRadio.Contracts;
 
-/// <summary>The writer's brief of one feed item (data-model.md "Brief").</summary>
+/// <summary>The writer's brief of one feed item.</summary>
 /// <param name="ItemId">The item id, stamped by the host; the model never echoes it.</param>
 /// <param name="Text">The writer's reply text as returned.</param>
 public sealed record Brief(string ItemId, string Text);

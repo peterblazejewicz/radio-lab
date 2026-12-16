@@ -3,7 +3,7 @@
 
 namespace LabRadio.Director.Host.Startup;
 
-/// <summary>Reports whether the system clock is synchronised (FR-036; research.md R25).</summary>
+/// <summary>Reports whether the system clock is synchronised.</summary>
 internal interface ITimeSyncProbe
 {
     /// <summary>Probes the clock once.</summary>

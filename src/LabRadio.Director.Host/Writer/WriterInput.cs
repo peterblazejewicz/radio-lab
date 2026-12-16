@@ -6,7 +6,7 @@ using LabRadio.Contracts;
 namespace LabRadio.Director.Host.Writer;
 
 /// <summary>
-/// The writer input of one item (data-model.md <c>WriterInput</c>, research.md R9): form T, the title alone. The rendered user
+/// The writer input of one item: form T, the title alone. The rendered user
 /// message is the writer input text everywhere.
 /// </summary>
 /// <param name="ItemId">The item id.</param>

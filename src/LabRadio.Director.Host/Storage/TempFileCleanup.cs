@@ -5,7 +5,7 @@ using LabRadio.Director.Host.Speech;
 
 namespace LabRadio.Director.Host.Storage;
 
-/// <summary>Deletes the <c>*.tmp</c> files of cut atomic writes and the <c>*.part</c> files of interrupted downloads before the first run (FR-015, FR-041).</summary>
+/// <summary>Deletes the <c>*.tmp</c> files of cut atomic writes and the <c>*.part</c> files of interrupted downloads before the first run.</summary>
 /// <param name="paths">The state-root paths.</param>
 /// <param name="downloader">The audio downloader; it owns the <c>*.part</c> files.</param>
 internal sealed class TempFileCleanup(StateRootPaths paths, AudioDownloader downloader) : IHostedService

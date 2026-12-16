@@ -26,7 +26,7 @@ public sealed class SpeechHostHttpTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => this._factory.Dispose();
 
-    /// <summary>The card and audio routes with a missing or a wrong token give 401 (4 of the 6 cases of SC-004).</summary>
+    /// <summary>The card and audio routes with a missing or a wrong token give 401.</summary>
     [Theory]
     [InlineData(CardPath, null)]
     [InlineData(CardPath, SpeechHostFactory.WrongToken)]
@@ -46,7 +46,7 @@ public sealed class SpeechHostHttpTests : IDisposable
         }
     }
 
-    /// <summary><c>speak</c> with a missing or a wrong token gives 401 and the agent does not run (2 of the 6 cases of SC-004).</summary>
+    /// <summary><c>speak</c> with a missing or a wrong token gives 401 and the agent does not run.</summary>
     [Theory]
     [InlineData(null)]
     [InlineData(SpeechHostFactory.WrongToken)]
@@ -83,7 +83,7 @@ public sealed class SpeechHostHttpTests : IDisposable
         }
     }
 
-    /// <summary>The card holds the fields of contracts/a2a-speak.md "Agent card", with the configured URL.</summary>
+    /// <summary>The card holds the agent card fields of the speak contract, with the configured URL.</summary>
     [Fact]
     public async Task Get_Card_HoldsContractFieldsAsync()
     {

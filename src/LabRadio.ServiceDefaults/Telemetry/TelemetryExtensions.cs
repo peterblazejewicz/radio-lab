@@ -11,7 +11,7 @@ using OpenTelemetry.Trace;
 
 namespace LabRadio.ServiceDefaults.Telemetry;
 
-/// <summary>Traces and logs over OTLP with a resource that carries only service and SDK attributes (AGENTS.md 10.4).</summary>
+/// <summary>Traces and logs over OTLP with a resource that carries only service and SDK attributes.</summary>
 public static class TelemetryExtensions
 {
     /// <summary>The framework and library activity sources every host exports.</summary>

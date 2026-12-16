@@ -49,7 +49,7 @@ internal sealed class ProgrammeRig : IDisposable
     public static PrepareProgramme Window(bool speechReady = true, string programmeId = "2026-12-15") =>
         new(programmeId, new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 15, 22, 0, 0, TimeSpan.Zero), speechReady);
 
-    /// <summary>An item of the M1 feed.</summary>
+    /// <summary>An item of the feed.</summary>
     /// <param name="key">The last segment of its id.</param>
     /// <param name="title">The title.</param>
     /// <param name="lead">The lead.</param>
@@ -96,7 +96,7 @@ internal sealed class ProgrammeRig : IDisposable
     /// <returns>The executor.</returns>
     public T Create<T>(string id) => ActivatorUtilities.CreateInstance<T>(this.Services, id);
 
-    /// <summary>Stores items in the M1 feed's item store.</summary>
+    /// <summary>Stores items in the feed's item store.</summary>
     /// <param name="items">The items.</param>
     /// <returns>A task that completes when they are stored.</returns>
     public Task StoreAsync(params FeedItem[] items) =>

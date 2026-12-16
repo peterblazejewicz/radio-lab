@@ -13,8 +13,8 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Programme;
 
 /// <summary>
-/// Runs preparations through the programme workflow and maps their outcome (FR-033, FR-035, FR-037, FR-045, FR-048; research.md R4,
-/// R23): written puts the programme id on the playout channel (research.md R21); skipped, an error event or no output is recorded as
+/// Runs preparations through the programme workflow and maps their outcome: written puts the
+/// programme id on the playout channel; skipped, an error event or no output is recorded as
 /// one programme-level as-run record; a run past its backstop is <c>preparation_timeout</c>; a run cancelled by the host stop records
 /// nothing. A caller holds the programme gate for each scheduled or development run; the runner releases it unless the run wrote a
 /// running order, which playout then releases when it ends the programme. As a hosted service its stop waits for a development run.
@@ -143,7 +143,8 @@ internal sealed class PreparationRunner : IHostedService
     }
 
     /// <summary>
-    /// Starts a development run (FR-037) of the on-air day; the caller holds the programme gate and hands it to this call. The id is the day's id with the next
+    /// Starts a development run of the on-air day; the caller holds the programme gate and hands it
+    /// to this call. The id is the day's id with the next
     /// sequence number; <c>start_at</c> is now and <c>hard_out_at</c> the day's. A slot too late for the minimum length records
     /// <c>missed_slot</c> under the development id; else the run goes on in the background, cancelled by the host stop.
     /// </summary>
@@ -184,7 +185,7 @@ internal sealed class PreparationRunner : IHostedService
 
     /// <summary>
     /// Runs the workflow for one programme under its backstop: inside the run's activity and log scope and under the backstop, the speech
-    /// readiness check (FR-047) sets <see cref="PrepareProgramme.SpeechReady"/> of the start message, then the workflow runs.
+    /// readiness check sets <see cref="PrepareProgramme.SpeechReady"/> of the start message, then the workflow runs.
     /// </summary>
     /// <param name="programmeId">The programme id.</param>
     /// <param name="startAt">The programme start.</param>
@@ -199,7 +200,7 @@ internal sealed class PreparationRunner : IHostedService
         activity?.SetTag(ProgrammeIdKey, programmeId);
         using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [ProgrammeIdKey] = programmeId });
 
-        // The backstop is set on every start (research.md R4); the stop token joins the caller's token and the host stop.
+        // The backstop is set on every start; the stop token joins the caller's token and the host stop.
         using CancellationTokenSource backstop = new(this._settings.PreparationLead, this._time);
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this._stopping);
         using CancellationTokenSource end = CancellationTokenSource.CreateLinkedTokenSource(stop.Token, backstop.Token);
@@ -237,7 +238,7 @@ internal sealed class PreparationRunner : IHostedService
             // The backstop or the stop ended the readiness check or the run; the outcome is decided below.
         }
 
-        // The host stop records nothing: the restart rule decides the next start (research.md R23).
+        // The host stop records nothing: the restart rule decides the next start.
         stop.Token.ThrowIfCancellationRequested();
 
         if (backstop.IsCancellationRequested && outcome?.Status != ProgrammeStatus.Written)
@@ -267,7 +268,7 @@ internal sealed class PreparationRunner : IHostedService
         return outcome;
     }
 
-    /// <summary>The <c>missed_slot</c> rule (FR-033): now + lead later than <c>hard_out_at</c> − <c>MinimumLength</c>.</summary>
+    /// <summary>The <c>missed_slot</c> rule: now + lead later than <c>hard_out_at</c> − <c>MinimumLength</c>.</summary>
     private bool MissesSlot(ProgrammeDay day) =>
         this._time.GetUtcNow() + this._settings.PreparationLead > day.HardOutAt - this._settings.MinimumLength;
 

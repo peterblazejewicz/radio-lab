@@ -6,10 +6,10 @@ using LabRadio.Director.Host.Writer;
 
 namespace LabRadio.Tests.Writer;
 
-/// <summary>Tests for the frozen writer prompt: its hash and its sections (FR-010, contracts/writer-request.md "Prompt").</summary>
+/// <summary>Tests for the frozen writer prompt: its hash and its sections.</summary>
 public sealed class WriterPromptTests
 {
-    /// <summary>The embedded prompt hashes to the G3 value over its raw bytes.</summary>
+    /// <summary>The embedded prompt hashes to the frozen value over its raw bytes.</summary>
     [Fact]
     public void LoadEmbedded_RawBytes_HashToTheG3Value()
     {

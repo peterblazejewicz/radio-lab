@@ -4,7 +4,7 @@
 namespace LabRadio.Director.Host.Source;
 
 /// <summary>
-/// The source hosted service (FR-001, FR-046; research.md R13): fetches the feed through <see cref="FetchEtiquette"/> as soon as the
+/// The source hosted service: fetches the feed through <see cref="FetchEtiquette"/> as soon as the
 /// etiquette allows, also at start-up (an empty or stale store is filled by the first allowed fetch), stores the items in
 /// <see cref="ItemStore"/>, then waits for the next fetch time in steps of at most <see cref="MaxWait"/>, so a far next fetch time (a
 /// large <c>ttl</c> or <c>syn</c> period) never exceeds the longest timer; a step that ends early gives a not-due attempt with no request.

@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Speech.Host.Tests.Configuration;
 
-/// <summary>Tests for the speech host settings (contracts/configuration.md "Speech host", SC-010).</summary>
+/// <summary>Tests for the speech host settings.</summary>
 public sealed class SpeechSettingsTests : IDisposable
 {
     private const string EspeakDataDirKey = "LabRadio:Assets:EspeakDataDir";

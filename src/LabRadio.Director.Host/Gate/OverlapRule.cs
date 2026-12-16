@@ -4,7 +4,7 @@
 namespace LabRadio.Director.Host.Gate;
 
 /// <summary>
-/// The overlap rule of the restatement gate (FR-016, research.md R10): the longest run of normal forms that the output shares
+/// The overlap rule of the restatement gate: the longest run of normal forms that the output shares
 /// with one source text. Name forms are removed from both sides, so they neither count nor break a run.
 /// </summary>
 /// <param name="names">The names rule, which decides the name forms.</param>

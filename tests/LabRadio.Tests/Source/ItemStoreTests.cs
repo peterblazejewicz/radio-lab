@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.Source;
 
-/// <summary>Tests for the item store <c>source/mainichi-en/items.json</c> (FR-001, research.md R13).</summary>
+/// <summary>Tests for the item store <c>source/mainichi-en/items.json</c>.</summary>
 public sealed class ItemStoreTests : IDisposable
 {
     private static readonly DateTimeOffset s_fetched = new(2026, 12, 15, 3, 0, 0, TimeSpan.Zero);

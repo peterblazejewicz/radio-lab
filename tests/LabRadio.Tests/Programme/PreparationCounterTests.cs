@@ -13,8 +13,8 @@ using Microsoft.Agents.AI.Workflows;
 namespace LabRadio.Tests.Programme;
 
 /// <summary>
-/// Tests for the restart rule of a scheduled preparation (FR-035, SC-008 case 3, SC-019; data-model.md
-/// <c>PreparationCounter.programme_id</c>, <c>PreparationCounter.starts</c>), on the fake clock of the programme rig (06:45, slot 07:00).
+/// Tests for the restart rule of a scheduled preparation (<c>PreparationCounter.programme_id</c>,
+/// <c>PreparationCounter.starts</c>), on the fake clock of the programme rig (06:45, slot 07:00).
 /// </summary>
 public sealed class PreparationCounterTests
 {
@@ -90,7 +90,7 @@ public sealed class PreparationCounterTests
     }
 
     /// <summary>
-    /// SC-019 (used-up restart run): a start that reads <c>starts</c> 2 with no running order and no programme-level record starts no run
+    /// Used-up restart run: a start that reads <c>starts</c> 2 with no running order and no programme-level record starts no run
     /// and records <c>preparation_failed</c>.
     /// </summary>
     [Fact]

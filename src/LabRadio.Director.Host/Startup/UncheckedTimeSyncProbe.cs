@@ -3,7 +3,7 @@
 
 namespace LabRadio.Director.Host.Startup;
 
-/// <summary>The probe of every OS but Linux: it logs "not checked" with the OS name and lets start-up go on (plan.md Complexity Tracking).</summary>
+/// <summary>The probe of every OS but Linux: it logs "not checked" with the OS name and lets start-up go on.</summary>
 /// <param name="logger">The logger.</param>
 internal sealed class UncheckedTimeSyncProbe(ILogger<UncheckedTimeSyncProbe> logger) : ITimeSyncProbe
 {

@@ -5,7 +5,7 @@ using LabRadio.Director.Host.Source;
 
 namespace LabRadio.Tests.Source;
 
-/// <summary>Tests for the canonical <c>item_id</c> (FR-001, SC-019; data-model.md <c>FeedItem.item_id</c>).</summary>
+/// <summary>Tests for the canonical <c>item_id</c>.</summary>
 public sealed class ItemIdsTests
 {
     /// <summary>Two links that differ only in host case or fragment give one <c>item_id</c>.</summary>

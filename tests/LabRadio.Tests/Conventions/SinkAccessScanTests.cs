@@ -7,7 +7,7 @@ namespace LabRadio.Tests.Conventions;
 
 /// <summary>
 /// Reports production files that reference the audio sink seams <c>IAudioPlayer</c> or <c>IProcessRunner</c> outside the
-/// places allowed by constitution I and research.md R30: the <c>Playout/</c> folder, the composition root and the
+/// places allowed: the <c>Playout/</c> folder, the composition root and the
 /// time-sync probe (it runs <c>timedatectl</c>, not the sink). Known limits: text-based, so a reference inside a
 /// comment or a string counts too.
 /// </summary>
@@ -30,7 +30,7 @@ internal static class SinkAccessScanner
         && !s_allowedFiles.Contains(relativePath, StringComparer.Ordinal);
 }
 
-/// <summary>Enforces that only playout opens the audio sink (FR-031, constitution I, research.md R30).</summary>
+/// <summary>Enforces that only playout opens the audio sink.</summary>
 public sealed class SinkAccessScanTests
 {
     /// <summary>A sink seam outside the allowed places is a violation; the allowed places and other names are clean.</summary>

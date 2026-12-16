@@ -15,7 +15,7 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
-/// The news executor (research.md R17): writer, reasoning check, gate, then <c>speak</c> and download per item, under
+/// The news executor: writer, reasoning check, gate, then <c>speak</c> and download per item, under
 /// <c>Programme:NewsBudget</c>. It ends with exactly one <see cref="SegmentResult"/>; only a cancelled run token propagates.
 /// </summary>
 /// <param name="id">The executor id.</param>
@@ -48,10 +48,10 @@ internal sealed class NewsExecutor(
     TimeProvider time,
     ILogger<NewsExecutor> logger) : Executor<SelectedItems, SegmentResult>(id)
 {
-    /// <summary>The most news items in a bulletin (policy value, SC-004).</summary>
+    /// <summary>The most news items in a bulletin (policy value).</summary>
     public const int MaxItems = 5;
 
-    /// <summary>The bulletin length that the summed seconds and gaps stay under (policy value, SC-004).</summary>
+    /// <summary>The bulletin length that the summed seconds and gaps stay under (policy value).</summary>
     public static readonly TimeSpan BulletinLimit = TimeSpan.FromSeconds(60);
 
     private readonly ProgrammeSettings _programme = programme.Value;
@@ -96,7 +96,7 @@ internal sealed class NewsExecutor(
         }
     }
 
-    /// <summary>The fallback path (FR-024): every fresh-news failure goes through the one last-good-bulletin function.</summary>
+    /// <summary>The fallback path: every fresh-news failure goes through the one last-good-bulletin function.</summary>
     private async Task<SegmentResult> FallbackAsync(SegmentReason reason, CancellationToken cancellationToken)
     {
         SegmentResult result = await lastGood.ResolveAsync(reason, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
@@ -116,7 +116,7 @@ internal sealed class NewsExecutor(
             return SegmentReason.SpeechUnavailable;
         }
 
-        // Replay mode has no model server to wait for (research.md R12).
+        // Replay mode has no model server to wait for.
         if (this._writer.Mode != WriterSettings.ReplayMode && !await health.WaitHealthyAsync(cancellationToken).ConfigureAwait(false))
         {
             return SegmentReason.WriterUnavailable;
@@ -171,7 +171,7 @@ internal sealed class NewsExecutor(
         }
         catch (ReplayMissException)
         {
-            // A replay miss is a writer error; it never falls back to a live call (US5 scenario 3).
+            // A replay miss is a writer error; it never falls back to a live call.
             reply = WriterReply.Failed(WriterError.ReplayMiss);
         }
 
@@ -181,7 +181,7 @@ internal sealed class NewsExecutor(
             return null;
         }
 
-        // The host stamps the item id; the gate's only source text is the title (FR-008, FR-014).
+        // The host stamps the item id; the gate's only source text is the title.
         Brief brief = new(item.ItemId, reply.Text ?? string.Empty);
         GateCheck check = gate.Check(brief, [item.Title]);
         await gateLog.AppendAsync(check.ToResult(programmeId, item.FeedId, time.GetUtcNow()), cancellationToken).ConfigureAwait(false);
@@ -226,7 +226,7 @@ internal sealed class NewsExecutor(
         PrepareProgramme window = bulletin.Window!;
         SegmentResult ready = new(SegmentKind.News, SegmentStatus.Ready, null, [.. bulletin.Entries]);
 
-        // Only a scheduled run stores the last good bulletin; a development run never does (FR-023, FR-037).
+        // Only a scheduled run stores the last good bulletin; a development run never does.
         if (ProgrammeIds.IsDevelopment(window.ProgrammeId))
         {
             return ready;

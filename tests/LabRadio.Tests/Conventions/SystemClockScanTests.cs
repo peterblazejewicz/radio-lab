@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace LabRadio.Tests.Conventions;
 
 /// <summary>
-/// Reports reads of the system clock in C# source text (constitution IV): <c>DateTime.Now</c>, <c>DateTime.UtcNow</c>,
+/// Reports reads of the system clock in C# source text: <c>DateTime.Now</c>, <c>DateTime.UtcNow</c>,
 /// <c>DateTimeOffset.Now</c> and <c>DateTimeOffset.UtcNow</c>. Known limits: text-based, so a match inside a comment or
 /// a string is reported too.
 /// </summary>
@@ -19,7 +19,7 @@ internal static class SystemClockScanner
         [.. s_systemClock.Matches(source).Select(m => m.Value)];
 }
 
-/// <summary>Enforces that production code takes all time from <see cref="TimeProvider"/> (constitution IV, research.md R30).</summary>
+/// <summary>Enforces that production code takes all time from <see cref="TimeProvider"/>.</summary>
 public sealed class SystemClockScanTests
 {
     /// <summary>Each system-clock read is a violation; a read of the injected time provider is clean.</summary>

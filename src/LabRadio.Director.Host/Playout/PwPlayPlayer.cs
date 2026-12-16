@@ -7,9 +7,9 @@ using System.Globalization;
 namespace LabRadio.Director.Host.Playout;
 
 /// <summary>
-/// Plays a WAV on the named sink with <c>pw-play --volume</c>: the silent lead-in passed with the play first, then the audio
-/// (FR-031; research.md R21 step 8). A player that does not exit by lead-in + audio length + the configured margin is killed,
-/// and the play fails.
+/// Plays a WAV on the named sink with <c>pw-play --volume</c>: the silent lead-in passed with the
+/// play first, then the audio. A player that does not exit by lead-in + audio length + the
+/// configured margin is killed, and the play fails.
 /// </summary>
 internal sealed class PwPlayPlayer : IAudioPlayer
 {

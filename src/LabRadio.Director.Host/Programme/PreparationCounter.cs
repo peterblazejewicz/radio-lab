@@ -6,20 +6,20 @@ using LabRadio.Director.Host.Storage;
 
 namespace LabRadio.Director.Host.Programme;
 
-/// <summary>The preparation counter file <c>programmes/&lt;programme_id&gt;.preparation.json</c> (data-model.md PreparationCounter).</summary>
+/// <summary>The preparation counter file <c>programmes/&lt;programme_id&gt;.preparation.json</c>.</summary>
 /// <param name="ProgrammeId">The programme id.</param>
 /// <param name="Starts">How many scheduled runs started for the programme.</param>
 internal sealed record PreparationCounterFile(string ProgrammeId, int Starts);
 
 /// <summary>
-/// The restart rule of a scheduled preparation (FR-035): the counter of started runs, written atomically before each start; a
+/// The restart rule of a scheduled preparation: the counter of started runs, written atomically before each start; a
 /// development run has none.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
 /// <param name="logger">The logger of an unreadable counter.</param>
 internal sealed class PreparationCounter(StateRootPaths paths, ILogger<PreparationCounter> logger)
 {
-    /// <summary>The most scheduled runs of one programme: the first start and one restart (policy value, FR-035).</summary>
+    /// <summary>The most scheduled runs of one programme: the first start and one restart (policy value).</summary>
     public const int MaxStarts = 2;
 
     /// <summary>Reads how many scheduled runs of a programme started.</summary>
