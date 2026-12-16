@@ -121,6 +121,25 @@ the LAN page (M4), checkpoints, `started` records and `AddSwitch` (M5), the writ
 - Q: When is the lead-in due after an idle gap? → A: when the gap is at least the configured
   limit; a limit of 0 plays it before every entry (FR-030).
 
+### Session 2026-12-16 (implement drift)
+
+- Q: When a `RunningOrder` is found after its `hard_out_at` with some as-run records, what do
+  the entries without a record get? → A: each gets a `skipped` record; the existing records
+  stay and no programme-level record is added (FR-028, FR-029, FR-032).
+- Q: Which reason does each such entry get? → A: the FR-029 reasons first
+  (`ident_unavailable` when the ident did not play, `unit_incomplete` for the rest of a partly
+  recorded unit); every other entry gets `hard_out` (FR-028).
+- Q: What does the director do with a `speak` reply whose `seconds` is 0 or less, or above the
+  limit? → A: it counts as a failed `speak`: an item drops, and a date line, attribution, ident
+  or sign-off counts as not rendered; the limit is a required setting, range 1–600 s, with 60 in
+  the deploy sample (FR-018, FR-039).
+- Q: What happens to an item store file that does not parse? → A: on any read, it is renamed
+  aside with a `.bad-<UTC time>` suffix, an error is logged with its state-root-relative path,
+  and the store starts empty; a record with a missing required field counts as unreadable: a
+  JSONL line is skipped, a JSON file is unreadable as a whole (FR-041).
+- Q: Is the cap on a child process's captured standard output a setting? → A: no; a policy
+  constant of 4096 characters (FR-039).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Roles: the **listener persona** (JLPT N5–N4 learner, at the room speaker) and the **operator**
@@ -438,7 +457,10 @@ Speech and audio:
 - **FR-018**: The news executor MUST voice each passing item with `speak`, one call at a time,
   and MUST download the audio into the director's state root under the rules of lab-radio §5.2
   (temporary file, checks, rename; one retry of the download on a transport error or timeout,
-  never a second `speak`); an item whose `speak` or download fails drops.
+  never a second `speak`); an item whose `speak` or download fails drops. A `speak` reply whose
+  `seconds` is 0 or less, or above the configured segment limit (a required setting, range
+  1–600 s), MUST count as a failed `speak`; for the date line,
+  attribution, ident and sign-off it counts as not rendered.
 - **FR-019**: When the first item passes the gate, the news executor MUST render the date line
   "Here is the news from Japan of <weekday>, <date>." and the attribution "From <source>." with
   `speak`; the date is the month name and the ordinal day in words, in the configured time zone.
@@ -485,7 +507,9 @@ Playout and as-run log:
   retried at the configured interval until no content unit fits; then the programme is recorded
   as skipped, reason `sink_unavailable`. A programme-level record wins over a `RunningOrder` for
   the same `programme_id`. A `RunningOrder` found after its `hard_out_at` with no as-run record
-  gets a programme-level record, reason `hard_out`; one with records is left as it is.
+  gets a programme-level record, reason `hard_out`; one with records keeps them, and each
+  entry without a record gets a `skipped` record: reason `ident_unavailable` when the ident did
+  not play, `unit_incomplete` for the rest of a partly recorded unit, else `hard_out`.
 - **FR-029**: Playout MUST play a unit whole or skip it: before a unit, now + the sum over its
   entries of the play limit (lead-in when due + seconds + the play margin) and `gap_after` MUST
   be ≤ `hard_out_at`, else the unit is skipped, reason `hard_out`; so no entry ends after
@@ -567,11 +591,16 @@ Replay, configuration and telemetry:
   unset means omitted (constitution IV; lab-radio §3.2). The model server's API key is a
   separate secret. Values that lab-radio fixes (the fetch-etiquette intervals, floors, jitter
   and caps, the 48 h fallback age, 5 items, 60 s, 8 items, the 8-word overlap, 20 alias rows) are
-  policy constants in code, one constant each, not configuration.
+  policy constants in code, one constant each, not configuration; so is the 4096-character cap
+  on a child process's captured standard output.
 - **FR-040**: Logs and traces MUST carry `programme_id`; the workflow run MUST appear as one
   trace with the writer and `speak` calls inside it.
 - **FR-041**: JSON state files MUST be written atomically (temporary file, flush, rename), and
-  readers MUST tolerate unknown fields.
+  readers MUST tolerate unknown fields. A record with a missing required field MUST count as
+  unreadable: a JSONL line is skipped, and a JSON file is unreadable as a whole. An item store
+  file that does not parse, on any read, MUST be renamed aside with a
+  `.bad-<UTC time>` suffix and an error logged with its path relative to the state root; the
+  store then starts empty.
 - **FR-042**: The handoff records `FeedItem`, `Brief`, `GateResult`, `SegmentResult`,
   `RunningOrder` and `AsRunEntry` MUST live in the shared contracts project, each a concrete type
   with a status field where it has one (lab-radio §3.5 "Handoff records", §5.4).
@@ -686,11 +715,15 @@ Shutdown, start-up and outcomes:
   marks its `played` items as aired, and a second trigger during it is refused as busy (FR-037);
   the logs and the one trace of a run carry its `programme_id`, and the trace holds the writer
   and `speak` calls (FR-040); a write cut before the rename leaves the old file whole, and a
-  record with an unknown field is read (FR-041); each handoff record round-trips through JSON
-  from the shared contracts project (FR-042). One test per clause: 9 of 9.
+  record with an unknown field is read, a record with a missing required field is unreadable,
+  and an item store that does not parse is renamed aside and the store starts empty (FR-041);
+  each handoff record round-trips through JSON from the shared contracts project (FR-042). One
+  test per clause: 11 of 11.
 - **SC-019**: pass: the outcome cases pass, each with its own test: air starts only when the
   file exists and the probe passed, a programme-level record wins over a `RunningOrder`, and a
-  `RunningOrder` found after its `hard_out_at` gets a `hard_out` record (FR-028); a run that
+  `RunningOrder` found after its `hard_out_at` gets a `hard_out` record, and one with some
+  records gets a `skipped` record for each entry without one, with the FR-029 reasons first
+  and `hard_out` for the rest (FR-028); a run that
   starts before UTC midnight keeps the `programme_id` of its `start_at` (FR-034); a used-up
   restart run gives `preparation_failed` (FR-035); a trigger outside the on-air hours is
   refused, a development run writes no last good bulletin, and a scheduled preparation due
@@ -699,10 +732,11 @@ Shutdown, start-up and outcomes:
   that is not ready at preparation gives the speech-down fallbacks (FR-047); omitted news with a
   missing ident gives `news_omitted` (FR-048); two links that differ only in host case or
   fragment give one `item_id` (FR-001); `GateResult` rows carry `programme_id` (FR-017); a failed
-  download is retried once with no second `speak` (FR-018); a failed ident entry skips every
-  remaining entry with `ident_unavailable` (FR-029); a run that ends with a workflow error gives
-  `workflow_failed` (FR-048). One test per clause, SIGTERM during air and during preparation
-  counted apart: 18 of 18.
+  download is retried once with no second `speak`, and a `speak` reply with `seconds` of 0 or
+  less, or above the configured segment limit, counts as a failed `speak` (FR-018); a failed
+  ident entry skips every remaining entry with `ident_unavailable` (FR-029); a run that ends
+  with a workflow error gives `workflow_failed` (FR-048). One test per clause, SIGTERM during air and during preparation
+  counted apart: 20 of 20.
 
 ## Assumptions
 
