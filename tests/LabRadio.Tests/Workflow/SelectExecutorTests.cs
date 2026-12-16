@@ -95,6 +95,40 @@ public sealed class SelectExecutorTests : IDisposable
         Assert.Empty(selected.Items);
     }
 
+    /// <summary>A failed window write sends an empty list.</summary>
+    [Fact]
+    public async Task HandleAsync_StateWriteFails_SendsAnEmptyListAsync()
+    {
+        // Arrange
+        ItemStore store = new(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_fetched), NullLogger<ItemStore>.Instance);
+        await store.MergeAsync("mainichi-en", [Item("a", s_fetched.AddHours(-1))], TestContext.Current.CancellationToken);
+        SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched));
+        FakeWorkflowContext context = new() { WriteFailure = new InvalidOperationException("state store failed") };
+
+        // Act
+        SelectedItems selected = await select.HandleAsync(s_start, context, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Empty(selected.Items);
+    }
+
+    /// <summary>A window write that fails because the run token is cancelled propagates.</summary>
+    [Fact]
+    public async Task HandleAsync_StateWriteCancelledByRunToken_ThrowsAsync()
+    {
+        // Arrange
+        SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched));
+        FakeWorkflowContext context = new() { WriteFailure = new OperationCanceledException() };
+        using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        await runToken.CancelAsync();
+
+        // Act
+        Task<SelectedItems> run = select.HandleAsync(s_start, context, runToken.Token).AsTask();
+
+        // Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+    }
+
     private static FeedItem Item(string key, DateTimeOffset? published) =>
         new("https://feed.example/" + key, "mainichi-en", "The Mainichi", "Title " + key, "A lead.", published, s_fetched, "https://feed.example/" + key);
 }

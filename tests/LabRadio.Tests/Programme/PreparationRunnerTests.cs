@@ -103,11 +103,11 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// A <c>RunningOrderExecutor</c> run with no programme window in workflow state fails the executor, and the runner records
-    /// <c>workflow_failed</c>: with no window there is no programme id for a skipped outcome.
+    /// A <c>RunningOrderExecutor</c> run with no programme window in workflow state ends as a skipped outcome, and the runner
+    /// records <c>running_order_failed</c> under its own programme id.
     /// </summary>
     [Fact]
-    public async Task RunAsync_RunningOrderWithoutWindow_RecordsWorkflowFailedAsync()
+    public async Task RunAsync_RunningOrderWithoutWindow_RecordsRunningOrderFailedAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(sp =>
@@ -122,9 +122,9 @@ public sealed class PreparationRunnerTests
         ProgrammeOutcome outcome = await rig.RunAsync();
 
         // Assert
-        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.WorkflowFailed), outcome);
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.RunningOrderFailed), outcome);
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
-        Assert.Equal(AsRunReason.WorkflowFailed, record.Reason);
+        Assert.Equal(AsRunReason.RunningOrderFailed, record.Reason);
         Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
     }
 

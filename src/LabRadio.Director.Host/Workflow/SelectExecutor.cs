@@ -68,9 +68,9 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
     /// <inheritdoc/>
     public override async ValueTask<SelectedItems> HandleAsync(PrepareProgramme message, IWorkflowContext context, CancellationToken cancellationToken = default)
     {
-        await context.QueueStateUpdateAsync(ProgrammeWindow.StateKey, message, ProgrammeWindow.ScopeName, cancellationToken).ConfigureAwait(false);
         try
         {
+            await context.QueueStateUpdateAsync(ProgrammeWindow.StateKey, message, ProgrammeWindow.ScopeName, cancellationToken).ConfigureAwait(false);
             FeedSettings feed = this._settings.Value;
             FetchState? state = await this._fetchState.ReadAsync(feed.Url.Host, cancellationToken).ConfigureAwait(false);
             if (state?.StopReason is { } stopReason)

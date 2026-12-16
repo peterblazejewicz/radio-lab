@@ -89,9 +89,9 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
 
 - **Decision**: live mode builds
   `new ChatClient(modelFile, new ApiKeyCredential(apiKey), new OpenAIClientOptions { Endpoint =
-  <base>/v1, NetworkTimeout = Writer:CallTimeout, RetryPolicy = new ClientRetryPolicy(0),
+  <base>/v1, NetworkTimeout = Timeout.InfiniteTimeSpan, RetryPolicy = new ClientRetryPolicy(0),
   Transport = new HttpClientPipelineTransport(http) }).AsIChatClient()`, where `http` comes from
-  `IHttpClientFactory` with `Timeout = Writer:CallTimeout` (one value decides). The `IChatClient`
+  `IHttpClientFactory` with `Timeout` infinite. The `IChatClient`
   pipeline is `RecordingChatClient` → adapter (R12). The writer is
   `new ChatClientAgent(chatClient, instructions: <[system] section>, name: "labradio.writer")`
   wrapped with `.AsBuilder().UseOpenTelemetry().Build()`. Each item calls
@@ -101,7 +101,8 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   `Writer:RetryDelay`, only for a timeout (an `OperationCanceledException` whose token is not the
   caller's) or a `ClientResultException` with `Status` 0 (no HTTP response); an HTTP status is a
   writer error. Every attempt runs under the per-item budget
-  (`CancellationTokenSource(Writer:ItemBudget, TimeProvider)` linked to the news budget).
+  (`CancellationTokenSource(Writer:ItemBudget, TimeProvider)` linked to the news budget) and
+  ends at `Writer:CallTimeout` on `TimeProvider`.
 - **Rationale**: Read (M.E.AI.OpenAI 11.0.1 at `dotnet/extensions` `v11.0.1`; OpenAI 2.15.0;
   System.ClientModel 1.16.0): the default retry policy retries 3 times and the default network
   timeout is 100 s, both forbidden by constitution II; a network timeout throws
@@ -309,7 +310,8 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
     `Accept-Encoding: gzip`), the primary handler of a named `IHttpClientFactory` client
     registered in `DirectorApp.cs`; tests change only its
     `SslOptions.RemoteCertificateValidationCallback` (a thumbprint pin of the fake feed server's
-    certificate); `HttpClient.Timeout = Feed:RequestTimeout`;
+    certificate); `HttpClient.Timeout` infinite; each request, headers and body, ends at
+    `Feed:RequestTimeout` on `TimeProvider`;
   - redirects followed by hand up to `Feed:RedirectLimit`, only to `https` on the same host;
     another host or a longer chain is an error (no URL that is not a feed); each hop counts
     against the daily cap;
@@ -398,7 +400,7 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   words>." from `start_at` in the configured zone; the attribution is "From The Mainichi.".
 - **Rationale**: lab-radio §3.5 "Workflow shape" and "Item routing"; the cap counts seconds
   known only after `speak`, so an item over the cap is voiced and then discarded (its WAV stays
-  cached). G4: an `HttpClient` timeout arrives as an `OperationCanceledException` with the run
+  cached). G4: a call timeout arrives as an `OperationCanceledException` with the run
   token not cancelled.
 - **Alternatives**: estimating seconds from word count before `speak` (FR-021 counts rendered
   seconds); stopping without a result on budget expiry (FR-022 forbids it).
@@ -422,7 +424,8 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
 - **Decision**: reuse the M0 `SpeechClient` (one retry, same key, `CallBudget`) and
   `AudioDownloader` (`.part`, checks, rename, one retry, never a second `speak`). Readiness at
   the start of preparation: `GET /speech/.well-known/agent-card.json` with the control token on
-  the `speech-download` client (its timeout); 200 = ready. `phrases/index.json` (atomic) maps a
+  the `speech-download` client, ending at `Speech:DownloadTimeout` on `TimeProvider` (the
+  client has no timeout of its own); 200 = ready. `phrases/index.json` (atomic) maps a
   continuity text to `{id, seconds}`; every continuity `speak` that ends with a stored WAV updates
   it; a lookup succeeds only when the WAV is in `audio/`. A `speak` reply with `seconds` ≤ 0 or
   above `Speech:SegmentLimit` is a failed `speak` (FR-018): an item drops, a date line or
@@ -451,7 +454,10 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
 - **Decision**: a `BackgroundService` that takes `programme_id`s from an in-process channel
   (one producer: `PreparationRunner` writes the `programme_id` of each `written` outcome, for a
   scheduled and a triggered run alike) and, at start, from every running-order file whose
-  programme is not terminal (taking the programme gate for each, R24). Per programme:
+  programme is not terminal while the programme gate, held from host start, stays held; it releases
+  the gate once, when its start-up scan adopts nothing (before its start returns), when the scan
+  fails with nothing adopted (the `finally` of `PlayoutService.StartAsync`) or when it has ended
+  the adopted programmes (R24). Per programme:
   1. a programme-level record exists → nothing; the file found after `hard_out_at` with no
      record → programme-level `hard_out`; with some records → one `skipped` record per
      unrecorded entry (reasons of step 6 and FR-029, else `hard_out`), no programme-level record;

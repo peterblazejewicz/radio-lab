@@ -7,6 +7,13 @@ namespace LabRadio.Director.Host.Storage;
 /// <param name="root">The state root (<c>LabRadio:StateRoot</c>).</param>
 internal sealed class StateRootPaths(string root)
 {
+    /// <summary>The extension of a stored speech audio file.</summary>
+    internal const string WavExtension = ".wav";
+
+    private const string SourceFolder = "source";
+
+    private const string JsonExtension = ".json";
+
     /// <summary>Gets the state root.</summary>
     public string Root { get; } = root;
 
@@ -16,7 +23,7 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the stored WAV of one speech audio id.</summary>
     /// <param name="id">The audio id (64 lower-case hexadecimal characters).</param>
     /// <returns>The path.</returns>
-    public string AudioFile(string id) => Path.Combine(this.Audio, id + ".wav");
+    public string AudioFile(string id) => Path.Combine(this.Audio, id + WavExtension);
 
     /// <summary>Gets the gate results (JSONL, one writer: the news executor).</summary>
     public string GateResults => Path.Combine(this.Root, "gate", "gate-results.jsonl");
@@ -36,12 +43,12 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the fetch state of one feed host.</summary>
     /// <param name="host">The host, lower case.</param>
     /// <returns>The path.</returns>
-    public string HostState(string host) => Path.Combine(this.Root, "source", "hosts", host + ".json");
+    public string HostState(string host) => Path.Combine(this.Root, SourceFolder, "hosts", host + JsonExtension);
 
     /// <summary>Gets the item store of one feed.</summary>
     /// <param name="feedId">The feed id.</param>
     /// <returns>The path.</returns>
-    public string Items(string feedId) => Path.Combine(this.Root, "source", feedId, "items.json");
+    public string Items(string feedId) => Path.Combine(this.Root, SourceFolder, feedId, "items.json");
 
     /// <summary>Gets the folder of the running orders, one file per programme.</summary>
     public string RunningOrders => Path.Combine(this.Root, "running-orders");
@@ -49,7 +56,7 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the running order of one programme.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>The path.</returns>
-    public string RunningOrder(string programmeId) => Path.Combine(this.RunningOrders, programmeId + ".json");
+    public string RunningOrder(string programmeId) => Path.Combine(this.RunningOrders, programmeId + JsonExtension);
 
     /// <summary>Gets the preparation counter of one programme.</summary>
     /// <param name="programmeId">The programme id.</param>

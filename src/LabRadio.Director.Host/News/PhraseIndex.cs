@@ -21,8 +21,6 @@ internal sealed record PhraseEntry(string Id, double Seconds);
 /// <param name="logger">The logger of an unreadable index.</param>
 internal sealed class PhraseIndex(StateRootPaths paths, ILogger<PhraseIndex> logger)
 {
-    private const string WavExtension = ".wav";
-
     /// <summary>Finds the stored rendering of a text whose WAV is present and valid.</summary>
     /// <param name="text">The continuity text.</param>
     /// <param name="cancellationToken">The caller's token.</param>
@@ -35,7 +33,7 @@ internal sealed class PhraseIndex(StateRootPaths paths, ILogger<PhraseIndex> log
             return null;
         }
 
-        string wav = Path.Combine(paths.Audio, entry.Id + WavExtension);
+        string wav = paths.AudioFile(entry.Id);
         return File.Exists(wav) && AudioDownloader.HasValidRiffSize(wav) ? entry : null;
     }
 

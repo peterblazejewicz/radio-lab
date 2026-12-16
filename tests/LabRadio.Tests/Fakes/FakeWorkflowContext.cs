@@ -33,6 +33,9 @@ internal sealed class FakeWorkflowContext : IWorkflowContext
     /// <summary>Gets or sets an exception that every state read throws, to drive an executor's failure path.</summary>
     public Exception? ReadFailure { get; set; }
 
+    /// <summary>Gets or sets an exception that every state update throws, to drive an executor's failure path.</summary>
+    public Exception? WriteFailure { get; set; }
+
     /// <inheritdoc/>
     public IReadOnlyDictionary<string, string>? TraceContext => null;
 
@@ -106,6 +109,11 @@ internal sealed class FakeWorkflowContext : IWorkflowContext
     /// <inheritdoc/>
     public ValueTask QueueStateUpdateAsync<T>(string key, T? value, string? scopeName = null, CancellationToken cancellationToken = default)
     {
+        if (this.WriteFailure is { } failure)
+        {
+            throw failure;
+        }
+
         this._state[(scopeName ?? DefaultScope, key)] = value;
         return ValueTask.CompletedTask;
     }

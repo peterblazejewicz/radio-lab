@@ -28,7 +28,7 @@ internal sealed record ProgrammeOutcome
         this.Reason = reason;
     }
 
-    /// <summary>Gets the programme id.</summary>
+    /// <summary>Gets the programme id; empty when the executor could not read the programme window.</summary>
     public string ProgrammeId { get; }
 
     /// <summary>Gets the status: written or skipped.</summary>

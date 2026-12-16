@@ -51,10 +51,12 @@ internal sealed class RunningOrderExecutor(
     {
         using CancellationTokenSource budget = new(this._programme.RunningOrderBudget, time);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
-        PrepareProgramme window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("No programme window in workflow state.");
+        PrepareProgramme? window = null;
         try
         {
+            window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("No programme window in workflow state.");
+
             // Omitted news is decided before any ident work, so a missing ident cannot change the reason.
             if (message.Status == SegmentStatus.Omitted)
             {
@@ -85,7 +87,7 @@ internal sealed class RunningOrderExecutor(
         catch (Exception ex)
         {
             logger.LogError("Running order failed ({Failure}).", ex.GetType().Name);
-            return ProgrammeOutcome.Skipped(window.ProgrammeId, AsRunReason.RunningOrderFailed);
+            return ProgrammeOutcome.Skipped(window?.ProgrammeId ?? string.Empty, AsRunReason.RunningOrderFailed);
         }
     }
 

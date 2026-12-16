@@ -4,6 +4,7 @@
 using System.Buffers.Binary;
 using System.Net;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Storage;
 
 namespace LabRadio.Director.Host.Speech;
 
@@ -14,6 +15,7 @@ internal sealed class AudioDownloader
     public const string HttpClientName = "speech-download";
 
     private const int RiffHeaderLength = 12;
+    private const string PartExtension = ".part";
     private readonly HttpClient _http;
     private readonly string _directory;
     private readonly TimeSpan _timeout;
@@ -43,7 +45,7 @@ internal sealed class AudioDownloader
             return;
         }
 
-        foreach (string part in Directory.EnumerateFiles(this._directory, "*.part"))
+        foreach (string part in Directory.EnumerateFiles(this._directory, "*" + PartExtension))
         {
             File.Delete(part);
         }
@@ -61,7 +63,7 @@ internal sealed class AudioDownloader
         }
 
         Directory.CreateDirectory(this._directory);
-        string final = Path.Combine(this._directory, id + ".wav");
+        string final = Path.Combine(this._directory, id + StateRootPaths.WavExtension);
         if (File.Exists(final))
         {
             if (HasValidRiffSize(final))
@@ -73,7 +75,7 @@ internal sealed class AudioDownloader
             File.Delete(final);
         }
 
-        string part = Path.Combine(this._directory, id + ".part");
+        string part = Path.Combine(this._directory, id + PartExtension);
         for (int attempt = 1; attempt <= 2; attempt++)
         {
             try

@@ -19,9 +19,9 @@ the model server's OpenAI-compatible route. Sample endpoint `http://gpu-board.ex
 
 ## Health
 
-`GET <BaseUrl>/health`, `Authorization: Bearer <api key>`, timeout `Writer:CallTimeout`; 200 =
-healthy. Live mode only, polled every `Writer:HealthPollInterval` up to `Writer:HealthWait`,
-inside the news budget (FR-012).
+`GET <BaseUrl>/health`, `Authorization: Bearer <api key>`, each poll ends at `Writer:CallTimeout`
+on `TimeProvider`; 200 = healthy. Live mode only, polled every `Writer:HealthPollInterval` up to
+`Writer:HealthWait`, inside the news budget (FR-012).
 
 ## Chat request
 
@@ -47,9 +47,9 @@ inside the news budget (FR-012).
   that a long reply stops at the cap (research.md R6). No experimental API, no `Patch`.
 - `content` may be serialised as a string or as one text part; the test pins the texts, not the
   shape (research.md R8).
-- Transport: network timeout `Writer:CallTimeout`, SDK retries 0, `HttpClient.Timeout`
-  `Writer:CallTimeout`. Project retry: one, after `Writer:RetryDelay`, on a timeout or a failure
-  with no HTTP response; every attempt inside `Writer:ItemBudget` (FR-013).
+- Transport: `NetworkTimeout` and `HttpClient.Timeout` infinite, SDK retries 0, each attempt ends at
+  `Writer:CallTimeout` on `TimeProvider`. Project retry: one, after `Writer:RetryDelay`, on a
+  timeout or a failure with no HTTP response; every attempt inside `Writer:ItemBudget` (FR-013).
 
 ## Reply checks (FR-011)
 

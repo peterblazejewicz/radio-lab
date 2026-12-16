@@ -250,6 +250,7 @@ internal sealed class PreparationRunner : IHostedService
         if (outcome is { Status: ProgrammeStatus.Skipped, Reason: { } reason })
         {
             await this._asRun.RecordProgrammeSkipAsync(programmeId, startAt, reason, cancellationToken).ConfigureAwait(false);
+            outcome = ProgrammeOutcome.Skipped(programmeId, reason);
         }
         else if (outcome.Status == ProgrammeStatus.Written)
         {

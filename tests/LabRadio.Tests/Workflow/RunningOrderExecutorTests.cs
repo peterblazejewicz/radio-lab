@@ -12,6 +12,7 @@ namespace LabRadio.Tests.Workflow;
 /// <summary>Tests for <c>RunningOrderExecutor</c>.</summary>
 public sealed class RunningOrderExecutorTests
 {
+    private const string RunningOrdersFolder = "running-orders";
     private const string IdentText = "This is Lab Radio calling, read by Kokoro, a synthetic voice.";
     private const string SignOffText = "This is Lab Radio. That is the end of today's programme.";
     private static readonly string s_keyA = new('a', 64);
@@ -56,7 +57,7 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal([null, null, null, "The Mainichi", "The Mainichi", null], order.Entries.Select(e => e.Credit));
         Assert.Equal(["https://feed.example/b"], order.Entries[4].RefIds);
         Assert.Equal([IdentText, SignOffText], rig.Speech.Calls.Select(c => c.Text));
-        Assert.Empty(Directory.GetFiles(Path.Combine(rig.Host.StateRoot, "running-orders"), "*.tmp"));
+        Assert.Empty(Directory.GetFiles(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder), "*.tmp"));
         PhraseIndex phrases = rig.Services.GetRequiredService<PhraseIndex>();
         PhraseEntry? ident = await phrases.LookupAsync(IdentText, TestContext.Current.CancellationToken);
         PhraseEntry? signOff = await phrases.LookupAsync(SignOffText, TestContext.Current.CancellationToken);
@@ -101,7 +102,7 @@ public sealed class RunningOrderExecutorTests
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, "2026-12-15.json")));
     }
 
     /// <summary>
@@ -142,7 +143,7 @@ public sealed class RunningOrderExecutorTests
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, "2026-12-15.json")));
     }
 
     /// <summary>A missing sign-off is left out; the running order is written and its last entry has no gap.</summary>
@@ -242,7 +243,7 @@ public sealed class RunningOrderExecutorTests
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
-        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json"));
+        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, "2026-12-15.json"));
 
         // Act
         ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
@@ -298,7 +299,46 @@ public sealed class RunningOrderExecutorTests
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.NewsOmitted), outcome);
         Assert.Empty(rig.Speech.Calls);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, "2026-12-15.json")));
+    }
+
+    /// <summary>A failed read of the programme window gives <c>running_order_failed</c> with an empty programme id.</summary>
+    /// <param name="cancelled">Whether the exception is a cancellation, with the run token not cancelled.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_StateReadFails_SkipsRunningOrderFailedAsync(bool cancelled)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        FakeWorkflowContext context = new(ProgrammeRig.Window())
+        {
+            ReadFailure = cancelled ? new OperationCanceledException() : new InvalidOperationException("state store failed"),
+        };
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, context, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped(string.Empty, AsRunReason.RunningOrderFailed), outcome);
+        Assert.Empty(rig.Speech.Calls);
+        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)) && Directory.GetFiles(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)).Length > 0);
+    }
+
+    /// <summary>A missing programme window gives <c>running_order_failed</c> with an empty programme id.</summary>
+    [Fact]
+    public async Task HandleAsync_NoWindowInState_SkipsRunningOrderFailedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+
+        // Act
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped(string.Empty, AsRunReason.RunningOrderFailed), outcome);
+        Assert.Empty(rig.Speech.Calls);
+        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)) && Directory.GetFiles(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)).Length > 0);
     }
 
     /// <summary>A cancelled run token propagates out of the executor while the running-order budget still runs; no running order is written.</summary>
@@ -319,7 +359,7 @@ public sealed class RunningOrderExecutorTests
 
         // Assert
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, "2026-12-15.json")));
     }
 
     private static async Task SeedPhraseAsync(ProgrammeRig rig, string text, string id, double seconds)
