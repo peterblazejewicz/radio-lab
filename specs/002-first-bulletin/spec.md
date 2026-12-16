@@ -131,8 +131,8 @@ the LAN page (M4), checkpoints, `started` records and `AddSwitch` (M5), the writ
   recorded unit); every other entry gets `hard_out` (FR-028).
 - Q: What does the director do with a `speak` reply whose `seconds` is 0 or less, or above the
   limit? → A: it counts as a failed `speak`: an item drops, and a date line, attribution, ident
-  or sign-off counts as not rendered; the limit is a required setting, range 1–600 s, with 60 in
-  the deploy sample (FR-018, FR-039).
+  or sign-off counts as not rendered; the limit is a required setting, range 1–600 s; the deploy
+  sample holds a placeholder and the deploy guide recommends 60 s (FR-018, FR-039).
 - Q: What happens to an item store file that does not parse? → A: on any read, it is renamed
   aside with a `.bad-<UTC time>` suffix, an error is logged with its state-root-relative path,
   and the store starts empty; a record with a missing required field counts as unreadable: a
