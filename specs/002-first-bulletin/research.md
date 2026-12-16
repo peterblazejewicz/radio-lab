@@ -286,7 +286,8 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   the fetch-interval constant of `FetchEtiquette` (R14) and does not hold it; the URL comes from
   configuration (R28). A store that does not parse, or holds a record with a missing required
   field, is renamed aside on any read to `items.json.bad-<yyyyMMddTHHmmssfffZ>` (UTC); one error
-  log names its state-root-relative path and the store is empty (FR-041).
+  log names its state-root-relative path and the store is empty (FR-041). Reads and merges share
+  one lock, so a reader never renames a store that a merge has just written.
 - **Rationale**: lab-radio §3.5 "Source" and §4.1: RSS 1.0 served as `text/html`. No RSS 2.0
   path in M1 (spec). The URL is an endpoint (constitution IV); the name, credit and interval are
   decisions of lab-radio §3.2.

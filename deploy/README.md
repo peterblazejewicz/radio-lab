@@ -46,7 +46,8 @@ with exit code 78 (`EX_CONFIG`) and one error log line that names the key or the
 do not restart on 78 (`RestartPreventExitStatus=78`). Fix the cause, then
 `systemctl --user reset-failed <unit>` and start the unit again.
 
-Recommended director setting: `LabRadio__Speech__SegmentLimit=00:01:00` (valid 00:00:01–00:10:00).
+Required director setting: `LabRadio__Speech__SegmentLimit` (00:00:01–00:10:00); recommended value
+00:01:00.
 
 An item store that does not parse is renamed to `source/mainichi-en/items.json.bad-<UTC time>`
 under the state root, with one error log line. The source refills the store at the next fetch

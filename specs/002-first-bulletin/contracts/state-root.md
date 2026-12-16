@@ -53,8 +53,9 @@ deleting this file (operator action); the daily count and robots cache start aga
 
 `{"items":[FeedItem, ...]}`; merged by `item_id`, first copy kept. No pruning in M1. An
 unreadable store is renamed to `items.json.bad-<yyyyMMddTHHmmssfffZ>` (UTC) on any read; one
-error log names its state-root-relative path and the store counts as empty. Start-up does not
-delete `.bad-` files.
+error log names its state-root-relative path and the store counts as empty. Reads and merges
+share one lock, so a reader never renames a store that a merge has just written. Start-up does
+not delete `.bad-` files.
 
 ### `gate/gate-results.jsonl`
 
