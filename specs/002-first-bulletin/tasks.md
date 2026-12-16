@@ -463,12 +463,12 @@ holds no address, hostname, account, path or private project name (rules 3, 4, 5
 
 **Purpose**: notices, licences, document drift and the leak check
 
-- [ ] T248 [P] Compare `specs/002-first-bulletin/contracts/*.md` and `specs/002-first-bulletin/data-model.md` with the code constants (keys, reasons, outcomes, routes, file layout); list any drift in the implement report for a Spec Kit amendment (AGENTS.md A.1); edit no specification file
-- [ ] T249 [P] Confirm `THIRD-PARTY-NOTICES.md` lists every package, asset and content source that M1 adds (AGENTS.md L.7, research.md R29)
-- [ ] T250 Run the leak check of `.githooks/pre-commit` on the staged diff and the pre-commit checklist of AGENTS.md rule 11; stage by explicit path only
-- [ ] T251 Delivery gate of Polish: `dotnet build LabRadio.slnx` 0 warnings and `dotnet test` pass; `dotnet format LabRadio.slnx`; `dotnet build LabRadio.slnx -c Release` with the format verify of `Directory.Build.targets` 0 warnings (AGENTS.md A.4, A.7; SC-014)
-- [ ] T252 Review gate of Polish: one fresh-context subagent runs `agent-skills:code-review-and-quality` once on the Polish diff, against its tasks in `specs/002-first-bulletin/tasks.md`, the spec and contract sections they cite and `.specify/memory/constitution.md`; each finding is fixed, recorded as a task in `specs/002-first-bulletin/tasks.md`, or rejected with a one-line reason in the implement report; then T251 runs again (constitution "Review gate for a phase")
-- [ ] T253 Commit of Polish: `reuse lint` passes against `REUSE.toml`, `THIRD-PARTY-NOTICES.md` is complete (L.7); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
+- [X] T248 [P] Compare `specs/002-first-bulletin/contracts/*.md` and `specs/002-first-bulletin/data-model.md` with the code constants (keys, reasons, outcomes, routes, file layout); list any drift in the implement report for a Spec Kit amendment (AGENTS.md A.1); edit no specification file
+- [X] T249 [P] Confirm `THIRD-PARTY-NOTICES.md` lists every package, asset and content source that M1 adds (AGENTS.md L.7, research.md R29)
+- [X] T250 Run the leak check of `.githooks/pre-commit` on the staged diff and the pre-commit checklist of AGENTS.md rule 11; stage by explicit path only
+- [X] T251 Delivery gate of Polish: `dotnet build LabRadio.slnx` 0 warnings and `dotnet test` pass; `dotnet format LabRadio.slnx`; `dotnet build LabRadio.slnx -c Release` with the format verify of `Directory.Build.targets` 0 warnings (AGENTS.md A.4, A.7; SC-014)
+- [X] T252 Review gate of Polish: one fresh-context subagent runs `agent-skills:code-review-and-quality` once on the Polish diff, against its tasks in `specs/002-first-bulletin/tasks.md`, the spec and contract sections they cite and `.specify/memory/constitution.md`; each finding is fixed, recorded as a task in `specs/002-first-bulletin/tasks.md`, or rejected with a one-line reason in the implement report; then T251 runs again (constitution "Review gate for a phase")
+- [X] T253 Commit of Polish: `reuse lint` passes against `REUSE.toml`, `THIRD-PARTY-NOTICES.md` is complete (L.7); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
 ---
 
