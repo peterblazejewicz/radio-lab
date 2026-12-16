@@ -13,6 +13,7 @@ namespace LabRadio.Tests.Director;
 /// <summary>Tests for the audio downloader.</summary>
 public sealed class AudioDownloaderTests : IAsyncLifetime
 {
+    private const string WavExtension = ".wav";
     private const int WavLength = 44 + 24000;
     private static readonly TimeSpan s_downloadTimeout = TimeSpan.FromSeconds(5);
     private readonly string _audioDir = Directory.CreateTempSubdirectory("labradio-audio-").FullName;
@@ -62,7 +63,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         string? path = await downloader.DownloadAsync(id, TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(Path.Combine(this._audioDir, id + ".wav"), path);
+        Assert.Equal(Path.Combine(this._audioDir, id + WavExtension), path);
         Assert.Equal(WavLength, new FileInfo(path!).Length);
         Assert.Empty(Directory.GetFiles(this._audioDir, "*.part"));
         Assert.Equal(1, this._server.AudioRequests);
@@ -74,7 +75,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
     {
         // Arrange
         string id = this._server.Seed("cached");
-        string final = Path.Combine(this._audioDir, id + ".wav");
+        string final = Path.Combine(this._audioDir, id + WavExtension);
         await File.WriteAllBytesAsync(final, FakeSpeechServer.BuildWav(100), TestContext.Current.CancellationToken);
         AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
 
@@ -96,7 +97,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
     {
         // Arrange
         string id = this._server.Seed("damaged");
-        string final = Path.Combine(this._audioDir, id + ".wav");
+        string final = Path.Combine(this._audioDir, id + WavExtension);
         byte[] wav = FakeSpeechServer.BuildWav(100);
         byte[] existing = damage switch
         {
@@ -251,7 +252,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
     {
         // Arrange
         string part = Path.Combine(this._audioDir, new string('c', 64) + ".part");
-        string final = Path.Combine(this._audioDir, new string('d', 64) + ".wav");
+        string final = Path.Combine(this._audioDir, new string('d', 64) + WavExtension);
         await File.WriteAllBytesAsync(part, [1, 2, 3], TestContext.Current.CancellationToken);
         await File.WriteAllBytesAsync(final, [1, 2, 3], TestContext.Current.CancellationToken);
         AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);

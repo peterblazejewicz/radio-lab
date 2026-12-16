@@ -13,6 +13,8 @@ namespace LabRadio.Tests.Workflow;
 public sealed class RunningOrderExecutorTests
 {
     private const string RunningOrdersFolder = "running-orders";
+    private const string RunningOrderExecutorId = "running-order";
+    private const string RunningOrderFile = "2026-12-15.json";
     private const string IdentText = "This is Lab Radio calling, read by Kokoro, a synthetic voice.";
     private const string SignOffText = "This is Lab Radio. That is the end of today's programme.";
     private static readonly string s_keyA = new('a', 64);
@@ -39,7 +41,7 @@ public sealed class RunningOrderExecutorTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(values => values["LabRadio:Playback:Gain:Speech"] = "-3");
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
@@ -75,7 +77,7 @@ public sealed class RunningOrderExecutorTests
         await SeedPhraseAsync(rig, SignOffText, s_keyB, 4);
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeStatus.Written, outcome.Status);
@@ -98,11 +100,11 @@ public sealed class RunningOrderExecutorTests
         await SeedPhraseAsync(rig, SignOffText, s_keyB, 4);
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, "2026-12-15.json")));
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
     }
 
     /// <summary>
@@ -118,7 +120,7 @@ public sealed class RunningOrderExecutorTests
         await SeedPhraseAsync(rig, SignOffText, s_keyB, 60.001);
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeStatus.Written, outcome.Status);
@@ -139,11 +141,11 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.Script(SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window(speechReady)), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window(speechReady)), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, "2026-12-15.json")));
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
     }
 
     /// <summary>A missing sign-off is left out; the running order is written and its last entry has no gap.</summary>
@@ -155,7 +157,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.Script(SpeechStep.Success, SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeStatus.Written, outcome.Status);
@@ -175,7 +177,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.Script(SpeechStep.SuccessWithRawSeconds(60.001));
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeStatus.Written, outcome.Status);
@@ -193,7 +195,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.Script(SpeechStep.SuccessWithRawSeconds(60.001));
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
@@ -210,7 +212,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.Script(SpeechStep.Success, SpeechStep.SuccessWithRawSeconds(60.001));
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeStatus.Written, outcome.Status);
@@ -227,7 +229,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.Script(SpeechStep.Success, SpeechStep.SuccessWithRawSeconds(60.001));
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeStatus.Written, outcome.Status);
@@ -243,10 +245,10 @@ public sealed class RunningOrderExecutorTests
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
-        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, "2026-12-15.json"));
+        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile));
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.RunningOrderFailed), outcome);
@@ -269,7 +271,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.ScriptAudio(AudioBehaviour.Stall, AudioBehaviour.Stall);
 
         // Act
-        Task<ProgrammeOutcome> run = rig.Create<RunningOrderExecutor>("running-order")
+        Task<ProgrammeOutcome> run = rig.Create<RunningOrderExecutor>(RunningOrderExecutorId)
             .HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask();
         await rig.Speech.WaitForStallAsync(TestContext.Current.CancellationToken);
@@ -294,12 +296,12 @@ public sealed class RunningOrderExecutorTests
         SegmentResult omitted = new(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []);
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(omitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady)), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(omitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady)), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.NewsOmitted), outcome);
         Assert.Empty(rig.Speech.Calls);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, "2026-12-15.json")));
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
     }
 
     /// <summary>A failed read of the programme window gives <c>running_order_failed</c> with an empty programme id.</summary>
@@ -317,7 +319,7 @@ public sealed class RunningOrderExecutorTests
         };
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, context, TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, context, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped(string.Empty, AsRunReason.RunningOrderFailed), outcome);
@@ -333,7 +335,7 @@ public sealed class RunningOrderExecutorTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
 
         // Act
-        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>("running-order").HandleAsync(Ready, new FakeWorkflowContext(), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await rig.Create<RunningOrderExecutor>(RunningOrderExecutorId).HandleAsync(Ready, new FakeWorkflowContext(), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped(string.Empty, AsRunReason.RunningOrderFailed), outcome);
@@ -349,7 +351,7 @@ public sealed class RunningOrderExecutorTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         rig.Speech.ScriptAudio(AudioBehaviour.Stall);
         using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        Task<ProgrammeOutcome> run = rig.Create<RunningOrderExecutor>("running-order")
+        Task<ProgrammeOutcome> run = rig.Create<RunningOrderExecutor>(RunningOrderExecutorId)
             .HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), runToken.Token)
             .AsTask();
         await rig.Speech.WaitForStallAsync(TestContext.Current.CancellationToken);
@@ -359,7 +361,7 @@ public sealed class RunningOrderExecutorTests
 
         // Assert
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, "2026-12-15.json")));
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
     }
 
     private static async Task SeedPhraseAsync(ProgrammeRig rig, string text, string id, double seconds)

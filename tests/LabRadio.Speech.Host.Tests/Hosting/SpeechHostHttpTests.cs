@@ -14,6 +14,8 @@ namespace LabRadio.Speech.Host.Tests.Hosting;
 /// <summary>HTTP tests of the speech host: token on every route, the agent card and the audio route.</summary>
 public sealed class SpeechHostHttpTests : IDisposable
 {
+    private const string SpeechFolder = "speech";
+    private const string AudioFolder = "audio";
     private const string AudioPrefix = "/audio/";
     private const string UnknownAudioPath = "/audio/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string Text = "Hello world.";
@@ -157,7 +159,7 @@ public sealed class SpeechHostHttpTests : IDisposable
         using (client)
         {
             SpeechEnvelope reply = await SpeechCalls.SpeakAsync(SpeechCalls.CreateAgent(client), Text).ConfigureAwait(true);
-            string path = Path.Combine(this._factory.StateRoot, "speech", "audio", reply.Result!.Id + ".wav");
+            string path = Path.Combine(this._factory.StateRoot, SpeechFolder, AudioFolder, reply.Result!.Id + ".wav");
 
             // Act
             using HttpResponseMessage response = await client.GetAsync(new Uri(AudioPrefix + reply.Result.Id, UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -190,7 +192,7 @@ public sealed class SpeechHostHttpTests : IDisposable
     public async Task Start_PartFilesInStore_AreDeletedAsync()
     {
         // Arrange
-        string audio = Directory.CreateDirectory(Path.Combine(this._factory.StateRoot, "speech", "audio")).FullName;
+        string audio = Directory.CreateDirectory(Path.Combine(this._factory.StateRoot, SpeechFolder, AudioFolder)).FullName;
         string part = Path.Combine(audio, new string('f', 64) + ".part");
         await File.WriteAllBytesAsync(part, [1, 2, 3], TestContext.Current.CancellationToken).ConfigureAwait(true);
 

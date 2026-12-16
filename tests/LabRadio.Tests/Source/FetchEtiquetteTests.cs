@@ -13,6 +13,7 @@ public sealed class FetchEtiquetteTests
     private const string InfoUrlKey = "LabRadio:Feed:InfoUrl";
     private const string Feed = "/rss";
     private const string Robots = "/robots.txt";
+    private const string RedirectTarget = "/rss2";
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);
 
     /// <summary>Case 1: the User-Agent is <c>LabRadio/&lt;major.minor.patch&gt; (+&lt;info-url&gt;)</c> on every request.</summary>
@@ -279,7 +280,10 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(requests, rig.Server.Requests.Count);
     }
 
-    /// <summary>Case 10: after 20 requests to the host in the UTC day no request is sent until the next UTC day.</summary>
+    /// <summary>
+    /// Case 10: after 20 requests to the host in the UTC day no request is sent until the next UTC day; at 10:00 UTC the next UTC
+    /// midnight is later than the normal next fetch, so it is returned and stored.
+    /// </summary>
     [Fact]
     public async Task FetchFeedAsync_TwentyRequestsToday_SendsNoRequestAsync()
     {
@@ -288,7 +292,8 @@ public sealed class FetchEtiquetteTests
         await SeedAsync(rig, requestCount: 19, robotsFresh: true);
         FetchEtiquette etiquette = rig.Etiquette();
         FeedFetch twentieth = await etiquette.FetchFeedAsync(TestContext.Current.CancellationToken);
-        rig.Time.SetUtcNow(twentieth.NextFetchAt);
+        rig.Time.SetUtcNow(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
+        DateTimeOffset midnight = new(2026, 12, 16, 0, 0, 0, TimeSpan.Zero);
 
         // Act
         FeedFetch capped = await etiquette.FetchFeedAsync(TestContext.Current.CancellationToken);
@@ -297,45 +302,63 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(FeedFetchKind.Fetched, twentieth.Kind);
         Assert.Equal(FeedFetchKind.Capped, capped.Kind);
         Assert.Single(rig.Server.Requests);
-        Assert.Equal(20, (await rig.StateAsync()).RequestCount);
-        Assert.Equal(new DateTimeOffset(2026, 12, 16, 0, 0, 0, TimeSpan.Zero), capped.NextFetchAt);
+        FetchState state = await rig.StateAsync();
+        Assert.Equal(20, state.RequestCount);
+        Assert.Equal(midnight, capped.NextFetchAt);
+        Assert.Equal(midnight, state.NextFetchAt);
     }
 
-    /// <summary>Case 10: the robots.txt request counts against the cap.</summary>
+    /// <summary>
+    /// Case 10: the robots.txt request counts against the cap. At 23:50 UTC the attempt it stops waits the normal next fetch of
+    /// 162 min, because that ends after the next UTC midnight.
+    /// </summary>
     [Fact]
     public async Task FetchFeedAsync_RobotsRequestReachesCap_SendsNoFeedRequestAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
         await SeedAsync(rig, requestCount: 19, robotsFresh: false);
+        rig.Time.SetUtcNow(new DateTimeOffset(2026, 12, 15, 23, 50, 0, TimeSpan.Zero));
+        DateTimeOffset expectedNext = new(2026, 12, 16, 2, 32, 0, TimeSpan.Zero);
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette(new FixedRandom(0)).FetchFeedAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Capped, fetch.Kind);
         Assert.Equal([Robots], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal(expectedNext, fetch.NextFetchAt);
+        Assert.Equal(expectedNext, (await rig.StateAsync()).NextFetchAt);
     }
 
-    /// <summary>Case 10: each redirect hop counts against the cap.</summary>
+    /// <summary>
+    /// Case 10: each redirect hop counts against the cap. At 23:50 UTC a hop stopped by the cap waits the normal next fetch, as a
+    /// fetch does, because it ends after the next UTC midnight: 162 min, or the stored feed floor of 240 min.
+    /// </summary>
     [Theory]
-    [InlineData(18, 2, "Fetched")]
-    [InlineData(19, 1, "Capped")]
-    public async Task FetchFeedAsync_RedirectHops_CountAgainstCapAsync(int seededCount, int expectedRequests, string expectedKind)
+    [InlineData(18, 0, 2, "Fetched", 2, 32)]
+    [InlineData(19, 0, 1, "Capped", 2, 32)]
+    [InlineData(19, 14400, 1, "Capped", 3, 50)]
+    public async Task FetchFeedAsync_RedirectHops_CountAgainstCapAsync(int seededCount, int feedFloor, int expectedRequests, string expectedKind, int expectedHour, int expectedMinute)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
-        await SeedAsync(rig, requestCount: seededCount, robotsFresh: true);
-        rig.Server.Script(Feed, FeedAnswer.Redirect("/rss2"));
-        rig.Server.Script("/rss2", FeedAnswer.Feed());
+        await SeedAsync(rig, requestCount: seededCount, robotsFresh: true, feedFloor: feedFloor);
+        rig.Server.Script(Feed, FeedAnswer.Redirect(RedirectTarget));
+        rig.Server.Script(RedirectTarget, FeedAnswer.Feed());
+        rig.Time.SetUtcNow(new DateTimeOffset(2026, 12, 15, 23, 50, 0, TimeSpan.Zero));
+        DateTimeOffset expectedNext = new(2026, 12, 16, expectedHour, expectedMinute, 0, TimeSpan.Zero);
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette(new FixedRandom(0)).FetchFeedAsync(TestContext.Current.CancellationToken);
 
         // Assert
+        FetchState state = await rig.StateAsync();
         Assert.Equal(expectedKind, fetch.Kind.ToString());
         Assert.Equal(expectedRequests, rig.Server.Requests.Count);
-        Assert.Equal(20, (await rig.StateAsync()).RequestCount);
+        Assert.Equal(20, state.RequestCount);
+        Assert.Equal(expectedNext, fetch.NextFetchAt);
+        Assert.Equal(expectedNext, state.NextFetchAt);
     }
 
     /// <summary>Case 10: the count starts again on a new UTC day.</summary>
@@ -576,14 +599,14 @@ public sealed class FetchEtiquetteTests
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
         rig.Server.Script(Feed, FeedAnswer.Redirect(new Uri(rig.Server.BaseUrl, "rss2").ToString()));
-        rig.Server.Script("/rss2", FeedAnswer.Feed());
+        rig.Server.Script(RedirectTarget, FeedAnswer.Feed());
 
         // Act
         FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Fetched, fetch.Kind);
-        Assert.Equal([Robots, Feed, "/rss2"], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal([Robots, Feed, RedirectTarget], rig.Server.Requests.Select(r => r.Path));
     }
 
     private static async Task SeedAsync(FeedRig rig, int requestCount, bool robotsFresh, DateOnly? requestDay = null, double feedFloor = 0)

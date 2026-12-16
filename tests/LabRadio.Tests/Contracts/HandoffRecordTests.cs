@@ -12,6 +12,7 @@ namespace LabRadio.Tests.Contracts;
 /// </summary>
 public sealed class HandoffRecordTests
 {
+    private const string FeedId = "mainichi-en";
     private const string ItemId = "https://news.example/articles/1";
     private const string AudioKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 7, 0, 0, TimeSpan.Zero);
@@ -21,7 +22,7 @@ public sealed class HandoffRecordTests
     public void FeedItem_RoundTrip_KeepsSnakeCaseFieldsAndUtcTimes()
     {
         // Arrange
-        FeedItem item = new(ItemId, "mainichi-en", "The Mainichi", "Invented title", "Invented lead.", s_start.AddMinutes(-30), s_start.AddMinutes(-15), ItemId + "#top");
+        FeedItem item = new(ItemId, FeedId, "The Mainichi", "Invented title", "Invented lead.", s_start.AddMinutes(-30), s_start.AddMinutes(-15), ItemId + "#top");
         const string Expected = """{"item_id":"https://news.example/articles/1","feed_id":"mainichi-en","source_name":"The Mainichi","title":"Invented title","lead":"Invented lead.","published_at":"2026-12-15T06:30:00+00:00","fetched_at":"2026-12-15T06:45:00+00:00","url":"https://news.example/articles/1#top"}""";
 
         // Act
@@ -38,7 +39,7 @@ public sealed class HandoffRecordTests
     public void FeedItem_NoPublishedTime_WritesNull()
     {
         // Arrange
-        FeedItem item = new(ItemId, "mainichi-en", "The Mainichi", "Invented title", string.Empty, null, s_start, ItemId);
+        FeedItem item = new(ItemId, FeedId, "The Mainichi", "Invented title", string.Empty, null, s_start, ItemId);
 
         // Act
         string json = JsonSerializer.Serialize(item, RecordJson.Options);
@@ -54,7 +55,7 @@ public sealed class HandoffRecordTests
     {
         // Arrange
         DateTimeOffset tokyo = new(2026, 12, 15, 15, 47, 0, TimeSpan.FromHours(9));
-        GateResult result = new(ItemId, GateVerdict.Pass, null, null, 0, "2026-12-15", "mainichi-en", tokyo);
+        GateResult result = new(ItemId, GateVerdict.Pass, null, null, 0, "2026-12-15", FeedId, tokyo);
 
         // Act
         string json = JsonSerializer.Serialize(result, RecordJson.Options);
@@ -69,7 +70,7 @@ public sealed class HandoffRecordTests
     public void FeedItem_PublishedAtWithOffset_IsWrittenInUtc()
     {
         // Arrange
-        FeedItem item = new(ItemId, "mainichi-en", "The Mainichi", "Invented title", string.Empty, new DateTimeOffset(2026, 12, 15, 15, 30, 0, TimeSpan.FromHours(9)), s_start, ItemId);
+        FeedItem item = new(ItemId, FeedId, "The Mainichi", "Invented title", string.Empty, new DateTimeOffset(2026, 12, 15, 15, 30, 0, TimeSpan.FromHours(9)), s_start, ItemId);
 
         // Act
         string json = JsonSerializer.Serialize(item, RecordJson.Options);
@@ -100,7 +101,7 @@ public sealed class HandoffRecordTests
     public void GateResult_RoundTrip_KeepsSnakeCaseEnumsAndUtcTime()
     {
         // Arrange
-        GateResult result = new(ItemId, GateVerdict.Drop, GateRule.Number, "two decades", 3, "2026-12-15", "mainichi-en", s_start.AddMinutes(-13));
+        GateResult result = new(ItemId, GateVerdict.Drop, GateRule.Number, "two decades", 3, "2026-12-15", FeedId, s_start.AddMinutes(-13));
         const string Expected = """{"item_id":"https://news.example/articles/1","verdict":"drop","rule":"number","token":"two decades","overlap_score":3,"programme_id":"2026-12-15","feed_id":"mainichi-en","at":"2026-12-15T06:47:00+00:00"}""";
 
         // Act

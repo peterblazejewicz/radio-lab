@@ -21,6 +21,7 @@ namespace LabRadio.Tests.Writer;
 /// </summary>
 public sealed class ReplayChatClientTests : IDisposable
 {
+    private const string NewsExecutorId = "news";
     private const string PromptSha256 = "08b7668f54a32914dddfed3ea5d1e21687daed92ef0b8c0d410a7a97520d240c";
     private const string ModelFile = "test-model.gguf";
 
@@ -139,7 +140,7 @@ public sealed class ReplayChatClientTests : IDisposable
         await rig.Services.GetRequiredService<ReplayCorpus>().AppendAsync(Record(HallKey, "Title: Hall opens", "The hall opens."), TestContext.Current.CancellationToken);
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news")
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId)
             .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask()
             .WaitAsync(TestContext.Current.CancellationToken);
@@ -159,7 +160,7 @@ public sealed class ReplayChatClientTests : IDisposable
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(values => values[WriterSettings.ModeKey] = WriterSettings.ReplayMode);
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news")
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId)
             .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask()
             .WaitAsync(TestContext.Current.CancellationToken);

@@ -94,6 +94,7 @@ internal sealed class FakeSpeechServer : IDisposable
 {
     /// <summary>The agent card route of the speech agent: the A2A well-known path under the agent path.</summary>
     public const string AgentCardPath = "/speech/.well-known/agent-card.json";
+    private const string AgentName = "labradio.speech";
 
     private readonly WebApplication _app;
     private readonly ConcurrentQueue<SpeechStep> _script = new();
@@ -262,7 +263,7 @@ internal sealed class FakeSpeechServer : IDisposable
 
         return this.CardFails
             ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
-            : Results.Json(new Dictionary<string, string> { ["name"] = "labradio.speech", ["version"] = "1.0.0" });
+            : Results.Json(new Dictionary<string, string> { ["name"] = AgentName, ["version"] = "1.0.0" });
     }
 
     private async Task ServeAudioAsync(string id, HttpContext context)
@@ -339,7 +340,7 @@ internal sealed class FakeSpeechServer : IDisposable
 
     private sealed class FakeSpeechAgent(FakeSpeechAgentHolder holder, IHttpContextAccessor accessor) : AIAgent
     {
-        public override string? Name => "labradio.speech";
+        public override string? Name => AgentName;
 
         protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken = default) => new(new EmptySession());
 

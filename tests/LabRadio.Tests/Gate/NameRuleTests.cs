@@ -34,6 +34,8 @@ public sealed class NameRuleTests
     [InlineData("XYZ Ltd opened a plant.", "Plant opens", GateVerdict.Drop, "XYZ")]
     [InlineData("Ito’s team won.", "Ito's team wins", GateVerdict.Pass, null)]
     [InlineData("Ito’s team won.", "Team wins", GateVerdict.Drop, "Ito's")]
+    [InlineData("The dock opened.", "The Mainichi: dock opens", GateVerdict.Pass, null)]
+    [InlineData("The dock opened.", "mainichiexample: dock opens", GateVerdict.Pass, null)]
     public void Check_CapitalisedPart_PassesOnlyWhenTheSourceAllowsIt(string text, string title, GateVerdict verdict, string? token)
     {
         // Arrange & Act
@@ -53,6 +55,7 @@ public sealed class NameRuleTests
     [InlineData("Mainichi reports the dock opened.", "Mainichi: dock opens", "Mainichi")]
     [InlineData("The dock opened, says mainichi.", "Dock opens", "mainichi")]
     [InlineData("The dock opened, says mainichiexample.", "Dock opens", "mainichiexample")]
+    [InlineData("Mainichiexample reports the dock opened.", "Mainichiexample: dock opens", "Mainichiexample")]
     public void Check_SourceNameOrDomain_DropsAsName(string text, string title, string token)
     {
         // Arrange & Act

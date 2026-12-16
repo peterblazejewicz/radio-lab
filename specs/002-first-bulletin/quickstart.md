@@ -34,7 +34,12 @@ cases (SC-017, 9 of 9), trigger, telemetry and storage (SC-018, 11 of 11) and th
 Hosts: the speech host as in M0; the director with `LabRadio__Writer__Mode=replay`, the
 time zone and on-air window set so that now is inside the window, and a state root that holds a
 hand-written item store and a replay corpus from an earlier live run (or written by the
-explicit test of `tests/LabRadio.Tests/EndToEnd/ReplaySeedTests.cs`). On a non-Linux workstation the player plays nothing (M0 no-player provider) and the
+explicit test of `tests/LabRadio.Tests/EndToEnd/ReplaySeedTests.cs`). The source service runs in
+every writer mode, so a replay run against the real feed URL fetches and merges live items,
+which lead `Select`'s list and drop as replay misses: set `LabRadio__Feed__Url` to an https URL
+in the documentation domain (for example `https://mainichi.example/rss`, the form of
+`TestGate.FeedHost`, so the gate's bound host names match a live run). robots.txt is then
+unreachable, no feed request is sent and the hand-written item store stays as it is. On a non-Linux workstation the player plays nothing (M0 no-player provider) and the
 clock-sync check is not run.
 
 ```text

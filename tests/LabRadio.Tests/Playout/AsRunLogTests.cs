@@ -19,6 +19,15 @@ public sealed class AsRunLogTests : IDisposable
     private const string ItemB = "https://news.example/articles/b";
     private const string ItemC = "https://news.example/articles/c";
     private const string AudioKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private const string ProgrammeIdField = "programme_id";
+    private const string EntryIndexField = "entry_index";
+    private const string EventField = "event";
+    private const string KindField = "kind";
+    private const string RefIdsField = "ref_ids";
+    private const string ScheduledAtField = "scheduled_at";
+    private const string AtField = "at";
+    private const string OutcomeField = "outcome";
+    private const string ReasonField = "reason";
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 7, 0, 0, TimeSpan.Zero);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-as-run-").FullName;
     private readonly FakeTimeProvider _time = new(s_start.AddSeconds(41));
@@ -55,17 +64,17 @@ public sealed class AsRunLogTests : IDisposable
         using JsonDocument doc = JsonDocument.Parse(line);
         JsonElement root = doc.RootElement;
         Assert.Equal(
-            ["programme_id", "entry_index", "event", "kind", "ref_ids", "scheduled_at", "at", "outcome", "reason"],
+            [ProgrammeIdField, EntryIndexField, EventField, KindField, RefIdsField, ScheduledAtField, AtField, OutcomeField, ReasonField],
             root.EnumerateObject().Select(p => p.Name));
-        Assert.Equal(ProgrammeId, root.GetProperty("programme_id").GetString());
-        Assert.Equal(1, root.GetProperty("entry_index").GetInt32());
-        Assert.Equal("ended", root.GetProperty("event").GetString());
-        Assert.Equal("news_item", root.GetProperty("kind").GetString());
-        Assert.Equal(ItemA, Assert.Single(root.GetProperty("ref_ids").EnumerateArray()).GetString());
-        Assert.Equal("2026-12-15T07:00:00+00:00", root.GetProperty("scheduled_at").GetString());
-        Assert.Equal("2026-12-15T07:00:41+00:00", root.GetProperty("at").GetString());
-        Assert.Equal("played", root.GetProperty("outcome").GetString());
-        Assert.Equal(JsonValueKind.Null, root.GetProperty("reason").ValueKind);
+        Assert.Equal(ProgrammeId, root.GetProperty(ProgrammeIdField).GetString());
+        Assert.Equal(1, root.GetProperty(EntryIndexField).GetInt32());
+        Assert.Equal("ended", root.GetProperty(EventField).GetString());
+        Assert.Equal("news_item", root.GetProperty(KindField).GetString());
+        Assert.Equal(ItemA, Assert.Single(root.GetProperty(RefIdsField).EnumerateArray()).GetString());
+        Assert.Equal("2026-12-15T07:00:00+00:00", root.GetProperty(ScheduledAtField).GetString());
+        Assert.Equal("2026-12-15T07:00:41+00:00", root.GetProperty(AtField).GetString());
+        Assert.Equal("played", root.GetProperty(OutcomeField).GetString());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty(ReasonField).ValueKind);
     }
 
     /// <summary>Each entry call writes exactly one line.</summary>

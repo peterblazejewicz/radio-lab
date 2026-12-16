@@ -12,6 +12,7 @@ namespace LabRadio.Speech.Host.Tests.Storage;
 /// <summary>Tests for the synthesis profile, the audio key and the store.</summary>
 public sealed class AudioStoreTests : IDisposable
 {
+    private const string WavExtension = ".wav";
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-store-").FullName;
 
     private string AudioDir => Path.Combine(this._stateRoot, "speech", "audio");
@@ -95,8 +96,8 @@ public sealed class AudioStoreTests : IDisposable
 
         // Assert
         Assert.Equal(1.5, seconds);
-        Assert.Equal(Path.Combine(this.AudioDir, id + ".wav"), store.Find(id));
-        Assert.Equal([id + ".wav"], Directory.EnumerateFiles(this.AudioDir).Select(Path.GetFileName));
+        Assert.Equal(Path.Combine(this.AudioDir, id + WavExtension), store.Find(id));
+        Assert.Equal([id + WavExtension], Directory.EnumerateFiles(this.AudioDir).Select(Path.GetFileName));
     }
 
     /// <summary>The stored WAV is 24 kHz mono 16-bit PCM.</summary>
@@ -129,7 +130,7 @@ public sealed class AudioStoreTests : IDisposable
         // Arrange
         AudioStore store = new(this._stateRoot);
         string id = new('a', 64);
-        File.WriteAllBytes(Path.Combine(this.AudioDir, id + ".wav"), Wav(sampleRate: 24_000, samples: 12_000));
+        File.WriteAllBytes(Path.Combine(this.AudioDir, id + WavExtension), Wav(sampleRate: 24_000, samples: 12_000));
 
         // Act
         bool found = store.TryGetSeconds(id, out double seconds);
@@ -153,7 +154,7 @@ public sealed class AudioStoreTests : IDisposable
         // Arrange
         AudioStore store = new(this._stateRoot);
         string id = new('a', 64);
-        string path = Path.Combine(this.AudioDir, id + ".wav");
+        string path = Path.Combine(this.AudioDir, id + WavExtension);
         byte[] wav = Wav(sampleRate: 24_000, samples: damage == "no-data" ? 0 : 12_000);
         switch (damage)
         {
@@ -209,7 +210,7 @@ public sealed class AudioStoreTests : IDisposable
         // Arrange
         Directory.CreateDirectory(this.AudioDir);
         string part = Path.Combine(this.AudioDir, new string('c', 64) + ".part");
-        string final = Path.Combine(this.AudioDir, new string('d', 64) + ".wav");
+        string final = Path.Combine(this.AudioDir, new string('d', 64) + WavExtension);
         File.WriteAllBytes(part, [1, 2, 3]);
         File.WriteAllBytes(final, Wav(24_000, 10));
 

@@ -9,6 +9,8 @@ namespace LabRadio.Tests.Writer;
 /// <summary>Tests for the frozen writer prompt: its hash and its sections.</summary>
 public sealed class WriterPromptTests
 {
+    private const string FrozenPromptHash = "08b7668f54a32914dddfed3ea5d1e21687daed92ef0b8c0d410a7a97520d240c";
+
     /// <summary>The embedded prompt hashes to the frozen value over its raw bytes.</summary>
     [Fact]
     public void LoadEmbedded_RawBytes_HashToTheG3Value()
@@ -17,7 +19,7 @@ public sealed class WriterPromptTests
         WriterPrompt prompt = WriterPrompt.LoadEmbedded();
 
         // Assert
-        Assert.Equal("08b7668f54a32914dddfed3ea5d1e21687daed92ef0b8c0d410a7a97520d240c", prompt.Hash);
+        Assert.Equal(FrozenPromptHash, prompt.Hash);
         Assert.Null(prompt.Failure);
     }
 
@@ -47,7 +49,7 @@ public sealed class WriterPromptTests
         WriterPrompt prompt = WriterPrompt.FromBytes(bytes);
 
         // Assert
-        Assert.NotEqual("08b7668f54a32914dddfed3ea5d1e21687daed92ef0b8c0d410a7a97520d240c", prompt.Hash);
+        Assert.NotEqual(FrozenPromptHash, prompt.Hash);
         Assert.NotNull(prompt.Failure);
         Assert.Equal("Line one.\nLine two.", prompt.Instructions);
         Assert.Equal("Title: {title}", prompt.UserTemplate);

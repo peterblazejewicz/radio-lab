@@ -9,6 +9,7 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Source;
@@ -16,6 +17,10 @@ namespace LabRadio.Tests.Source;
 /// <summary>Tests for the source hosted service: the cold-boot fetch and the test-host default.</summary>
 public sealed class FeedSourceServiceTests
 {
+    private const string FeedId = "mainichi-en";
+
+    /// <summary>The wait after an attempt with the jitter factor 0.9: 180 min × 0.9, above the fixture feed's floor of 60 min.</summary>
+    private static readonly TimeSpan s_jitteredInterval = TimeSpan.FromMinutes(162);
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
 
@@ -33,7 +38,7 @@ public sealed class FeedSourceServiceTests
         await Eventually.HoldsAsync(() => File.Exists(new StateRootPaths(stateRoot).Items(MainichiFeed.FeedId)));
 
         // Assert
-        IReadOnlyList<FeedItem> items = await new ItemStore(new StateRootPaths(stateRoot), time, NullLogger<ItemStore>.Instance).LatestItemsAsync("mainichi-en", TestContext.Current.CancellationToken);
+        IReadOnlyList<FeedItem> items = await new ItemStore(new StateRootPaths(stateRoot), time, NullLogger<ItemStore>.Instance).LatestItemsAsync(FeedId, TestContext.Current.CancellationToken);
         Assert.Equal(9, items.Count);
         Assert.All(items, i => Assert.Equal(s_start, i.FetchedAt));
         Assert.Single(server.RequestsTo(FakeFeedServer.FeedPath));
@@ -60,6 +65,30 @@ public sealed class FeedSourceServiceTests
 
         // Assert
         Assert.Single(server.RequestsTo(FakeFeedServer.FeedPath));
+    }
+
+    /// <summary>A 304 to the conditional request leaves the stored items as they were, bytes included.</summary>
+    [Fact]
+    public async Task Start_NotModifiedAnswer_LeavesTheItemStoreUnchangedAsync()
+    {
+        // Arrange
+        const string ETag = "\"v1\"";
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(FakeFeedServer.FeedPath, FeedAnswer.Feed() with { ETag = ETag }, FeedAnswer.Status(304));
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = Directory.CreateTempSubdirectory("labradio-source-").FullName;
+        string itemsPath = Path.Combine(stateRoot, "source", FeedId, "items.json");
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot);
+        await time.WaitForTimerAsync(s_jitteredInterval);
+        byte[] afterFirst = await File.ReadAllBytesAsync(itemsPath, TestContext.Current.CancellationToken);
+
+        // Act
+        time.Advance(s_jitteredInterval);
+        await time.WaitForTimerAsync(s_jitteredInterval);
+
+        // Assert
+        Assert.Equal(ETag, server.RequestsTo(FakeFeedServer.FeedPath)[1].Header("if-none-match"));
+        Assert.Equal(afterFirst, await File.ReadAllBytesAsync(itemsPath, TestContext.Current.CancellationToken));
     }
 
     /// <summary>A stored next-fetch time in the future is waited for: no request until then.</summary>
@@ -240,7 +269,10 @@ public sealed class FeedSourceServiceTests
         }
     }
 
-    /// <summary>Starts a director host whose feed source service is opted in and pinned to the fake feed server.</summary>
+    /// <summary>
+    /// Starts a director host whose feed source service is opted in and pinned to the fake feed server, with the jitter factor 0.9,
+    /// so each due time is exact.
+    /// </summary>
     private static Task<DirectorTestHost> StartAsync(FakeFeedServer server, TimeProvider time, string stateRoot)
     {
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(stateRoot, s_speech);
@@ -249,6 +281,13 @@ public sealed class FeedSourceServiceTests
         {
             server.PinFeedClient(builder.Services);
             builder.Services.AddFeedSourceService();
+            builder.Services.AddSingleton(sp => new FetchEtiquette(
+                sp.GetRequiredService<IHttpClientFactory>(),
+                sp.GetRequiredService<FetchStateStore>(),
+                sp.GetRequiredService<IOptions<FeedSettings>>(),
+                sp.GetRequiredService<TimeProvider>(),
+                new FixedRandom(0),
+                sp.GetRequiredService<ILogger<FetchEtiquette>>()));
         });
     }
 }

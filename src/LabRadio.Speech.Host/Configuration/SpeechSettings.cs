@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
+using LabRadio.ServiceDefaults.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Speech.Host.Configuration;
@@ -88,13 +89,13 @@ internal sealed class SpeechSettings
             failures.Add($"{NumThreadsKey} is missing or not a thread count from 1 to 16.");
         }
 
-        if (TimeSpan.TryParse(configuration[HardLimitKey], CultureInfo.InvariantCulture, out TimeSpan limit) && limit >= TimeSpan.FromSeconds(5) && limit <= TimeSpan.FromSeconds(300))
+        if (HostSettings.TryParseDuration(configuration[HardLimitKey], out TimeSpan limit) && limit >= TimeSpan.FromSeconds(5) && limit <= TimeSpan.FromSeconds(300))
         {
             this.HardLimit = limit;
         }
         else
         {
-            failures.Add($"{HardLimitKey} is missing or not a duration (hh:mm:ss) from 5 s to 300 s.");
+            failures.Add($"{HardLimitKey} is missing or not a duration ({HostSettings.DurationForm}) from 5 s to 300 s.");
         }
 
         if (int.TryParse(configuration[MaxCharactersKey], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int max) && max is >= 50 and <= 2000)

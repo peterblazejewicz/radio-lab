@@ -205,9 +205,11 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
 
 ## R10. Restatement gate (FR-014 to FR-017, SC-003; lab-radio §3.4)
 
-- **Decision**: one `RestatementGate.Check(brief, sourceTexts, feed)` → `GateResult`, rules in
-  the order empty, number, name, overlap; the first failure is the reported rule and token; the
-  overlap score (longest shared run) is always reported.
+- **Decision**: one `RestatementGate.Check(brief, sourceTexts)` → `GateCheck`, the source name
+  and the feed host bound at construction; `GateCheck.ToResult(programme_id, feed_id, at)` makes
+  the `GateResult` row that `GateResultLog` appends. Rules run in the order empty, number, name,
+  overlap; the first failure is the reported rule and token; the overlap score (longest shared
+  run) is always reported.
   - **Normaliser** (shared): NFKC; U+2019, U+2018, U+02BC → `'`; macron fold (decompose, drop
     U+0304, recompose); a word is a run of letters, digits, combining marks, `'`, `.`, `-`; split
     after a dot that follows two or more letters and precedes a letter; split hyphens (each part
@@ -327,6 +329,10 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
     below 30 min" and "honour `Retry-After`" without saying which wins; both are minimums, so
     the largest satisfies all). The 24 h caps apply to `Retry-After` and the backoff before
     the floors;
+  - whenever the cap stops an attempt (before its first request, after the robots.txt request
+    or after a redirect hop), the next fetch is the later of the next UTC midnight and the normal next fetch
+    (attempt time + the jittered interval, raised to the floor, `ttl` and `syn` period), stored
+    as `next_fetch_at` (spec Clarifications, fetch cap);
   - `Retry-After` (seconds or HTTP-date) → wait it, capped at 24 h; any other error (status,
     transport, timeout, size, redirect) → double the current interval up to 24 h; reset after a
     success;

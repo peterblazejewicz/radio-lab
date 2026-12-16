@@ -21,6 +21,9 @@ namespace LabRadio.Tests.Programme;
 /// </summary>
 public sealed class FailureCaseTests
 {
+    private const string RunningOrdersFolder = "running-orders";
+    private const string AllItemsDroppedReason = "\"all_items_dropped\"";
+    private const string NoItemsReason = "\"no_items\"";
     private const int Runs = 3;
 
     /// <summary>Failure case: a model server that never reports healthy.</summary>
@@ -67,7 +70,7 @@ public sealed class FailureCaseTests
             });
 
         // Assert
-        Assert.All(news, r => Assert.Equal("\"all_items_dropped\"", Literal(r.Reason)));
+        Assert.All(news, r => Assert.Equal(AllItemsDroppedReason, Literal(r.Reason)));
         Assert.Equal(2 * Runs, rig.Model.Requests.Count);
     }
 
@@ -86,7 +89,7 @@ public sealed class FailureCaseTests
             drive: () => Task.CompletedTask);
 
         // Assert
-        Assert.All(news, r => Assert.Equal("\"all_items_dropped\"", Literal(r.Reason)));
+        Assert.All(news, r => Assert.Equal(AllItemsDroppedReason, Literal(r.Reason)));
     }
 
     /// <summary>Failure case: the speech host is down at preparation.</summary>
@@ -140,7 +143,7 @@ public sealed class FailureCaseTests
         IReadOnlyList<SegmentResult> news = await RunCaseAsync(rig, arrange: () => rig.Model.Script(ModelStep.Reply("Kawa opened 9 halls.")), drive: () => Task.CompletedTask);
 
         // Assert
-        Assert.All(news, r => Assert.Equal("\"all_items_dropped\"", Literal(r.Reason)));
+        Assert.All(news, r => Assert.Equal(AllItemsDroppedReason, Literal(r.Reason)));
     }
 
     /// <summary>Failure case: an empty item list; the news reason is <c>no_items</c>.</summary>
@@ -154,7 +157,7 @@ public sealed class FailureCaseTests
         IReadOnlyList<SegmentResult> news = await RunCaseAsync(rig, arrange: () => { }, drive: () => Task.CompletedTask);
 
         // Assert
-        Assert.All(news, r => Assert.Equal("\"no_items\"", Literal(r.Reason)));
+        Assert.All(news, r => Assert.Equal(NoItemsReason, Literal(r.Reason)));
         Assert.Empty(rig.Model.Requests);
     }
 
@@ -183,7 +186,7 @@ public sealed class FailureCaseTests
         IReadOnlyList<SegmentResult> news = await RunCaseAsync(rig, arrange: () => { }, drive: () => Task.CompletedTask);
 
         // Assert
-        Assert.All(news, r => Assert.Equal("\"no_items\"", Literal(r.Reason)));
+        Assert.All(news, r => Assert.Equal(NoItemsReason, Literal(r.Reason)));
         Assert.Empty(((FakeAudioPlayer)rig.Services.GetRequiredService<IProcessRunner>()).Starts);
     }
 
@@ -219,10 +222,10 @@ public sealed class FailureCaseTests
             Assert.Equal(ProgrammeOutcome.Skipped(recordedId, AsRunReason.NewsOmitted), outcome);
             AsRunEntry record = Assert.Single(reader.RecordsOf(recordedId));
             Assert.Equal((EntryKind.Programme, AsRunReason.NewsOmitted), (record.Kind, record.Reason));
-            Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", recordedId + ".json")));
+            Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, recordedId + ".json")));
         }
 
-        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, "running-orders")));
+        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
         return results;
     }
 

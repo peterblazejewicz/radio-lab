@@ -12,6 +12,8 @@ namespace LabRadio.Tests.ServiceDefaults;
 /// <summary>Tests for control token authentication.</summary>
 public sealed class ControlTokenAuthenticationTests
 {
+    private const string ProtectedPath = "/protected";
+    private const string OpenPath = "/open";
     private const string ValidToken = "unit-test-control-token-0123456789-abcdef";
 
     /// <summary>Missing or wrong token gives 401 before the endpoint runs.</summary>
@@ -27,7 +29,7 @@ public sealed class ControlTokenAuthenticationTests
         using Harness harness = await Harness.StartAsync().ConfigureAwait(true);
 
         // Act
-        using HttpResponseMessage response = await harness.SendAsync("/protected", authorization);
+        using HttpResponseMessage response = await harness.SendAsync(ProtectedPath, authorization);
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -42,7 +44,7 @@ public sealed class ControlTokenAuthenticationTests
         using Harness harness = await Harness.StartAsync().ConfigureAwait(true);
 
         // Act
-        using HttpResponseMessage response = await harness.SendAsync("/protected", "Bearer " + ValidToken);
+        using HttpResponseMessage response = await harness.SendAsync(ProtectedPath, "Bearer " + ValidToken);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -57,8 +59,8 @@ public sealed class ControlTokenAuthenticationTests
         using Harness harness = await Harness.StartAsync().ConfigureAwait(true);
 
         // Act
-        using HttpResponseMessage refused = await harness.SendAsync("/open", null);
-        using HttpResponseMessage accepted = await harness.SendAsync("/open", "Bearer " + ValidToken);
+        using HttpResponseMessage refused = await harness.SendAsync(OpenPath, null);
+        using HttpResponseMessage accepted = await harness.SendAsync(OpenPath, "Bearer " + ValidToken);
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
@@ -74,7 +76,7 @@ public sealed class ControlTokenAuthenticationTests
         using Harness harness = await Harness.StartAsync(configuredToken: null).ConfigureAwait(true);
 
         // Act
-        using HttpResponseMessage response = await harness.SendAsync("/protected", "Bearer anything");
+        using HttpResponseMessage response = await harness.SendAsync(ProtectedPath, "Bearer anything");
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -90,9 +92,9 @@ public sealed class ControlTokenAuthenticationTests
         using Harness harness = await Harness.StartAsync().ConfigureAwait(true);
 
         // Act
-        (await harness.SendAsync("/protected", null)).Dispose();
-        (await harness.SendAsync("/protected", "Bearer " + Wrong)).Dispose();
-        (await harness.SendAsync("/protected", "Bearer " + ValidToken)).Dispose();
+        (await harness.SendAsync(ProtectedPath, null)).Dispose();
+        (await harness.SendAsync(ProtectedPath, "Bearer " + Wrong)).Dispose();
+        (await harness.SendAsync(ProtectedPath, "Bearer " + ValidToken)).Dispose();
 
         string log = string.Join('\n', harness.Logs.Messages);
 
@@ -137,8 +139,8 @@ public sealed class ControlTokenAuthenticationTests
 
             WebApplication app = builder.Build();
             Harness harness = new(app, logs);
-            app.MapGet("/protected", () => { Interlocked.Increment(ref harness._endpointRuns); return "ok"; }).RequireAuthorization();
-            app.MapGet("/open", () => { Interlocked.Increment(ref harness._endpointRuns); return "ok"; });
+            app.MapGet(ProtectedPath, () => { Interlocked.Increment(ref harness._endpointRuns); return "ok"; }).RequireAuthorization();
+            app.MapGet(OpenPath, () => { Interlocked.Increment(ref harness._endpointRuns); return "ok"; });
             await app.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
             return harness;
         }

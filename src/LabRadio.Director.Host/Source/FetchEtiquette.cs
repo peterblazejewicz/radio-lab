@@ -195,7 +195,7 @@ internal sealed class FetchEtiquette : IDisposable
             (state, Exchange robots) = await this.SendAsync(state, new Uri(url, RobotsPath), validators: null, cancellationToken).ConfigureAwait(false);
             if (robots.Capped)
             {
-                return await this.CappedAsync(state, today, cancellationToken).ConfigureAwait(false);
+                return await this.CappedAsync(state, now, today, floor, cancellationToken).ConfigureAwait(false);
             }
 
             state = state with { Robots = Robots(robots, now) };
@@ -213,7 +213,7 @@ internal sealed class FetchEtiquette : IDisposable
         (state, Exchange exchange) = await this.SendAsync(state, url, state.Validators.GetValueOrDefault(key), cancellationToken).ConfigureAwait(false);
         if (exchange.Capped)
         {
-            return await this.CappedAsync(state, today, cancellationToken).ConfigureAwait(false);
+            return await this.CappedAsync(state, now, today, floor, cancellationToken).ConfigureAwait(false);
         }
 
         if (exchange.Failure is { } failure)
@@ -291,12 +291,15 @@ internal sealed class FetchEtiquette : IDisposable
         return new FeedFetch(FeedFetchKind.Failed, next);
     }
 
-    private async Task<FeedFetch> CappedAsync(FetchState state, DateOnly today, CancellationToken cancellationToken)
+    /// <summary>The next fetch after the cap stops an attempt: the later of the next UTC midnight and the normal next fetch.</summary>
+    private async Task<FeedFetch> CappedAsync(FetchState state, DateTimeOffset now, DateOnly today, TimeSpan floor, CancellationToken cancellationToken)
     {
-        await this._store.WriteAsync(state, cancellationToken).ConfigureAwait(false);
         DateTimeOffset nextDay = new(today.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        this._logger.LogWarning("Daily request cap of {Cap} reached; no request until {Next}.", DailyRequestCap, nextDay);
-        return new FeedFetch(FeedFetchKind.Capped, nextDay);
+        DateTimeOffset normal = now + Max(this.Jittered(), floor);
+        DateTimeOffset next = normal > nextDay ? normal : nextDay;
+        await this._store.WriteAsync(state with { NextFetchAt = next }, cancellationToken).ConfigureAwait(false);
+        this._logger.LogWarning("Daily request cap of {Cap} reached; no request until {Next}.", DailyRequestCap, next);
+        return new FeedFetch(FeedFetchKind.Capped, next);
     }
 
     /// <summary>The base interval × uniform(1 − jitter, 1 + jitter), before the floors.</summary>

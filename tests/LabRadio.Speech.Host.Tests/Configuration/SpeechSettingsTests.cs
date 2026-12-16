@@ -85,6 +85,8 @@ public sealed class SpeechSettingsTests : IDisposable
     [InlineData(HardLimitKey, "00:00:04")]
     [InlineData(HardLimitKey, "00:05:01")]
     [InlineData(HardLimitKey, "long-value")]
+    [InlineData(HardLimitKey, "00:05")]
+    [InlineData(HardLimitKey, "120")]
     [InlineData(MaxCharactersKey, "49")]
     [InlineData(MaxCharactersKey, "2001")]
     public async Task Start_InvalidValue_StopsStartUpAndNamesOnlyKeyAsync(string key, string value)

@@ -15,6 +15,10 @@ namespace LabRadio.Tests.Programme;
 /// <summary>Tests for <see cref="PreparationRunner"/>: outcome mapping, <c>workflow_failed</c>, the backstop and SIGTERM.</summary>
 public sealed class PreparationRunnerTests
 {
+    private const string Route = "/control/prepare";
+    private const string RunningOrdersFolder = "running-orders";
+    private const string RunningOrderFile = "2026-12-15.json";
+
     /// <summary>A written outcome is returned with its programme id and writes no as-run record; a second run through the same runner completes.</summary>
     [Fact]
     public async Task RunAsync_TwoWrittenRuns_ReturnOutcomesAndWriteNoRecordAsync()
@@ -125,7 +129,7 @@ public sealed class PreparationRunnerTests
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.RunningOrderFailed), outcome);
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
         Assert.Equal(AsRunReason.RunningOrderFailed, record.Reason);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
     }
 
     /// <summary>
@@ -156,7 +160,7 @@ public sealed class PreparationRunnerTests
             Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.PreparationTimeout), (record.Kind, record.Outcome, record.Reason));
         }
 
-        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, "running-orders")));
+        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
     }
 
     /// <summary>
@@ -199,7 +203,7 @@ public sealed class PreparationRunnerTests
         await rig.Host.StopAsync();
 
         // Assert
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.json")));
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
         Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
         Assert.Equal("""{"programme_id":"2026-12-15","starts":1}""", await File.ReadAllTextAsync(Path.Combine(rig.Host.StateRoot, "programmes", "2026-12-15.preparation.json"), TestContext.Current.CancellationToken));
     }
@@ -215,7 +219,7 @@ public sealed class PreparationRunnerTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Hang);
-        using HttpResponseMessage response = await rig.Host.PostAsync("/control/prepare");
+        using HttpResponseMessage response = await rig.Host.PostAsync(Route);
         await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
 
         // Act
@@ -224,7 +228,7 @@ public sealed class PreparationRunnerTests
         // Assert
         Assert.Equal(System.Net.HttpStatusCode.Accepted, response.StatusCode);
         Assert.Contains("Development run 2026-12-15.1 cancelled by the host stop.", rig.Host.Logs.Messages);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "running-orders", "2026-12-15.1.json")));
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, "2026-12-15.1.json")));
         Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15.1"));
     }
 
@@ -275,7 +279,7 @@ public sealed class PreparationRunnerTests
         // Assert
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TestContext.Current.CancellationToken));
         Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
-        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, "running-orders")));
+        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
     }
 
     /// <summary>
@@ -291,7 +295,7 @@ public sealed class PreparationRunnerTests
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(Single((id, _) => new BlockingExecutor(id, started, cancelled, release))));
-        using HttpResponseMessage response = await rig.Host.PostAsync("/control/prepare");
+        using HttpResponseMessage response = await rig.Host.PostAsync(Route);
         await started.Task.WaitAsync(TestContext.Current.CancellationToken);
         PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
 

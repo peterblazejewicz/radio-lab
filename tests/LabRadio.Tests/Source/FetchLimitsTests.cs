@@ -10,6 +10,9 @@ namespace LabRadio.Tests.Source;
 /// <summary>The redirect limit and the body size cap of the source.</summary>
 public sealed class FetchLimitsTests
 {
+    private const string Feed = "/rss";
+    private const string Robots = "/robots.txt";
+    private const string RedirectHop = "/r1";
     private const string RedirectLimitKey = "LabRadio:Feed:RedirectLimit";
     private const string MaxBodyBytesKey = "LabRadio:Feed:MaxBodyBytes";
     private const string RequestTimeoutKey = "LabRadio:Feed:RequestTimeout";
@@ -24,7 +27,7 @@ public sealed class FetchLimitsTests
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[RedirectLimitKey] = "5");
-        string from = "/rss";
+        string from = Feed;
         for (int hop = 1; hop <= redirects; hop++)
         {
             string to = "/r" + hop.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -39,7 +42,7 @@ public sealed class FetchLimitsTests
 
         // Assert
         Assert.Equal(expected, fetch.Kind.ToString());
-        Assert.Equal(feedRequests, rig.Server.Requests.Count(r => r.Path != "/robots.txt"));
+        Assert.Equal(feedRequests, rig.Server.Requests.Count(r => r.Path != Robots));
     }
 
     /// <summary>A limit of 0 refuses the first redirect.</summary>
@@ -48,14 +51,14 @@ public sealed class FetchLimitsTests
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[RedirectLimitKey] = "0");
-        rig.Server.Script("/rss", FeedAnswer.Redirect("/r1"));
+        rig.Server.Script(Feed, FeedAnswer.Redirect(RedirectHop));
 
         // Act
         FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Failed, fetch.Kind);
-        Assert.Empty(rig.Server.RequestsTo("/r1"));
+        Assert.Empty(rig.Server.RequestsTo(RedirectHop));
     }
 
     /// <summary>A feed body over <c>Feed:MaxBodyBytes</c> decompressed bytes is rejected; a body at the cap is read.</summary>
@@ -66,7 +69,7 @@ public sealed class FetchLimitsTests
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[MaxBodyBytesKey] = "524288");
-        rig.Server.Script("/rss", new FeedAnswer(Body: FeedBodies.OfSize(bytes), Gzip: true));
+        rig.Server.Script(Feed, new FeedAnswer(Body: FeedBodies.OfSize(bytes), Gzip: true));
 
         // Act
         FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
@@ -81,14 +84,14 @@ public sealed class FetchLimitsTests
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[MaxBodyBytesKey] = "524288");
-        rig.Server.Script("/robots.txt", FeedAnswer.Text(FakeFeedServer.AllowAll + "#" + new string('x', MaxBodyBytes)));
+        rig.Server.Script(Robots, FeedAnswer.Text(FakeFeedServer.AllowAll + "#" + new string('x', MaxBodyBytes)));
 
         // Act
         FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Disallowed, fetch.Kind);
-        Assert.Empty(rig.Server.RequestsTo("/rss"));
+        Assert.Empty(rig.Server.RequestsTo(Feed));
     }
 
     /// <summary>
@@ -101,7 +104,7 @@ public sealed class FetchLimitsTests
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[RequestTimeoutKey] = "00:00:20");
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        rig.Server.Script("/rss", FeedAnswer.Feed() with { HoldBody = release.Task });
+        rig.Server.Script(Feed, FeedAnswer.Feed() with { HoldBody = release.Task });
         Task<FeedFetch> fetch = rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
 
         // Act
@@ -125,7 +128,7 @@ public sealed class FetchLimitsTests
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[RequestTimeoutKey] = "00:00:20");
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        rig.Server.Script("/rss", FeedAnswer.Feed() with { Hold = release.Task });
+        rig.Server.Script(Feed, FeedAnswer.Feed() with { Hold = release.Task });
         Task<FeedFetch> fetch = rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
 
         // Act

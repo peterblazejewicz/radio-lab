@@ -17,6 +17,7 @@ namespace LabRadio.Tests.Director;
 /// <summary>Host-level start tests of the director: its telemetry service name, the order of its hosted services and the clean-up before the first run.</summary>
 public sealed class DirectorStartTests : IAsyncLifetime
 {
+    private const string AudioFolder = "audio";
     private const string ServiceName = "labradio.director";
     private FakeSpeechServer _server = null!;
 
@@ -50,8 +51,8 @@ public sealed class DirectorStartTests : IAsyncLifetime
     {
         // Arrange
         string stateRoot = Directory.CreateTempSubdirectory("labradio-director-").FullName;
-        Directory.CreateDirectory(Path.Combine(stateRoot, "audio"));
-        string part = Path.Combine(stateRoot, "audio", new string('e', 64) + ".part");
+        Directory.CreateDirectory(Path.Combine(stateRoot, AudioFolder));
+        string part = Path.Combine(stateRoot, AudioFolder, new string('e', 64) + ".part");
         await File.WriteAllBytesAsync(part, [1], TestContext.Current.CancellationToken);
 
         // Act

@@ -112,7 +112,7 @@ public sealed class DirectorSettingsTests : IDisposable
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
 
         // Assert
-        Assert.Contains(key + " is missing or not a duration (hh:mm:ss)", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(key + " is missing or not a duration ([d.]hh:mm:ss[.fff])", ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Settings that were not read from configuration hold no endpoint (no literal default).</summary>

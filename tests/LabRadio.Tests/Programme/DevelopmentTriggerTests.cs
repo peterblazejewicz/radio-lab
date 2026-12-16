@@ -20,6 +20,9 @@ namespace LabRadio.Tests.Programme;
 /// </summary>
 public sealed class DevelopmentTriggerTests
 {
+    private const string AsRunFolder = "as-run";
+    private const string AsRunFile = "as-run.jsonl";
+    private const string RunningOrdersFolder = "running-orders";
     private const string Route = "/control/prepare";
     private const string Started = """{"outcome":"started","programme_id":"2026-12-15.1"}""";
     private const string Busy = """{"outcome":"busy"}""";
@@ -273,7 +276,7 @@ public sealed class DevelopmentTriggerTests
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync(new DateTimeOffset(2026, 12, 15, 21, 50, 0, TimeSpan.Zero));
-        string asRun = Path.Combine(rig.Host.StateRoot, "as-run", "as-run.jsonl");
+        string asRun = Path.Combine(rig.Host.StateRoot, AsRunFolder, AsRunFile);
         Directory.CreateDirectory(asRun);
 
         // Act
@@ -308,7 +311,7 @@ public sealed class DevelopmentTriggerTests
         Assert.Equal(Started, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15.1"));
         Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.MissedSlot, now), (record.Kind, record.Outcome, record.Reason, record.ScheduledAt));
-        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, "running-orders")));
+        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
         Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, "programmes")));
         Assert.Equal(0, rig.Speech.CardRequests);
         Assert.Empty(rig.Model.Requests);
@@ -339,7 +342,7 @@ public sealed class DevelopmentTriggerTests
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now);
-        string asRun = Path.Combine(rig.Host.StateRoot, "as-run", "as-run.jsonl");
+        string asRun = Path.Combine(rig.Host.StateRoot, AsRunFolder, AsRunFile);
         Directory.CreateDirectory(asRun);
         using HttpResponseMessage first = await rig.Host.PostAsync(Route);
         await Eventually.HoldsAsync(() => rig.Host.Logs.Messages.Any(m => m.StartsWith("Development run 2026-12-15.1 failed.", StringComparison.Ordinal)));
@@ -412,5 +415,5 @@ public sealed class DevelopmentTriggerTests
     private static int Played(ProgrammeRig rig, string programmeId) =>
         rig.Services.GetRequiredService<AsRunReader>().RecordsOf(programmeId).Count(r => r.Outcome == AsRunOutcome.Played);
 
-    private static string OrderPath(ProgrammeRig rig, string programmeId) => Path.Combine(rig.Host.StateRoot, "running-orders", programmeId + ".json");
+    private static string OrderPath(ProgrammeRig rig, string programmeId) => Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, programmeId + ".json");
 }

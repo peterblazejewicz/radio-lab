@@ -12,6 +12,7 @@ namespace LabRadio.Speech.Host.Tests.Hosting;
 public sealed class SpeechHostBindingTests
 {
     private const string StackFrame = "   at ";
+    private const string ModelFile = "model.onnx";
     private const string BindAddressKey = "LabRadio:BindAddress";
     private const string HardLimitKey = "LabRadio:Synthesis:HardLimit";
 
@@ -58,7 +59,7 @@ public sealed class SpeechHostBindingTests
     {
         // Arrange
         using SpeechHostFactory factory = new(realAssetCheck: true);
-        string model = Path.Combine(factory.ModelDir, "model.onnx");
+        string model = Path.Combine(factory.ModelDir, ModelFile);
         byte[] bytes = File.ReadAllBytes(model);
         bytes[0] ^= 0x01;
         File.WriteAllBytes(model, bytes);
@@ -68,7 +69,7 @@ public sealed class SpeechHostBindingTests
 
         // Assert
         string line = Assert.Single(factory.Errors);
-        Assert.Contains("model.onnx", line, StringComparison.Ordinal);
+        Assert.Contains(ModelFile, line, StringComparison.Ordinal);
         Assert.DoesNotContain(factory.ModelDir, line, StringComparison.Ordinal);
         Assert.DoesNotContain(StackFrame, line, StringComparison.Ordinal);
         Assert.False(factory.SynthesiserResolved);

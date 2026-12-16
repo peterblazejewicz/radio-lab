@@ -15,6 +15,14 @@ namespace LabRadio.Tests.Writer;
 /// </summary>
 public sealed class RecordingChatClientTests : IDisposable
 {
+    private const string KeyField = "key";
+    private const string ResponseField = "response";
+    private const string ReasoningField = "reasoning";
+    private const string FinishReasonField = "finish_reason";
+    private const string PromptSha256Field = "prompt_sha256";
+    private const string InputField = "input";
+    private const string ModelFileField = "model_file";
+    private const string AtField = "at";
     private const string PromptSha256 = "08b7668f54a32914dddfed3ea5d1e21687daed92ef0b8c0d410a7a97520d240c";
     private const string ModelFile = "test-model.gguf";
 
@@ -42,15 +50,15 @@ public sealed class RecordingChatClientTests : IDisposable
         string line = Assert.Single(await File.ReadAllLinesAsync(this.CorpusPath, TestContext.Current.CancellationToken));
         using JsonDocument record = JsonDocument.Parse(line);
         JsonElement root = record.RootElement;
-        Assert.Equal(["key", "prompt_sha256", "input", "response", "reasoning", "finish_reason", "model_file", "at"], root.EnumerateObject().Select(p => p.Name));
-        Assert.Equal("3e3f38fb1a9df4194b80b1c0d2d1140d06e4804fd6af296d8741e8c252e9a2e7", root.GetProperty("key").GetString());
-        Assert.Equal(PromptSha256, root.GetProperty("prompt_sha256").GetString());
-        Assert.Equal("Title: Ferry adds a late run", root.GetProperty("input").GetString());
-        Assert.Equal("The ferry adds a late run.", root.GetProperty("response").GetString());
-        Assert.Equal(JsonValueKind.Null, root.GetProperty("reasoning").ValueKind);
-        Assert.Equal("stop", root.GetProperty("finish_reason").GetString());
-        Assert.Equal(ModelFile, root.GetProperty("model_file").GetString());
-        Assert.Equal("2026-12-15T06:45:00+00:00", root.GetProperty("at").GetString());
+        Assert.Equal([KeyField, PromptSha256Field, InputField, ResponseField, ReasoningField, FinishReasonField, ModelFileField, AtField], root.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("3e3f38fb1a9df4194b80b1c0d2d1140d06e4804fd6af296d8741e8c252e9a2e7", root.GetProperty(KeyField).GetString());
+        Assert.Equal(PromptSha256, root.GetProperty(PromptSha256Field).GetString());
+        Assert.Equal("Title: Ferry adds a late run", root.GetProperty(InputField).GetString());
+        Assert.Equal("The ferry adds a late run.", root.GetProperty(ResponseField).GetString());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty(ReasoningField).ValueKind);
+        Assert.Equal("stop", root.GetProperty(FinishReasonField).GetString());
+        Assert.Equal(ModelFile, root.GetProperty(ModelFileField).GetString());
+        Assert.Equal("2026-12-15T06:45:00+00:00", root.GetProperty(AtField).GetString());
     }
 
     /// <summary>A reply with reasoning content is answered too: its reasoning text is kept, apart from the reply text.</summary>
@@ -70,10 +78,10 @@ public sealed class RecordingChatClientTests : IDisposable
         // Assert
         using JsonDocument record = JsonDocument.Parse(Assert.Single(await File.ReadAllLinesAsync(this.CorpusPath, TestContext.Current.CancellationToken)));
         JsonElement root = record.RootElement;
-        Assert.Equal("eebfc915395ee30d3823f3ef32d2438cdd2b0f8b8e5c47ec0d4e58854bb16544", root.GetProperty("key").GetString());
-        Assert.Equal("Docks open today.", root.GetProperty("response").GetString());
-        Assert.Equal("I should restate it.", root.GetProperty("reasoning").GetString());
-        Assert.Equal("length", root.GetProperty("finish_reason").GetString());
+        Assert.Equal("eebfc915395ee30d3823f3ef32d2438cdd2b0f8b8e5c47ec0d4e58854bb16544", root.GetProperty(KeyField).GetString());
+        Assert.Equal("Docks open today.", root.GetProperty(ResponseField).GetString());
+        Assert.Equal("I should restate it.", root.GetProperty(ReasoningField).GetString());
+        Assert.Equal("length", root.GetProperty(FinishReasonField).GetString());
     }
 
     /// <summary>Two answered calls append two records in call order; the corpus keeps every prompt and response.</summary>
@@ -88,7 +96,7 @@ public sealed class RecordingChatClientTests : IDisposable
         await client.GetResponseAsync(UserMessage("Title: Parks open"), Options(), TestContext.Current.CancellationToken);
 
         // Assert
-        string[] keys = [.. (await File.ReadAllLinesAsync(this.CorpusPath, TestContext.Current.CancellationToken)).Select(l => JsonElement.Parse(l).GetProperty("key").GetString()!)];
+        string[] keys = [.. (await File.ReadAllLinesAsync(this.CorpusPath, TestContext.Current.CancellationToken)).Select(l => JsonElement.Parse(l).GetProperty(KeyField).GetString()!)];
         Assert.Equal(
             ["7a97c5106116e30151bca9ca4786ac89c1339b210f46d62e188a9a7a42a172d2", "623f74707033a398b96acdefb67514ca6a67372f41f9ecb3262ffbf3608b372b"],
             keys);

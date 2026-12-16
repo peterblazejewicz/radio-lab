@@ -12,7 +12,6 @@ using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Startup;
 
@@ -21,15 +20,22 @@ public sealed class StartupChecksTests : IDisposable
 {
     private const string SyncWaitKey = "LabRadio:Clock:SyncWait";
     private const string SyncPollIntervalKey = "LabRadio:Clock:SyncPollInterval";
+    private const string SyncWait = "00:00:20";
+    private const string SyncPollInterval = "00:00:05";
     private const int ConfigExitCode = 78;
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private static readonly DateTimeOffset s_boot = new(2026, 12, 15, 5, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan s_poll = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_syncWait = TimeSpan.FromSeconds(20);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-startup-checks-").FullName;
-    private readonly FakeTimeProvider _time = new(s_boot);
+    private readonly TrackingTimeProvider _time = new(s_boot);
 
     /// <inheritdoc/>
-    public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
+    public void Dispose()
+    {
+        this._time.Dispose();
+        Directory.Delete(this._stateRoot, recursive: true);
+    }
 
     /// <summary>A clock still unsynchronised after the sync wait stops start-up with a check failure that names the key.</summary>
     [Fact]
@@ -42,7 +48,7 @@ public sealed class StartupChecksTests : IDisposable
 
         // Act
         Task start = checks.StartAsync(TestContext.Current.CancellationToken);
-        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, s_poll);
+        await this.AdvancePollsUntilAsync(start, s_syncWait);
 
         // Assert
         StartupCheckException ex = await Assert.ThrowsAsync<StartupCheckException>(() => start);
@@ -61,7 +67,7 @@ public sealed class StartupChecksTests : IDisposable
 
         // Act
         Task start = checks.StartAsync(TestContext.Current.CancellationToken);
-        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, s_poll);
+        await this._time.AdvanceTimerAsync(s_syncWait);
 
         // Assert
         StartupCheckException ex = await Assert.ThrowsAsync<StartupCheckException>(() => start);
@@ -111,7 +117,7 @@ public sealed class StartupChecksTests : IDisposable
 
         // Act
         Task start = checks.StartAsync(TestContext.Current.CancellationToken);
-        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, s_poll);
+        await this.AdvancePollsUntilAsync(start, s_syncWait);
 
         // Assert
         await start.ConfigureAwait(true);
@@ -129,7 +135,7 @@ public sealed class StartupChecksTests : IDisposable
 
         // Act
         Task start = checks.StartAsync(TestContext.Current.CancellationToken);
-        await ClockPump.AdvanceUntilAsync(this._time, () => start.IsCompleted, TimeSpan.FromSeconds(1));
+        await this.AdvancePollsUntilAsync(start, s_syncWait);
 
         // Assert
         await start.ConfigureAwait(true);
@@ -168,6 +174,11 @@ public sealed class StartupChecksTests : IDisposable
             s_speech,
             new FakeAudioPlayer(),
             this._time,
+            adjust: values =>
+            {
+                values[SyncWaitKey] = SyncWait;
+                values[SyncPollIntervalKey] = SyncPollInterval;
+            },
             configure: builder =>
             {
                 builder.Services.AddSingleton<ITimeSyncProbe>(new RecordingProbe(probe, order));
@@ -175,7 +186,7 @@ public sealed class StartupChecksTests : IDisposable
             });
 
         // Act
-        await ClockPump.AdvanceUntilAsync(this._time, () => starting.IsCompleted, s_poll);
+        await this.AdvancePollsUntilAsync(starting, s_syncWait);
         using DirectorTestHost host = await starting.ConfigureAwait(true);
 
         // Assert
@@ -190,7 +201,8 @@ public sealed class StartupChecksTests : IDisposable
         FakeTimeSyncProbe probe = new(this._time);
         probe.Script([.. Enumerable.Repeat(TimeSyncStatus.Unsynchronised, 100)]);
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(this._stateRoot, s_speech);
-        values[SyncWaitKey] = "00:00:20";
+        values[SyncWaitKey] = SyncWait;
+        values[SyncPollIntervalKey] = SyncPollInterval;
 
         // Act
         Task<(int ExitCode, IReadOnlyCollection<string> Errors)> run = DirectorTestHost.RunStartupAsync(values, builder =>
@@ -198,7 +210,7 @@ public sealed class StartupChecksTests : IDisposable
             builder.Services.AddSingleton<TimeProvider>(this._time);
             builder.Services.AddSingleton<ITimeSyncProbe>(probe);
         });
-        await ClockPump.AdvanceUntilAsync(this._time, () => run.IsCompleted, s_poll);
+        await this.AdvancePollsUntilAsync(run, s_syncWait);
         (int exitCode, IReadOnlyCollection<string> errors) = await run.ConfigureAwait(true);
 
         // Assert
@@ -225,11 +237,38 @@ public sealed class StartupChecksTests : IDisposable
         Assert.Contains(errors, line => line.StartsWith("Start-up check failed", StringComparison.Ordinal) && line.Contains("prompt", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Advances the clock one sync poll at a time until <paramref name="work"/> completes. Each probe is cut at the time left to the
+    /// sync wait, so each poll first creates that cut timer and then the poll timer; the clock moves only after both exist.
+    /// </summary>
+    /// <param name="work">The start-up under test.</param>
+    /// <param name="syncWait">The configured sync wait: the cut timer of the first probe.</param>
+    /// <returns>A task that completes when the work completes.</returns>
+    private async Task AdvancePollsUntilAsync(Task work, TimeSpan syncWait)
+    {
+        for (TimeSpan left = syncWait; ; left -= s_poll)
+        {
+            if (await Task.WhenAny(work, this.WaitForPollAsync(left)).ConfigureAwait(false) == work)
+            {
+                return;
+            }
+
+            this._time.Advance(s_poll);
+        }
+    }
+
+    /// <summary>Waits for the cut timer of one probe and then for the poll timer after it.</summary>
+    private async Task WaitForPollAsync(TimeSpan left)
+    {
+        await this._time.WaitForTimerAsync(left).ConfigureAwait(false);
+        await this._time.WaitForTimerAsync(s_poll).ConfigureAwait(false);
+    }
+
     private StartupChecks Create(ITimeSyncProbe probe)
     {
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(this._stateRoot, s_speech);
-        values[SyncWaitKey] = "00:00:20";
-        values[SyncPollIntervalKey] = "00:00:05";
+        values[SyncWaitKey] = SyncWait;
+        values[SyncPollIntervalKey] = SyncPollInterval;
         ProgrammeSettings settings = new();
         Assert.Empty(settings.Populate(new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
         return new StartupChecks(probe, Options.Create(settings), WriterPrompt.LoadEmbedded(), GateData.LoadEmbedded(), GateData.LoadWireCredits(), this._time, NullLogger<StartupChecks>.Instance);

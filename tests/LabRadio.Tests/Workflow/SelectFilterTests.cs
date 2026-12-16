@@ -15,6 +15,7 @@ namespace LabRadio.Tests.Workflow;
 /// <summary>The filters of <c>Select</c>: wire copy, repeats, age, aired items and a stopped source.</summary>
 public sealed class SelectFilterTests : IDisposable
 {
+    private const string ItemsFile = "items.json";
     private const string FeedId = "mainichi-en";
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
     private static readonly PrepareProgramme s_start = new("2026-12-15", new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 15, 22, 0, 0, TimeSpan.Zero), SpeechReady: true);
@@ -189,14 +190,14 @@ public sealed class SelectFilterTests : IDisposable
         // Arrange
         string folder = Path.Combine(this._stateRoot, "source", FeedId);
         Directory.CreateDirectory(folder);
-        await File.WriteAllTextAsync(Path.Combine(folder, "items.json"), """{"items":[""", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(folder, ItemsFile), """{"items":[""", TestContext.Current.CancellationToken);
 
         // Act
         SelectedItems selected = await this.SelectAsync();
 
         // Assert
         Assert.Empty(selected.Items);
-        Assert.False(File.Exists(Path.Combine(folder, "items.json")));
+        Assert.False(File.Exists(Path.Combine(folder, ItemsFile)));
         Assert.Equal("items.json.bad-20261215T064500000Z", Path.GetFileName(Assert.Single(Directory.GetFiles(folder))));
     }
 

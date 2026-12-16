@@ -11,6 +11,8 @@ namespace LabRadio.Speech.Host.Tests.K3;
 /// <summary>The expansion measure with the real front end (explicit).</summary>
 public sealed class ExpansionMeasureTests
 {
+    private const string ReportJsonFile = "report.json";
+    private const string ReportMarkdownFile = "report.md";
     private static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };
 
     /// <summary>
@@ -72,11 +74,11 @@ public sealed class ExpansionMeasureTests
 
         string dir = Path.Combine(stateRoot!, "k3", Path.GetFileNameWithoutExtension(fileName));
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "report.json"), JsonSerializer.Serialize(report, s_json));
-        File.WriteAllText(Path.Combine(dir, "report.md"), md.ToString());
+        File.WriteAllText(Path.Combine(dir, ReportJsonFile), JsonSerializer.Serialize(report, s_json));
+        File.WriteAllText(Path.Combine(dir, ReportMarkdownFile), md.ToString());
 
         // Assert
-        Assert.True(File.Exists(Path.Combine(dir, "report.json")));
-        Assert.True(File.Exists(Path.Combine(dir, "report.md")));
+        Assert.True(File.Exists(Path.Combine(dir, ReportJsonFile)));
+        Assert.True(File.Exists(Path.Combine(dir, ReportMarkdownFile)));
     }
 }

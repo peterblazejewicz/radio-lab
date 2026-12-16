@@ -4,8 +4,9 @@ Adds to the M0 contract ([../../001-skeleton-speech-agent/contracts/configuratio
 which stays in force. Values come from environment variables or the untracked environment file of
 the director host (AGENTS.md 9.1); as environment variables `:` becomes `__`. Every key is
 required except `LabRadio:Feed:InfoUrl`; a missing key or an invalid value stops start-up with
-exit 78 and a log line that names the key, never the value (FR-036, FR-039). Durations are
-`hh:mm:ss` (invariant culture, fractions allowed). The "Start" column is the proposed value for
+exit 78 and a log line that names the key, never the value (FR-036, FR-039). Durations of both
+hosts, the M0 keys included, are `[d.]hh:mm:ss[.fff]` (invariant culture; a bare number or `hh:mm`
+is refused). The "Start" column is the proposed value for
 the first board deploy's untracked environment file (research.md R28); `deploy/labradio.env.example`
 lists each key with a placeholder only (AGENTS.md 9.2). A start value is never a code default.
 Each key is one constant in its settings type.
@@ -22,7 +23,7 @@ Each key is one constant in its settings type.
 | `LabRadio:Programme:NewsBudget` | yes | 00:00:30–01:00:00; greater than `Writer:HealthWait` and `Writer:ItemBudget` | 00:10:00 |
 | `LabRadio:Programme:RunningOrderBudget` | yes | 00:00:10–00:30:00; greater than `Speech:CallBudget` | 00:03:00 |
 | `LabRadio:Programme:MinimumLength` | yes | 00:00:10–00:30:00 | 00:02:00 |
-| `LabRadio:Programme:EntryGap` | yes | 0–5 s | 00:00:00.5 |
+| `LabRadio:Programme:EntryGap` | yes | 00:00:00–00:00:05 | 00:00:00.5 |
 | `LabRadio:Clock:SyncWait` | yes | 00:00:01–00:30:00 | 00:05:00 |
 | `LabRadio:Clock:SyncPollInterval` | yes | 1 s–1 min; less than `SyncWait` | 00:00:05 |
 
@@ -64,10 +65,10 @@ the feed's `ttl` and its `syn` period; the 24 h caps apply before the floors (De
 | `LabRadio:Writer:ModelFile` | yes | a file name ending `.gguf`, no path separator | `gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf` |
 | `LabRadio:Writer:ItemBudget` | yes | 1 s–20 s | 00:00:20 |
 | `LabRadio:Writer:CallTimeout` | yes | 1 s–20 s; less than `ItemBudget` | 00:00:08 |
-| `LabRadio:Writer:RetryDelay` | yes | 0–5 s | 00:00:01 |
+| `LabRadio:Writer:RetryDelay` | yes | 00:00:00–00:00:05 | 00:00:01 |
 | `LabRadio:Writer:MaxOutputTokens` | yes | 16–512; equal to the model server's `--n-predict` (deploy) | 128 |
-| `LabRadio:Writer:HealthWait` | yes | 0–10 min | 00:01:00 |
-| `LabRadio:Writer:HealthPollInterval` | yes | 0.5 s–30 s; at most `HealthWait` when that is not 0 | 00:00:02 |
+| `LabRadio:Writer:HealthWait` | yes | 00:00:00–00:10:00 | 00:01:00 |
+| `LabRadio:Writer:HealthPollInterval` | yes | 0.5 s–30 s; at most `HealthWait` when that is not 00:00:00 | 00:00:02 |
 
 `BaseUrl` and `ApiKey` are required in `replay` mode too, so one validator serves both modes;
 `replay` builds no model-server client.
@@ -77,7 +78,7 @@ the feed's `ttl` and its `syn` period; the 24 h caps apply before the floors (De
 | Key | Required | Valid values | Start |
 |---|---|---|---|
 | `LabRadio:Playback:ProbeInterval` | yes | 1 s–10 min | 00:00:30 |
-| `LabRadio:Playback:IdleGapLimit` | yes | 0–60 s; 0 = lead-in before every entry | 00:00:02 |
+| `LabRadio:Playback:IdleGapLimit` | yes | 00:00:00–00:01:00; 00:00:00 = lead-in before every entry | 00:00:02 |
 | `LabRadio:Playback:Gain:Speech` | yes | −40 to 0 (dB); a positive value stops start-up (FR-030) | 0 |
 
 ## Director host: speech segment limit

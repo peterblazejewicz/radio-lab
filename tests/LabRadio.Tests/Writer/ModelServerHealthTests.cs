@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Writer;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -96,7 +97,7 @@ public sealed class ModelServerHealthTests : IDisposable
         // Arrange
         using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
         server.HealthHangs = true;
-        ModelServerHealth health = this.Create(server.BaseUrl, values => values["LabRadio:Writer:HealthWait"] = "00:00:08");
+        ModelServerHealth health = this.Create(server.BaseUrl, values => values[WriterSettings.HealthWaitKey] = "00:00:08");
 
         // Act
         Task<bool> wait = health.WaitHealthyAsync(TestContext.Current.CancellationToken);
@@ -115,7 +116,7 @@ public sealed class ModelServerHealthTests : IDisposable
     public async Task WaitHealthyAsync_RefusedConnection_IsUnhealthyAfterHealthWaitAsync()
     {
         // Arrange
-        ModelServerHealth health = this.Create(FakeSpeechServer.ClosedPortUrl(), values => values["LabRadio:Writer:HealthWait"] = "00:00:02");
+        ModelServerHealth health = this.Create(FakeSpeechServer.ClosedPortUrl(), values => values[WriterSettings.HealthWaitKey] = "00:00:02");
 
         // Act
         Task<bool> wait = health.WaitHealthyAsync(TestContext.Current.CancellationToken);

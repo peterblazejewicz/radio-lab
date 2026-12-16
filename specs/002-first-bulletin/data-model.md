@@ -26,7 +26,7 @@ value in a closed list below is one constant in the type that owns it.
 |---|---|---|
 | `host` | string | lower case |
 | `stop_reason` | string? | `http_403` or `http_451`; set → no request to the host |
-| `next_fetch_at` | time | earliest next feed request (interval, jitter, backoff or `Retry-After`) |
+| `next_fetch_at` | time | earliest next feed request (interval, jitter, backoff, `Retry-After` or the cap: the later of the next UTC midnight and the normal next fetch) |
 | `current_interval` | duration | the base or the doubled interval, at most 24 h |
 | `request_day` | date | UTC date of `request_count` |
 | `request_count` | int | requests of `request_day`, 0–20; robots.txt and redirect hops count |
@@ -36,7 +36,9 @@ value in a closed list below is one constant in the type that owns it.
 
 Transitions: `next_fetch_at` passes → check stop, cap, robots (read again when older than 24 h)
 → request → 200 (store, `feed_floor` from the body, reset interval) | 304 (no change, reset interval) | `Retry-After` |
-error (double) | 403 or 451 (stop, terminal until the file is deleted).
+error (double) | 403 or 451 (stop, terminal until the file is deleted) | the cap stops the attempt
+(before its first request, after the robots.txt request or after a redirect hop): `next_fetch_at` =
+the later of the next UTC midnight and the normal next fetch.
 
 ## Brief (contracts)
 

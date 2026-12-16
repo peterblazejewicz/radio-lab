@@ -10,6 +10,7 @@ namespace LabRadio.Tests.Gate;
 /// <summary>Tests for the restatement gate: rule order, the first failure and the overlap score.</summary>
 public sealed class RestatementGateTests
 {
+    private const string FeedId = "mainichi-en";
     /// <summary>Blank or white-space text drops with rule <c>empty</c> and score 0.</summary>
     /// <param name="text">The brief text.</param>
     [Theory]
@@ -93,9 +94,9 @@ public sealed class RestatementGateTests
         DateTimeOffset at = new(2026, 12, 15, 6, 40, 0, TimeSpan.Zero);
 
         // Act
-        GateResult result = check.ToResult("2026-12-15", "mainichi-en", at);
+        GateResult result = check.ToResult("2026-12-15", FeedId, at);
 
         // Assert
-        Assert.Equal(new GateResult("item-3", GateVerdict.Drop, GateRule.Overlap, "a b c d e f g h", 8, "2026-12-15", "mainichi-en", at), result);
+        Assert.Equal(new GateResult("item-3", GateVerdict.Drop, GateRule.Overlap, "a b c d e f g h", 8, "2026-12-15", FeedId, at), result);
     }
 }

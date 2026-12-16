@@ -12,6 +12,7 @@ namespace LabRadio.Tests.Gate;
 /// <summary>Tests for the gate result log <c>gate/gate-results.jsonl</c>.</summary>
 public sealed class GateResultLogTests : IDisposable
 {
+    private const string FeedId = "mainichi-en";
     private static readonly DateTimeOffset s_at = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-gate-log-").FullName;
 
@@ -24,7 +25,7 @@ public sealed class GateResultLogTests : IDisposable
     {
         // Arrange
         GateResultLog log = new(new StateRootPaths(this._stateRoot), NullLogger<GateResultLog>.Instance);
-        GateResult result = new("item-1", GateVerdict.Drop, GateRule.Name, "Kobe", 2, "2026-12-15", "mainichi-en", s_at);
+        GateResult result = new("item-1", GateVerdict.Drop, GateRule.Name, "Kobe", 2, "2026-12-15", FeedId, s_at);
 
         // Act
         await log.AppendAsync(result, TestContext.Current.CancellationToken);
@@ -33,7 +34,7 @@ public sealed class GateResultLogTests : IDisposable
         string[] lines = await File.ReadAllLinesAsync(Path.Combine(this._stateRoot, "gate", "gate-results.jsonl"), TestContext.Current.CancellationToken);
         using JsonDocument row = JsonDocument.Parse(Assert.Single(lines));
         Assert.Equal("2026-12-15", row.RootElement.GetProperty("programme_id").GetString());
-        Assert.Equal("mainichi-en", row.RootElement.GetProperty("feed_id").GetString());
+        Assert.Equal(FeedId, row.RootElement.GetProperty("feed_id").GetString());
         Assert.Equal("2026-12-15T06:45:00+00:00", row.RootElement.GetProperty("at").GetString());
         Assert.Equal("drop", row.RootElement.GetProperty("verdict").GetString());
         Assert.Equal("name", row.RootElement.GetProperty("rule").GetString());
@@ -45,8 +46,8 @@ public sealed class GateResultLogTests : IDisposable
     {
         // Arrange
         GateResultLog log = new(new StateRootPaths(this._stateRoot), NullLogger<GateResultLog>.Instance);
-        GateResult first = new("item-1", GateVerdict.Drop, GateRule.Overlap, "a b c d e f g h", 8, "2026-12-15.1", "mainichi-en", s_at);
-        GateResult other = new("item-2", GateVerdict.Pass, null, null, 3, "2026-12-15.1", "mainichi-en", s_at);
+        GateResult first = new("item-1", GateVerdict.Drop, GateRule.Overlap, "a b c d e f g h", 8, "2026-12-15.1", FeedId, s_at);
+        GateResult other = new("item-2", GateVerdict.Pass, null, null, 3, "2026-12-15.1", FeedId, s_at);
         GateResult again = first with { Verdict = GateVerdict.Pass, Rule = null, Token = null, OverlapScore = 2, At = s_at.AddMinutes(5) };
         GateResult otherProgramme = first with { ProgrammeId = "2026-12-15" };
         await log.AppendAsync(first, TestContext.Current.CancellationToken);

@@ -18,6 +18,8 @@ namespace LabRadio.Tests.Programme;
 /// </summary>
 public sealed class PreparationCounterTests
 {
+    private const string ProgrammesFolder = "programmes";
+    private const string PreparationFileSuffix = ".preparation.json";
     private const string ProgrammeId = "2026-12-15";
     private const string CounterOne = """{"programme_id":"2026-12-15","starts":1}""";
     private const string CounterTwo = """{"programme_id":"2026-12-15","starts":2}""";
@@ -150,12 +152,12 @@ public sealed class PreparationCounterTests
     }
 
     private static Task<string> ReadCounterAsync(ProgrammeRig rig) =>
-        File.ReadAllTextAsync(Path.Combine(rig.Host.StateRoot, "programmes", ProgrammeId + ".preparation.json"), TestContext.Current.CancellationToken);
+        File.ReadAllTextAsync(Path.Combine(rig.Host.StateRoot, ProgrammesFolder, ProgrammeId + PreparationFileSuffix), TestContext.Current.CancellationToken);
 
     private static Task WriteCounterAsync(ProgrammeRig rig, string json)
     {
-        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, "programmes"));
-        return File.WriteAllTextAsync(Path.Combine(rig.Host.StateRoot, "programmes", ProgrammeId + ".preparation.json"), json, TestContext.Current.CancellationToken);
+        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, ProgrammesFolder));
+        return File.WriteAllTextAsync(Path.Combine(rig.Host.StateRoot, ProgrammesFolder, ProgrammeId + PreparationFileSuffix), json, TestContext.Current.CancellationToken);
     }
 
     /// <summary>Reads the counter file of its programme when the run begins and ends written, writing no running order.</summary>

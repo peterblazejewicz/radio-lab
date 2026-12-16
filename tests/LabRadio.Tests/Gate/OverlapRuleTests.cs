@@ -38,6 +38,18 @@ public sealed class OverlapRuleTests
         Assert.Equal(8, check.OverlapScore);
     }
 
+    /// <summary>A shared run of 8 words that holds one name scores 7, because the name does not count, and passes.</summary>
+    [Fact]
+    public void Check_EightWordRunHoldingAName_PassesWithScoreSeven()
+    {
+        // Arrange & Act
+        GateCheck check = TestGate.Check("Officials in Osaka said the new dock opened today.", "Officials say in Osaka said the new dock opened today");
+
+        // Assert
+        Assert.Equal(GateVerdict.Pass, check.Verdict);
+        Assert.Equal(7, check.OverlapScore);
+    }
+
     /// <summary>A name inside the source run neither counts nor breaks the run.</summary>
     [Fact]
     public void Check_NameInsideTheRun_IsSkipped()

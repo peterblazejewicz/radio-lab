@@ -12,6 +12,12 @@ namespace LabRadio.Tests.Storage;
 /// <summary>Tests for the atomic JSON write and the start-up clean-up of the state root.</summary>
 public sealed class AtomicFileTests : IDisposable
 {
+    private const string ItemsFile = "items.json";
+    private const string SourceFolder = "source";
+    private const string FeedId = "mainichi-en";
+    private const string NewsFolder = "news";
+    private const string BriefFile = "brief.json";
+
     private readonly string _folder = Directory.CreateTempSubdirectory("labradio-atomic-").FullName;
 
     /// <inheritdoc/>
@@ -22,7 +28,7 @@ public sealed class AtomicFileTests : IDisposable
     public async Task WriteJsonAsync_Value_ReadsBackWholeAsync()
     {
         // Arrange
-        string path = Path.Combine(this._folder, "news", "brief.json");
+        string path = Path.Combine(this._folder, NewsFolder, BriefFile);
 
         // Act
         await AtomicFile.WriteJsonAsync(path, new Brief("a", "b"), TestContext.Current.CancellationToken);
@@ -40,7 +46,7 @@ public sealed class AtomicFileTests : IDisposable
     public async Task ReadJsonAsync_HandleWithDeleteAccessOpen_ReadsTheValueAsync()
     {
         // Arrange
-        string path = Path.Combine(this._folder, "brief.json");
+        string path = Path.Combine(this._folder, BriefFile);
         await AtomicFile.WriteJsonAsync(path, new Brief("a", "b"), TestContext.Current.CancellationToken);
         using Microsoft.Win32.SafeHandles.SafeFileHandle renaming = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, FileOptions.DeleteOnClose);
 
@@ -56,7 +62,7 @@ public sealed class AtomicFileTests : IDisposable
     public async Task ReadJsonAsync_MissingRequiredField_ThrowsJsonExceptionAsync()
     {
         // Arrange
-        string path = Path.Combine(this._folder, "brief.json");
+        string path = Path.Combine(this._folder, BriefFile);
         await File.WriteAllTextAsync(path, """{"item_id":"a"}""", TestContext.Current.CancellationToken);
 
         // Act & Assert
@@ -68,7 +74,7 @@ public sealed class AtomicFileTests : IDisposable
     public async Task WriteAsync_CutBeforeRename_LeavesOldFileWholeAsync()
     {
         // Arrange
-        string path = Path.Combine(this._folder, "items.json");
+        string path = Path.Combine(this._folder, ItemsFile);
         const string Old = """{"item_id":"old","text":"whole"}""";
         await File.WriteAllTextAsync(path, Old, TestContext.Current.CancellationToken);
 
@@ -92,7 +98,7 @@ public sealed class AtomicFileTests : IDisposable
     public async Task WriteAsync_TemporaryFile_IsNameDotTmpInSameFolderAsync()
     {
         // Arrange
-        string path = Path.Combine(this._folder, "items.json");
+        string path = Path.Combine(this._folder, ItemsFile);
         string? written = null;
 
         // Act
@@ -120,19 +126,19 @@ public sealed class AtomicFileTests : IDisposable
         // Arrange
         StateRootPaths paths = new(this._folder);
         Directory.CreateDirectory(paths.Audio);
-        Directory.CreateDirectory(Path.Combine(this._folder, "news"));
-        Directory.CreateDirectory(Path.Combine(this._folder, "source", "mainichi-en"));
+        Directory.CreateDirectory(Path.Combine(this._folder, NewsFolder));
+        Directory.CreateDirectory(Path.Combine(this._folder, SourceFolder, FeedId));
         string[] deleted =
         [
-            Path.Combine(this._folder, "news", "last-good-bulletin.json.tmp"),
+            Path.Combine(this._folder, NewsFolder, "last-good-bulletin.json.tmp"),
             Path.Combine(this._folder, "top.json.tmp"),
             Path.Combine(paths.Audio, new string('e', 64) + ".part"),
         ];
         string[] kept =
         [
-            Path.Combine(this._folder, "news", "last-good-bulletin.json"),
+            Path.Combine(this._folder, NewsFolder, "last-good-bulletin.json"),
             Path.Combine(paths.Audio, new string('e', 64) + ".wav"),
-            Path.Combine(this._folder, "source", "mainichi-en", "items.json.bad-20261215T030405678Z"),
+            Path.Combine(this._folder, SourceFolder, FeedId, ItemsFile + ".bad-20261215T030405678Z"),
         ];
         foreach (string file in deleted.Concat(kept))
         {

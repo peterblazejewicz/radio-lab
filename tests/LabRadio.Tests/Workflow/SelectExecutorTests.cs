@@ -15,6 +15,7 @@ namespace LabRadio.Tests.Workflow;
 /// <summary>Tests for <c>Select</c>: order, the 8-item cap, the empty list and the catch-all.</summary>
 public sealed class SelectExecutorTests : IDisposable
 {
+    private const string FeedId = "mainichi-en";
     private static readonly DateTimeOffset s_fetched = new(2026, 12, 15, 3, 0, 0, TimeSpan.Zero);
     private static readonly PrepareProgramme s_start = new("2026-12-15", new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 15, 22, 0, 0, TimeSpan.Zero), SpeechReady: true);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-select-").FullName;
@@ -29,7 +30,7 @@ public sealed class SelectExecutorTests : IDisposable
         // Arrange
         ItemStore store = new(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_fetched), NullLogger<ItemStore>.Instance);
         await store.MergeAsync(
-            "mainichi-en",
+            FeedId,
             [
                 Item("a", s_fetched.AddHours(-3)),
                 Item("b", null),
@@ -52,7 +53,7 @@ public sealed class SelectExecutorTests : IDisposable
     {
         // Arrange
         ItemStore store = new(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_fetched), NullLogger<ItemStore>.Instance);
-        await store.MergeAsync("mainichi-en", [.. Enumerable.Range(0, 12).Select(i => Item(i.ToString("00", System.Globalization.CultureInfo.InvariantCulture), s_fetched.AddMinutes(-i)))], TestContext.Current.CancellationToken);
+        await store.MergeAsync(FeedId, [.. Enumerable.Range(0, 12).Select(i => Item(i.ToString("00", System.Globalization.CultureInfo.InvariantCulture), s_fetched.AddMinutes(-i)))], TestContext.Current.CancellationToken);
         SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched));
 
         // Act
@@ -83,7 +84,7 @@ public sealed class SelectExecutorTests : IDisposable
     public async Task HandleAsync_StoreUnreadable_SendsAnEmptyListAsync()
     {
         // Arrange
-        string items = Path.Combine(this._stateRoot, "source", "mainichi-en", "items.json");
+        string items = Path.Combine(this._stateRoot, "source", FeedId, "items.json");
         Directory.CreateDirectory(Path.GetDirectoryName(items)!);
         await File.WriteAllTextAsync(items, "{ not json", TestContext.Current.CancellationToken);
         SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched));
@@ -101,7 +102,7 @@ public sealed class SelectExecutorTests : IDisposable
     {
         // Arrange
         ItemStore store = new(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_fetched), NullLogger<ItemStore>.Instance);
-        await store.MergeAsync("mainichi-en", [Item("a", s_fetched.AddHours(-1))], TestContext.Current.CancellationToken);
+        await store.MergeAsync(FeedId, [Item("a", s_fetched.AddHours(-1))], TestContext.Current.CancellationToken);
         SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched));
         FakeWorkflowContext context = new() { WriteFailure = new InvalidOperationException("state store failed") };
 
@@ -130,5 +131,5 @@ public sealed class SelectExecutorTests : IDisposable
     }
 
     private static FeedItem Item(string key, DateTimeOffset? published) =>
-        new("https://feed.example/" + key, "mainichi-en", "The Mainichi", "Title " + key, "A lead.", published, s_fetched, "https://feed.example/" + key);
+        new("https://feed.example/" + key, FeedId, "The Mainichi", "Title " + key, "A lead.", published, s_fetched, "https://feed.example/" + key);
 }

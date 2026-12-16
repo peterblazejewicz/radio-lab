@@ -62,6 +62,8 @@ public sealed class FeedSettingsTests : IDisposable
     [InlineData(MaxBodyBytesKey, "1MiB")]
     [InlineData(MaxItemAgeKey, "00:59:59")]
     [InlineData(MaxItemAgeKey, "7.00:00:01")]
+    [InlineData(MaxItemAgeKey, "2")]
+    [InlineData(MaxItemAgeKey, "00:05")]
     public async Task Start_EachInvalidValue_Exits78AndNamesOnlyKeyAsync(string key, string value)
     {
         // Arrange
@@ -120,6 +122,23 @@ public sealed class FeedSettingsTests : IDisposable
         Assert.Equal(0, settings.RedirectLimit);
         Assert.Equal(16777216, settings.MaxBodyBytes);
         Assert.Equal(TimeSpan.FromDays(7), settings.MaxItemAge);
+    }
+
+    /// <summary>A duration with days and hours in the documented form is read as written.</summary>
+    [Fact]
+    public async Task Start_DayAndHourDuration_IsAcceptedAndReadAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v => v[MaxItemAgeKey] = "1.12:00:00").ConfigureAwait(true);
+
+        // Act
+        FeedSettings settings = host.Services.GetRequiredService<IOptions<FeedSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromHours(36), settings.MaxItemAge);
     }
 
     /// <summary>The lower limits of the ranges are accepted and read.</summary>

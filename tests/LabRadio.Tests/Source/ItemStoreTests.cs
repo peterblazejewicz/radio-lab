@@ -13,6 +13,8 @@ namespace LabRadio.Tests.Source;
 /// <summary>Tests for the item store <c>source/mainichi-en/items.json</c>.</summary>
 public sealed class ItemStoreTests : IDisposable
 {
+    private const string ItemsFile = "items.json";
+    private const string SourceFolder = "source";
     private const string FeedId = "mainichi-en";
     private const string StorePath = "source/mainichi-en/items.json";
     private const string RenamedName = "items.json.bad-20261215T030405678Z";
@@ -29,7 +31,7 @@ public sealed class ItemStoreTests : IDisposable
     /// <summary>Initializes a new instance of the <see cref="ItemStoreTests"/> class.</summary>
     public ItemStoreTests() => this._loggers = LoggerFactory.Create(b => b.AddProvider(this._errors).SetMinimumLevel(LogLevel.Error));
 
-    private string Folder => Path.Combine(this._stateRoot, "source", FeedId);
+    private string Folder => Path.Combine(this._stateRoot, SourceFolder, FeedId);
 
     /// <inheritdoc/>
     public void Dispose()
@@ -56,7 +58,7 @@ public sealed class ItemStoreTests : IDisposable
 
         // Assert
         Assert.Empty(items);
-        Assert.False(File.Exists(Path.Combine(this.Folder, "items.json")));
+        Assert.False(File.Exists(Path.Combine(this.Folder, ItemsFile)));
         await this.AssertRenamedAsideAsync(json);
     }
 
@@ -78,7 +80,7 @@ public sealed class ItemStoreTests : IDisposable
 
         // Assert
         Assert.Null(item);
-        Assert.False(File.Exists(Path.Combine(this.Folder, "items.json")));
+        Assert.False(File.Exists(Path.Combine(this.Folder, ItemsFile)));
         await this.AssertRenamedAsideAsync(json);
     }
 
@@ -192,8 +194,8 @@ public sealed class ItemStoreTests : IDisposable
         await store.MergeAsync(FeedId, [Item("a", "First title")], TestContext.Current.CancellationToken);
 
         // Assert
-        string folder = Path.Combine(this._stateRoot, "source", FeedId);
-        using JsonDocument file = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(folder, "items.json"), TestContext.Current.CancellationToken));
+        string folder = Path.Combine(this._stateRoot, SourceFolder, FeedId);
+        using JsonDocument file = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(folder, ItemsFile), TestContext.Current.CancellationToken));
         JsonElement item = Assert.Single(file.RootElement.GetProperty("items").EnumerateArray());
         Assert.Equal("https://feed.example/a", item.GetProperty("item_id").GetString());
         Assert.Equal(FeedId, item.GetProperty("feed_id").GetString());
@@ -219,7 +221,7 @@ public sealed class ItemStoreTests : IDisposable
     private async Task WriteStoreAsync(string json)
     {
         Directory.CreateDirectory(this.Folder);
-        await File.WriteAllTextAsync(Path.Combine(this.Folder, "items.json"), json, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(this.Folder, ItemsFile), json, TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>One renamed file holds the original bytes; one error names the relative path, with no absolute path and no content.</summary>

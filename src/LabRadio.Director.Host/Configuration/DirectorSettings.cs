@@ -1,7 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
+using LabRadio.ServiceDefaults.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
@@ -83,23 +83,23 @@ internal sealed class DirectorSettings
             failures.Add($"{SpeechBaseUrlKey} is missing or not an http URL.");
         }
 
-        bool callTimeoutValid = TryDuration(configuration[CallTimeoutKey], out TimeSpan callTimeout) && callTimeout > TimeSpan.Zero;
-        bool budgetValid = TryDuration(configuration[CallBudgetKey], out TimeSpan budget) && budget > TimeSpan.Zero && budget <= s_maxBudget;
-        bool downloadValid = TryDuration(configuration[DownloadTimeoutKey], out TimeSpan download) && download > TimeSpan.Zero && download <= s_maxDownloadTimeout;
+        bool callTimeoutValid = HostSettings.TryParseDuration(configuration[CallTimeoutKey], out TimeSpan callTimeout) && callTimeout > TimeSpan.Zero;
+        bool budgetValid = HostSettings.TryParseDuration(configuration[CallBudgetKey], out TimeSpan budget) && budget > TimeSpan.Zero && budget <= s_maxBudget;
+        bool downloadValid = HostSettings.TryParseDuration(configuration[DownloadTimeoutKey], out TimeSpan download) && download > TimeSpan.Zero && download <= s_maxDownloadTimeout;
 
         if (!callTimeoutValid)
         {
-            failures.Add($"{CallTimeoutKey} is missing or not a duration (hh:mm:ss) above 0.");
+            failures.Add($"{CallTimeoutKey} is missing or not a duration ({HostSettings.DurationForm}) above 0.");
         }
 
         if (!budgetValid)
         {
-            failures.Add($"{CallBudgetKey} is missing or not a duration (hh:mm:ss) above 0 and at most {s_maxBudget.TotalSeconds:0} s.");
+            failures.Add($"{CallBudgetKey} is missing or not a duration ({HostSettings.DurationForm}) above 0 and at most {s_maxBudget.TotalSeconds:0} s.");
         }
 
         if (!downloadValid)
         {
-            failures.Add($"{DownloadTimeoutKey} is missing or not a duration (hh:mm:ss) above 0 and at most {s_maxDownloadTimeout.TotalSeconds:0} s.");
+            failures.Add($"{DownloadTimeoutKey} is missing or not a duration ({HostSettings.DurationForm}) above 0 and at most {s_maxDownloadTimeout.TotalSeconds:0} s.");
         }
 
         if (callTimeoutValid && budgetValid && callTimeout >= budget)
@@ -112,22 +112,22 @@ internal sealed class DirectorSettings
             failures.Add($"{DownloadTimeoutKey} must be less than {CallBudgetKey}.");
         }
 
-        if (TryDuration(configuration[LeadInKey], out TimeSpan leadIn) && leadIn >= s_minLeadIn && leadIn <= s_maxLeadIn)
+        if (HostSettings.TryParseDuration(configuration[LeadInKey], out TimeSpan leadIn) && leadIn >= s_minLeadIn && leadIn <= s_maxLeadIn)
         {
             this.LeadIn = leadIn;
         }
         else
         {
-            failures.Add($"{LeadInKey} is missing or not a duration (hh:mm:ss) from {s_minLeadIn.TotalSeconds:0.0} to {s_maxLeadIn.TotalSeconds:0} s.");
+            failures.Add($"{LeadInKey} is missing or not a duration ({HostSettings.DurationForm}) from {s_minLeadIn.TotalSeconds:0.0} to {s_maxLeadIn.TotalSeconds:0} s.");
         }
 
-        if (TryDuration(configuration[MarginKey], out TimeSpan margin) && margin >= s_minMargin && margin <= s_maxMargin)
+        if (HostSettings.TryParseDuration(configuration[MarginKey], out TimeSpan margin) && margin >= s_minMargin && margin <= s_maxMargin)
         {
             this.Margin = margin;
         }
         else
         {
-            failures.Add($"{MarginKey} is missing or not a duration (hh:mm:ss) from {s_minMargin.TotalSeconds:0} to {s_maxMargin.TotalSeconds:0} s.");
+            failures.Add($"{MarginKey} is missing or not a duration ({HostSettings.DurationForm}) from {s_minMargin.TotalSeconds:0} to {s_maxMargin.TotalSeconds:0} s.");
         }
 
         if (IsNodeName(configuration[SinkKey]))
@@ -151,7 +151,7 @@ internal sealed class DirectorSettings
         && text[0] != '-'
         && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or ':');
 
-    /// <summary>Reads a duration (<c>hh:mm:ss</c>, invariant culture) within an inclusive range, or adds a failure that names the key.</summary>
+    /// <summary>Reads a duration (<c>[d.]hh:mm:ss[.fff]</c>, invariant culture) within an inclusive range, or adds a failure that names the key.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <param name="key">The key.</param>
     /// <param name="min">The smallest valid value.</param>
@@ -160,18 +160,12 @@ internal sealed class DirectorSettings
     /// <returns>The value, or null when it is missing or invalid.</returns>
     internal static TimeSpan? ReadDuration(IConfiguration configuration, string key, TimeSpan min, TimeSpan max, List<string> failures)
     {
-        if (TryDuration(configuration[key], out TimeSpan value) && value >= min && value <= max)
+        if (HostSettings.TryParseDuration(configuration[key], out TimeSpan value) && value >= min && value <= max)
         {
             return value;
         }
 
-        failures.Add($"{key} is missing or not a duration (hh:mm:ss) from {min.TotalSeconds:0.###} to {max.TotalSeconds:0.###} s.");
+        failures.Add($"{key} is missing or not a duration ({HostSettings.DurationForm}) from {min.TotalSeconds:0.###} to {max.TotalSeconds:0.###} s.");
         return null;
-    }
-
-    private static bool TryDuration(string? text, out TimeSpan value)
-    {
-        value = default;
-        return !string.IsNullOrWhiteSpace(text) && TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out value);
     }
 }

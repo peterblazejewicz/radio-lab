@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
@@ -14,6 +15,7 @@ namespace LabRadio.Tests.Workflow;
 /// <summary>Tests for the news executor.</summary>
 public sealed class NewsExecutorTests
 {
+    private const string NewsExecutorId = "news";
     private const string DateLineText = "Here is the news from Japan of Tuesday, December fifteenth.";
     private const string AttributionText = "From The Mainichi.";
     private static readonly TimeSpan s_gap = TimeSpan.FromMilliseconds(500);
@@ -28,7 +30,7 @@ public sealed class NewsExecutorTests
         rig.Model.Script([.. Enumerable.Range(1, 8).Select(i => ModelStep.Reply($"A hall opens, number {i}."))]);
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems(items), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Ready, result.Status);
@@ -53,7 +55,7 @@ public sealed class NewsExecutorTests
             ModelStep.Reply("The parks are open."));
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems(items), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Ready, result.Status);
@@ -77,7 +79,7 @@ public sealed class NewsExecutorTests
         rig.Model.Script([.. Enumerable.Range(1, 5).Select(i => ModelStep.Reply($"A hall opens, number {i}."))]);
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems(items), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(2, result.Entries.Count(e => e.Kind == EntryKind.NewsItem));
@@ -98,7 +100,7 @@ public sealed class NewsExecutorTests
         rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The dock opens."));
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
             new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
@@ -123,7 +125,7 @@ public sealed class NewsExecutorTests
         rig.Model.Script(ModelStep.Abort, ModelStep.Reply("The hall opens."));
 
         // Act
-        Task<SegmentResult> run = rig.Create<NewsExecutor>("news").HandleAsync(
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
             new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken).AsTask();
@@ -156,7 +158,7 @@ public sealed class NewsExecutorTests
         FeedItem item = ProgrammeRig.Item("a", "Ferry adds a run", "KOBE -- The ferry adds a run at 9 p.m. from next month.");
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems([item]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([item]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Omitted, result.Status);
@@ -176,7 +178,7 @@ public sealed class NewsExecutorTests
         rig.Speech.ScriptAudio(AudioBehaviour.Valid, AudioBehaviour.Valid, AudioBehaviour.ServerError, AudioBehaviour.ServerError);
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
             new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens"), ProgrammeRig.Item("c", "Park opens")]),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
@@ -201,7 +203,7 @@ public sealed class NewsExecutorTests
         rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, SpeechStep.SuccessWithRawSeconds(seconds), SpeechStep.Success);
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
             new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
@@ -232,7 +234,7 @@ public sealed class NewsExecutorTests
         rig.Speech.Script([.. Enumerable.Repeat(SpeechStep.Success, successesBefore), SpeechStep.SuccessWithRawSeconds(60.001)]);
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
             new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
@@ -254,7 +256,7 @@ public sealed class NewsExecutorTests
         rig.Speech.ScriptAudio(AudioBehaviour.Valid, AudioBehaviour.Valid, AudioBehaviour.ServerError, AudioBehaviour.Valid);
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
             new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
@@ -273,14 +275,14 @@ public sealed class NewsExecutorTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         rig.Speech.Script(SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
         rig.Model.Script(ModelStep.Reply("Kawa opened 9 halls."), ModelStep.Reply("The hall opens."));
-        NewsExecutor news = rig.Create<NewsExecutor>("news");
+        NewsExecutor news = rig.Create<NewsExecutor>(NewsExecutorId);
         SelectedItems one = new([ProgrammeRig.Item("a", "Halls open")]);
 
         // Act
         SegmentResult speechDown = await news.HandleAsync(one, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)), TestContext.Current.CancellationToken);
-        SegmentResult noItems = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems([]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
-        SegmentResult dropped = await rig.Create<NewsExecutor>("news").HandleAsync(one, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
-        SegmentResult continuity = await rig.Create<NewsExecutor>("news").HandleAsync(one, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult noItems = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult dropped = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(one, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult continuity = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(one, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.SpeechUnavailable, []), speechDown with { Entries = [] });
@@ -300,7 +302,7 @@ public sealed class NewsExecutorTests
         rig.Model.ScriptHealth([.. Enumerable.Repeat(503, 100)]);
 
         // Act
-        Task<SegmentResult> run = rig.Create<NewsExecutor>("news")
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
             .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask();
         for (int poll = 1; poll <= 30; poll++)
@@ -329,7 +331,7 @@ public sealed class NewsExecutorTests
         FakeWorkflowContext context = new(ProgrammeRig.Window()) { ReadFailure = new InvalidOperationException("state store failed") };
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), context, TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), context, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((SegmentStatus.Fallback, SegmentReason.ExecutorFailed), (result.Status, result.Reason));
@@ -351,7 +353,7 @@ public sealed class NewsExecutorTests
         };
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), context, TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), context, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.ExecutorFailed, []), result with { Entries = [] });
@@ -370,13 +372,13 @@ public sealed class NewsExecutorTests
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
         {
-            values["LabRadio:Programme:NewsBudget"] = "00:00:30";
-            values["LabRadio:Writer:HealthWait"] = "00:00:10";
+            values[ProgrammeSettings.NewsBudgetKey] = "00:00:30";
+            values[WriterSettings.HealthWaitKey] = "00:00:10";
         });
         rig.Model.Script(ModelStep.Hang, ModelStep.Hang, ModelStep.Hang);
 
         // Act
-        Task<SegmentResult> run = rig.Create<NewsExecutor>("news")
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
             .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask();
         await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
@@ -397,13 +399,13 @@ public sealed class NewsExecutorTests
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
         {
-            values["LabRadio:Programme:NewsBudget"] = "00:00:30";
-            values["LabRadio:Writer:HealthWait"] = "00:00:10";
+            values[ProgrammeSettings.NewsBudgetKey] = "00:00:30";
+            values[WriterSettings.HealthWaitKey] = "00:00:10";
         });
         rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Hang);
 
         // Act
-        Task<SegmentResult> run = rig.Create<NewsExecutor>("news")
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
             .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask();
         await rig.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
@@ -423,7 +425,7 @@ public sealed class NewsExecutorTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         rig.Model.Script(ModelStep.Hang);
         using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        Task<SegmentResult> run = rig.Create<NewsExecutor>("news")
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
             .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), runToken.Token)
             .AsTask();
         await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
@@ -445,7 +447,7 @@ public sealed class NewsExecutorTests
         Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, "news", "last-good-bulletin.json"));
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
             new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
@@ -468,7 +470,7 @@ public sealed class NewsExecutorTests
         rig.Model.Script(ModelStep.Reply("The hall opens."));
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Omitted, result.Status);
@@ -487,7 +489,7 @@ public sealed class NewsExecutorTests
         rig.Model.Script(ModelStep.Reply("The hall opens."));
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Omitted, result.Status);
