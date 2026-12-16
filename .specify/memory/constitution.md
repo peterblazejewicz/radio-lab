@@ -57,7 +57,8 @@ repository Apache-2.0; no endpoint depends on the LAN for its security.
 - Every workflow branch emits exactly one result. It catches its own exceptions, including an
   `OperationCanceledException` that does not come from the run's token, and stops on its own
   budget, so no fan-in barrier waits forever (lab-radio §3.5, "Workflow shape"; gate K4).
-- Every agent `HttpClient` has an explicit configured timeout, shorter than its branch budget.
+- Every agent HTTP call has an explicit configured timeout, applied on `TimeProvider` and shorter
+  than its branch budget; the transport's own timeout is infinite.
   The 100 s default is never used. Retries and idempotency keys follow lab-radio §3.5
   ("Service lifecycle") and §5.2.
 
@@ -138,6 +139,23 @@ Rationale: the radio exists only within the terms of its sources.
   `// Arrange & Act` or `// Act & Assert` when one expression covers two phases. Fakes are
   hand-written; no mocking library (principle V; the upstream rule names Moq). A source-scan
   test in the Apache-2.0 test project fails on a missing comment or a name outside the pattern.
+- **Test timing.** A test never assumes how fast I/O or the CPU is: no real-time limit decides
+  whether a test passes. A wait in a test ends on its condition or on a signal from the code
+  under test (a completed task, a written record); its only bound is the test's cancellation
+  token, which the test platform cancels at its session timeout. Time inside the code under
+  test comes from a fake `TimeProvider`; a test proves that something did not happen by
+  advancing fake time past the point where it would have happened, not by waiting in real time.
+  A full run on a slow or busy volume made correct code fail on fixed real-time limits. Scope:
+  tests and test support code in both test projects. Exclusions: a test of a timeout of the code
+  under test that runs on a fake `TimeProvider`; the poll interval of a condition wait (it
+  changes speed, not the verdict); the session timeout of the test platform, and the
+  long-running-test report that names a test still running without failing it. Example:
+  `await rig.WaitForRunningOrderAsync(TestContext.Current.CancellationToken);`
+  Counter-example: `await task.WaitAsync(TimeSpan.FromSeconds(30), ct);`, or a condition wait
+  that fails after 10 s on a stopwatch. The source-scan test fails in test code on a `Wait`,
+  `WaitAsync`, `WaitOne`, `Join`, `ForceFlush` or `Shutdown` with a time argument, on
+  `CancelAfter`, on a `CancellationTokenSource` with a time and no `TimeProvider`, on
+  `Task.WhenAny` with a `Task.Delay`, on a finite `Timeout =`, and on any `Stopwatch`.
 - **Literals and constants.** In production code a contract value (configuration key, error
   code, reason, wire field name) is declared once, as a constant in the type that owns it.
   Before such a literal is written, the repository is searched for it and the constant is
@@ -257,4 +275,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.4.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-16
+**Version**: 1.5.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-16
