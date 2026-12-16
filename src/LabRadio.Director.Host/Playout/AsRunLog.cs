@@ -29,8 +29,6 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
     /// <returns>A task that completes when the line is on disk.</returns>
     public async Task RecordEntryAsync(RunningOrder order, RunningOrderEntry entry, AsRunOutcome outcome, AsRunReason? reason, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(order);
-        ArgumentNullException.ThrowIfNull(entry);
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

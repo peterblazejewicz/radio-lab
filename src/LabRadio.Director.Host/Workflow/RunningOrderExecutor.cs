@@ -46,8 +46,6 @@ internal sealed class RunningOrderExecutor(
     /// <inheritdoc/>
     public override async ValueTask<ProgrammeOutcome> HandleAsync(SegmentResult message, IWorkflowContext context, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(message);
-        ArgumentNullException.ThrowIfNull(context);
         using CancellationTokenSource budget = new(this._programme.RunningOrderBudget, time);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         PrepareProgramme window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)

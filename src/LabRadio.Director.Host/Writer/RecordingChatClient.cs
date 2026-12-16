@@ -22,7 +22,6 @@ internal sealed class RecordingChatClient(IChatClient inner, ReplayCorpus corpus
     /// <inheritdoc/>
     public override async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(messages);
         ChatResponse response = await base.GetResponseAsync(messages, options, cancellationToken).ConfigureAwait(false);
         string input = messages.Last(m => m.Role == ChatRole.User).Text;
         TextReasoningContent[] reasoning = [.. response.Messages.SelectMany(m => m.Contents).OfType<TextReasoningContent>()];

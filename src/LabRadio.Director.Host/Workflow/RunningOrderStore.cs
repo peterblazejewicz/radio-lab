@@ -16,7 +16,6 @@ internal sealed class RunningOrderStore(StateRootPaths paths)
     /// <returns>A task that completes when the file is in place.</returns>
     public Task WriteAsync(RunningOrder order, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(order);
         return AtomicFile.WriteJsonAsync(paths.RunningOrder(order.ProgrammeId), order, cancellationToken);
     }
 

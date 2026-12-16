@@ -22,7 +22,6 @@ internal sealed class ItemStore(StateRootPaths paths, ILogger<ItemStore> logger)
     /// <returns>A task that completes when the file is in place.</returns>
     public async Task MergeAsync(string feedId, IReadOnlyList<FeedItem> items, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(items);
         List<FeedItem> stored = [.. await this.LatestItemsAsync(feedId, cancellationToken).ConfigureAwait(false)];
         HashSet<string> known = [.. stored.Select(i => i.ItemId)];
         stored.AddRange(items.Where(i => known.Add(i.ItemId)));

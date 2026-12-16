@@ -107,7 +107,6 @@ internal sealed class FetchEtiquette : IDisposable
     /// <param name="logger">The logger.</param>
     public FetchEtiquette(IHttpClientFactory httpFactory, FetchStateStore store, IOptions<FeedSettings> settings, TimeProvider time, Random random, ILogger<FetchEtiquette> logger)
     {
-        ArgumentNullException.ThrowIfNull(settings);
         this._httpFactory = httpFactory;
         this._store = store;
         this._settings = settings;
@@ -123,7 +122,6 @@ internal sealed class FetchEtiquette : IDisposable
     /// <returns>The header value.</returns>
     public static string UserAgent(Version version, Uri? infoUrl)
     {
-        ArgumentNullException.ThrowIfNull(version);
         string product = string.Create(CultureInfo.InvariantCulture, $"{ProductToken}/{version.Major}.{version.Minor}.{Math.Max(version.Build, 0)}");
         return infoUrl is null ? product : $"{product} (+{infoUrl.AbsoluteUri})";
     }

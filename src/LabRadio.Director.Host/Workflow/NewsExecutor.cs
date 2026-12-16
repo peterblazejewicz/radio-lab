@@ -60,8 +60,6 @@ internal sealed class NewsExecutor(
     /// <inheritdoc/>
     public override async ValueTask<SegmentResult> HandleAsync(SelectedItems message, IWorkflowContext context, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(message);
-        ArgumentNullException.ThrowIfNull(context);
         using CancellationTokenSource budget = new(this._programme.NewsBudget, time);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         Bulletin bulletin = new();

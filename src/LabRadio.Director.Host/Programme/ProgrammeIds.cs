@@ -31,7 +31,6 @@ internal static class ProgrammeIds
     /// <returns>True for the <c>yyyy-MM-dd.&lt;n&gt;</c> form.</returns>
     public static bool IsDevelopment(string programmeId)
     {
-        ArgumentNullException.ThrowIfNull(programmeId);
         return programmeId.Length > DayFormat.Length && SequenceOf(programmeId, programmeId[..DayFormat.Length]) is not null;
     }
 
@@ -41,8 +40,6 @@ internal static class ProgrammeIds
     /// <returns>The sequence number, or null when the id is not a development id of that day.</returns>
     public static int? SequenceOf(string programmeId, string dayId)
     {
-        ArgumentNullException.ThrowIfNull(programmeId);
-        ArgumentNullException.ThrowIfNull(dayId);
         string prefix = dayId + SequenceSeparator;
         return programmeId.StartsWith(prefix, StringComparison.Ordinal)
             && int.TryParse(programmeId.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int sequence)

@@ -20,7 +20,6 @@ internal static class UnitFit
     /// <returns>The length.</returns>
     public static TimeSpan Length(IEnumerable<RunningOrderEntry> entries, bool leadInDue, TimeSpan leadIn, TimeSpan margin, TimeSpan idleGapLimit)
     {
-        ArgumentNullException.ThrowIfNull(entries);
         TimeSpan length = TimeSpan.Zero;
         bool due = leadInDue;
         foreach (RunningOrderEntry entry in entries)

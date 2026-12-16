@@ -30,7 +30,6 @@ internal static class ReasoningCheck
     /// <returns>True when the reply is a reasoning reply.</returns>
     public static bool HasReasoning(AgentResponse response)
     {
-        ArgumentNullException.ThrowIfNull(response);
         bool reasoningContent = response.Messages
             .SelectMany(m => m.Contents)
             .OfType<TextReasoningContent>()

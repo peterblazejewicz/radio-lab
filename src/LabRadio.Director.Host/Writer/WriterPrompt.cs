@@ -68,7 +68,6 @@ internal sealed class WriterPrompt
     /// <returns>The prompt with its failure, if any.</returns>
     public static WriterPrompt FromBytes(byte[] bytes)
     {
-        ArgumentNullException.ThrowIfNull(bytes);
         string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
         string[] lines = Encoding.UTF8.GetString(bytes).TrimStart(ByteOrderMark).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         int system = Array.FindIndex(lines, l => l.Trim() == SystemMarker);

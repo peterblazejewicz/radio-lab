@@ -20,8 +20,6 @@ internal sealed record WriterInput(string ItemId, string Title, string UserMessa
     /// <returns>The input.</returns>
     public static WriterInput Build(FeedItem item, WriterPrompt prompt)
     {
-        ArgumentNullException.ThrowIfNull(item);
-        ArgumentNullException.ThrowIfNull(prompt);
         return new WriterInput(item.ItemId, item.Title, prompt.RenderUser(item.Title));
     }
 }

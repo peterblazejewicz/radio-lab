@@ -44,8 +44,6 @@ internal static class DirectorApp
     /// <returns>The builder.</returns>
     public static WebApplicationBuilder AddDirector(this WebApplicationBuilder builder, bool? isLinux = null)
     {
-        ArgumentNullException.ThrowIfNull(builder);
-
         builder.AddLabRadioHostSettings();
         builder.AddLabRadioTelemetry(ServiceName, ActivitySourceName, WorkflowsSourceName);
         IServiceCollection services = builder.Services;
@@ -129,8 +127,6 @@ internal static class DirectorApp
     /// <returns>The application.</returns>
     public static WebApplication MapDirector(this WebApplication app)
     {
-        ArgumentNullException.ThrowIfNull(app);
-
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapDevelopmentTrigger();

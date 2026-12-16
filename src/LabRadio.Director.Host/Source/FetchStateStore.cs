@@ -74,7 +74,6 @@ internal sealed class FetchStateStore(StateRootPaths paths)
     /// <returns>A task that completes when the file is in place.</returns>
     public Task WriteAsync(FetchState state, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(state);
         return AtomicFile.WriteJsonAsync(paths.HostState(state.Host), state, cancellationToken);
     }
 }

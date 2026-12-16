@@ -43,7 +43,6 @@ internal static class TextNormaliser
     /// <returns>The folded text.</returns>
     public static string Fold(string text)
     {
-        ArgumentNullException.ThrowIfNull(text);
         string decomposed = text.Normalize(NormalizationForm.FormKC).Normalize(NormalizationForm.FormD);
         StringBuilder folded = new(decomposed.Length);
         foreach (char c in decomposed)

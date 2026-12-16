@@ -95,9 +95,6 @@ internal sealed class WriterAgent
     /// <param name="loggerFactory">The logger factory.</param>
     public WriterAgent(HttpClient http, WriterPrompt prompt, ReplayCorpus corpus, IOptions<WriterSettings> settings, TimeProvider time, ILoggerFactory loggerFactory)
     {
-        ArgumentNullException.ThrowIfNull(prompt);
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(loggerFactory);
         this._settings = settings.Value;
         this._promptHash = prompt.Hash;
         this._time = time;
@@ -135,8 +132,6 @@ internal sealed class WriterAgent
     /// <remarks>In <c>live</c> mode a corpus write that fails propagates, so the news executor ends with <c>executor_failed</c>.</remarks>
     public async Task<WriterReply> WriteAsync(WriterInput input, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(input);
-
         // The replay key is the call's idempotency key: every attempt reuses it; it is logged, never sent.
         string key = ReplayCorpus.Key(this._promptHash, input.UserMessage, this._settings.ModelFile);
         using CancellationTokenSource itemBudget = new(this._settings.ItemBudget, this._time);

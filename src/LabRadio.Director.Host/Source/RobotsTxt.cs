@@ -31,7 +31,6 @@ internal sealed class RobotsTxt
     /// <returns>The rules.</returns>
     public static RobotsTxt Parse(string text)
     {
-        ArgumentNullException.ThrowIfNull(text);
         if (text.StartsWith(ByteOrderMark))
         {
             text = text[1..];

@@ -62,8 +62,6 @@ internal sealed class PlayoutService : BackgroundService
         ProgrammeGate gate,
         ILogger<PlayoutService> logger)
     {
-        ArgumentNullException.ThrowIfNull(director);
-        ArgumentNullException.ThrowIfNull(playout);
         this._player = player;
         this._store = store;
         this._asRun = asRun;

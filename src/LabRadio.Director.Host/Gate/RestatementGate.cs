@@ -37,7 +37,6 @@ internal sealed class RestatementGate
     /// <param name="feedHost">The feed host, from <c>Feed:Url</c>.</param>
     public RestatementGate(GateData data, string sourceName, string feedHost)
     {
-        ArgumentNullException.ThrowIfNull(data);
         this._names = new NameRule(data, sourceName, feedHost);
         this._overlap = new OverlapRule(this._names);
     }
@@ -48,8 +47,6 @@ internal sealed class RestatementGate
     /// <returns>The check.</returns>
     public GateCheck Check(Brief brief, IReadOnlyList<string> sourceTexts)
     {
-        ArgumentNullException.ThrowIfNull(brief);
-        ArgumentNullException.ThrowIfNull(sourceTexts);
         if (string.IsNullOrWhiteSpace(brief.Text))
         {
             return new GateCheck(brief.ItemId, GateVerdict.Drop, GateRule.Empty, string.Empty, 0);

@@ -71,8 +71,6 @@ internal sealed class PreparationRunner : IHostedService
         IHostApplicationLifetime lifetime,
         ILogger<PreparationRunner> logger)
     {
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(lifetime);
         this._workflow = workflow;
         this._asRun = asRun;
         this._reader = reader;
@@ -153,7 +151,6 @@ internal sealed class PreparationRunner : IHostedService
     /// <returns>The development id.</returns>
     public async Task<string> StartDevelopmentAsync(ProgrammeDay day, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(day);
         bool handedOver = false;
         try
         {
@@ -195,7 +192,6 @@ internal sealed class PreparationRunner : IHostedService
     /// <exception cref="OperationCanceledException">The host stops or the caller cancelled.</exception>
     public async Task<ProgrammeOutcome> RunAsync(string programmeId, DateTimeOffset startAt, DateTimeOffset hardOutAt, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(programmeId);
         using Activity? activity = DirectorApp.Source.StartActivity(ActivityName);
         activity?.SetTag(ProgrammeIdKey, programmeId);
         using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [ProgrammeIdKey] = programmeId });

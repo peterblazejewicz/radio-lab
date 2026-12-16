@@ -26,7 +26,6 @@ internal sealed class ReplayChatClient(ReplayCorpus corpus, string promptSha256,
     /// <inheritdoc/>
     public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(messages);
         string key = ReplayCorpus.Key(promptSha256, messages.Last(m => m.Role == ChatRole.User).Text, modelFile);
         if (!corpus.Load().TryGetValue(key, out ReplayRecord? record))
         {
@@ -49,7 +48,6 @@ internal sealed class ReplayChatClient(ReplayCorpus corpus, string promptSha256,
     /// <inheritdoc/>
     public object? GetService(Type serviceType, object? serviceKey = null)
     {
-        ArgumentNullException.ThrowIfNull(serviceType);
         return serviceKey is null && serviceType.IsInstanceOfType(this) ? this : null;
     }
 

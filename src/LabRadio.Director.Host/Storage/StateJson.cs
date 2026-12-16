@@ -23,7 +23,6 @@ internal static class StateJson
     /// <exception cref="JsonException">A member or a collection element is null where its type does not allow null.</exception>
     public static void EnsureComplete(object value)
     {
-        ArgumentNullException.ThrowIfNull(value);
         NullabilityInfoContext context = new();
         Check(value, context);
     }

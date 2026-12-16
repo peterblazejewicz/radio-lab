@@ -55,7 +55,6 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
         ILogger<SelectExecutor> logger)
         : base(id)
     {
-        ArgumentNullException.ThrowIfNull(wireCredits);
         this._store = store;
         this._wire = WholeWords(wireCredits.Credits);
         this._ownCredit = WholeWords([MainichiFeed.OwnCredit]);
@@ -69,8 +68,6 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
     /// <inheritdoc/>
     public override async ValueTask<SelectedItems> HandleAsync(PrepareProgramme message, IWorkflowContext context, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(message);
-        ArgumentNullException.ThrowIfNull(context);
         await context.QueueStateUpdateAsync(ProgrammeWindow.StateKey, message, ProgrammeWindow.ScopeName, cancellationToken).ConfigureAwait(false);
         try
         {
