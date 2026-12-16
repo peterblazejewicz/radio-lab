@@ -26,7 +26,8 @@ public static partial class SpeechEnvelopeCodec
     /// <summary>The detail of an envelope that is not a JSON object.</summary>
     public const string EnvelopeField = "envelope";
 
-    private const string PayloadTextField = PayloadField + ".text";
+    // The JSON name of the speech text inside the payload; an invalid text is reported by its path from the envelope root.
+    private const string TextField = "text";
 
     private static readonly JsonSerializerOptions s_options = new()
     {
@@ -122,9 +123,9 @@ public static partial class SpeechEnvelopeCodec
                 return false;
             }
 
-            if (!TryString(payload, "text", out string? text))
+            if (!TryString(payload, TextField, out string? text))
             {
-                errorReply = SpeechEnvelope.Failure(echoKey, SpeechErrorCode.InvalidEnvelope, PayloadTextField);
+                errorReply = SpeechEnvelope.Failure(echoKey, SpeechErrorCode.InvalidEnvelope, PayloadField + "." + TextField);
                 return false;
             }
 
