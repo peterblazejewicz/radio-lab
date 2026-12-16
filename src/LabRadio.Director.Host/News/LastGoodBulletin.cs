@@ -55,7 +55,7 @@ internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<Direc
         try
         {
             LastGoodBulletin? bulletin = await this.ReadAsync(cancellationToken).ConfigureAwait(false);
-            if (bulletin is not null && now - bulletin.BuildTime <= MaxAge && bulletin.Entries.All(this.HasValidWav) && this.IsWithinSegmentLimit(bulletin.Entries))
+            if (bulletin is not null && now - bulletin.BuildTime <= MaxAge && bulletin.Entries.All(this.HasValidWav) && this.AllEntriesAllowed(bulletin.Entries))
             {
                 return new SegmentResult(SegmentKind.News, SegmentStatus.Fallback, freshFailureReason, bulletin.Entries);
             }
@@ -82,19 +82,18 @@ internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<Direc
         AtomicFile.ReadJsonAsync<LastGoodBulletin>(paths.LastGoodBulletin, cancellationToken);
 
     /// <summary>
-    /// Whether every entry lasts more than 0 s and at most the segment limit. An entry stored before the limit was lowered can be
-    /// longer: it counts like a missing WAV, with one warning that names the setting and the seconds, never the text.
+    /// Whether every entry's length is allowed as a segment. An entry stored before the limit was lowered can be longer: it counts
+    /// like a missing WAV, with one warning that names the setting and the seconds, never the text.
     /// </summary>
-    private bool IsWithinSegmentLimit(IReadOnlyList<SegmentEntry> entries)
+    private bool AllEntriesAllowed(IReadOnlyList<SegmentEntry> entries)
     {
-        double limit = this._director.SegmentLimit.TotalSeconds;
-        SegmentEntry? outside = entries.FirstOrDefault(entry => !(entry.Seconds > 0 && entry.Seconds <= limit));
+        SegmentEntry? outside = entries.FirstOrDefault(entry => !this._director.AllowsSegment(entry.Seconds));
         if (outside is null)
         {
             return true;
         }
 
-        logger.LogWarning("Last good bulletin entry of {Seconds} s is 0 s or less or above {Key}; news is omitted.", outside.Seconds, DirectorSettings.SegmentLimitKey);
+        logger.LogWarning("Last good bulletin entry of {Seconds} s is outside (0 s, {Key}]; news is omitted.", outside.Seconds, DirectorSettings.SegmentLimitKey);
         return false;
     }
 

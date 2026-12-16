@@ -131,9 +131,9 @@ internal sealed class SpeechClient
         }
 
         // Every speak use passes here, so audio longer than the limit is neither downloaded nor indexed.
-        if (result.Seconds > this._settings.SegmentLimit.TotalSeconds)
+        if (!this._settings.AllowsSegment(result.Seconds))
         {
-            this._logger.LogWarning("Speech reply of {Seconds} s is above {Key}; counted as a failed speak.", result.Seconds, DirectorSettings.SegmentLimitKey);
+            this._logger.LogWarning("Speech reply of {Seconds} s is outside (0 s, {Key}]; counted as a failed speak.", result.Seconds, DirectorSettings.SegmentLimitKey);
             return new SpeechCallResult(SpeechCallStatus.Error, Detail: InvalidSecondsDetail);
         }
 

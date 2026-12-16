@@ -58,6 +58,11 @@ internal sealed class DirectorSettings
     /// <summary>Gets the longest audio a <c>speak</c> reply may report (1 to 600 s); a longer reply is a failed <c>speak</c>.</summary>
     public TimeSpan SegmentLimit { get; private set; }
 
+    /// <summary>Whether audio of this length may be a segment: more than 0 s and at most <see cref="SegmentLimit"/>.</summary>
+    /// <param name="seconds">The audio length.</param>
+    /// <returns>True when the length is in range.</returns>
+    public bool AllowsSegment(double seconds) => seconds > 0 && seconds <= this.SegmentLimit.TotalSeconds;
+
     /// <summary>Gets the silent lead-in (0.1 to 3 s; the readiness probe plays it alone, so it is never empty).</summary>
     public TimeSpan LeadIn { get; private set; }
 

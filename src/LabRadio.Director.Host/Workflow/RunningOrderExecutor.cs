@@ -102,9 +102,9 @@ internal sealed class RunningOrderExecutor(
         // An entry stored before the segment limit was lowered can be longer than the limit, and a damaged entry can be 0 s or
         // less: either counts as absent.
         PhraseEntry? stored = await phrases.LookupAsync(text, cancellationToken).ConfigureAwait(false);
-        if (stored is not null && !(stored.Seconds > 0 && stored.Seconds <= this._director.SegmentLimit.TotalSeconds))
+        if (stored is not null && !this._director.AllowsSegment(stored.Seconds))
         {
-            logger.LogWarning("Phrase index entry of {Seconds} s is 0 s or less or above {Key}; it counts as absent.", stored.Seconds, DirectorSettings.SegmentLimitKey);
+            logger.LogWarning("Phrase index entry of {Seconds} s is outside (0 s, {Key}]; it counts as absent.", stored.Seconds, DirectorSettings.SegmentLimitKey);
             return null;
         }
 
