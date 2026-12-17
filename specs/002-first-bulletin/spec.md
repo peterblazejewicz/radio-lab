@@ -59,7 +59,8 @@ the LAN page (M4), checkpoints, `started` records and `AddSwitch` (M5), the writ
 
 - Q: Which `programme_id` does an on-demand preparation run use, and do its records count for
   the day? → A: a development id (the day's id plus a sequence number); the day's scheduled
-  programme still airs; its `played` records mark items as aired (FR-037).
+  programme still airs; its `played` records mark items as aired (FR-037). Superseded by
+  Session 2026-12-17 (development airing): only scheduled programmes mark items as aired.
 
 ### Session 2026-12-15 (fact-check items)
 
@@ -147,6 +148,15 @@ the LAN page (M4), checkpoints, `started` records and `AddSwitch` (M5), the writ
   next UTC midnight and the normal next fetch (the attempt's time + the jittered interval, raised
   to 30 min, the feed's `ttl` and its `syn` period), stored in the fetch state (FR-002, FR-003).
 
+### Session 2026-12-17 (development airing)
+
+- Q: When the scheduled programme picks its news, which earlier airings count as aired and keep
+  an item out? → A: only `played` records of scheduled programmes; the records of development
+  runs do not count (FR-006, FR-037).
+- Q: In a development run, which items may `Select` pick? → A: it drops no item as aired; it puts
+  the items that no run (scheduled or development) has aired first, then the aired ones, each
+  group in its usual order, and sends at most 8 (FR-006, FR-007, FR-037).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Roles: the **listener persona** (JLPT N5–N4 learner, at the room speaker) and the **operator**
@@ -224,7 +234,7 @@ programme and listen.
 ### User Story 3 - Read the feed under the fetch etiquette (Priority: P3)
 
 The source service fetches the Mainichi English feed as the provider offers it, parses its items
-and stores them. `Select` keeps only the feed's own, fresh, not-yet-aired items.
+and stores them. `Select` keeps only the feed's own, fresh items that no scheduled programme has aired; a development run may re-air them.
 
 **Why this priority**: the radio exists only within the terms of its sources (constitution VI);
 every etiquette rule needs a test before the radio fetches on its own.
@@ -248,9 +258,9 @@ RSS 1.0 (RDF) feed served as text/html, a fake robots.txt and a fake `TimeProvid
    time + the interval of scenario 1.
 6. **Given** robots.txt disallows the feed path for the `*` group or the radio's own token,
    **When** a fetch is due, **Then** no feed request is sent.
-7. **Given** stored items, **When** `Select` runs, **Then** it drops wire copy (a dateline or
+7. **Given** stored items, **When** `Select` runs for a scheduled programme, **Then** it drops wire copy (a dateline or
    title credit from the wire list, or a bracketed credit that is not the feed's own), repeats,
-   items over the configured age and items with an aired as-run record, and sends at most 8 items
+   items over the configured age and items aired by a scheduled programme, and sends at most 8 items
    in order, also when the list is empty.
 
 ---
@@ -418,7 +428,10 @@ Selection:
   copy").
 - **FR-006**: `Select` MUST drop repeats (an `item_id` already in its list), items older than the configured age for the feed
   (counted from `published_at`, else `fetched_at`), and items that the as-run log shows as aired
-  (an `ended` record with outcome `played`).
+  by a scheduled programme (an `ended` record with outcome `played` under a scheduled
+  `programme_id`); the records of development runs do not count as aired. In a development run
+  `Select` drops no item as aired: it puts the items that no run has aired (no `played` record
+  under any `programme_id`) first, then the aired ones, each group in its usual order.
 - **FR-007**: `Select` MUST send at most 8 items, in order, to the news executor, and MUST send
   the list also when it is empty. It never chooses a path.
 
@@ -578,8 +591,9 @@ Clocks and the host:
 - **FR-037**: The host MUST offer an on-demand preparation trigger for development (loopback,
   control token) that runs the same workflow and playout path now. A triggered run MUST use a
   development `programme_id`: the day's id plus a sequence number. Its records do not make the
-  day's `programme_id` terminal, so the day's scheduled programme still airs; its `played` records mark items as
-  aired, as in production. A triggered run MUST use `start_at` = now and the day's
+  day's `programme_id` terminal, so the day's scheduled programme still airs; its `played` records do
+  not mark items as aired for a scheduled programme, and it may re-air aired items, the items
+  that no run has aired first (FR-006). A triggered run MUST use `start_at` = now and the day's
   `hard_out_at`, MUST NOT write the last good bulletin, and MUST be refused outside the on-air
   hours and as busy while another programme is being prepared, waits to air (written, before
   its `start_at` or before the probe passes) or is airing. A scheduled preparation
@@ -721,13 +735,14 @@ Shutdown, start-up and outcomes:
   unset info URL gives a User-Agent without it (FR-039): 9 of 9.
 - **SC-018**: pass: the trigger, telemetry and storage cases pass, each with its own test: a
   triggered run gets the development `programme_id`, leaves the day's scheduled programme to air,
-  marks its `played` items as aired, and a second trigger during it is refused as busy (FR-037);
+  and its `played` items stay selectable for the scheduled programme, a development run picks
+  the items that no run has aired first and then re-airs aired items, and a second trigger during it is refused as busy (FR-037);
   the logs and the one trace of a run carry its `programme_id`, and the trace holds the writer
   and `speak` calls (FR-040); a write cut before the rename leaves the old file whole, and a
   record with an unknown field is read, a record with a missing required field is unreadable,
   and an item store that does not parse is renamed aside and the store starts empty (FR-041);
   each handoff record round-trips through JSON from the shared contracts project (FR-042). One
-  test per clause: 11 of 11.
+  test per clause: 12 of 12.
 - **SC-019**: pass: the outcome cases pass, each with its own test: air starts only when the
   file exists and the probe passed, a programme-level record wins over a `RunningOrder`, and a
   `RunningOrder` found after its `hard_out_at` gets a `hard_out` record, and one with some
