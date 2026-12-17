@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-17
 
-**Status**: Draft
+**Status**: Accepted, 2026-12-17
 
 **Milestone**: M2 (pairs): workflow state (`StatefulExecutor<Slots>` in `RunningOrderExecutor`,
 kept across supersteps)
@@ -145,11 +145,11 @@ a local fake clip server with a fake robots.txt, a fake loudness tool and a fake
 
 ### User Story 3 - Rotate the pairs by a seeded mix (Priority: P3)
 
-Each scheduled programme chooses its pairs by level filter and rotation only. The candidates are
-the pairs within the level filter that have the fewest airings by scheduled programmes (the
-cooldown). From them, 5 pairs are chosen by a shuffle seeded by the `programme_id`, regardless of
-length, and the 5 air shortest Japanese first. There is no progression over days, and nothing
-links the pairs to the news. Development runs may re-air pairs and never use them up.
+Each scheduled programme chooses its pairs by level filter and rotation only. The choice set is
+the candidates (FR-009) with the fewest airings by scheduled programmes (the cooldown), filled
+from the next airing count when fewer than 5 have the fewest. From it, 5 pairs are chosen by a
+shuffle seeded by the `programme_id`, regardless of length, and the 5 air shortest Japanese first.
+There is no progression over days, and nothing links the pairs to the news. Development runs may re-air pairs and never use them up.
 
 **Why this priority**: rotation keeps the segment fresh day after day; without it the same pairs
 air every day.
@@ -168,8 +168,9 @@ a fake `TimeProvider`, run the selection for a series of scheduled and developme
    cooldown until every candidate has aired as often.
 3. **Given** pairs aired only by development runs, **When** a scheduled programme chooses,
    **Then** those airings do not count.
-4. **Given** a series of development runs, **When** each chooses, **Then** the candidates are the
-   pairs with the fewest airings of any run, so consecutive development runs air different pairs.
+4. **Given** a series of development runs, **When** each chooses, **Then** the choice set is the
+   candidates with the fewest airings of any run, so consecutive development runs air different
+   pairs.
 5. **Given** a pool whose pairs all have the same number of airings, **When** programmes with
    different `programme_id`s choose, **Then** the 5 pairs are not the 5 shortest, and pairs of
    every length within the filter are chosen over the series.
@@ -233,8 +234,8 @@ room speaker, and records the board checks in the M2 exit record.
 - A pool record lacks a required field: it is unreadable under M1 FR-041 (tolerant reading) and
   is no candidate.
 - A pool record has a Japanese length over 20: it is not a candidate.
-- A pair's clip file is missing or is not a readable WAV in the director's state root: the pair is
-  not a candidate; the count of such pairs is logged.
+- A pair's clip file is missing or is not a WAV file whose RIFF size matches its file length in
+  the director's state root: the pair is not a candidate; the count of such pairs is logged.
 - Fewer than 5 candidates: the segment is ready with the 1–4 there are; with 0 it is omitted.
 - The pairs budget ends before every English sentence is rendered: fallback, the chosen pairs as
   Japanese clips only.
@@ -249,7 +250,7 @@ room speaker, and records the board checks in the M2 exit record.
 - The host restarts during preparation: the restart run (M1 FR-035, one restart run) chooses the
   same pairs, because the `programme_id`, the pool and the scheduled airings are unchanged.
 - A pair aired as Japanese only (fallback) has a `played` Japanese entry, so it counts as aired.
-- A later import adds pairs: they have no airings, so they are candidates at once (FR-009).
+- A later import adds pairs: they have no airings, so they enter the choice set at once (FR-009).
 - Fewer than 5 pairs have the fewest airings: all of them are chosen, and the seeded shuffle fills
   the remaining places from the next higher airing count (FR-009).
 - The director build is rolled back to M1 after an M2 `RunningOrder` was written: the M1 build
@@ -271,8 +272,9 @@ Offline import (workstation):
   inside the workstation state root (AGENTS.md 5.8). The daily feed cap does not apply
   (lab-radio §4.2).
 - **FR-002**: The join MUST keep a Japanese sentence when it has a recording whose licence is CC
-  BY or CC BY-NC (an empty licence is excluded), at least one direct link to a sentence in the
-  English export, and a Japanese length of 20 or less, counted in Unicode code points of the
+  BY or CC BY-NC (an empty licence is excluded) and whose contributor field is not empty (the
+  credit line of FR-006 needs it), at least one direct link to a sentence in the English export,
+  and a Japanese length of 20 or less, counted in Unicode code points of the
   NFC-normalised text (the level filter; the G2 method). It MUST make one pair per Japanese
   sentence, with the lowest linked English sentence id.
 - **FR-003**: Clip downloads MUST use the official audio route of the downloads page and follow
@@ -315,9 +317,11 @@ Pairs executor:
   every exception, including an `OperationCanceledException` that does not come from the run's
   token, and MUST stop on its own configured budget (as M1 FR-022 for news).
 - **FR-009**: A pair MUST be a candidate when its record is readable, its Japanese length is 20 or
-  less, and its clip exists in the director's state root as a readable WAV. The pairs executor
-  MUST choose 5 of them as a seeded mix, by airings by scheduled programmes (the cooldown: a pair
-  airs again only when every candidate has aired as often). When 5 or more candidates have the
+  less, and its clip exists in the director's state root as a WAV file whose RIFF size matches its
+  file length. The pairs executor MUST choose 5 of them as a seeded mix, by airings by scheduled
+  programmes (the cooldown: a pair airs again only when every candidate has aired as often). The
+  choice set is the candidates with the fewest airings, filled from the next airing count when
+  needed. When 5 or more candidates have the
   fewest airings, 5 of them are chosen by a shuffle seeded by the `programme_id`, regardless of
   length. When fewer than 5 have the fewest airings, all of them are chosen, and the same seeded
   shuffle fills the remaining places from the next higher airing count, and so on, until there
@@ -340,7 +344,9 @@ Pairs executor:
   `speak` or its download fails after its retry, or when the pairs budget ends before every
   English sentence is rendered, the pairs executor MUST emit fallback: the same chosen pairs,
   Japanese clips only. One failed English sentence makes the whole segment Japanese-only; a pair
-  aired this way counts as aired (FR-009).
+  aired this way counts as aired (FR-009). An exception after the choice, or an
+  `OperationCanceledException` that does not come from the run's token, also gives fallback with
+  the chosen pairs (reason `executor_failed`).
 - **FR-014**: The pairs `SegmentResult` MUST be ready (1–5 pairs, each a Japanese clip and its
   English), fallback (FR-013) or omitted (the pool is missing or unreadable, no pair is a
   candidate, or an exception before the choice), each with a reason when not ready.
@@ -440,7 +446,10 @@ Configuration, records and tests:
   `hard_out_at` (M2 exit).
 - **SC-002**: pass: over the 15 pairs of SC-001, 15 of 15 Japanese clips end `played`, and the
   listening check marks at least 14 of 15 complete and clearly audible beside the English voice,
-  0 of 15 barely audible.
+  0 of 15 barely audible. Per clip: complete = the clip plays from start to end with no word cut
+  off; clearly audible = at the listening position every word is heard with no change of the
+  volume set for the English voice; barely audible = a word is heard only after a volume change.
+  The score per clip is recorded in the M2 exit record.
 - **SC-003**: pass: 3 development runs in a row on the director board air 15 distinct pairs.
 - **SC-004**: pass: the selection cases pass, each with its own test, on a hand-written pool and
   as-run log: (1) the choice set holds only the candidates with the fewest scheduled airings
@@ -485,7 +494,7 @@ Configuration, records and tests:
   again before its next request; (5) a path that the `*` group disallows gets 0
   requests; (6) a path that the radio's own token group disallows gets 0 requests; (7) 0
   requests closer than the crawl delay on a fake clock; (8) 1 request in flight at a time; (9) a
-  non-HTTPS clip URL gets 0 requests; (10) a redirect chain over the limit is rejected; (11) a
+  redirect to a non-HTTPS URL gets 0 requests; (10) a redirect chain over the limit is rejected; (11) a
   body over the size cap is rejected; (12) a body whose content type is not `audio/*` is rejected;
   (13) a URL on a host other than the configured one gets 0 requests; (14) `Retry-After` delays
   the next request by its value; (15) a `Retry-After` above 24 h delays it by 24 h; (16) an error

@@ -65,7 +65,8 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
   provider (import, R12) keeps the crawl-delay spacing, the robots read per run and every 24 h,
   the `audio/*` check, its own state record, and "a stored clip is never requested". Each side
   keeps its own state-root layout type (director `StateRootPaths`, import paths, R14): the two
-  layouts share no folder.
+  layouts share only the `audio/` folder and the pool path `pairs/pool.jsonl`, declared once in
+  `LabRadio.Shared` `StateRootLayout`; everything else is per side.
 - Order: the move is a refactor under the existing M1 tests (no behaviour change, the M1 test
   suite green before and after, only namespaces and type names change in the tests); then the
   new behaviour (crawl delay, standard-error capture) test-first.
@@ -387,9 +388,9 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
     its pair out of the pool, is logged and is tried by the next run (case 21).
 - **Rationale**: lab-radio §3.2 "Fetch etiquette" ("Enclosures": HTTPS, `audio/*`, the configured
   host, once per URL, a size cap) and §4.2 (the daily feed cap does not apply); FR-003.
-- **Alternatives**: following the redirect without a second delay (allowed only with evidence
-  that one fetch is one request; the first import's log shows the hop count); a mirror or batch
-  audio download (none is official).
+- **Alternatives**: following the redirect without a second delay (rejected: every request, the
+  redirect hop included, waits the crawl delay, lab-radio 2.9.11 §4.2); a mirror or batch audio
+  download (none is official).
 - **Not verified**: the route's `Content-Type`, whether its redirect stays on the host, and
   `Content-Length`. The import fails closed on a wrong type or another host, and logs the type and
   final host of every clip; SC-011 (the first real import) checks them.
@@ -430,12 +431,14 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
   The exit checks re-measure one speech WAV with this command (plan.md "Exit checks of M2").
 - Runner: `ProcessRunner` (shared) gains per-call bounds and a standard-error capture: the
   measure keeps at most 262,144 characters of standard output (about 90 s of 100 ms frames;
-  policy constant) and reports truncation; standard error is kept to 4096 characters for the
-  import log. FFmpeg runs with the runner's cleared environment; if FFmpeg does not start that way
-  on the workstation OS, the import passes only the variables it needs and the research and exit
-  record name them (quickstart §3). No FFmpeg timeout: a hung run ends by Ctrl+C, which kills the
-  process tree; a timeout would be a ninth import setting or an unconfigured timeout
-  (constitution IV).
+  policy constant) and reports truncation; the standard-error capture keeps the last 4,096
+  characters (policy constant); the import redacts the whole capture first, then logs its last 512
+  characters (policy constant) as `clip.stderr_tail` (data-model.md "Import log records"), so no
+  fragment of a path cut at the boundary reaches the log. FFmpeg runs with the runner's cleared
+  environment; if FFmpeg does not start that way on the workstation OS, the import passes only the
+  variables it needs and the research and exit record name them (quickstart §3). No FFmpeg
+  timeout: a hung run ends by Ctrl+C, which kills the process tree; a timeout would be a ninth
+  import setting or an unconfigured timeout (constitution IV).
 - The sink-access scan's allow-list gains the shared runner file and the import's FFmpeg file
   and composition root: FFmpeg writes files and never opens the sink.
 - **Rationale**: lab-radio §3.3 "Levels" (`loudnorm` behaves differently on clips under 3 s);
@@ -512,15 +515,18 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
 
   Values that lab-radio fixes are policy constants (FR-023): 5 pairs, the level filter 20,
   -16 LUFS, -1.5 dBTP. Plan-fixed policy constants: the -1.6 dBTP gain cap, the 8 s crawl floor,
-  the trim threshold and kept edge, the measure output bound; the M1 etiquette caps (24 h) are
-  reused from the shared library.
+  the trim threshold and kept edge, the measure output bound of 262,144 characters, the
+  standard-error bound of 4,096 characters, the logged standard-error tail of 512 characters and
+  the -70 LUFS gate; the M1 etiquette caps (24 h) are reused from the shared library.
 - **Air time** (Decided 2026-12-17, lab-radio 2.9.10 "Air time": about 1 minute): per pair the
   clip (median 2.16 s) + pause 3 s + English about 2.7 s + entry gap 0.5 s ≈ 8.4 s; 5 pairs about
   42 s typical, about 58 s with the longest G2 clip and a 12-word English sentence (about 4.1 s), plus the lead-in
   for the unit. The hard-out fit uses `seconds` and gaps and is unaffected.
-- **Run time** (estimate): at 8 s per request, 1,253 clips take 2 h 47 min with one request each
-  and 5 h 34 min when each redirect hop is a second request; 200 clips (the SC-011 minimum) take
-  27 to 53 min. Later runs fetch new pairs only.
+- **Run time** (estimate; lab-radio 2.9.11 §4.2, Decided 2026-12-17): every request, the redirect
+  hop included, waits the crawl delay; with the one hop that G2 saw, a clip is 2 requests, so at
+  8 s per request 1,253 clips take 5 h 34 min of waits (about 6 h) and 200 clips (the SC-011
+  minimum) about 53 min. The first import's log confirms the hop count. Later runs fetch new
+  pairs only.
 - **Storage** (estimate from the 20 G2 clips, not measured): `s16` mono is 64,000 B/s at 32 kHz
   and 88,200 B/s at 44.1 kHz; 1,253 clips of about 2.3 s take about 0.2–0.25 GB, at most about
   0.45 GB; the pool file is under 1 MB. The first copy to the board checks the space.

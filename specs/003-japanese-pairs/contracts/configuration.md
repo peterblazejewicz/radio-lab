@@ -53,7 +53,9 @@ Each is one constant in the type that owns it.
   candidates); -16 LUFS target and -1.5 dBTP limit (normalisation).
 - Fixed by this plan: the gain cap of -1.6 dBTP (a 0.1 dB guard below the limit); the crawl-delay
   floor of 8 s; the trim threshold of -50 dB with 50 ms kept at each edge; a measure output bound
-  of 262,144 characters and a standard-error bound of 4,096 characters (FFmpeg runs); the
+  of 262,144 characters and a standard-error bound of 4,096 characters (FFmpeg runs; the capture
+  keeps the last characters); a logged standard-error tail of 512 characters (`clip.stderr_tail`:
+  the whole capture is redacted first, then its last 512 characters are logged); the
   absolute-gate value -70 LUFS below which a clip counts as not measurable.
 - Reused from the shared library (M1 values): the `Retry-After` cap 24 h, the backoff cap 24 h,
   the robots.txt read age 24 h, the product token `LabRadio`.

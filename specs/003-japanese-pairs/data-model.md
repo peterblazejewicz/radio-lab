@@ -17,10 +17,10 @@ in the type that owns it. No M1 field is removed, renamed or given a new meaning
 | `ja` | string | the Japanese sentence, NFC-normalised; not empty |
 | `en` | string | the English sentence, as exported; not empty |
 | `en_id` | long | the lowest English sentence id linked to `pair_id` (FR-002) |
-| `audio_id` | long | the lowest audio id of the sentence with a CC BY or CC BY-NC recording |
+| `audio_id` | long | the lowest audio id of the sentence with a CC BY or CC BY-NC recording whose contributor field is not empty (FR-002, FR-006) |
 | `audio_key` | string | 64 lower hex: the SHA-256 of the normalised WAV; `audio/<audio_key>.wav` |
 | `seconds` | double | > 0; the length of the normalised WAV |
-| `ja_length` | int | 1–20: Unicode code points of the NFC text (the level filter) |
+| `ja_length` | int | Unicode code points of the NFC text; ≥ 1 (readable); ≤ 20 to be a candidate (the level filter, FR-009) |
 | `source_url` | string | the public sentence URL, `<clip host>/en/sentences/show/<pair_id>` |
 | `credit` | string | `Tatoeba, <source_url>; audio: <contributor>, <audio_licence>, loudness-normalised; text: <text_licence>` |
 | `text_licence` | string | `CC0 1.0` when both sentences are in the CC0 export; else `CC BY 2.0 FR` |
@@ -28,8 +28,10 @@ in the type that owns it. No M1 field is removed, renamed or given a new meaning
 | `loudness_lufs` | double | integrated loudness after normalisation; at least the loudness floor of the run that stored it |
 | `true_peak_dbtp` | double | true peak after normalisation; ≤ -1.5 |
 
-Readable (FR-009, spec edge cases): every field present and of its type, `seconds` > 0,
-`audio_key` 64 lower hex. An unreadable record is skipped and counted, and is no candidate.
+Readable (FR-009, spec edge cases): every field present and of its type, `ja` and `en` not
+empty, `ja_length` ≥ 1, `seconds` > 0, `audio_key` 64 lower hex, `pair_id` unique (a second
+record with the same `pair_id` is skipped and counted). An unreadable record is skipped and
+counted, and is no candidate.
 
 ## Pair pool
 
@@ -130,10 +132,13 @@ unit, sign-off). A preparation whose run ends with a slot empty → skipped `wor
 | `sentences_with_audio.csv` | sentence id, audio id, contributor, licence (the fifth column is not read) |
 | `sentences_CC0.csv` (optional) | sentence id |
 
-### Join counts (per run, FR-002)
+### Join counts (FR-002)
 
-`japanese_sentences`, `with_licensed_audio`, `linked_to_english`, `within_length`, `pairs`; per
-file `lines_skipped`; per run `kept`, `added`, `removed`, `failed`, `dropped`.
+`JoinCounts`, logged in `run_started`: `japanese_sentences`, `with_licensed_audio`,
+`linked_to_english`, `within_length`, `pairs`; per file `lines_skipped`.
+
+The per-run counts `kept`, `added`, `removed`, `failed` and `dropped` are not join counts; they
+are logged in `run_ended`.
 
 ### Clip fetch state (per host)
 
@@ -151,15 +156,15 @@ The next request waits until the later of `next_request_at` and `backoff_until`.
 
 | `event` | Fields |
 |---|---|
-| `run_started` | `at`, `import_version`, `ffmpeg_version` (first line of `ffmpeg -version`), `text_licence_source` (`cc0_export` or `cc_by_only`), the join counts |
+| `run_started` | `at`, `import_version`, `ffmpeg_version` (first line of `ffmpeg -version`), `text_licence_source` (`cc0_export` or `cc_by_only`), the `JoinCounts` |
 | `robots` | `at`, `status` (`rules`, `unavailable`, `unreachable`), `crawl_delay` (seconds, after the floor) |
 | `request` | `at` (request start), `path` (path and query only), `kind` (`robots`, `clip`, `redirect`), `status` (HTTP status or null), `ended_at` |
-| `clip` | `at`, `audio_id`, `pair_id`, `result` (`stored`, `dropped`, `failed`), `reason` (null when stored), `http_status`, `content_type`, `final_host`, `hops`, `bytes`, `source_channels`, `source_rate`, `before` and `after` (`i_lufs`, `tp_dbtp`; null when not measured), `gain_db`, `seconds`, `audio_key` |
+| `clip` | `at`, `audio_id`, `pair_id`, `result` (`stored`, `dropped`, `failed`), `reason` (null when stored), `http_status`, `content_type`, `final_host`, `hops`, `bytes`, `source_channels`, `source_rate`, `before` and `after` (`i_lufs`, `tp_dbtp`; null when not measured), `gain_db`, `seconds`, `audio_key`, `stderr_tail` (only when `reason` is `measure_failed`: FFmpeg's standard error as the runner captured it, its last 4,096 characters, redacted whole first (the input and output paths replaced by `<source>` and `<output>`, any other absolute path by `<path>`, AGENTS.md 10.1), then cut to its last 512 characters) |
 | `run_ended` | `at`, `stored`, `dropped`, `failed`, `kept`, `added`, `removed`, `pool_size`, `min_request_gap` (seconds between consecutive request starts; null with fewer than 2), `stop_reason` (null, `http_403`, `http_451`, `robots_unreachable`, `interrupted`) |
 
 Closed `reason` list of a clip: `dropped`: `below_floor` (after-loudness under the floor, or no
 measurable loudness), `true_peak_over` (after-TP above -1.5 dBTP), `measure_failed` (FFmpeg exit
-code, truncated or missing output); `failed`: `robots_disallowed`, `http_status`,
+code other than 0, or truncated output); `failed`: `robots_disallowed`, `http_status`,
 `redirect_limit`, `redirect_refused`, `body_too_large`, `content_type`, `timeout`, `transport`,
 `source_stopped`. No record holds sentence text or a contributor name.
 

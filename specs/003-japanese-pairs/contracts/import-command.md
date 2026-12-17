@@ -17,10 +17,12 @@ dotnet run --project src/LabRadio.Pairs.Import -c Release
 3. Read the clip fetch state: a stored `stop_reason` ends the run with no request (exit 69).
 4. Join (FR-002); print and log the counts; refresh the pool (keep, refresh, remove; FR-005);
    write the pool.
-5. Read robots.txt (the start of the run; again after 24 h).
-6. Per pair without a stored clip, one at a time: wait for the crawl delay and any backoff;
+5. Per pair with a stored source and no WAV, one at a time: normalise the source again, with 0
+   requests and no crawl-delay wait; store the WAV; log; rewrite the pool.
+6. Read robots.txt (the start of the run; again after 24 h).
+7. Per pair without a stored clip, one at a time: wait for the crawl delay and any backoff;
    request; store the source; normalise; store the WAV; log; rewrite the pool.
-7. Log `run_ended` with the counts and the smallest gap between request starts.
+8. Log `run_ended` with the counts and the smallest gap between request starts.
 
 The import is resumable per clip: a killed or interrupted run loses at most the clip in flight,
 and the next run requests no stored clip.
@@ -30,7 +32,7 @@ and the next run requests no stored clip.
 One line per clip, no sentence text and no contributor name, for example:
 
 ```text
-[132/1253] audio 9200001: stored, -18.4 -> -16.0 LUFS, TP -2.3 dBTP; next request 10:00:17Z; about 2 h 41 min left
+[132/1253] audio 9200001: stored, -18.4 -> -16.0 LUFS, TP -2.3 dBTP; next request 10:00:17Z; about 4 h 59 min left
 [133/1253] audio 9200002: dropped (below_floor), after -23.1 LUFS
 [134/1253] audio 9200003: failed (http_status 404); backoff 16 s
 ```
