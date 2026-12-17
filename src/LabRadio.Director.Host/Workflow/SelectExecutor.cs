@@ -81,18 +81,19 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
             }
 
             IReadOnlyList<FeedItem> items = await this._store.LatestItemsAsync(MainichiFeed.FeedId, cancellationToken).ConfigureAwait(false);
-            // A scheduled programme drops what scheduled programmes aired. A development run drops nothing as aired: it puts the
-            // items that no run has aired first and re-airs the others after them.
+            // A scheduled programme drops the aired items (what scheduled programmes played). A development run drops none: it
+            // puts the items that no run has played first and re-airs the others after them. The set is a filter in the one
+            // case and a sort key in the other; in a scheduled run no kept item is in it, so the sort keeps the order.
             bool development = ProgrammeIds.IsDevelopment(message.ProgrammeId);
-            IReadOnlySet<string> aired = development ? this._asRun.AiredItemIds() : this._asRun.ScheduledAiredItemIds();
+            IReadOnlySet<string> playedBefore = development ? this._asRun.PlayedItemIds() : this._asRun.AiredItemIds();
             DateTimeOffset oldest = this._time.GetUtcNow() - feed.MaxItemAge;
             HashSet<string> seen = new(StringComparer.Ordinal);
             List<FeedItem> kept = [.. items.Where(i =>
                 seen.Add(i.ItemId)
                 && (i.PublishedAt ?? i.FetchedAt) >= oldest
-                && (development || !aired.Contains(i.ItemId))
+                && (development || !playedBefore.Contains(i.ItemId))
                 && !this.IsWireCopy(i))];
-            return new SelectedItems([.. kept.OrderBy(i => aired.Contains(i.ItemId)).ThenByDescending(i => i.PublishedAt ?? i.FetchedAt).Take(MaxItems)]);
+            return new SelectedItems([.. kept.OrderBy(i => playedBefore.Contains(i.ItemId)).ThenByDescending(i => i.PublishedAt ?? i.FetchedAt).Take(MaxItems)]);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

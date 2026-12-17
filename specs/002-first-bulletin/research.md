@@ -368,13 +368,13 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
 ## R16. Select (FR-005 to FR-007)
 
 - **Decision**: `Select` reads `LatestItems(mainichi-en)` and the aired set (`item_id`s in
-  `ref_ids` of `ended` records with outcome `played`, R22): for a scheduled programme the set of
-  scheduled programmes, for a development run the set of all runs; drops wire copy (lead dateline place
+  `ref_ids` of `ended` records with outcome `played` under a scheduled `programme_id`, R22); a
+  development run reads the played set of all runs instead; drops wire copy (lead dateline place
   or bracketed credit, or a bracketed or dateline credit in the title, matching a wire token as
   a whole word; a bracketed lead credit that is not the own credit), repeats, items older than
   `Feed:MaxItemAge` (from `published_at`, else `fetched_at`, against now) and, for a scheduled
-  programme, aired items (a development run drops none, and puts the items that no run has aired
-  before the aired ones); orders by `published_at` (else `fetched_at`) newest first, then by feed
+  programme, aired items (a development run drops none, and puts the items that no run has played
+  before the played ones); orders by `published_at` (else `fetched_at`) newest first, then by feed
   order; sends at most 8, also when the list is empty; when `FetchState.stop_reason` of the feed
   host (read through `FetchStateStore`) is set, sends an empty list; catches every exception and sends an empty list.
 - **Rationale**: lab-radio §3.5 "Item routing". Newest first is the news order for a daily
@@ -529,9 +529,9 @@ where R8 and R11 say so). Evidence marks: **Read** (source read), **Stated** (do
   with `\n` (a torn last line), it writes `\n` first. `RecordProgrammeSkip` refuses a second
   programme-level record and refuses one when the programme has entry records (one or the
   other, never both). `AsRunReader` reads the file, skips a line that does not parse (logged),
-  tolerates unknown fields, and answers: records of a programme, terminal programmes, aired
-  `item_id`s of all runs and of scheduled programmes only (a development id is the day's id plus
-  a sequence number). `scheduled_at` is the programme's `start_at`; `at` is the write time.
+  tolerates unknown fields, and answers: records of a programme, terminal programmes, played
+  `item_id`s of all runs, and aired `item_id`s (played by scheduled programmes only; a development
+  id is the day's id plus a sequence number). `scheduled_at` is the programme's `start_at`; `at` is the write time.
 - **Rationale**: lab-radio §3.5 "As-run log"; constitution I (one writer). Flushing each line
   keeps the idempotency set true after a power cut (the fsync of `started` is M5).
 - **Alternatives**: one file per programme (the reader for "aired" would scan many files).

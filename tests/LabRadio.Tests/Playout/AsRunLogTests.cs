@@ -200,11 +200,10 @@ public sealed class AsRunLogTests : IDisposable
     }
 
     /// <summary>
-    /// What a development run played counts as aired for all runs but not for scheduled programmes; what a scheduled programme
-    /// played counts for both.
+    /// What a development run played is in the played set but not in the aired set; what a scheduled programme played is in both.
     /// </summary>
     [Fact]
-    public async Task AiredItemIds_DevelopmentRunPlayed_CountsForAllRunsNotScheduledAsync()
+    public async Task AiredItemIds_DevelopmentRunPlayed_IsPlayedButNotAiredAsync()
     {
         // Arrange
         RunningOrder order = Order();
@@ -215,8 +214,8 @@ public sealed class AsRunLogTests : IDisposable
         await this._log.RecordEntryAsync(development, development.Entries[2], AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal([ItemA], this._reader.ScheduledAiredItemIds());
-        Assert.Equal([ItemA, ItemB], this._reader.AiredItemIds().Order(StringComparer.Ordinal));
+        Assert.Equal([ItemA], this._reader.AiredItemIds());
+        Assert.Equal([ItemA, ItemB], this._reader.PlayedItemIds().Order(StringComparer.Ordinal));
     }
 
     /// <summary>A torn last line is closed with <c>\n</c> before the next record, and the reader skips it.</summary>
