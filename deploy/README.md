@@ -36,7 +36,9 @@ dotnet publish src/LabRadio.Director.Host -r linux-arm64 -c Release --self-conta
    A copy that does not keep file modes (for example from Windows) needs `chmod +x` on
    `<install-root>/speech/LabRadio.Speech.Host` and `<install-root>/director/LabRadio.Director.Host`.
 4. Copy `deploy/systemd/*.service` to the user unit folder (`%h/.config/systemd/user/`); set
-   `<install-root>` and `<env-file>`.
+   `<install-root>` and `<env-file>`. When a host's state root is on a separate volume, add a
+   drop-in `<unit>.service.d/state-root.conf` with `[Unit]` and `RequiresMountsFor=<state-root>`
+   to each unit, so the unit starts only after that volume is mounted.
 5. `systemctl --user daemon-reload`.
 6. `systemctl --user enable labradio-speech labradio-director` (start at boot; needs the linger of step 1).
 7. `systemctl --user start labradio-speech labradio-director` (speech first).
