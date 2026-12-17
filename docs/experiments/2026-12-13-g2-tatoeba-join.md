@@ -117,6 +117,34 @@ The one clip that failed is the only 44.1 kHz recording. The sample rate is not 
 
 **Consequence for the design (proposed):** the offline Tatoeba import measures each clip's integrated loudness and either normalises it to one target or drops clips below a floor (for example -24 LUFS). Normalising at import costs nothing at air time and keeps one gain per source kind valid for the pairs.
 
-## Open items
+## Keyword matches for the 20 counted G3 leads (2026-12-17, information only)
 
-- Keyword matches for the 20 G3 leads, pending the G3 leads (information only).
+Input: the 20 items of the G3 counted set (Mainichi own items, run 2026-12-17). Main run: the 20
+form-T briefs of the counted run, the English the pairs step receives; cross-check: the 20
+titles. Matcher and pool unchanged from G2 (`match`, 1,253 pairs, length 20 or less). The spike
+was built in Debug with the analyzers off, because the repository's analyzer and format rules,
+added after G2, now apply to it; its code was not changed. Lead files and matcher output stay in
+the state root.
+
+| Measure | Briefs | Titles |
+|---|---|---|
+| Leads with overlap 1 or more | 20 of 20 | 20 of 20 |
+| Overlap 1 / overlap 2 | 19 / 1 | 19 / 1 |
+| "RARE MATCH" flag (rarest shared word in 10 or fewer pool sentences) | 18 of 20 | 18 of 20 |
+| Tied candidates per lead, min / median / max | 1 / 7 / 18 | |
+| Distinct pairs chosen | 16 (3 pairs chosen twice or more) | |
+| Same pair as for the brief | | 13 of 20 |
+
+Reading of the 20 brief matches (one pass, the pair against the news subject):
+
+- Topical (the pair is about the news subject): 0 of 20.
+- Loosely related (one shared theme, not the story): 2 of 20 (a marriage; a worker).
+- The shared word has another sense in the pair: 7 of 20 (for example `sentence`, `cut`, `free`,
+  `deep`, `show`, `call`).
+- The shared word is a general word (`japan`, `japanese`, `english`, `help`, `thank`, `worry`,
+  `night`): the other 11.
+
+Result: the G2 finding holds on real leads. Every lead gets a match, but the match is chance: no
+pair is topical, and the "RARE MATCH" flag fires on 18 of 20, so it does not separate topical
+matches. Decided 2026-12-17: pairs go by level and rotation only; keyword matching leaves v1
+(lab-radio 2.9.8, section 3.2).
