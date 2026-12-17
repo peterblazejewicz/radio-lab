@@ -194,6 +194,43 @@ public sealed class HostSettingsTests : IDisposable
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>A duration in one of the documented forms, <c>[d.]hh:mm:ss[.fff]</c>, is read as written.</summary>
+    [Theory]
+    [InlineData("00:00:05", 0, 0, 0, 5, 0)]
+    [InlineData("1.12:00:00", 1, 12, 0, 0, 0)]
+    [InlineData("00:00:00.5", 0, 0, 0, 0, 500)]
+    [InlineData("1.02:03:04.25", 1, 2, 3, 4, 250)]
+    public void TryParseDuration_DocumentedForm_ReadsValue(string text, int days, int hours, int minutes, int seconds, int milliseconds)
+    {
+        // Arrange & Act
+        bool read = HostSettings.TryParseDuration(text, out TimeSpan value);
+
+        // Assert
+        Assert.True(read);
+        Assert.Equal(new TimeSpan(days, hours, minutes, seconds, milliseconds), value);
+    }
+
+    /// <summary>
+    /// Any other text is refused: a bare number, which the standard parse reads as days, <c>hh:mm</c>, which it reads as hours and
+    /// minutes, a sign, blank text and text that is no duration.
+    /// </summary>
+    [Theory]
+    [InlineData("2")]
+    [InlineData("00:05")]
+    [InlineData("-00:00:01")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    [InlineData("not-a-duration")]
+    public void TryParseDuration_OtherForm_IsRefused(string? text)
+    {
+        // Arrange & Act
+        bool read = HostSettings.TryParseDuration(text, out _);
+
+        // Assert
+        Assert.False(read);
+    }
+
     private static int FreePort()
     {
         using TcpListener listener = new(IPAddress.Loopback, 0);

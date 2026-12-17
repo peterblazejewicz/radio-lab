@@ -1,0 +1,70 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+namespace LabRadio.Director.Host.Storage;
+
+/// <summary>The paths of the director state root. Folders are created on first write.</summary>
+/// <param name="root">The state root (<c>LabRadio:StateRoot</c>).</param>
+internal sealed class StateRootPaths(string root)
+{
+    /// <summary>The extension of a stored speech audio file.</summary>
+    internal const string WavExtension = ".wav";
+
+    private const string SourceFolder = "source";
+
+    private const string JsonExtension = ".json";
+
+    /// <summary>Gets the state root.</summary>
+    public string Root { get; } = root;
+
+    /// <summary>Gets the folder of downloaded speech audio and the lead-in WAV.</summary>
+    public string Audio => Path.Combine(this.Root, "audio");
+
+    /// <summary>Gets the stored WAV of one speech audio id.</summary>
+    /// <param name="id">The audio id (64 lower-case hexadecimal characters).</param>
+    /// <returns>The path.</returns>
+    public string AudioFile(string id) => Path.Combine(this.Audio, id + WavExtension);
+
+    /// <summary>Gets the gate results (JSONL, one writer: the news executor).</summary>
+    public string GateResults => Path.Combine(this.Root, "gate", "gate-results.jsonl");
+
+    /// <summary>Gets the last good bulletin.</summary>
+    public string LastGoodBulletin => Path.Combine(this.Root, "news", "last-good-bulletin.json");
+
+    /// <summary>Gets the phrase index.</summary>
+    public string PhraseIndex => Path.Combine(this.Root, "phrases", "index.json");
+
+    /// <summary>Gets the writer replay corpus (JSONL, one writer: the recording client).</summary>
+    public string WriterReplay => Path.Combine(this.Root, "replay", "writer.jsonl");
+
+    /// <summary>Gets the as-run log (JSONL, one writer: the as-run log service).</summary>
+    public string AsRun => Path.Combine(this.Root, "as-run", "as-run.jsonl");
+
+    /// <summary>Gets the fetch state of one feed host.</summary>
+    /// <param name="host">The host, lower case.</param>
+    /// <returns>The path.</returns>
+    public string HostState(string host) => Path.Combine(this.Root, SourceFolder, "hosts", host + JsonExtension);
+
+    /// <summary>Gets the item store of one feed.</summary>
+    /// <param name="feedId">The feed id.</param>
+    /// <returns>The path.</returns>
+    public string Items(string feedId) => Path.Combine(this.Root, SourceFolder, feedId, "items.json");
+
+    /// <summary>Gets the folder of the running orders, one file per programme.</summary>
+    public string RunningOrders => Path.Combine(this.Root, "running-orders");
+
+    /// <summary>Gets the running order of one programme.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The path.</returns>
+    public string RunningOrder(string programmeId) => Path.Combine(this.RunningOrders, programmeId + JsonExtension);
+
+    /// <summary>Gets the preparation counter of one programme.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The path.</returns>
+    public string Preparation(string programmeId) => Path.Combine(this.Root, "programmes", programmeId + ".preparation.json");
+
+    /// <summary>Gives a path under the state root relative to the root, with forward slashes, so a log line holds no absolute path.</summary>
+    /// <param name="path">A path under the state root.</param>
+    /// <returns>The relative path.</returns>
+    public string Relative(string path) => Path.GetRelativePath(this.Root, path).Replace('\\', '/');
+}

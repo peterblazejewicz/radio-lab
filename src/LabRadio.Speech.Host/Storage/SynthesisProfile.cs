@@ -9,7 +9,7 @@ using LabRadio.Speech.Host.Assets;
 namespace LabRadio.Speech.Host.Storage;
 
 /// <summary>
-/// The synthesis profile (data-model.md "Synthesis profile"). Its hash changes when an asset, the front end, the voice
+/// The synthesis profile. Its hash changes when an asset, the front end, the voice
 /// or the speed changes, so stored audio of another profile is never returned.
 /// </summary>
 /// <param name="ModelSha256">SHA-256 of <c>model.onnx</c>.</param>

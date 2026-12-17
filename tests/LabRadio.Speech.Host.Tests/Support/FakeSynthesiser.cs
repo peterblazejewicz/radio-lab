@@ -30,7 +30,7 @@ internal sealed class FakeSynthesiser : ISynthesiser, IDisposable
     /// <summary>Gets or sets the length of the speech or silence output.</summary>
     public double Seconds { get; set; } = 1.2;
 
-    /// <summary>Gets or sets a gate that each call waits for; null means no wait.</summary>
+    /// <summary>Gets or sets a gate that each call waits for, until it is set or the test is cancelled; null means no wait.</summary>
     public ManualResetEventSlim? Gate { get; set; }
 
     /// <summary>Gets an event that is set when a call starts.</summary>
@@ -48,7 +48,7 @@ internal sealed class FakeSynthesiser : ISynthesiser, IDisposable
         Interlocked.Increment(ref this._calls);
         this.LastPhonemes = phonemes;
         this.Entered.Set();
-        this.Gate?.Wait(TimeSpan.FromSeconds(30));
+        this.Gate?.Wait(TestContext.Current.CancellationToken);
 
         int count = (int)Math.Round(this.Seconds * AudioStore.SampleRate);
         return this.Output switch

@@ -57,7 +57,8 @@ repository Apache-2.0; no endpoint depends on the LAN for its security.
 - Every workflow branch emits exactly one result. It catches its own exceptions, including an
   `OperationCanceledException` that does not come from the run's token, and stops on its own
   budget, so no fan-in barrier waits forever (lab-radio §3.5, "Workflow shape"; gate K4).
-- Every agent `HttpClient` has an explicit configured timeout, shorter than its branch budget.
+- Every agent HTTP call has an explicit configured timeout, applied on `TimeProvider` and shorter
+  than its branch budget; the transport's own timeout is infinite.
   The 100 s default is never used. Retries and idempotency keys follow lab-radio §3.5
   ("Service lifecycle") and §5.2.
 
@@ -138,6 +139,23 @@ Rationale: the radio exists only within the terms of its sources.
   `// Arrange & Act` or `// Act & Assert` when one expression covers two phases. Fakes are
   hand-written; no mocking library (principle V; the upstream rule names Moq). A source-scan
   test in the Apache-2.0 test project fails on a missing comment or a name outside the pattern.
+- **Test timing.** A test never assumes how fast I/O or the CPU is: no real-time limit decides
+  whether a test passes. A wait in a test ends on its condition or on a signal from the code
+  under test (a completed task, a written record); its only bound is the test's cancellation
+  token, which the test platform cancels at its session timeout. Time inside the code under
+  test comes from a fake `TimeProvider`; a test proves that something did not happen by
+  advancing fake time past the point where it would have happened, not by waiting in real time.
+  A full run on a slow or busy volume made correct code fail on fixed real-time limits. Scope:
+  tests and test support code in both test projects. Exclusions: a test of a timeout of the code
+  under test that runs on a fake `TimeProvider`; the poll interval of a condition wait (it
+  changes speed, not the verdict); the session timeout of the test platform, and the
+  long-running-test report that names a test still running without failing it. Example:
+  `await rig.WaitForRunningOrderAsync(TestContext.Current.CancellationToken);`
+  Counter-example: `await task.WaitAsync(TimeSpan.FromSeconds(30), ct);`, or a condition wait
+  that fails after 10 s on a stopwatch. The source-scan test fails in test code on a `Wait`,
+  `WaitAsync`, `WaitOne`, `Join`, `ForceFlush` or `Shutdown` with a time argument, on
+  `CancelAfter`, on a `CancellationTokenSource` with a time and no `TimeProvider`, on
+  `Task.WhenAny` with a `Task.Delay`, on a finite `Timeout =`, and on any `Stopwatch`.
 - **Literals and constants.** In production code a contract value (configuration key, error
   code, reason, wire field name) is declared once, as a constant in the type that owns it.
   Before such a literal is written, the repository is searched for it and the constant is
@@ -156,6 +174,23 @@ Rationale: the radio exists only within the terms of its sources.
   values, such as a sample count for a fake, is allowed. It also fails on a configuration key
   literal in test support code, and on a configuration key literal declared more than once in
   production code.
+- **Comments.** A code comment (line or XML doc comment) states behaviour, a reason or a
+  constraint in its own words. It cites no planning or governance document: no identifier or
+  file name of a spec, plan, research, data model, contract, quickstart or task list
+  (`FR-nnn`, `SC-nnn`, `US<n>`, `R<n>`, `T<n>`, `research.md`, a section sign), and no
+  reference to lab-radio, AGENTS.md or this constitution (a section, a rule number, a gate or
+  check id such as `G1`–`G4` or `K<n>`). These identifiers restart in each feature and
+  documents are renumbered, so a reference goes stale or names the wrong requirement; the
+  trace from requirement to code is the task list and the git history. Scope: production
+  code, tests and test support code, including project and embedded data files under `src/`
+  and `tests/`, both licences. Exclusions: documents (Markdown under `docs/`, `specs/` and
+  `deploy/`), SPDX headers, vendored files, string literals, and the names of public
+  standards and upstream documents (RFC 9309, ISO 8601, an upstream package's
+  documentation). Example:
+  `/// Deletes leftover temp files under the state root at start-up, before any state writer starts.`
+  Counter-example: `/// Temp-file sweep (FR-015, FR-041, research.md R12).` The source-scan
+  test fails on such a reference in a `.cs` comment; project and data files are checked by
+  review.
 - **Code style.** `.editorconfig` is the single source for formatting, naming, analyser
   severities and SPDX header templates (IDE0073, with the GPL-3.0-or-later templates for the
   speech host and its tests). No project file lowers a severity set there.
@@ -240,4 +275,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.3.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-14
+**Version**: 1.5.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-16

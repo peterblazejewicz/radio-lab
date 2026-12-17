@@ -5,12 +5,20 @@ SPDX-License-Identifier: Apache-2.0
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <PackageReference Include="Microsoft.Agents.AI" />
+    <PackageReference Include="Microsoft.Agents.AI.Workflows" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
     <PackageReference Include="Microsoft.Agents.AI.A2A" />
     <PackageReference Include="A2A" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\LabRadio.Contracts\LabRadio.Contracts.csproj" />
     <ProjectReference Include="..\LabRadio.ServiceDefaults\LabRadio.ServiceDefaults.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Gate/Data/stop-list.txt" LogicalName="LabRadio.Director.Host.Gate.Data.stop-list.txt" />
+    <EmbeddedResource Include="Gate/Data/alias-table.txt" LogicalName="LabRadio.Director.Host.Gate.Data.alias-table.txt" />
+    <EmbeddedResource Include="Source/Data/wire-credits.txt" LogicalName="LabRadio.Director.Host.Source.Data.wire-credits.txt" />
+    <EmbeddedResource Include="Writer/writer-v2-title.txt" LogicalName="LabRadio.Director.Host.Writer.writer-v2-title.txt" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LabRadio.Tests" />

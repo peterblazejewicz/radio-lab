@@ -1,26 +1,36 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Playback;
+using LabRadio.Director.Host.Playout;
 using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.ServiceDefaults.Hosting;
+using LabRadio.Tests.Fakes;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Support;
 
-/// <summary>The director host in a test server, with a fake player and a configurable clock.</summary>
+/// <summary>
+/// The director host in a test server, with a fake player, a configurable clock and a remote address: the test server leaves
+/// <c>HttpContext.Connection.RemoteIpAddress</c> null, so a startup filter sets it, loopback unless a test changes it.
+/// </summary>
 internal sealed class DirectorTestHost : IDisposable
 {
     private readonly WebApplication _app;
+    private readonly RemoteAddressFilter _remote;
+    private bool _stopped;
 
-    private DirectorTestHost(WebApplication app, HttpClient client, string stateRoot, ListLoggerProvider logs)
+    private DirectorTestHost(WebApplication app, HttpClient client, string stateRoot, ListLoggerProvider logs, RemoteAddressFilter remote)
     {
         this._app = app;
         this.Client = client;
         this.StateRoot = stateRoot;
         this.Logs = logs;
+        this._remote = remote;
     }
 
     /// <summary>Gets an HTTP client of the test server.</summary>
@@ -34,6 +44,13 @@ internal sealed class DirectorTestHost : IDisposable
 
     /// <summary>Gets the services of the host.</summary>
     public IServiceProvider Services => this._app.Services;
+
+    /// <summary>Gets or sets the remote address of every request; loopback by default, null for a request with none.</summary>
+    public IPAddress? RemoteAddress
+    {
+        get => this._remote.Address;
+        set => this._remote.Address = value;
+    }
 
     /// <summary>The placeholder node name of the speaker sink in the test configuration.</summary>
     public const string SinkName = "test.speaker-sink:0";
@@ -49,16 +66,72 @@ internal sealed class DirectorTestHost : IDisposable
         values[DirectorSettings.CallTimeoutKey] = "00:00:05";
         values[DirectorSettings.CallBudgetKey] = "00:00:30";
         values[DirectorSettings.DownloadTimeoutKey] = "00:00:05";
+        values[DirectorSettings.SegmentLimitKey] = "00:01:00";
         values[DirectorSettings.LeadInKey] = "00:00:00.7";
         values[DirectorSettings.MarginKey] = "00:00:05";
         values[DirectorSettings.SinkKey] = SinkName;
+        values[ProgrammeSettings.TimeZoneKey] = "Etc/UTC";
+        values[ProgrammeSettings.OnAirStartKey] = "06:00";
+        values[ProgrammeSettings.OnAirEndKey] = "22:00";
+        values[ProgrammeSettings.SlotTimeKey] = "07:00";
+        values[ProgrammeSettings.PreparationLeadKey] = "00:15:00";
+        values[ProgrammeSettings.NewsBudgetKey] = "00:10:00";
+        values[ProgrammeSettings.RunningOrderBudgetKey] = "00:03:00";
+        values[ProgrammeSettings.MinimumLengthKey] = "00:02:00";
+        values[ProgrammeSettings.EntryGapKey] = "00:00:00.5";
+        values[ProgrammeSettings.SyncWaitKey] = "00:05:00";
+        values[ProgrammeSettings.SyncPollIntervalKey] = "00:00:05";
+        values[FeedSettings.UrlKey] = "https://feed.example/rss";
+        values[FeedSettings.RequestTimeoutKey] = "00:00:30";
+        values[FeedSettings.RedirectLimitKey] = "5";
+        values[FeedSettings.MaxBodyBytesKey] = "1048576";
+        values[FeedSettings.MaxItemAgeKey] = "1.12:00:00";
+        values[WriterSettings.ModeKey] = WriterSettings.LiveMode;
+        values[WriterSettings.BaseUrlKey] = "http://127.0.0.1:18082/";
+        values[WriterSettings.ApiKeyKey] = "unit-test-writer-api-key-0123456789";
+        values[WriterSettings.ModelFileKey] = "test-model.gguf";
+        values[WriterSettings.ItemBudgetKey] = "00:00:20";
+        values[WriterSettings.CallTimeoutKey] = "00:00:08";
+        values[WriterSettings.RetryDelayKey] = "00:00:01";
+        values[WriterSettings.MaxOutputTokensKey] = "128";
+        values[WriterSettings.HealthWaitKey] = "00:01:00";
+        values[WriterSettings.HealthPollIntervalKey] = "00:00:02";
+        values[PlayoutSettings.ProbeIntervalKey] = "00:00:30";
+        values[PlayoutSettings.IdleGapLimitKey] = "00:00:02";
+        values[PlayoutSettings.SpeechGainKey] = "0";
         return values;
+    }
+
+    /// <summary>
+    /// Runs the director through <see cref="StartupExit"/> with only error logs collected; a host that starts stops at once.
+    /// </summary>
+    /// <param name="values">The configuration values.</param>
+    /// <param name="configure">More changes to the builder, for example a scripted clock-sync probe.</param>
+    /// <returns>The exit code and the error log lines.</returns>
+    public static async Task<(int ExitCode, IReadOnlyCollection<string> Errors)> RunStartupAsync(IDictionary<string, string?> values, Action<WebApplicationBuilder>? configure = null)
+    {
+        ListLoggerProvider errors = new();
+        WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values);
+        builder.Logging.ClearProviders();
+        builder.Logging.AddProvider(errors);
+        builder.Logging.SetMinimumLevel(LogLevel.Error);
+        builder.AddDirector(isLinux: true);
+        builder.Services.AddSingleton<IProcessRunner>(new FakeAudioPlayer());
+        builder.Services.AddDirectorTestServices();
+        configure?.Invoke(builder);
+        WebApplication app = builder.Build();
+        int exitCode = await StartupExit.RunAsync(app, () =>
+        {
+            app.MapDirector();
+            app.Lifetime.ApplicationStarted.Register(app.Lifetime.StopApplication);
+        }).ConfigureAwait(false);
+        return (exitCode, errors.Messages);
     }
 
     /// <summary>Builds a director host from a configuration and starts it.</summary>
     /// <param name="values">The configuration values.</param>
     /// <param name="player">The fake process runner.</param>
-    /// <param name="time">The clock; null keeps the system clock.</param>
+    /// <param name="time">The clock; null gives a <see cref="FakeTimeProvider"/>, so a host test that needs the system clock passes it.</param>
     /// <param name="configure">More changes to the builder, for example more telemetry.</param>
     /// <param name="isLinux">The OS seam of the player choice; null chooses the PipeWire player, so the fake process runner is used on any OS.</param>
     /// <returns>The running host.</returns>
@@ -70,27 +143,27 @@ internal sealed class DirectorTestHost : IDisposable
         bool? isLinux = null)
     {
         ListLoggerProvider logs = new();
+        RemoteAddressFilter remote = new();
         WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values);
         builder.Logging.AddProvider(logs);
         builder.AddDirector(isLinux ?? true);
         builder.Services.AddSingleton(player);
-        if (time is not null)
-        {
-            builder.Services.AddSingleton(time);
-        }
+        builder.Services.AddDirectorTestServices();
+        builder.Services.AddSingleton(time ?? new FakeTimeProvider());
+        builder.Services.AddSingleton<IStartupFilter>(remote);
 
         configure?.Invoke(builder);
         WebApplication app = builder.Build();
         app.MapDirector();
         await app.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         HttpClient client = app.GetTestClient();
-        return new DirectorTestHost(app, client, values[HostSettings.StateRootKey]!, logs);
+        return new DirectorTestHost(app, client, values[HostSettings.StateRootKey]!, logs, remote);
     }
 
     /// <summary>Starts a host with a fresh state root (owned by the caller through <see cref="StateRoot"/>).</summary>
     /// <param name="speechBaseUrl">The speech base URL.</param>
     /// <param name="player">The fake process runner.</param>
-    /// <param name="time">The clock.</param>
+    /// <param name="time">The clock; null gives a <see cref="FakeTimeProvider"/>.</param>
     /// <param name="adjust">Changes to the configuration values.</param>
     /// <param name="configure">More changes to the builder.</param>
     /// <param name="isLinux">The OS seam of the player choice; null chooses the PipeWire player, so the fake process runner is used on any OS.</param>
@@ -109,12 +182,13 @@ internal sealed class DirectorTestHost : IDisposable
         return StartAsync(values, player, time, configure, isLinux);
     }
 
-    /// <summary>Calls <c>POST /control/ident</c> with the control token.</summary>
-    /// <param name="credential">The bearer token; null sends none.</param>
+    /// <summary>Sends a POST with an empty body, with the control token unless another credential or none is given.</summary>
+    /// <param name="path">The route.</param>
+    /// <param name="credential">The bearer credential, or null for no <c>Authorization</c> header.</param>
     /// <returns>The response.</returns>
-    public async Task<HttpResponseMessage> PostIdentAsync(string? credential = HostTestConfig.ControlToken)
+    public async Task<HttpResponseMessage> PostAsync(string path, string? credential = HostTestConfig.ControlToken)
     {
-        using HttpRequestMessage request = new(HttpMethod.Post, "/control/ident");
+        using HttpRequestMessage request = new(HttpMethod.Post, path);
         if (credential is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
@@ -123,12 +197,44 @@ internal sealed class DirectorTestHost : IDisposable
         return await this.Client.SendAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Stops the host as SIGTERM does: <c>ApplicationStopping</c>, then the hosted services in reverse order.</summary>
+    /// <returns>A task that completes when the host has stopped.</returns>
+    public async Task StopAsync()
+    {
+        if (!this._stopped)
+        {
+            this._stopped = true;
+            await this._app.StopAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <inheritdoc/>
     public void Dispose()
     {
         this.Client.Dispose();
-        this._app.StopAsync().GetAwaiter().GetResult();
+        if (!this._stopped)
+        {
+            this._stopped = true;
+            this._app.StopAsync().GetAwaiter().GetResult();
+        }
+
         this._app.DisposeAsync().AsTask().GetAwaiter().GetResult();
         Directory.Delete(this.StateRoot, recursive: true);
+    }
+
+    /// <summary>Sets the remote address of every request before any other middleware runs.</summary>
+    private sealed class RemoteAddressFilter : IStartupFilter
+    {
+        public IPAddress? Address { get; set; } = IPAddress.Loopback;
+
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, nextMiddleware) =>
+            {
+                context.Connection.RemoteIpAddress = this.Address;
+                return nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 }

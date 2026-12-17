@@ -34,11 +34,17 @@ internal enum SpeechCallStatus
 /// <param name="Seconds">The length of the audio when <paramref name="Status"/> is <see cref="SpeechCallStatus.Ok"/>.</param>
 internal sealed record SpeechCallResult(SpeechCallStatus Status, string? Id = null, string? Detail = null, double Seconds = 0);
 
-/// <summary>Calls the speech agent over A2A (research.md R7): one retry for transport faults, a budget on the time provider.</summary>
+/// <summary>Calls the speech agent over A2A: one retry for transport faults and timeouts; the call timeout and the budget run on the time provider.</summary>
 internal sealed class SpeechClient
 {
-    /// <summary>The name of the HTTP client that carries the token and the call timeout.</summary>
+    /// <summary>The name of the HTTP client that carries the token; it has no timeout of its own.</summary>
     public const string HttpClientName = "speech-call";
+
+    /// <summary>The failure detail of a reply whose seconds are above the segment limit.</summary>
+    private const string InvalidSecondsDetail = "invalid_seconds";
+
+    /// <summary>The failure detail of a reply that fails validation or does not echo the idempotency key.</summary>
+    private const string InvalidReplyDetail = "invalid_reply";
 
     private readonly AIAgent _agent;
     private readonly DirectorSettings _settings;
@@ -46,9 +52,9 @@ internal sealed class SpeechClient
     private readonly ILogger<SpeechClient> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SpeechClient"/> class.</summary>
-    /// <param name="http">The HTTP client; its timeout is the transport backstop and it sends the control token.</param>
+    /// <param name="http">The HTTP client; it sends the control token.</param>
     /// <param name="settings">The director settings.</param>
-    /// <param name="time">The clock of the call budget.</param>
+    /// <param name="time">The clock of the call timeout and the call budget.</param>
     /// <param name="logger">The logger.</param>
     public SpeechClient(HttpClient http, IOptions<DirectorSettings> settings, TimeProvider time, ILogger<SpeechClient> logger)
     {
@@ -56,7 +62,7 @@ internal sealed class SpeechClient
         this._time = time;
         this._logger = logger;
 
-        // No card fetch: the interface URL comes from configuration (AGENTS.md 9.4).
+        // No card fetch: the interface URL comes from configuration.
         A2AAgent a2a = new(new A2AHttpJsonClient(new Uri(this._settings.SpeechBaseUrl, SpeechEnvelope.AgentPath), http));
         this._agent = a2a.AsBuilder().UseOpenTelemetry().Build();
     }
@@ -84,9 +90,11 @@ internal sealed class SpeechClient
         {
             try
             {
-                AgentSession session = await this._agent.CreateSessionAsync(linked.Token).ConfigureAwait(false);
-                AgentResponse response = await this._agent.RunAsync(message, session, options, linked.Token).ConfigureAwait(false);
-                return Interpret(response.Text, key);
+                using CancellationTokenSource callTimeout = new(this._settings.CallTimeout, this._time);
+                using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(linked.Token, callTimeout.Token);
+                AgentSession session = await this._agent.CreateSessionAsync(bounded.Token).ConfigureAwait(false);
+                AgentResponse response = await this._agent.RunAsync(message, session, options, bounded.Token).ConfigureAwait(false);
+                return this.Interpret(response.Text, key);
             }
             catch (A2AException ex)
             {
@@ -110,15 +118,25 @@ internal sealed class SpeechClient
         return $"{SpeechEnvelope.SpeakOp}:{hash}:{Guid.NewGuid():N}";
     }
 
-    private static SpeechCallResult Interpret(string json, string key)
+    private SpeechCallResult Interpret(string json, string key)
     {
         if (!SpeechEnvelopeCodec.TryParseReply(json, out SpeechEnvelope? reply) || reply.IdempotencyKey != key)
         {
-            return new SpeechCallResult(SpeechCallStatus.Error, Detail: "invalid_reply");
+            return new SpeechCallResult(SpeechCallStatus.Error, Detail: InvalidReplyDetail);
         }
 
-        return reply.Result is { } result
-            ? new SpeechCallResult(SpeechCallStatus.Ok, Id: result.Id, Seconds: result.Seconds)
-            : new SpeechCallResult(SpeechCallStatus.Error, Detail: JsonNamingPolicy.SnakeCaseLower.ConvertName(reply.Error!.Code.ToString()));
+        if (reply.Result is not { } result)
+        {
+            return new SpeechCallResult(SpeechCallStatus.Error, Detail: JsonNamingPolicy.SnakeCaseLower.ConvertName(reply.Error!.Code.ToString()));
+        }
+
+        // Every speak use passes here, so audio longer than the limit is neither downloaded nor indexed.
+        if (!this._settings.AllowsSegment(result.Seconds))
+        {
+            this._logger.LogWarning("Speech reply of {Seconds} s is outside (0 s, {Key}]; counted as a failed speak.", result.Seconds, DirectorSettings.SegmentLimitKey);
+            return new SpeechCallResult(SpeechCallStatus.Error, Detail: InvalidSecondsDetail);
+        }
+
+        return new SpeechCallResult(SpeechCallStatus.Ok, Id: result.Id, Seconds: result.Seconds);
     }
 }

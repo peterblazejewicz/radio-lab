@@ -23,7 +23,7 @@ internal sealed record ExpansionItem(string Sentence, IReadOnlyList<string> Expe
 /// <param name="Items">The items.</param>
 internal sealed record ExpansionClass(string Class, IReadOnlyList<ExpansionItem> Items);
 
-/// <summary>The K3 expansion fixture (data-model.md "K3 expansion fixture").</summary>
+/// <summary>The expansion fixture.</summary>
 /// <param name="Classes">The classes.</param>
 internal sealed record ExpansionFixture(IReadOnlyList<ExpansionClass> Classes)
 {
@@ -53,7 +53,8 @@ internal sealed record ExpansionFixture(IReadOnlyList<ExpansionClass> Classes)
         JsonSerializer.Deserialize<ExpansionFixture>(File.ReadAllText(path), s_options)!;
 }
 
-/// <summary>The K3 comparison (research.md R18): normalised phoneme sequences (white space removed: a word boundary is not a phoneme), Levenshtein distance over codepoints.</summary>
+/// <summary>The expansion comparison: normalised phoneme sequences (white space removed: a word
+/// boundary is not a phoneme), Levenshtein distance over codepoints.</summary>
 internal static class ExpansionComparison
 {
     /// <summary>Compares the item's phoneme sentences with each expected form.</summary>

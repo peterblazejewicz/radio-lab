@@ -6,7 +6,7 @@ using LabRadio.Speech.Host.Tests.Support;
 
 namespace LabRadio.Speech.Host.Tests.FrontEnd;
 
-/// <summary>Tests for the native front end (FR-007: espeak keeps global state, so native calls are serialised).</summary>
+/// <summary>Tests for the native front end (espeak keeps global state, so native calls are serialised).</summary>
 public sealed class PiperFrontEndTests
 {
     private static readonly string[] s_texts =

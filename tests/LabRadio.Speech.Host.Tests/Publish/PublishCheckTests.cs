@@ -6,9 +6,10 @@ using System.Text;
 
 namespace LabRadio.Speech.Host.Tests.Publish;
 
-/// <summary>Publish check of the speech host (FR-024, research.md R13).</summary>
+/// <summary>Publish check of the speech host.</summary>
 public sealed class PublishCheckTests : IDisposable
 {
+    private const string EspeakDataFolder = "espeak-ng-data";
     private readonly string _output = Directory.CreateTempSubdirectory("labradio-publish-").FullName;
 
     /// <inheritdoc/>
@@ -44,8 +45,8 @@ public sealed class PublishCheckTests : IDisposable
         // Assert
         Assert.True(process.ExitCode == 0, log);
         string[] files = Directory.GetFiles(publish, "*", SearchOption.AllDirectories);
-        Assert.DoesNotContain(files, f => f.Contains("espeak-ng-data", StringComparison.OrdinalIgnoreCase));
-        Assert.False(Directory.Exists(Path.Combine(publish, "espeak-ng-data")));
+        Assert.DoesNotContain(files, f => f.Contains(EspeakDataFolder, StringComparison.OrdinalIgnoreCase));
+        Assert.False(Directory.Exists(Path.Combine(publish, EspeakDataFolder)));
         Assert.Contains(files, f => Path.GetFileName(f) == "LabRadio.Speech.Host.dll");
         Assert.Contains(files, f => f.EndsWith(".so", StringComparison.Ordinal));
         byte[][] needles = RootPathNeedles(RepositoryRoot());
@@ -84,7 +85,7 @@ public sealed class PublishCheckTests : IDisposable
         return [.. needles];
     }
 
-    // The NuGet global packages folder is a local path too (AGENTS.md rule 4.1): NUGET_PACKAGES, else the user-profile default.
+    // The NuGet global packages folder is a local path too (no absolute path in a tracked file): NUGET_PACKAGES, else the user-profile default.
     private static string NuGetPackageRoot() =>
         Path.TrimEndingDirectorySeparator(Environment.GetEnvironmentVariable("NUGET_PACKAGES") is { Length: > 0 } root
             ? root

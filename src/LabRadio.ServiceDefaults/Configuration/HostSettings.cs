@@ -1,12 +1,13 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Net;
 using Microsoft.Extensions.Configuration;
 
 namespace LabRadio.ServiceDefaults.Configuration;
 
-/// <summary>The settings both hosts share (contracts/configuration.md "Both hosts"). Failures name the key, never the value.</summary>
+/// <summary>The settings both hosts share. Failures name the key, never the value.</summary>
 public sealed class HostSettings
 {
     /// <summary>Configuration key of the control token.</summary>
@@ -30,11 +31,17 @@ public sealed class HostSettings
     /// <summary>Configuration section of Kestrel endpoints, which could bind an address other than the configured one.</summary>
     public const string KestrelEndpointsKey = "Kestrel:Endpoints";
 
+    /// <summary>The written form of a duration setting, as failure messages name it.</summary>
+    public const string DurationForm = "[d.]hh:mm:ss[.fff]";
+
     private const string OtlpApiKeyHeader = "x-otlp-api-key";
 
     private const int MinTokenLength = 32;
     private const int MinPort = 1024;
     private const int MaxPort = 65535;
+
+    /// <summary>The accepted forms of a duration. The standard format <c>c</c> would also read a bare number as days and <c>hh:mm</c> as hours and minutes.</summary>
+    private static readonly string[] s_durationForms = [@"hh\:mm\:ss", @"d\.hh\:mm\:ss", @"hh\:mm\:ss\.FFFFFFF", @"d\.hh\:mm\:ss\.FFFFFFF"];
 
     /// <summary>Gets the control token (at least 32 characters; secret).</summary>
     public string ControlToken { get; private set; } = string.Empty;
@@ -71,7 +78,7 @@ public sealed class HostSettings
             failures.Add($"{ControlTokenKey} is missing or shorter than {MinTokenLength} characters.");
         }
 
-        if (int.TryParse(configuration[PortKey], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int port) && port is >= MinPort and <= MaxPort)
+        if (int.TryParse(configuration[PortKey], NumberStyles.None, CultureInfo.InvariantCulture, out int port) && port is >= MinPort and <= MaxPort)
         {
             this.Port = port;
         }
@@ -131,6 +138,16 @@ public sealed class HostSettings
 
         return failures;
     }
+
+    /// <summary>
+    /// Reads a duration setting of either host in the form <c>[d.]hh:mm:ss[.fff]</c> (invariant culture). A bare number, <c>hh:mm</c>,
+    /// a sign or blank text is refused.
+    /// </summary>
+    /// <param name="text">The configured text.</param>
+    /// <param name="value">The duration; zero when the text is refused.</param>
+    /// <returns>True when the text is a duration in the accepted form.</returns>
+    public static bool TryParseDuration(string? text, out TimeSpan value) =>
+        TimeSpan.TryParseExact(text, s_durationForms, CultureInfo.InvariantCulture, out value);
 
     /// <summary>True when the comma-separated <c>name=value</c> list holds the API key header with a non-empty value.</summary>
     private static bool HasApiKey(string headers) =>

@@ -1,0 +1,62 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+
+namespace LabRadio.Director.Host.Configuration;
+
+/// <summary>
+/// The playout settings of M1; the M0 lead-in, margin and sink stay in
+/// <see cref="DirectorSettings"/>. Failures name the key, never the value.
+/// </summary>
+internal sealed class PlayoutSettings
+{
+    /// <summary>Configuration key of the interval between readiness probes.</summary>
+    public const string ProbeIntervalKey = "LabRadio:Playback:ProbeInterval";
+
+    /// <summary>Configuration key of the idle gap from which the lead-in is played again (0 = before every entry).</summary>
+    public const string IdleGapLimitKey = "LabRadio:Playback:IdleGapLimit";
+
+    /// <summary>Configuration key of the gain of speech entries in dB.</summary>
+    public const string SpeechGainKey = "LabRadio:Playback:Gain:Speech";
+
+    private const double MinGainDb = -40;
+    private const double MaxGainDb = 0;
+
+    private static readonly TimeSpan s_minProbeInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_maxProbeInterval = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan s_minIdleGapLimit = TimeSpan.Zero;
+    private static readonly TimeSpan s_maxIdleGapLimit = TimeSpan.FromSeconds(60);
+
+    /// <summary>Gets the interval between readiness probes (1 s to 10 min).</summary>
+    public TimeSpan ProbeInterval { get; private set; }
+
+    /// <summary>Gets the idle gap from which the lead-in is played again (0 to 60 s; 0 = before every entry).</summary>
+    public TimeSpan IdleGapLimit { get; private set; }
+
+    /// <summary>Gets the gain of speech entries (−40 to 0 dB; a positive value stops start-up).</summary>
+    public double SpeechGainDb { get; private set; }
+
+    /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <returns>The failure messages; empty when every setting is valid.</returns>
+    internal List<string> Populate(IConfiguration configuration)
+    {
+        List<string> failures = [];
+
+        this.ProbeInterval = DirectorSettings.ReadDuration(configuration, ProbeIntervalKey, s_minProbeInterval, s_maxProbeInterval, failures) ?? default;
+        this.IdleGapLimit = DirectorSettings.ReadDuration(configuration, IdleGapLimitKey, s_minIdleGapLimit, s_maxIdleGapLimit, failures) ?? default;
+
+        if (double.TryParse(configuration[SpeechGainKey], NumberStyles.Float, CultureInfo.InvariantCulture, out double gain)
+            && gain is >= MinGainDb and <= MaxGainDb)
+        {
+            this.SpeechGainDb = gain;
+        }
+        else
+        {
+            failures.Add($"{SpeechGainKey} is missing or not a number of dB from {MinGainDb} to {MaxGainDb}; a positive gain is refused.");
+        }
+
+        return failures;
+    }
+}

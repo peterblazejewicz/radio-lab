@@ -6,8 +6,7 @@ using LabRadio.Speech.Host.Storage;
 namespace LabRadio.Speech.Host.Synthesis;
 
 /// <summary>
-/// The output check before audio is stored (data-model.md "Output check", FR-005). The constants are the research.md R5
-/// starting values, calibrated on the first workstation runs and then fixed.
+/// The output check before audio is stored. The constants are starting values, calibrated on the first workstation runs and then fixed.
 /// </summary>
 internal static class OutputCheck
 {

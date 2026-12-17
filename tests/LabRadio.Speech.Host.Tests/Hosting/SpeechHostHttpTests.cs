@@ -14,6 +14,8 @@ namespace LabRadio.Speech.Host.Tests.Hosting;
 /// <summary>HTTP tests of the speech host: token on every route, the agent card and the audio route.</summary>
 public sealed class SpeechHostHttpTests : IDisposable
 {
+    private const string SpeechFolder = "speech";
+    private const string AudioFolder = "audio";
     private const string AudioPrefix = "/audio/";
     private const string UnknownAudioPath = "/audio/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string Text = "Hello world.";
@@ -26,7 +28,7 @@ public sealed class SpeechHostHttpTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => this._factory.Dispose();
 
-    /// <summary>The card and audio routes with a missing or a wrong token give 401 (4 of the 6 cases of SC-004).</summary>
+    /// <summary>The card and audio routes with a missing or a wrong token give 401.</summary>
     [Theory]
     [InlineData(CardPath, null)]
     [InlineData(CardPath, SpeechHostFactory.WrongToken)]
@@ -46,7 +48,7 @@ public sealed class SpeechHostHttpTests : IDisposable
         }
     }
 
-    /// <summary><c>speak</c> with a missing or a wrong token gives 401 and the agent does not run (2 of the 6 cases of SC-004).</summary>
+    /// <summary><c>speak</c> with a missing or a wrong token gives 401 and the agent does not run.</summary>
     [Theory]
     [InlineData(null)]
     [InlineData(SpeechHostFactory.WrongToken)]
@@ -83,7 +85,7 @@ public sealed class SpeechHostHttpTests : IDisposable
         }
     }
 
-    /// <summary>The card holds the fields of contracts/a2a-speak.md "Agent card", with the configured URL.</summary>
+    /// <summary>The card holds the agent card fields of the speak contract, with the configured URL.</summary>
     [Fact]
     public async Task Get_Card_HoldsContractFieldsAsync()
     {
@@ -105,6 +107,7 @@ public sealed class SpeechHostHttpTests : IDisposable
             Assert.False(card.Capabilities.Streaming ?? false);
             AgentSkill skill = Assert.Single(card.Skills);
             Assert.Equal("speak", skill.Id);
+            Assert.Equal("speak", skill.Name);
             Assert.Equal(["english", "tts"], skill.Tags!.Order(StringComparer.Ordinal));
             Assert.Equal([TextPlain], card.DefaultInputModes);
             Assert.Equal([TextPlain], card.DefaultOutputModes);
@@ -157,7 +160,7 @@ public sealed class SpeechHostHttpTests : IDisposable
         using (client)
         {
             SpeechEnvelope reply = await SpeechCalls.SpeakAsync(SpeechCalls.CreateAgent(client), Text).ConfigureAwait(true);
-            string path = Path.Combine(this._factory.StateRoot, "speech", "audio", reply.Result!.Id + ".wav");
+            string path = Path.Combine(this._factory.StateRoot, SpeechFolder, AudioFolder, reply.Result!.Id + ".wav");
 
             // Act
             using HttpResponseMessage response = await client.GetAsync(new Uri(AudioPrefix + reply.Result.Id, UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -190,7 +193,7 @@ public sealed class SpeechHostHttpTests : IDisposable
     public async Task Start_PartFilesInStore_AreDeletedAsync()
     {
         // Arrange
-        string audio = Directory.CreateDirectory(Path.Combine(this._factory.StateRoot, "speech", "audio")).FullName;
+        string audio = Directory.CreateDirectory(Path.Combine(this._factory.StateRoot, SpeechFolder, AudioFolder)).FullName;
         string part = Path.Combine(audio, new string('f', 64) + ".part");
         await File.WriteAllBytesAsync(part, [1, 2, 3], TestContext.Current.CancellationToken).ConfigureAwait(true);
 

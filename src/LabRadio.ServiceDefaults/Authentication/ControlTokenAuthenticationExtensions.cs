@@ -13,7 +13,7 @@ public static class ControlTokenAuthenticationExtensions
 {
     /// <summary>
     /// Adds the control-token scheme as the default scheme and sets the default and fallback authorization policy to
-    /// "authenticated user", so a route mapped without a policy is still refused (FR-019). The token is read from
+    /// "authenticated user", so a route mapped without a policy is still refused. The token is read from
     /// <c>LabRadio:ControlToken</c>.
     /// </summary>
     /// <param name="services">The service collection.</param>

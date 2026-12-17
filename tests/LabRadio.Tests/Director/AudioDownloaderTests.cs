@@ -10,9 +10,10 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Director;
 
-/// <summary>Tests for the audio downloader (FR-015, data-model.md "Director audio copy").</summary>
+/// <summary>Tests for the audio downloader.</summary>
 public sealed class AudioDownloaderTests : IAsyncLifetime
 {
+    private const string WavExtension = ".wav";
     private const int WavLength = 44 + 24000;
     private static readonly TimeSpan s_downloadTimeout = TimeSpan.FromSeconds(5);
     private readonly string _audioDir = Directory.CreateTempSubdirectory("labradio-audio-").FullName;
@@ -31,6 +32,25 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         return ValueTask.CompletedTask;
     }
 
+    /// <summary>
+    /// The WAV check reads a file while another handle with delete access is open on it, as the handle of a rename into place is for a
+    /// moment after the new name appears (Windows sharing rules).
+    /// </summary>
+    [Fact]
+    public async Task HasValidRiffSize_HandleWithDeleteAccessOpen_ReadsTheFileAsync()
+    {
+        // Arrange
+        string path = Path.Combine(this._audioDir, "a.wav");
+        await File.WriteAllBytesAsync(path, FakeSpeechServer.BuildWav(24_000), TestContext.Current.CancellationToken);
+        using Microsoft.Win32.SafeHandles.SafeFileHandle renaming = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, FileOptions.DeleteOnClose);
+
+        // Act
+        bool valid = AudioDownloader.HasValidRiffSize(path);
+
+        // Assert
+        Assert.True(valid);
+    }
+
     /// <summary>A valid download is renamed to its final name and leaves no part file.</summary>
     [Fact]
     public async Task Download_ValidDownload_RenamesToFinalNameAndLeavesNoPartFileAsync()
@@ -43,7 +63,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         string? path = await downloader.DownloadAsync(id, TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(Path.Combine(this._audioDir, id + ".wav"), path);
+        Assert.Equal(Path.Combine(this._audioDir, id + WavExtension), path);
         Assert.Equal(WavLength, new FileInfo(path!).Length);
         Assert.Empty(Directory.GetFiles(this._audioDir, "*.part"));
         Assert.Equal(1, this._server.AudioRequests);
@@ -55,7 +75,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
     {
         // Arrange
         string id = this._server.Seed("cached");
-        string final = Path.Combine(this._audioDir, id + ".wav");
+        string final = Path.Combine(this._audioDir, id + WavExtension);
         await File.WriteAllBytesAsync(final, FakeSpeechServer.BuildWav(100), TestContext.Current.CancellationToken);
         AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
 
@@ -77,7 +97,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
     {
         // Arrange
         string id = this._server.Seed("damaged");
-        string final = Path.Combine(this._audioDir, id + ".wav");
+        string final = Path.Combine(this._audioDir, id + WavExtension);
         byte[] wav = FakeSpeechServer.BuildWav(100);
         byte[] existing = damage switch
         {
@@ -98,8 +118,8 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// A body that stops half-way is bounded by the download timeout on the injected clock (the HttpClient timeout does
-    /// not cover the body), retried once, then fails and leaves no file.
+    /// A body that stops half-way is bounded by the download timeout on the injected clock, retried once, then fails and leaves
+    /// no file.
     /// </summary>
     [Fact]
     public async Task Download_StalledBody_IsBoundedByDownloadTimeoutAndRetriedOnceAsync()
@@ -116,7 +136,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         time.Advance(s_downloadTimeout);
         await this._server.WaitForStallAsync(TestContext.Current.CancellationToken);
         time.Advance(s_downloadTimeout);
-        string? path = await download.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        string? path = await download.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Null(path);
@@ -232,7 +252,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
     {
         // Arrange
         string part = Path.Combine(this._audioDir, new string('c', 64) + ".part");
-        string final = Path.Combine(this._audioDir, new string('d', 64) + ".wav");
+        string final = Path.Combine(this._audioDir, new string('d', 64) + WavExtension);
         await File.WriteAllBytesAsync(part, [1, 2, 3], TestContext.Current.CancellationToken);
         await File.WriteAllBytesAsync(final, [1, 2, 3], TestContext.Current.CancellationToken);
         AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
@@ -247,9 +267,9 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
 
     private AudioDownloader CreateDownloader(Uri baseUrl, TimeProvider? time = null)
     {
-        HttpClient http = new() { BaseAddress = baseUrl, Timeout = s_downloadTimeout };
+        HttpClient http = new() { BaseAddress = baseUrl };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", HostTestConfig.ControlToken);
         this._clients.Add(http);
-        return new AudioDownloader(http, this._audioDir, s_downloadTimeout, time ?? TimeProvider.System, NullLogger<AudioDownloader>.Instance);
+        return new AudioDownloader(http, this._audioDir, s_downloadTimeout, time ?? new FakeTimeProvider(), NullLogger<AudioDownloader>.Instance);
     }
 }

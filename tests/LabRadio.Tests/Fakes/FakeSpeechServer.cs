@@ -30,18 +30,21 @@ internal enum SpeechStepKind
     /// <summary>Throw, which the A2A server turns into an HTTP error.</summary>
     Crash,
 
-    /// <summary>Wait, then reply with a result.</summary>
-    Delay,
+    /// <summary>Wait until the client gives up; never reply.</summary>
+    Hang,
 
     /// <summary>Close the connection without a reply.</summary>
     Abort,
+
+    /// <summary>Reply with a result whose seconds are written as given, without the range check of a success reply.</summary>
+    RawSeconds,
 }
 
 /// <summary>One scripted behaviour of the fake speech agent.</summary>
 /// <param name="Kind">What to do.</param>
 /// <param name="ErrorCode">The code of a typed error.</param>
-/// <param name="Wait">The wait of a delay step.</param>
-internal sealed record SpeechStep(SpeechStepKind Kind, SpeechErrorCode ErrorCode = SpeechErrorCode.SynthesisFailed, TimeSpan Wait = default)
+/// <param name="Seconds">The seconds that a raw-seconds step writes in its reply.</param>
+internal sealed record SpeechStep(SpeechStepKind Kind, SpeechErrorCode ErrorCode = SpeechErrorCode.SynthesisFailed, double Seconds = 0)
 {
     public static SpeechStep Success { get; } = new(SpeechStepKind.Success);
 
@@ -51,7 +54,9 @@ internal sealed record SpeechStep(SpeechStepKind Kind, SpeechErrorCode ErrorCode
 
     public static SpeechStep TypedError(SpeechErrorCode code) => new(SpeechStepKind.TypedError, code);
 
-    public static SpeechStep DelayThenSuccess(TimeSpan wait) => new(SpeechStepKind.Delay, Wait: wait);
+    public static SpeechStep Hang { get; } = new(SpeechStepKind.Hang);
+
+    public static SpeechStep SuccessWithRawSeconds(double seconds) => new(SpeechStepKind.RawSeconds, Seconds: seconds);
 }
 
 /// <summary>What the fake <c>/audio/{id}</c> route sends.</summary>
@@ -83,10 +88,14 @@ internal sealed record SpeechCall(string? IdempotencyKey, string Text, string? M
 
 /// <summary>
 /// A speech agent in a real loopback server (an <see cref="AIAgent"/> behind <c>MapA2AHttpJson</c>, plus the audio
-/// route), with scripted behaviours. A real listener is used so that trace context travels in headers.
+/// route and the agent card route behind the control token), with scripted behaviours. A real listener is used so that trace context travels in headers.
 /// </summary>
 internal sealed class FakeSpeechServer : IDisposable
 {
+    /// <summary>The agent card route of the speech agent: the A2A well-known path under the agent path.</summary>
+    public const string AgentCardPath = "/speech/.well-known/agent-card.json";
+    private const string AgentName = "labradio.speech";
+
     private readonly WebApplication _app;
     private readonly ConcurrentQueue<SpeechStep> _script = new();
     private readonly ConcurrentQueue<SpeechCall> _calls = new();
@@ -95,6 +104,7 @@ internal sealed class FakeSpeechServer : IDisposable
     private readonly SemaphoreSlim _callSignal = new(0);
     private readonly SemaphoreSlim _stallSignal = new(0);
     private int _audioRequests;
+    private int _cardRequests;
 
     private FakeSpeechServer(WebApplication app, Uri baseUrl)
     {
@@ -108,11 +118,23 @@ internal sealed class FakeSpeechServer : IDisposable
     /// <summary>Gets or sets what the audio route sends.</summary>
     public AudioBehaviour Audio { get; set; }
 
+    /// <summary>Gets or sets the audio length that every successful <c>speak</c> reports.</summary>
+    public double Seconds { get; set; } = 0.5;
+
     /// <summary>Gets the requests the agent has seen, in order.</summary>
     public IReadOnlyList<SpeechCall> Calls => [.. this._calls];
 
     /// <summary>Gets the number of audio requests that reached the route.</summary>
     public int AudioRequests => Volatile.Read(ref this._audioRequests);
+
+    /// <summary>Gets or sets a value indicating whether the agent card route answers 503 instead of the card (speech host not ready).</summary>
+    public bool CardFails { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the agent card route holds the request until the caller aborts it.</summary>
+    public bool CardHangs { get; set; }
+
+    /// <summary>Gets the number of agent card requests that passed the control token check.</summary>
+    public int CardRequests => Volatile.Read(ref this._cardRequests);
 
     /// <summary>Starts a server on an ephemeral loopback port.</summary>
     /// <param name="cancellationToken">A cancellation token.</param>
@@ -136,6 +158,7 @@ internal sealed class FakeSpeechServer : IDisposable
         app.UseAuthorization();
         app.MapA2AHttpJson(agent, "/speech").RequireAuthorization();
         app.MapGet("/audio/{id}", (string id, HttpContext context) => holder.Server!.ServeAudioAsync(id, context)).RequireAuthorization();
+        app.MapGet(AgentCardPath, (CancellationToken requestAborted) => holder.Server!.ServeCardAsync(requestAborted)).RequireAuthorization();
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
@@ -230,6 +253,19 @@ internal sealed class FakeSpeechServer : IDisposable
         return stream.ToArray();
     }
 
+    private async Task<IResult> ServeCardAsync(CancellationToken requestAborted)
+    {
+        Interlocked.Increment(ref this._cardRequests);
+        if (this.CardHangs)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, requestAborted).ConfigureAwait(false);
+        }
+
+        return this.CardFails
+            ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
+            : Results.Json(new Dictionary<string, string> { ["name"] = AgentName, ["version"] = "1.0.0" });
+    }
+
     private async Task ServeAudioAsync(string id, HttpContext context)
     {
         Interlocked.Increment(ref this._audioRequests);
@@ -304,7 +340,7 @@ internal sealed class FakeSpeechServer : IDisposable
 
     private sealed class FakeSpeechAgent(FakeSpeechAgentHolder holder, IHttpContextAccessor accessor) : AIAgent
     {
-        public override string? Name => "labradio.speech";
+        public override string? Name => AgentName;
 
         protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken = default) => new(new EmptySession());
 
@@ -372,19 +408,29 @@ internal sealed class FakeSpeechServer : IDisposable
                     throw new InvalidOperationException("Scripted failure of the fake speech agent.");
                 case SpeechStepKind.Abort:
                     accessor.HttpContext?.Abort();
-                    await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+                    await this.WaitUntilAbortedAsync(cancellationToken).ConfigureAwait(false);
                     break;
                 case SpeechStepKind.TypedError:
                     return SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Failure(request.IdempotencyKey, step.ErrorCode, "scripted"));
-                case SpeechStepKind.Delay:
-                    await Task.Delay(step.Wait, cancellationToken).ConfigureAwait(false);
+                case SpeechStepKind.Hang:
+                    await this.WaitUntilAbortedAsync(cancellationToken).ConfigureAwait(false);
                     break;
+                case SpeechStepKind.RawSeconds:
+                    string rawId = server.Store(request.Payload.Text, samples: 12000);
+                    return SpeechEnvelopeCodec.Serialize(new SpeechEnvelope(SpeechEnvelope.SpeakOp, SpeechEnvelope.CurrentVersion, request.IdempotencyKey, Result: new SpeakResult(rawId, step.Seconds)));
                 default:
                     break;
             }
 
             string id = server.Store(request.Payload.Text, samples: 12000);
-            return SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Success(request.IdempotencyKey, id, 0.5));
+            return SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Success(request.IdempotencyKey, id, server.Seconds));
+        }
+
+        /// <summary>Waits until the request is aborted or the agent call is cancelled; ends with <see cref="OperationCanceledException"/>.</summary>
+        private async Task WaitUntilAbortedAsync(CancellationToken cancellationToken)
+        {
+            using CancellationTokenSource aborted = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, accessor.HttpContext?.RequestAborted ?? CancellationToken.None);
+            await Task.Delay(Timeout.InfiniteTimeSpan, aborted.Token).ConfigureAwait(false);
         }
 
         private sealed class EmptySession : AgentSession;

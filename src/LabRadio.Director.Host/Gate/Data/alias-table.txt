@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Alias table of the names rule: one row per line, forms separated by " = ",
+# at least two forms per row and at most 20 rows; start-up stops otherwise. When the source
+# holds one form of a row as a run of words whose first word is capitalised, every word of the
+# row counts as a source word. It changes by commit only.
+
+U.S. = United States = US = USA
+U.K. = United Kingdom = UK = Britain
+U.N. = United Nations = UN
+EU = European Union
+N. Korea = North Korea
+S. Korea = South Korea
+HK = Hong Kong
+PM = Prime Minister
+LDP = Liberal Democratic Party

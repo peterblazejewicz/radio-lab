@@ -14,11 +14,20 @@ public static partial class SpeechEnvelopeCodec
     /// <summary>The JSON name of the idempotency key, also the detail of an invalid key. It must match the name the snake-case naming policy derives from the property.</summary>
     public const string IdempotencyKeyField = "idempotency_key";
 
+    /// <summary>The JSON name of the operation, also the detail of an invalid operation. It must match the name the snake-case naming policy derives from the property.</summary>
+    public const string OpField = "op";
+
+    /// <summary>The JSON name of the version, also the detail of an invalid version. It must match the name the snake-case naming policy derives from the property.</summary>
+    public const string VersionField = "version";
+
     /// <summary>The JSON name of the payload, also the detail of an invalid payload. It must match the name the snake-case naming policy derives from the property.</summary>
     public const string PayloadField = "payload";
 
     /// <summary>The detail of an envelope that is not a JSON object.</summary>
     public const string EnvelopeField = "envelope";
+
+    // The JSON name of the speech text inside the payload; an invalid text is reported by its path from the envelope root.
+    private const string TextField = "text";
 
     private static readonly JsonSerializerOptions s_options = new()
     {
@@ -67,17 +76,17 @@ public static partial class SpeechEnvelopeCodec
                 return false;
             }
 
-            if (!TryString(root, "op", out string? op))
+            if (!TryString(root, OpField, out string? op))
             {
-                errorReply = Invalid("op");
+                errorReply = Invalid(OpField);
                 return false;
             }
 
-            if (!root.TryGetProperty("version", out JsonElement versionElement)
+            if (!root.TryGetProperty(VersionField, out JsonElement versionElement)
                 || versionElement.ValueKind != JsonValueKind.Number
                 || !versionElement.TryGetInt32(out int version))
             {
-                errorReply = Invalid("version");
+                errorReply = Invalid(VersionField);
                 return false;
             }
 
@@ -87,7 +96,7 @@ public static partial class SpeechEnvelopeCodec
                 return false;
             }
 
-            // Order (contracts/a2a-speak.md): op and version before the payload; the key before the payload, so that a
+            // Order: op and version before the payload; the key before the payload, so that a
             // payload error echoes a valid key.
             string? echoKey = IsValidIdempotencyKey(key) ? key : null;
             if (op != SpeechEnvelope.SpeakOp)
@@ -114,9 +123,9 @@ public static partial class SpeechEnvelopeCodec
                 return false;
             }
 
-            if (!TryString(payload, "text", out string? text))
+            if (!TryString(payload, TextField, out string? text))
             {
-                errorReply = SpeechEnvelope.Failure(echoKey, SpeechErrorCode.InvalidEnvelope, "payload.text");
+                errorReply = SpeechEnvelope.Failure(echoKey, SpeechErrorCode.InvalidEnvelope, PayloadField + "." + TextField);
                 return false;
             }
 

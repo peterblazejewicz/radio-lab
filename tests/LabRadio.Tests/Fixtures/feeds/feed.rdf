@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: The radio-lab contributors
+SPDX-License-Identifier: Apache-2.0
+
+Invented RSS 1.0 (RDF) feed for the reader and Select tests; no real feed item. See README.md.
+-->
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:sy="http://purl.org/rss/1.0/modules/syndication/">
+  <channel rdf:about="https://feed.example/rss">
+    <title>Example English News</title>
+    <link>https://news.example/</link>
+    <description>An invented news feed for tests.</description>
+    <sy:updatePeriod>hourly</sy:updatePeriod>
+    <sy:updateFrequency>1</sy:updateFrequency>
+    <items>
+      <rdf:Seq>
+        <rdf:li rdf:resource="https://news.example/articles/001"/>
+        <rdf:li rdf:resource="https://news.example/articles/002"/>
+        <rdf:li rdf:resource="https://news.example/articles/003"/>
+        <rdf:li rdf:resource="https://news.example/articles/004"/>
+        <rdf:li rdf:resource="https://news.example/articles/005"/>
+        <rdf:li rdf:resource="https://news.example/articles/006"/>
+        <rdf:li rdf:resource="https://News.Example/articles/007#top"/>
+        <rdf:li rdf:resource="https://news.example/articles/007"/>
+        <rdf:li rdf:resource="https://news.example/articles/008"/>
+        <rdf:li rdf:resource="https://news.example/articles/009"/>
+        <rdf:li rdf:resource="https://news.example/articles/011"/>
+      </rdf:Seq>
+    </items>
+  </channel>
+  <item rdf:about="https://news.example/articles/001">
+    <title>City library opens
+      a new reading room   for children</title>
+    <link>https://news.example/articles/001</link>
+    <description>RIVERTON -- The city library opened a reading room on Monday,
+      with space for 40 children and</description>
+    <dc:date>2026-12-15T09:30:00+09:00</dc:date>
+  </item>
+  <item rdf:about="https://news.example/articles/002">
+    <title>Ferry service to the islands resumes after storm</title>
+    <link>https://news.example/articles/002</link>
+    <description>HARBORTON (Kyodo) -- Ferry service to the outer islands resumed on Tuesday after a storm closed the port for</description>
+    <dc:date>2026-12-15T08:00:00+09:00</dc:date>
+  </item>
+  <item rdf:about="https://news.example/articles/003">
+    <title>Port talks resume in the north (AP)</title>
+    <link>https://news.example/articles/003</link>
+    <description>Talks on the use of the northern port resumed on Tuesday, with both sides saying they hoped to reach</description>
+    <dc:date>2026-12-15T07:00:00+09:00</dc:date>
+  </item>
+  <item rdf:about="https://news.example/articles/004">
+    <title>Rail line adds a late train on weekdays</title>
+    <link>https://news.example/articles/004</link>
+    <description>LAKESIDE (Mainichi) -- The regional rail line will add a late train on weekdays from next month, the operator</description>
+    <dc:date>2026-12-15T06:00:00+09:00</dc:date>
+  </item>
+  <item rdf:about="https://news.example/articles/005">
+    <title>Museum shows restored festival floats</title>
+    <link>https://news.example/articles/005</link>
+    <description>HILLCREST (Harbor Daily) -- A museum began showing three restored festival floats on Saturday, drawing</description>
+    <dc:date>2026-12-14T20:00:00+09:00</dc:date>
+  </item>
+  <item rdf:about="https://news.example/articles/006">
+    <title>School lunch menu adds local vegetables</title>
+    <link>https://news.example/articles/006</link>
+    <description>Schools in the prefecture added local vegetables to the lunch menu this week, the board of</description>
+  </item>
+  <item rdf:about="https://News.Example/articles/007#top">
+    <title>Bridge repair ends a month early</title>
+    <link>https://News.Example/articles/007#top</link>
+    <description>Repair work on the river bridge ended a month earlier than planned, the city</description>
+    <dc:date>2026-12-14T18:00:00+09:00</dc:date>
+  </item>
+  <item rdf:about="https://news.example/articles/007">
+    <title>Bridge repair ends a month early, city says</title>
+    <link>https://news.example/articles/007</link>
+    <description>Repair work on the river bridge ended a month earlier than planned, the city said on</description>
+    <dc:date>2026-12-14T18:05:00+09:00</dc:date>
+  </item>
+  <item rdf:about="https://news.example/articles/008">
+    <title>Night market returns to the station square</title>
+    <link>https://news.example/articles/008</link>
+    <description></description>
+    <dc:date>yesterday evening</dc:date>
+  </item>
+  <item rdf:about="https://news.example/articles/009">
+    <title></title>
+    <link>https://news.example/articles/009</link>
+    <description>An item without a title is skipped by the reader.</description>
+    <dc:date>2026-12-14T12:00:00+09:00</dc:date>
+  </item>
+  <item>
+    <title>An item without an id is skipped by the reader</title>
+    <description>Neither rdf:about nor link is given.</description>
+  </item>
+  <item rdf:about="https://news.example/articles/011">
+    <title>Weekend weather turns colder in the hills</title>
+    <link>https://news.example/mirror/011</link>
+    <description>Temperatures in the hills will fall below freezing at the weekend, forecasters</description>
+    <dc:date>2026-12-14T10:00:00+09:00</dc:date>
+  </item>
+</rdf:RDF>

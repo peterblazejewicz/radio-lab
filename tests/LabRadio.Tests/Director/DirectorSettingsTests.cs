@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Director;
 
-/// <summary>Tests for the director settings (FR-018, FR-020, contracts/configuration.md "Director host").</summary>
+/// <summary>Tests for the director settings.</summary>
 public sealed class DirectorSettingsTests : IDisposable
 {
     private const string BindAddressKey = "LabRadio:BindAddress";
@@ -21,6 +21,10 @@ public sealed class DirectorSettingsTests : IDisposable
     private const string CallBudgetKey = "LabRadio:Speech:CallBudget";
     private const string CallTimeoutKey = "LabRadio:Speech:CallTimeout";
     private const string DownloadTimeoutKey = "LabRadio:Speech:DownloadTimeout";
+    private const string SegmentLimitKey = "LabRadio:Speech:SegmentLimit";
+    private const int ConfigExitCode = 78;
+    private const string RunningOrderBudgetKey = "LabRadio:Programme:RunningOrderBudget";
+    private const string PreparationLeadKey = "LabRadio:Programme:PreparationLead";
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-director-settings-").FullName;
 
@@ -91,27 +95,35 @@ public sealed class DirectorSettingsTests : IDisposable
         }
     }
 
-    /// <summary>Each invalid duration names the expected format, as the speech host settings do.</summary>
+    /// <summary>
+    /// Each invalid duration names the expected format, as the speech host settings do. A single-digit hour is refused, although a
+    /// lenient parser reads <c>0:00:01</c> as 1 s, a value in range for every key.
+    /// </summary>
     [Theory]
-    [InlineData(CallTimeoutKey)]
-    [InlineData(CallBudgetKey)]
-    [InlineData(DownloadTimeoutKey)]
-    [InlineData(LeadInKey)]
-    [InlineData(MarginKey)]
-    public async Task Start_EachInvalidDuration_NamesFormatAsync(string key)
+    [InlineData(CallTimeoutKey, "not-a-duration")]
+    [InlineData(CallBudgetKey, "not-a-duration")]
+    [InlineData(DownloadTimeoutKey, "not-a-duration")]
+    [InlineData(LeadInKey, "not-a-duration")]
+    [InlineData(MarginKey, "not-a-duration")]
+    [InlineData(CallTimeoutKey, "0:00:01")]
+    [InlineData(CallBudgetKey, "0:00:01")]
+    [InlineData(DownloadTimeoutKey, "0:00:01")]
+    [InlineData(LeadInKey, "0:00:01")]
+    [InlineData(MarginKey, "0:00:01")]
+    public async Task Start_EachInvalidDuration_NamesFormatAsync(string key, string value)
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
-        values[key] = "not-a-duration";
+        values[key] = value;
 
         // Act
         OptionsValidationException ex = await StartExpectingFailureAsync(values);
 
         // Assert
-        Assert.Contains(key + " is missing or not a duration (hh:mm:ss)", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(key + " is missing or not a duration ([d.]hh:mm:ss[.fff])", ex.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Settings that were not read from configuration hold no endpoint (no literal default, AGENTS.md 9.1).</summary>
+    /// <summary>Settings that were not read from configuration hold no endpoint (no literal default).</summary>
     [Fact]
     public void SpeechBaseUrl_UnreadSettings_HoldsNoEndpoint()
     {
@@ -130,6 +142,8 @@ public sealed class DirectorSettingsTests : IDisposable
         Dictionary<string, string?> values = this.Valid();
         values[CallTimeoutKey] = "00:04:59";
         values[CallBudgetKey] = "00:05:00";
+        values[RunningOrderBudgetKey] = "00:05:01";
+        values[PreparationLeadKey] = "00:20:00";
         values[DownloadTimeoutKey] = "00:01:00";
         values[LeadInKey] = "00:00:03";
         values[MarginKey] = "00:00:30";
@@ -207,13 +221,30 @@ public sealed class DirectorSettingsTests : IDisposable
         await app.DisposeAsync();
     }
 
-    /// <summary>A lead-in of zero is accepted.</summary>
-    [Fact]
-    public async Task Start_LeadInOfZero_IsAcceptedAsync()
+    /// <summary>A lead-in below 0.1 s, zero included, stops start-up and names the key: the readiness probe is never empty.</summary>
+    [Theory]
+    [InlineData("00:00:00")]
+    [InlineData("00:00:00.099")]
+    public async Task Start_LeadInBelowLowerBound_StopsStartUpAndNamesKeyAsync(string value)
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
-        values[LeadInKey] = "00:00:00";
+        values[LeadInKey] = value;
+
+        // Act
+        OptionsValidationException ex = await StartExpectingFailureAsync(values);
+
+        // Assert
+        Assert.Contains(LeadInKey, ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A lead-in of 0.1 s, the lower bound, is accepted and read.</summary>
+    [Fact]
+    public async Task Start_LeadInAtLowerBound_IsAcceptedAndReadAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[LeadInKey] = "00:00:00.1";
         WebApplication app = Build(values);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
@@ -221,7 +252,7 @@ public sealed class DirectorSettingsTests : IDisposable
         DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
 
         // Assert
-        Assert.Equal(TimeSpan.Zero, settings.LeadIn);
+        Assert.Equal(TimeSpan.FromMilliseconds(100), settings.LeadIn);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }
@@ -241,6 +272,64 @@ public sealed class DirectorSettingsTests : IDisposable
 
         // Assert
         Assert.Equal(TimeSpan.FromSeconds(1), settings.Margin);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
+    /// <summary>A missing segment limit stops start-up with exit 78 and one line that names the key.</summary>
+    [Fact]
+    public async Task Start_SegmentLimitMissing_Exits78AndNamesKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values.Remove(SegmentLimitKey);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(SegmentLimitKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A segment limit that is not a duration or is outside 1 s to 600 s stops start-up with exit 78 and one line that names the key, never the value.</summary>
+    [Theory]
+    [InlineData("not-a-duration")]
+    [InlineData("00:00:00.999")]
+    [InlineData("00:10:00.001")]
+    public async Task Start_SegmentLimitInvalid_Exits78AndNamesOnlyKeyAsync(string value)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[SegmentLimitKey] = value;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(SegmentLimitKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>The bounds of the segment limit, 1 s and 600 s, are accepted and read.</summary>
+    [Theory]
+    [InlineData("00:00:01", 1)]
+    [InlineData("00:10:00", 600)]
+    public async Task Start_SegmentLimitAtBound_IsAcceptedAndReadAsync(string value, int seconds)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[SegmentLimitKey] = value;
+        WebApplication app = Build(values);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds(seconds), settings.SegmentLimit);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }
@@ -281,6 +370,7 @@ public sealed class DirectorSettingsTests : IDisposable
     {
         WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values);
         builder.AddDirector();
+        builder.Services.AddDirectorTestServices();
         WebApplication app = builder.Build();
         app.MapDirector();
         return app;

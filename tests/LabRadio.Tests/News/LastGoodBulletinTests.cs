@@ -1,0 +1,245 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
+using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace LabRadio.Tests.News;
+
+/// <summary>Tests for the one last-good-bulletin function.</summary>
+public sealed class LastGoodBulletinTests : IDisposable
+{
+    private const string StoredDateLine = "Here is the news from Japan of Sunday, December thirteenth.";
+    private static readonly DateTimeOffset s_now = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
+    private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-last-good-").FullName;
+
+    /// <inheritdoc/>
+    public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
+
+    /// <summary>
+    /// A bulletin 47 h old, and one exactly 48 h old, counted from its build, is the fallback: its own entries, its own
+    /// date line first, and the fresh-news failure as the reason.
+    /// </summary>
+    /// <param name="hours">The age of the bulletin in hours.</param>
+    [Theory]
+    [InlineData(47)]
+    [InlineData(48)]
+    public async Task ResolveAsync_BulletinAtMost48HoursOld_GivesFallbackWithItsOwnDateLineAsync(int hours)
+    {
+        // Arrange
+        LastGoodBulletin bulletin = await this.StoreAsync(s_now - TimeSpan.FromHours(hours));
+
+        // Act
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentKind.News, result.Kind);
+        Assert.Equal(SegmentStatus.Fallback, result.Status);
+        Assert.Equal(SegmentReason.WriterUnavailable, result.Reason);
+        Assert.Equal(bulletin.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));
+        Assert.Equal(StoredDateLine, result.Entries[0].DisplayText);
+    }
+
+    /// <summary>A bulletin 49 h old gives omitted with the fresh-news failure as the reason.</summary>
+    [Fact]
+    public async Task ResolveAsync_Bulletin49HoursOld_GivesOmittedAsync()
+    {
+        // Arrange
+        await this.StoreAsync(s_now - TimeSpan.FromHours(49));
+
+        // Act
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.NoItems, s_now, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []), result with { Entries = [] });
+        Assert.Empty(result.Entries);
+    }
+
+    /// <summary>A fresh bulletin with one WAV missing, or one WAV with a wrong RIFF size, gives omitted.</summary>
+    /// <param name="truncate">Whether the WAV is cut instead of deleted.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResolveAsync_OneWavMissingOrBroken_GivesOmittedAsync(bool truncate)
+    {
+        // Arrange
+        LastGoodBulletin bulletin = await this.StoreAsync(s_now - TimeSpan.FromHours(1));
+        string wav = new StateRootPaths(this._stateRoot).AudioFile(bulletin.Entries[2].AudioKey);
+        if (truncate)
+        {
+            byte[] bytes = await File.ReadAllBytesAsync(wav, TestContext.Current.CancellationToken);
+            await File.WriteAllBytesAsync(wav, bytes[..^2], TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            File.Delete(wav);
+        }
+
+        // Act
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.SpeechUnavailable, s_now, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Omitted, result.Status);
+        Assert.Equal(SegmentReason.SpeechUnavailable, result.Reason);
+        Assert.Empty(result.Entries);
+    }
+
+    /// <summary>An entry whose audio key is not a valid audio id (upper-case hexadecimal) gives omitted, even with a valid WAV under that name.</summary>
+    [Fact]
+    public async Task ResolveAsync_EntryKeyNotAnAudioId_GivesOmittedAsync()
+    {
+        // Arrange
+        LastGoodBulletin stored = await this.StoreAsync(s_now - TimeSpan.FromHours(1));
+        StateRootPaths paths = new(this._stateRoot);
+        string key = new('D', 64);
+        File.Copy(paths.AudioFile(stored.Entries[2].AudioKey), paths.AudioFile(key), overwrite: true);
+        LastGoodBulletin bulletin = stored with { Entries = [stored.Entries[0], stored.Entries[1], stored.Entries[2] with { AudioKey = key }] };
+        await this.Store().WriteAsync(bulletin, TestContext.Current.CancellationToken);
+
+        // Act
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Omitted, result.Status);
+        Assert.Empty(result.Entries);
+    }
+
+    /// <summary>
+    /// A fresh bulletin with valid WAVs and one item entry of 0 s, or above the segment limit of 60 s (stored before the limit was
+    /// lowered), gives omitted with the fresh-news failure as the reason and leaves the stored file byte for byte unchanged.
+    /// </summary>
+    /// <param name="seconds">The seconds of the item entry.</param>
+    [Theory]
+    [InlineData(61)]
+    [InlineData(0)]
+    public async Task ResolveAsync_EntrySecondsOutOfRange_GivesOmittedAndLeavesTheFileUnchangedAsync(double seconds)
+    {
+        // Arrange
+        await this.StoreItemSecondsAsync(seconds);
+        string path = new StateRootPaths(this._stateRoot).LastGoodBulletin;
+        byte[] before = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
+
+        // Act
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.WriterUnavailable, []), result with { Entries = [] });
+        Assert.Empty(result.Entries);
+        Assert.Equal(before, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>The same bulletin with every entry at most the segment limit of 60 s is the fallback.</summary>
+    [Fact]
+    public async Task ResolveAsync_EveryEntryAtMostSegmentLimit_GivesFallbackAsync()
+    {
+        // Arrange
+        LastGoodBulletin bulletin = await this.StoreItemSecondsAsync(60);
+
+        // Act
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Fallback, result.Status);
+        Assert.Equal(SegmentReason.WriterUnavailable, result.Reason);
+        Assert.Equal(bulletin.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));
+        Assert.Equal(60, result.Entries[2].Seconds);
+    }
+
+    /// <summary>
+    /// A file that parses but is incomplete (only a build time; or a null entry) is unusable: omitted with the fresh-news reason, not an
+    /// exception.
+    /// </summary>
+    /// <param name="json">The file content.</param>
+    [Theory]
+    [InlineData("""{"build_time":"2026-12-15T05:45:00+00:00"}""")]
+    [InlineData("""{"build_time":"2026-12-15T05:45:00+00:00","programme_id":"2026-12-15","date_line":"A date line.","source":"The Mainichi","english_text":[],"ref_ids":[],"entries":[null]}""")]
+    public async Task ResolveAsync_IncompleteFile_GivesOmittedAsync(string json)
+    {
+        // Arrange
+        string path = new StateRootPaths(this._stateRoot).LastGoodBulletin;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, json, TestContext.Current.CancellationToken);
+
+        // Act
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.WriterUnavailable, []), result with { Entries = [] });
+        Assert.Empty(result.Entries);
+    }
+
+    /// <summary>No stored bulletin, or a file that does not parse, gives omitted.</summary>
+    /// <param name="unreadable">Whether a broken file is stored.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResolveAsync_NoBulletinOrUnreadableFile_GivesOmittedAsync(bool unreadable)
+    {
+        // Arrange
+        if (unreadable)
+        {
+            string path = new StateRootPaths(this._stateRoot).LastGoodBulletin;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, "{ not json", TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.AllItemsDropped, s_now, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Omitted, result.Status);
+        Assert.Equal(SegmentReason.AllItemsDropped, result.Reason);
+    }
+
+    /// <summary>
+    /// A fallback run (speech not ready, a fresh stored bulletin) and an omitted run (a stored bulletin 49 h old) of the
+    /// news executor leave the stored bulletin byte for byte unchanged.
+    /// </summary>
+    /// <param name="hours">The age of the stored bulletin in hours.</param>
+    /// <param name="status">The expected segment status.</param>
+    [Theory]
+    [InlineData(1, SegmentStatus.Fallback)]
+    [InlineData(49, SegmentStatus.Omitted)]
+    public async Task HandleAsync_FallbackOrOmittedRun_LeavesTheStoredBulletinUnchangedAsync(int hours, SegmentStatus status)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(hours));
+        string path = new StateRootPaths(rig.Host.StateRoot).LastGoodBulletin;
+        byte[] before = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
+            new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(status, result.Status);
+        Assert.Equal(SegmentReason.SpeechUnavailable, result.Reason);
+        Assert.Equal(before, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    private Task<LastGoodBulletin> StoreAsync(DateTimeOffset buildTime) => StateSeed.BulletinAsync(this._stateRoot, buildTime);
+
+    /// <summary>Stores a bulletin 1 h old with valid WAVs whose item entry has the given seconds.</summary>
+    private async Task<LastGoodBulletin> StoreItemSecondsAsync(double seconds)
+    {
+        LastGoodBulletin stored = await this.StoreAsync(s_now - TimeSpan.FromHours(1)).ConfigureAwait(false);
+        LastGoodBulletin bulletin = stored with { Entries = [stored.Entries[0], stored.Entries[1], stored.Entries[2] with { Seconds = seconds }] };
+        await this.Store().WriteAsync(bulletin, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return bulletin;
+    }
+
+    /// <summary>The store under a segment limit of 60 s.</summary>
+    private LastGoodBulletinStore Store() => new(
+        new StateRootPaths(this._stateRoot),
+        TestSettings.Director(TestSettings.Configuration(this._stateRoot, change: values => values[DirectorSettings.SegmentLimitKey] = "00:01:00")),
+        NullLogger<LastGoodBulletinStore>.Instance);
+}

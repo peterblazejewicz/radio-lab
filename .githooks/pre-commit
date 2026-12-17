@@ -7,7 +7,7 @@ deny="$(git rev-parse --git-common-dir)/info/leak-denylist"   # local, optional
 fail=0
 
 # 1. Forbidden paths.
-if git diff --cached --name-only --diff-filter=ACMR | grep -E '^(\.archive|\.remember|\.idea|\.git-rewrite|spikes)/|(^|/)\.env$|settings\.local\.json$|\.bundle$'; then
+if git diff --cached --name-only --diff-filter=ACMR | grep -E '^(\.archive|\.experiments|\.remember|\.idea|\.git-rewrite|spikes)/|(^|/)\.env$|settings\.local\.json$|\.bundle$'; then
   echo "pre-commit: forbidden path staged (above)"; fail=1
 fi
 

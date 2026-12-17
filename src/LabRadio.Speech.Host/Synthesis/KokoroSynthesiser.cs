@@ -8,7 +8,7 @@ using SherpaOnnx;
 
 namespace LabRadio.Speech.Host.Synthesis;
 
-/// <summary>Kokoro English through sherpa-onnx (research.md R5): phoneme codepoints in, 24 kHz float samples out.</summary>
+/// <summary>Kokoro English through sherpa-onnx: phoneme codepoints in, 24 kHz float samples out.</summary>
 internal sealed class KokoroSynthesiser : ISynthesiser, IDisposable
 {
     private readonly OfflineTts _tts;

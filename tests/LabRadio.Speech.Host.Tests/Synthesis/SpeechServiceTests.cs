@@ -63,7 +63,7 @@ public sealed class SpeechServiceTests : IDisposable
         Assert.Single(this.StoredFiles);
     }
 
-    /// <summary>10 repeated requests give the same id with 0 new syntheses (SC-003).</summary>
+    /// <summary>10 repeated requests give the same id with 0 new syntheses.</summary>
     [Fact]
     public async Task Speak_TenRepeatedRequests_GiveSameIdWithNoNewSynthesisAsync()
     {
@@ -102,7 +102,7 @@ public sealed class SpeechServiceTests : IDisposable
         Assert.Equal(44 + (2 * 28_800), new FileInfo(path).Length);
     }
 
-    /// <summary>Two concurrent calls for the same text synthesise once (FR-007).</summary>
+    /// <summary>Two concurrent calls for the same text synthesise once.</summary>
     [Fact]
     public async Task Speak_TwoConcurrentCalls_SynthesiseOnceAsync()
     {
@@ -112,7 +112,7 @@ public sealed class SpeechServiceTests : IDisposable
 
         // Act
         Task<SpeechEnvelope> a = this._service.SpeakAsync("call-a", "Hello world.", TestContext.Current.CancellationToken);
-        Assert.True(this._synthesiser.Entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        this._synthesiser.Entered.Wait(TestContext.Current.CancellationToken);
         Task<SpeechEnvelope> b = this._service.SpeakAsync("call-b", "Hello world.", TestContext.Current.CancellationToken);
         gate.Set();
         SpeechEnvelope[] replies = await Task.WhenAll(a, b).ConfigureAwait(true);
@@ -122,7 +122,7 @@ public sealed class SpeechServiceTests : IDisposable
         Assert.Equal(replies[0].Result, replies[1].Result);
     }
 
-    /// <summary>Empty and over-cap text give <c>invalid_text</c> with the length (FR-009).</summary>
+    /// <summary>Empty and over-cap text give <c>invalid_text</c> with the length.</summary>
     [Theory]
     [InlineData("", 0)]
     [InlineData("   ", 3)]
@@ -258,7 +258,7 @@ public sealed class SpeechServiceTests : IDisposable
         Assert.Equal(2, this._synthesiser.LastPhonemes!.Length);
     }
 
-    /// <summary>A synthesis past the hard limit triggers the exit callback once (FR-010); before it, nothing happens.</summary>
+    /// <summary>A synthesis past the hard limit triggers the exit callback once; before it, nothing happens.</summary>
     [Fact]
     public async Task Speak_SynthesisPastHardLimit_TriggersExitCallbackAsync()
     {
@@ -268,7 +268,7 @@ public sealed class SpeechServiceTests : IDisposable
 
         // Act
         Task<SpeechEnvelope> call = this._service.SpeakAsync(Key, "Hello world.", TestContext.Current.CancellationToken);
-        Assert.True(this._synthesiser.Entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        this._synthesiser.Entered.Wait(TestContext.Current.CancellationToken);
         this._time.Advance(s_hardLimit - TimeSpan.FromSeconds(1));
         int exitsBefore = Volatile.Read(ref this._exits);
         this._time.Advance(TimeSpan.FromSeconds(2));

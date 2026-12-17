@@ -1,0 +1,483 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics;
+using System.Threading.Channels;
+using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
+using Microsoft.Extensions.Options;
+
+namespace LabRadio.Director.Host.Playout;
+
+/// <summary>
+/// Playout: the only component that opens the sink. It airs each programme whose id
+/// arrives on its channel, and at start each running order whose programme is not terminal; every unit plays whole or is skipped,
+/// never past <c>hard_out_at</c>, and every record goes through <see cref="AsRunLog"/>. It releases the programme gate when its start-up
+/// scan adopts nothing (before its start returns) or has ended the adopted programmes, and when it ends each programme of its channel.
+/// </summary>
+internal sealed class PlayoutService : BackgroundService
+{
+    /// <summary>The name of the activity around the air of one programme.</summary>
+    public const string ActivityName = "air_programme";
+
+    /// <summary>The volume of the readiness probe, which plays silence.</summary>
+    private const double ProbeVolume = 1.0;
+
+    private readonly Channel<string> _programmes = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly IAudioPlayer _player;
+    private readonly RunningOrderStore _store;
+    private readonly AsRunLog _asRun;
+    private readonly AsRunReader _reader;
+    private readonly StateRootPaths _paths;
+    private readonly DirectorSettings _director;
+    private readonly PlayoutSettings _playout;
+    private readonly TimeProvider _time;
+    private readonly ProgrammeGate _gate;
+    private readonly ILogger<PlayoutService> _logger;
+    private IReadOnlyList<string> _adopted = [];
+
+    /// <summary>Initializes a new instance of the <see cref="PlayoutService"/> class.</summary>
+    /// <param name="player">The audio player.</param>
+    /// <param name="store">The running-order store.</param>
+    /// <param name="asRun">The as-run log service, the only writer of the as-run log.</param>
+    /// <param name="reader">The as-run reader.</param>
+    /// <param name="paths">The state-root paths.</param>
+    /// <param name="director">The director settings: lead-in and play margin.</param>
+    /// <param name="playout">The playout settings: probe interval and idle-gap limit.</param>
+    /// <param name="time">The clock.</param>
+    /// <param name="gate">The programme gate, held at start until the start-up scan ends.</param>
+    /// <param name="logger">The logger.</param>
+    public PlayoutService(
+        IAudioPlayer player,
+        RunningOrderStore store,
+        AsRunLog asRun,
+        AsRunReader reader,
+        StateRootPaths paths,
+        IOptions<DirectorSettings> director,
+        IOptions<PlayoutSettings> playout,
+        TimeProvider time,
+        ProgrammeGate gate,
+        ILogger<PlayoutService> logger)
+    {
+        this._player = player;
+        this._store = store;
+        this._asRun = asRun;
+        this._reader = reader;
+        this._paths = paths;
+        this._director = director.Value;
+        this._playout = playout.Value;
+        this._time = time;
+        this._gate = gate;
+        this._logger = logger;
+    }
+
+    /// <summary>Puts a programme with a written running order on the playout channel.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    public void Enqueue(string programmeId) => this._programmes.Writer.TryWrite(programmeId);
+
+    /// <summary>
+    /// Airs one programme: a programme-level record wins; a running order found after its hard out
+    /// with no record gets a programme-level <c>hard_out</c>, one with some records a <c>skipped</c> record per entry without one;
+    /// else playout waits for <c>start_at</c> and plays the entries that have no record yet.
+    /// </summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <param name="stoppingToken">The host's stopping token; cancelling it ends the running player and records its entry <c>shutdown</c>.</param>
+    /// <returns>A task that completes when the programme has ended.</returns>
+    internal async Task AirAsync(string programmeId, CancellationToken stoppingToken)
+    {
+        using Activity? activity = DirectorApp.Source.StartActivity(ActivityName);
+        activity?.SetTag(PreparationRunner.ProgrammeIdKey, programmeId);
+        using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [PreparationRunner.ProgrammeIdKey] = programmeId });
+
+        RunningOrder? order = await this._store.ReadAsync(programmeId, stoppingToken).ConfigureAwait(false);
+        if (order is null)
+        {
+            this._logger.LogWarning("No running order for the programme; nothing airs.");
+            return;
+        }
+
+        IReadOnlyList<AsRunEntry> records = this._reader.RecordsOf(programmeId);
+        if (records.Any(r => r.EntryIndex is null))
+        {
+            return;
+        }
+
+        if (this._time.GetUtcNow() > order.HardOutAt)
+        {
+            if (records.Count == 0)
+            {
+                await this._asRun.RecordProgrammeSkipAsync(programmeId, order.StartAt, AsRunReason.HardOut, CancellationToken.None).ConfigureAwait(false);
+                return;
+            }
+
+            await this.SkipUnrecordedAsync(order, records).ConfigureAwait(false);
+            return;
+        }
+
+        TimeSpan wait = order.StartAt - this._time.GetUtcNow();
+        if (wait > TimeSpan.Zero)
+        {
+            await Task.Delay(wait, this._time, stoppingToken).ConfigureAwait(false);
+        }
+
+        await new ProgrammeAir(this, order, records).RunAsync(stoppingToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs the start-up scan before the background air starts: it adopts each running order whose programme is not terminal. The gate
+    /// starts held, so no preparation starts before those programmes are aired or ended; with none adopted, or when the scan fails, the
+    /// gate is released here, before this call returns.
+    /// </summary>
+    /// <param name="cancellationToken">The host's start token.</param>
+    /// <returns>A task that completes when the background air has started.</returns>
+    public override Task StartAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            IReadOnlySet<string> terminal = this._reader.TerminalProgrammes();
+            this._adopted = [.. this._store.ProgrammeIds().Where(id => !terminal.Contains(id))];
+        }
+        finally
+        {
+            if (this._adopted.Count == 0)
+            {
+                this._gate.Release();
+            }
+        }
+
+        return base.StartAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            if (this._adopted.Count > 0)
+            {
+                try
+                {
+                    foreach (string programmeId in this._adopted)
+                    {
+                        await this.AirContainedAsync(programmeId, stoppingToken).ConfigureAwait(false);
+                    }
+                }
+                finally
+                {
+                    this._gate.Release();
+                }
+            }
+
+            await foreach (string programmeId in this._programmes.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+            {
+                try
+                {
+                    await this.AirContainedAsync(programmeId, stoppingToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    this._gate.Release();
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // The host stops: the entry on air, if any, is already recorded shutdown.
+        }
+    }
+
+    /// <summary>Airs one programme; a failure ends that programme only, so playout keeps serving the channel.</summary>
+    private async Task AirContainedAsync(string programmeId, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await this.AirAsync(programmeId, stoppingToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            this._logger.LogError(ex, "Playout of programme {ProgrammeId} failed.", programmeId);
+        }
+    }
+
+    /// <summary>
+    /// Ends a running order found after its hard out with some records: each entry without a record is skipped in index order,
+    /// <c>ident_unavailable</c> when the ident did not play (the ident entry itself <c>hard_out</c>), <c>unit_incomplete</c> in a
+    /// unit with some record, else <c>hard_out</c>. The writes are not cancellable, so the programme ends with one record per entry.
+    /// </summary>
+    private async Task SkipUnrecordedAsync(RunningOrder order, IReadOnlyList<AsRunEntry> records)
+    {
+        HashSet<int> recorded = [.. records.Select(r => r.EntryIndex!.Value)];
+        bool identPlayed = order.Entries.Any(e => e.Kind == EntryKind.Ident && records.Any(r => r.EntryIndex == e.Index && r.Outcome == AsRunOutcome.Played));
+        HashSet<int> recordedUnits = [.. order.Entries.Where(e => recorded.Contains(e.Index)).Select(e => e.Unit)];
+        foreach (RunningOrderEntry entry in order.Entries.Where(e => !recorded.Contains(e.Index)).OrderBy(e => e.Index))
+        {
+            AsRunReason reason = !identPlayed && entry.Kind != EntryKind.Ident ? AsRunReason.IdentUnavailable
+                : recordedUnits.Contains(entry.Unit) ? AsRunReason.UnitIncomplete
+                : AsRunReason.HardOut;
+            await this._asRun.RecordEntryAsync(order, entry, AsRunOutcome.Skipped, reason, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The state of one programme on air: units in order, the session's last played entry and the skip reasons.</summary>
+    private sealed class ProgrammeAir
+    {
+        private readonly PlayoutService _playout;
+        private readonly RunningOrder _order;
+        private readonly Dictionary<int, AsRunEntry> _earlier;
+        private readonly List<RunningOrderEntry[]> _units;
+        private readonly RunningOrderEntry[]? _firstContent;
+        private bool _anyRecord;
+        private bool _identPlayed;
+        private bool _contentPlayed;
+        private bool _firstContentResolved;
+        private AsRunReason? _firstContentReason;
+        private bool _needProbe = true;
+        private bool _sinkLost;
+        private DateTimeOffset? _lastEnded;
+
+        public ProgrammeAir(PlayoutService playout, RunningOrder order, IReadOnlyList<AsRunEntry> earlier)
+        {
+            this._playout = playout;
+            this._order = order;
+            this._earlier = earlier.Where(r => r.EntryIndex is not null).GroupBy(r => r.EntryIndex!.Value).ToDictionary(g => g.Key, g => g.Last());
+            this._units = [.. order.Entries.OrderBy(e => e.Index).GroupBy(e => e.Unit).Select(g => g.ToArray())];
+            this._firstContent = this._units.FirstOrDefault(IsContent);
+            this._anyRecord = this._earlier.Count > 0;
+        }
+
+        private TimeSpan LeadIn => this._playout._director.LeadIn;
+
+        private DateTimeOffset Now => this._playout._time.GetUtcNow();
+
+        public async Task RunAsync(CancellationToken stoppingToken)
+        {
+            for (int u = 0; u < this._units.Count; u++)
+            {
+                RunningOrderEntry[] unit = this._units[u];
+                RunningOrderEntry[] open = [.. unit.Where(e => !this._earlier.ContainsKey(e.Index))];
+                if (open.Length == 0)
+                {
+                    this.Resolve(unit, this.EarlierReason(unit));
+                    continue;
+                }
+
+                AsRunReason? skip = this.SkipReason(unit, open);
+                if (skip is null && this._needProbe && await this.AwaitSinkAsync(u, stoppingToken).ConfigureAwait(false) is { } lost)
+                {
+                    await this.SkipRestAsync(u, lost).ConfigureAwait(false);
+                    return;
+                }
+
+                if (skip is null && !this.Fits(unit))
+                {
+                    skip = AsRunReason.HardOut;
+                }
+
+                if (skip is { } reason)
+                {
+                    await this.RecordAsync(open, AsRunOutcome.Skipped, reason).ConfigureAwait(false);
+                    this.Resolve(unit, reason);
+                    continue;
+                }
+
+                this.Resolve(unit, await this.PlayUnitAsync(unit, stoppingToken).ConfigureAwait(false));
+            }
+        }
+
+        private static bool IsIdent(RunningOrderEntry[] unit) => unit.Any(e => e.Kind == EntryKind.Ident);
+
+        private static bool IsSignOff(RunningOrderEntry[] unit) => unit.Any(e => e.Kind == EntryKind.SignOff);
+
+        private static bool IsContent(RunningOrderEntry[] unit) => !IsIdent(unit) && !IsSignOff(unit);
+
+        /// <summary>The skip a unit takes before any fit check, or null when it may play.</summary>
+        private AsRunReason? SkipReason(RunningOrderEntry[] unit, RunningOrderEntry[] open)
+        {
+            if (!IsIdent(unit) && !this._identPlayed)
+            {
+                return AsRunReason.IdentUnavailable;
+            }
+
+            if (open.Length < unit.Length)
+            {
+                return AsRunReason.UnitIncomplete;
+            }
+
+            if (IsContent(unit) && unit != this._firstContent && this._firstContentReason is { } firstReason)
+            {
+                return firstReason;
+            }
+
+            if (IsSignOff(unit) && !this._contentPlayed)
+            {
+                return this._firstContentReason ?? AsRunReason.HardOut;
+            }
+
+            return null;
+        }
+
+        /// <summary>The reason a unit recorded in an earlier session did not play whole, or null when it played.</summary>
+        private AsRunReason? EarlierReason(RunningOrderEntry[] unit)
+        {
+            AsRunEntry[] records = [.. unit.Select(e => this._earlier[e.Index])];
+            if (records.All(r => r.Outcome == AsRunOutcome.Played))
+            {
+                return null;
+            }
+
+            return records.Any(r => r.Outcome == AsRunOutcome.Failed)
+                ? AsRunReason.UnitIncomplete
+                : records.First(r => r.Outcome != AsRunOutcome.Played).Reason ?? AsRunReason.UnitIncomplete;
+        }
+
+        /// <summary>Records how a unit ended: null when every entry played, else the reason that later units follow.</summary>
+        private void Resolve(RunningOrderEntry[] unit, AsRunReason? broken)
+        {
+            if (IsIdent(unit))
+            {
+                this._identPlayed = broken is null;
+            }
+            else if (IsContent(unit))
+            {
+                this._contentPlayed |= broken is null;
+                if (unit == this._firstContent)
+                {
+                    this._firstContentResolved = true;
+                    this._firstContentReason = broken;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Probes the sink with the lead-in alone until it passes, retrying every probe interval.
+        /// </summary>
+        /// <returns>Null when ready; the skip reason when no remaining unit fits any more.</returns>
+        private async Task<AsRunReason?> AwaitSinkAsync(int from, CancellationToken stoppingToken)
+        {
+            bool lastFailed = this._sinkLost;
+            bool passed = false;
+            while (true)
+            {
+                if (!this.SomeUnitFits(from))
+                {
+                    return lastFailed ? AsRunReason.SinkUnavailable : AsRunReason.HardOut;
+                }
+
+                if (passed)
+                {
+                    this._needProbe = false;
+                    this._sinkLost = false;
+                    return null;
+                }
+
+                string silence = SilenceWav.Ensure(this._playout._paths.Audio, this.LeadIn);
+                passed = await this._playout._player.PlayAsync(silence, this.LeadIn.TotalSeconds, ProbeVolume, TimeSpan.Zero, stoppingToken).ConfigureAwait(false);
+                lastFailed = !passed;
+                if (!passed)
+                {
+                    await Task.Delay(this._playout._playout.ProbeInterval, this._playout._time, stoppingToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Before the ident: whether the ident and the first news unit fit. After it: whether some remaining unit that may still play
+        /// fits (a later news unit only once the first one played; the sign-off only after a content unit played).
+        /// </summary>
+        private bool SomeUnitFits(int from)
+        {
+            if (IsIdent(this._units[from]))
+            {
+                return this._firstContent is not null && this.Fits([.. this._units[from], .. this._firstContent]);
+            }
+
+            return this._units.Skip(from).Any(unit =>
+                unit.All(e => !this._earlier.ContainsKey(e.Index))
+                && ((IsContent(unit) && (unit == this._firstContent || (this._firstContentResolved && this._firstContentReason is null)))
+                    || (IsSignOff(unit) && this._contentPlayed))
+                && this.Fits(unit));
+        }
+
+        private bool Fits(RunningOrderEntry[] entries) =>
+            UnitFit.Fits(this.Now, this._order.HardOutAt, entries, this.LeadInDue(), this.LeadIn, this._playout._director.Margin, this._playout._playout.IdleGapLimit);
+
+        /// <summary>The lead-in is due before the session's first entry and after an idle gap of at least the limit.</summary>
+        private bool LeadInDue() => this._lastEnded is not { } ended || this.Now - ended >= this._playout._playout.IdleGapLimit;
+
+        /// <summary>Plays a unit entry by entry; returns null when all played, or <c>unit_incomplete</c> after a failed entry.</summary>
+        private async Task<AsRunReason?> PlayUnitAsync(RunningOrderEntry[] unit, CancellationToken stoppingToken)
+        {
+            for (int i = 0; i < unit.Length; i++)
+            {
+                RunningOrderEntry entry = unit[i];
+                string path = this._playout._paths.AudioFile(entry.AudioKey);
+                TimeSpan leadIn = this.LeadInDue() ? this.LeadIn : TimeSpan.Zero;
+                bool played;
+                try
+                {
+                    played = await this._playout._player.PlayAsync(path, entry.Seconds, Math.Pow(10, entry.GainDb / 20), leadIn, stoppingToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    await this.RecordAsync([entry], AsRunOutcome.Failed, AsRunReason.Shutdown).ConfigureAwait(false);
+                    throw;
+                }
+
+                if (!played && stoppingToken.IsCancellationRequested)
+                {
+                    await this.RecordAsync([entry], AsRunOutcome.Failed, AsRunReason.Shutdown).ConfigureAwait(false);
+                    stoppingToken.ThrowIfCancellationRequested();
+                }
+
+                if (!played)
+                {
+                    await this.RecordAsync([entry], AsRunOutcome.Failed, AsRunReason.PlayerFailed).ConfigureAwait(false);
+                    await this.RecordAsync(unit[(i + 1)..], AsRunOutcome.Skipped, AsRunReason.UnitIncomplete).ConfigureAwait(false);
+                    this._needProbe = true;
+                    this._sinkLost = true;
+                    return AsRunReason.UnitIncomplete;
+                }
+
+                await this.RecordAsync([entry], AsRunOutcome.Played, null).ConfigureAwait(false);
+                this._lastEnded = this.Now;
+                if (entry.GapAfter > 0)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(entry.GapAfter), this._playout._time, stoppingToken).ConfigureAwait(false);
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Ends the programme when no unit fits: one programme-level record when no entry has a record yet, else one
+        /// record per remaining entry.
+        /// </summary>
+        private async Task SkipRestAsync(int from, AsRunReason reason)
+        {
+            if (!this._anyRecord)
+            {
+                await this._playout._asRun.RecordProgrammeSkipAsync(this._order.ProgrammeId, this._order.StartAt, reason, CancellationToken.None).ConfigureAwait(false);
+                return;
+            }
+
+            foreach (RunningOrderEntry[] unit in this._units.Skip(from))
+            {
+                await this.RecordAsync([.. unit.Where(e => !this._earlier.ContainsKey(e.Index))], AsRunOutcome.Skipped, reason).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Records entries; the write is not cancellable, so an entry's outcome lands also during shutdown.</summary>
+        private async Task RecordAsync(IEnumerable<RunningOrderEntry> entries, AsRunOutcome outcome, AsRunReason? reason)
+        {
+            foreach (RunningOrderEntry entry in entries)
+            {
+                await this._playout._asRun.RecordEntryAsync(this._order, entry, outcome, reason, CancellationToken.None).ConfigureAwait(false);
+                this._anyRecord = true;
+            }
+        }
+    }
+}

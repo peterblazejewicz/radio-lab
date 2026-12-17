@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.ServiceDefaults;
 
-/// <summary>Tests for the start-up exit (contracts/configuration.md "Start-up exit").</summary>
+/// <summary>Tests for the start-up exit.</summary>
 public sealed class StartupExitTests : IDisposable
 {
     private const string StackFrame = "   at ";

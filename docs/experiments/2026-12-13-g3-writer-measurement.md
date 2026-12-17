@@ -4,7 +4,7 @@
 |---|---|
 | Date | 2026-12-13 |
 | Gate | G3, [lab-radio.md](../ideas/lab-radio.md) section 9.1 |
-| Kind | Development runs on the workstation. **Not the counted G3 run; no PASS or FAIL is stated.** |
+| Kind | Development runs on the workstation; this record states no PASS or FAIL for them. The counted run (2026-12-17) and the G3 result are in [2026-12-17-m1-exit.md](2026-12-17-m1-exit.md) §9. |
 | Code | `spikes/g3-writer-measurement/` (.NET 10) (local, untracked: a disposable experiment, AGENTS.md rule 8.10); 207 unit tests, all passing. The prompt files are pinned by the SHA-256 values below |
 
 ## Criteria (quoted from section 9.1)
@@ -154,9 +154,9 @@ dotnet run --project spikes/g3-writer-measurement/src/G3Writer -- compare-varian
 
 - Development evidence on 64 synthetic and 20 nippon.com items (2026-12-13, not counted): [2026-12-13-g3-synthetic-and-nippon.md](2026-12-13-g3-synthetic-and-nippon.md). The specification no longer waits for the counted run (`lab-radio.md` 2.9.1, section 9.1).
 
-- Fetches on the etiquette schedule until `collect` reports 20 own items.
+- Closed 2026-12-17: fetches on the etiquette schedule until `collect` reported 20 own items (34 own items).
 - The G3 fetches send the User-Agent `LabRadio/0.1` without the `(+<info-url>)` part of the fetch etiquette, because no info URL exists yet. Decided 2026-12-13: left as it is for G3; the radio's reader takes the URL from configuration.
-- The counted runs T and F on the GPU board, then the review of both review sheets and the decision rule above.
+- Closed 2026-12-17: the counted runs T and F on the GPU board, the review and the decision rule. **G3 PASS with form T** (19 of 20 pass, 0 passing briefs with an added claim, 0 source-name drops, 20 of 20 within 20 s); F fails rule 1 (10 of 20). Counts and set-up: [2026-12-17-m1-exit.md](2026-12-17-m1-exit.md) §9.
 
 ## Latency check on the GPU board (development set, 2026-12-13 12:13-12:15 UTC)
 

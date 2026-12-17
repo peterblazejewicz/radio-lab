@@ -1,0 +1,97 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Gate;
+using LabRadio.Director.Host.Source;
+using LabRadio.Director.Host.Writer;
+using LabRadio.ServiceDefaults.Hosting;
+using Microsoft.Extensions.Options;
+
+namespace LabRadio.Director.Host.Startup;
+
+/// <summary>
+/// The start-up checks that read data, registered as the first hosted service so they finish before anything is
+/// scheduled: the writer prompt hash, the alias table, the stop list and the wire list, then the clock-sync wait.
+/// A failure throws <see cref="StartupCheckException"/> (exit 78).
+/// </summary>
+/// <param name="probe">The clock-sync probe.</param>
+/// <param name="settings">The programme and clock settings.</param>
+/// <param name="prompt">The frozen writer prompt.</param>
+/// <param name="gateData">The stop list and the alias table.</param>
+/// <param name="wireCredits">The wire list of <c>Select</c>; an empty list stops start-up.</param>
+/// <param name="time">The clock.</param>
+/// <param name="logger">The logger.</param>
+internal sealed class StartupChecks(
+    ITimeSyncProbe probe,
+    IOptions<ProgrammeSettings> settings,
+    WriterPrompt prompt,
+    GateData gateData,
+    WireCredits wireCredits,
+    TimeProvider time,
+    ILogger<StartupChecks> logger) : IHostedService
+{
+    /// <inheritdoc/>
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        List<string> failures = [.. gateData.Failures];
+        if (prompt.Failure is { } promptFailure)
+        {
+            failures.Insert(0, promptFailure);
+        }
+
+        if (wireCredits.Credits.Count == 0)
+        {
+            failures.Add("The wire list of Select is empty.");
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new StartupCheckException(string.Join(" ", failures));
+        }
+
+        logger.LogInformation("Writer prompt hash, alias table, stop list and wire list checks passed.");
+        ProgrammeSettings clock = settings.Value;
+        DateTimeOffset deadline = time.GetUtcNow() + clock.SyncWait;
+        while (true)
+        {
+            TimeSyncStatus status = await this.ProbeUntilAsync(deadline, cancellationToken).ConfigureAwait(false);
+            if (status == TimeSyncStatus.Synchronised)
+            {
+                logger.LogInformation("Clock sync check passed.");
+                return;
+            }
+
+            if (status == TimeSyncStatus.NotChecked)
+            {
+                return;
+            }
+
+            if (time.GetUtcNow() >= deadline)
+            {
+                throw new StartupCheckException($"The clock is not synchronised within {ProgrammeSettings.SyncWaitKey}.");
+            }
+
+            await Task.Delay(clock.SyncPollInterval, time, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc/>
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>Probes once, cut at the deadline; a cut probe counts as unsynchronised.</summary>
+    private async Task<TimeSyncStatus> ProbeUntilAsync(DateTimeOffset deadline, CancellationToken cancellationToken)
+    {
+        TimeSpan remaining = deadline - time.GetUtcNow();
+        using CancellationTokenSource timeout = new(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, time);
+        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        try
+        {
+            return await probe.ProbeAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return TimeSyncStatus.Unsynchronised;
+        }
+    }
+}

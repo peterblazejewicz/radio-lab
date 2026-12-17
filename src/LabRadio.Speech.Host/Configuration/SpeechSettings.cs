@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
+using LabRadio.ServiceDefaults.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Speech.Host.Configuration;
 
-/// <summary>The settings of the speech host (contracts/configuration.md "Speech host"). Failures name the key, never the value.</summary>
+/// <summary>The settings of the speech host. Failures name the key, never the value.</summary>
 internal sealed class SpeechSettings
 {
     public const string PublicBaseUrlKey = "LabRadio:PublicBaseUrl";
@@ -27,7 +28,7 @@ internal sealed class SpeechSettings
     /// <summary>Gets the <c>espeak-ng-data</c> folder.</summary>
     public string EspeakDataDir { get; private set; } = string.Empty;
 
-    /// <summary>Gets the voice id, 0-10; sherpa-onnx replaces an out-of-range id silently (research.md R5).</summary>
+    /// <summary>Gets the voice id, 0-10; sherpa-onnx replaces an out-of-range id silently.</summary>
     public int Sid { get; private set; }
 
     /// <summary>Gets the speed, 0.5-2.0.</summary>
@@ -88,13 +89,13 @@ internal sealed class SpeechSettings
             failures.Add($"{NumThreadsKey} is missing or not a thread count from 1 to 16.");
         }
 
-        if (TimeSpan.TryParse(configuration[HardLimitKey], CultureInfo.InvariantCulture, out TimeSpan limit) && limit >= TimeSpan.FromSeconds(5) && limit <= TimeSpan.FromSeconds(300))
+        if (HostSettings.TryParseDuration(configuration[HardLimitKey], out TimeSpan limit) && limit >= TimeSpan.FromSeconds(5) && limit <= TimeSpan.FromSeconds(300))
         {
             this.HardLimit = limit;
         }
         else
         {
-            failures.Add($"{HardLimitKey} is missing or not a duration (hh:mm:ss) from 5 s to 300 s.");
+            failures.Add($"{HardLimitKey} is missing or not a duration ({HostSettings.DurationForm}) from 5 s to 300 s.");
         }
 
         if (int.TryParse(configuration[MaxCharactersKey], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int max) && max is >= 50 and <= 2000)

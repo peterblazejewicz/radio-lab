@@ -7,7 +7,7 @@ using LabRadio.Speech.Host.Tests.Support;
 
 namespace LabRadio.Speech.Host.Tests.Synthesis;
 
-/// <summary>Tests for the output check (data-model.md "Output check").</summary>
+/// <summary>Tests for the output check.</summary>
 public sealed class OutputCheckTests
 {
     private const string Silent = "silent";

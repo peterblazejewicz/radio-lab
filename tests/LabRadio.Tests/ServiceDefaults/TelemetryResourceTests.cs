@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Telemetry;
 using LabRadio.Tests.Support;
@@ -16,6 +18,7 @@ namespace LabRadio.Tests.ServiceDefaults;
 public sealed class TelemetryResourceTests : IDisposable
 {
     private const string ResourceAttributesKey = "OTEL_RESOURCE_ATTRIBUTES";
+    private const string OtlpTimeoutKey = "OTEL_EXPORTER_OTLP_TIMEOUT";
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-telemetry-").FullName;
 
     /// <inheritdoc/>
@@ -42,7 +45,7 @@ public sealed class TelemetryResourceTests : IDisposable
             using ActivitySource source = new("labradio.test");
             Activity? activity = source.StartActivity("probe");
             activity?.Dispose();
-            bool flushed = app.Services.GetRequiredService<TracerProvider>().ForceFlush(5000);
+            bool flushed = app.Services.GetRequiredService<TracerProvider>().ForceFlush();
 
             // Assert
             Assert.NotNull(activity);
@@ -60,25 +63,29 @@ public sealed class TelemetryResourceTests : IDisposable
         }
     }
 
-    /// <summary>Start up does not block on an unreachable endpoint.</summary>
+    /// <summary>
+    /// Start-up completes and a log line is written while the collector accepts connections and never answers, with an export
+    /// timeout of one day: an export on either path would hold this test until the session timeout.
+    /// </summary>
     [Fact]
-    public async Task Start_UnreachableEndpoint_DoesNotBlockAsync()
+    public async Task Start_CollectorNeverAnswers_DoesNotBlockAsync()
     {
         // Arrange
+        using TcpListener collector = new(IPAddress.Loopback, 0);
+        collector.Start();
         Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
-        values[HostSettings.OtlpEndpointKey] = "http://127.0.0.1:1";
+        values[HostSettings.OtlpEndpointKey] = $"http://127.0.0.1:{((IPEndPoint)collector.LocalEndpoint).Port}";
+        values[OtlpTimeoutKey] = "86400000";
         WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values);
         builder.AddLabRadioTelemetry("labradio.test");
         using WebApplication app = builder.Build();
 
-        // Act
-        Stopwatch watch = Stopwatch.StartNew();
+        // Act & Assert: the connections wait in the listener's backlog and get no answer.
         await app.StartAsync(TestContext.Current.CancellationToken);
         app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("probe").LogInformation("probe");
-        watch.Stop();
 
-        // Assert
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"start-up took {watch.Elapsed}");
+        // The listener closes first, so the export at shutdown is refused at once.
+        collector.Stop();
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
 

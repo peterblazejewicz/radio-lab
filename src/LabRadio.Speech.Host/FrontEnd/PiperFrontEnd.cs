@@ -6,8 +6,8 @@ using PiperPhonemize;
 namespace LabRadio.Speech.Host.FrontEnd;
 
 /// <summary>
-/// The piper-phonemize front end (research.md R4). The native library initialises once per process (a second
-/// <c>Initialize</c> returns 0). espeak keeps global state, so every native call runs under one managed lock (FR-007).
+/// The piper-phonemize front end. The native library initialises once per process (a second
+/// <c>Initialize</c> returns 0). espeak keeps global state, so every native call runs under one managed lock.
 /// </summary>
 internal static class PiperFrontEnd
 {

@@ -6,7 +6,7 @@ namespace LabRadio.Speech.Host.Tests.Build;
 /// <summary>Checks the build output of the speech test project.</summary>
 public sealed class EspeakDataTests
 {
-    /// <summary>The G2P package copies <c>espeak-ng-data</c> next to the test assembly (research.md R12).</summary>
+    /// <summary>The G2P package copies <c>espeak-ng-data</c> next to the test assembly.</summary>
     [Fact]
     public void BuildOutput_EspeakDataFolder_IsPresent()
     {

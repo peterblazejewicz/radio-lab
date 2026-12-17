@@ -6,12 +6,19 @@ using System.Text.Json;
 
 namespace LabRadio.Tests.Deploy;
 
-/// <summary>Format of the tracked asset manifest <c>deploy/assets.json</c> (contracts/asset-manifest.md, FR-027).</summary>
+/// <summary>Format of the tracked asset manifest <c>deploy/assets.json</c>.</summary>
 public sealed class AssetManifestFormatTests
 {
+    private const string AssetsField = "assets";
+    private const string UrlField = "url";
+    private const string Sha256Field = "sha256";
+    private const string TargetField = "target";
+    private const string FilesField = "files";
+    private const string TreeField = "tree";
+    private const string FromField = "from";
     private static readonly string s_text = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "deploy", "assets.json"));
 
-    private static readonly string[] s_assetFields = ["name", "url", "sha256", "format", "target"];
+    private static readonly string[] s_assetFields = ["name", UrlField, Sha256Field, "format", TargetField];
 
     /// <summary>The manifest parses: version 1, each asset with its fields and either files or a tree.</summary>
     [Fact]
@@ -20,7 +27,7 @@ public sealed class AssetManifestFormatTests
         // Arrange & Act
         using JsonDocument doc = JsonDocument.Parse(s_text);
         JsonElement root = doc.RootElement;
-        JsonElement[] assets = [.. root.GetProperty("assets").EnumerateArray()];
+        JsonElement[] assets = [.. root.GetProperty(AssetsField).EnumerateArray()];
 
         // Assert
         Assert.Equal(1, root.GetProperty("version").GetInt32());
@@ -32,7 +39,7 @@ public sealed class AssetManifestFormatTests
                 Assert.Equal(JsonValueKind.String, asset.GetProperty(name).ValueKind);
             }
 
-            Assert.True(asset.TryGetProperty("files", out _) ^ asset.TryGetProperty("tree", out _), "an asset has either files or a tree");
+            Assert.True(asset.TryGetProperty(FilesField, out _) ^ asset.TryGetProperty(TreeField, out _), "an asset has either files or a tree");
         });
     }
 
@@ -72,9 +79,9 @@ public sealed class AssetManifestFormatTests
         using JsonDocument doc = JsonDocument.Parse(s_text);
 
         // Assert
-        Assert.All(doc.RootElement.GetProperty("assets").EnumerateArray(), asset =>
+        Assert.All(doc.RootElement.GetProperty(AssetsField).EnumerateArray(), asset =>
         {
-            Uri url = new(asset.GetProperty("url").GetString()!);
+            Uri url = new(asset.GetProperty(UrlField).GetString()!);
             Assert.Equal(Uri.UriSchemeHttps, url.Scheme);
             Assert.False(IPAddress.TryParse(url.Host, out _), url.Host);
             Assert.Contains('.', url.Host);
@@ -91,13 +98,13 @@ public sealed class AssetManifestFormatTests
 
         // Assert
         Assert.DoesNotMatch(@"(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|/home/|/Users/|~/", s_text);
-        foreach (JsonElement asset in doc.RootElement.GetProperty("assets").EnumerateArray())
+        foreach (JsonElement asset in doc.RootElement.GetProperty(AssetsField).EnumerateArray())
         {
-            string target = asset.GetProperty("target").GetString()!;
+            string target = asset.GetProperty(TargetField).GetString()!;
             Assert.Matches("^[A-Za-z0-9._-]+$", target);
-            IEnumerable<string> froms = asset.TryGetProperty("files", out JsonElement files)
-                ? files.EnumerateArray().Select(f => f.GetProperty("from").GetString()!)
-                : [asset.GetProperty("tree").GetProperty("from").GetString()!];
+            IEnumerable<string> froms = asset.TryGetProperty(FilesField, out JsonElement files)
+                ? files.EnumerateArray().Select(f => f.GetProperty(FromField).GetString()!)
+                : [asset.GetProperty(TreeField).GetProperty(FromField).GetString()!];
             Assert.All(froms, from => Assert.False(from.StartsWith('/') || from.Contains("..", StringComparison.Ordinal), from));
         }
     }
@@ -108,7 +115,7 @@ public sealed class AssetManifestFormatTests
         {
             foreach (JsonProperty property in element.EnumerateObject())
             {
-                if (property.Name == "sha256")
+                if (property.Name == Sha256Field)
                 {
                     hashes.Add(property.Value.GetString() ?? string.Empty);
                 }

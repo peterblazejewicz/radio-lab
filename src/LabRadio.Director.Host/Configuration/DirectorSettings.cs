@@ -1,11 +1,11 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
+using LabRadio.ServiceDefaults.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
-/// <summary>The settings of the director host (contracts/configuration.md "Director host"). Failures name the key, never the value.</summary>
+/// <summary>The settings of the director host. Failures name the key, never the value.</summary>
 internal sealed class DirectorSettings
 {
     /// <summary>Configuration key of the speech host base URL.</summary>
@@ -20,6 +20,9 @@ internal sealed class DirectorSettings
     /// <summary>Configuration key of the timeout of one audio download.</summary>
     public const string DownloadTimeoutKey = "LabRadio:Speech:DownloadTimeout";
 
+    /// <summary>Configuration key of the longest audio a <c>speak</c> reply may report.</summary>
+    public const string SegmentLimitKey = "LabRadio:Speech:SegmentLimit";
+
     /// <summary>Configuration key of the silent lead-in before the ident.</summary>
     public const string LeadInKey = "LabRadio:Playback:LeadIn";
 
@@ -33,6 +36,9 @@ internal sealed class DirectorSettings
 
     private static readonly TimeSpan s_maxBudget = TimeSpan.FromSeconds(300);
     private static readonly TimeSpan s_maxDownloadTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan s_minSegmentLimit = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_maxSegmentLimit = TimeSpan.FromSeconds(600);
+    private static readonly TimeSpan s_minLeadIn = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan s_maxLeadIn = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan s_minMargin = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan s_maxMargin = TimeSpan.FromSeconds(30);
@@ -49,7 +55,15 @@ internal sealed class DirectorSettings
     /// <summary>Gets the timeout of one audio download (at most 60 s; less than <see cref="CallBudget"/>).</summary>
     public TimeSpan DownloadTimeout { get; private set; }
 
-    /// <summary>Gets the silent lead-in (0 to 3 s).</summary>
+    /// <summary>Gets the longest audio a <c>speak</c> reply may report (1 to 600 s); a longer reply is a failed <c>speak</c>.</summary>
+    public TimeSpan SegmentLimit { get; private set; }
+
+    /// <summary>Whether audio of this length may be a segment: more than 0 s and at most <see cref="SegmentLimit"/>.</summary>
+    /// <param name="seconds">The audio length.</param>
+    /// <returns>True when the length is in range.</returns>
+    public bool AllowsSegment(double seconds) => seconds > 0 && seconds <= this.SegmentLimit.TotalSeconds;
+
+    /// <summary>Gets the silent lead-in (0.1 to 3 s; the readiness probe plays it alone, so it is never empty).</summary>
     public TimeSpan LeadIn { get; private set; }
 
     /// <summary>Gets the time a play may take beyond the lead-in and the audio (1 to 30 s): player start-up and sink latency.</summary>
@@ -74,23 +88,23 @@ internal sealed class DirectorSettings
             failures.Add($"{SpeechBaseUrlKey} is missing or not an http URL.");
         }
 
-        bool callTimeoutValid = TryDuration(configuration[CallTimeoutKey], out TimeSpan callTimeout) && callTimeout > TimeSpan.Zero;
-        bool budgetValid = TryDuration(configuration[CallBudgetKey], out TimeSpan budget) && budget > TimeSpan.Zero && budget <= s_maxBudget;
-        bool downloadValid = TryDuration(configuration[DownloadTimeoutKey], out TimeSpan download) && download > TimeSpan.Zero && download <= s_maxDownloadTimeout;
+        bool callTimeoutValid = HostSettings.TryParseDuration(configuration[CallTimeoutKey], out TimeSpan callTimeout) && callTimeout > TimeSpan.Zero;
+        bool budgetValid = HostSettings.TryParseDuration(configuration[CallBudgetKey], out TimeSpan budget) && budget > TimeSpan.Zero && budget <= s_maxBudget;
+        bool downloadValid = HostSettings.TryParseDuration(configuration[DownloadTimeoutKey], out TimeSpan download) && download > TimeSpan.Zero && download <= s_maxDownloadTimeout;
 
         if (!callTimeoutValid)
         {
-            failures.Add($"{CallTimeoutKey} is missing or not a duration (hh:mm:ss) above 0.");
+            failures.Add($"{CallTimeoutKey} is missing or not a duration ({HostSettings.DurationForm}) above 0.");
         }
 
         if (!budgetValid)
         {
-            failures.Add($"{CallBudgetKey} is missing or not a duration (hh:mm:ss) above 0 and at most {s_maxBudget.TotalSeconds:0} s.");
+            failures.Add($"{CallBudgetKey} is missing or not a duration ({HostSettings.DurationForm}) above 0 and at most {s_maxBudget.TotalSeconds:0} s.");
         }
 
         if (!downloadValid)
         {
-            failures.Add($"{DownloadTimeoutKey} is missing or not a duration (hh:mm:ss) above 0 and at most {s_maxDownloadTimeout.TotalSeconds:0} s.");
+            failures.Add($"{DownloadTimeoutKey} is missing or not a duration ({HostSettings.DurationForm}) above 0 and at most {s_maxDownloadTimeout.TotalSeconds:0} s.");
         }
 
         if (callTimeoutValid && budgetValid && callTimeout >= budget)
@@ -103,23 +117,8 @@ internal sealed class DirectorSettings
             failures.Add($"{DownloadTimeoutKey} must be less than {CallBudgetKey}.");
         }
 
-        if (TryDuration(configuration[LeadInKey], out TimeSpan leadIn) && leadIn >= TimeSpan.Zero && leadIn <= s_maxLeadIn)
-        {
-            this.LeadIn = leadIn;
-        }
-        else
-        {
-            failures.Add($"{LeadInKey} is missing or not a duration (hh:mm:ss) from 0 to {s_maxLeadIn.TotalSeconds:0} s.");
-        }
-
-        if (TryDuration(configuration[MarginKey], out TimeSpan margin) && margin >= s_minMargin && margin <= s_maxMargin)
-        {
-            this.Margin = margin;
-        }
-        else
-        {
-            failures.Add($"{MarginKey} is missing or not a duration (hh:mm:ss) from {s_minMargin.TotalSeconds:0} to {s_maxMargin.TotalSeconds:0} s.");
-        }
+        this.LeadIn = ReadDuration(configuration, LeadInKey, s_minLeadIn, s_maxLeadIn, failures) ?? default;
+        this.Margin = ReadDuration(configuration, MarginKey, s_minMargin, s_maxMargin, failures) ?? default;
 
         if (IsNodeName(configuration[SinkKey]))
         {
@@ -130,6 +129,7 @@ internal sealed class DirectorSettings
             failures.Add($"{SinkKey} is missing or not a node name (1 to {MaxSinkLength} letters, digits, '.', '_', '-' or ':', not starting with '-').");
         }
 
+        this.SegmentLimit = ReadDuration(configuration, SegmentLimitKey, s_minSegmentLimit, s_maxSegmentLimit, failures) ?? default;
         this.CallTimeout = callTimeout;
         this.CallBudget = budget;
         this.DownloadTimeout = download;
@@ -141,9 +141,21 @@ internal sealed class DirectorSettings
         && text[0] != '-'
         && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or ':');
 
-    private static bool TryDuration(string? text, out TimeSpan value)
+    /// <summary>Reads a duration (<c>[d.]hh:mm:ss[.fff]</c>, invariant culture) within an inclusive range, or adds a failure that names the key.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="key">The key.</param>
+    /// <param name="min">The smallest valid value.</param>
+    /// <param name="max">The largest valid value.</param>
+    /// <param name="failures">The failure messages.</param>
+    /// <returns>The value, or null when it is missing or invalid.</returns>
+    internal static TimeSpan? ReadDuration(IConfiguration configuration, string key, TimeSpan min, TimeSpan max, List<string> failures)
     {
-        value = default;
-        return !string.IsNullOrWhiteSpace(text) && TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out value);
+        if (HostSettings.TryParseDuration(configuration[key], out TimeSpan value) && value >= min && value <= max)
+        {
+            return value;
+        }
+
+        failures.Add($"{key} is missing or not a duration ({HostSettings.DurationForm}) from {min.TotalSeconds:0.###} to {max.TotalSeconds:0.###} s.");
+        return null;
     }
 }

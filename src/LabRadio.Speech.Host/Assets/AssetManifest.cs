@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace LabRadio.Speech.Host.Assets;
 
 /// <summary>
-/// The pinned hashes of the asset manifest (contracts/asset-manifest.md) that the host checks: the files of the
+/// The pinned hashes of the asset manifest that the host checks: the files of the
 /// <c>model</c> target by file name, and the tree hash of the <c>espeak-ng-data</c> target.
 /// </summary>
 /// <param name="ModelFiles">SHA-256 per model file name.</param>
@@ -21,6 +21,9 @@ internal sealed record AssetManifest(IReadOnlyDictionary<string, string> ModelFi
 
     /// <summary>The file name of the phoneme token map.</summary>
     public const string TokensFile = "tokens.txt";
+
+    /// <summary>The manifest field that holds a SHA-256 hash.</summary>
+    private const string Sha256Field = "sha256";
 
     /// <summary>Reads the manifest that the build embeds from <c>deploy/assets.json</c>.</summary>
     public static AssetManifest LoadEmbedded()
@@ -45,12 +48,12 @@ internal sealed record AssetManifest(IReadOnlyDictionary<string, string> ModelFi
                 case "model":
                     foreach (JsonElement file in asset.GetProperty("files").EnumerateArray())
                     {
-                        modelFiles.Add(Path.GetFileName(file.GetProperty("from").GetString()!), file.GetProperty("sha256").GetString()!);
+                        modelFiles.Add(Path.GetFileName(file.GetProperty("from").GetString()!), file.GetProperty(Sha256Field).GetString()!);
                     }
 
                     break;
                 case "espeak-ng-data":
-                    tree = asset.GetProperty("tree").GetProperty("sha256").GetString();
+                    tree = asset.GetProperty("tree").GetProperty(Sha256Field).GetString();
                     break;
             }
         }

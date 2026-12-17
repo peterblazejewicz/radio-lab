@@ -1,0 +1,500 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Gate;
+using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
+using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Support;
+
+namespace LabRadio.Tests.Workflow;
+
+/// <summary>Tests for the news executor.</summary>
+public sealed class NewsExecutorTests
+{
+    private const string NewsExecutorId = "news";
+    private const string DateLineText = "Here is the news from Japan of Tuesday, December fifteenth.";
+    private const string AttributionText = "From The Mainichi.";
+    private static readonly TimeSpan s_gap = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Eight passing items give at most 5 items, under 60 s summed.</summary>
+    [Fact]
+    public async Task HandleAsync_EightPassingItems_KeepsFiveItemsUnderSixtySecondsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        FeedItem[] items = [.. Enumerable.Range(1, 8).Select(i => ProgrammeRig.Item($"i{i}", $"Hall number {i} opens"))];
+        rig.Model.Script([.. Enumerable.Range(1, 8).Select(i => ModelStep.Reply($"A hall opens, number {i}."))]);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Null(result.Reason);
+        Assert.Equal([EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.NewsItem], result.Entries.Select(e => e.Kind));
+        Assert.Equal(["https://feed.example/i1"], result.Entries[2].RefIds);
+        Assert.Equal("The Mainichi", result.Entries[2].Credit);
+        Assert.Equal(5, rig.Model.Requests.Count);
+        BulletinInvariant.Holds(result.Entries, s_gap);
+    }
+
+    /// <summary>A gate drop is not retried and appends its gate result; a reasoning reply drops the item with no gate result.</summary>
+    [Fact]
+    public async Task HandleAsync_GateDropAndReasoningReply_DropBothWithOneGateRowAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        FeedItem[] items = [ProgrammeRig.Item("a", "Halls open"), ProgrammeRig.Item("b", "Docks open"), ProgrammeRig.Item("c", "Parks open")];
+        rig.Model.Script(
+            ModelStep.Reply("Kawa opened 9 halls."),
+            ModelStep.Reply("Docks open today.", reasoning: "I should restate it."),
+            ModelStep.Reply("The parks are open."));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal(["https://feed.example/c"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
+        Assert.Equal(3, rig.Model.Requests.Count);
+        IReadOnlyList<GateResult> rows = rig.Services.GetRequiredService<GateResultLog>().ReadLatest();
+        Assert.Equal(2, rows.Count);
+        GateResult drop = Assert.Single(rows, r => r.ItemId == "https://feed.example/a");
+        Assert.Equal(new GateResult("https://feed.example/a", GateVerdict.Drop, GateRule.Number, "9", 0, "2026-12-15", "mainichi-en", ProgrammeRig.Now), drop);
+        Assert.DoesNotContain(rows, r => r.ItemId == "https://feed.example/b");
+    }
+
+    /// <summary>The item that brings the sum to 60 s or more is discarded, and the loop stops.</summary>
+    [Fact]
+    public async Task HandleAsync_ItemReachingSixtySeconds_IsDiscardedAndStopsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Speech.Seconds = 12;
+        FeedItem[] items = [.. Enumerable.Range(1, 5).Select(i => ProgrammeRig.Item($"i{i}", $"Hall number {i} opens"))];
+        rig.Model.Script([.. Enumerable.Range(1, 5).Select(i => ModelStep.Reply($"A hall opens, number {i}."))]);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(2, result.Entries.Count(e => e.Kind == EntryKind.NewsItem));
+        Assert.Equal(3, rig.Model.Requests.Count);
+        Assert.Equal(5, rig.Speech.Calls.Count);
+        BulletinInvariant.Holds(result.Entries, s_gap);
+    }
+
+    /// <summary>
+    /// The date line and the attribution are rendered with <c>speak</c> on the first pass and counted; <c>speak</c> runs one call
+    /// at a time in entry order; the continuity texts go into the phrase index.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_FirstPass_RendersDateLineAndAttributionFirstAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The dock opens."));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]),
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([DateLineText, AttributionText, "The hall opens.", "The dock opens."], rig.Speech.Calls.Select(c => c.Text));
+        Assert.Equal([DateLineText, AttributionText, "The hall opens.", "The dock opens."], result.Entries.Select(e => e.DisplayText));
+        Assert.All(result.Entries, e => Assert.Equal(0.5, e.Seconds));
+        PhraseIndex phrases = rig.Services.GetRequiredService<PhraseIndex>();
+        Assert.NotNull(await phrases.LookupAsync(DateLineText, TestContext.Current.CancellationToken));
+        Assert.NotNull(await phrases.LookupAsync(AttributionText, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A scheduled run that ends ready stores the last good bulletin, its build time the run's end.</summary>
+    [Fact]
+    public async Task HandleAsync_ReadyRun_StoresTheLastGoodBulletinAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+
+        // The first writer call gets no response, so the run waits Writer:RetryDelay (1 s) on the fake clock and ends 1 s after its start.
+        rig.Model.Script(ModelStep.Abort, ModelStep.Reply("The hall opens."));
+
+        // Act
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken).AsTask();
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
+        SegmentResult result = await run.ConfigureAwait(true);
+
+        // Assert
+        LastGoodBulletin? stored = await rig.Services.GetRequiredService<LastGoodBulletinStore>().ReadAsync(TestContext.Current.CancellationToken);
+        Assert.NotNull(stored);
+        Assert.Equal(ProgrammeRig.Now.AddSeconds(1), stored.BuildTime);
+        Assert.Equal("2026-12-15", stored.ProgrammeId);
+        Assert.Equal(DateLineText, stored.DateLine);
+        Assert.Equal("The Mainichi", stored.Source);
+        Assert.Equal(["The hall opens."], stored.EnglishText);
+        Assert.Equal(["https://feed.example/a"], stored.RefIds);
+        Assert.Equal(result.Entries.Select(e => e.AudioKey), stored.Entries.Select(e => e.AudioKey));
+    }
+
+    /// <summary>The gate's source is the title only: a number or a name from the lead, used by the writer, drops the item.</summary>
+    /// <param name="reply">The writer text.</param>
+    /// <param name="rule">The expected rule.</param>
+    [Theory]
+    [InlineData("The ferry adds a run at 9 p.m.", GateRule.Number)]
+    [InlineData("A Kobe ferry adds a run.", GateRule.Name)]
+    public async Task HandleAsync_WriterUsesTheLead_DropsAtTheGateAsync(string reply, GateRule rule)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Reply(reply));
+        FeedItem item = ProgrammeRig.Item("a", "Ferry adds a run", "KOBE -- The ferry adds a run at 9 p.m. from next month.");
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([item]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Omitted, result.Status);
+        Assert.Equal(SegmentReason.AllItemsDropped, result.Reason);
+        GateResult row = Assert.Single(rig.Services.GetRequiredService<GateResultLog>().ReadLatest());
+        Assert.Equal(rule, row.Rule);
+    }
+
+    /// <summary>A failed item <c>speak</c> or a failed item download drops the item.</summary>
+    [Fact]
+    public async Task HandleAsync_ItemSpeakOrDownloadFails_DropsTheItemAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The dock opens."), ModelStep.Reply("The park opens."));
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
+        rig.Speech.ScriptAudio(AudioBehaviour.Valid, AudioBehaviour.Valid, AudioBehaviour.ServerError, AudioBehaviour.ServerError);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens"), ProgrammeRig.Item("c", "Park opens")]),
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(["https://feed.example/c"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
+    }
+
+    /// <summary>
+    /// An item reply whose seconds are 0, or above the segment limit of 60 s, drops the item like a failed <c>speak</c>: its
+    /// audio is not downloaded, the next item is tried and its gate row stays.
+    /// </summary>
+    /// <param name="seconds">The seconds of the item reply.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(60.001)]
+    public async Task HandleAsync_ItemReplySecondsOutOfRange_DropsTheItemAsync(double seconds)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The dock opens."));
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, SpeechStep.SuccessWithRawSeconds(seconds), SpeechStep.Success);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]),
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal(["https://feed.example/b"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
+        Assert.Equal(4, rig.Speech.Calls.Count);
+        Assert.Equal(3, rig.Speech.AudioRequests);
+        IReadOnlyList<GateResult> rows = rig.Services.GetRequiredService<GateResultLog>().ReadLatest();
+        Assert.Contains(rows, r => r.ItemId == "https://feed.example/a" && r.Verdict == GateVerdict.Pass);
+    }
+
+    /// <summary>
+    /// A date-line or attribution reply above the segment limit of 60 s ends fresh news with <c>continuity_failed</c> and leaves
+    /// that text out of the phrase index; with no last good bulletin the news is omitted.
+    /// </summary>
+    /// <param name="successesBefore">The successful <c>speak</c> calls before the rejected one.</param>
+    /// <param name="text">The text of the rejected reply.</param>
+    [Theory]
+    [InlineData(0, DateLineText)]
+    [InlineData(1, AttributionText)]
+    public async Task HandleAsync_ContinuityReplyAboveSegmentLimit_EndsContinuityFailedWithoutPhraseAsync(int successesBefore, string text)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+        rig.Speech.Script([.. Enumerable.Repeat(SpeechStep.Success, successesBefore), SpeechStep.SuccessWithRawSeconds(60.001)]);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentReason.ContinuityFailed, result.Reason);
+        Assert.Equal(SegmentStatus.Omitted, result.Status);
+        Assert.Equal(successesBefore + 1, rig.Speech.Calls.Count);
+        Assert.Null(await rig.Services.GetRequiredService<PhraseIndex>().LookupAsync(text, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A failed item download is retried once, with no second <c>speak</c>.</summary>
+    [Fact]
+    public async Task HandleAsync_ItemDownloadFailsOnce_RetriesTheDownloadWithoutASecondSpeakAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+        rig.Speech.ScriptAudio(AudioBehaviour.Valid, AudioBehaviour.Valid, AudioBehaviour.ServerError, AudioBehaviour.Valid);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal(3, rig.Speech.Calls.Count);
+        Assert.Equal(4, rig.Speech.AudioRequests);
+    }
+
+    /// <summary>Each fresh-news failure ends with exactly one omitted result and its reason.</summary>
+    [Fact]
+    public async Task HandleAsync_FreshNewsFailures_EndOmittedWithTheirReasonsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Speech.Script(SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
+        rig.Model.Script(ModelStep.Reply("Kawa opened 9 halls."), ModelStep.Reply("The hall opens."));
+        NewsExecutor news = rig.Create<NewsExecutor>(NewsExecutorId);
+        SelectedItems one = new([ProgrammeRig.Item("a", "Halls open")]);
+
+        // Act
+        SegmentResult speechDown = await news.HandleAsync(one, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)), TestContext.Current.CancellationToken);
+        SegmentResult noItems = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult dropped = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(one, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult continuity = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(one, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.SpeechUnavailable, []), speechDown with { Entries = [] });
+        Assert.Empty(speechDown.Entries);
+        Assert.Equal(SegmentReason.NoItems, noItems.Reason);
+        Assert.Equal(SegmentReason.AllItemsDropped, dropped.Reason);
+        Assert.Equal(SegmentReason.ContinuityFailed, continuity.Reason);
+        Assert.All([speechDown, noItems, dropped, continuity], r => Assert.Equal(SegmentStatus.Omitted, r.Status));
+    }
+
+    /// <summary>A model server that never answers health ends as <c>writer_unavailable</c>.</summary>
+    [Fact]
+    public async Task HandleAsync_WriterNeverHealthy_EndsWriterUnavailableAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.ScriptHealth([.. Enumerable.Repeat(503, 100)]);
+
+        // Act
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
+            .AsTask();
+        for (int poll = 1; poll <= 30; poll++)
+        {
+            await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(2));
+        }
+
+        SegmentResult result = await run.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(SegmentReason.WriterUnavailable, result.Reason);
+        Assert.Equal(31, rig.Model.HealthRequests.Count);
+        Assert.Empty(rig.Model.Requests);
+    }
+
+    /// <summary>
+    /// An executor failure goes through the last-good-bulletin function too: with a fresh stored bulletin the news is its
+    /// fallback, reason <c>executor_failed</c>, with the stored entries.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_ExceptionWithFreshStoredBulletin_EndsFallbackExecutorFailedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        LastGoodBulletin stored = await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
+        FakeWorkflowContext context = new(ProgrammeRig.Window()) { ReadFailure = new InvalidOperationException("state store failed") };
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), context, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Fallback, SegmentReason.ExecutorFailed), (result.Status, result.Reason));
+        Assert.Equal(stored.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));
+    }
+
+    /// <summary>An exception, or an <see cref="OperationCanceledException"/> not from the run token, ends as <c>executor_failed</c>.</summary>
+    /// <param name="cancelled">Whether the exception is a cancellation.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_Exception_EndsExecutorFailedAsync(bool cancelled)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        FakeWorkflowContext context = new(ProgrammeRig.Window())
+        {
+            ReadFailure = cancelled ? new OperationCanceledException() : new InvalidOperationException("state store failed"),
+        };
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), context, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.ExecutorFailed, []), result with { Entries = [] });
+        Assert.Empty(result.Entries);
+        Assert.Empty(context.Sent);
+        Assert.Empty(context.Outputs);
+    }
+
+    /// <summary>
+    /// News-budget expiry with no item ends as <c>budget_exhausted</c>; the <see cref="OperationCanceledException"/> that the writer call
+    /// throws after the budget expired is budget expiry, not <c>executor_failed</c>.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_NewsBudgetExpires_EndsBudgetExhaustedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
+        {
+            values[ProgrammeSettings.NewsBudgetKey] = "00:00:30";
+            values[WriterSettings.HealthWaitKey] = "00:00:10";
+        });
+        rig.Model.Script(ModelStep.Hang, ModelStep.Hang, ModelStep.Hang);
+
+        // Act
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
+            .AsTask();
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromSeconds(20));
+        await rig.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromSeconds(10));
+        SegmentResult result = await run.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Omitted, result.Status);
+        Assert.Equal(SegmentReason.BudgetExhausted, result.Reason);
+    }
+
+    /// <summary>Budget expiry after a kept item ends ready with the items done so far.</summary>
+    [Fact]
+    public async Task HandleAsync_NewsBudgetExpiresAfterAnItem_EndsReadyWithItAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
+        {
+            values[ProgrammeSettings.NewsBudgetKey] = "00:00:30";
+            values[WriterSettings.HealthWaitKey] = "00:00:10";
+        });
+        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Hang);
+
+        // Act
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
+            .AsTask();
+        await rig.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromSeconds(30));
+        SegmentResult result = await run.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal(["https://feed.example/a"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
+    }
+
+    /// <summary>A cancelled run token propagates out of the executor while the news budget still runs; no result is returned.</summary>
+    [Fact]
+    public async Task HandleAsync_RunTokenCancelledDuringWriterCall_ThrowsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Hang);
+        using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), runToken.Token)
+            .AsTask();
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+
+        // Act
+        await runToken.CancelAsync();
+
+        // Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+    }
+
+    /// <summary>A failed write of the last good bulletin does not discard the ready bulletin.</summary>
+    [Fact]
+    public async Task HandleAsync_LastGoodBulletinWriteFails_StillEndsReadyAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, "news", "last-good-bulletin.json"));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal(["https://feed.example/a"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
+    }
+
+    /// <summary>
+    /// In <c>live</c> mode a corpus write that fails is fatal to the segment, as a gate-result write is: one writer call,
+    /// no news item, reason <c>executor_failed</c>.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_ReplayCorpusNotWritable_EndsExecutorFailedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        Directory.CreateDirectory(new StateRootPaths(rig.Host.StateRoot).WriterReplay);
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Omitted, result.Status);
+        Assert.Equal(SegmentReason.ExecutorFailed, result.Reason);
+        Assert.DoesNotContain(result.Entries, e => e.Kind == EntryKind.NewsItem);
+        Assert.Single(rig.Model.Requests);
+    }
+
+    /// <summary>A gate-result write that fails is fatal to the segment: one writer call, no news item, reason <c>executor_failed</c>.</summary>
+    [Fact]
+    public async Task HandleAsync_GateResultsNotWritable_EndsExecutorFailedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        Directory.CreateDirectory(new StateRootPaths(rig.Host.StateRoot).GateResults);
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Omitted, result.Status);
+        Assert.Equal(SegmentReason.ExecutorFailed, result.Reason);
+        Assert.DoesNotContain(result.Entries, e => e.Kind == EntryKind.NewsItem);
+        Assert.Single(rig.Model.Requests);
+    }
+}

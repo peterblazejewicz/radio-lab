@@ -3,7 +3,7 @@
 
 namespace LabRadio.Speech.Host.Tests.K3;
 
-/// <summary>Tests for the K3 expansion comparison (research.md R18) with stubbed phonemes, and for the fixture file.</summary>
+/// <summary>Tests for the expansion comparison with stubbed phonemes, and for the fixture file.</summary>
 public sealed class ExpansionComparisonTests
 {
     /// <summary>Punctuation, stress and length marks do not count; equal phonemes and sentence count give expanded.</summary>

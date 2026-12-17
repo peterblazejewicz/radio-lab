@@ -8,10 +8,13 @@ using LabRadio.Speech.Host.Assets;
 
 namespace LabRadio.Speech.Host.Tests.Assets;
 
-/// <summary>Tests for the start-up asset check (FR-013, contracts/asset-manifest.md).</summary>
+/// <summary>Tests for the start-up asset check.</summary>
 public sealed class AssetCheckTests : IDisposable
 {
-    private static readonly string[] s_modelFiles = ["model.onnx", "voices.bin", "tokens.txt", "LICENSE"];
+    private const string ModelFile = "model.onnx";
+    private const string VoicesFile = "voices.bin";
+    private const string EspeakDataFolder = "espeak-ng-data";
+    private static readonly string[] s_modelFiles = [ModelFile, VoicesFile, "tokens.txt", "LICENSE"];
 
     private readonly string _root = Directory.CreateTempSubdirectory("labradio-assets-").FullName;
     private readonly string _modelDir;
@@ -21,7 +24,7 @@ public sealed class AssetCheckTests : IDisposable
     public AssetCheckTests()
     {
         this._modelDir = Directory.CreateDirectory(Path.Combine(this._root, "model")).FullName;
-        this._espeakDir = Directory.CreateDirectory(Path.Combine(this._root, "espeak-ng-data")).FullName;
+        this._espeakDir = Directory.CreateDirectory(Path.Combine(this._root, EspeakDataFolder)).FullName;
         foreach (string name in s_modelFiles)
         {
             File.WriteAllText(Path.Combine(this._modelDir, name), "content of " + name);
@@ -53,13 +56,13 @@ public sealed class AssetCheckTests : IDisposable
     {
         // Arrange
         AssetManifest manifest = this.Manifest();
-        File.Delete(Path.Combine(this._modelDir, "voices.bin"));
+        File.Delete(Path.Combine(this._modelDir, VoicesFile));
 
         // Act
         StartupCheckException ex = Assert.Throws<StartupCheckException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
 
         // Assert
-        Assert.Contains("voices.bin", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(VoicesFile, ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(this._root, ex.Message, StringComparison.Ordinal);
     }
 
@@ -69,13 +72,13 @@ public sealed class AssetCheckTests : IDisposable
     {
         // Arrange
         AssetManifest manifest = this.Manifest();
-        ChangeOneByte(Path.Combine(this._modelDir, "model.onnx"));
+        ChangeOneByte(Path.Combine(this._modelDir, ModelFile));
 
         // Act
         StartupCheckException ex = Assert.Throws<StartupCheckException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
 
         // Assert
-        Assert.Contains("model.onnx", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(ModelFile, ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A data file changed by one byte stops the check and names the tree.</summary>
@@ -90,7 +93,7 @@ public sealed class AssetCheckTests : IDisposable
         StartupCheckException ex = Assert.Throws<StartupCheckException>(() => AssetCheck.Verify(manifest, this._modelDir, this._espeakDir));
 
         // Assert
-        Assert.Contains("espeak-ng-data", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(EspeakDataFolder, ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A missing data file stops the check.</summary>

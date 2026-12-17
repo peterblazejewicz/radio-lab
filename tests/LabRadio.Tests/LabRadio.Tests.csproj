@@ -6,6 +6,11 @@ SPDX-License-Identifier: Apache-2.0
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsTestProject>true</IsTestProject>
+    <!-- No test sets a real-time limit of its own. The session timeout (30 min) cancels every test's token and ends a hung run.
+         The long-running report names each test still running after 120 s; it is a diagnostic message, and under dotnet test
+         it reaches only the diagnostic log (.diag, under TestResults/ at the repository root), as does the failure of a test cancelled at the
+         session timeout. -->
+    <TestingPlatformCommandLineArguments>--timeout 30m --long-running 120 --xunit-diagnostics on --diagnostic --diagnostic-verbosity Information</TestingPlatformCommandLineArguments>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-v2" />
@@ -22,5 +27,8 @@ SPDX-License-Identifier: Apache-2.0
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Fixtures/feeds/feed.rdf" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -4,16 +4,18 @@
 using System.Buffers.Binary;
 using System.Net;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Storage;
 
 namespace LabRadio.Director.Host.Speech;
 
-/// <summary>Fetches the stored audio of the speech host into the director's own folder (FR-015, data-model.md "Director audio copy").</summary>
+/// <summary>Fetches the stored audio of the speech host into the director's own folder.</summary>
 internal sealed class AudioDownloader
 {
     /// <summary>The name of the HTTP client that carries the token and the download timeout.</summary>
     public const string HttpClientName = "speech-download";
 
     private const int RiffHeaderLength = 12;
+    private const string PartExtension = ".part";
     private readonly HttpClient _http;
     private readonly string _directory;
     private readonly TimeSpan _timeout;
@@ -43,7 +45,7 @@ internal sealed class AudioDownloader
             return;
         }
 
-        foreach (string part in Directory.EnumerateFiles(this._directory, "*.part"))
+        foreach (string part in Directory.EnumerateFiles(this._directory, "*" + PartExtension))
         {
             File.Delete(part);
         }
@@ -61,7 +63,7 @@ internal sealed class AudioDownloader
         }
 
         Directory.CreateDirectory(this._directory);
-        string final = Path.Combine(this._directory, id + ".wav");
+        string final = Path.Combine(this._directory, id + StateRootPaths.WavExtension);
         if (File.Exists(final))
         {
             if (HasValidRiffSize(final))
@@ -73,12 +75,11 @@ internal sealed class AudioDownloader
             File.Delete(final);
         }
 
-        string part = Path.Combine(this._directory, id + ".part");
+        string part = Path.Combine(this._directory, id + PartExtension);
         for (int attempt = 1; attempt <= 2; attempt++)
         {
             try
             {
-                // The HttpClient timeout ends at the response headers; this token also bounds the body.
                 using CancellationTokenSource attemptTimeout = new(this._timeout, this._time);
                 using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, attemptTimeout.Token);
                 if (await this.TryFetchAsync(id, part, bounded.Token).ConfigureAwait(false))
@@ -99,9 +100,13 @@ internal sealed class AudioDownloader
         return null;
     }
 
-    private static bool HasValidRiffSize(string path)
+    /// <summary>Whether a file starts with <c>RIFF</c> and its RIFF size matches the file size.</summary>
+    /// <param name="path">The file path.</param>
+    /// <returns>True for a valid WAV copy.</returns>
+    internal static bool HasValidRiffSize(string path)
     {
-        using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        // Delete sharing: a rename into place holds a handle with delete access for a moment after the new name appears.
+        using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         Span<byte> header = stackalloc byte[RiffHeaderLength];
         return file.ReadAtLeast(header, RiffHeaderLength, throwOnEndOfStream: false) == RiffHeaderLength
             && header[..4].SequenceEqual("RIFF"u8)
