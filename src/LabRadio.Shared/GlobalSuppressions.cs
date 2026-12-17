@@ -1,0 +1,6 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics.CodeAnalysis;
+
+[assembly: SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Shared is a Visual Basic keyword; the library is used from C# only.", Scope = "namespaceanddescendants", Target = "~N:LabRadio.Shared")]

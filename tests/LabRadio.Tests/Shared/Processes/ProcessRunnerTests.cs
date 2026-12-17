@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.ComponentModel;
-using LabRadio.Director.Host.Playout;
+using LabRadio.Shared.Processes;
 
-namespace LabRadio.Tests.Playout;
+namespace LabRadio.Tests.Shared.Processes;
 
 /// <summary>Tests for the real process runner: exit code, cleared environment, kill on cancel, failed start, bounded standard output.</summary>
 public sealed class ProcessRunnerTests

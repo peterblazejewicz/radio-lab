@@ -6,7 +6,7 @@ namespace LabRadio.Contracts;
 /// <summary>The result of one segment run.</summary>
 /// <param name="Kind">The segment kind.</param>
 /// <param name="Status">Ready, fallback or omitted.</param>
-/// <param name="Reason">Null when ready; else the fresh-news failure.</param>
+/// <param name="Reason">Null when ready; else the segment failure.</param>
 /// <param name="Entries">Ready and fallback: date line, attribution, 1–5 items; omitted: empty.</param>
 public sealed record SegmentResult(
     SegmentKind Kind,
@@ -34,6 +34,9 @@ public enum SegmentKind
 {
     /// <summary>The news segment.</summary>
     News,
+
+    /// <summary>The Japanese sentence pairs segment.</summary>
+    Pairs,
 }
 
 /// <summary>The segment status. On the wire each is its snake_case name.</summary>
@@ -49,7 +52,7 @@ public enum SegmentStatus
     Omitted,
 }
 
-/// <summary>The fresh-news failure of a segment that is not ready. On the wire each is its snake_case name.</summary>
+/// <summary>The segment failure of a segment that is not ready. On the wire each is its snake_case name.</summary>
 public enum SegmentReason
 {
     /// <summary>The speech agent is not reachable.</summary>
@@ -72,4 +75,13 @@ public enum SegmentReason
 
     /// <summary>An executor failed.</summary>
     ExecutorFailed,
+
+    /// <summary>The pair pool is missing, unreadable or holds no readable record.</summary>
+    PoolUnavailable,
+
+    /// <summary>No readable pool record is a candidate.</summary>
+    NoCandidates,
+
+    /// <summary>An English sentence of a chosen pair could not be spoken.</summary>
+    EnglishFailed,
 }

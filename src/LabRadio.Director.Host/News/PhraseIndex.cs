@@ -5,6 +5,7 @@ using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 
 namespace LabRadio.Director.Host.News;
 

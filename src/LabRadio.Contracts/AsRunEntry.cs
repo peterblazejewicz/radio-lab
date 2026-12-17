@@ -62,7 +62,7 @@ public enum AsRunReason
     /// <summary>Programme level: the run ended with a workflow error event or with no output.</summary>
     WorkflowFailed,
 
-    /// <summary>Programme level: the news segment was omitted.</summary>
+    /// <summary>Programme level: the news segment was omitted; written only by builds without the pairs segment, read in older records.</summary>
     NewsOmitted,
 
     /// <summary>Programme or entry level: the ident is not available or did not play.</summary>
@@ -88,4 +88,7 @@ public enum AsRunReason
 
     /// <summary>Entry level: the player failed.</summary>
     PlayerFailed,
+
+    /// <summary>Programme level: the news and the pairs segments were both omitted.</summary>
+    ContentOmitted,
 }

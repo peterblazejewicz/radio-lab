@@ -218,6 +218,56 @@ public sealed class AsRunLogTests : IDisposable
         Assert.Equal([ItemA, ItemB], this._reader.PlayedItemIds().Order(StringComparer.Ordinal));
     }
 
+    /// <summary>Played pair records never enter the played or the aired item ids; played news items still do.</summary>
+    [Fact]
+    public async Task PlayedItemIds_PlayedPairRecords_HoldsNewsItemsOnlyAsync()
+    {
+        // Arrange
+        await this.WriteLinesAsync(
+            Line(ProgrammeId, "pair_japanese", "9000001", "played", null),
+            Line(ProgrammeId, "news_item", ItemA, "played", null),
+            Line("2026-12-15.1", "news_item", ItemB, "played", null),
+            Line("2026-12-15.1", "pair_japanese", "9000002", "played", null));
+
+        // Act
+        IReadOnlySet<string> aired = this._reader.AiredItemIds();
+        IReadOnlySet<string> played = this._reader.PlayedItemIds();
+
+        // Assert
+        Assert.Equal([ItemA], aired);
+        Assert.Equal([ItemA, ItemB], played.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// Pair airings count the <c>ended</c> <c>played</c> <c>pair_japanese</c> records per pair id: under scheduled programmes only, or
+    /// under every run; a <c>pair_english</c> record of the same pair and a <c>skipped</c> or <c>failed</c> record are not counted.
+    /// </summary>
+    /// <param name="scheduledOnly">Whether only scheduled programmes count.</param>
+    /// <param name="expected">The expected counts, <c>id=count</c> pairs separated by <c>;</c>, in ordinal id order.</param>
+    [Theory]
+    [InlineData(true, "9000001=2;9000002=1")]
+    [InlineData(false, "9000001=2;9000002=2;9000005=1")]
+    public async Task PairAirings_MixedRecords_CountsPlayedJapaneseEntriesAsync(bool scheduledOnly, string expected)
+    {
+        // Arrange
+        await this.WriteLinesAsync(
+            Line("2026-12-15", "pair_japanese", "9000001", "played", null),
+            Line("2026-12-15", "pair_english", "9000001", "played", null),
+            Line("2026-12-16", "pair_japanese", "9000001", "played", null),
+            Line("2026-12-16", "pair_japanese", "9000002", "played", null),
+            Line("2026-12-16", "pair_japanese", "9000003", "skipped", "hard_out"),
+            Line("2026-12-16", "pair_japanese", "9000004", "failed", "player_failed"),
+            Line("2026-12-16.1", "pair_japanese", "9000002", "played", null),
+            Line("2026-12-16.1", "pair_japanese", "9000005", "played", null),
+            Line("2026-12-16.1", "news_item", ItemA, "played", null));
+
+        // Act
+        IReadOnlyDictionary<string, int> airings = this._reader.PairAirings(scheduledOnly);
+
+        // Assert
+        Assert.Equal(expected, string.Join(';', airings.OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => a.Key + "=" + a.Value)));
+    }
+
     /// <summary>A torn last line is closed with <c>\n</c> before the next record, and the reader skips it.</summary>
     [Fact]
     public async Task RecordEntryAsync_TornLastLine_ClosesItBeforeNextRecordAsync()
@@ -248,6 +298,18 @@ public sealed class AsRunLogTests : IDisposable
             new RunningOrderEntry(1, 1, EntryKind.NewsItem, AudioKey, 3.5, 0.5, 0, "An invented brief.", "The Mainichi", [ItemA]),
             new RunningOrderEntry(2, 2, EntryKind.NewsItem, AudioKey, 3.5, 0, 0, "Another invented brief.", "The Mainichi", [ItemB]),
         ]);
+
+    private static string Line(string programmeId, string kind, string refId, string outcome, string? reason) =>
+        "{\"programme_id\":\"" + programmeId + "\",\"entry_index\":4,\"event\":\"ended\",\"kind\":\"" + kind + "\",\"ref_ids\":[\"" + refId
+        + "\"],\"scheduled_at\":\"2026-12-15T07:00:00+00:00\",\"at\":\"2026-12-15T07:00:52+00:00\",\"outcome\":\"" + outcome + "\",\"reason\":"
+        + (reason is null ? "null" : "\"" + reason + "\"") + "}";
+
+    private async Task WriteLinesAsync(params string[] lines)
+    {
+        string path = Path.Combine(this._stateRoot, AsRunFile);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, string.Join('\n', lines) + "\n", TestContext.Current.CancellationToken).ConfigureAwait(false);
+    }
 
     private string[] Lines()
     {

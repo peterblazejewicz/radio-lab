@@ -6,6 +6,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.News;

@@ -1,0 +1,25 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Net;
+
+namespace LabRadio.Shared.Fetch;
+
+/// <summary>The answer to one GET after its redirects, or the failure that ended it.</summary>
+/// <param name="Status">The status of the last answer; the default when the exchange failed or was refused.</param>
+/// <param name="Body">The body of a 200 answer, else null.</param>
+/// <param name="ETag">The <c>ETag</c> of the answer, or null.</param>
+/// <param name="LastModified">The <c>Last-Modified</c> of the answer, or null.</param>
+/// <param name="RetryAfter">The <c>Retry-After</c> wait before any cap, or null.</param>
+/// <param name="Failure">Why the exchange failed: a redirect over the limit, a refused redirect, a body over the cap, or the type name of a transport error or timeout; null when an answer arrived.</param>
+/// <param name="Refused">True when the before-request hook refused a request.</param>
+public sealed record FetchExchange(HttpStatusCode Status, byte[]? Body, string? ETag, string? LastModified, TimeSpan? RetryAfter, string? Failure = null, bool Refused = false)
+{
+    /// <summary>Gets the exchange of a request that the hook refused.</summary>
+    public static FetchExchange Refusal { get; } = new(default, null, null, null, null, Refused: true);
+
+    /// <summary>Creates a failed exchange.</summary>
+    /// <param name="failure">The failure.</param>
+    /// <returns>The exchange.</returns>
+    public static FetchExchange Fail(string failure) => new(default, null, null, null, null, failure);
+}

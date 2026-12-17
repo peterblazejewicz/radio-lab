@@ -6,14 +6,14 @@ using System.Reflection;
 using System.Text.Json;
 using LabRadio.Contracts;
 
-namespace LabRadio.Director.Host.Storage;
+namespace LabRadio.Shared.Storage;
 
 /// <summary>
 /// Reads a state-root record strictly: the <see cref="RecordJson.Options"/> form, every constructor
 /// parameter present, and no null where the record type does not allow one, in its members or in the elements of its collections. An
 /// incomplete record is a <see cref="JsonException"/>, as malformed JSON is, so each reader handles both the same way.
 /// </summary>
-internal static class StateJson
+public static class StateJson
 {
     /// <summary>Gets the read options: <see cref="RecordJson.Options"/> with required constructor parameters and nullable annotations respected.</summary>
     public static JsonSerializerOptions Options { get; } = CreateOptions();

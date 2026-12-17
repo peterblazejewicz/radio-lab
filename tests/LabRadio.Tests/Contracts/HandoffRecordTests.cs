@@ -185,7 +185,7 @@ public sealed class HandoffRecordTests
         Assert.Equal(expected, json);
     }
 
-    /// <summary>Every fresh-news failure reason has its contract text.</summary>
+    /// <summary>Every segment failure reason has its contract text.</summary>
     [Theory]
     [InlineData(SegmentReason.SpeechUnavailable, "\"speech_unavailable\"")]
     [InlineData(SegmentReason.WriterUnavailable, "\"writer_unavailable\"")]
@@ -194,6 +194,9 @@ public sealed class HandoffRecordTests
     [InlineData(SegmentReason.AllItemsDropped, "\"all_items_dropped\"")]
     [InlineData(SegmentReason.BudgetExhausted, "\"budget_exhausted\"")]
     [InlineData(SegmentReason.ExecutorFailed, "\"executor_failed\"")]
+    [InlineData(SegmentReason.PoolUnavailable, "\"pool_unavailable\"")]
+    [InlineData(SegmentReason.NoCandidates, "\"no_candidates\"")]
+    [InlineData(SegmentReason.EnglishFailed, "\"english_failed\"")]
     public void SegmentReason_EachValue_HasContractText(SegmentReason reason, string expected)
     {
         // Arrange
@@ -204,6 +207,56 @@ public sealed class HandoffRecordTests
 
         // Assert
         Assert.Equal(expected, json);
+    }
+
+    /// <summary>Every segment kind has its contract text.</summary>
+    [Theory]
+    [InlineData(SegmentKind.News, "\"news\"")]
+    [InlineData(SegmentKind.Pairs, "\"pairs\"")]
+    public void SegmentKind_EachValue_HasContractText(SegmentKind kind, string expected)
+    {
+        // Arrange
+        SegmentKind value = kind;
+
+        // Act
+        string json = JsonSerializer.Serialize(value, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(expected, json);
+    }
+
+    /// <summary>A pairs segment result round-trips with a Japanese and an English entry of one pair.</summary>
+    [Fact]
+    public void SegmentResult_PairsRoundTrip_KeepsPairEntries()
+    {
+        // Arrange
+        const string Expected = """{"kind":"pairs","status":"ready","reason":null,"entries":[{"kind":"pair_japanese","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":2.16,"display_text":"invented Japanese placeholder","credit":"Tatoeba, https://tatoeba.example/en/sentences/show/9000001; audio: contributor placeholder, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR","ref_ids":["9000001"]},{"kind":"pair_english","audio_key":"fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210","seconds":2.71,"display_text":"invented English placeholder","credit":"Tatoeba, https://tatoeba.example/en/sentences/show/9000001; audio: contributor placeholder, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR","ref_ids":["9000001"]}]}""";
+
+        // Act
+        SegmentResult result = JsonSerializer.Deserialize<SegmentResult>(Expected, RecordJson.Options)!;
+        string json = JsonSerializer.Serialize(result, RecordJson.Options);
+
+        // Assert
+        Assert.Equal((SegmentKind.Pairs, EntryKind.PairJapanese, EntryKind.PairEnglish), (result.Kind, result.Entries[0].Kind, result.Entries[1].Kind));
+        Assert.Equal(Expected, json);
+    }
+
+    /// <summary>A running order with the Japanese and the English entry of one pair round-trips.</summary>
+    [Fact]
+    public void RunningOrder_PairEntriesRoundTrip_KeepsGainsAndGaps()
+    {
+        // Arrange
+        const string Expected = """{"programme_id":"2026-12-20","start_at":"2026-12-20T07:00:00+00:00","hard_out_at":"2026-12-20T22:00:00+00:00","entries":[{"index":4,"unit":2,"kind":"pair_japanese","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":2.16,"gap_after":3,"gain_db":-9,"display_text":"invented Japanese placeholder","credit":"Tatoeba, https://tatoeba.example/en/sentences/show/9000001; audio: contributor placeholder, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR","ref_ids":["9000001"]},{"index":5,"unit":2,"kind":"pair_english","audio_key":"fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210","seconds":2.71,"gap_after":0.5,"gain_db":0,"display_text":"invented English placeholder","credit":"Tatoeba, https://tatoeba.example/en/sentences/show/9000001; audio: contributor placeholder, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR","ref_ids":["9000001"]}]}""";
+
+        // Act
+        RunningOrder order = JsonSerializer.Deserialize<RunningOrder>(Expected, RecordJson.Options)!;
+        string json = JsonSerializer.Serialize(order, RecordJson.Options);
+
+        // Assert
+        Assert.Equal([EntryKind.PairJapanese, EntryKind.PairEnglish], order.Entries.Select(e => e.Kind));
+        Assert.Equal(3, order.Entries[0].GapAfter);
+        Assert.Equal(-9, order.Entries[0].GainDb);
+        Assert.Equal(Expected, json);
     }
 
     /// <summary>A running order round-trips with its entries, gaps and gain.</summary>
@@ -238,6 +291,8 @@ public sealed class HandoffRecordTests
     [InlineData(EntryKind.NewsItem, "\"news_item\"")]
     [InlineData(EntryKind.SignOff, "\"sign_off\"")]
     [InlineData(EntryKind.Programme, "\"programme\"")]
+    [InlineData(EntryKind.PairJapanese, "\"pair_japanese\"")]
+    [InlineData(EntryKind.PairEnglish, "\"pair_english\"")]
     public void EntryKind_EachValue_HasContractText(EntryKind kind, string expected)
     {
         // Arrange
@@ -318,6 +373,7 @@ public sealed class HandoffRecordTests
     [InlineData(AsRunReason.UnitIncomplete, "\"unit_incomplete\"")]
     [InlineData(AsRunReason.Shutdown, "\"shutdown\"")]
     [InlineData(AsRunReason.PlayerFailed, "\"player_failed\"")]
+    [InlineData(AsRunReason.ContentOmitted, "\"content_omitted\"")]
     public void AsRunReason_EachValue_HasContractText(AsRunReason reason, string expected)
     {
         // Arrange

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
-using LabRadio.Director.Host.Playout;
+using LabRadio.Shared.Processes;
 
 namespace LabRadio.Tests.Fakes;
 

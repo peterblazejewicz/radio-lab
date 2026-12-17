@@ -1,9 +1,9 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using LabRadio.Director.Host.Source;
+using LabRadio.Shared.Fetch;
 
-namespace LabRadio.Tests.Source;
+namespace LabRadio.Tests.Shared.Fetch;
 
 /// <summary>Tests for the robots.txt parser (RFC 9309).</summary>
 public sealed class RobotsTxtTests

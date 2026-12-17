@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 
 namespace LabRadio.Director.Host.Playout;
 
@@ -27,17 +28,35 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
     public IReadOnlySet<string> ProgrammeIds() =>
         this.ReadAll().Select(r => r.ProgrammeId).ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>Gets the item ids that any run played: the ref ids of <c>ended</c> records with outcome <c>played</c>.</summary>
+    /// <summary>Gets the item ids that any run played: the ref ids of <c>ended</c> <c>news_item</c> records with outcome <c>played</c>.</summary>
     /// <returns>The item ids.</returns>
-    public IReadOnlySet<string> PlayedItemIds() => Played(this.ReadAll());
+    public IReadOnlySet<string> PlayedItemIds() => Played(this.ReadAll(), EntryKind.NewsItem).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Gets the aired item ids: the item ids that a scheduled programme played; a development run's plays do not count.</summary>
     /// <returns>The item ids.</returns>
     public IReadOnlySet<string> AiredItemIds() =>
-        Played(this.ReadAll().Where(r => !Programme.ProgrammeIds.IsDevelopment(r.ProgrammeId)));
+        Played(Scheduled(this.ReadAll()), EntryKind.NewsItem).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
 
-    private static HashSet<string> Played(IEnumerable<AsRunEntry> records) =>
-        records.Where(r => r.Event == AsRunEvent.Ended && r.Outcome == AsRunOutcome.Played).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
+    /// <summary>
+    /// Gets the airings of each pair: the <c>ended</c> <c>pair_japanese</c> records with outcome <c>played</c>, per ref id. The English
+    /// entry of a pair is not counted, so a pair aired with its Japanese clip alone counts as one airing too.
+    /// </summary>
+    /// <param name="scheduledOnly">True to count scheduled programmes only; false to count every run, development runs included.</param>
+    /// <returns>The count per pair id; a pair with no airing is absent.</returns>
+    public IReadOnlyDictionary<string, int> PairAirings(bool scheduledOnly)
+    {
+        IEnumerable<AsRunEntry> records = this.ReadAll();
+        return Played(scheduledOnly ? Scheduled(records) : records, EntryKind.PairJapanese)
+            .SelectMany(r => r.RefIds)
+            .CountBy(id => id, StringComparer.Ordinal)
+            .ToDictionary(StringComparer.Ordinal);
+    }
+
+    private static IEnumerable<AsRunEntry> Scheduled(IEnumerable<AsRunEntry> records) =>
+        records.Where(r => !Programme.ProgrammeIds.IsDevelopment(r.ProgrammeId));
+
+    private static IEnumerable<AsRunEntry> Played(IEnumerable<AsRunEntry> records, EntryKind kind) =>
+        records.Where(r => r.Event == AsRunEvent.Ended && r.Outcome == AsRunOutcome.Played && r.Kind == kind);
 
     private IReadOnlyList<AsRunEntry> ReadAll() => JsonLines.Read<AsRunEntry>(paths.AsRun, logger);
 }

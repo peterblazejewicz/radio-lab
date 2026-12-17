@@ -3,18 +3,14 @@
 
 using System.Text.Json;
 using LabRadio.Contracts;
-using LabRadio.Director.Host.Speech;
-using LabRadio.Director.Host.Storage;
-using Microsoft.Extensions.Logging.Abstractions;
+using LabRadio.Shared.Storage;
 
-namespace LabRadio.Tests.Storage;
+namespace LabRadio.Tests.Shared.Storage;
 
-/// <summary>Tests for the atomic JSON write and the start-up clean-up of the state root.</summary>
+/// <summary>Tests for the atomic JSON write.</summary>
 public sealed class AtomicFileTests : IDisposable
 {
     private const string ItemsFile = "items.json";
-    private const string SourceFolder = "source";
-    private const string FeedId = "mainichi-en";
     private const string NewsFolder = "news";
     private const string BriefFile = "brief.json";
 
@@ -36,6 +32,40 @@ public sealed class AtomicFileTests : IDisposable
         // Assert
         Assert.Equal(new Brief("a", "b"), await AtomicFile.ReadJsonAsync<Brief>(path, TestContext.Current.CancellationToken));
         Assert.False(File.Exists(path + ".tmp"));
+    }
+
+    /// <summary>A root that does not exist is left alone and does not throw.</summary>
+    [Fact]
+    public void DeleteTempFiles_MissingRoot_DoesNothing()
+    {
+        // Arrange
+        string root = Path.Combine(this._folder, "missing");
+
+        // Act
+        AtomicFile.DeleteTempFiles(root);
+
+        // Assert
+        Assert.False(Directory.Exists(root));
+    }
+
+    /// <summary>A nested <c>*.tmp</c> file is deleted and a file of another extension is kept.</summary>
+    [Fact]
+    public void DeleteTempFiles_NestedTempAndOtherFile_DeletesOnlyTheTempFile()
+    {
+        // Arrange
+        string nested = Path.Combine(this._folder, NewsFolder, "deep");
+        Directory.CreateDirectory(nested);
+        string temp = Path.Combine(nested, "brief.json.tmp");
+        string kept = Path.Combine(nested, BriefFile);
+        File.WriteAllText(temp, "x");
+        File.WriteAllText(kept, "x");
+
+        // Act
+        AtomicFile.DeleteTempFiles(this._folder);
+
+        // Assert
+        Assert.False(File.Exists(temp));
+        Assert.True(File.Exists(kept));
     }
 
     /// <summary>
@@ -114,46 +144,5 @@ public sealed class AtomicFileTests : IDisposable
         // Assert
         Assert.Equal(Path.Combine(this._folder, "items.json.tmp"), written);
         Assert.Equal("{}", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
-    }
-
-    /// <summary>
-    /// At start-up every <c>*.tmp</c> file of the state root and every <c>*.part</c> file of the audio folder is deleted; other files
-    /// stay, an item store renamed aside included.
-    /// </summary>
-    [Fact]
-    public async Task StartAsync_TempAndPartFiles_AreDeletedAndOtherFilesStayAsync()
-    {
-        // Arrange
-        StateRootPaths paths = new(this._folder);
-        Directory.CreateDirectory(paths.Audio);
-        Directory.CreateDirectory(Path.Combine(this._folder, NewsFolder));
-        Directory.CreateDirectory(Path.Combine(this._folder, SourceFolder, FeedId));
-        string[] deleted =
-        [
-            Path.Combine(this._folder, NewsFolder, "last-good-bulletin.json.tmp"),
-            Path.Combine(this._folder, "top.json.tmp"),
-            Path.Combine(paths.Audio, new string('e', 64) + ".part"),
-        ];
-        string[] kept =
-        [
-            Path.Combine(this._folder, NewsFolder, "last-good-bulletin.json"),
-            Path.Combine(paths.Audio, new string('e', 64) + ".wav"),
-            Path.Combine(this._folder, SourceFolder, FeedId, ItemsFile + ".bad-20261215T030405678Z"),
-        ];
-        foreach (string file in deleted.Concat(kept))
-        {
-            await File.WriteAllBytesAsync(file, [1], TestContext.Current.CancellationToken);
-        }
-
-        using HttpClient http = new();
-        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
-        TempFileCleanup cleanup = new(paths, downloader);
-
-        // Act
-        await cleanup.StartAsync(TestContext.Current.CancellationToken);
-
-        // Assert
-        Assert.All(deleted, file => Assert.False(File.Exists(file), file));
-        Assert.All(kept, file => Assert.True(File.Exists(file), file));
     }
 }

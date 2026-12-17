@@ -20,6 +20,8 @@ public sealed class ProgrammeSettingsTests : IDisposable
     private const string RunningOrderBudgetKey = "LabRadio:Programme:RunningOrderBudget";
     private const string MinimumLengthKey = "LabRadio:Programme:MinimumLength";
     private const string EntryGapKey = "LabRadio:Programme:EntryGap";
+    private const string PairsBudgetKey = "LabRadio:Programme:PairsBudget";
+    private const string PairPauseKey = "LabRadio:Programme:PairPause";
     private const string SyncWaitKey = "LabRadio:Clock:SyncWait";
     private const string SyncPollIntervalKey = "LabRadio:Clock:SyncPollInterval";
     private const string HealthWaitKey = "LabRadio:Writer:HealthWait";
@@ -144,14 +146,47 @@ public sealed class ProgrammeSettingsTests : IDisposable
         Assert.Contains(namedKey, Assert.Single(errors), StringComparison.Ordinal);
     }
 
-    /// <summary>A preparation lead equal to the news budget plus the running-order budget breaks the budget-sum invariant.</summary>
+    /// <summary>A missing pairs budget stops start-up with exit 78 and one line that names the key, never a value.</summary>
+    [Fact]
+    public async Task Start_PairsBudgetMissing_Exits78AndNamesKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values.Remove(PairsBudgetKey);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(PairsBudgetKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A missing pair pause stops start-up with exit 78 and one line that names the key, never a value.</summary>
+    [Fact]
+    public async Task Start_PairPauseMissing_Exits78AndNamesKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values.Remove(PairPauseKey);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(PairPauseKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A preparation lead equal to the news, pairs and running-order budgets together breaks the budget-sum invariant.</summary>
     [Fact]
     public async Task Start_PreparationLeadEqualToBudgetSum_Exits78AndNamesKeyAsync()
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
-        values[PreparationLeadKey] = "00:13:00";
+        values[PreparationLeadKey] = "00:15:00";
         values[NewsBudgetKey] = "00:10:00";
+        values[PairsBudgetKey] = "00:02:00";
         values[RunningOrderBudgetKey] = "00:03:00";
 
         // Act
@@ -160,6 +195,75 @@ public sealed class ProgrammeSettingsTests : IDisposable
         // Assert
         Assert.Equal(ConfigExitCode, exitCode);
         Assert.Contains(PreparationLeadKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A preparation lead one second above the news, pairs and running-order budgets together starts.</summary>
+    [Fact]
+    public async Task Start_PreparationLeadAboveBudgetSum_StartsAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v =>
+            {
+                v[PreparationLeadKey] = "00:15:01";
+                v[NewsBudgetKey] = "00:10:00";
+                v[PairsBudgetKey] = "00:02:00";
+                v[RunningOrderBudgetKey] = "00:03:00";
+            }).ConfigureAwait(true);
+
+        // Act
+        ProgrammeSettings settings = host.Services.GetRequiredService<IOptions<ProgrammeSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds((15 * 60) + 1), settings.PreparationLead);
+    }
+
+    /// <summary>Each pairs value out of its range, or a pairs budget not above the speech call budget, stops start-up and names the key.</summary>
+    [Theory]
+    [InlineData(PairsBudgetKey, "00:00:29")]
+    [InlineData(PairsBudgetKey, "00:30:01")]
+    [InlineData(PairsBudgetKey, "00:00:30")]
+    [InlineData(PairPauseKey, "00:00:10.001")]
+    [InlineData(PairPauseKey, "3")]
+    public async Task Start_InvalidPairsValue_Exits78AndNamesOnlyKeyAsync(string key, string value)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[key] = value;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(key, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>The range limits of the pairs budget and the pair pause are accepted and read.</summary>
+    /// <param name="changes">The changed values, <c>key=value</c> pairs separated by <c>;</c>.</param>
+    /// <param name="pairsBudgetSeconds">The expected pairs budget in seconds.</param>
+    /// <param name="pairPauseSeconds">The expected pair pause in seconds.</param>
+    [Theory]
+    [InlineData(PairsBudgetKey + "=00:00:30;" + CallBudgetKey + "=00:00:20;" + PairPauseKey + "=00:00:00", 30, 0)]
+    [InlineData(PairsBudgetKey + "=00:30:00;" + PreparationLeadKey + "=01:00:00;" + PairPauseKey + "=00:00:10", 1800, 10)]
+    public async Task Start_PairsLimitValues_AreAcceptedAndReadAsync(string changes, int pairsBudgetSeconds, int pairPauseSeconds)
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v => Apply(v, changes)).ConfigureAwait(true);
+
+        // Act
+        ProgrammeSettings settings = host.Services.GetRequiredService<IOptions<ProgrammeSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds(pairsBudgetSeconds), settings.PairsBudget);
+        Assert.Equal(TimeSpan.FromSeconds(pairPauseSeconds), settings.PairPause);
     }
 
     /// <summary>The boundary values of every check are accepted and read.</summary>
@@ -177,8 +281,9 @@ public sealed class ProgrammeSettingsTests : IDisposable
                 v[SlotTimeKey] = "06:00";
                 v[OnAirEndKey] = "06:10";
                 v[MinimumLengthKey] = "00:10:00";
-                v[PreparationLeadKey] = "00:13:00.001";
+                v[PreparationLeadKey] = "00:15:00.001";
                 v[NewsBudgetKey] = "00:10:00";
+                v[PairsBudgetKey] = "00:02:00";
                 v[RunningOrderBudgetKey] = "00:03:00";
                 v[HealthWaitKey] = "00:09:59.999";
                 v[EntryGapKey] = "00:00:05";
@@ -195,7 +300,7 @@ public sealed class ProgrammeSettingsTests : IDisposable
         Assert.Equal(new TimeOnly(6, 10), settings.OnAirEnd);
         Assert.Equal(new TimeOnly(6, 0), settings.SlotTime);
         Assert.Equal(TimeSpan.FromMinutes(10), settings.MinimumLength);
-        Assert.Equal(TimeSpan.FromMilliseconds((13 * 60 * 1000) + 1), settings.PreparationLead);
+        Assert.Equal(TimeSpan.FromMilliseconds((15 * 60 * 1000) + 1), settings.PreparationLead);
         Assert.Equal(TimeSpan.FromMinutes(10), settings.NewsBudget);
         Assert.Equal(TimeSpan.FromMinutes(3), settings.RunningOrderBudget);
         Assert.Equal(TimeSpan.FromSeconds(5), settings.EntryGap);
@@ -203,7 +308,7 @@ public sealed class ProgrammeSettingsTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(1), settings.SyncPollInterval);
     }
 
-    private static void Apply(Dictionary<string, string?> values, string changes)
+    private static void Apply(IDictionary<string, string?> values, string changes)
     {
         foreach (string pair in changes.Split(';'))
         {

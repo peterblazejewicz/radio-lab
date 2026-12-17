@@ -20,6 +20,9 @@ internal sealed class PlayoutSettings
     /// <summary>Configuration key of the gain of speech entries in dB.</summary>
     public const string SpeechGainKey = "LabRadio:Playback:Gain:Speech";
 
+    /// <summary>Configuration key of the gain of the Japanese Tatoeba clips in dB.</summary>
+    public const string TatoebaGainKey = "LabRadio:Playback:Gain:Tatoeba";
+
     private const double MinGainDb = -40;
     private const double MaxGainDb = 0;
 
@@ -37,6 +40,9 @@ internal sealed class PlayoutSettings
     /// <summary>Gets the gain of speech entries (−40 to 0 dB; a positive value stops start-up).</summary>
     public double SpeechGainDb { get; private set; }
 
+    /// <summary>Gets the gain of the Japanese Tatoeba clips (−40 to 0 dB; a positive value stops start-up).</summary>
+    public double TatoebaGainDb { get; private set; }
+
     /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The failure messages; empty when every setting is valid.</returns>
@@ -47,16 +53,20 @@ internal sealed class PlayoutSettings
         this.ProbeInterval = DirectorSettings.ReadDuration(configuration, ProbeIntervalKey, s_minProbeInterval, s_maxProbeInterval, failures) ?? default;
         this.IdleGapLimit = DirectorSettings.ReadDuration(configuration, IdleGapLimitKey, s_minIdleGapLimit, s_maxIdleGapLimit, failures) ?? default;
 
-        if (double.TryParse(configuration[SpeechGainKey], NumberStyles.Float, CultureInfo.InvariantCulture, out double gain)
+        this.SpeechGainDb = ReadGain(configuration, SpeechGainKey, failures) ?? default;
+        this.TatoebaGainDb = ReadGain(configuration, TatoebaGainKey, failures) ?? default;
+        return failures;
+    }
+
+    private static double? ReadGain(IConfiguration configuration, string key, List<string> failures)
+    {
+        if (double.TryParse(configuration[key], NumberStyles.Float, CultureInfo.InvariantCulture, out double gain)
             && gain is >= MinGainDb and <= MaxGainDb)
         {
-            this.SpeechGainDb = gain;
-        }
-        else
-        {
-            failures.Add($"{SpeechGainKey} is missing or not a number of dB from {MinGainDb} to {MaxGainDb}; a positive gain is refused.");
+            return gain;
         }
 
-        return failures;
+        failures.Add($"{key} is missing or not a number of dB from {MinGainDb} to {MaxGainDb}; a positive gain is refused.");
+        return null;
     }
 }

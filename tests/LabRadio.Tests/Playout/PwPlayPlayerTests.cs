@@ -3,6 +3,7 @@
 
 using System.Buffers.Binary;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Shared.Processes;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.ServiceDefaults;
 using Microsoft.Extensions.Logging.Abstractions;

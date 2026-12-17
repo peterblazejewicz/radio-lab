@@ -13,6 +13,7 @@ SPDX-License-Identifier: Apache-2.0
   <ItemGroup>
     <ProjectReference Include="..\LabRadio.Contracts\LabRadio.Contracts.csproj" />
     <ProjectReference Include="..\LabRadio.ServiceDefaults\LabRadio.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\LabRadio.Shared\LabRadio.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Gate/Data/stop-list.txt" LogicalName="LabRadio.Director.Host.Gate.Data.stop-list.txt" />

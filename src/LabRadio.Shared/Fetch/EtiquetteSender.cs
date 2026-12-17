@@ -1,0 +1,123 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Net;
+
+namespace LabRadio.Shared.Fetch;
+
+/// <summary>
+/// Sends one GET under the fetch etiquette and follows redirects by hand: a redirect over the limit, to another host or to a
+/// non-<c>https</c> URL is a failure; a 200 body is read under the size cap. Each request, its headers and its body, ends at the
+/// request timeout on the time provider. A hook runs before every request, each redirect hop included; it may wait, count or refuse.
+/// </summary>
+/// <param name="http">The client; it follows no redirect itself.</param>
+/// <param name="time">The clock of the request timeout and of a <c>Retry-After</c> date.</param>
+/// <param name="userAgent">The User-Agent of every request.</param>
+/// <param name="redirectLimit">The most redirects followed.</param>
+/// <param name="maxBodyBytes">The most bytes of a body, counted after any decompression.</param>
+/// <param name="requestTimeout">The time limit of each request.</param>
+public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string userAgent, int redirectLimit, int maxBodyBytes, TimeSpan requestTimeout)
+{
+    private const string UserAgentHeader = "User-Agent";
+    private const string LastModifiedHeader = "Last-Modified";
+    private const string RedirectLimitFailure = "redirect_limit";
+    private const string RedirectRefusedFailure = "redirect_refused";
+    private const string BodyTooLargeFailure = "body_too_large";
+    private const int ReadBufferBytes = 81920;
+
+    /// <summary>Sends one GET and follows its redirects.</summary>
+    /// <param name="url">The URL; a redirect must stay on its host.</param>
+    /// <param name="headers">Further request headers, sent on every request.</param>
+    /// <param name="beforeRequest">Runs before every request; false refuses it and ends the exchange.</param>
+    /// <param name="cancellationToken">The caller's token; its cancellation is thrown, not returned as a failure.</param>
+    /// <returns>The exchange.</returns>
+    public async Task<FetchExchange> SendAsync(Uri url, IEnumerable<KeyValuePair<string, string>> headers, Func<CancellationToken, Task<bool>> beforeRequest, CancellationToken cancellationToken)
+    {
+        Uri current = url;
+        for (int hops = 0; ; hops++)
+        {
+            if (!await beforeRequest(cancellationToken).ConfigureAwait(false))
+            {
+                return FetchExchange.Refusal;
+            }
+
+            using HttpRequestMessage request = new(HttpMethod.Get, current);
+            request.Headers.TryAddWithoutValidation(UserAgentHeader, userAgent);
+            foreach ((string name, string value) in headers)
+            {
+                request.Headers.TryAddWithoutValidation(name, value);
+            }
+
+            using CancellationTokenSource timeout = new(requestTimeout, time);
+            using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+            try
+            {
+                using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, bounded.Token).ConfigureAwait(false);
+                if (IsRedirect(response.StatusCode))
+                {
+                    Uri? location = response.Headers.Location;
+                    Uri? next = location is null ? null : location.IsAbsoluteUri ? location : new Uri(current, location);
+                    if (hops + 1 > redirectLimit)
+                    {
+                        return FetchExchange.Fail(RedirectLimitFailure);
+                    }
+
+                    if (next is null || next.Scheme != Uri.UriSchemeHttps || !string.Equals(next.Host, url.Host, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return FetchExchange.Fail(RedirectRefusedFailure);
+                    }
+
+                    current = next;
+                    continue;
+                }
+
+                byte[]? body = null;
+                if (response.StatusCode == HttpStatusCode.OK)
+                {
+                    body = await this.ReadBodyAsync(response.Content, bounded.Token).ConfigureAwait(false);
+                    if (body is null)
+                    {
+                        return FetchExchange.Fail(BodyTooLargeFailure);
+                    }
+                }
+
+                return new FetchExchange(
+                    response.StatusCode,
+                    body,
+                    response.Headers.ETag?.ToString(),
+                    response.Content.Headers.TryGetValues(LastModifiedHeader, out IEnumerable<string>? values) ? values.FirstOrDefault() : null,
+                    RetryAfter.Read(response.Headers.RetryAfter, time.GetUtcNow()));
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or IOException)
+            {
+                return FetchExchange.Fail(ex.GetType().Name);
+            }
+        }
+    }
+
+    private static bool IsRedirect(HttpStatusCode status) =>
+        status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
+
+    /// <summary>Reads a body, counting decompressed bytes; null when it is over the size cap.</summary>
+    private async Task<byte[]?> ReadBodyAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
+        {
+            using MemoryStream copy = new();
+            byte[] buffer = new byte[ReadBufferBytes];
+            int read;
+            while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                if (copy.Length + read > maxBodyBytes)
+                {
+                    return null;
+                }
+
+                copy.Write(buffer, 0, read);
+            }
+
+            return copy.ToArray();
+        }
+    }
+}

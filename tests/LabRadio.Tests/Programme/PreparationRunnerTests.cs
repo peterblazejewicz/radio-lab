@@ -248,6 +248,7 @@ public sealed class PreparationRunnerTests
         {
             v[DirectorSettings.CallBudgetKey] = "00:01:30";
             v[DirectorSettings.DownloadTimeoutKey] = "00:01:00";
+            v[ProgrammeSettings.PairsBudgetKey] = "00:01:31";
         });
         rig.Speech.CardHangs = true;
         Task<ProgrammeOutcome> run = rig.RunAsync();

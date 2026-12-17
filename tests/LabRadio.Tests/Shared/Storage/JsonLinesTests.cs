@@ -3,10 +3,10 @@
 
 using System.Text;
 using LabRadio.Contracts;
-using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Support;
 
-namespace LabRadio.Tests.Storage;
+namespace LabRadio.Tests.Shared.Storage;
 
 /// <summary>Tests for the JSON and JSONL rules of the state root.</summary>
 public sealed class JsonLinesTests : IDisposable

@@ -57,4 +57,10 @@ public enum EntryKind
 
     /// <summary>The whole programme; as-run programme-level records only.</summary>
     Programme,
+
+    /// <summary>The Japanese clip of a sentence pair.</summary>
+    PairJapanese,
+
+    /// <summary>The spoken English sentence of a sentence pair.</summary>
+    PairEnglish,
 }

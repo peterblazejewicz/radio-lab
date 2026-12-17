@@ -3,11 +3,12 @@
 
 using System.Text.Json;
 using LabRadio.Contracts;
+using Microsoft.Extensions.Logging;
 
-namespace LabRadio.Director.Host.Storage;
+namespace LabRadio.Shared.Storage;
 
 /// <summary>Appends and reads JSONL files of the state root. One writer per file.</summary>
-internal static class JsonLines
+public static class JsonLines
 {
     private const byte NewLine = (byte)'\n';
 

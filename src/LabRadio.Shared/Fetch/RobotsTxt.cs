@@ -1,7 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-namespace LabRadio.Director.Host.Source;
+namespace LabRadio.Shared.Fetch;
 
 /// <summary>
 /// A robots.txt parser after RFC 9309: groups of consecutive <c>user-agent</c> lines; the groups for the product
@@ -10,7 +10,7 @@ namespace LabRadio.Director.Host.Source;
 /// the token wins even with no rules. Any rule line, also one with an empty pattern, ends the run of <c>user-agent</c> lines. A leading
 /// byte order mark, comments, unknown lines, rules outside a group and empty patterns are ignored.
 /// </summary>
-internal sealed class RobotsTxt
+public sealed class RobotsTxt
 {
     private const string AnyAgent = "*";
     private const string UserAgentKey = "user-agent";

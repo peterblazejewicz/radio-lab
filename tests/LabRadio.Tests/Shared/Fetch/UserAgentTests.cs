@@ -1,9 +1,9 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using LabRadio.Director.Host.Source;
+using LabRadio.Shared.Fetch;
 
-namespace LabRadio.Tests.Source;
+namespace LabRadio.Tests.Shared.Fetch;
 
 /// <summary>Tests for the User-Agent of the fetch etiquette, including an unset info URL.</summary>
 public sealed class UserAgentTests
@@ -16,7 +16,7 @@ public sealed class UserAgentTests
         Version version = new(1, 2, 3, 4);
 
         // Act
-        string agent = FetchEtiquette.UserAgent(version, infoUrl: null);
+        string agent = UserAgent.Format(version, infoUrl: null);
 
         // Assert
         Assert.Equal("LabRadio/1.2.3", agent);
@@ -30,7 +30,7 @@ public sealed class UserAgentTests
         Version version = new(0, 4, 0);
 
         // Act
-        string agent = FetchEtiquette.UserAgent(version, new Uri("https://info.example/radio"));
+        string agent = UserAgent.Format(version, new Uri("https://info.example/radio"));
 
         // Assert
         Assert.Equal("LabRadio/0.4.0 (+https://info.example/radio)", agent);

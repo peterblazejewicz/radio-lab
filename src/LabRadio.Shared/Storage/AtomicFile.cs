@@ -4,10 +4,10 @@
 using System.Text.Json;
 using LabRadio.Contracts;
 
-namespace LabRadio.Director.Host.Storage;
+namespace LabRadio.Shared.Storage;
 
 /// <summary>Writes a JSON file of the state root atomically: <c>&lt;name&gt;.tmp</c> in the same folder, flush to disk, rename.</summary>
-internal static class AtomicFile
+public static class AtomicFile
 {
     /// <summary>The extension of the temporary file; such files are deleted at start-up.</summary>
     internal const string TempExtension = ".tmp";
@@ -30,6 +30,19 @@ internal static class AtomicFile
         }
 
         File.Move(temp, path, overwrite: true);
+    }
+
+    /// <summary>Deletes every <c>*.tmp</c> file under a root, left by writes that were cut before the rename.</summary>
+    /// <param name="root">The root folder; nothing happens when it does not exist.</param>
+    public static void DeleteTempFiles(string root)
+    {
+        if (Directory.Exists(root))
+        {
+            foreach (string temp in Directory.EnumerateFiles(root, "*" + TempExtension, SearchOption.AllDirectories))
+            {
+                File.Delete(temp);
+            }
+        }
     }
 
     /// <summary>Writes a value as JSON with <see cref="RecordJson.Options"/>, atomically.</summary>
