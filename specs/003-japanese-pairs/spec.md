@@ -16,7 +16,7 @@ out and as-run) keep passing with the pairs unit added.
 **Input**: User description: "feature 003 for M2 row of lab-radio proposal"
 
 Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio")
-2.9.9, §3.2 ("Japanese segment", "Japanese on air", "Pair selection"), §3.3 ("Cadence",
+2.9.11, §3.2 ("Japanese segment", "Japanese on air", "Pair selection"), §3.3 ("Cadence",
 "Programme order", "Air time", "Segment fallback", "Levels"), §3.5 ("Workflow shape", "As-run
 log"), §4.2, §5.2 ("Pairs", "Running order"), §5.4 (`PairRecord`, `RunningOrder`), §8 (M2 row),
 §11.2, §11.3 and §12. M2 builds on the M1 specification
@@ -55,6 +55,7 @@ topic matching of pairs to the news (after v1); more news feeds and a developmen
   while a run lasts, as M1 FR-002 reads it daily (FR-003, SC-010 case 4).
 - Q: Does FR-023 name the import's required settings? → A: Yes: the clip host, the redirect
   limit, the size cap and the loudness floor; a missing value stops the import (FR-023, SC-013).
+  The plan (2026-12-17) adds the request timeout, the FFmpeg path and the import's state root.
 - Q: When fewer than 5 pairs have the fewest airings, which pairs fill the 5? → A: Every pair with
   the fewest airings is chosen; the seeded shuffle fills only the remaining places from the next
   airing count (FR-009, SC-004 case 2, SC-005).
@@ -392,7 +393,8 @@ Configuration, records and tests:
 
 - **FR-023**: The new required settings of the director are the pairs budget, the pair pause and
   the Tatoeba gain (M1 FR-039, required settings). The import's required settings are the clip
-  host, the redirect limit, the size cap and the loudness floor; a missing or invalid value MUST
+  host, the redirect limit, the size cap, the loudness floor, the request timeout, the FFmpeg path
+  and the import's state root; a missing or invalid value MUST
   stop the import before its first request and name the setting. The start-up budget-sum check of M1 FR-036 MUST become: the
   preparation lead exceeds the news budget plus the pairs budget plus the
   `RunningOrderExecutor` budget. The values that lab-radio fixes are policy constants in code: 5
