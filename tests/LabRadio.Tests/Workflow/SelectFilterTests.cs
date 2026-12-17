@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
@@ -132,8 +133,8 @@ public sealed class SelectFilterTests : IDisposable
         // Arrange
         await this.StoreAsync(Item("played", "Played before"), Item("skipped", "Skipped before"), Item("new", "Never aired"));
         string asRun = new StateRootPaths(this._stateRoot).AsRun;
-        await JsonLines.AppendAsync(asRun, Record("https://news.example/played", AsRunOutcome.Played, null), TestContext.Current.CancellationToken);
-        await JsonLines.AppendAsync(asRun, Record("https://news.example/skipped", AsRunOutcome.Skipped, AsRunReason.HardOut), TestContext.Current.CancellationToken);
+        await JsonLines.AppendAsync(asRun, Record("2026-12-14", "https://news.example/played", AsRunOutcome.Played, null), TestContext.Current.CancellationToken);
+        await JsonLines.AppendAsync(asRun, Record("2026-12-14", "https://news.example/skipped", AsRunOutcome.Skipped, AsRunReason.HardOut), TestContext.Current.CancellationToken);
 
         // Act
         SelectedItems selected = await this.SelectAsync();
@@ -142,13 +143,75 @@ public sealed class SelectFilterTests : IDisposable
         Assert.Equal(["Skipped before", "Never aired"], selected.Items.Select(i => i.Title));
     }
 
+    /// <summary>For a scheduled programme, an item that only a development run played is kept.</summary>
+    [Fact]
+    public async Task HandleAsync_ScheduledRun_KeepsAnItemOnlyADevelopmentRunPlayedAsync()
+    {
+        // Arrange
+        await this.StoreAsync(Item("development", "Played in development"), Item("scheduled", "Played on schedule"));
+        string asRun = new StateRootPaths(this._stateRoot).AsRun;
+        await JsonLines.AppendAsync(asRun, Record("2026-12-14.1", "https://news.example/development", AsRunOutcome.Played, null), TestContext.Current.CancellationToken);
+        await JsonLines.AppendAsync(asRun, Record("2026-12-14", "https://news.example/scheduled", AsRunOutcome.Played, null), TestContext.Current.CancellationToken);
+
+        // Act
+        SelectedItems selected = await this.SelectAsync();
+
+        // Assert
+        Assert.Equal(["Played in development"], selected.Items.Select(i => i.Title));
+    }
+
+    /// <summary>
+    /// A development run drops no item as aired: the items that no run has aired come first, then the aired ones, each group
+    /// newest first.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_DevelopmentRun_PutsItemsNoRunAiredFirstThenReAirsAsync()
+    {
+        // Arrange
+        await this.StoreAsync(
+            Item("scheduled", "Aired on schedule", published: s_now.AddMinutes(-5)),
+            Item("development", "Aired in development", published: s_now.AddMinutes(-10)),
+            Item("older", "Never aired, older", published: s_now.AddMinutes(-40)),
+            Item("newer", "Never aired, newer", published: s_now.AddMinutes(-20)));
+        string asRun = new StateRootPaths(this._stateRoot).AsRun;
+        await JsonLines.AppendAsync(asRun, Record("2026-12-14", "https://news.example/scheduled", AsRunOutcome.Played, null), TestContext.Current.CancellationToken);
+        await JsonLines.AppendAsync(asRun, Record("2026-12-14.1", "https://news.example/development", AsRunOutcome.Played, null), TestContext.Current.CancellationToken);
+
+        // Act
+        SelectedItems selected = await this.SelectAsync(s_start with { ProgrammeId = "2026-12-15.1" });
+
+        // Assert
+        Assert.Equal(["Never aired, newer", "Never aired, older", "Aired on schedule", "Aired in development"], selected.Items.Select(i => i.Title));
+    }
+
+    /// <summary>A development run sends at most 8 items in all: the 7 that no run has aired, then the newest aired one.</summary>
+    [Fact]
+    public async Task HandleAsync_DevelopmentRunWithTenItems_SendsEightAsync()
+    {
+        // Arrange
+        List<FeedItem> items = [.. Enumerable.Range(1, 3).Select(i => Item("aired" + i.ToString(CultureInfo.InvariantCulture), "Aired " + i.ToString(CultureInfo.InvariantCulture), published: s_now.AddMinutes(-i)))];
+        items.AddRange(Enumerable.Range(1, 7).Select(i => Item("new" + i.ToString(CultureInfo.InvariantCulture), "New " + i.ToString(CultureInfo.InvariantCulture), published: s_now.AddMinutes(-10 - i))));
+        await this.StoreAsync([.. items]);
+        string asRun = new StateRootPaths(this._stateRoot).AsRun;
+        foreach (int i in Enumerable.Range(1, 3))
+        {
+            await JsonLines.AppendAsync(asRun, Record("2026-12-14", "https://news.example/aired" + i.ToString(CultureInfo.InvariantCulture), AsRunOutcome.Played, null), TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        SelectedItems selected = await this.SelectAsync(s_start with { ProgrammeId = "2026-12-15.1" });
+
+        // Assert
+        Assert.Equal(["New 1", "New 2", "New 3", "New 4", "New 5", "New 6", "New 7", "Aired 1"], selected.Items.Select(i => i.Title));
+    }
+
     /// <summary>At most 8 items are sent, in order, after the filters.</summary>
     [Fact]
     public async Task HandleAsync_TenOwnItemsAndWireCopy_SendsTheEightNewestOwnItemsAsync()
     {
         // Arrange
         List<FeedItem> items = [Item("wire", "Newest but wire (Reuters)", published: s_now)];
-        items.AddRange(Enumerable.Range(1, 10).Select(i => Item("own" + i.ToString("00", System.Globalization.CultureInfo.InvariantCulture), "Own " + i.ToString("00", System.Globalization.CultureInfo.InvariantCulture), published: s_now.AddMinutes(-i))));
+        items.AddRange(Enumerable.Range(1, 10).Select(i => Item("own" + i.ToString("00", CultureInfo.InvariantCulture), "Own " + i.ToString("00", CultureInfo.InvariantCulture), published: s_now.AddMinutes(-i))));
         await this.StoreAsync([.. items]);
 
         // Act
@@ -232,12 +295,14 @@ public sealed class SelectFilterTests : IDisposable
     private static FeedItem Dated(string key, string title, DateTimeOffset? published, DateTimeOffset fetched) =>
         new("https://news.example/" + key, FeedId, "The Mainichi", title, "An invented lead.", published, fetched, "https://news.example/" + key);
 
-    private static AsRunEntry Record(string itemId, AsRunOutcome outcome, AsRunReason? reason) =>
-        new("2026-12-14", 3, AsRunEvent.Ended, EntryKind.NewsItem, [itemId], s_now.AddDays(-1), s_now.AddDays(-1), outcome, reason);
+    private static AsRunEntry Record(string programmeId, string itemId, AsRunOutcome outcome, AsRunReason? reason) =>
+        new(programmeId, 3, AsRunEvent.Ended, EntryKind.NewsItem, [itemId], s_now.AddDays(-1), s_now.AddDays(-1), outcome, reason);
 
     private Task StoreAsync(params FeedItem[] items) =>
         new ItemStore(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, items, TestContext.Current.CancellationToken);
 
-    private async Task<SelectedItems> SelectAsync() =>
-        await TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_now)).HandleAsync(s_start, new FakeWorkflowContext(), TestContext.Current.CancellationToken).ConfigureAwait(false);
+    private Task<SelectedItems> SelectAsync() => this.SelectAsync(s_start);
+
+    private async Task<SelectedItems> SelectAsync(PrepareProgramme message) =>
+        await TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_now)).HandleAsync(message, new FakeWorkflowContext(), TestContext.Current.CancellationToken).ConfigureAwait(false);
 }

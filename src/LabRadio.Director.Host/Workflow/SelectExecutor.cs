@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
@@ -80,15 +81,18 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
             }
 
             IReadOnlyList<FeedItem> items = await this._store.LatestItemsAsync(MainichiFeed.FeedId, cancellationToken).ConfigureAwait(false);
-            IReadOnlySet<string> aired = this._asRun.AiredItemIds();
+            // A scheduled programme drops what scheduled programmes aired. A development run drops nothing as aired: it puts the
+            // items that no run has aired first and re-airs the others after them.
+            bool development = ProgrammeIds.IsDevelopment(message.ProgrammeId);
+            IReadOnlySet<string> aired = development ? this._asRun.AiredItemIds() : this._asRun.ScheduledAiredItemIds();
             DateTimeOffset oldest = this._time.GetUtcNow() - feed.MaxItemAge;
             HashSet<string> seen = new(StringComparer.Ordinal);
             List<FeedItem> kept = [.. items.Where(i =>
                 seen.Add(i.ItemId)
                 && (i.PublishedAt ?? i.FetchedAt) >= oldest
-                && !aired.Contains(i.ItemId)
+                && (development || !aired.Contains(i.ItemId))
                 && !this.IsWireCopy(i))];
-            return new SelectedItems([.. kept.OrderByDescending(i => i.PublishedAt ?? i.FetchedAt).Take(MaxItems)]);
+            return new SelectedItems([.. kept.OrderBy(i => aired.Contains(i.ItemId)).ThenByDescending(i => i.PublishedAt ?? i.FetchedAt).Take(MaxItems)]);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

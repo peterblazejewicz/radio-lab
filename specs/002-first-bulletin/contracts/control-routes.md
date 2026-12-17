@@ -26,8 +26,9 @@ Rules:
 
 - A started run follows every programme rule: backstop, `missed_slot` (recorded under the
   development id), outcome, playout, as-run records. It never writes the last good bulletin.
-- Its records do not make the day's `programme_id` terminal; its `played` records mark items as
-  aired.
+- Its records do not make the day's `programme_id` terminal; its `played` records do not mark
+  items as aired for a scheduled programme. It may re-air aired items: the items that no run has
+  aired come first, then the aired ones (FR-006).
 - A scheduled preparation that falls due while the gate is held waits for it, then starts under
   the `missed_slot` check.
 - The handler catches every exception and returns 409 `busy` only for the gate; any other failure

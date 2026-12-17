@@ -27,10 +27,17 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
     public IReadOnlySet<string> ProgrammeIds() =>
         this.ReadAll().Select(r => r.ProgrammeId).ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>Gets the aired item ids: the ref ids of <c>ended</c> records with outcome <c>played</c>.</summary>
+    /// <summary>Gets the item ids that any run aired: the ref ids of <c>ended</c> records with outcome <c>played</c>.</summary>
     /// <returns>The item ids.</returns>
-    public IReadOnlySet<string> AiredItemIds() =>
-        this.ReadAll().Where(r => r.Event == AsRunEvent.Ended && r.Outcome == AsRunOutcome.Played).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
+    public IReadOnlySet<string> AiredItemIds() => Aired(this.ReadAll());
+
+    /// <summary>Gets the item ids that a scheduled programme aired; what a development run played does not count.</summary>
+    /// <returns>The item ids.</returns>
+    public IReadOnlySet<string> ScheduledAiredItemIds() =>
+        Aired(this.ReadAll().Where(r => !Programme.ProgrammeIds.IsDevelopment(r.ProgrammeId)));
+
+    private static HashSet<string> Aired(IEnumerable<AsRunEntry> records) =>
+        records.Where(r => r.Event == AsRunEvent.Ended && r.Outcome == AsRunOutcome.Played).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
 
     private IReadOnlyList<AsRunEntry> ReadAll() => JsonLines.Read<AsRunEntry>(paths.AsRun, logger);
 }

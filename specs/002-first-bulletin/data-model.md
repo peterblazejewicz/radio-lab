@@ -153,7 +153,8 @@ Closed reason lists (FR-048):
   `shutdown`, `player_failed` (outcome `failed`).
 
 Rules: a programme has either one record per entry or one programme-level record, never both;
-a programme-level record makes its `programme_id` terminal; "aired" = `ended` with `played`.
+a programme-level record makes its `programme_id` terminal; "aired" = `ended` with `played`
+under a scheduled `programme_id` (a development run's records never count as aired; FR-006).
 
 ## Phrase index (internal)
 

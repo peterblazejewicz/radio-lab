@@ -601,8 +601,8 @@ US5 and US6 are not needed to air.
 | FR-003 | T140, T145, T155, T156, T276 |
 | FR-004 | T147, T148, T009, T156 |
 | FR-005 | T151, T152, T158 |
-| FR-006 | T017, T029, T151, T158 |
-| FR-007 | T055, T091, T151 |
+| FR-006 | T017, T029, T151, T158, T300, T301 |
+| FR-007 | T055, T091, T151, T301 |
 | FR-008 | T045, T081 |
 | FR-009 | T047, T084, T226, T236 |
 | FR-010 | T003, T043, T044, T080, T085 |
@@ -632,7 +632,7 @@ US5 and US6 are not needed to air.
 | FR-034 | T162, T163, T164, T165, T197 |
 | FR-035 | T173, T174, T198, T203 |
 | FR-036 | T005, T012, T022, T031, T030, T239, T275 |
-| FR-037 | T180, T181, T182, T183, T185, T186, T187, T169, T199, T205, T202, T184, T188, T208 |
+| FR-037 | T180, T181, T182, T183, T185, T186, T187, T169, T199, T205, T202, T184, T188, T208, T302 |
 | FR-038 | T007, T010, T212, T213, T214, T215, T218, T219, T220, T221, T237, T228 |
 | FR-039 | T004, T006, T007, T008, T012, T009, T010, T011, T013, T149, T225, T254, T263, T281 |
 | FR-040 | T018, T026, T071, T072, T095, T123 |
@@ -661,7 +661,7 @@ US5 and US6 are not needed to air.
 | SC-015 | T240 |
 | SC-016 | T147, T148, T045, T044 |
 | SC-017 | T062, T063, T064, T065, T066, T022, T005, T004, T149, T275 |
-| SC-018 | T180, T181, T182, T183, T071, T072, T016, T015, T014, T257 |
+| SC-018 | T180, T181, T182, T183, T071, T072, T016, T015, T014, T257, T302 |
 | SC-019 | T110, T111, T112, T163, T174, T185, T186, T169, T118, T171, T150, T179, T067, T131, T041, T058, T113, T070, T255, T256 |
 
 SC-017 counts 9 clauses, SC-018 11 and SC-019 20; each row above lists one test task
@@ -739,4 +739,15 @@ per clause, in the clause order of spec.md.
 
 - [X] T297 Remove the timer race in `RunAsync_WrittenOutcome_IsAiredByPlayoutAsync` (`tests/LabRadio.Tests/Programme/PreparationRunnerTests.cs`): the run's 15 min backstop and playout's wait for the start have the same due time and the backstop is always created first; the test takes the backstop's timer without advancing, then advances by playout's own timer, so the advance cannot run before playout has set its timer (a delivery-gate run hung on it for the 30 min session timeout); no production change per Constitution "Test timing" (contradicts)
 - [X] T298 Amend `docs/ideas/lab-radio.md` §3.5 "Playout" ("no drop-in"): allow one unit drop-in per host that orders the unit after the mount of the volume that holds its state root (`RequiresMountsFor=<state-root>`), as `deploy/README.md` §4 describes; decided 2026-12-17 (M1 exit record §8) per plan: deploy (contradicts)
-- [ ] T299 Decide how development and board checks get news items without waiting for the fetch schedule: more feeds, or a development mode (re-air aired items in a development run, a development source fed from recorded items in the state root, or the replay store as an item source); M1 exit record §7; a decision for the M2 specification, no change in M1 per plan: Risks (missing)
+- [ ] T299 Decide how development and board checks get more news items than the stored pool: more feeds, or a development item source (recorded items in the state root, or the replay store as an item source); re-airing in a development run is decided (lab-radio 2.9.7) and done in T300–T302; M1 exit record §7; a decision for the M2 specification per plan: Risks (missing)
+
+## Phase 15: Convergence
+
+- [X] T300 Split the aired set by run kind: tests first in `tests/LabRadio.Tests/Playout/AsRunLogTests.cs`: with an `ended` `played` record under the day's id `2026-12-15` and one under the development id `2026-12-15.1`, the aired set of scheduled programmes holds only the day's ref id and the aired set of all runs holds both (literals); then in `src/LabRadio.Director.Host/Playout/AsRunReader.cs` the reader answers both sets, with the run kind taken from `ProgrammeIds.IsDevelopment` per FR-006, data-model: as-run record (contradicts)
+- [X] T301 Make `Select` follow the run kind: tests first in `tests/LabRadio.Tests/Workflow/SelectFilterTests.cs`: for a scheduled `programme_id` an item played under a development id is kept and an item played under a scheduled id is dropped; for a development `programme_id` no item is dropped as aired, the items that no run has aired come first and then the aired ones, each group newest first, at most 8 in all; then `src/LabRadio.Director.Host/Workflow/SelectExecutor.cs` reads the run kind from `PrepareProgramme.ProgrammeId` per FR-006, FR-007, US3/AC7 (contradicts)
+- [X] T302 Bring the trigger tests in line with FR-037: in `tests/LabRadio.Tests/Programme/DevelopmentTriggerTests.cs` replace `PostPrepare_AfterATriggeredRunAired_SelectsOnlyItemsNotAiredAsync` with one test per SC-018 clause: after a triggered run aired item `a`, (1) the day's scheduled programme's running order holds `a`; (2) a second triggered run, with item `b` stored after the first, holds `b` first and then `a` per FR-037, SC-018 (contradicts)
+- [X] T303 Update the plan documents to the 2026-12-17 aired rule: `specs/002-first-bulletin/contracts/control-routes.md` (a triggered run's `played` records do not mark items as aired, and it may re-air aired items, the ones that no run has aired first), `specs/002-first-bulletin/data-model.md` ("aired" = `ended` with `played` under a scheduled `programme_id`), `specs/002-first-bulletin/research.md` R16 (the development-run order) and R22 (the reader's two aired sets); in `docs/experiments/2026-12-17-m1-exit.md` §7 cite the decision (lab-radio 2.9.7, spec Session 2026-12-17) and leave the item source and more feeds to T299 per plan: contracts, data-model, research (partial)
+- [X] T304 Update `specs/002-first-bulletin/tasks.md` Traceability rows: FR-006 (+T300, T301), FR-037 (+T302), SC-018 (+T302) per plan: tasks.md (partial)
+- [X] T305 Delivery gate of Phase 15 Convergence: `dotnet build LabRadio.slnx` 0 warnings and `dotnet test` pass; `dotnet format LabRadio.slnx`; `dotnet build LabRadio.slnx -c Release` with the format verify of `Directory.Build.targets` 0 warnings (AGENTS.md A.4, A.7; SC-014)
+- [X] T306 Review gate of Phase 15 Convergence: one fresh-context subagent runs `agent-skills:code-review-and-quality` once on the Phase 15 diff, against its tasks in `specs/002-first-bulletin/tasks.md`, the spec and contract sections they cite and `.specify/memory/constitution.md`; each finding is fixed, recorded as a task in `specs/002-first-bulletin/tasks.md`, or rejected with a one-line reason
+- [X] T307 Commit of Phase 15 Convergence: `reuse lint` passes against `REUSE.toml`, `THIRD-PARTY-NOTICES.md` is complete (L.7); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)

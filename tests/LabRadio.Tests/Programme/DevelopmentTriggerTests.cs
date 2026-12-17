@@ -30,6 +30,9 @@ public sealed class DevelopmentTriggerTests
 
     /// <summary>The log line of a run that ended written: the runner has handed the programme to playout and its backstop is gone.</summary>
     private const string WrittenLog = "Preparation ended: Written, reason (null).";
+
+    /// <summary>The start of the log line of a run that ended, whatever its outcome.</summary>
+    private const string PreparationEndedLog = "Preparation ended: ";
     private static readonly DateTimeOffset s_hardOut = new(2026, 12, 15, 22, 0, 0, TimeSpan.Zero);
 
     /// <summary>
@@ -63,9 +66,8 @@ public sealed class DevelopmentTriggerTests
         // Arrange
         using ProgrammeRig rig = await StartAsync(new DateTimeOffset(2026, 12, 15, 6, 30, 0, TimeSpan.Zero), scheduler: true);
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
-        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The bridge closes."));
+        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The hall opens."));
         await AirDevelopmentRunAsync(rig, "2026-12-15.1");
-        await rig.StoreAsync(ProgrammeRig.Item("b", "Bridge closes"));
 
         // Act
         rig.Time.Advance(new DateTimeOffset(2026, 12, 15, 6, 45, 0, TimeSpan.Zero) - rig.Time.GetUtcNow());
@@ -77,14 +79,40 @@ public sealed class DevelopmentTriggerTests
         Assert.All(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
     }
 
-    /// <summary><c>played</c> items marked as aired: the items a triggered run played are not selected again.</summary>
+    /// <summary>
+    /// A triggered run's <c>played</c> items stay selectable for the scheduled programme: after a triggered run aired an item, the
+    /// day's scheduled programme selects it.
+    /// </summary>
     [Fact]
-    public async Task PostPrepare_AfterATriggeredRunAired_SelectsOnlyItemsNotAiredAsync()
+    public async Task PostPrepare_AfterATriggeredRunAired_LeavesItsItemsToTheDaysProgrammeAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(new DateTimeOffset(2026, 12, 15, 6, 30, 0, TimeSpan.Zero), scheduler: true);
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The hall opens."));
+        await AirDevelopmentRunAsync(rig, "2026-12-15.1");
+
+        // Act
+        rig.Time.Advance(new DateTimeOffset(2026, 12, 15, 6, 45, 0, TimeSpan.Zero) - rig.Time.GetUtcNow());
+        await Eventually.HoldsAsync(() => rig.Host.Logs.Messages.Count(m => m.StartsWith(PreparationEndedLog, StringComparison.Ordinal)) == 2);
+
+        // Assert
+        RunningOrder? order = await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken);
+        Assert.NotNull(order);
+        Assert.Equal(["https://feed.example/a"], order.Entries.SelectMany(e => e.RefIds).Distinct());
+    }
+
+    /// <summary>
+    /// A triggered run re-airs aired items after the items that no run has aired: a second triggered run takes the new item first,
+    /// then the item the first run aired.
+    /// </summary>
+    [Fact]
+    public async Task PostPrepare_AfterATriggeredRunAired_ReAirsItsItemsAfterItemsNoRunAiredAsync()
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now);
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
-        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The bridge closes."));
+        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The bridge closes."), ModelStep.Reply("The hall opens."));
         await AirDevelopmentRunAsync(rig, "2026-12-15.1");
         await rig.StoreAsync(ProgrammeRig.Item("b", "Bridge closes"));
 
@@ -94,10 +122,9 @@ public sealed class DevelopmentTriggerTests
 
         // Assert
         Assert.Equal("""{"outcome":"started","programme_id":"2026-12-15.2"}""", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.Contains("https://feed.example/a", rig.Services.GetRequiredService<AsRunReader>().AiredItemIds());
         RunningOrder? order = await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15.2", TestContext.Current.CancellationToken);
         Assert.NotNull(order);
-        Assert.Equal(["https://feed.example/b"], order.Entries.SelectMany(e => e.RefIds).Distinct());
+        Assert.Equal(["https://feed.example/b", "https://feed.example/a"], order.Entries.SelectMany(e => e.RefIds).Distinct());
     }
 
     /// <summary>Second trigger refused as busy: a trigger while a programme is being prepared gives 409 busy.</summary>
