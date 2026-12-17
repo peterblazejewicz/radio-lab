@@ -739,7 +739,7 @@ per clause, in the clause order of spec.md.
 
 - [X] T297 Remove the timer race in `RunAsync_WrittenOutcome_IsAiredByPlayoutAsync` (`tests/LabRadio.Tests/Programme/PreparationRunnerTests.cs`): the run's 15 min backstop and playout's wait for the start have the same due time and the backstop is always created first; the test takes the backstop's timer without advancing, then advances by playout's own timer, so the advance cannot run before playout has set its timer (a delivery-gate run hung on it for the 30 min session timeout); no production change per Constitution "Test timing" (contradicts)
 - [X] T298 Amend `docs/ideas/lab-radio.md` §3.5 "Playout" ("no drop-in"): allow one unit drop-in per host that orders the unit after the mount of the volume that holds its state root (`RequiresMountsFor=<state-root>`), as `deploy/README.md` §4 describes; decided 2026-12-17 (M1 exit record §8) per plan: deploy (contradicts)
-- [ ] T299 Decide how development and board checks get more news items than the stored pool: more feeds, or a development item source (recorded items in the state root, or the replay store as an item source); re-airing in a development run is decided (lab-radio 2.9.7) and done in T300–T302; M1 exit record §7; a decision for the M2 specification per plan: Risks (missing)
+- [ ] T299 Decide how development and board checks get more news items than the stored pool: more feeds, or a development item source (recorded items in the state root, or the replay store as an item source); re-airing in a development run is decided (lab-radio 2.9.7) and done in T300–T302; M1 exit record §7; decided 2026-12-17: not in M2, taken up again with the feed list of M3 per plan: Risks (missing)
 
 ## Phase 15: Convergence
 

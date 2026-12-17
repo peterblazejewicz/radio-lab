@@ -790,9 +790,9 @@ Shutdown, start-up and outcomes:
   M4).
 - Without `started` records (M5), an entry cut by a crash can play again after a restart.
 - `pw-play` exits with a failure, or hangs, when the sink disappears during an entry; M0 checked
-  only a sink absent at the start. Either way the entry ends as failed through the play margin.
-  The plan adds a board check (speakerphone unplugged during an entry) that records which case
-  occurs.
+  only a sink absent at the start. Checked on the board (2026-12-17, T241): `pw-play` exits with
+  a failure within seconds, so the entry ends as failed without the play margin; the margin stays
+  the bound for a play that hangs.
 - No state-root pruning runs in M1; retention comes with a later milestone. The last good
   bulletin's WAVs are marked as kept now.
 - Numbers for the preparation lead, the news and `RunningOrderExecutor` budgets, the per-item
