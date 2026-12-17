@@ -137,7 +137,7 @@ Its `audio_key`s are kept from pruning.
 | `event` | enum | `ended` in M1 (`started` from M5) |
 | `kind` | enum | `EntryKind`: an entry kind, or `programme` (programme-level records only) |
 | `ref_ids` | list of string | copied from the entry |
-| `scheduled_at` | time | the programme's `start_at` |
+| `scheduled_at` | time | the programme's `start_at`; for `running_order_unreadable`, the time of the read |
 | `at` | time | when the record is written |
 | `outcome` | enum | `played`, `skipped`, `failed`, `muted` (no M1 path writes `muted`) |
 | `reason` | enum? | null when played |
@@ -147,7 +147,8 @@ Closed reason lists (FR-048):
 - Programme level (`kind` `programme`, `outcome` `skipped`): `missed_slot`,
   `preparation_timeout`, `preparation_failed` (restart run used up), `workflow_failed` (the run
   ended with a workflow error event or with no output), `news_omitted`, `ident_unavailable`,
-  `running_order_failed`, `sink_unavailable`, `hard_out`.
+  `running_order_failed`, `running_order_unreadable` (playout cannot read the running order),
+  `sink_unavailable`, `hard_out`.
 - Entry level: `hard_out`, `unit_incomplete`, `sink_unavailable`, `ident_unavailable` (outcome
   `skipped`; the last one for every remaining entry once the ident entry did not play);
   `shutdown`, `player_failed` (outcome `failed`).
@@ -204,5 +205,5 @@ Transitions: scheduled → preparing (`start_at - lead`, `missed_slot` check pas
 `ident_unavailable`, `running_order_failed`, `preparation_timeout`, `preparation_failed`,
 `workflow_failed`);
 preparing → preparing (one restart run) ; running order written → airing | skipped (`hard_out`,
-`sink_unavailable`, or found after `hard_out_at` with no record); airing → done (also a file found
+`sink_unavailable`, `running_order_unreadable`, or found after `hard_out_at` with no record); airing → done (also a file found
 after `hard_out_at` with some records: each unrecorded entry `skipped`, reasons of FR-028).

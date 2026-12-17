@@ -423,21 +423,6 @@ public sealed class PlayoutServiceTests
         Assert.Equal(7, rig.Records().Count);
     }
 
-    /// <summary>Air needs the running-order file: without it nothing plays and nothing is recorded.</summary>
-    [Fact]
-    public async Task AirAsync_NoRunningOrderFile_PlaysNothingAndRecordsNothingAsync()
-    {
-        // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-
-        // Act
-        await rig.AirAsync();
-
-        // Assert
-        Assert.Empty(rig.Scripted.Plays);
-        Assert.Empty(rig.Records());
-    }
-
     /// <summary>A programme-level record wins over a running order of the same programme: nothing plays, no record is added.</summary>
     [Fact]
     public async Task AirAsync_ProgrammeLevelRecordExists_PlaysNothingAsync()
@@ -456,11 +441,11 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
-    /// The start-up scan finds a running order that parses but is incomplete (no <c>start_at</c>): it is unusable, so nothing airs and
-    /// nothing is recorded, and the scan still frees the programme gate.
+    /// The start-up scan finds a running order that parses but is incomplete (no <c>start_at</c>): it is unreadable, so nothing airs,
+    /// one programme-level <c>running_order_unreadable</c> record at the time of the read ends the programme, and the gate is free.
     /// </summary>
     [Fact]
-    public async Task StartAsync_IncompleteRunningOrder_AirsNothingAndFreesTheGateAsync()
+    public async Task StartAsync_IncompleteRunningOrder_RecordsProgrammeUnreadableAndFreesTheGateAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
@@ -477,7 +462,44 @@ public sealed class PlayoutServiceTests
 
         // Assert
         Assert.Empty(rig.Scripted.Plays);
-        Assert.Empty(rig.Records());
+        AssertUnreadable(rig, PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
+    }
+
+    /// <summary>
+    /// The start-up scan finds a running-order file that is not JSON: nothing airs, one programme-level <c>running_order_unreadable</c>
+    /// record ends the programme, and the gate is free.
+    /// </summary>
+    [Fact]
+    public async Task StartAsync_RunningOrderNotJson_RecordsProgrammeUnreadableAndFreesTheGateAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
+        await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(15)));
+        await File.WriteAllTextAsync(rig.Paths.RunningOrder(PlayoutRig.ProgrammeId), "not json", TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Gate.TakeAsync(TestContext.Current.CancellationToken);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Empty(rig.Scripted.Plays);
+        AssertUnreadable(rig, PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
+    }
+
+    /// <summary>A programme handed to playout whose running-order file is gone: nothing airs, one programme-level <c>running_order_unreadable</c>.</summary>
+    [Fact]
+    public async Task AirAsync_NoRunningOrderFile_RecordsProgrammeUnreadableAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+
+        // Act
+        await rig.AirAsync();
+
+        // Assert
+        Assert.Empty(rig.Scripted.Plays);
+        AssertUnreadable(rig, PlayoutRig.StartAt);
     }
 
     /// <summary>With no running order to adopt, the programme gate is free as soon as playout has started, with no wait.</summary>
@@ -675,5 +697,14 @@ public sealed class PlayoutServiceTests
         Activity air = Assert.Single(mine);
         Assert.Equal("air_programme", air.OperationName);
         Assert.Equal(7, rig.Records(ProgrammeId).Count);
+    }
+
+    private static void AssertUnreadable(PlayoutRig rig, DateTimeOffset readAt)
+    {
+        AsRunEntry record = Assert.Single(rig.Records());
+        Assert.Equal(
+            (EntryKind.Programme, null, AsRunOutcome.Skipped, AsRunReason.RunningOrderUnreadable, readAt),
+            (record.Kind, record.EntryIndex, record.Outcome, record.Reason, record.ScheduledAt));
+        Assert.Contains(PlayoutRig.ProgrammeId, rig.Reader.TerminalProgrammes());
     }
 }

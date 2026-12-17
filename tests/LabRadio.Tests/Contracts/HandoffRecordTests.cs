@@ -312,6 +312,7 @@ public sealed class HandoffRecordTests
     [InlineData(AsRunReason.NewsOmitted, "\"news_omitted\"")]
     [InlineData(AsRunReason.IdentUnavailable, "\"ident_unavailable\"")]
     [InlineData(AsRunReason.RunningOrderFailed, "\"running_order_failed\"")]
+    [InlineData(AsRunReason.RunningOrderUnreadable, "\"running_order_unreadable\"")]
     [InlineData(AsRunReason.SinkUnavailable, "\"sink_unavailable\"")]
     [InlineData(AsRunReason.HardOut, "\"hard_out\"")]
     [InlineData(AsRunReason.UnitIncomplete, "\"unit_incomplete\"")]

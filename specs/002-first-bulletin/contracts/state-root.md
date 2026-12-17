@@ -81,7 +81,9 @@ One replay record per answered live call; on load the last record per `key` wins
 ### `running-orders/<programme_id>.json`
 
 One `RunningOrder`; written once by `RunningOrderExecutor`, read by playout. A programme-level
-as-run record for the same `programme_id` wins over it (FR-028).
+as-run record for the same `programme_id` wins over it. A file that playout cannot read (missing,
+not JSON, or a required field missing) gets a programme-level record, reason
+`running_order_unreadable`, and nothing airs; the file stays in place (FR-028).
 
 ### `programmes/<programme_id>.preparation.json`
 

@@ -528,7 +528,10 @@ Playout and as-run log:
   the file exists and the lead-in, played as the readiness probe, succeeded. A failed probe is
   retried at the configured interval until no content unit fits; then the programme is recorded
   as skipped, reason `sink_unavailable`. A programme-level record wins over a `RunningOrder` for
-  the same `programme_id`. A `RunningOrder` found after its `hard_out_at` with no as-run record
+  the same `programme_id`. A `RunningOrder` that playout cannot read (no file, not JSON, or a
+  required field missing, FR-041) gets a programme-level record, reason
+  `running_order_unreadable`, with the time of the read as `scheduled_at`, unless the programme
+  already has a record; nothing airs. A `RunningOrder` found after its `hard_out_at` with no as-run record
   gets a programme-level record, reason `hard_out`; one with records keeps them, and each
   entry without a record gets a `skipped` record: reason `ident_unavailable` when the ident did
   not play, `unit_incomplete` for the rest of a partly recorded unit, else `hard_out`.
@@ -647,8 +650,8 @@ Shutdown, start-up and outcomes:
   reason; the host records a skip through the as-run log service. Skip reasons form one closed
   list. Programme level: `missed_slot`, `preparation_timeout`, `preparation_failed`,
   `workflow_failed` (the run ended with a workflow error or no output), `news_omitted`,
-  `ident_unavailable`, `running_order_failed`, `sink_unavailable`, `hard_out`.
-  Entry level: `hard_out`, `ident_unavailable`, `unit_incomplete`, `sink_unavailable`,
+  `ident_unavailable`, `running_order_failed`, `running_order_unreadable`, `sink_unavailable`,
+  `hard_out`. Entry level: `hard_out`, `ident_unavailable`, `unit_incomplete`, `sink_unavailable`,
   `shutdown`, `player_failed` (a `pw-play` failure). When news is omitted and the ident is
   missing, the reason is `news_omitted`.
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Text.Json;
 using System.Threading.Channels;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
@@ -79,7 +80,7 @@ internal sealed class PlayoutService : BackgroundService
     public void Enqueue(string programmeId) => this._programmes.Writer.TryWrite(programmeId);
 
     /// <summary>
-    /// Airs one programme: a programme-level record wins; a running order found after its hard out
+    /// Airs one programme: a programme-level record wins; a running order that cannot be read gets a programme-level <c>running_order_unreadable</c>; one found after its hard out
     /// with no record gets a programme-level <c>hard_out</c>, one with some records a <c>skipped</c> record per entry without one;
     /// else playout waits for <c>start_at</c> and plays the entries that have no record yet.
     /// </summary>
@@ -92,10 +93,24 @@ internal sealed class PlayoutService : BackgroundService
         activity?.SetTag(PreparationRunner.ProgrammeIdKey, programmeId);
         using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [PreparationRunner.ProgrammeIdKey] = programmeId });
 
-        RunningOrder? order = await this._store.ReadAsync(programmeId, stoppingToken).ConfigureAwait(false);
+        RunningOrder? order = null;
+        try
+        {
+            order = await this._store.ReadAsync(programmeId, stoppingToken).ConfigureAwait(false);
+            if (order is null)
+            {
+                this._logger.LogWarning("No running order for the programme; nothing airs.");
+            }
+        }
+        catch (JsonException ex)
+        {
+            this._logger.LogWarning(ex, "The running order is unreadable; nothing airs.");
+        }
+
         if (order is null)
         {
-            this._logger.LogWarning("No running order for the programme; nothing airs.");
+            // The start time is in the file that cannot be read, so the record carries the time of the read.
+            await this._asRun.RecordProgrammeSkipAsync(programmeId, this._time.GetUtcNow(), AsRunReason.RunningOrderUnreadable, CancellationToken.None).ConfigureAwait(false);
             return;
         }
 

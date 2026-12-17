@@ -71,6 +71,9 @@ public enum AsRunReason
     /// <summary>Programme level: the running order could not be written.</summary>
     RunningOrderFailed,
 
+    /// <summary>Programme level: playout could not read the running order (no file, not JSON, or a required field missing).</summary>
+    RunningOrderUnreadable,
+
     /// <summary>Programme or entry level: the audio sink is not available.</summary>
     SinkUnavailable,
 
