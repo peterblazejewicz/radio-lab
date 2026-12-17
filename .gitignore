@@ -495,6 +495,9 @@ $RECYCLE.BIN/
 # Disposable experiments (AGENTS.md rule 8.10): kept on disk, never tracked
 spikes/
 
+# Workstation state root: run output, fetched feeds, experiment and K3 data (AGENTS.md rule 5.8)
+.experiments/
+
 # Local only: assistant settings, failed rewrites, backup bundles
 .claude/settings.local.json
 .git-rewrite/

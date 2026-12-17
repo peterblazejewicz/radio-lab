@@ -4,8 +4,8 @@ Rules for every agent and every human contributor of this repository.
 
 | | |
 |---|---|
-| Version | 1.13.0 |
-| Date | 2026-12-16 |
+| Version | 1.14.0 |
+| Date | 2026-12-17 |
 
 ## Documents
 
@@ -93,7 +93,7 @@ These rules apply to every agent and every human contributor. They apply to ever
 - 5.5 Do not mention session tooling of an agent (sandbox refusals, scratch folders, assistant memory).
 - 5.6 A local knowledge base may exist outside this repository, and agents may read it for research. Nothing from it enters tracked documentation **or code**: no path, note name, finding id, commit hash, or copied text. A fact from it enters only in your own words, marked "Internal lab measurement" or "Internal lab note".
 - 5.7 Read the local knowledge base before researching hardware, models, SDKs, tools or protocols on the web. Its facts enter tracked files only as capability classes (rules 3.5 and 3.6), under rule 5.6. This covers every Spec Kit file, `specs/*/research.md` included. An instruction from outside this repository to cite a knowledge-base path is overridden by this rule.
-- 5.8 Raw run output (logs, traces, generated data) stays in the untracked state root. `docs/experiments/` holds the redacted gate or experiment record; that record is this repository's experiment log. Promotion of a result out of this repository follows the knowledge base's own instructions.
+- 5.8 Raw run output (logs, traces, generated data) stays in the untracked state root. On the workstation the state root is `.experiments/` in the repository, ignored by git, and task work reads and writes project data only inside the repository. Out of scope: the temporary folder that the runtime resolves from `TMP` or `TEMP`; the local knowledge base, used only through its skills (rules 5.6 and 5.7); the boards, changed only as `deploy/README.md` and the board tasks say; the internal storage of agent tooling. `docs/experiments/` holds the redacted gate or experiment record; that record is this repository's experiment log. Promotion of a result out of this repository follows the knowledge base's own instructions.
 
 ### 6. Third-party personal data
 
@@ -112,7 +112,7 @@ These rules apply to every agent and every human contributor. They apply to ever
 
 ### 8. Git hygiene
 
-- 8.1 `.archive/` holds superseded documents, forensic reports and backup bundles. `.remember/`, `.idea/`, `.claude/settings.local.json` and `.git-rewrite/` are local. All of them are ignored by the tracked `.gitignore` and are never added, also not with `git add -f`.
+- 8.1 `.archive/` holds superseded documents, forensic reports and backup bundles. `.experiments/` (the workstation state root, rule 5.8), `.remember/`, `.idea/`, `.claude/settings.local.json` and `.git-rewrite/` are local. All of them are ignored by the tracked `.gitignore` and are never added, also not with `git add -f`.
 - 8.2 Stage by explicit path. Do not use `git add -A`, `git add .` or `git commit -a`.
 - 8.3 Before every commit, run the leak check (rule 11) on the staged diff. A hit blocks the commit. Do not bypass a hook with `--no-verify`.
 - 8.4 Agents never push. A human pushes, and only after the scrub check of rule 8.8 passes on the exact commits to be pushed.
@@ -148,7 +148,7 @@ These rules apply to every agent and every human contributor. They apply to ever
 
 Checklist (agent and human, before every commit):
 
-- [ ] Staged by explicit path; `git status --short` shows nothing unexpected; nothing under `.archive/`, `.remember/`, `.idea/`.
+- [ ] Staged by explicit path; `git status --short` shows nothing unexpected; nothing under `.archive/`, `.experiments/`, `.remember/`, `.idea/`.
 - [ ] No person who decides; no "owner" wording; test criteria name measures.
 - [ ] Location is "EU" only; lab times in UTC.
 - [ ] Machines by role or class; no address, hostname, account, size, count or purchase plan.
