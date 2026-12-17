@@ -53,6 +53,10 @@ public sealed class PreparationRunnerTests
         // Act
         ProgrammeOutcome outcome = await rig.RunAsync();
         RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+
+        // The run's backstop has the same due time as playout's wait for the start and is always created first; take it without
+        // advancing, so the advance waits for playout's own timer and cannot run before playout has set it.
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(15));
         foreach (RunningOrderEntry entry in order.Entries.SkipLast(1))
         {
