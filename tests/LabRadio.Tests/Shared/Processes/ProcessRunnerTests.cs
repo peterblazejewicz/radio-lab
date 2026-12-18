@@ -10,6 +10,7 @@ namespace LabRadio.Tests.Shared.Processes;
 public sealed class ProcessRunnerTests
 {
     private const int FailureExitCode = 7;
+    private const int CallBound = 262144;
     private const int SetExitCode = 3;
     private const int UnsetExitCode = 4;
     private const string ProbeName = "RADIO_LAB_PROBE";
@@ -143,6 +144,86 @@ public sealed class ProcessRunnerTests
         Assert.Equal(SetExitCode, code);
         Assert.Equal(4096, output.Length);
         Assert.StartsWith("0123456789\n0123456789\n", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>A per-call bound of 262,144 characters keeps that many, reports the truncation, and the program still runs to its exit.</summary>
+    [Fact]
+    public async Task RunCapturedAsync_OutputBeyondCallBound_KeepsBoundAndReportsTruncationAsync()
+    {
+        // Arrange
+        ProcessRunner runner = new();
+        const string Line = "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789";
+        (string file, string[] arguments) = Shell(
+            $"(for /L %i in (1,1,3000) do @echo {Line}) & exit {SetExitCode}",
+            $"i=0; while [ $i -lt 3000 ]; do echo {Line}; i=$((i+1)); done; exit {SetExitCode}");
+
+        // Act
+        CapturedRun run = await runner.RunCapturedAsync(file, arguments, NoEnvironment, CallBound, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(SetExitCode, run.ExitCode);
+        Assert.Equal(CallBound, run.Output.Length);
+        Assert.True(run.OutputTruncated);
+        Assert.StartsWith(Line + "\n" + Line + "\n", run.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>Output within the bound is returned whole and not reported as truncated.</summary>
+    [Fact]
+    public async Task RunCapturedAsync_OutputWithinBound_IsWholeAndNotTruncatedAsync()
+    {
+        // Arrange
+        ProcessRunner runner = new();
+        (string file, string[] arguments) = Shell($"echo yes& exit {FailureExitCode}", $"echo yes; exit {FailureExitCode}");
+
+        // Act
+        CapturedRun run = await runner.RunCapturedAsync(file, arguments, NoEnvironment, CallBound, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(FailureExitCode, run.ExitCode);
+        Assert.Equal("yes\n", run.Output);
+        Assert.False(run.OutputTruncated);
+        Assert.Equal(string.Empty, run.StandardError);
+    }
+
+    /// <summary>Standard error is captured with its last 4,096 characters kept, and the program still runs to its exit.</summary>
+    [Fact]
+    public async Task RunCapturedAsync_LongStandardError_KeepsItsLastCharactersAsync()
+    {
+        // Arrange
+        ProcessRunner runner = new();
+        (string file, string[] arguments) = Shell(
+            $"(for /L %i in (1,1,2000) do @(echo 0123456789)1>&2) & (echo END)1>&2 & exit {SetExitCode}",
+            $"i=0; while [ $i -lt 2000 ]; do echo 0123456789 >&2; i=$((i+1)); done; echo END >&2; exit {SetExitCode}");
+
+        // Act
+        CapturedRun run = await runner.RunCapturedAsync(file, arguments, NoEnvironment, CallBound, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(SetExitCode, run.ExitCode);
+        Assert.Equal(4096, run.StandardError.Length);
+        Assert.EndsWith("0123456789\n0123456789\nEND\n", run.StandardError, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, run.Output);
+    }
+
+    /// <summary>The child environment of a captured run is exactly the given one: a given variable reaches it, a parent variable does not.</summary>
+    /// <param name="given">Whether the probe variable is given.</param>
+    /// <param name="variable">The variable probed.</param>
+    /// <param name="expected">The exit code: set or unset.</param>
+    [Theory]
+    [InlineData(true, ProbeName, SetExitCode)]
+    [InlineData(false, InheritedName, UnsetExitCode)]
+    public async Task RunCapturedAsync_Environment_IsExactlyTheGivenOneAsync(bool given, string variable, int expected)
+    {
+        // Arrange
+        ProcessRunner runner = new();
+        (string file, string[] arguments) = ProbeShell(variable);
+        Dictionary<string, string> environment = given ? new() { [ProbeName] = ProbeValue } : NoEnvironment;
+
+        // Act
+        CapturedRun run = await runner.RunCapturedAsync(file, arguments, environment, CallBound, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(expected, run.ExitCode);
     }
 
     private static Dictionary<string, string> NoEnvironment => [];

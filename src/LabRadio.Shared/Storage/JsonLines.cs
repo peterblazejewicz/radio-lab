@@ -45,6 +45,25 @@ public static class JsonLines
         }
     }
 
+    /// <summary>Writes a whole file, one JSON object and <c>\n</c> per record in order, through <see cref="AtomicFile"/>: a write cut before the rename leaves the old file whole.</summary>
+    /// <typeparam name="T">The record type.</typeparam>
+    /// <param name="path">The file path; its folder is created when missing.</param>
+    /// <param name="records">The records.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A task that completes when the file is renamed into place.</returns>
+    public static Task WriteAllAsync<T>(string path, IEnumerable<T> records, CancellationToken cancellationToken) =>
+        AtomicFile.WriteAsync(
+            path,
+            async (stream, token) =>
+            {
+                foreach (T record in records)
+                {
+                    await JsonSerializer.SerializeAsync(stream, record, RecordJson.Options, token).ConfigureAwait(false);
+                    stream.WriteByte(NewLine);
+                }
+            },
+            cancellationToken);
+
     /// <summary>Reads every record; unknown fields are ignored, blank lines are passed over, and a line that does not parse or holds an incomplete record (<see cref="StateJson"/>) is skipped and counted in one log line without its content.</summary>
     /// <typeparam name="T">The record type.</typeparam>
     /// <param name="path">The file path.</param>

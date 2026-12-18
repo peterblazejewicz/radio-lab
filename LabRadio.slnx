@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/LabRadio.Contracts/LabRadio.Contracts.csproj" />
     <Project Path="src/LabRadio.Director.Host/LabRadio.Director.Host.csproj" />
+    <Project Path="src/LabRadio.Pairs.Import/LabRadio.Pairs.Import.csproj" />
     <Project Path="src/LabRadio.ServiceDefaults/LabRadio.ServiceDefaults.csproj" />
     <Project Path="src/LabRadio.Shared/LabRadio.Shared.csproj" />
     <Project Path="src/LabRadio.Speech.Host/LabRadio.Speech.Host.csproj" />

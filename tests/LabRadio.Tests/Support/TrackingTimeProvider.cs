@@ -67,8 +67,9 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
     /// </summary>
     /// <param name="work">The work under test.</param>
     /// <param name="maxTimers">The most timers the work may create before the test fails.</param>
+    /// <param name="ignore">A due time whose timers are taken but never advanced, such as a request timeout; null takes none.</param>
     /// <returns>The due times advanced, in order.</returns>
-    public async Task<IReadOnlyList<TimeSpan>> AdvanceTimersUntilAsync(Task work, int maxTimers = 100)
+    public async Task<IReadOnlyList<TimeSpan>> AdvanceTimersUntilAsync(Task work, int maxTimers = 100, TimeSpan? ignore = null)
     {
         List<TimeSpan> taken = [];
         while (true)
@@ -81,6 +82,11 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
                     next = this._created[0];
                     this._created.RemoveAt(0);
                 }
+            }
+
+            if (next is { } skipped && skipped == ignore)
+            {
+                continue;
             }
 
             if (next is { } due)

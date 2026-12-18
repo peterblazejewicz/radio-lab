@@ -127,4 +127,31 @@ public sealed class RobotsTxtTests
         // Assert
         Assert.Equal(expected, allowed);
     }
+
+    /// <summary>
+    /// The crawl delay is the <c>Crawl-delay</c> of the chosen group (the token's group over <c>*</c>) in decimal seconds; a
+    /// non-numeric or negative value is ignored, a group without the line gives none, and the line ends a run of user-agent lines.
+    /// </summary>
+    /// <param name="text">The robots.txt body.</param>
+    /// <param name="expectedSeconds">The crawl delay in seconds, or null for none.</param>
+    [Theory]
+    [InlineData("User-agent: *\nCrawl-delay: 8\n", 8.0)]
+    [InlineData("User-agent: *\nCrawl-delay: 8\n\nUser-agent: LabRadio\nCrawl-delay: 12\n", 12.0)]
+    [InlineData("User-agent: LabRadio\nDisallow: /x\n\nUser-agent: *\nCrawl-delay: 8\n", null)]
+    [InlineData("User-agent: *\nCrawl-delay: 2.5\n", 2.5)]
+    [InlineData("User-agent: *\nCrawl-delay: soon\n", null)]
+    [InlineData("User-agent: *\nCrawl-delay: -3\n", null)]
+    [InlineData("User-agent: *\nDisallow: /x\n", null)]
+    [InlineData("User-agent: *\nCrawl-delay: 8\nUser-agent: LabRadio\nDisallow: /x\n", null)]
+    public void CrawlDelay_Groups_GivesTheChosenGroupsValue(string text, double? expectedSeconds)
+    {
+        // Arrange
+        RobotsTxt robots = RobotsTxt.Parse(text);
+
+        // Act
+        TimeSpan? delay = robots.CrawlDelay(Token);
+
+        // Assert
+        Assert.Equal(expectedSeconds, delay?.TotalSeconds);
+    }
 }

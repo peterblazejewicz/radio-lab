@@ -54,6 +54,13 @@ internal sealed class FakeAudioPlayer : IProcessRunner
         (await this.RunForOutputAsync(fileName, arguments, environment, cancellationToken).ConfigureAwait(false)).ExitCode;
 
     /// <inheritdoc/>
+    public async Task<CapturedRun> RunCapturedAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, int outputLimit, CancellationToken cancellationToken)
+    {
+        (int exitCode, string output) = await this.RunForOutputAsync(fileName, arguments, environment, cancellationToken).ConfigureAwait(false);
+        return new CapturedRun(exitCode, output, OutputTruncated: false, StandardError: string.Empty);
+    }
+
+    /// <inheritdoc/>
     public Task<(int ExitCode, string Output)> RunForOutputAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
     {
         string? file = arguments.Count > 0 ? arguments[^1] : null;

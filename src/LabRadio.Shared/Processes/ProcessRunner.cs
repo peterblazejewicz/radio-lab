@@ -12,19 +12,31 @@ public sealed class ProcessRunner : IProcessRunner
     /// <summary>The most characters of standard output that <see cref="RunForOutputAsync"/> keeps.</summary>
     internal const int OutputLimit = 4096;
 
+    /// <summary>The most characters of standard error that <see cref="RunCapturedAsync"/> keeps: the last ones.</summary>
+    internal const int StandardErrorLimit = 4096;
+
     /// <inheritdoc/>
     public Task<int> RunAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken) =>
-        RunCoreAsync(fileName, arguments, environment, output: null, cancellationToken);
+        RunCoreAsync(fileName, arguments, environment, output: null, error: null, cancellationToken);
 
     /// <inheritdoc/>
     public async Task<(int ExitCode, string Output)> RunForOutputAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
     {
-        StringBuilder output = new();
-        int exitCode = await RunCoreAsync(fileName, arguments, environment, output, cancellationToken).ConfigureAwait(false);
-        return (exitCode, output.ToString());
+        Capture output = new(OutputLimit);
+        int exitCode = await RunCoreAsync(fileName, arguments, environment, output, error: null, cancellationToken).ConfigureAwait(false);
+        return (exitCode, output.Text.ToString());
     }
 
-    private static async Task<int> RunCoreAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, StringBuilder? output, CancellationToken cancellationToken)
+    /// <inheritdoc/>
+    public async Task<CapturedRun> RunCapturedAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, int outputLimit, CancellationToken cancellationToken)
+    {
+        Capture output = new(outputLimit);
+        StringBuilder error = new();
+        int exitCode = await RunCoreAsync(fileName, arguments, environment, output, error, cancellationToken).ConfigureAwait(false);
+        return new CapturedRun(exitCode, output.Text.ToString(), output.Truncated, error.ToString());
+    }
+
+    private static async Task<int> RunCoreAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, Capture? output, StringBuilder? error, CancellationToken cancellationToken)
     {
         ProcessStartInfo info = new(fileName)
         {
@@ -50,10 +62,22 @@ public sealed class ProcessRunner : IProcessRunner
             // Lines arrive on one thread at a time; the builder is read only after the exit wait, which also waits for the end of output.
             process.OutputDataReceived += (_, e) =>
             {
-                if (e.Data is not null && output.Length < OutputLimit)
+                if (e.Data is not null)
                 {
-                    output.Append(e.Data).Append('\n');
-                    output.Length = Math.Min(output.Length, OutputLimit);
+                    output.Add(e.Data);
+                }
+            };
+        }
+
+        if (error is not null)
+        {
+            // The first characters are dropped so that the last ones, where a program states why it failed, are kept.
+            process.ErrorDataReceived += (_, e) =>
+            {
+                if (e.Data is not null)
+                {
+                    error.Append(e.Data).Append('\n');
+                    error.Remove(0, Math.Max(0, error.Length - StandardErrorLimit));
                 }
             };
         }
@@ -80,5 +104,27 @@ public sealed class ProcessRunner : IProcessRunner
         }
 
         return process.ExitCode;
+    }
+
+    /// <summary>Standard output up to a bound; lines beyond it are read and dropped.</summary>
+    private sealed class Capture(int limit)
+    {
+        public StringBuilder Text { get; } = new();
+
+        public bool Truncated { get; private set; }
+
+        public void Add(string line)
+        {
+            if (this.Text.Length + line.Length + 1 > limit)
+            {
+                this.Truncated = true;
+            }
+
+            if (this.Text.Length < limit)
+            {
+                this.Text.Append(line).Append('\n');
+                this.Text.Length = Math.Min(this.Text.Length, limit);
+            }
+        }
     }
 }

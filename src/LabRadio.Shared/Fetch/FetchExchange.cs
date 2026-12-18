@@ -13,7 +13,8 @@ namespace LabRadio.Shared.Fetch;
 /// <param name="RetryAfter">The <c>Retry-After</c> wait before any cap, or null.</param>
 /// <param name="Failure">Why the exchange failed: a redirect over the limit, a refused redirect, a body over the cap, or the type name of a transport error or timeout; null when an answer arrived.</param>
 /// <param name="Refused">True when the before-request hook refused a request.</param>
-public sealed record FetchExchange(HttpStatusCode Status, byte[]? Body, string? ETag, string? LastModified, TimeSpan? RetryAfter, string? Failure = null, bool Refused = false)
+/// <param name="ContentType">The media type of the answer, or null.</param>
+public sealed record FetchExchange(HttpStatusCode Status, byte[]? Body, string? ETag, string? LastModified, TimeSpan? RetryAfter, string? Failure = null, bool Refused = false, string? ContentType = null)
 {
     /// <summary>Gets the exchange of a request that the hook refused.</summary>
     public static FetchExchange Refusal { get; } = new(default, null, null, null, null, Refused: true);

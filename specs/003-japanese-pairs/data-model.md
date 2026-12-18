@@ -38,6 +38,9 @@ counted, and is no candidate.
 - `pairs/pool.jsonl` in a state root: one `PairRecord` per line, in no particular order (FR-009 does
   not depend on order). Written only whole (temporary name, then rename) by the import and by the
   copy step (FR-007). The director only reads it.
+- A later import keeps a record only while the join gives its pair the same audio id: a changed
+  audio id removes the record and the new recording is fetched, so the credit never names the new
+  recording's contributor for the old WAV.
 - One clip per record: `audio/<audio_key>.wav`, mono `pcm_s16le` at the source sample rate.
 
 ## Candidate and choice (director, internal)
@@ -164,12 +167,12 @@ The next request waits until the later of `next_request_at` and `backoff_until`.
 
 Closed `reason` list of a clip: `dropped`: `below_floor` (after-loudness under the floor, or no
 measurable loudness), `true_peak_over` (after-TP above -1.5 dBTP), `measure_failed` (FFmpeg exit
-code other than 0, or truncated output); `failed`: `robots_disallowed`, `http_status`,
+code other than 0, truncated output, or an output WAV whose header cannot be read); `failed`: `robots_disallowed`, `http_status`,
 `redirect_limit`, `redirect_refused`, `body_too_large`, `content_type`, `timeout`, `transport`,
 `source_stopped`. No record holds sentence text or a contributor name.
 
 ### Clip life (one unit of work)
 
-not stored → requested (`.part`) → source stored (`import/sources/<audio_id>`) → normalised
+not stored → requested (body held in memory, capped) → source stored (`import/sources/<audio_id>`) → normalised
 (`import/work/`) → `audio/<audio_key>.wav` + pool record | dropped (logged; source kept) | failed
 (logged; requested again by the next run).

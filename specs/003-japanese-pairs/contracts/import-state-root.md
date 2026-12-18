@@ -18,7 +18,7 @@ it is tracked (AGENTS.md 5.8, L.5, L.6). Record fields are in [../data-model.md]
 │   ├── fetch/<clip-host>.json       # clip fetch state (FR-003)
 │   ├── import-log.jsonl             # import log (one writer: the import)
 │   ├── sources/<audio_id>           # each downloaded clip as received; never copied to a board
-│   └── work/                        # .part downloads and FFmpeg intermediates of the clip in flight
+│   └── work/                        # FFmpeg intermediates of the clip in flight
 ├── audio/<audio_key>.wav            # normalised clips, named by the SHA-256 of the WAV (FR-005)
 └── pairs/pool.jsonl                 # the pair pool (FR-005)
 ```
@@ -30,8 +30,8 @@ under the root and empties `import/work/`.
 
 - JSON and the pool: written whole (`<name>.tmp`, flush, rename), as the director's rule (M1).
 - `import-log.jsonl`: append one JSON object and `\n`, flush; one writer.
-- A clip body goes to `import/work/<audio_id>.part` and is renamed to `import/sources/<audio_id>`
-  only after its status, content type and size checks. A source file means "already stored":
+- A clip body is held in memory (size cap) and written to `import/sources/<audio_id>` (temporary
+  name, flush, rename) only after its status, content type and size checks. A source file means "already stored":
   its URL is never requested again (FR-003).
 - A normalised WAV is renamed into `audio/` only after the after-measure passes; then its pool
   record is added and the pool rewritten whole.

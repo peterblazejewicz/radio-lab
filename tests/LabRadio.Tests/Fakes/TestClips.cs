@@ -20,7 +20,7 @@ internal static class TestClips
     /// <param name="sampleRate">The sample rate in Hz.</param>
     /// <param name="samples">The samples per channel.</param>
     /// <returns>The file bytes.</returns>
-    private static byte[] Build(int channels, int sampleRate, int samples)
+    public static byte[] Build(int channels, int sampleRate, int samples)
     {
         int dataLength = channels * BytesPerSample * samples;
         using MemoryStream stream = new(HeaderLength + dataLength);

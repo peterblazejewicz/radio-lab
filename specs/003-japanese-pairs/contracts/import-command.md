@@ -11,9 +11,10 @@ dotnet run --project src/LabRadio.Pairs.Import -c Release
 
 ## Run
 
-1. Delete `*.tmp` and `*.part` under the import state root; empty `import/work/`.
-2. Validate the settings; read the exports; run `<FfmpegPath> -version`. Any failure stops the run
-   before the first request (exit 78).
+1. Validate the settings: a failure stops the run before the first request (exit 78).
+2. Delete `*.tmp` and `*.part` under the import state root; empty `import/work/`. Read the
+   exports; run `<FfmpegPath> -version`. Any failure stops the run before the first request
+   (exit 78).
 3. Read the clip fetch state: a stored `stop_reason` ends the run with no request (exit 69).
 4. Join (FR-002); print and log the counts; refresh the pool (keep, refresh, remove; FR-005);
    write the pool.

@@ -157,5 +157,44 @@ public sealed class JsonLinesTests : IDisposable
         Assert.Empty(records);
     }
 
+    /// <summary>A whole-file write gives one JSON object and <c>\n</c> per record, in order, and leaves no temporary file.</summary>
+    [Fact]
+    public async Task WriteAllAsync_TwoRecords_WritesOneObjectAndNewLineEachAsync()
+    {
+        // Arrange
+        string path = Path.Combine(this._folder, "sub", "pool.jsonl");
+        Brief[] records = [new Brief("https://news.example/articles/1", "An invented brief."), new Brief("b", "c")];
+
+        // Act
+        await JsonLines.WriteAllAsync(path, records, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(BriefLine + "\n" + """{"item_id":"b","text":"c"}""" + "\n", await File.ReadAllTextAsync(path, Encoding.UTF8, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(path + ".tmp"));
+    }
+
+    /// <summary>A whole-file write replaces the old file; a write cut before the rename leaves the old file whole.</summary>
+    [Fact]
+    public async Task WriteAllAsync_CutBeforeRename_LeavesOldFileWholeAsync()
+    {
+        // Arrange
+        string path = Path.Combine(this._folder, "pool.jsonl");
+        await JsonLines.WriteAllAsync(path, [new Brief("a", "b")], TestContext.Current.CancellationToken);
+        string old = await File.ReadAllTextAsync(path, Encoding.UTF8, TestContext.Current.CancellationToken);
+
+        // Act
+        IOException ex = await Assert.ThrowsAsync<IOException>(() => JsonLines.WriteAllAsync(path, Cut(), TestContext.Current.CancellationToken));
+
+        // Assert
+        Assert.Equal("cut", ex.Message);
+        Assert.Equal(old, await File.ReadAllTextAsync(path, Encoding.UTF8, TestContext.Current.CancellationToken));
+    }
+
+    private static IEnumerable<Brief> Cut()
+    {
+        yield return new Brief("c", "d");
+        throw new IOException("cut");
+    }
+
     private ILogger Logger() => this._logs.CreateLogger(nameof(JsonLinesTests));
 }

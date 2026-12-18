@@ -433,7 +433,8 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
   Accept when after-TP ≤ -1.5 dBTP (else drop, `true_peak_over`) and after-I ≥ the loudness
   floor (else drop, `below_floor`). A clip too short or too quiet to measure (no `lavfi.r128.I`
   line, a non-finite value, or I ≤ -70 LUFS) falls under the floor rule and drops as
-  `below_floor`. A non-zero exit or a truncated output is `measure_failed`. The kept WAV is named
+  `below_floor`. An FFmpeg exit code other than 0, truncated output, or an output WAV whose header
+  cannot be read is `measure_failed`. The kept WAV is named
   by its SHA-256 (FR-005); the clip record logs before and after (I, TP), gain, seconds, source
   channel count and rate.
 - `dualmono=false` (the filter default, set explicitly) is the setting with which the speech
@@ -468,11 +469,11 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
   - The import keeps each downloaded source as `import/sources/<audio_id>` (workstation only):
     a stored source is "a clip already stored" (FR-003), and a later run re-normalises from it
     with no request.
-  - Run: delete `*.tmp` and `*.part` under the import state root; validate settings and inputs;
-    `ffmpeg -version`; join; keep each pool record whose pair still passes FR-002 and whose WAV
+  - Run: validate settings; delete `*.tmp` and `*.part` under the import state root; validate the
+    inputs; `ffmpeg -version`; join; keep each pool record whose pair still passes FR-002 and whose WAV
     exists (text, licence and credit fields refreshed from the exports), drop the others
     (FR-005, SC-010 case 22); write the pool; then per missing pair, one clip at a time:
-    request → `.part` → checks → rename to the source → FFmpeg (R13) → `audio/<sha>.wav` →
+    request (body in memory, capped) → checks → source written whole (temporary name, rename) → FFmpeg (R13) → `audio/<sha>.wav` →
     append the clip record to the import log → rewrite the pool whole (temporary name, rename).
     A killed run loses at most the clip in flight. Ctrl+C ends the run after the pool write of
     the last finished clip.
