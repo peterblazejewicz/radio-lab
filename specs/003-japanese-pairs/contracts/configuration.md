@@ -52,7 +52,7 @@ Each is one constant in the type that owns it.
 - Fixed by lab-radio: 5 pairs (selection); the level filter of 20 code points (join and
   candidates); -16 LUFS target and -1.5 dBTP limit (normalisation).
 - Fixed by this plan: the gain cap of -1.6 dBTP (a 0.1 dB guard below the limit); the crawl-delay
-  floor of 8 s; the trim threshold of -50 dB with 50 ms kept at each edge; a measure output bound
+  floor of 8 s; the decode input format `mp3`, the protocol list `file` and the decode limit of 60 s; the trim threshold of -50 dB with 50 ms kept at each edge; a measure output bound
   of 262,144 characters and a standard-error bound of 4,096 characters (FFmpeg runs; the capture
   keeps the last characters); a logged standard-error tail of 512 characters (`clip.stderr_tail`:
   the whole capture is redacted first, then its last 512 characters are logged); the

@@ -27,7 +27,7 @@ SPDX headers on every source file, Apache-2.0 in both new projects (L.4); no fil
 host or its tests and no reference to them (L.2, plan.md "Structure Decision"); every time value
 through `TimeProvider` (constitution IV); "Literals and constants": one constant per contract value,
 configuration key and policy constant (FR-023: 5 pairs, the level filter 20, -16 LUFS, -1.5 dBTP;
-plan constants: the -1.6 dBTP gain cap, the 8 s crawl-delay floor, the -50 dB trim threshold with
+plan constants: the -1.6 dBTP gain cap, the 8 s crawl-delay floor, the decode input format `mp3`, the protocol list `file` and the 60 s decode limit, the -50 dB trim threshold with
 50 ms kept, the 262,144 and 4,096 character bounds, the 512-character logged standard-error tail,
 the -70 LUFS gate) in the type that owns it,
 literals in contract tests, production constants in test support code, exact integer expected

@@ -59,6 +59,16 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
     private const string MeasureFilter = "ebur128=peak=true:metadata=1:dualmono=false,ametadata=print:file=-";
     private const string LoudnessKey = "lavfi.r128.I=";
     private const string TruePeakKey = "lavfi.r128.true_peak=";
+
+    /// <summary>The input format of the decode step: FFmpeg reads the source as MP3 and does not probe it, so a playlist or concat file is not followed.</summary>
+    private const string SourceFormat = "mp3";
+
+    /// <summary>The protocols the decode step may open: local files only, so the source cannot make FFmpeg fetch a URL.</summary>
+    private const string SourceProtocols = "file";
+
+    /// <summary>The seconds after which the decode step stops writing; a longer clip is cut here, not failed.</summary>
+    private const string DecodeLimitSeconds = "60";
+
     private const string SourceMark = "<source>";
     private const string OutputMark = "<output>";
     private const string PathMark = "<path>";
@@ -93,7 +103,7 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
         string trimmed = Path.Combine(work, "trimmed.wav");
         string normalised = Path.Combine(work, "normalised.wav");
 
-        Step decode = await this.RunAsync(source, decoded, [.. s_pcm, "-y", decoded], cancellationToken).ConfigureAwait(false);
+        Step decode = await this.RunAsync(source, decoded, ["-t", DecodeLimitSeconds, .. s_pcm, "-y", decoded], cancellationToken, ["-f", SourceFormat, "-protocol_whitelist", SourceProtocols]).ConfigureAwait(false);
         if (decode.Failure is { } decodeFailure)
         {
             return new Normalisation(MeasureFailed, StderrTail: decodeFailure);
@@ -215,9 +225,9 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
         this.RunAsync(input, output: null, ["-af", MeasureFilter, "-f", "null", "-"], cancellationToken);
 
     /// <summary>Runs one step on an input to an output file, or to the meter output when null; a non-zero exit or a truncated output is a failure with the redacted tail.</summary>
-    private async Task<Step> RunAsync(string input, string? output, string[] rest, CancellationToken cancellationToken)
+    private async Task<Step> RunAsync(string input, string? output, string[] rest, CancellationToken cancellationToken, string[]? inputOptions = null)
     {
-        string[] arguments = [.. s_quiet, "-i", input, .. rest];
+        string[] arguments = [.. s_quiet, .. inputOptions ?? [], "-i", input, .. rest];
         CapturedRun run = await runner.RunCapturedAsync(ffmpegPath, arguments, s_noEnvironment, OutputLimit, cancellationToken).ConfigureAwait(false);
         return run.ExitCode != 0 || run.OutputTruncated ? new Step(run.Output, Tail(run.StandardError, input, output)) : new Step(run.Output, null);
     }

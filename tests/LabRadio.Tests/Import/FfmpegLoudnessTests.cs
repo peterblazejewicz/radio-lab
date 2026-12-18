@@ -80,7 +80,7 @@ public sealed class FfmpegLoudnessTests
         // Assert
         IReadOnlyList<ProcessCall> calls = rig.Runner.Calls;
         Assert.Equal(["-version"], calls[0].Arguments);
-        Assert.Equal([.. s_quiet, "-i", source, "-c:a", "pcm_s16le", "-y", decoded], calls[1].Arguments);
+        Assert.Equal([.. s_quiet, "-f", "mp3", "-protocol_whitelist", "file", "-i", source, "-t", "60", "-c:a", "pcm_s16le", "-y", decoded], calls[1].Arguments);
         Assert.Equal([.. s_quiet, "-i", decoded, "-af", Trim, "-c:a", "pcm_s16le", "-y", trimmed], calls[2].Arguments);
         Assert.Equal([.. s_quiet, "-i", trimmed, "-af", Measure, "-f", "null", "-"], calls[3].Arguments);
         Assert.Equal([.. s_quiet, "-i", trimmed, "-af", "volume=2.5dB:precision=double", "-c:a", "pcm_s16le", "-y", normalised], calls[4].Arguments);
@@ -95,6 +95,26 @@ public sealed class FfmpegLoudnessTests
         PairRecord record = Assert.Single(rig.Pool(), r => r.PairId == 9000001);
         Assert.Equal(-16.0, record.LoudnessLufs);
         Assert.Equal((16000 + (9200001 % 997) + 1) / 32000.0, record.Seconds, Precision);
+    }
+
+    /// <summary>Only the decode step, which reads the downloaded source, forces the MP3 input format and the file-only protocol list; the later steps read the WAVs the import wrote.</summary>
+    [Fact]
+    public async Task Run_MonoClip_ForcesTheInputFormatOnTheDecodeStepOnlyAsync()
+    {
+        // Arrange
+        using ImportRig rig = await ImportRig.StartAsync();
+
+        // Act
+        await rig.RunAsync();
+
+        // Assert
+        List<ProcessCall> steps = [.. rig.Runner.Calls.Skip(1)];
+        List<ProcessCall> later = [.. steps.Where(c => c.Arguments[c.Arguments.ToList().IndexOf("-i") + 1].EndsWith(".wav", StringComparison.Ordinal))];
+        Assert.NotEmpty(later);
+        Assert.All(steps.Except(later), c => Assert.Contains("-protocol_whitelist", c.Arguments));
+        Assert.All(later, c => Assert.DoesNotContain("-f", c.Arguments.Take(c.Arguments.ToList().IndexOf("-i"))));
+        Assert.All(later, c => Assert.DoesNotContain("-protocol_whitelist", c.Arguments));
+        Assert.All(later, c => Assert.DoesNotContain("-t", c.Arguments));
     }
 
     /// <summary>The gain is capped by the true peak: -1.6 dBTP less the measured peak when that is smaller than the loudness step.</summary>

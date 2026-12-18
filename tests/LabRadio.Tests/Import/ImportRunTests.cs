@@ -145,7 +145,7 @@ public sealed class ImportRunTests
         // Assert
         Assert.Equal(ClipAnswer.Clip().Body, stored);
         Assert.False(tempLeft);
-        Assert.Equal(rig.Under("import/sources/9200001"), rig.Runner.Calls[1].Arguments[6]);
+        Assert.Equal(rig.Under("import/sources/9200001"), rig.Runner.Calls[1].Arguments[10]);
     }
 
     /// <summary>A WAV enters <c>audio/</c> only after its after-measure passes: a dropped clip leaves no WAV, and its source is kept.</summary>

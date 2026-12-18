@@ -419,7 +419,12 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
   (Read).
 - **Decision** (FFmpeg as a separate process, an argument list, `-nostdin -hide_banner -nostats
   -loglevel error`, one process per step, files only in `import/work/`):
-  1. decode the stored source to `pcm_s16le` WAV (channels and rate kept);
+  1. decode the stored source to `pcm_s16le` WAV (channels and rate kept), with `-f mp3` and
+     `-protocol_whitelist file` before `-i` and `-t 60` as an output option; the later steps read
+     the WAVs the import wrote and get none of them. Decided 2026-12-18 after a security review:
+     a guessed input format would let a served playlist or concat file make FFmpeg read other
+     files or URLs, and a crafted MP3 could decode to a very long output; a clip over 60 s is
+     cut there, not failed (the measure steps decide);
   2. read the WAV header in code (channels, rate);
   3. downmix and trim to a mono WAV: for N > 1 channels `pan=mono|c0=<1/N>*c0+…` (equal weights;
      the one stated change besides trim and gain), then `silenceremove` at the start, `areverse`,
@@ -526,7 +531,7 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
 
   Values that lab-radio fixes are policy constants (FR-023): 5 pairs, the level filter 20,
   -16 LUFS, -1.5 dBTP. Plan-fixed policy constants: the -1.6 dBTP gain cap, the 8 s crawl floor,
-  the trim threshold and kept edge, the measure output bound of 262,144 characters, the
+  the decode input format `mp3`, the protocol list `file` and the 60 s decode limit, the trim threshold and kept edge, the measure output bound of 262,144 characters, the
   standard-error bound of 4,096 characters, the logged standard-error tail of 512 characters and
   the -70 LUFS gate; the M1 etiquette caps (24 h) are reused from the shared library.
 - **Air time** (Decided 2026-12-17, lab-radio 2.9.10 "Air time": about 1 minute): per pair the
