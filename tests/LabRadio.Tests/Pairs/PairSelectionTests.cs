@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Pairs;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Pairs;
@@ -92,6 +93,57 @@ public sealed class PairSelectionTests
 
         // Assert
         Assert.Equal([9000002L, 9999999L, 10000000L, 9000001L], chosen.Select(p => p.PairId));
+    }
+
+    /// <summary>
+    /// Fewest scheduled airings: with 6 candidates at count 0 and 4 at count 1, the 5 come only from the 6, although the 4 at count 1
+    /// have the 4 lowest ranks of the 10.
+    /// </summary>
+    [Fact]
+    public void Choose_SixAtCountZeroFourAtCountOne_ChoosesOnlyFromTheSix()
+    {
+        // Arrange
+        PairRecord[] candidates = [.. s_lengths.Take(10).Select((length, i) => Pair(9000001 + i, length))];
+        Dictionary<string, int> airings = new()
+        {
+            ["9000002"] = 1,
+            ["9000004"] = 1,
+            ["9000005"] = 1,
+            ["9000008"] = 1,
+        };
+
+        // Act
+        IReadOnlyList<PairRecord> chosen = PairSelection.Choose(ProgrammeId, candidates, airings);
+
+        // Assert
+        Assert.Equal([9000006L, 9000001L, 9000009L, 9000003L, 9000007L], chosen.Select(p => p.PairId));
+    }
+
+    /// <summary>
+    /// Lengths over a series: on a pool of equal airing counts with two pairs of each length 1 to 20, 50 consecutive programme ids
+    /// choose every length at least once, and no choice is the 5 shortest.
+    /// </summary>
+    [Fact]
+    public void Choose_FiftyProgrammesOnEqualCounts_ChoosesEveryLengthAndNeverTheFiveShortest()
+    {
+        // Arrange
+        PairRecord[] candidates = [.. Enumerable.Range(1, 40).Select(k => Pair(9000000 + k, ((k - 1) / 2) + 1))];
+        DateTimeOffset first = new(2026, 12, 20, 7, 0, 0, TimeSpan.Zero);
+        HashSet<int> lengths = [];
+        int fiveShortest = 0;
+
+        // Act
+        for (int day = 0; day < 50; day++)
+        {
+            string programmeId = ProgrammeIds.Scheduled(first.AddDays(day));
+            int[] chosen = [.. PairSelection.Choose(programmeId, candidates, new Dictionary<string, int>()).Select(p => p.JaLength)];
+            lengths.UnionWith(chosen);
+            fiveShortest += chosen.SequenceEqual([1, 1, 2, 2, 3]) ? 1 : 0;
+        }
+
+        // Assert
+        Assert.Equal(Enumerable.Range(1, 20), lengths.Order());
+        Assert.Equal(0, fiveShortest);
     }
 
     private static PairRecord Pair(long pairId, int jaLength) => PairPoolSeed.Record(pairId, jaLength, new string('a', 64), 2);

@@ -34,6 +34,9 @@ public sealed class PairsExecutorTests
     /// <summary>The 5 of <see cref="s_ten"/> of lowest rank for programme 2026-12-16.</summary>
     private static readonly long[] s_topOfTen = [9000005, 9000003, 9000010, 9000002, 9000008];
 
+    /// <summary>The 5 of <see cref="s_ten"/> that programme 2026-12-16 chooses, in air order, when only 9000002 has aired once.</summary>
+    private static readonly string[] s_afterOneAiring = ["9000003", "9000005", "9000006", "9000008", "9000010"];
+
     private static readonly SegmentResult s_newsOmitted = new(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []);
 
     /// <summary>
@@ -376,6 +379,107 @@ public sealed class PairsExecutorTests
 
         // Assert
         AssertJapaneseOnly(result, SegmentReason.BudgetExhausted);
+    }
+
+    /// <summary>Same id twice: two runs of one programme id on the same pool and as-run log choose the same 5 pairs in the same order.</summary>
+    [Fact]
+    public async Task HandleAsync_SameProgrammeIdTwice_ChoosesTheSamePairsInTheSameOrderAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_ten);
+        await PlayedAsync(rig, "2026-12-15", [9000002]);
+        PairsExecutor executor = rig.Create<PairsExecutor>(PairsExecutorId);
+        FakeWorkflowContext context = new(ProgrammeRig.Window(programmeId: "2026-12-16"));
+
+        // Act
+        SegmentResult first = await executor.HandleAsync(s_newsOmitted, context, TestContext.Current.CancellationToken);
+        SegmentResult second = await executor.HandleAsync(s_newsOmitted, context, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(s_afterOneAiring, JapaneseIds(first));
+        Assert.Equal(s_afterOneAiring, JapaneseIds(second));
+    }
+
+    /// <summary>Restart run: a new executor and a new context over the same state root choose as the first run did.</summary>
+    [Fact]
+    public async Task HandleAsync_RestartRun_ChoosesAsTheFirstRunAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_ten);
+        await PlayedAsync(rig, "2026-12-15", [9000002]);
+        SegmentResult first = await RunAsync(rig, ProgrammeRig.Window(programmeId: "2026-12-16"));
+
+        // Act
+        SegmentResult restart = await RunAsync(rig, ProgrammeRig.Window(programmeId: "2026-12-16"));
+
+        // Assert
+        Assert.Equal(s_afterOneAiring, JapaneseIds(first));
+        Assert.Equal(s_afterOneAiring, JapaneseIds(restart));
+    }
+
+    /// <summary>
+    /// A development run counts every run: with 2 pairs played under a scheduled programme and 3 under a development run, a development
+    /// run chooses the 5 pairs that no run has played, although the 3 have lower ranks.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_DevelopmentRun_ChoosesOnlyPairsWithFewestAiringsOfAnyRunAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_ten);
+        await PlayedAsync(rig, "2026-12-15", [9000005, 9000004]);
+        await PlayedAsync(rig, "2026-12-15.1", [9000010, 9000002, 9000007]);
+
+        // Act
+        SegmentResult result = await RunAsync(rig, ProgrammeRig.Window(programmeId: "2026-12-16.1"));
+
+        // Assert
+        Assert.Equal(["9000001", "9000003", "9000006", "9000008", "9000009"], JapaneseIds(result));
+    }
+
+    /// <summary>Any news result: a news result <c>ready</c>, <c>fallback</c> or <c>omitted</c> gives the same 5 pairs in the same order.</summary>
+    /// <param name="status">The status of the news result.</param>
+    [Theory]
+    [InlineData(SegmentStatus.Ready)]
+    [InlineData(SegmentStatus.Fallback)]
+    [InlineData(SegmentStatus.Omitted)]
+    public async Task HandleAsync_AnyNewsResult_ChoosesTheSamePairsAsync(SegmentStatus status)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_six);
+        SegmentResult news = new(SegmentKind.News, status, status == SegmentStatus.Ready ? null : SegmentReason.NoItems, []);
+
+        // Act
+        SegmentResult result = await rig.Create<PairsExecutor>(PairsExecutorId).HandleAsync(news, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(["9000006", "9000002", "9000004", "9000005", "9000003"], JapaneseIds(result));
+    }
+
+    /// <summary>Development series: 3 development runs of one day in a row, each run's Japanese entries played, air 15 distinct pairs.</summary>
+    [Fact]
+    public async Task HandleAsync_ThreeDevelopmentRunsInARow_AirFifteenDistinctPairsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [.. Enumerable.Range(1, 20).Select(i => (9000000L + i, i))]);
+        List<string> aired = [];
+
+        // Act
+        for (int run = 1; run <= 3; run++)
+        {
+            string programmeId = "2026-12-16." + run.ToString(CultureInfo.InvariantCulture);
+            List<string> chosen = JapaneseIds(await RunAsync(rig, ProgrammeRig.Window(programmeId: programmeId)));
+            await PlayedAsync(rig, programmeId, chosen.Select(id => long.Parse(id, CultureInfo.InvariantCulture)));
+            aired.AddRange(chosen);
+        }
+
+        // Assert
+        Assert.Equal(15, aired.Count);
+        Assert.Equal(15, aired.Distinct(StringComparer.Ordinal).Count());
     }
 
     private static string KeyOf(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

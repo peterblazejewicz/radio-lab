@@ -7,6 +7,7 @@ using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Speech;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
@@ -61,7 +62,9 @@ internal sealed class PairsExecutor(
             }
             else
             {
-                IReadOnlyDictionary<string, int> airings = asRun.PairAirings(scheduledOnly: true);
+                // A development run counts the airings of every run, so runs in a row air different pairs; a scheduled programme counts
+                // only scheduled airings, so a development run never changes its choice.
+                IReadOnlyDictionary<string, int> airings = asRun.PairAirings(scheduledOnly: !ProgrammeIds.IsDevelopment(window.ProgrammeId));
                 chosen = PairSelection.Choose(window.ProgrammeId, read.Candidates, airings);
                 if (logger.IsEnabled(LogLevel.Information))
                 {
