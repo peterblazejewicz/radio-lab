@@ -28,7 +28,8 @@ internal sealed class ModelServerHealth(HttpClient http, IOptions<WriterSettings
     {
         WriterSettings writer = settings.Value;
         Uri health = new(writer.BaseUrl, HealthPath);
-        DateTimeOffset deadline = time.GetUtcNow() + writer.HealthWait;
+        // Measured on the monotonic clock, so a step of the wall clock neither ends nor lengthens the wait.
+        long started = time.GetTimestamp();
         int polls = 0;
         while (true)
         {
@@ -43,7 +44,7 @@ internal sealed class ModelServerHealth(HttpClient http, IOptions<WriterSettings
                 return true;
             }
 
-            TimeSpan remaining = deadline - time.GetUtcNow();
+            TimeSpan remaining = writer.HealthWait - time.GetElapsedTime(started);
             if (remaining <= TimeSpan.Zero)
             {
                 logger.LogWarning("Model server not healthy within {Key} ({Polls} polls).", WriterSettings.HealthWaitKey, polls);

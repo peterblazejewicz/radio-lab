@@ -17,6 +17,22 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
 
     private readonly List<TimeSpan> _created = [];
     private readonly SemaphoreSlim _signal = new(0);
+    private long _wallStepTicks;
+
+    /// <summary>Reads the wall clock: the fake time plus every step made by <see cref="StepWallClock"/>.</summary>
+    /// <returns>The wall-clock time.</returns>
+    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + TimeSpan.FromTicks(Interlocked.Read(ref this._wallStepTicks));
+
+    /// <summary>Reads the monotonic clock, which ignores steps of the wall clock.</summary>
+    /// <returns>The timestamp, in ticks of the fake time.</returns>
+    public override long GetTimestamp() => base.GetUtcNow().Ticks;
+
+    /// <summary>
+    /// Steps the wall clock forward or backward, as a time sync does on a real system; the timestamp and the timers keep the fake
+    /// time, so no timer fires or moves.
+    /// </summary>
+    /// <param name="step">The step; negative steps backward.</param>
+    public void StepWallClock(TimeSpan step) => Interlocked.Add(ref this._wallStepTicks, step.Ticks);
 
     /// <inheritdoc/>
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
@@ -49,6 +65,29 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
             }
 
             await this._signal.WaitAsync(ending).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Waits until <paramref name="count"/> more timers are created, whatever their due times, and takes them in creation order.</summary>
+    /// <param name="count">The number of timers.</param>
+    /// <param name="cancellationToken">The token that ends the wait.</param>
+    /// <returns>A task that completes when the timers exist.</returns>
+    public async Task WaitForTimersAsync(int count, CancellationToken cancellationToken)
+    {
+        int taken = 0;
+        while (taken < count)
+        {
+            lock (this._created)
+            {
+                if (this._created.Count > 0)
+                {
+                    this._created.RemoveAt(0);
+                    taken++;
+                    continue;
+                }
+            }
+
+            await this._signal.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 

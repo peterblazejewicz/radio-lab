@@ -52,10 +52,11 @@ internal sealed class StartupChecks(
 
         logger.LogInformation("Writer prompt hash, alias table, stop list and wire list checks passed.");
         ProgrammeSettings clock = settings.Value;
-        DateTimeOffset deadline = time.GetUtcNow() + clock.SyncWait;
+        // The wait is measured on the monotonic clock: a time sync steps the wall clock, and that step must neither end nor lengthen it.
+        long started = time.GetTimestamp();
         while (true)
         {
-            TimeSyncStatus status = await this.ProbeUntilAsync(deadline, cancellationToken).ConfigureAwait(false);
+            TimeSyncStatus status = await this.ProbeUntilAsync(clock.SyncWait - time.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
             if (status == TimeSyncStatus.Synchronised)
             {
                 logger.LogInformation("Clock sync check passed.");
@@ -67,7 +68,7 @@ internal sealed class StartupChecks(
                 return;
             }
 
-            if (time.GetUtcNow() >= deadline)
+            if (time.GetElapsedTime(started) >= clock.SyncWait)
             {
                 throw new StartupCheckException($"The clock is not synchronised within {ProgrammeSettings.SyncWaitKey}.");
             }
@@ -79,10 +80,9 @@ internal sealed class StartupChecks(
     /// <inheritdoc/>
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    /// <summary>Probes once, cut at the deadline; a cut probe counts as unsynchronised.</summary>
-    private async Task<TimeSyncStatus> ProbeUntilAsync(DateTimeOffset deadline, CancellationToken cancellationToken)
+    /// <summary>Probes once, cut at the time left to the sync wait; a cut probe counts as unsynchronised.</summary>
+    private async Task<TimeSyncStatus> ProbeUntilAsync(TimeSpan remaining, CancellationToken cancellationToken)
     {
-        TimeSpan remaining = deadline - time.GetUtcNow();
         using CancellationTokenSource timeout = new(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, time);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try

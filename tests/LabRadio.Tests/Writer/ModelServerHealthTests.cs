@@ -14,6 +14,7 @@ public sealed class ModelServerHealthTests : IDisposable
 {
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
     private static readonly TimeSpan s_poll = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan s_callTimeout = TimeSpan.FromSeconds(8);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-health-").FullName;
     private readonly TrackingTimeProvider _time = new(s_start);
 
@@ -85,6 +86,54 @@ public sealed class ModelServerHealthTests : IDisposable
         Assert.False(healthy);
         Assert.Equal(TimeSpan.FromSeconds(60), this._time.GetUtcNow() - s_start);
         Assert.Equal(31, server.HealthRequests.Count);
+    }
+
+    /// <summary>A forward step of the wall clock during the wait does not end it; a healthy answer within the health wait counts.</summary>
+    [Fact]
+    public async Task WaitHealthyAsync_WallClockStepsForwardThenHealthy_IsHealthyAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.ScriptHealth(503, 503, 200);
+        ModelServerHealth health = this.Create(server.BaseUrl);
+        long started = this._time.GetTimestamp();
+
+        // Act
+        Task<bool> wait = health.WaitHealthyAsync(TestContext.Current.CancellationToken);
+        await this._time.WaitForTimerAsync(s_poll, TestContext.Current.CancellationToken);
+        this._time.StepWallClock(new TimeSpan(7, 40, 0));
+        this._time.Advance(s_poll);
+        await this._time.AdvanceTimersUntilAsync(wait, ignore: s_callTimeout);
+        bool healthy = await wait.ConfigureAwait(true);
+
+        // Assert
+        Assert.True(healthy);
+        Assert.Equal(3, server.HealthRequests.Count);
+        Assert.Equal(TimeSpan.FromSeconds(4), this._time.GetElapsedTime(started));
+    }
+
+    /// <summary>A backward step of the wall clock during the wait does not lengthen it: a server never healthy is unhealthy after the health wait.</summary>
+    [Fact]
+    public async Task WaitHealthyAsync_WallClockStepsBackwardNeverHealthy_IsUnhealthyAfterHealthWaitAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.ScriptHealth([.. Enumerable.Repeat(503, 100)]);
+        ModelServerHealth health = this.Create(server.BaseUrl);
+        long started = this._time.GetTimestamp();
+
+        // Act
+        Task<bool> wait = health.WaitHealthyAsync(TestContext.Current.CancellationToken);
+        await this._time.WaitForTimerAsync(s_poll, TestContext.Current.CancellationToken);
+        this._time.StepWallClock(TimeSpan.FromHours(-1));
+        this._time.Advance(s_poll);
+        await this._time.AdvanceTimersUntilAsync(wait, maxTimers: 29, ignore: s_callTimeout);
+        bool healthy = await wait.ConfigureAwait(true);
+
+        // Assert
+        Assert.False(healthy);
+        Assert.Equal(31, server.HealthRequests.Count);
+        Assert.Equal(TimeSpan.FromSeconds(60), this._time.GetElapsedTime(started));
     }
 
     /// <summary>
