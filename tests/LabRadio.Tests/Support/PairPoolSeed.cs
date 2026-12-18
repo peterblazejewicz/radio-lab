@@ -21,6 +21,9 @@ internal static class PairPoolSeed
     /// <summary>The placeholder origin of the sentence URLs.</summary>
     public const string ClipHost = "https://tatoeba.example";
 
+    /// <summary>The start of every placeholder English text.</summary>
+    public const string EnglishPrefix = "Placeholder sentence ";
+
     /// <summary>A record with placeholder text: the Japanese text has <paramref name="jaLength"/> code points, the English names the id.</summary>
     /// <param name="pairId">The pair id.</param>
     /// <param name="jaLength">The code points of the Japanese text.</param>
@@ -33,7 +36,7 @@ internal static class PairPoolSeed
         return new PairRecord(
             pairId,
             new string('ア', jaLength),
-            "Placeholder sentence " + pairId + ".",
+            EnglishPrefix + pairId + ".",
             pairId + 100000,
             pairId + 200000,
             audioKey,

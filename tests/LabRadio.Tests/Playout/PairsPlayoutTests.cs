@@ -250,6 +250,33 @@ public sealed class PairsPlayoutTests
         Assert.Equal(1, rig.Records().Count(r => r.EntryIndex == 5));
     }
 
+    /// <summary>Aired after a fallback: a played pairs unit of Japanese clips only counts each of its pairs once as aired.</summary>
+    [Fact]
+    public async Task AirAsync_JapaneseOnlyPairsUnit_CountsEachPairOnceAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        RunningOrder order = new(
+            PlayoutRig.ProgrammeId,
+            PlayoutRig.StartAt,
+            s_hardOut,
+            [
+                PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5),
+                PlayoutRig.Entry(1, 1, EntryKind.PairJapanese, 2, 0.5, -9) with { Credit = "credit 9000001", RefIds = ["9000001"] },
+                PlayoutRig.Entry(2, 1, EntryKind.PairJapanese, 2, 0.5, -9) with { Credit = "credit 9000002", RefIds = ["9000002"] },
+                PlayoutRig.Entry(3, 2, EntryKind.SignOff, 3, 0),
+            ]);
+        await rig.WriteAsync(order);
+
+        // Act
+        await rig.AirAsync();
+
+        // Assert
+        AssertEndsByHardOut(rig, order);
+        Assert.All(PairRecords(rig), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+        Assert.Equal([("9000001", 1), ("9000002", 1)], rig.Reader.PairAirings(scheduledOnly: true).OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => (a.Key, a.Value)));
+    }
+
     /// <summary>
     /// The ident (unit 0, 3 s); the date line, the attribution and an item (unit 1: 2, 2 and 10 s); an item (unit 2, 10 s); two pairs
     /// (unit 3: Japanese 2 s at -9 dB with the 3 s pair pause, English 2 s at -3 dB with the 0.5 s gap); the sign-off (unit 4, 3 s).
