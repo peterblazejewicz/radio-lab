@@ -116,3 +116,50 @@ each count in the M1 exit record under `docs/experiments/` (redacted, AGENTS.md 
 | Speakerphone unplugged during an entry | §7, development run | entry `failed`, `player_failed`, within its play limit; rest of the unit `skipped`, `unit_incomplete`; the sink probed at the probe interval; the next unit plays when the speakerphone is back; record whether `pw-play` exited non-zero or was ended by the margin |
 | K3 re-run | §8, `tools/k3-run.cs` on the 20 counted G3 items | 0 words without phonemes; 20 of 20 briefs synthesised whole |
 | Session re-estimate | §9 | recorded, 1 of 1 |
+
+## 8. M2: Japanese pairs
+
+Before the M2 build starts, set `LabRadio__Programme__PreparationLead=00:20:00` in the board's
+untracked environment file. With 00:15:00 and the start values of the budgets, the M2 build stops at
+start-up with exit 78 and names that key, because the lead must exceed the news, pairs and
+running-order budgets together. The three new director keys are required (a missing one stops
+start-up with exit 78); recommended values: `LabRadio__Programme__PairsBudget=00:02:00`,
+`LabRadio__Programme__PairPause=00:00:03`, `LabRadio__Playback__Gain__Tatoeba=-9`.
+
+### Import (workstation)
+
+1. Download the exports from the official Tatoeba downloads page, at most once a week, and unpack
+   them into `<import-state-root>/import/exports/`; on the workstation the import state root is a
+   folder under the repository's `.experiments/` (AGENTS.md 5.8;
+   `specs/003-japanese-pairs/quickstart.md` §2).
+2. Set the `LabRadio__Import__*` keys of `deploy/labradio.env.example` in the workstation's
+   environment, then run `dotnet run --project src/LabRadio.Pairs.Import -c Release`. The first
+   run requests every clip with at least 8 s between requests and takes about 6 hours; a later
+   run requests only clips it does not have. Ctrl+C stops it after the last finished clip; the
+   next run continues from there.
+3. Exit codes: 0 the run ended (failed clips are logged and tried by the next run); 69 the clip
+   host answered 403 or 451, now or in an earlier run; 75 robots.txt is unreachable; 78 a setting
+   or an input is missing or invalid, or FFmpeg does not run; 130 interrupted.
+4. A 403 or 451 stop survives later runs. To resume, delete `import/fetch/<clip-host>.json` under
+   the import state root; that file holds the whole fetch state (next request time, backoff and
+   the stop).
+
+### Copy to the director board
+
+1. Check the free space on the board first; the clips take about half a gigabyte or less.
+2. Copy the clips named in `<import-state-root>/pairs/pool.jsonl` from `<import-state-root>/audio/`
+   into the director's `<state-root>/audio/`, skipping names that exist.
+3. Then copy `<import-state-root>/pairs/pool.jsonl` to `<state-root>/pairs/pool.jsonl.tmp` and
+   rename it to `pool.jsonl` on the board, so the director never reads a half-copied pool.
+
+### M2 board checks
+
+The M2 quickstart (`specs/003-japanese-pairs/quickstart.md`) §6–§9 gives the steps. Record each
+count in the M2 exit record under `docs/experiments/` (redacted, AGENTS.md 5.8).
+
+| Check | Quickstart | Pass |
+|---|---|---|
+| Copy | §6 | every pool record's clip exists on the board; the space the clips use is recorded |
+| Three programmes | §7, room speaker | ident, news, 5 pairs, sign-off, every entry ended before the hard out, 3 of 3; 15 of 15 Japanese clips `played`; at least 14 of 15 complete and clearly audible beside the English voice, 0 of 15 barely audible |
+| Three development runs | §8 | 15 distinct `pair_id`s over the 3 running orders |
+| Speech level | §9, workstation | one speech WAV measures inside the recorded speech range |
