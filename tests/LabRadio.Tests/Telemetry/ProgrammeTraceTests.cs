@@ -11,13 +11,15 @@ using OpenTelemetry.Trace;
 namespace LabRadio.Tests.Telemetry;
 
 /// <summary>
-/// Tests for the trace and the logs of one preparation run. Activity listeners are process-wide, so
+/// Tests for the trace and the logs of one preparation run, with a pool of 5 pairs. Activity listeners are process-wide, so
 /// every host's exporter also sees the <c>prepare_programme</c> roots of other tests: each test runs its own programme id, selects its
 /// root by that <c>programme_id</c> tag, and the class runs alone.
 /// </summary>
 [Collection(nameof(TraceSerial))]
 public sealed class ProgrammeTraceTests
 {
+    /// <summary>The speak calls of one run: date line, attribution, one item, 5 English sentences, ident and sign-off.</summary>
+    private const int SpeakCalls = 10;
 
     /// <summary>One <c>prepare_programme</c> trace is tagged with the run's <c>programme_id</c>, and the run's logs carry it.</summary>
     [Fact]
@@ -44,6 +46,7 @@ public sealed class ProgrammeTraceTests
         Assert.Contains(
             runLogs,
             r => r.Category.StartsWith("LabRadio.Director.Host.Writer.", StringComparison.Ordinal) || r.Category.StartsWith("LabRadio.Director.Host.Workflow.", StringComparison.Ordinal));
+        Assert.Contains(runLogs, r => r.Category == "LabRadio.Director.Host.Workflow.PairsExecutor");
     }
 
     /// <summary>The run's trace holds the workflow, the writer <c>invoke_agent</c> and <c>chat</c>
@@ -68,8 +71,12 @@ public sealed class ProgrammeTraceTests
         Assert.True(spans.Any(a => a.DisplayName.StartsWith("invoke_agent labradio.writer", StringComparison.Ordinal)), names);
         Assert.True(spans.Any(a => a.DisplayName.StartsWith("chat", StringComparison.Ordinal)), names);
 
-        // Date line, attribution, the item, the ident and the sign-off: five speak calls reach the fake speech agent in this trace.
-        Assert.Equal(5, spans.Count(a => a.Source.Name == "A2A.AspNetCore" && a.Kind == ActivityKind.Server));
+        // Date line, attribution, the item, the 5 English sentences, the ident and the sign-off: ten speak calls reach the fake speech
+        // agent in this trace; the 5 English ones under the pairs executor's span.
+        Activity[] server = [.. spans.Where(a => a.Source.Name == "A2A.AspNetCore" && a.Kind == ActivityKind.Server)];
+        Assert.Equal(10, server.Length);
+        Activity pairs = Assert.Single(spans, a => a.GetTagItem("executor.id") as string == "pairs");
+        Assert.Equal(5, server.Count(s => IsUnder(s, pairs, spans)));
     }
 
     private static async Task<ProgrammeRig> StartAsync(List<Activity> exported, ScopeLoggerProvider logs)
@@ -81,6 +88,7 @@ public sealed class ProgrammeTraceTests
         }).ConfigureAwait(false);
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens")).ConfigureAwait(false);
         rig.Model.Script(ModelStep.Reply("The hall opens."));
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [(9000001, 4), (9000002, 2), (9000003, 6), (9000004, 3), (9000005, 5)]).ConfigureAwait(false);
         return rig;
     }
 
@@ -102,7 +110,7 @@ public sealed class ProgrammeTraceTests
     }
 
     /// <summary>
-    /// Flushes and reads the exported spans until the run's trace holds its root and the five speak calls' server spans; the server
+    /// Flushes and reads the exported spans until the run's trace holds its root and the ten speak calls' server spans; the server
     /// spans end after the client has its reply, so they can arrive after the run has ended.
     /// </summary>
     private static async Task<Activity[]> WaitForRunAsync(ProgrammeRig rig, List<Activity> exported, string programmeId)
@@ -113,7 +121,7 @@ public sealed class ProgrammeTraceTests
             provider.ForceFlush();
             Activity[] spans = Snapshot(exported);
             Activity? root = spans.FirstOrDefault(a => IsRootOf(a, programmeId));
-            if (root is not null && spans.Count(a => a.TraceId == root.TraceId && a.Source.Name == "A2A.AspNetCore") >= 5)
+            if (root is not null && spans.Count(a => a.TraceId == root.TraceId && a.Source.Name == "A2A.AspNetCore") >= SpeakCalls)
             {
                 return [.. spans.Where(a => a.TraceId == root.TraceId)];
             }

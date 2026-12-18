@@ -35,7 +35,7 @@ internal sealed record ProgrammeOutcome
     public ProgrammeStatus Status { get; }
 
     /// <summary>
-    /// Gets the reason: null when written; else a programme-level reason such as <see cref="AsRunReason.NewsOmitted"/>,
+    /// Gets the reason: null when written; else a programme-level reason such as <see cref="AsRunReason.ContentOmitted"/>,
     /// <see cref="AsRunReason.IdentUnavailable"/> or <see cref="AsRunReason.RunningOrderFailed"/>.
     /// </summary>
     public AsRunReason? Reason { get; }

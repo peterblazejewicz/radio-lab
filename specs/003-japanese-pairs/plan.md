@@ -197,9 +197,8 @@ Technical risks and accepted limits:
 - **Workflow state without a lock (assumption, Decided 2026-12-17).** Read (1.29.0
   `StateManager`): plain dictionaries, no lock; in superstep 3 the pairs executor reads the window
   while `RunningOrderExecutor` adds its private scope. The pairs executor writes no state, so the
-  assumption is that a concurrent read and one write at these sizes cannot fail. Checks: a source
-  read of the 1.29.0 state store storage during implementation, reported for a Spec Kit amendment
-  of research.md R3; the
+  assumption is that a concurrent read and one write at these sizes cannot fail. The source read
+  of the 1.29.0 state store is recorded in research.md R3 (no overlap before an await). Checks: the
   SC-006 slot runs (3 of 3); and a new source read at the next MAF upgrade.
 - **M1 rollback (accepted).** An M1 build skips `content_omitted` and `pair_*` as-run lines; a
   day skipped `content_omitted` is then not terminal to M1, so a rollback on that day could

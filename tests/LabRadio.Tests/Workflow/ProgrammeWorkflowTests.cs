@@ -40,7 +40,7 @@ public sealed class ProgrammeWorkflowTests
         Assert.Equal(2, rig.Model.Requests.Count);
     }
 
-    /// <summary>An empty store still yields exactly one outcome: skipped, <c>news_omitted</c>.</summary>
+    /// <summary>An empty store and no pair pool still yield exactly one outcome: skipped, <c>content_omitted</c>.</summary>
     [Fact]
     public async Task Run_EmptyStore_YieldsOneSkippedOutcomeAsync()
     {
@@ -52,7 +52,76 @@ public sealed class ProgrammeWorkflowTests
         IReadOnlyList<object> outputs = await RunAsync(workflow, ProgrammeRig.Window());
 
         // Assert
-        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.NewsOmitted), Assert.Single(outputs));
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.ContentOmitted), Assert.Single(outputs));
+    }
+
+    /// <summary>The graph holds the four edges of the programme, the pairs executor under the id <c>pairs</c>.</summary>
+    [Fact]
+    public async Task Build_Graph_HoldsTheNewsAndPairsEdgesAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+
+        // Act
+        Microsoft.Agents.AI.Workflows.Workflow workflow = rig.Services.GetRequiredService<Microsoft.Agents.AI.Workflows.Workflow>();
+
+        // Assert
+        (string, string)[] edges =
+        [
+            .. workflow.ReflectEdges().Values.SelectMany(e => e)
+                .SelectMany(e => e.Connection.SourceIds.SelectMany(source => e.Connection.SinkIds.Select(sink => (source, sink)))),
+        ];
+        Assert.Equal(
+            [("news", "pairs"), ("news", "running-order"), ("pairs", "running-order"), ("select", "news")],
+            edges.Order());
+    }
+
+    /// <summary>
+    /// In each of two runs of one workflow object with a pool of 5 pairs, <c>RunningOrderExecutor</c> gets the news result in one
+    /// superstep and the pairs result in a later one, read from the run's superstep and executor events, and the run yields one
+    /// outcome: the slots start empty in each run.
+    /// </summary>
+    [Fact]
+    public async Task Run_NewsAndPairs_ReachTheRunningOrderInTwoSuperstepsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The hall opens."));
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [(9000001, 4), (9000002, 2), (9000003, 6), (9000004, 3), (9000005, 5)]);
+        Microsoft.Agents.AI.Workflows.Workflow workflow = rig.Services.GetRequiredService<Microsoft.Agents.AI.Workflows.Workflow>();
+
+        foreach (string programmeId in new[] { "2026-12-15.1", "2026-12-15.2" })
+        {
+            // Act
+            List<(int Step, SegmentKind Kind)> deliveries = [];
+            List<object> outputs = [];
+            int step = 0;
+            StreamingRun run = await InProcessExecution.RunStreamingAsync(workflow, ProgrammeRig.Window(programmeId: programmeId), sessionId: programmeId, TestContext.Current.CancellationToken);
+            await using (run)
+            {
+                await foreach (WorkflowEvent evt in run.WatchStreamAsync(TestContext.Current.CancellationToken))
+                {
+                    switch (evt)
+                    {
+                        case SuperStepStartedEvent started:
+                            step = started.StepNumber;
+                            break;
+                        case ExecutorInvokedEvent { ExecutorId: "running-order", Data: SegmentResult result }:
+                            deliveries.Add((step, result.Kind));
+                            break;
+                        case WorkflowOutputEvent { Data: { } data }:
+                            outputs.Add(data);
+                            break;
+                    }
+                }
+            }
+
+            // Assert
+            Assert.Equal([SegmentKind.News, SegmentKind.Pairs], deliveries.Select(d => d.Kind));
+            Assert.True(deliveries[1].Step > deliveries[0].Step, string.Join(", ", deliveries));
+            Assert.Equal(ProgrammeOutcome.Written(programmeId), Assert.Single(outputs));
+        }
     }
 
     private static async Task<IReadOnlyList<object>> RunAsync(Microsoft.Agents.AI.Workflows.Workflow workflow, PrepareProgramme start)

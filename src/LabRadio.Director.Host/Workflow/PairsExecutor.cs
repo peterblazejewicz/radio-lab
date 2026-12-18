@@ -1,0 +1,127 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Pairs;
+using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Speech;
+using Microsoft.Agents.AI.Workflows;
+using Microsoft.Extensions.Options;
+
+namespace LabRadio.Director.Host.Workflow;
+
+/// <summary>
+/// The pairs executor: it reads the pool, chooses the pairs of the programme and renders each English sentence, under
+/// <c>Programme:PairsBudget</c>. The news result only starts it, whatever its status. It ends with exactly one
+/// <see cref="SegmentResult"/>; only a cancelled run token propagates. The Japanese text is never sent to the speech agent.
+/// </summary>
+/// <param name="id">The executor id.</param>
+/// <param name="pool">The pair pool.</param>
+/// <param name="asRun">The as-run reader: the airing count of each pair.</param>
+/// <param name="speech">The speech client.</param>
+/// <param name="downloader">The audio downloader.</param>
+/// <param name="programme">The programme settings.</param>
+/// <param name="time">The clock of the pairs budget.</param>
+/// <param name="logger">The logger.</param>
+internal sealed class PairsExecutor(
+    string id,
+    PairPool pool,
+    AsRunReader asRun,
+    SpeechClient speech,
+    AudioDownloader downloader,
+    IOptions<ProgrammeSettings> programme,
+    TimeProvider time,
+    ILogger<PairsExecutor> logger) : Executor<SegmentResult, SegmentResult>(id)
+{
+    private readonly ProgrammeSettings _programme = programme.Value;
+
+    /// <inheritdoc/>
+    public override async ValueTask<SegmentResult> HandleAsync(SegmentResult message, IWorkflowContext context, CancellationToken cancellationToken = default)
+    {
+        using CancellationTokenSource budget = new(this._programme.PairsBudget, time);
+        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        IReadOnlyList<PairRecord>? chosen = null;
+        SegmentResult result;
+        try
+        {
+            // Read before any awaited call: executors of one superstep share a state store without a lock.
+            PrepareProgramme window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("No programme window in workflow state.");
+            PoolRead read = pool.Read();
+            if (read.Status != PoolStatus.Readable)
+            {
+                result = Omitted(SegmentReason.PoolUnavailable);
+            }
+            else if (read.Candidates.Count == 0)
+            {
+                result = Omitted(SegmentReason.NoCandidates);
+            }
+            else
+            {
+                IReadOnlyDictionary<string, int> airings = asRun.PairAirings(scheduledOnly: true);
+                chosen = PairSelection.Choose(window.ProgrammeId, read.Candidates, airings);
+                if (logger.IsEnabled(LogLevel.Information))
+                {
+                    logger.LogInformation("Pairs chosen from {Count} candidate(s): {PairIds}.", read.Candidates.Count, string.Join(", ", chosen.Select(p => RefId(p))));
+                }
+
+                result = window.SpeechReady
+                    ? await this.RenderAsync(chosen, linked.Token).ConfigureAwait(false)
+                    : JapaneseOnly(chosen, SegmentReason.SpeechUnavailable);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && chosen is not null)
+        {
+            logger.LogWarning("{Key} expired.", ProgrammeSettings.PairsBudgetKey);
+            result = JapaneseOnly(chosen, SegmentReason.BudgetExhausted);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("Pairs executor failed ({Failure}).", ex.GetType().Name);
+            result = chosen is null ? Omitted(SegmentReason.ExecutorFailed) : JapaneseOnly(chosen, SegmentReason.ExecutorFailed);
+        }
+
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("Pairs segment {Status} ({Reason}).", result.Status, result.Reason?.ToString() ?? "none");
+        }
+
+        return result;
+    }
+
+    private static SegmentResult Omitted(SegmentReason reason) => new(SegmentKind.Pairs, SegmentStatus.Omitted, reason, []);
+
+    private static SegmentResult JapaneseOnly(IReadOnlyList<PairRecord> chosen, SegmentReason reason) =>
+        new(SegmentKind.Pairs, SegmentStatus.Fallback, reason, [.. chosen.Select(Japanese)]);
+
+    private static SegmentEntry Japanese(PairRecord pair) => new(EntryKind.PairJapanese, pair.AudioKey, pair.Seconds, pair.Ja, pair.Credit, [RefId(pair)]);
+
+    private static string RefId(PairRecord pair) => pair.PairId.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Renders the English sentence of each pair in air order; one failure makes the whole segment Japanese only.</summary>
+    private async Task<SegmentResult> RenderAsync(IReadOnlyList<PairRecord> chosen, CancellationToken cancellationToken)
+    {
+        List<SegmentEntry> entries = [];
+        foreach (PairRecord pair in chosen)
+        {
+            PhraseEntry? english = await SpeechRendering.RenderAsync(speech, downloader, pair.En, cancellationToken).ConfigureAwait(false);
+            if (english is null)
+            {
+                logger.LogWarning("Pair {PairId}: English speak or download failed.", pair.PairId);
+                return JapaneseOnly(chosen, SegmentReason.EnglishFailed);
+            }
+
+            entries.Add(Japanese(pair));
+            entries.Add(new SegmentEntry(EntryKind.PairEnglish, english.Id, english.Seconds, pair.En, pair.Credit, [RefId(pair)]));
+        }
+
+        return new SegmentResult(SegmentKind.Pairs, SegmentStatus.Ready, null, entries);
+    }
+}

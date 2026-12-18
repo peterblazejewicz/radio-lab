@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Buffers.Binary;
-using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 
 namespace LabRadio.Director.Host.Playout;
 
@@ -21,7 +21,7 @@ internal static class SilenceWav
     {
         int samples = (int)Math.Round(duration.TotalSeconds * SampleRate);
         byte[] wav = Create(samples);
-        string path = Path.Combine(directory, $"lead-in-{samples}{StateRootPaths.WavExtension}");
+        string path = Path.Combine(directory, $"lead-in-{samples}{StateRootLayout.WavExtension}");
         Directory.CreateDirectory(directory);
         if (!File.Exists(path) || new FileInfo(path).Length != wav.Length)
         {

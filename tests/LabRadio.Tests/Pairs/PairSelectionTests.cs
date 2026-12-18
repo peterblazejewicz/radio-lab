@@ -1,0 +1,98 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using LabRadio.Contracts;
+using LabRadio.Director.Host.Pairs;
+using LabRadio.Tests.Support;
+
+namespace LabRadio.Tests.Pairs;
+
+/// <summary>
+/// Tests for the seeded choice of the pairs. The expected ids and the rank were computed once, when the tests were written, with
+/// Python <c>hashlib</c>: seed = SHA-256(UTF-8(programme id)), rank = SHA-256(seed ‖ UTF-8(pair id in decimal)).
+/// </summary>
+public sealed class PairSelectionTests
+{
+    private const string ProgrammeId = "2026-12-20";
+
+    /// <summary>Twelve pairs, 9000001 to 9000012, with these Japanese lengths in id order.</summary>
+    private static readonly int[] s_lengths = [7, 3, 12, 5, 9, 1, 15, 4, 11, 6, 2, 8];
+
+    /// <summary>Of 12 pairs with equal airing counts the 5 of lowest rank are chosen and aired shortest Japanese first.</summary>
+    [Fact]
+    public void Choose_TwelveEqualCounts_ChoosesFiveByRankInAirOrder()
+    {
+        // Arrange
+        PairRecord[] candidates = [.. s_lengths.Select((length, i) => Pair(9000001 + i, length))];
+
+        // Act
+        IReadOnlyList<PairRecord> chosen = PairSelection.Choose(ProgrammeId, candidates, new Dictionary<string, int>());
+
+        // Assert
+        Assert.Equal([9000011L, 9000002L, 9000008L, 9000004L, 9000005L], chosen.Select(p => p.PairId));
+    }
+
+    /// <summary>The rank of a pair is the SHA-256 of the seed and the pair id in decimal.</summary>
+    [Fact]
+    public void Rank_ProgrammeAndPair_IsTheHashOfSeedAndDecimalId()
+    {
+        // Arrange
+        const long PairId = 9000001;
+
+        // Act
+        byte[] rank = PairSelection.Rank(ProgrammeId, PairId);
+
+        // Assert
+        Assert.Equal("5c442dda57b344b5bde35b95f23effa7944112c6da1a06b365db314253515cc0", Convert.ToHexStringLower(rank));
+    }
+
+    /// <summary>
+    /// The next count fills: with 3 candidates at count 0, 4 at count 1 and 5 at count 2, all 3 and the 2 of lowest rank
+    /// at count 1 are chosen, none at count 2; the pool in either order gives the same choice.
+    /// </summary>
+    [Fact]
+    public void Choose_FewerThanFiveAtLowestCount_FillsFromTheNextCountByRank()
+    {
+        // Arrange
+        PairRecord[] candidates = [.. s_lengths.Select((length, i) => Pair(9000001 + i, length))];
+        Dictionary<string, int> airings = new()
+        {
+            ["9000004"] = 1,
+            ["9000005"] = 1,
+            ["9000006"] = 1,
+            ["9000007"] = 1,
+            ["9000008"] = 2,
+            ["9000009"] = 2,
+            ["9000010"] = 2,
+            ["9000011"] = 2,
+            ["9000012"] = 2,
+        };
+
+        // Act
+        IReadOnlyList<PairRecord> chosen = PairSelection.Choose(ProgrammeId, candidates, airings);
+        IReadOnlyList<PairRecord> reversed = PairSelection.Choose(ProgrammeId, [.. candidates.Reverse()], airings);
+
+        // Assert
+        Assert.Equal([9000002L, 9000004L, 9000001L, 9000005L, 9000003L], chosen.Select(p => p.PairId));
+        Assert.Equal(chosen.Select(p => p.PairId), reversed.Select(p => p.PairId));
+    }
+
+    /// <summary>
+    /// Air order: shortest Japanese first, equal lengths by numeric pair id, so 9999999 airs before 10000000 although
+    /// its decimal text sorts after it.
+    /// </summary>
+    [Fact]
+    public void Choose_EqualLengths_AirsByNumericPairId()
+    {
+        // Arrange
+        PairRecord[] candidates = [Pair(10000000, 4), Pair(9999999, 4), Pair(9000001, 6), Pair(9000002, 2)];
+
+        // Act
+        IReadOnlyList<PairRecord> chosen = PairSelection.Choose(ProgrammeId, candidates, new Dictionary<string, int>());
+
+        // Assert
+        Assert.Equal([9000002L, 9999999L, 10000000L, 9000001L], chosen.Select(p => p.PairId));
+    }
+
+    private static PairRecord Pair(long pairId, int jaLength) => PairPoolSeed.Record(pairId, jaLength, new string('a', 64), 2);
+}

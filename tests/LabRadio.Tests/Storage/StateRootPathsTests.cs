@@ -21,4 +21,19 @@ public sealed class StateRootPathsTests
         // Assert
         Assert.Equal("source/hosts/feeds.example.json", relative);
     }
+
+    /// <summary>The pair pool and a clip lie at the relative paths that the copy step and the import write.</summary>
+    [Fact]
+    public void PairPoolAndAudioFile_Root_AreTheSharedRelativePaths()
+    {
+        // Arrange
+        StateRootPaths paths = new(Path.Combine(Path.GetTempPath(), "labradio-state-root"));
+        string key = new('a', 64);
+
+        // Act
+        (string Pool, string Clip) relative = (paths.Relative(paths.PairPool), paths.Relative(paths.AudioFile(key)));
+
+        // Assert
+        Assert.Equal(("pairs/pool.jsonl", "audio/" + key + ".wav"), relative);
+    }
 }

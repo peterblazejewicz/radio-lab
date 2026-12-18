@@ -346,7 +346,7 @@ public sealed class DevelopmentTriggerTests
         Assert.Equal("""{"outcome":"started","programme_id":"2026-12-15.2"}""", await second.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>A triggered run that ends skipped (no items: <c>news_omitted</c>) frees the programme gate: the next trigger starts.</summary>
+    /// <summary>A triggered run that ends skipped (no items and no pair pool: <c>content_omitted</c>) frees the programme gate: the next trigger starts.</summary>
     [Fact]
     public async Task PostPrepare_AfterASkippedRun_StartsTheNextRunAsync()
     {
@@ -359,7 +359,7 @@ public sealed class DevelopmentTriggerTests
         using HttpResponseMessage second = await PostWhenGateFreeAsync(rig);
 
         // Assert
-        Assert.Equal(AsRunReason.NewsOmitted, Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15.1")).Reason);
+        Assert.Equal(AsRunReason.ContentOmitted, Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15.1")).Reason);
         Assert.Equal("""{"outcome":"started","programme_id":"2026-12-15.2"}""", await second.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 

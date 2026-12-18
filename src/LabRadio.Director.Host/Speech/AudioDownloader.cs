@@ -4,7 +4,7 @@
 using System.Buffers.Binary;
 using System.Net;
 using LabRadio.Contracts;
-using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 
 namespace LabRadio.Director.Host.Speech;
 
@@ -63,7 +63,7 @@ internal sealed class AudioDownloader
         }
 
         Directory.CreateDirectory(this._directory);
-        string final = Path.Combine(this._directory, id + StateRootPaths.WavExtension);
+        string final = Path.Combine(this._directory, id + StateRootLayout.WavExtension);
         if (File.Exists(final))
         {
             if (HasValidRiffSize(final))

@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
@@ -18,6 +19,7 @@ public sealed class PreparationRunnerTests
     private const string Route = "/control/prepare";
     private const string RunningOrdersFolder = "running-orders";
     private const string RunningOrderFile = "2026-12-15.json";
+    private const string ErrorEventLine = "Preparation run event";
 
     /// <summary>A written outcome is returned with its programme id and writes no as-run record; a second run through the same runner completes.</summary>
     [Fact]
@@ -83,9 +85,9 @@ public sealed class PreparationRunnerTests
         ProgrammeOutcome outcome = await rig.RunAsync();
 
         // Assert
-        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.NewsOmitted), outcome);
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.ContentOmitted), outcome);
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
-        Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.NewsOmitted), (record.Kind, record.Outcome, record.Reason));
+        Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.ContentOmitted), (record.Kind, record.Outcome, record.Reason));
         Assert.Equal(ProgrammeRig.Window().StartAt, record.ScheduledAt);
     }
 
@@ -121,9 +123,10 @@ public sealed class PreparationRunnerTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(sp =>
         {
             ExecutorBinding start = new ReadySegmentExecutor().BindExecutor();
+            ExecutorBinding pairs = new OmittedPairsExecutor().BindExecutor();
             Func<string, string, ValueTask<RunningOrderExecutor>> factory = (id, _) => ValueTask.FromResult(ActivatorUtilities.CreateInstance<RunningOrderExecutor>(sp, id));
             ExecutorBinding runningOrder = factory.BindExecutor("running-order");
-            return new WorkflowBuilder(start).AddEdge(start, runningOrder).WithOutputFrom(runningOrder).Build();
+            return new WorkflowBuilder(start).AddEdge(start, pairs).AddEdge(start, runningOrder).AddEdge(pairs, runningOrder).WithOutputFrom(runningOrder).Build();
         }));
 
         // Act
@@ -134,6 +137,61 @@ public sealed class PreparationRunnerTests
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
         Assert.Equal(AsRunReason.RunningOrderFailed, record.Reason);
         Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
+    }
+
+    /// <summary>
+    /// Pairs withheld: a workflow with the edges of the programme workflow whose pairs executor emits nothing writes no running order;
+    /// the programme is recorded <c>skipped</c>, <c>workflow_failed</c>, with no workflow error event.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_PairsResultWithheld_RecordsWorkflowFailedWithoutErrorEventAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(sp =>
+        {
+            ExecutorBinding select = Factory<SelectExecutor>(sp).BindExecutor("select");
+            ExecutorBinding news = Factory<NewsExecutor>(sp).BindExecutor("news");
+            ExecutorBinding pairs = new SilentPairsExecutor().BindExecutor();
+            ExecutorBinding runningOrder = Factory<RunningOrderExecutor>(sp).BindExecutor("running-order");
+            return new WorkflowBuilder(select)
+                .AddEdge(select, news)
+                .AddEdge(news, pairs)
+                .AddEdge(news, runningOrder)
+                .AddEdge(pairs, runningOrder)
+                .WithOutputFrom(runningOrder)
+                .Build();
+        }));
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunAsync();
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.WorkflowFailed), outcome);
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.WorkflowFailed), (record.Kind, record.Outcome, record.Reason));
+        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
+        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith(ErrorEventLine, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Both omitted: with no feed item and no pair pool the runner records one programme-level <c>content_omitted</c>; no record
+    /// holds <c>news_omitted</c>.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_NewsAndPairsOmitted_RecordsContentOmittedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+
+        // Act
+        await rig.RunAsync();
+
+        // Assert
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        Assert.Equal("content_omitted", JsonSerializer.Serialize(record.Reason, RecordJson.Options).Trim('"'));
+        Assert.DoesNotContain("news_omitted", await File.ReadAllTextAsync(Path.Combine(rig.Host.StateRoot, "as-run", "as-run.jsonl"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -238,7 +296,8 @@ public sealed class PreparationRunnerTests
 
     /// <summary>
     /// A card request that never answers ends at the download timeout (60 s here) on the time provider: the speech host is not ready,
-    /// the run takes the speech-down fallbacks with no writer call, and with no last good bulletin it ends <c>news_omitted</c>.
+    /// the run takes the speech-down fallbacks with no writer call, and with no last good bulletin and no pair pool it ends
+    /// <c>content_omitted</c>.
     /// </summary>
     [Fact]
     public async Task RunAsync_ReadinessCheckHangs_EndsAtTheDownloadTimeoutAsNotReadyAsync()
@@ -259,7 +318,7 @@ public sealed class PreparationRunnerTests
         ProgrammeOutcome outcome = await run.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.NewsOmitted), outcome);
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.ContentOmitted), outcome);
         Assert.Empty(rig.Model.Requests);
         Assert.Contains("Speech host not ready (TaskCanceledException).", rig.Host.Logs.Messages);
     }
@@ -328,6 +387,10 @@ public sealed class PreparationRunnerTests
         return new WorkflowBuilder(only).WithOutputFrom(only).Build();
     }
 
+    private static Func<string, string, ValueTask<T>> Factory<T>(IServiceProvider services)
+        where T : Executor =>
+        (id, _) => ValueTask.FromResult(ActivatorUtilities.CreateInstance<T>(services, id));
+
     /// <summary>Sends a ready news segment without writing the programme window to workflow state.</summary>
     private sealed class ReadySegmentExecutor() : Executor<PrepareProgramme, SegmentResult>("ready-segment")
     {
@@ -337,6 +400,20 @@ public sealed class PreparationRunnerTests
                 SegmentStatus.Ready,
                 null,
                 [new SegmentEntry(EntryKind.NewsItem, new string('c', 64), 2, "The hall opens.", "The Mainichi", ["https://feed.example/a"])]));
+    }
+
+    /// <summary>Sends an omitted pairs segment for any segment it gets.</summary>
+    private sealed class OmittedPairsExecutor() : Executor<SegmentResult, SegmentResult>("omitted-pairs")
+    {
+        public override ValueTask<SegmentResult> HandleAsync(SegmentResult message, IWorkflowContext context, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new SegmentResult(SegmentKind.Pairs, SegmentStatus.Omitted, SegmentReason.NoCandidates, []));
+    }
+
+    /// <summary>Takes the news segment and emits nothing, so the pairs slot of the running order stays empty.</summary>
+    private sealed class SilentPairsExecutor() : Executor<SegmentResult>("pairs")
+    {
+        public override ValueTask HandleAsync(SegmentResult message, IWorkflowContext context, CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
     }
 
     private sealed class ThrowingExecutor() : Executor<PrepareProgramme, ProgrammeOutcome>("throwing")

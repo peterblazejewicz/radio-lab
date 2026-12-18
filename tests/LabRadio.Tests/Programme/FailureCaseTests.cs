@@ -163,11 +163,11 @@ public sealed class FailureCaseTests
     }
 
     /// <summary>
-    /// Failure case: a feed stopped by a 403 leaves no items; with the news omitted the programme is skipped
-    /// <c>news_omitted</c> and nothing airs.
+    /// Failure case: a feed stopped by a 403 leaves no items; with the news omitted and no pair pool the programme is skipped
+    /// <c>content_omitted</c> and nothing airs.
     /// </summary>
     [Fact]
-    public async Task Run_FeedStopped_SkipsNewsOmittedAndAirsNothingAsync()
+    public async Task Run_FeedStopped_SkipsContentOmittedAndAirsNothingAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
@@ -193,8 +193,8 @@ public sealed class FailureCaseTests
 
     /// <summary>
     /// Runs a case <see cref="Runs"/> times. Each time it watches one run on the workflow's event stream (one news result, no error
-    /// event, outcome skipped <c>news_omitted</c>), then runs it once more through the preparation runner (one programme-level skip
-    /// <c>news_omitted</c>, no running order).
+    /// event, outcome skipped <c>content_omitted</c>: no pair pool either), then runs it once more through the preparation runner
+    /// (one programme-level skip <c>content_omitted</c>, no running order).
     /// </summary>
     /// <returns>The news result of each watched run.</returns>
     private static async Task<IReadOnlyList<SegmentResult>> RunCaseAsync(ProgrammeRig rig, Action arrange, Func<Task> drive, bool speechReady = true)
@@ -212,7 +212,7 @@ public sealed class FailureCaseTests
             Assert.Equal(0, watched.ErrorEvents);
             SegmentResult news = Assert.Single(watched.News);
             Assert.Equal(SegmentStatus.Omitted, news.Status);
-            Assert.Equal([ProgrammeOutcome.Skipped(watchedId, AsRunReason.NewsOmitted)], watched.Outcomes);
+            Assert.Equal([ProgrammeOutcome.Skipped(watchedId, AsRunReason.ContentOmitted)], watched.Outcomes);
             results.Add(news);
 
             string recordedId = ProgrammeIds.Development("2026-12-15", 2 * run);
@@ -220,9 +220,9 @@ public sealed class FailureCaseTests
             Task<ProgrammeOutcome> running = rig.RunAsync(recordedId);
             await drive().ConfigureAwait(false);
             ProgrammeOutcome outcome = await running.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-            Assert.Equal(ProgrammeOutcome.Skipped(recordedId, AsRunReason.NewsOmitted), outcome);
+            Assert.Equal(ProgrammeOutcome.Skipped(recordedId, AsRunReason.ContentOmitted), outcome);
             AsRunEntry record = Assert.Single(reader.RecordsOf(recordedId));
-            Assert.Equal((EntryKind.Programme, AsRunReason.NewsOmitted), (record.Kind, record.Reason));
+            Assert.Equal((EntryKind.Programme, AsRunReason.ContentOmitted), (record.Kind, record.Reason));
             Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, recordedId + ".json")));
         }
 

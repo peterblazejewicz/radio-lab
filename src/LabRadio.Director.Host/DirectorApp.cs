@@ -7,6 +7,7 @@ using System.Net.Http.Headers;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
@@ -178,6 +179,7 @@ internal static class DirectorApp
         services.AddSingleton<PhraseIndex>();
         services.AddSingleton<LastGoodBulletinStore>();
         services.AddSingleton<RunningOrderStore>();
+        services.AddSingleton<PairPool>();
         services.AddSingleton(ProgrammeWorkflow.Build);
         services.AddSingleton<ProgrammeGate>();
         services.AddSingleton<ProgrammeClock>();

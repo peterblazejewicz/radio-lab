@@ -130,6 +130,16 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
   `StatefulExecutor`, now Read and Checked; SC-006 tests it). Workflow state, not an instance
   field, is the M2 lesson and what M5 checkpoints carry (skill: keep run-specific state in the
   workflow state APIs).
+- **State store without a lock (Read at MAF `dotnet-1.29.0`, Decided 2026-12-17)**:
+  `Execution/StateManager.cs` keeps plain `Dictionary` fields without a lock, and a read can
+  insert a scope. `InProc/InProcessRunner.cs` starts the deliveries of one superstep one after
+  another and awaits them with `Task.WhenAll`, so two executors overlap only after an await
+  yields. The pairs executor and the running-order executor make all state calls before their
+  first yielding await, so there is no overlap. It becomes a race if a state call moves after an
+  awaited call, if executor creation or initialisation becomes asynchronous, or if MAF runs each
+  delivery on its own task. Decision: accepted for M2, kept by the comment at the window read in
+  the pairs executor; carrying the window in the news result was rejected because it changes the
+  `SegmentResult` contract.
 - **Alternatives**: `StatefulExecutor<Slots, SegmentResult, ProgrammeOutcome>` returning `null!`
   on the first message (defeats its `notnull` constraint); instance fields (per run too, but not
   workflow state, lost by M5 checkpoints); a shared named scope (other executors could change

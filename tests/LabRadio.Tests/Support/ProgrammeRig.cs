@@ -96,6 +96,24 @@ internal sealed class ProgrammeRig : IDisposable
     /// <returns>The executor.</returns>
     public T Create<T>(string id) => ActivatorUtilities.CreateInstance<T>(this.Services, id);
 
+    /// <summary>
+    /// Sends a news result and then a pairs result to one new <see cref="RunningOrderExecutor"/> through one context, as the workflow
+    /// delivers them in two supersteps, and returns the one outcome that the executor yielded.
+    /// </summary>
+    /// <param name="news">The news result.</param>
+    /// <param name="pairs">The pairs result.</param>
+    /// <param name="context">The workflow context; null for one with the window of <see cref="Window"/>.</param>
+    /// <param name="cancellationToken">The run token; null for the test's token.</param>
+    /// <returns>The outcome.</returns>
+    public async Task<ProgrammeOutcome> RunningOrderAsync(SegmentResult news, SegmentResult pairs, FakeWorkflowContext? context = null, CancellationToken? cancellationToken = null)
+    {
+        RunningOrderExecutor executor = this.Create<RunningOrderExecutor>(ProgrammeWorkflow.RunningOrderId);
+        context ??= new FakeWorkflowContext(Window());
+        await executor.HandleAsync(news, context, cancellationToken ?? TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await executor.HandleAsync(pairs, context, cancellationToken ?? TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return Assert.IsType<ProgrammeOutcome>(Assert.Single(context.Outputs));
+    }
+
     /// <summary>Stores items in the feed's item store.</summary>
     /// <param name="items">The items.</param>
     /// <returns>A task that completes when they are stored.</returns>
