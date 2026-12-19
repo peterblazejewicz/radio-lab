@@ -16,7 +16,7 @@ out and as-run) keep passing with the pairs unit added.
 **Input**: User description: "feature 003 for M2 row of lab-radio proposal"
 
 Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio")
-2.9.11, §3.2 ("Japanese segment", "Japanese on air", "Pair selection"), §3.3 ("Cadence",
+2.9.12, §3.2 ("Japanese segment", "Japanese on air", "Pair selection", "Fetch etiquette"), §3.3 ("Cadence",
 "Programme order", "Air time", "Segment fallback", "Levels"), §3.5 ("Workflow shape", "As-run
 log"), §4.2, §5.2 ("Pairs", "Running order"), §5.4 (`PairRecord`, `RunningOrder`), §8 (M2 row),
 §11.2, §11.3 and §12. M2 builds on the M1 specification
@@ -64,6 +64,32 @@ topic matching of pairs to the news (after v1); more news feeds and a developmen
 - Q: What happens to a source clip with more than one channel? → A: It is downmixed to mono, the
   one stated change besides trim and gain; the import log records the source channel count
   (FR-004, SC-010 case 24).
+
+### Session 2026-12-19
+
+- Q: When the pairs budget ends before the pairs are chosen, which reason does the omitted
+  segment carry? → A: `budget_exhausted`; `executor_failed` stays for an exception (FR-014).
+- Q: What does the import do when robots.txt is unreachable during a run? → A: If an earlier run
+  read it (rules or 4xx "unavailable"), the run goes on under the last read rules, with a warning
+  that the source needs review; with no earlier read it ends with exit 75; pairs not reached get
+  no clip record, and the next run tries them (FR-003; refined by the robots.txt answers below).
+- Q: Does Google's robots.txt policy become the rule for every source? → A: Yes: the news feeds
+  and the clip import follow the Google crawler robots.txt specification (fetched 2026-12-19,
+  research §8.6); the radio's stricter rules stay (Crawl-delay obeyed, redirects only on the
+  configured host, the size cap); lab-radio §3.2 states it (FR-027).
+- Q: How does the radio handle a robots.txt it cannot read (429, 5xx, timeout, network error)?
+  → A: As Google: 429 or 5xx, no fetch for 12 h after the first failed read, then the last good
+  read if at most 30 days old, with a review warning, else no fetch; a timeout or network error,
+  no fetch and no stored copy; no "treat as absent" step after 30 days (FR-027, SC-016).
+- Q: Does a 403 or 451 on the robots.txt request stop the source, and which wait wins on a 429
+  with a long `Retry-After`? → A: A 403 or 451 on robots.txt stops the source, as on any request;
+  a 429 waits until the later of its `Retry-After` and the end of the 12 h pause (FR-027, SC-016).
+- Q: Do the news feeds also obey a host's robots.txt `Crawl-delay`? → A: Yes: feeds and import
+  wait at least the `Crawl-delay` between any two requests to a host; the import's 8 s floor
+  stays an import rule (FR-027, SC-016).
+- Q: What does a robots.txt redirect over the limit or to another host mean? → A: robots.txt
+  is unreachable, as on a timeout: no fetch, no stored rules, read again at the next attempt
+  (FR-027, SC-016).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -239,6 +265,8 @@ room speaker, and records the board checks in the M2 exit record.
 - Fewer than 5 candidates: the segment is ready with the 1–4 there are; with 0 it is omitted.
 - The pairs budget ends before every English sentence is rendered: fallback, the chosen pairs as
   Japanese clips only.
+- The pairs budget ends before the pairs are chosen: the segment is omitted, reason
+  `budget_exhausted`.
 - The pool file is replaced while a preparation reads it: the copy writes a temporary name and
   renames it, so the reader sees the whole old or the whole new pool.
 - The pairs unit does not fit before `hard_out_at`: it is skipped whole, reason `hard_out`; the
@@ -250,6 +278,12 @@ room speaker, and records the board checks in the M2 exit record.
 - The host restarts during preparation: the restart run (M1 FR-035, one restart run) chooses the
   same pairs, because the `programme_id`, the pool and the scheduled airings are unchanged.
 - A pair aired as Japanese only (fallback) has a `played` Japanese entry, so it counts as aired.
+- robots.txt answers 403 or 451: the source stops. It answers 429 or 5xx: no request for 12 h
+  (or until a later `Retry-After`), then the last good read of at most 30 days
+  with a review warning, else no request; a timeout, a network error or a robots.txt redirect off the host or over the
+  limit: no request (FR-027). An
+  import run that may not fetch ends with exit 75 (69 after a 403 or 451 stop); the pairs not reached are tried by the next run
+  (FR-003).
 - A later import adds pairs: they have no airings, so they enter the choice set at once (FR-009).
 - Fewer than 5 pairs have the fewest airings: all of them are chosen, and the seeded shuffle fills
   the remaining places from the next higher airing count (FR-009).
@@ -287,7 +321,12 @@ Offline import (workstation):
   `Retry-After` honoured, capped at 24 h; a doubled backoff (up to 24 h) when there is no
   `Retry-After`; and a stop of the source on 403 or 451. The stop reason, the next request time
   and the backoff end MUST persist in the import's fetch state, so a restart keeps the stop and
-  every other rule (as M1 FR-003). A clip already stored MUST NOT be requested again. A failed
+  every other rule (as M1 FR-003). A robots.txt that cannot be read follows FR-027; when FR-027
+  allows no fetch because robots.txt cannot be read, the import ends the run with exit 75 and
+  requests nothing more; a stop on 403 or 451 ends it with exit 69. Pairs that a
+  run does not reach get no clip record: the run's end record carries the stop reason, and the
+  next run tries them.
+  A clip already stored MUST NOT be requested again. A failed
   download leaves its pair out of the pool and is logged; a later run tries it again.
 - **FR-004**: The import MUST normalise each clip once, with FFmpeg as a separate process: downmix
   a clip with more than one channel to mono, trim the edge silence, measure the integrated loudness and the true peak (EBU R128), apply one gain
@@ -349,7 +388,8 @@ Pairs executor:
   the chosen pairs (reason `executor_failed`).
 - **FR-014**: The pairs `SegmentResult` MUST be ready (1–5 pairs, each a Japanese clip and its
   English), fallback (FR-013) or omitted (the pool is missing or unreadable, no pair is a
-  candidate, or an exception before the choice), each with a reason when not ready.
+  candidate, the pairs budget ends before the choice (reason `budget_exhausted`), or an exception
+  before the choice (reason `executor_failed`)), each with a reason when not ready.
 - **FR-015**: Each pair MUST give a Japanese clip entry (display text the Japanese, the Tatoeba
   gain) and, unless in fallback, an English entry (display text the English, the speech gain);
   both carry the pair's credit line and its pair id as `ref_ids`. The Japanese entry's
@@ -419,6 +459,23 @@ Configuration, records and tests:
   `TimeProvider`; it MUST need no board, audio device, model server, FFmpeg or network. No
   Tatoeba sentence, recording or contributor name enters a fixture (constitution III; AGENTS.md
   L.6, 6.4).
+- **FR-027**: Every robots.txt read of the radio (the M1 feeds and the clip import) MUST follow the
+  Google crawler robots.txt specification as fetched on 2026-12-19 (research §8.6), and keep the
+  radio's stricter rules where they go further: the robots.txt `Crawl-delay` between any two
+  requests to the host, redirects followed only on the
+  configured host and within the configured limit, the size cap. A 4xx reply other than 403, 429 or
+  451 means no robots.txt: no crawl restrictions. A 403 or 451 reply stops the source, as on any
+  request (FR-003; M1 FR-004). A 429 or 5xx reply is a server error: for 12 h after the first
+  failed read no request but robots.txt is sent (it is read again at each next attempt; a
+  `Retry-After`, capped at 24 h, that ends later than the 12 h delays every request, the next
+  read included, to its end); after the 12 h, or that later end, the rules of the last good read (a 200, or a 4xx that means no robots.txt) are
+  used if that read is at most 30 days old, and each fetch under them logs a warning that names the
+  time of the read and asks for a review of the source (its robots.txt, its licence, its terms);
+  with no such read, no request but robots.txt. A timeout or network error, or a robots.txt
+  redirect over the limit or to another host, gives no request but robots.txt, and no stored
+  rules are used. A good read ends the failure period. The last good
+  read, its time and the time of the first failed read MUST persist in the fetch state of the host,
+  so a restart keeps them.
 
 ### Key Entities
 
@@ -526,6 +583,19 @@ Configuration, records and tests:
 - **SC-015**: pass: the M2 exit record holds the board checks of SC-001 to SC-003, the import
   counts of SC-011, the copy of the pool to the director board by the documented step of FR-007,
   and the session count against the plan of 2 (range 2–3), 1 of 1.
+- **SC-016**: pass: the robots.txt cases of FR-027 pass on a fake clock, each with its own test,
+  once for the feeds and once for the import: (1) a 404 gives no restrictions; (2) a 429 within
+  12 h of the first failed read gives 0 requests but robots.txt; (3) a 5xx within the 12 h gives
+  the same; (4) a 5xx after the 12 h with a good read 30 days old or less fetches under the stored
+  rules and logs the review warning; (5) a 5xx with a good read older than 30 days, or none, gives
+  0 requests but robots.txt; (6) a timeout and a network error each give 0 requests but robots.txt, with a stored
+  good read; (7) after a restart the first-failure time and the good read are still in force; (8) the import ends with exit 75 when robots.txt cannot be read and no fetch is
+  allowed, and with exit 69 after a 403 or 451 stop; (9) a 403 on robots.txt stops the source;
+  (10) a 451 on robots.txt stops the source; (11) a 429 whose `Retry-After` ends after the 12 h
+  sends no request before its end; (12) for the feeds, 0 requests to a host closer than its
+  `Crawl-delay` (the import has this as SC-010 case 7); (13) a robots.txt redirect to another host and one over the limit each give 0
+  requests but robots.txt, with a stored good read: 12 of 12 for the feeds, 12 of 12
+  for the import.
 
 ## Assumptions
 
@@ -537,6 +607,11 @@ Configuration, records and tests:
   G2 did not record the content type of the audio route or the host of its redirect: that the
   body is `audio/*` and the redirect stays on the configured host (FR-003) is not verified;
   SC-011 (the first real import) checks it.
+- RFC 9309 §2.4 lets a crawler use a cached robots.txt past 24 h while the file is unreachable;
+  FR-027 uses this within Google's 30-day window. Within the first 12 h, and with no good read,
+  it follows §2.3.1.4 (complete disallow). The Google specification is a third-party page that
+  can change; research §8.6 records the reading of 2026-12-19, and a later change is a new
+  decision.
 - `StatefulExecutor<Slots>` keeps its state across the supersteps of one run and starts empty in
   a new run (FR-016); research §9.10 records only that the type ships in MAF 1.29.0. The plan
   checks it against the pinned package source (AGENTS.md A.3), and SC-006 tests it.
