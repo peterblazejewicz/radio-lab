@@ -520,7 +520,7 @@ public sealed class ClipFetchPolicyTests
 
         // Assert
         Assert.Equal(
-            """{"host":"127.0.0.1","stop_reason":null,"next_request_at":"2026-12-18T10:01:04+00:00","backoff_until":"2026-12-18T10:01:12+00:00","backoff":16}""",
+            """{"host":"127.0.0.1","stop_reason":null,"next_request_at":"2026-12-18T10:01:04+00:00","backoff_until":"2026-12-18T10:01:12+00:00","backoff":16,"robots_good_read":{"fetched_at":"2026-12-18T10:00:00+00:00","status":"rules","body":"User-agent: *\nCrawl-delay: 8\nAllow: /\n"},"robots_failed_at":null}""",
             state);
         Assert.Equal(new DateTimeOffset(2026, 12, 18, 10, 1, 12, TimeSpan.Zero), rig.Server.Requests[before].Start);
     }
@@ -542,12 +542,16 @@ public sealed class ClipFetchPolicyTests
         Assert.Equal("unavailable", Assert.Single(result.Events("robots")).GetProperty("status").GetString());
     }
 
-    /// <summary>A robots.txt 503 or transport error ends the run with exit 75, requests nothing more and stores a backoff of twice the crawl delay.</summary>
+    /// <summary>
+    /// A robots.txt 503 or transport error ends the run with exit 75, requests nothing more and stores a backoff of twice the
+    /// crawl delay; only the 503 stores the time of the first failure.
+    /// </summary>
     /// <param name="abort">True for a transport error, false for a 503.</param>
+    /// <param name="failedAt">The stored time of the first failure, or null.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Run_RobotsUnreachable_EndsTheRunWithExit75Async(bool abort)
+    [InlineData(false, "2026-12-18T10:00:00+00:00")]
+    [InlineData(true, null)]
+    public async Task Run_RobotsUnreachable_EndsTheRunWithExit75Async(bool abort, string? failedAt)
     {
         // Arrange
         using ImportRig rig = await ImportRig.StartAsync();
@@ -560,9 +564,27 @@ public sealed class ClipFetchPolicyTests
         Assert.Equal(RobotsExitCode, result.ExitCode);
         Assert.Equal([Robots], rig.Server.Requests.Select(r => r.Path));
         Assert.Equal("robots_unreachable", Assert.Single(result.Events("run_ended")).GetProperty("stop_reason").GetString());
-        Assert.Equal("unreachable", Assert.Single(result.Events("robots")).GetProperty("status").GetString());
+        Assert.Equal(abort ? "unreachable" : "server_error", Assert.Single(result.Events("robots")).GetProperty("status").GetString());
         using JsonDocument state = JsonDocument.Parse(await File.ReadAllTextAsync(rig.Under(FetchState), TestContext.Current.CancellationToken));
         Assert.Equal("2026-12-18T10:00:16+00:00", state.RootElement.GetProperty("backoff_until").GetString());
+        Assert.Equal(failedAt, state.RootElement.GetProperty("robots_failed_at").GetString());
+    }
+
+    /// <summary>A <c>Retry-After</c> on a robots.txt read with rules holds the first clip request to its end.</summary>
+    [Fact]
+    public async Task Run_RobotsRetryAfterOnAGoodRead_HoldsTheFirstClipRequestAsync()
+    {
+        // Arrange
+        using ImportRig rig = await ImportRig.StartAsync();
+        rig.Server.Script(Robots, ClipAnswer.Text(FakeClipServer.DefaultRobots) with { RetryAfter = "120" });
+
+        // Act
+        await rig.RunAsync();
+
+        // Assert
+        IReadOnlyList<ClipRequest> requests = rig.Server.Requests;
+        Assert.Equal(Clip1, requests[1].Path);
+        Assert.Equal(TimeSpan.FromSeconds(120), requests[1].Start - requests[0].End!.Value);
     }
 
     /// <summary>A robots.txt read past the request timeout on the fake clock ends the run with exit 75 and requests nothing more.</summary>

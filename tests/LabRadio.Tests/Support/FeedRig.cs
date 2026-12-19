@@ -56,8 +56,9 @@ internal sealed class FeedRig : IDisposable
 
     /// <summary>Starts the server and builds the feed client.</summary>
     /// <param name="change">Changes to the configuration values.</param>
+    /// <param name="handler">Makes a handler that the feed client sends each request through, before the server; null for none.</param>
     /// <returns>The rig.</returns>
-    public static async Task<FeedRig> StartAsync(Action<Dictionary<string, string?>>? change = null)
+    public static async Task<FeedRig> StartAsync(Action<Dictionary<string, string?>>? change = null, Func<DelegatingHandler>? handler = null)
     {
         FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         string stateRoot = Directory.CreateTempSubdirectory("labradio-feed-").FullName;
@@ -70,7 +71,12 @@ internal sealed class FeedRig : IDisposable
         ServiceCollection services = new();
         services.AddLogging(logging => logging.AddProvider(logs));
         services.AddSingleton(settings);
-        DirectorApp.AddFeedClient(services);
+        IHttpClientBuilder client = DirectorApp.AddFeedClient(services);
+        if (handler is not null)
+        {
+            client.AddHttpMessageHandler(handler);
+        }
+
         server.PinFeedClient(services);
         return new FeedRig(server, new TrackingTimeProvider(Start), stateRoot, settings, services.BuildServiceProvider(), logs);
     }

@@ -94,7 +94,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
             CultureInfo.InvariantCulture,
             $"Join: {counts.JapaneseSentences} Japanese sentences, {counts.WithLicensedAudio} with a licensed recording, {counts.LinkedToEnglish} linked to English, {counts.WithinLength} within {PairRecord.LevelFilter} code points, {counts.Pairs} pairs; pool kept {this._counts.Kept}, removed {this._counts.Removed}; {missing.Count} clips to process.")).ConfigureAwait(false);
 
-        ClipFetchPolicy policy = new(http, settings, store, state, time, log, logger);
+        ClipFetchPolicy policy = new(http, settings, store, state, time, log, console, logger);
         Progress progress = new(missing.Count, fetch.Count);
         string? stopReason;
         try
@@ -104,9 +104,9 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
                 await this.NormaliseAsync(pair, Record(pair), pool, log, policy, progress, cancellationToken).ConfigureAwait(false);
             }
 
-            RobotsStatus robots = await policy.ReadRobotsAsync(cancellationToken).ConfigureAwait(false);
-            await console.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"robots.txt: {robots.ToString().ToLowerInvariant()}; crawl delay {policy.Delay.TotalSeconds} s")).ConfigureAwait(false);
-            if (robots != RobotsStatus.Unreachable)
+            RobotsLogStatus robots = await policy.ReadRobotsAsync(cancellationToken).ConfigureAwait(false);
+            await console.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"robots.txt: {JsonNamingPolicy.SnakeCaseLower.ConvertName(robots.ToString())}; crawl delay {policy.Delay.TotalSeconds} s")).ConfigureAwait(false);
+            if (policy.RunStop is null)
             {
                 await this.FetchAllAsync(fetch, pool, log, policy, progress, cancellationToken).ConfigureAwait(false);
             }
@@ -156,8 +156,9 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
             }
 
             ClipFetch fetch = await policy.FetchAsync(pair.AudioId, cancellationToken).ConfigureAwait(false);
-            if (fetch.Reason == ClipFetchPolicy.RobotsUnreachable)
+            if (fetch.Reason is not null && fetch.Reason == policy.RunStop)
             {
+                // robots.txt, read again before this clip, ended the run: the pairs not reached get no record.
                 return;
             }
 

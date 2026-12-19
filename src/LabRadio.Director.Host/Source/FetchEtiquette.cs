@@ -3,7 +3,6 @@
 
 using System.Globalization;
 using System.Net;
-using System.Text;
 using System.Xml;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Shared.Fetch;
@@ -32,7 +31,7 @@ internal enum FeedFetchKind
     /// <summary>The daily request cap of the host is reached: no request until the next UTC day.</summary>
     Capped,
 
-    /// <summary>robots.txt disallows the feed path, or is unreachable: no feed request.</summary>
+    /// <summary>robots.txt disallows the feed path, cannot be read, or holds requests with <c>Retry-After</c>: no feed request.</summary>
     Disallowed,
 }
 
@@ -45,9 +44,12 @@ internal sealed record FeedFetch(FeedFetchKind Kind, DateTimeOffset NextFetchAt,
 /// <summary>
 /// The fetch etiquette provider of the feed host: one
 /// request at a time; the User-Agent <c>LabRadio/&lt;major.minor.patch&gt; (+&lt;info-url&gt;)</c>; gzip; conditional GET; the jittered
-/// interval raised to the floors; <c>Retry-After</c> or a doubled interval after an error; a stop on 403 or 451; a daily cap; robots.txt
-/// read daily; redirects by hand, only to <c>https</c> on the feed host; a size cap on decompressed bodies. Every rule value is a
-/// policy constant here. The per-host state lives in <see cref="FetchStateStore"/>, so a restart keeps every rule.
+/// interval raised to the floors; <c>Retry-After</c> or a doubled interval after an error; a stop on 403 or 451; a daily cap; redirects
+/// by hand, only to <c>https</c> on the feed host; a size cap on decompressed bodies. robots.txt is decided by <see cref="RobotsPolicy"/>:
+/// a good read holds for 24 h; after a server error or a failed read it is read again at each attempt; a 403 or 451 on it stops the
+/// source; its <c>Retry-After</c> holds the next attempt; a feed fetch under the stored read after a server error logs a review warning;
+/// its <c>Crawl-delay</c>, capped, spaces every request to the host. Every rule value is a policy constant here or in the shared policy.
+/// The per-host state lives in <see cref="FetchStateStore"/>, so a restart keeps every rule.
 /// </summary>
 internal sealed class FetchEtiquette : IDisposable
 {
@@ -121,19 +123,12 @@ internal sealed class FetchEtiquette : IDisposable
 
     private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
 
-    private static RobotsCache Robots(FetchExchange exchange, DateTimeOffset now) => exchange switch
-    {
-        { Failure: null, Status: HttpStatusCode.OK } => new RobotsCache(now, RobotsStatus.Rules, Encoding.UTF8.GetString(exchange.Body!)),
-        { Failure: null, Status: >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError } => new RobotsCache(now, RobotsStatus.Unavailable, null),
-        _ => new RobotsCache(now, RobotsStatus.Unreachable, null),
-    };
+    /// <summary>The rules of a read, or null for a read that restricts nothing.</summary>
+    private static RobotsTxt? Rules(RobotsCache read) => read.Status == RobotsStatus.Rules ? RobotsTxt.Parse(read.Body ?? string.Empty) : null;
 
-    private static bool Allows(RobotsCache robots, Uri url) => robots.Status switch
-    {
-        RobotsStatus.Rules => RobotsTxt.Parse(robots.Body ?? string.Empty).IsAllowed(UserAgent.ProductToken, url.PathAndQuery),
-        RobotsStatus.Unavailable => true,
-        _ => false,
-    };
+    /// <summary>The <c>Crawl-delay</c> of the rules, at most the cap; zero when they give none.</summary>
+    private static TimeSpan CrawlDelay(RobotsTxt? rules) =>
+        rules?.CrawlDelay(UserAgent.ProductToken) is { } delay ? Min(delay, RobotsPolicy.CrawlDelayCap) : TimeSpan.Zero;
 
     private async Task<FeedFetch> AttemptAsync(CancellationToken cancellationToken)
     {
@@ -159,27 +154,72 @@ internal sealed class FetchEtiquette : IDisposable
         }
 
         TimeSpan floor = Max(Floor, TimeSpan.FromSeconds(state.FeedFloor));
-        if (state.Robots is null || now - state.Robots.FetchedAt >= RobotsCache.ReadAge)
+        RobotsCache? inUse = state.RobotsGoodRead;
+        RobotsTxt? rules = inUse is null ? null : Rules(inUse);
+        bool review = false;
+        if (inUse is null || now - inUse.FetchedAt >= RobotsCache.ReadAge || state.RobotsFailedAt is not null)
         {
-            (state, FetchExchange robots) = await this.SendAsync(state, new Uri(url, RobotsPath), validators: null, cancellationToken).ConfigureAwait(false);
+            (state, FetchExchange robots) = await this.SendAsync(state, new Uri(url, RobotsPath), validators: null, CrawlDelay(rules), cancellationToken).ConfigureAwait(false);
+
+            // A request may wait for the spacing of the last one, so the time is taken again after each send.
+            now = this._time.GetUtcNow();
             if (robots.Refused)
             {
                 return await this.CappedAsync(state, now, today, floor, cancellationToken).ConfigureAwait(false);
             }
 
-            state = state with { Robots = Robots(robots, now) };
+            RobotsDecision decision = RobotsPolicy.Decide(robots, state.RobotsGoodRead, state.RobotsFailedAt, now);
+            bool good = decision.Reply is RobotsReply.Rules or RobotsReply.Unavailable;
+            state = state with
+            {
+                Robots = good ? decision.GoodRead : new RobotsCache(now, RobotsStatus.Unreachable, null),
+                RobotsGoodRead = decision.GoodRead,
+                RobotsFailedAt = decision.FailedAt,
+            };
+            if (decision.Reply == RobotsReply.Stopped)
+            {
+                return await this.StoppedAsync(state, robots.Status, cancellationToken).ConfigureAwait(false);
+            }
+
+            inUse = decision.InUse;
+            rules = inUse is null ? null : Rules(inUse);
+            review = decision.Review;
+            if (decision.Reply == RobotsReply.Rules && rules!.HasInvalidCrawlDelay(UserAgent.ProductToken))
+            {
+                this._logger.LogWarning("robots.txt gives a Crawl-delay that is not a non-negative number of seconds; it is ignored.");
+            }
+
+            if (inUse is null || decision.HoldUntil > now)
+            {
+                DateTimeOffset normal = this.NormalNext(now, floor);
+                DateTimeOffset next = decision.HoldUntil > normal ? decision.HoldUntil.Value : normal;
+                await this._store.WriteAsync(state with { NextFetchAt = next }, cancellationToken).ConfigureAwait(false);
+                this._logger.LogWarning("robots.txt answer ({Reply}) allows no feed request now; next attempt at {Next}.", decision.Reply, next);
+                return new FeedFetch(FeedFetchKind.Disallowed, next);
+            }
+
+            state = state with { NextRequestAt = now + CrawlDelay(rules) };
+            await this._store.WriteAsync(state, cancellationToken).ConfigureAwait(false);
         }
 
-        if (!Allows(state.Robots!, url))
+        if (rules?.IsAllowed(UserAgent.ProductToken, url.PathAndQuery) == false)
         {
             DateTimeOffset next = this.NormalNext(now, floor);
             await this._store.WriteAsync(state with { NextFetchAt = next }, cancellationToken).ConfigureAwait(false);
-            this._logger.LogWarning("robots.txt ({Status}) does not allow the feed path; no feed request.", state.Robots!.Status);
+            this._logger.LogWarning("robots.txt does not allow the feed path; no feed request.");
             return new FeedFetch(FeedFetchKind.Disallowed, next);
         }
 
+        if (review)
+        {
+            this._logger.LogWarning(
+                "robots.txt answered a server error; the feed is fetched under the last good read of {GoodReadAt:O}; review the source's robots.txt, licence and terms.",
+                inUse!.FetchedAt);
+        }
+
         string key = url.AbsoluteUri;
-        (state, FetchExchange exchange) = await this.SendAsync(state, url, state.Validators.GetValueOrDefault(key), cancellationToken).ConfigureAwait(false);
+        (state, FetchExchange exchange) = await this.SendAsync(state, url, state.Validators.GetValueOrDefault(key), CrawlDelay(rules), cancellationToken).ConfigureAwait(false);
+        now = this._time.GetUtcNow();
         if (exchange.Refused)
         {
             return await this.CappedAsync(state, now, today, floor, cancellationToken).ConfigureAwait(false);
@@ -203,12 +243,7 @@ internal sealed class FetchEtiquette : IDisposable
 
             case HttpStatusCode.Forbidden:
             case HttpStatusCode.UnavailableForLegalReasons:
-            {
-                string reason = exchange.Status == HttpStatusCode.Forbidden ? StopReasons.Http403 : StopReasons.Http451;
-                await this._store.WriteAsync(state with { StopReason = reason }, cancellationToken).ConfigureAwait(false);
-                this._logger.LogError("Feed source stopped ({Reason}): the host refused the feed. Delete the host's fetch state to start it again.", reason);
-                return new FeedFetch(FeedFetchKind.Stopped, DateTimeOffset.MaxValue);
-            }
+                return await this.StoppedAsync(state, exchange.Status, cancellationToken).ConfigureAwait(false);
         }
 
         if (exchange.RetryAfter is { } retryAfter)
@@ -251,6 +286,15 @@ internal sealed class FetchEtiquette : IDisposable
         return new FeedFetch(FeedFetchKind.Fetched, next, document);
     }
 
+    /// <summary>Stops the source on a 403 or 451, of the feed or of robots.txt.</summary>
+    private async Task<FeedFetch> StoppedAsync(FetchState state, HttpStatusCode status, CancellationToken cancellationToken)
+    {
+        string reason = status == HttpStatusCode.Forbidden ? StopReasons.Http403 : StopReasons.Http451;
+        await this._store.WriteAsync(state with { StopReason = reason }, cancellationToken).ConfigureAwait(false);
+        this._logger.LogError("Feed source stopped ({Reason}): the host refused the feed. Delete the host's fetch state to start it again.", reason);
+        return new FeedFetch(FeedFetchKind.Stopped, DateTimeOffset.MaxValue);
+    }
+
     private async Task<FeedFetch> BackoffAsync(FetchState state, DateTimeOffset now, TimeSpan floor, string failure, CancellationToken cancellationToken)
     {
         TimeSpan interval = Backoff.Doubled(TimeSpan.FromSeconds(state.CurrentInterval));
@@ -278,10 +322,11 @@ internal sealed class FetchEtiquette : IDisposable
     private TimeSpan Jittered() => Interval * (1 - Jitter + (2 * Jitter * this._random.NextDouble()));
 
     /// <summary>
-    /// Sends one GET through the shared sender; before each request, redirect hops included, the daily cap is checked and the request
-    /// is counted and the state written, so an open request is already counted after a restart.
+    /// Sends one GET through the shared sender; before each request, redirect hops included, the daily cap is checked, the request
+    /// waits for the spacing of the last one, and it is counted and the state written, so an open request is already counted after a
+    /// restart. The spacing, the crawl delay after the start and after the end of each request, is written before and after it.
     /// </summary>
-    private async Task<(FetchState State, FetchExchange Exchange)> SendAsync(FetchState state, Uri url, FeedValidators? validators, CancellationToken cancellationToken)
+    private async Task<(FetchState State, FetchExchange Exchange)> SendAsync(FetchState state, Uri url, FeedValidators? validators, TimeSpan crawlDelay, CancellationToken cancellationToken)
     {
         FeedSettings settings = this._settings.Value;
         EtiquetteSender sender = new(this._httpFactory.CreateClient(HttpClientName), this._time, this._userAgent, settings.RedirectLimit, settings.MaxBodyBytes, settings.RequestTimeout);
@@ -297,7 +342,7 @@ internal sealed class FetchEtiquette : IDisposable
         }
 
         FetchState current = state;
-        FetchExchange exchange = await sender.SendAsync(url, headers, CountAsync, cancellationToken).ConfigureAwait(false);
+        FetchExchange exchange = await sender.SendAsync(url, headers, CountAsync, cancellationToken, SpacedAsync).ConfigureAwait(false);
         return (current, exchange);
 
         async Task<bool> CountAsync(CancellationToken token)
@@ -307,9 +352,20 @@ internal sealed class FetchEtiquette : IDisposable
                 return false;
             }
 
-            current = current with { RequestCount = current.RequestCount + 1 };
+            if (current.NextRequestAt - this._time.GetUtcNow() is { } wait && wait > TimeSpan.Zero)
+            {
+                await Task.Delay(wait, this._time, token).ConfigureAwait(false);
+            }
+
+            current = current with { RequestCount = current.RequestCount + 1, NextRequestAt = this._time.GetUtcNow() + crawlDelay };
             await this._store.WriteAsync(current, token).ConfigureAwait(false);
             return true;
+        }
+
+        Task SpacedAsync(Uri sent, HttpStatusCode? status)
+        {
+            current = current with { NextRequestAt = this._time.GetUtcNow() + crawlDelay };
+            return this._store.WriteAsync(current, cancellationToken);
         }
     }
 }

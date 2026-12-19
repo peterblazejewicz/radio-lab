@@ -18,9 +18,6 @@ internal sealed class PoolStore(ImportPaths paths, Uri clipHost)
 {
     private readonly SortedDictionary<long, PairRecord> _records = [];
 
-    /// <summary>Gets the number of records.</summary>
-    public int Count => this._records.Count;
-
     /// <summary>Whether the pool holds a record of a pair.</summary>
     /// <param name="pairId">The pair id.</param>
     /// <returns>True when it does.</returns>

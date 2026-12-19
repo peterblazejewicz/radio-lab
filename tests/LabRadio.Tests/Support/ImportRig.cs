@@ -99,6 +99,9 @@ internal sealed class ImportRig : IDisposable
     /// <summary>Gets the import settings of the next run; a test may change or remove a key.</summary>
     public Dictionary<string, string?> Settings { get; }
 
+    /// <summary>Gets or sets services added after the rig's own, for an answer that the clip server cannot send; null adds none.</summary>
+    public Action<IServiceCollection>? ConfigureServices { get; set; }
+
     /// <summary>Gets the path of the pair pool.</summary>
     public string PoolPath => Path.Combine(this.StateRoot, StateRootLayout.PairsFolder, StateRootLayout.PoolFile);
 
@@ -143,6 +146,7 @@ internal sealed class ImportRig : IDisposable
                 services.AddSingleton<IProcessRunner>(this.Runner);
                 services.AddLogging(logging => logging.AddProvider(logs));
                 this.Server.PinClipClient(services);
+                this.ConfigureServices?.Invoke(services);
             },
             console,
             interrupt);

@@ -7,7 +7,7 @@ namespace LabRadio.Shared.Fetch;
 
 /// <summary>
 /// Sends one GET under the fetch etiquette and follows redirects by hand: a redirect over the limit, to another host or to a
-/// non-<c>https</c> URL is a failure; a 200 body is read under the size cap. Each request, its headers and its body, ends at the
+/// non-<c>https</c> URL is a failure; the body of any 2xx is read under the size cap. Each request, its headers and its body, ends at the
 /// request timeout on the time provider. A hook runs before every request, each redirect hop included; it may wait, count or refuse.
 /// An optional hook runs after every request that was sent, with its URL and the status of its answer, or null when none arrived.
 /// </summary>
@@ -30,7 +30,7 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
     /// <param name="url">The URL; a redirect must stay on its host.</param>
     /// <param name="headers">Further request headers, sent on every request.</param>
     /// <param name="beforeRequest">Runs before every request; false refuses it and ends the exchange.</param>
-    /// <param name="cancellationToken">The caller's token; its cancellation is thrown, not returned as a failure.</param>
+    /// <param name="cancellationToken">The caller's token; its cancellation is thrown, not returned as a failure, also when the after-request hook fails.</param>
     /// <param name="afterRequest">Runs after every request that was sent, also one that failed or was cancelled.</param>
     /// <returns>The exchange.</returns>
     public async Task<FetchExchange> SendAsync(
@@ -59,6 +59,7 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
             using CancellationTokenSource timeout = new(requestTimeout, time);
             using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
             HttpStatusCode? answered = null;
+            FetchExchange? exchange = null;
             try
             {
                 using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, bounded.Token).ConfigureAwait(false);
@@ -69,46 +70,63 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
                     Uri? next = location is null ? null : location.IsAbsoluteUri ? location : new Uri(current, location);
                     if (hops + 1 > redirectLimit)
                     {
-                        return FetchExchange.Fail(RedirectLimitFailure);
+                        exchange = FetchExchange.Fail(RedirectLimitFailure);
                     }
-
-                    if (next is null || next.Scheme != Uri.UriSchemeHttps || !string.Equals(next.Host, url.Host, StringComparison.OrdinalIgnoreCase))
+                    else if (next is null || next.Scheme != Uri.UriSchemeHttps || !string.Equals(next.Host, url.Host, StringComparison.OrdinalIgnoreCase))
                     {
-                        return FetchExchange.Fail(RedirectRefusedFailure);
+                        exchange = FetchExchange.Fail(RedirectRefusedFailure);
                     }
-
-                    current = next;
-                    continue;
+                    else
+                    {
+                        current = next;
+                    }
                 }
-
-                byte[]? body = null;
-                if (response.StatusCode == HttpStatusCode.OK)
+                else
                 {
-                    body = await this.ReadBodyAsync(response.Content, bounded.Token).ConfigureAwait(false);
-                    if (body is null)
+                    byte[]? body = null;
+                    bool success = (int)response.StatusCode is >= 200 and < 300;
+                    if (success)
                     {
-                        return FetchExchange.Fail(BodyTooLargeFailure);
+                        body = await this.ReadBodyAsync(response.Content, bounded.Token).ConfigureAwait(false);
                     }
-                }
 
-                return new FetchExchange(
-                    response.StatusCode,
-                    body,
-                    response.Headers.ETag?.ToString(),
-                    response.Content.Headers.TryGetValues(LastModifiedHeader, out IEnumerable<string>? values) ? values.FirstOrDefault() : null,
-                    RetryAfter.Read(response.Headers.RetryAfter, time.GetUtcNow()),
-                    ContentType: response.Content.Headers.ContentType?.MediaType);
+                    exchange = success && body is null
+                        ? FetchExchange.Fail(BodyTooLargeFailure)
+                        : new FetchExchange(
+                            response.StatusCode,
+                            body,
+                            response.Headers.ETag?.ToString(),
+                            response.Content.Headers.TryGetValues(LastModifiedHeader, out IEnumerable<string>? values) ? values.FirstOrDefault() : null,
+                            RetryAfter.Read(response.Headers.RetryAfter, time.GetUtcNow()),
+                            ContentType: response.Content.Headers.ContentType?.MediaType);
+                }
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or IOException)
             {
-                return FetchExchange.Fail(ex.GetType().Name);
+                exchange = FetchExchange.Fail(ex.GetType().Name);
             }
-            finally
+            catch when (afterRequest is not null)
             {
-                if (afterRequest is not null)
+                try
                 {
                     await afterRequest(sent, answered).ConfigureAwait(false);
                 }
+                catch when (cancellationToken.IsCancellationRequested)
+                {
+                    // The caller's cancellation stays the thrown exception; an error of the hook does not replace it.
+                }
+
+                throw;
+            }
+
+            if (afterRequest is not null)
+            {
+                await afterRequest(sent, answered).ConfigureAwait(false);
+            }
+
+            if (exchange is not null)
+            {
+                return exchange;
             }
         }
     }

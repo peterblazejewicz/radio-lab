@@ -149,6 +149,29 @@ public sealed class PairsExecutorTests
         Assert.Empty(rig.Speech.Calls);
     }
 
+    /// <summary>
+    /// The pairs budget ends while the programme window is still being read, before any pair is chosen: <c>omitted</c>,
+    /// <c>budget_exhausted</c>, no entries and no <c>speak</c>.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_BudgetEndsBeforeTheChoice_IsOmittedBudgetExhaustedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values => values[ProgrammeSettings.PairsBudgetKey] = "00:00:31");
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_six);
+        FakeWorkflowContext context = new(ProgrammeRig.Window()) { HoldReads = true };
+        Task<SegmentResult> run = rig.Create<PairsExecutor>(PairsExecutorId).HandleAsync(s_newsOmitted, context, TestContext.Current.CancellationToken).AsTask();
+        await context.ReadStarted.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        rig.Time.Advance(TimeSpan.FromSeconds(31));
+        SegmentResult result = await run.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((SegmentKind.Pairs, SegmentStatus.Omitted, (SegmentReason?)SegmentReason.BudgetExhausted, 0), (result.Kind, result.Status, result.Reason, result.Entries.Count));
+        Assert.Empty(rig.Speech.Calls);
+    }
+
     /// <summary>A cancelled run token propagates out of the executor while the pairs budget still runs; no result is returned.</summary>
     [Fact]
     public async Task HandleAsync_RunTokenCancelledDuringSpeak_ThrowsAsync()

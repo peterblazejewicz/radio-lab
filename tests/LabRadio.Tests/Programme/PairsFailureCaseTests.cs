@@ -125,6 +125,33 @@ public sealed class PairsFailureCaseTests
         AssertJapaneseOnlyRuns(runs, "Pairs segment Fallback (EnglishFailed).");
     }
 
+    /// <summary>
+    /// Budget before the choice: a pairs budget that ends while the pairs executor is still reading its programme window gives pairs
+    /// <c>omitted</c>, <c>budget_exhausted</c>; a running order built with a news result airs the news and no pair.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_PairsBudgetEndsBeforeTheChoice_AirsNewsWithoutPairsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values => values[ProgrammeSettings.PairsBudgetKey] = "00:00:31");
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_five);
+        FakeWorkflowContext held = new(ProgrammeRig.Window()) { HoldReads = true };
+        SegmentResult news = new(SegmentKind.News, SegmentStatus.Ready, null, [new SegmentEntry(EntryKind.NewsItem, new string('a', 64), 4, "The hall opens.", "Example Wire", ["a"])]);
+        Task<SegmentResult> pairsRun = rig.Create<PairsExecutor>("pairs").HandleAsync(news, held, TestContext.Current.CancellationToken).AsTask();
+        await held.ReadStarted.WaitAsync(TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromSeconds(31));
+        SegmentResult pairs = await pairsRun.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(news, pairs);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.BudgetExhausted), (pairs.Status, pairs.Reason));
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal([EntryKind.Ident, EntryKind.NewsItem, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
+    }
+
     /// <summary>The outcome is written; the pairs executor emitted one omitted result; the order holds the news and no pair entry.</summary>
     private static async Task AssertNewsWithoutPairsAsync(ProgrammeRig rig, ProgrammeOutcome outcome)
     {

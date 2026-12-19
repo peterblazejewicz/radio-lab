@@ -22,6 +22,7 @@ public sealed class EtiquetteSenderTests
     private const string Body = "invented body";
     private const string ExtraHeader = "x-extra";
     private const string ExtraValue = "extra-value";
+    private const string HookError = "hook failed";
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(20);
 
@@ -125,6 +126,39 @@ public sealed class EtiquetteSenderTests
         Assert.Equal(expectedFailure is null ? bodyBytes : 0, exchange.Body?.Length ?? 0);
     }
 
+    /// <summary>Any 2xx is read under the size cap: an empty 204 and a 203 give their body; a 203 one byte over the cap is refused.</summary>
+    /// <param name="status">The reply status.</param>
+    /// <param name="bodyBytes">The body length.</param>
+    /// <param name="expectedFailure">The failure, or null when the body is read.</param>
+    [Theory]
+    [InlineData(204, 0, null)]
+    [InlineData(203, 100, null)]
+    [InlineData(203, 101, "body_too_large")]
+    public async Task SendAsync_AnySuccessReply_ReadsItsBodyUnderTheCapAsync(int status, int bodyBytes, string? expectedFailure)
+    {
+        // Arrange
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using ServiceProvider services = Services(server);
+        using TrackingTimeProvider time = new(s_start);
+        server.Script(First, new FeedAnswer(status, Body: bodyBytes == 0 ? null : Encoding.UTF8.GetBytes(new string('x', bodyBytes))));
+        EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 100);
+
+        // Act
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(expectedFailure, exchange.Failure);
+        if (expectedFailure is null)
+        {
+            Assert.Equal(status, (int)exchange.Status);
+            Assert.Equal(bodyBytes, Assert.IsType<byte[]>(exchange.Body).Length);
+        }
+        else
+        {
+            Assert.Null(exchange.Body);
+        }
+    }
+
     /// <summary>A response whose headers never arrive ends as a failure once the request timeout passes on the fake clock.</summary>
     [Fact]
     public async Task SendAsync_HangingResponse_EndsAtTheTimeoutOnTheFakeClockAsync()
@@ -198,6 +232,68 @@ public sealed class EtiquetteSenderTests
         // Assert
         Assert.True(exchange.Refused);
         Assert.Equal(allowed, server.Requests.Count);
+    }
+
+    /// <summary>The caller cancels while a request is in flight and the after-request hook throws: the caller's cancellation is thrown.</summary>
+    [Fact]
+    public async Task SendAsync_ThrowingAfterHookOnCallerCancellation_ThrowsTheCancellationAsync()
+    {
+        // Arrange
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using ServiceProvider services = Services(server);
+        using TrackingTimeProvider time = new(s_start);
+        using CancellationTokenSource caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.Script(First, FeedAnswer.Text(Body) with { Hold = release.Task });
+        EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 1024);
+        int afterCalls = 0;
+        Task<FetchExchange> send = sender.SendAsync(
+            new Uri(server.BaseUrl, First),
+            [],
+            _ => Task.FromResult(true),
+            caller.Token,
+            (_, _) =>
+            {
+                afterCalls++;
+                throw new InvalidOperationException(HookError);
+            });
+        await server.WaitForRequestsAsync(1);
+
+        // Act
+        await caller.CancelAsync();
+        Exception? thrown = await Record.ExceptionAsync(() => send);
+        release.SetResult();
+
+        // Assert
+        Assert.IsAssignableFrom<OperationCanceledException>(thrown);
+        Assert.Equal(1, afterCalls);
+    }
+
+    /// <summary>With no cancellation, an exception of the after-request hook surfaces, after an answer and after a sender failure.</summary>
+    /// <param name="redirectOffTheHost">True for a refused redirect, false for a 200 answer.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendAsync_ThrowingAfterHook_SurfacesTheHookErrorAsync(bool redirectOffTheHost)
+    {
+        // Arrange
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using ServiceProvider services = Services(server);
+        using TrackingTimeProvider time = new(s_start);
+        server.Script(First, redirectOffTheHost ? FeedAnswer.Redirect(new Uri(server.HttpBaseUrl, Second).ToString()) : FeedAnswer.Text(Body));
+        EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 1024);
+
+        // Act
+        Exception? thrown = await Record.ExceptionAsync(() => sender.SendAsync(
+            new Uri(server.BaseUrl, First),
+            [],
+            _ => Task.FromResult(true),
+            TestContext.Current.CancellationToken,
+            (_, _) => throw new InvalidOperationException(HookError)));
+
+        // Assert
+        Assert.Equal(HookError, Assert.IsType<InvalidOperationException>(thrown).Message);
+        Assert.Single(server.Requests);
     }
 
     private static ServiceProvider Services(FakeFeedServer server)

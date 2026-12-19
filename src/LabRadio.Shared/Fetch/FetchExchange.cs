@@ -7,7 +7,7 @@ namespace LabRadio.Shared.Fetch;
 
 /// <summary>The answer to one GET after its redirects, or the failure that ended it.</summary>
 /// <param name="Status">The status of the last answer; the default when the exchange failed or was refused.</param>
-/// <param name="Body">The body of a 200 answer, else null.</param>
+/// <param name="Body">The body of a 2xx answer, empty when it has none; else null.</param>
 /// <param name="ETag">The <c>ETag</c> of the answer, or null.</param>
 /// <param name="LastModified">The <c>Last-Modified</c> of the answer, or null.</param>
 /// <param name="RetryAfter">The <c>Retry-After</c> wait before any cap, or null.</param>

@@ -65,6 +65,7 @@ internal sealed class PairsExecutor(
                 // A development run counts the airings of every run, so runs in a row air different pairs; a scheduled programme counts
                 // only scheduled airings, so a development run never changes its choice.
                 IReadOnlyDictionary<string, int> airings = asRun.PairAirings(scheduledOnly: !ProgrammeIds.IsDevelopment(window.ProgrammeId));
+                linked.Token.ThrowIfCancellationRequested();
                 chosen = PairSelection.Choose(window.ProgrammeId, read.Candidates, airings);
                 if (logger.IsEnabled(LogLevel.Information))
                 {
@@ -80,10 +81,10 @@ internal sealed class PairsExecutor(
         {
             throw;
         }
-        catch (OperationCanceledException) when (budget.IsCancellationRequested && chosen is not null)
+        catch (OperationCanceledException) when (budget.IsCancellationRequested)
         {
             logger.LogWarning("{Key} expired.", ProgrammeSettings.PairsBudgetKey);
-            result = JapaneseOnly(chosen, SegmentReason.BudgetExhausted);
+            result = chosen is null ? Omitted(SegmentReason.BudgetExhausted) : JapaneseOnly(chosen, SegmentReason.BudgetExhausted);
         }
         catch (Exception ex)
         {

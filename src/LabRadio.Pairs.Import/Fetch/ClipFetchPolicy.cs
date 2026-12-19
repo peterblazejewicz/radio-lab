@@ -3,7 +3,6 @@
 
 using System.Globalization;
 using System.Net;
-using System.Text;
 using LabRadio.Pairs.Import.Configuration;
 using LabRadio.Shared.Fetch;
 using Microsoft.Extensions.Logging;
@@ -23,15 +22,18 @@ internal sealed record ClipFetch(byte[]? Body, string? Reason, int? HttpStatus =
 /// The fetch etiquette of the clip host: every request, robots.txt and redirect hops included, goes over <c>https</c> to the
 /// configured host only, one at a time, each starting no earlier than the end of the previous answer plus the crawl delay and no
 /// earlier than the end of a <c>Retry-After</c> or backoff wait. robots.txt is read at the start of a run and again before the next
-/// request once its read age has passed; a 4xx allows every path, a 5xx, a transport error or a timeout ends the run. A 403 or 451
-/// stops the source across runs. The spacing, the wait and the stop are kept in the fetch state, written before and after each request.
+/// request once its read age has passed, and the shared robots.txt policy decides on each reply: a good read is kept; a 403 or 451
+/// stops the source across runs; after a server error the last good read applies once the pause has passed, with a review record
+/// and a console warning before each clip request; when no fetch is allowed the run ends. The crawl delay is the <c>Crawl-delay</c>
+/// of the rules in use, at least 8 s. The spacing, the wait, the stop, the last good read and the first server error since it are
+/// kept in the fetch state, written before and after each request.
 /// </summary>
 internal sealed class ClipFetchPolicy
 {
     /// <summary>The path of the audio route, followed by the audio id.</summary>
     public const string ClipPath = "/audio/download/";
 
-    /// <summary>The run stop reason when robots.txt cannot be read.</summary>
+    /// <summary>The run stop reason when robots.txt cannot be read and no fetch is allowed.</summary>
     public const string RobotsUnreachable = "robots_unreachable";
 
     /// <summary>The failure reason of a clip after the source stopped in this run.</summary>
@@ -52,18 +54,17 @@ internal sealed class ClipFetchPolicy
     /// <summary>The lowest crawl delay, also when robots.txt gives none.</summary>
     private static readonly TimeSpan s_crawlDelayFloor = TimeSpan.FromSeconds(8);
 
-    /// <summary>The highest crawl delay.</summary>
-    private static readonly TimeSpan s_crawlDelayCap = TimeSpan.FromHours(24);
-
     private readonly EtiquetteSender _sender;
     private readonly ClipFetchStateStore _store;
     private readonly TimeProvider _time;
     private readonly ImportLog _log;
+    private readonly TextWriter _console;
     private readonly ILogger _logger;
     private readonly Uri _host;
     private readonly List<DateTimeOffset> _starts = [];
     private ClipFetchState _state;
     private RobotsTxt? _robots;
+    private RobotsCache? _review;
     private DateTimeOffset _robotsReadAt;
     private string _kind = ClipKind;
     private DateTimeOffset _start;
@@ -77,9 +78,10 @@ internal sealed class ClipFetchPolicy
     /// <param name="store">The fetch state store.</param>
     /// <param name="state">The fetch state read at the start of the run.</param>
     /// <param name="time">The clock of the waits and the request timeout.</param>
-    /// <param name="log">The import log of the robots and request records.</param>
+    /// <param name="log">The import log of the robots, review and request records.</param>
+    /// <param name="console">The console of the review warning.</param>
     /// <param name="logger">The logger of an ignored robots.txt value.</param>
-    public ClipFetchPolicy(HttpClient http, ImportSettings settings, ClipFetchStateStore store, ClipFetchState state, TimeProvider time, ImportLog log, ILogger logger)
+    public ClipFetchPolicy(HttpClient http, ImportSettings settings, ClipFetchStateStore store, ClipFetchState state, TimeProvider time, ImportLog log, TextWriter console, ILogger logger)
     {
         string userAgent = UserAgent.Format(typeof(ClipFetchPolicy).Assembly.GetName().Version ?? new Version(0, 0, 0), settings.InfoUrl);
         this._sender = new EtiquetteSender(http, time, userAgent, settings.RedirectLimit, settings.MaxClipBytes, settings.RequestTimeout);
@@ -87,6 +89,7 @@ internal sealed class ClipFetchPolicy
         this._state = state;
         this._time = time;
         this._log = log;
+        this._console = console;
         this._logger = logger;
         this._host = settings.ClipHost;
     }
@@ -94,7 +97,7 @@ internal sealed class ClipFetchPolicy
     /// <summary>Gets the crawl delay: the floor until robots.txt is read.</summary>
     public TimeSpan Delay { get; private set; } = s_crawlDelayFloor;
 
-    /// <summary>Gets the reason the run ends early: a stop of the source or an unreachable robots.txt; null while the run goes on.</summary>
+    /// <summary>Gets the reason the run ends early: a stop of the source, or a robots.txt read that allows no fetch; null while the run goes on.</summary>
     public string? RunStop { get; private set; }
 
     /// <summary>Gets the clip requests sent in this run, redirect hops included.</summary>
@@ -109,40 +112,59 @@ internal sealed class ClipFetchPolicy
     /// <summary>Gets the smallest gap between the starts of consecutive requests of this run, or null with fewer than 2.</summary>
     public TimeSpan? MinRequestGap => this._starts.Count < 2 ? null : this._starts.Zip(this._starts.Skip(1), (a, b) => b - a).Min();
 
-    /// <summary>Reads robots.txt and sets the crawl delay; an unreachable robots.txt ends the run.</summary>
+    /// <summary>Reads robots.txt, keeps the decision in the fetch state and sets the rules and the crawl delay; a stop or no fetch allowed ends the run.</summary>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The read status.</returns>
-    public async Task<RobotsStatus> ReadRobotsAsync(CancellationToken cancellationToken)
+    public async Task<RobotsLogStatus> ReadRobotsAsync(CancellationToken cancellationToken)
     {
         FetchExchange exchange = await this.SendAsync(new Uri(this._host, RobotsPath), RobotsKind, cancellationToken).ConfigureAwait(false);
-        RobotsStatus status;
-        if (exchange.Failure is null && exchange.Status == HttpStatusCode.OK && exchange.Body is { } body)
+        this._robotsReadAt = this._time.GetUtcNow();
+        RobotsDecision decision = RobotsPolicy.Decide(exchange, this._state.RobotsGoodRead, this._state.RobotsFailedAt, this._robotsReadAt);
+        this._review = decision.Review ? decision.InUse : null;
+        this._robots = decision.InUse is { Status: RobotsStatus.Rules, Body: { } rules } ? RobotsTxt.Parse(rules) : null;
+        if (this._robots?.HasInvalidCrawlDelay(UserAgent.ProductToken) == true)
         {
-            status = RobotsStatus.Rules;
-            this._robots = RobotsTxt.Parse(Encoding.UTF8.GetString(body));
-            if (this._robots.HasInvalidCrawlDelay(UserAgent.ProductToken))
-            {
-                this._logger.LogWarning("robots.txt gives a Crawl-delay that is not a non-negative number of seconds; it is ignored.");
-            }
+            this._logger.LogWarning("robots.txt gives a Crawl-delay that is not a non-negative number of seconds; it is ignored.");
         }
-        else if (exchange.Failure is null && (int)exchange.Status is >= 400 and < 500)
+
+        TimeSpan? crawlDelay = this._robots?.CrawlDelay(UserAgent.ProductToken);
+        this.Delay = crawlDelay > RobotsPolicy.CrawlDelayCap ? RobotsPolicy.CrawlDelayCap : crawlDelay > s_crawlDelayFloor ? crawlDelay.Value : s_crawlDelayFloor;
+        this._state = this._state with
         {
-            status = RobotsStatus.Unavailable;
-            this._robots = null;
+            NextRequestAt = this._robotsReadAt + this.Delay,
+            RobotsGoodRead = decision.GoodRead,
+            RobotsFailedAt = decision.FailedAt,
+        };
+        if (decision.Reply == RobotsReply.Stopped)
+        {
+            string stop = exchange.Status == HttpStatusCode.Forbidden ? StopReasons.Http403 : StopReasons.Http451;
+            this.RunStop = stop;
+            this._state = this._state with { StopReason = stop };
+        }
+        else if (decision.InUse is null)
+        {
+            this.RunStop = RobotsUnreachable;
+        }
+
+        if (decision.Reply is RobotsReply.ServerError or RobotsReply.Unreachable || decision.HoldUntil is not null)
+        {
+            await this.WaitAfterErrorAsync(exchange.RetryAfter).ConfigureAwait(false);
         }
         else
         {
-            status = RobotsStatus.Unreachable;
-            this.RunStop = RobotsUnreachable;
-            await this.WaitAfterErrorAsync(exchange.RetryAfter).ConfigureAwait(false);
+            await this._store.WriteAsync(this._state).ConfigureAwait(false);
         }
 
-        this._robotsReadAt = this._time.GetUtcNow();
-        TimeSpan? crawlDelay = this._robots?.CrawlDelay(UserAgent.ProductToken);
-        this.Delay = crawlDelay > s_crawlDelayCap ? s_crawlDelayCap : crawlDelay > s_crawlDelayFloor ? crawlDelay.Value : s_crawlDelayFloor;
-        this._state = this._state with { NextRequestAt = this._robotsReadAt + this.Delay };
-        await this._store.WriteAsync(this._state).ConfigureAwait(false);
-        await this._log.RobotsAsync(status, this.Delay).ConfigureAwait(false);
+        RobotsLogStatus status = decision.Reply switch
+        {
+            RobotsReply.Rules => RobotsLogStatus.Rules,
+            RobotsReply.Unavailable => RobotsLogStatus.Unavailable,
+            RobotsReply.Stopped => RobotsLogStatus.Stopped,
+            RobotsReply.ServerError => decision.Review ? RobotsLogStatus.StoredRules : RobotsLogStatus.ServerError,
+            _ => RobotsLogStatus.Unreachable,
+        };
+        int? httpStatus = this._lastStatus is { } last ? (int)last : null;
+        await this._log.RobotsAsync(status, httpStatus, this.Delay, this._review?.FetchedAt, this._state.RobotsFailedAt).ConfigureAwait(false);
         return status;
     }
 
@@ -161,15 +183,24 @@ internal sealed class ClipFetchPolicy
         await this.WaitAsync(cancellationToken).ConfigureAwait(false);
         if (this._time.GetUtcNow() - this._robotsReadAt >= RobotsCache.ReadAge)
         {
-            if (await this.ReadRobotsAsync(cancellationToken).ConfigureAwait(false) == RobotsStatus.Unreachable)
+            await this.ReadRobotsAsync(cancellationToken).ConfigureAwait(false);
+            if (this.RunStop is { } stop)
             {
-                return new ClipFetch(null, RobotsUnreachable);
+                return new ClipFetch(null, stop);
             }
 
             if (this._robots?.IsAllowed(UserAgent.ProductToken, path) == false)
             {
                 return new ClipFetch(null, RobotsDisallowed);
             }
+        }
+
+        if (this._review is { } read)
+        {
+            await this._log.RobotsReviewAsync(path, read.FetchedAt, this._state.RobotsFailedAt).ConfigureAwait(false);
+            await this._console.WriteLineAsync(string.Create(
+                CultureInfo.InvariantCulture,
+                $"robots.txt could not be read: {path} is requested under the rules read at {read.FetchedAt.UtcDateTime:yyyy-MM-ddTHH:mm:ss}Z; review the source's robots.txt, licence and terms.")).ConfigureAwait(false);
         }
 
         FetchExchange exchange = await this.SendAsync(new Uri(this._host, path), ClipKind, cancellationToken).ConfigureAwait(false);
@@ -251,7 +282,7 @@ internal sealed class ClipFetchPolicy
     }
 
     /// <summary>
-    /// Sets the wait after an error: a <c>Retry-After</c> capped at 24 h and raised to the crawl delay; else the backoff, the larger of
+    /// Sets the wait after an error or a <c>Retry-After</c>: a <c>Retry-After</c> capped at 24 h and raised to the crawl delay; else the backoff, the larger of
     /// the doubled backoff and twice the crawl delay, capped at 24 h.
     /// </summary>
     private Task WaitAfterErrorAsync(TimeSpan? retryAfter)

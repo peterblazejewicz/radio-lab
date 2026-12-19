@@ -182,11 +182,15 @@ internal sealed class ScriptedProcessRunner : IProcessRunner
                 File.WriteAllBytes(output, TestClips.Build(1, script.SampleRate, samples + 1));
                 break;
             case FfmpegStep.MeasureBefore:
-                return Task.FromResult(new CapturedRun(0, script.Before ?? ClipScript.Measure(ClipScript.DefaultBeforeLoudness, ClipScript.DefaultBeforePeak), false, string.Empty));
+                return Task.FromResult(Measured(script.Before ?? ClipScript.Measure(ClipScript.DefaultBeforeLoudness, ClipScript.DefaultBeforePeak), outputLimit));
             case FfmpegStep.MeasureAfter:
-                return Task.FromResult(new CapturedRun(0, script.After ?? ClipScript.Measure(ClipScript.DefaultAfterLoudness, ClipScript.DefaultAfterPeak), false, string.Empty));
+                return Task.FromResult(Measured(script.After ?? ClipScript.Measure(ClipScript.DefaultAfterLoudness, ClipScript.DefaultAfterPeak), outputLimit));
         }
 
         return Task.FromResult(new CapturedRun(0, string.Empty, false, string.Empty));
     }
+
+    /// <summary>A measure reply that is cut to the output limit and marked truncated when it is longer, as the real runner does.</summary>
+    private static CapturedRun Measured(string text, int outputLimit) =>
+        text.Length > outputLimit ? new CapturedRun(0, text[..outputLimit], true, string.Empty) : new CapturedRun(0, text, false, string.Empty);
 }

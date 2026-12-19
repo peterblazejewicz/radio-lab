@@ -19,6 +19,7 @@ internal sealed class FakeWorkflowContext : IWorkflowContext
     private readonly ConcurrentQueue<(object Message, string? TargetId)> _sent = new();
     private readonly ConcurrentQueue<object> _outputs = new();
     private readonly ConcurrentQueue<WorkflowEvent> _events = new();
+    private readonly TaskCompletionSource _readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Initializes a new instance of the <see cref="FakeWorkflowContext"/> class, seeded with a programme window.</summary>
     /// <param name="window">The programme window in scope <c>programme</c>, or null for none.</param>
@@ -35,6 +36,12 @@ internal sealed class FakeWorkflowContext : IWorkflowContext
 
     /// <summary>Gets or sets an exception that every state update throws, to drive an executor's failure path.</summary>
     public Exception? WriteFailure { get; set; }
+
+    /// <summary>Gets or sets a value that makes every state read wait until its cancellation token is cancelled, to end a budget before an executor's first result.</summary>
+    public bool HoldReads { get; set; }
+
+    /// <summary>Gets a task that completes when a held state read has started.</summary>
+    public Task ReadStarted => this._readStarted.Task;
 
     /// <inheritdoc/>
     public IReadOnlyDictionary<string, string>? TraceContext => null;
@@ -84,14 +91,20 @@ internal sealed class FakeWorkflowContext : IWorkflowContext
     public ValueTask RequestHaltAsync() => ValueTask.CompletedTask;
 
     /// <inheritdoc/>
-    public ValueTask<T?> ReadStateAsync<T>(string key, string? scopeName = null, CancellationToken cancellationToken = default)
+    public async ValueTask<T?> ReadStateAsync<T>(string key, string? scopeName = null, CancellationToken cancellationToken = default)
     {
         if (this.ReadFailure is { } failure)
         {
             throw failure;
         }
 
-        return ValueTask.FromResult(this.State<T>(key, scopeName));
+        if (this.HoldReads)
+        {
+            this._readStarted.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+        }
+
+        return this.State<T>(key, scopeName);
     }
 
     /// <inheritdoc/>

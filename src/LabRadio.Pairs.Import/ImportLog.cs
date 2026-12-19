@@ -3,7 +3,6 @@
 
 using System.Text.Json.Serialization;
 using LabRadio.Pairs.Import.Exports;
-using LabRadio.Shared.Fetch;
 using LabRadio.Shared.Storage;
 
 namespace LabRadio.Pairs.Import;
@@ -12,6 +11,28 @@ namespace LabRadio.Pairs.Import;
 /// <param name="ILufs">The integrated loudness in LUFS.</param>
 /// <param name="TpDbtp">The true peak in dBTP.</param>
 internal sealed record Measure(double ILufs, double TpDbtp);
+
+/// <summary>The status of a <c>robots</c> record: the class of the robots.txt reply, a server error split by whether the stored read is in use.</summary>
+internal enum RobotsLogStatus
+{
+    /// <summary>A 2xx: its body gives the rules.</summary>
+    Rules,
+
+    /// <summary>A 4xx other than 403, 429 and 451: no robots.txt, nothing restricted.</summary>
+    Unavailable,
+
+    /// <summary>A 403 or 451: the source stops.</summary>
+    Stopped,
+
+    /// <summary>A 429 or 5xx with no fetch allowed.</summary>
+    ServerError,
+
+    /// <summary>A 429 or 5xx with the last good read in use.</summary>
+    StoredRules,
+
+    /// <summary>A timeout, a transport error, a refused or over-limit redirect, a body over the cap, or any other status.</summary>
+    Unreachable,
+}
 
 /// <summary>The <c>clip</c> record of one unit of work; the fields that do not apply are null.</summary>
 /// <param name="Event">The event name.</param>
@@ -82,10 +103,21 @@ internal sealed class ImportLog(string path, TimeProvider time)
 
     /// <summary>Appends <c>robots</c>.</summary>
     /// <param name="status">The read status.</param>
+    /// <param name="httpStatus">The status of the last answer, or null when none arrived.</param>
     /// <param name="crawlDelay">The crawl delay after the floor.</param>
+    /// <param name="goodReadAt">The time of the stored read in use, or null unless the stored rules apply.</param>
+    /// <param name="failedAt">The time of the first server error since the last good read, or null.</param>
     /// <returns>A task that completes when the line is on disk.</returns>
-    public Task RobotsAsync(RobotsStatus status, TimeSpan crawlDelay) =>
-        this.AppendAsync(new RobotsRecord("robots", time.GetUtcNow(), status, crawlDelay.TotalSeconds));
+    public Task RobotsAsync(RobotsLogStatus status, int? httpStatus, TimeSpan crawlDelay, DateTimeOffset? goodReadAt, DateTimeOffset? failedAt) =>
+        this.AppendAsync(new RobotsRecord("robots", time.GetUtcNow(), status, httpStatus, crawlDelay.TotalSeconds, goodReadAt, failedAt));
+
+    /// <summary>Appends <c>robots_review</c>, before a clip request under the stored rules.</summary>
+    /// <param name="path">The clip path.</param>
+    /// <param name="goodReadAt">The time of the stored read in use.</param>
+    /// <param name="failedAt">The time of the first server error since that read.</param>
+    /// <returns>A task that completes when the line is on disk.</returns>
+    public Task RobotsReviewAsync(string path, DateTimeOffset goodReadAt, DateTimeOffset? failedAt) =>
+        this.AppendAsync(new RobotsReviewRecord("robots_review", time.GetUtcNow(), path, goodReadAt, failedAt));
 
     /// <summary>Appends <c>request</c>.</summary>
     /// <param name="start">The request start.</param>
@@ -125,7 +157,9 @@ internal sealed class ImportLog(string path, TimeProvider time)
 
     private sealed record RunStartedRecord(string Event, DateTimeOffset At, string ImportVersion, string FfmpegVersion, string TextLicenceSource, JoinCounts JoinCounts);
 
-    private sealed record RobotsRecord(string Event, DateTimeOffset At, RobotsStatus Status, double CrawlDelay);
+    private sealed record RobotsRecord(string Event, DateTimeOffset At, RobotsLogStatus Status, int? HttpStatus, double CrawlDelay, DateTimeOffset? GoodReadAt, DateTimeOffset? RobotsFailedAt);
+
+    private sealed record RobotsReviewRecord(string Event, DateTimeOffset At, string Path, DateTimeOffset GoodReadAt, DateTimeOffset? RobotsFailedAt);
 
     private sealed record RequestRecord(string Event, DateTimeOffset At, string Path, string Kind, int? Status, DateTimeOffset EndedAt);
 

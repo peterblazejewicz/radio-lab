@@ -20,8 +20,11 @@ internal sealed record FeedValidators(string? Etag, string? LastModified);
 /// <param name="FeedFloor">The larger of the last parsed body's <c>ttl</c> and <c>syn</c> period in seconds; 0 when neither.</param>
 /// <param name="RequestDay">The UTC date of <paramref name="RequestCount"/>.</param>
 /// <param name="RequestCount">The requests of <paramref name="RequestDay"/>; robots.txt and redirect hops count.</param>
-/// <param name="Robots">The robots.txt cache, or null before the first read.</param>
+/// <param name="Robots">The last robots.txt read, in the form an earlier build reads; or null before the first. It does not decide whether to fetch.</param>
 /// <param name="Validators">The validators per feed URL.</param>
+/// <param name="RobotsGoodRead">The last good robots.txt read, whose rules apply; null before the first, and in a file without the field.</param>
+/// <param name="RobotsFailedAt">The first server error on robots.txt since the last good read; null when none, and in a file without the field.</param>
+/// <param name="NextRequestAt">The earliest start of the next request to the host under the rules' <c>Crawl-delay</c>; null in a file without the field.</param>
 internal sealed record FetchState(
     string Host,
     string? StopReason,
@@ -31,7 +34,10 @@ internal sealed record FetchState(
     DateOnly RequestDay,
     int RequestCount,
     RobotsCache? Robots,
-    IReadOnlyDictionary<string, FeedValidators> Validators);
+    IReadOnlyDictionary<string, FeedValidators> Validators,
+    RobotsCache? RobotsGoodRead = null,
+    DateTimeOffset? RobotsFailedAt = null,
+    DateTimeOffset? NextRequestAt = null);
 
 /// <summary>Reads and writes <c>source/hosts/&lt;feed-host&gt;.json</c> atomically.</summary>
 /// <param name="paths">The state-root layout.</param>

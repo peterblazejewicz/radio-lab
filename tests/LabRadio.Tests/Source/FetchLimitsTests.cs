@@ -95,8 +95,8 @@ public sealed class FetchLimitsTests
     }
 
     /// <summary>
-    /// A body that stops after the headers is a failure once <c>Feed:RequestTimeout</c> passes on the clock: the interval doubles. The
-    /// first 20 s timer is the robots.txt request, the second the feed request.
+    /// A body that stops after the headers is a failure once <c>Feed:RequestTimeout</c> passes on the clock: the interval doubles from
+    /// the failure. The first 20 s timer is the robots.txt request, the second the feed request.
     /// </summary>
     [Fact]
     public async Task FetchFeedAsync_BodyStalls_FailsAfterTheRequestTimeoutAsync()
@@ -115,12 +115,12 @@ public sealed class FetchLimitsTests
 
         // Assert
         Assert.Equal(FeedFetchKind.Failed, result.Kind);
-        Assert.Equal(FeedRig.Start.AddMinutes(360), result.NextFetchAt);
+        Assert.Equal(FeedRig.Start.AddSeconds(20).AddMinutes(360), result.NextFetchAt);
     }
 
     /// <summary>
     /// A request whose response headers never arrive is a failure once <c>Feed:RequestTimeout</c> passes on the clock: the interval
-    /// doubles. The first 20 s timer is the robots.txt request, the second the feed request.
+    /// doubles from the failure. The first 20 s timer is the robots.txt request, the second the feed request.
     /// </summary>
     [Fact]
     public async Task FetchFeedAsync_HeadersNeverArrive_FailsAfterTheRequestTimeoutAsync()
@@ -139,6 +139,6 @@ public sealed class FetchLimitsTests
 
         // Assert
         Assert.Equal(FeedFetchKind.Failed, result.Kind);
-        Assert.Equal(FeedRig.Start.AddMinutes(360), result.NextFetchAt);
+        Assert.Equal(FeedRig.Start.AddSeconds(20).AddMinutes(360), result.NextFetchAt);
     }
 }

@@ -43,8 +43,12 @@ public sealed class ImportLogTests
         Assert.Equal(2, counts.GetProperty("lines_skipped").GetProperty("jpn_sentences.tsv").GetInt32());
 
         JsonElement robots = Assert.Single(result.Events("robots"));
-        Assert.Equal(["event", "at", "status", "crawl_delay"], Names(robots));
+        Assert.Equal(["event", "at", "status", "http_status", "crawl_delay", "good_read_at", "robots_failed_at"], Names(robots));
         Assert.Equal("rules", robots.GetProperty("status").GetString());
+        Assert.Equal(200, robots.GetProperty("http_status").GetInt32());
+        Assert.Equal(JsonValueKind.Null, robots.GetProperty("good_read_at").ValueKind);
+        Assert.Equal(JsonValueKind.Null, robots.GetProperty("robots_failed_at").ValueKind);
+        Assert.Empty(result.Events("robots_review"));
 
         IReadOnlyList<JsonElement> requests = result.Events("request");
         Assert.Equal(9, requests.Count);
@@ -72,6 +76,40 @@ public sealed class ImportLogTests
         Assert.Equal([7, 0, 0, 0, 7, 0, 7], s_endCounts.Select(n => ended.GetProperty(n).GetInt32()));
         Assert.Equal(8, ended.GetProperty("min_request_gap").GetDouble());
         Assert.Equal(JsonValueKind.Null, ended.GetProperty("stop_reason").ValueKind);
+    }
+
+    /// <summary>
+    /// Under the stored rules after a robots.txt server error, each clip request follows a <c>robots_review</c> record with its
+    /// fields and a console warning that names the time of the read and asks for a review of the source.
+    /// </summary>
+    [Fact]
+    public async Task Run_StoredRules_LogsARobotsReviewBeforeEachClipRequestAsync()
+    {
+        // Arrange
+        using ImportRig rig = await ImportRig.StartAsync();
+        Directory.CreateDirectory(rig.Under("import/fetch"));
+        await File.WriteAllTextAsync(
+            rig.Under("import/fetch/127.0.0.1.json"),
+            """{"host":"127.0.0.1","stop_reason":null,"next_request_at":"2026-12-18T10:00:00+00:00","backoff_until":null,"backoff":0,"robots_good_read":{"fetched_at":"2026-12-17T10:00:00+00:00","status":"unavailable","body":null},"robots_failed_at":"2026-12-17T22:00:00+00:00"}""",
+            TestContext.Current.CancellationToken);
+        rig.Server.Script("/robots.txt", ClipAnswer.Status(500));
+
+        // Act
+        ImportResult result = await rig.RunAsync();
+
+        // Assert
+        IReadOnlyList<JsonElement> reviews = result.Events("robots_review");
+        Assert.Equal(7, reviews.Count);
+        Assert.All(reviews, r => Assert.Equal(["event", "at", "path", "good_read_at", "robots_failed_at"], Names(r)));
+        JsonElement review = reviews[0];
+        Assert.Equal(Clip1, review.GetProperty("path").GetString());
+        Assert.Equal("2026-12-17T10:00:00+00:00", review.GetProperty("good_read_at").GetString());
+        Assert.Equal("2026-12-17T22:00:00+00:00", review.GetProperty("robots_failed_at").GetString());
+        Assert.Equal(review.GetProperty("at").GetString(), result.Events("request")[1].GetProperty("at").GetString());
+        string warning = Assert.Single(result.Console, l => l.Contains(Clip1, StringComparison.Ordinal));
+        Assert.Equal(
+            "robots.txt could not be read: /audio/download/9200001 is requested under the rules read at 2026-12-17T10:00:00Z; review the source's robots.txt, licence and terms.",
+            warning);
     }
 
     /// <summary>A run with fewer than 2 requests logs no smallest gap.</summary>

@@ -253,6 +253,23 @@ public sealed class ImportRunTests
         Assert.Empty(rig.Server.Requests);
     }
 
+    /// <summary>A fetch state file cut off in the middle ends the run with exit 78 before any request.</summary>
+    [Fact]
+    public async Task Run_UnreadableFetchState_Exits78BeforeAnyRequestAsync()
+    {
+        // Arrange
+        using ImportRig rig = await ImportRig.StartAsync();
+        Directory.CreateDirectory(Path.GetDirectoryName(rig.Under(FetchState))!);
+        await File.WriteAllTextAsync(rig.Under(FetchState), """{"host":"127.0.0.1","stop_reason":null,"next_req""", TestContext.Current.CancellationToken);
+
+        // Act
+        ImportResult result = await rig.RunAsync();
+
+        // Assert
+        Assert.Equal(ConfigExitCode, result.ExitCode);
+        Assert.Empty(rig.Server.Requests);
+    }
+
     /// <summary>A failing <c>ffmpeg -version</c> ends the run with exit 78 before any request.</summary>
     [Fact]
     public async Task Run_FfmpegDoesNotRun_Exits78BeforeAnyRequestAsync()
