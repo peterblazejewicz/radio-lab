@@ -50,7 +50,7 @@ public sealed class PoolStoreTests
         int requests = rig.Server.Requests.Count;
         string audio = rig.Under(Exports + "sentences_with_audio.csv");
         string text = await File.ReadAllTextAsync(audio, TestContext.Current.CancellationToken);
-        await File.WriteAllTextAsync(audio, text.Replace("9000001\t9200001\t", "9000001\t9200097\t", StringComparison.Ordinal), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(audio, text.Replace("9000001\t9200001\t<contributor>\t", "9000001\t9200097\t<other contributor>\t", StringComparison.Ordinal), TestContext.Current.CancellationToken);
 
         // Act
         ImportResult result = await rig.RunAsync();
@@ -59,6 +59,8 @@ public sealed class PoolStoreTests
         PairRecord after = Assert.Single(rig.Pool(), r => r.PairId == 9000001);
         Assert.Equal(9200097, after.AudioId);
         Assert.NotEqual(before.AudioKey, after.AudioKey);
+        Assert.Contains("; audio: <other contributor>, CC BY 4.0, loudness-normalised;", after.Credit, StringComparison.Ordinal);
+        Assert.DoesNotContain("<other contributor>", before.Credit, StringComparison.Ordinal);
         Assert.Equal([Robots, "/audio/download/9200097"], rig.Server.Requests.Skip(requests).Select(r => r.Path));
         Assert.Equal(1, Assert.Single(result.Events("run_ended")).GetProperty("removed").GetInt32());
     }

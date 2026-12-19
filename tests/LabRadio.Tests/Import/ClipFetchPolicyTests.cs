@@ -86,7 +86,7 @@ public sealed class ClipFetchPolicyTests
         Assert.True(requests[2].Start - requests[0].Start >= s_day);
     }
 
-    /// <summary>A robots.txt that answers 503 when it is read again after 24 h ends the run with exit 75 and no further clip request.</summary>
+    /// <summary>A robots.txt that answers 503 when it is read again after 24 h ends the run with exit 75 and no further clip request, and the pairs after the first get no clip record.</summary>
     [Fact]
     public async Task Run_RobotsUnreachableOnTheReread_EndsTheRunWithExit75Async()
     {
@@ -102,6 +102,26 @@ public sealed class ClipFetchPolicyTests
         Assert.Equal(RobotsExitCode, result.ExitCode);
         Assert.Equal([Robots, Clip1, Robots], rig.Server.Requests.Select(r => r.Path));
         Assert.Equal("robots_unreachable", Assert.Single(result.Events("run_ended")).GetProperty("stop_reason").GetString());
+        Assert.Equal([9200001L], result.Events("clip").Select(r => r.GetProperty("audio_id").GetInt64()));
+    }
+
+    /// <summary>A robots.txt that answers 403 when it is read again after 24 h ends the run with exit 69 and <c>http_403</c>, and the pairs after the first get no clip record.</summary>
+    [Fact]
+    public async Task Run_RobotsForbiddenOnTheReread_EndsTheRunWithExit69Async()
+    {
+        // Arrange
+        using ImportRig rig = await ImportRig.StartAsync();
+        rig.Server.Script(Robots, ClipAnswer.Text(FakeClipServer.DefaultRobots), ClipAnswer.Status(403));
+        rig.Server.Script(Clip1, new ClipAnswer(503, RetryAfter: "172800"));
+
+        // Act
+        ImportResult result = await rig.RunAsync();
+
+        // Assert
+        Assert.Equal(StoppedExitCode, result.ExitCode);
+        Assert.Equal([Robots, Clip1, Robots], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal("http_403", Assert.Single(result.Events("run_ended")).GetProperty("stop_reason").GetString());
+        Assert.Equal([9200001L], result.Events("clip").Select(r => r.GetProperty("audio_id").GetInt64()));
     }
 
     /// <summary>A robots.txt that disallows the clip path when it is read again after 24 h fails each remaining clip as <c>robots_disallowed</c> with no request.</summary>
@@ -210,15 +230,37 @@ public sealed class ClipFetchPolicyTests
         Assert.Equal("robots_disallowed", result.Clip(9200001).GetProperty("reason").GetString());
     }
 
+    /// <summary>A <c>Crawl-delay</c> of 3 s, under the 8 s floor, spaces every clip request by 8 s.</summary>
+    [Fact]
+    public async Task Run_CrawlDelayUnderTheFloor_SpacesEveryRequestByEightSecondsAsync()
+    {
+        // Arrange
+        using ImportRig rig = await ImportRig.StartAsync();
+        rig.Server.Script(Robots, ClipAnswer.Text("User-agent: *\nCrawl-delay: 3\n"));
+
+        // Act
+        ImportResult result = await rig.RunAsync();
+
+        // Assert
+        IReadOnlyList<ClipRequest> requests = rig.Server.Requests;
+        Assert.Equal(8, requests.Count);
+        for (int i = 1; i < requests.Count; i++)
+        {
+            Assert.Equal(s_floor, requests[i].Start - requests[i - 1].End!.Value);
+            Assert.Equal(s_floor, requests[i].Start - requests[i - 1].Start);
+        }
+
+        Assert.Equal(8, Assert.Single(result.Events("robots")).GetProperty("crawl_delay").GetDouble());
+    }
+
     /// <summary>
     /// Each request starts exactly the crawl delay after the end of the previous response, and no two
-    /// starts are closer: the <c>Crawl-delay</c>, raised to the 8 s floor.
+    /// starts are closer: a <c>Crawl-delay</c> at or above the 8 s floor.
     /// </summary>
     /// <param name="crawlDelay">The robots.txt value.</param>
     /// <param name="expectedSeconds">The delay in seconds.</param>
     [Theory]
     [InlineData("8", 8)]
-    [InlineData("3", 8)]
     [InlineData("12", 12)]
     public async Task Run_CrawlDelay_SpacesEveryRequestAsync(string crawlDelay, int expectedSeconds)
     {
