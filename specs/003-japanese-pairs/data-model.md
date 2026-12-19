@@ -205,10 +205,13 @@ Closed `reason` list of a clip: `dropped`: `below_floor` (after-loudness under t
 measurable loudness), `true_peak_over` (after-TP above -1.5 dBTP), `measure_failed` (FFmpeg exit
 code other than 0, truncated output, or an output WAV whose header cannot be read); `failed`: `robots_disallowed`, `http_status`,
 `redirect_limit`, `redirect_refused`, `body_too_large`, `content_type`, `timeout`, `transport`,
-`source_stopped`. No record holds sentence text or a contributor name.
+`source_stopped` (each pair not yet fetched after a 403 or 451 on a clip request, with no request;
+after a robots.txt stop or exit 75 the pairs not reached get no clip record). No record holds
+sentence text or a contributor name.
 
 ### Clip life (one unit of work)
 
 not stored → requested (body held in memory, capped) → source stored (`import/sources/<audio_id>`) → normalised
 (`import/work/`) → `audio/<audio_key>.wav` + pool record | dropped (logged; source kept) | failed
-(logged; requested again by the next run).
+(logged; requested again by the next run). A stored source with no WAV is normalised again on
+each run that is not stopped, with no request.

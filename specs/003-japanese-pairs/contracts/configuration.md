@@ -51,17 +51,17 @@ Each is one constant in the type that owns it.
 
 - Fixed by lab-radio: 5 pairs (selection); the level filter of 20 code points (join and
   candidates); -16 LUFS target and -1.5 dBTP limit (normalisation).
-- Fixed by this plan: the gain cap of -1.6 dBTP (a 0.1 dB guard below the limit); the crawl-delay
-  floor of 8 s; the decode input format `mp3`, the protocol list `file` and the decode limit of 60 s; the trim threshold of -50 dB with 50 ms kept at each edge; a measure output bound
+- Fixed by this plan: the gain cap of -1.6 dBTP (a 0.1 dB guard below the limit); the decode input format `mp3`, the protocol list `file` and the decode limit of 60 s; the trim threshold of -50 dB with 50 ms kept at each edge; a measure output bound
   of 262,144 characters and a standard-error bound of 4,096 characters (FFmpeg runs; the capture
   keeps the last characters); a logged standard-error tail of 512 characters (`clip.stderr_tail`:
   the whole capture is redacted first, then its last 512 characters are logged); the
   absolute-gate value -70 LUFS below which a clip counts as not measurable.
 - Reused from the shared library (M1 values): the `Retry-After` cap 24 h, the backoff cap 24 h,
   the robots.txt read age 24 h, the product token `LabRadio`.
-- Fixed by lab-radio §3.2 (FR-027), in the shared library for the feeds and the import: the
+- Fixed by lab-radio 2.9.13 §3.2 (FR-027), in the shared library for the feeds and the import: the
   robots.txt server-error pause of 12 h and the 30-day age limit of the last good read; with
-  them the crawl-delay cap of 24 h (fixed by this plan, moved from the import). No key is added:
+  them the crawl-delay cap of 24 h (moved from the import). Fixed by lab-radio 2.9.13 §3.2, in the
+  import only: the crawl-delay floor of 8 s. No key is added:
   the M1 feed keys and the import keys above are unchanged.
 
 ## Checks with the start values

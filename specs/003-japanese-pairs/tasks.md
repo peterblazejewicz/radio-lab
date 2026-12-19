@@ -48,7 +48,7 @@ moved M1 test only namespaces, `using` lines and type names change, and the dire
 ("Export rows"), `ClipLife` ("Clip life"); "Candidate and choice" and "Pair pool" are cited by their
 headings.
 
-**Counted cases**: each counted case of SC-004 (15), SC-008 (9), SC-009 (5), SC-010 (27) and SC-013
+**Counted cases**: each counted case of SC-004 (15), SC-008 (10), SC-009 (5), SC-010 (30) and SC-013
 (12) has exactly one test task, named "SC-0nn case n (label)", and its own test; one task may hold
 several cases of one criterion (SC-004 cases 10, 11 and 12 in the pool reader task of US1). SC-004
 cases 2, 3, 7, 8 and 10–14 and SC-008 cases 1–4 and 7–9 are written in US1 with the behaviour they
@@ -301,7 +301,7 @@ with a fake robots.txt, the scripted process runner as the fake loudness tool an
 - [X] T143 [US2] Review gate of US2: one fresh-context subagent runs `agent-skills:code-review-and-quality` once on the US2 diff, against its tasks in `specs/003-japanese-pairs/tasks.md`, the spec and contract sections they cite and `.specify/memory/constitution.md`; each finding is fixed, recorded as a task in `specs/003-japanese-pairs/tasks.md`, or rejected with a one-line reason in the implement report; then T142 runs again (constitution "Review gate for a phase")
 - [X] T144 [US2] Commit of US2: `reuse lint` passes against `REUSE.toml`, `THIRD-PARTY-NOTICES.md` is complete (L.7: the Tatoeba and FFmpeg rows exist; a new dependency, asset or source adds its row in this commit); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
-**Checkpoint**: SC-010 27 of 27 in `dotnet test`; the import writes a pool and clips from the
+**Checkpoint**: SC-010 30 of 30 in `dotnet test`; the import writes a pool and clips from the
 hand-written exports with no FFmpeg and no network
 
 ---
@@ -440,7 +440,7 @@ leak check, and the completed M2 exit record with the session count
 
 - [X] T188 [P] Compare `specs/003-japanese-pairs/contracts/*.md` and `specs/003-japanese-pairs/data-model.md` with the code constants (keys, reasons, entry kinds, file layout, exit codes, log fields); list any drift in the implement report for a Spec Kit amendment (AGENTS.md A.1); edit no specification file
 - [X] T189 [P] Licences and notices: `THIRD-PARTY-NOTICES.md` lists every package, asset and content source that M2 uses (no new package; the Tatoeba and FFmpeg rows exist; AGENTS.md L.7); `tests/LabRadio.Tests/Fixtures/tatoeba/README.md` states that the fixtures are invented (L.6); `REUSE.toml` covers both new projects and the fixtures (the `**` Apache-2.0 annotation) or gains a row in this commit
-- [X] T190 Full validation, quickstart.md §1: `dotnet build -c Release` 0 warnings; `dotnet test -c Release` passes on the workstation with no board, audio device, model server, FFmpeg or network (SC-014), and the counted totals hold: SC-004 15 of 15, SC-005 300 of 300, SC-006, SC-007 9 of 9, SC-008 9 of 9, SC-009 5 of 5, SC-010 27 of 27, SC-013 12 of 12; `reuse lint` passes; the `git ls-files` line of §1 prints nothing (SC-012 part 2, FR-007)
+- [X] T190 Full validation, quickstart.md §1: `dotnet build -c Release` 0 warnings; `dotnet test -c Release` passes on the workstation with no board, audio device, model server, FFmpeg or network (SC-014), and the counted totals hold: SC-004 15 of 15, SC-005 300 of 300, SC-006, SC-007 9 of 9, SC-008 10 of 10, SC-009 5 of 5, SC-010 30 of 30, SC-013 12 of 12; `reuse lint` passes; the `git ls-files` line of §1 prints nothing (SC-012 part 2, FR-007)
 - [X] T191 Scan coverage: one planted-violation Theory row per source scan in `tests/LabRadio.Tests/Conventions/` (test style, test timing, literals, comment references, system clock, sink access) with a path under `src/LabRadio.Shared/` or `src/LabRadio.Pairs.Import/` (or `tests/LabRadio.Tests/Import/` for the test scans) is reported, so the scans cover the new projects (research.md R18)
 - [X] T192 Run the leak check of `.githooks/pre-commit` on the staged diff and the pre-commit checklist of AGENTS.md rule 11; stage by explicit path only
 - [X] T193 Complete the M2 exit record `docs/experiments/<date>-m2-exit.md`: the M2 session count against the plan of 2 (range 2–3) and the M2 result; pass: recorded, 1 of 1 (SC-015; quickstart.md §10) (depends on T184)
@@ -602,7 +602,7 @@ its tests are hand-written and generated.
 | SC-015 | T178, T184, T193 |
 
 The SC-004, SC-008, SC-009, SC-010 and SC-013 rows list one test task per counted case, in the
-case order of spec.md (SC-004 15, SC-008 9, SC-009 5, SC-010 27, SC-013 12); in the SC-004 row one
+case order of spec.md (SC-004 15, SC-008 10, SC-009 5, SC-010 30, SC-013 12); in the SC-004 row one
 task holds cases 10 to 12. SC-006 has its two parts (3 of 3 slot runs; the withheld pairs result)
 and SC-007 its three cases (3 runs each).
 

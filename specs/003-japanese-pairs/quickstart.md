@@ -28,7 +28,7 @@ Expected: 0 warnings; every test passes with no board, audio device, model serve
 network; the run includes the selection cases (SC-004, 15 of 15), the 300-programme rotation
 (SC-005), the slot cases (SC-006), the pairs-executor failure cases (SC-007, 9 of 9), the
 fallback cases (SC-008, 10 of 10), the playout cases (SC-009, 5 of 5), the import cases (SC-010,
-27 of 27), the configuration and record cases (SC-013, 12 of 12), the robots.txt cases (SC-016,
+30 of 30), the configuration and record cases (SC-013, 12 of 12), the robots.txt cases (SC-016,
 15 of 15 for the feeds, 15 of 15 for the import); the M1 cases still pass, except the M1 robots.txt
 tests whose expected result FR-027 changes (a 403, 429 or 451 on robots.txt; the reads and
 requests after a 5xx or a transport error), which are updated to FR-027. The

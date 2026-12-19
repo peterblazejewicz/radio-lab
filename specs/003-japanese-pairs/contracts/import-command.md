@@ -30,8 +30,12 @@ dotnet run --project src/LabRadio.Pairs.Import -c Release
    under its rules.
 7. Per pair without a stored clip, one at a time: wait for the crawl delay and any backoff;
    request (under stored rules, a `robots_review` record and a console warning first); store the
-   source; normalise; store the WAV; log; rewrite the pool. Pairs that the run does not reach get
-   no clip record and are tried by the next run.
+   source; normalise; store the WAV; log; rewrite the pool. After a 403 or 451 on a clip request,
+   each pair not yet fetched is logged `failed`, `source_stopped`, with no request. After a
+   robots.txt stop or a run that may not fetch (exit 75), the pairs that the run does not reach
+   get no clip record; a later run after exit 75 tries the pairs that are not stored, and after a
+   403 or 451 stop (clip or robots.txt) the stored stop keeps every later run from any request
+   (exit 69, step 3). The `run_ended` record carries the stop reason.
 8. Log `run_ended` with the counts and the smallest gap between request starts.
 
 The import is resumable per clip: a killed or interrupted run loses at most the clip in flight,

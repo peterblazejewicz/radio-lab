@@ -22,7 +22,7 @@ or FFmpeg 8.1; nothing of it is kept or tracked), **Board check** (verified at M
 Decided 2026-12-17 for this plan: the preparation lead 20 min and the pairs budget 2 min (R16);
 FR-023 names seven import settings (R16); one new Apache-2.0 shared library for the
 source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about 1 minute (R16).
-Decided 2026-12-19 (M2 clarify, lab-radio 2.9.12 §3.2 "Fetch etiquette"): every robots.txt read,
+Decided 2026-12-19 (M2 clarify, lab-radio 2.9.13 §3.2 "Fetch etiquette"): every robots.txt read,
 feeds and import, follows the Google crawler robots.txt specification with the radio's stricter
 rules (R20); a pairs budget that ends before the choice gives omitted `budget_exhausted` (R5).
 
@@ -39,7 +39,7 @@ rules (R20); a pairs budget that ends before the choice gives omitted `budget_ex
   process runner, used by the director and the import. Both new projects reference only
   `LabRadio.Contracts` and each other as needed (L.2: no reference to the speech host).
 - **Alternatives**: a command mode of the director host (FR-001; it would ship in the board
-  publish folder); a file-based app under `tools/` (cannot carry the 27 counted SC-010 tests with
+  publish folder); a file-based app under `tools/` (cannot carry the 30 counted SC-010 tests with
   fakes); the import referencing the director project (pulls ASP.NET Core routing, MAF and A2A
   into a workstation tool and needs `InternalsVisibleTo`); `<Compile Include>` links of director
   files (internal director types leak into a second assembly).
@@ -391,12 +391,18 @@ rules (R20); a pairs budget that ends before the choice gives omitted `budget_ex
     passed (cases 3, 4); the group for `LabRadio`, else `*` (cases 5, 6); the replies as R20
     (FR-027): when no fetch is allowed the run ends with nothing more requested (exit 75), and a
     403 or 451 stops the source (exit 69; contracts/import-command.md); a disallowed clip path
-    gets no request and the clip is `failed` (retried next run).
+    gets no request and the clip is `failed` (retried next run). After a 403 or 451 on a clip
+    request each pair not yet fetched is logged `failed`, `source_stopped`, with no request;
+    after a robots.txt stop or a run that may not fetch (exit 75) the pairs not reached get no
+    clip record, and after exit 75 a later run tries the pairs that are not stored; after a 403 or
+    451 stop (clip or robots.txt) the stored stop keeps every later run from any request (exit
+    69).
   - Crawl delay: `max(Crawl-delay of the chosen group, 8 s)` (the floor a policy constant, the
     G2 value, so a robots file that drops the line never lowers the pace), capped at 24 h; a
     non-numeric or negative value is ignored with a log line. The next request starts no earlier
     than the end of the previous response plus the delay; this counts every HTTP request to the
-    host (case 7). One request at a time (case 8).
+    host (case 7); a `Crawl-delay` under 8 s spaces the requests by 8 s (case 29) and one over
+    24 h by 24 h (case 30). One request at a time (case 8).
   - Body: status 200 with `Content-Type` `audio/*` (case 12); `Content-Length` above
     `MaxClipBytes` refused before the body, and the body counted while read (case 11); no
     `Accept-Encoding` (no gzip) and no validators (FR-003: each URL is fetched once).
@@ -409,7 +415,8 @@ rules (R20); a pairs budget that ends before the choice gives omitted `budget_ex
     and after it (end + delay), so a killed run keeps the spacing; a stored stop holds until the
     operator deletes the file (case 19).
   - A clip whose source file is stored is never requested again (case 20); a failed clip leaves
-    its pair out of the pool, is logged and is tried by the next run (case 21).
+    its pair out of the pool, is logged and is tried by the next run (case 21). A pair whose
+    audio id changed loses its old record and its new recording is fetched (case 28; FR-005).
 - **Rationale**: lab-radio §3.2 "Fetch etiquette" ("Enclosures": HTTPS, `audio/*`, the configured
   host, once per URL, a size cap) and §4.2 (the daily feed cap does not apply); FR-003.
 - **Alternatives**: following the redirect without a second delay (rejected: every request, the
@@ -438,7 +445,10 @@ rules (R20); a pairs budget that ends before the choice gives omitted `budget_ex
      the WAVs the import wrote and get none of them. Decided 2026-12-18 after a security review:
      a guessed input format would let a served playlist or concat file make FFmpeg read other
      files or URLs, and a crafted MP3 could decode to a very long output; a clip over 60 s is
-     cut there, not failed (the measure steps decide);
+     cut there, not failed; the limit is a change to the audio besides the downmix, the trim and
+     the gain, and steps 4 to 6 and the drop rules below apply to the cut clip. Checked: the first
+     import ran this recipe with FFmpeg 8.1.2 on all 1,253 clips (1,251 stored, 2 dropped, 0
+     failed; M2 exit record);
   2. read the WAV header in code (channels, rate);
   3. downmix and trim to a mono WAV: for N > 1 channels `pan=mono|c0=<1/N>*c0+…` (equal weights;
      the one stated change besides trim and gain), then `silenceremove` at the start, `areverse`,
@@ -455,7 +465,8 @@ rules (R20); a pairs budget that ends before the choice gives omitted `budget_ex
   `below_floor`. An FFmpeg exit code other than 0, truncated output, or an output WAV whose header
   cannot be read is `measure_failed`. The kept WAV is named
   by its SHA-256 (FR-005); the clip record logs before and after (I, TP), gain, seconds, source
-  channel count and rate.
+  channel count and rate. A stored source with no WAV is normalised again on each run that is not
+  stopped, with no request (lab-radio 2.9.13 §3.3 "Levels", once per stored WAV).
 - `dualmono=false` (the filter default, set explicitly) is the setting with which the speech
   WAVs were measured (Internal lab measurement; R16), so the Tatoeba gain compares like with like.
   The exit checks re-measure one speech WAV with this command (plan.md "Exit checks of M2").
@@ -489,9 +500,10 @@ rules (R20); a pairs budget that ends before the choice gives omitted `budget_ex
     a stored source is "a clip already stored" (FR-003), and a later run re-normalises from it
     with no request.
   - Run: validate settings; delete `*.tmp` and `*.part` under the import state root; validate the
-    inputs; `ffmpeg -version`; join; keep each pool record whose pair still passes FR-002 and whose WAV
-    exists (text, licence and credit fields refreshed from the exports), drop the others
-    (FR-005, SC-010 case 22); write the pool; then per missing pair, one clip at a time:
+    inputs; `ffmpeg -version`; join; keep each pool record whose pair still passes FR-002, whose
+    join gives the same audio id and whose WAV exists (text, licence and credit fields refreshed
+    from the exports), drop the others; a pair whose audio id changed has its new recording
+    fetched (FR-005, SC-010 cases 22 and 28); write the pool; then per missing pair, one clip at a time:
     request (body in memory, capped) → checks → source written whole (temporary name, rename) → FFmpeg (R13) → `audio/<sha>.wav` →
     append the clip record to the import log → rewrite the pool whole (temporary name, rename).
     A killed run loses at most the clip in flight. Ctrl+C ends the run after the pool write of
@@ -541,16 +553,17 @@ rules (R20); a pairs budget that ends before the choice gives omitted `budget_ex
   | Redirect limit | 5 | as `Feed:RedirectLimit` (RFC 9309 asks for at least 5 for robots.txt); G2 saw 1 hop |
   | Clip size cap | 1 MiB | G2 clips 9,195 to 34,138 bytes; equal to `Feed:MaxBodyBytes` and at least the 500 KiB robots.txt minimum of RFC 9309, which this cap also bounds |
   | Request timeout | 30 s | as `Feed:RequestTimeout`; one small clip |
-  | Crawl-delay floor | 8 s (policy constant) | the G2 robots.txt value |
+  | Crawl-delay floor | 8 s (policy constant) | the G2 robots.txt value; fixed by lab-radio 2.9.13 §3.2 |
 
   Values that lab-radio fixes are policy constants (FR-023): 5 pairs, the level filter 20,
-  -16 LUFS, -1.5 dBTP. Plan-fixed policy constants: the -1.6 dBTP gain cap, the 8 s crawl floor,
+  -16 LUFS, -1.5 dBTP. Plan-fixed policy constants: the -1.6 dBTP gain cap,
   the decode input format `mp3`, the protocol list `file` and the 60 s decode limit, the trim threshold and kept edge, the measure output bound of 262,144 characters, the
   standard-error bound of 4,096 characters, the logged standard-error tail of 512 characters and
   the -70 LUFS gate; the M1 etiquette caps (24 h) are reused from the shared library. Fixed by
-  lab-radio 2.9.12 §3.2 (FR-027) and shared by both providers: the robots.txt server-error pause
+  lab-radio 2.9.13 §3.2 (FR-027) and shared by both providers: the robots.txt server-error pause
   of 12 h and the 30-day age limit of the last good read; the crawl-delay cap of 24 h moves from
-  the import to the shared library (R20). No new key.
+  the import to the shared library (R20). Fixed by lab-radio 2.9.13 §3.2 for the import only: the
+  8 s crawl floor. No new key.
 - **Air time** (Decided 2026-12-17, lab-radio 2.9.10 "Air time": about 1 minute): per pair the
   clip (median 2.16 s) + pause 3 s + English about 2.7 s + entry gap 0.5 s ≈ 8.4 s; 5 pairs about
   42 s typical, about 58 s with the longest G2 clip and a 12-word English sentence (about 4.1 s), plus the lead-in
@@ -672,12 +685,14 @@ rules (R20); a pairs budget that ends before the choice gives omitted `budget_ex
     `next_request_at`, written before and after each request as the import does. Import: the 8 s
     floor stays (R12).
   - Import: no fetch allowed after a read → stop reason `robots_unreachable`, exit 75; a 403 or
-    451 → `stop_reason` stored, exit 69; pairs not reached get no clip record. Feeds: no fetch
+    451 → `stop_reason` stored, exit 69; pairs not reached get no clip record, except after a
+    403 or 451 on a clip request, where each pair not yet fetched is logged `failed`,
+    `source_stopped` (R12). Feeds: no fetch
     allowed → no feed request, the next attempt at the normal next fetch or the later
     `Retry-After` end; a 403 or 451 → the M1 stop.
   - 12 h and 30 days are values lab-radio §3.2 fixes: one policy constant each in `RobotsPolicy`,
     no configuration key (constitution "Literals and constants"; FR-023).
-- **Rationale**: lab-radio 2.9.12 §3.2 and FR-027; RFC 9309 §2.4 allows the cached copy past
+- **Rationale**: lab-radio 2.9.13 §3.2 and FR-027; RFC 9309 §2.4 allows the cached copy past
   24 h while robots.txt is unreachable, used inside the 30-day window; within the 12 h and with
   no good read the §2.3.1.4 complete disallow holds; the 403 or 451 stop, the unreachable
   redirect and `Crawl-delay` go further than both sources. One policy for two consumers (R2;
@@ -688,4 +703,4 @@ rules (R20); a pairs budget that ends before the choice gives omitted `budget_ex
   (lab-radio fixes them); a robots.txt read before every clip request in a failure period (doubles
   the import's requests at the crawl delay).
 - Tests: SC-016 on the fake feed and clip servers and a fake clock, 15 of 15 per provider (R18);
-  SC-010 stays 27 of 27.
+  SC-010 stays 30 of 30.

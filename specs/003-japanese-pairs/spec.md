@@ -16,7 +16,7 @@ out and as-run) keep passing with the pairs unit added.
 **Input**: User description: "feature 003 for M2 row of lab-radio proposal"
 
 Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio")
-2.9.12, §3.2 ("Japanese segment", "Japanese on air", "Pair selection", "Fetch etiquette"), §3.3 ("Cadence",
+2.9.13, §3.2 ("Japanese segment", "Japanese on air", "Pair selection", "Fetch etiquette"), §3.3 ("Cadence",
 "Programme order", "Air time", "Segment fallback", "Levels"), §3.5 ("Workflow shape", "As-run
 log"), §4.2, §5.2 ("Pairs", "Running order"), §5.4 (`PairRecord`, `RunningOrder`), §8 (M2 row),
 §11.2, §11.3 and §12. M2 builds on the M1 specification
@@ -98,6 +98,24 @@ topic matching of pairs to the news (after v1); more news feeds and a developmen
 - Q: How does the session count treat the follow-up work after the exit record? → A: As M2
   work: work done on 2026-12-19 is inside session 3; a later session is added to the exit record
   as a dated addendum (SC-015).
+- Q: After a 403 or 451 on a clip request stops the source, do the pairs not yet fetched get a
+  clip record? → A: Yes: each is logged as `failed`, `source_stopped`, with no request; after a
+  robots.txt stop or a run that may not fetch, the pairs not reached get no record; a later run
+  tries them only after exit 75, as a stored 403 or 451 stop keeps later runs at exit 69 (FR-003).
+- Q: Is the 60 s decode limit a change to the audio that FR-004 must name? → A: Yes: a source
+  longer than 60 s is cut at 60 s, a safety bound against a crafted MP3 that decodes to a very
+  long output (decided 2026-12-18); the measure steps decide on the cut clip (FR-004).
+- Q: Which reasons drop a clip, and is a dropped clip normalised again? → A: `below_floor`
+  (below the floor after the capped gain, or no measurable loudness), `true_peak_over` and
+  `measure_failed`; a stored source with no WAV is normalised again on each run that is not
+  stopped, with no new request; the answer adds no SC-010 case (FR-004).
+- Q: When does a later import keep a stored pair? → A: Only when the join gives it the same
+  audio id and its WAV exists; its text, licence and credit are refreshed from the exports; a
+  changed audio id removes the record and fetches the new recording; SC-010 gains case 28
+  (FR-005).
+- Q: Has the `Crawl-delay` a floor or a cap? → A: The import waits at least 8 s; feeds and
+  import obey a `Crawl-delay` over 24 h as 24 h, as `Retry-After`; the feeds have no floor;
+  lab-radio §3.2 states both; SC-010 gains cases 29 and 30, 30 of 30 (FR-003, FR-027).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -290,8 +308,8 @@ room speaker, and records the board checks in the M2 exit record.
   (or until a later `Retry-After`), then the last good read of at most 30 days
   with a review warning, else no request; a timeout, a network error or a robots.txt redirect off the host or over the
   limit: no request (FR-027). An
-  import run that may not fetch ends with exit 75 (69 after a 403 or 451 stop); the pairs not reached are tried by the next run
-  (FR-003).
+  import run that may not fetch ends with exit 75, and the pairs not reached are tried by the next run; after a 403 or 451 stop
+  it ends with exit 69, and the stored stop keeps later runs from any request (FR-003).
 - A later import adds pairs: they have no airings, so they enter the choice set at once (FR-009).
 - Fewer than 5 pairs have the fewest airings: all of them are chosen, and the seeded shuffle fills
   the remaining places from the next higher airing count (FR-009).
@@ -324,28 +342,41 @@ Offline import (workstation):
   to feeds, with the clip as the fetched item under its "Enclosures" rule (each URL fetched once,
   so gzip and conditional GET do not apply): the radio's User-Agent; robots.txt read at the start
   of each run and again every 24 h while a run lasts, its `*` group and the radio's own token
-  obeyed; at least the robots.txt `Crawl-delay` between two requests; one request at a time; HTTPS only; redirects within the
+  obeyed; at least the robots.txt `Crawl-delay` (capped at 24 h) and at least 8 s between two requests; one request at a time; HTTPS only; redirects within the
   configured limit; an `audio/*` body within the size cap; requests only to the configured host;
   `Retry-After` honoured, capped at 24 h; a doubled backoff (up to 24 h) when there is no
   `Retry-After`; and a stop of the source on 403 or 451. The stop reason, the next request time
   and the backoff end MUST persist in the import's fetch state, so a restart keeps the stop and
   every other rule (as M1 FR-003). A robots.txt that cannot be read follows FR-027; when FR-027
   allows no fetch because robots.txt cannot be read, the import ends the run with exit 75 and
-  requests nothing more; a stop on 403 or 451 ends it with exit 69. Pairs that a
-  run does not reach get no clip record: the run's end record carries the stop reason, and the
-  next run tries them.
+  requests nothing more; a stop on 403 or 451 ends it with exit 69. After a 403 or 451 on a clip
+  request, each pair not yet fetched is logged as `failed`, `source_stopped`, with no request.
+  After a robots.txt stop or a run that may not fetch, the pairs that the run does not reach get
+  no clip record. In each case the run's end record carries the stop reason. After a run that
+  may not fetch (exit 75), a later run tries the pairs that are not stored; after a stop on 403
+  or 451, on a clip or on robots.txt, the stored stop keeps every later run from any request
+  (exit 69).
   A clip already stored MUST NOT be requested again. A failed
   download leaves its pair out of the pool and is logged; a later run tries it again.
-- **FR-004**: The import MUST normalise each clip once, with FFmpeg as a separate process: downmix
+- **FR-004**: The import MUST normalise each downloaded clip, with FFmpeg as a separate process: downmix
   a clip with more than one channel to mono, trim the edge silence, measure the integrated loudness and the true peak (EBU R128), apply one gain
   toward -16 LUFS, capped so the true peak stays at or below -1.5 dBTP, write a mono WAV, measure
   again and log both measures and the source channel count for the clip (lab-radio §3.3
-  "Levels"). A clip still below the
-  loudness floor after the capped gain MUST be left out of the pool and logged. No other change
-  is made to the audio than the downmix, the trim and the gain.
+  "Levels"). A clip MUST be left out of the pool and logged as `dropped` when it is still below
+  the loudness floor after the capped gain or has no measurable loudness (`below_floor`), when
+  its true peak after the gain is above -1.5 dBTP (`true_peak_over`), or when FFmpeg fails or
+  its output cannot be read (`measure_failed`). A stored source with no WAV is normalised again
+  on each run that is not stopped, with no new request. No other change
+  is made to the audio than the downmix, the trim, the gain and a decode limit of 60 s: a source
+  longer than 60 s is cut there, so that a crafted MP3 cannot decode to a very long output; the
+  measures and the drop rules apply to the cut clip.
 - **FR-005**: The import MUST write the pool of `PairRecord`s and the normalised clips, each clip
   named by the SHA-256 of its WAV. A later run MUST keep the stored pairs and clips, add new
-  pairs, and remove a pair whose sentence, English link or licence no longer passes FR-002.
+  pairs, and remove a pair whose sentence, English link or licence no longer passes FR-002. A
+  stored pair is kept only when the join gives it the same audio id and its WAV exists; its text,
+  licence and credit fields are then refreshed from the exports. A pair whose audio id changed
+  is removed and its new recording is fetched, so a credit never names the contributor of a new
+  recording for an old WAV.
 - **FR-006**: Each `PairRecord` MUST carry a credit line built from the export data: "Tatoeba",
   the public sentence URL, the contributor, the audio licence, the sentence-text licence and the
   note that the audio was loudness-normalised (lab-radio §11.3). Credit data stays in the state
@@ -470,7 +501,8 @@ Configuration, records and tests:
 - **FR-027**: Every robots.txt read of the radio (the M1 feeds and the clip import) MUST follow the
   Google crawler robots.txt specification as fetched on 2026-12-19 (research §8.6), and keep the
   radio's stricter rules where they go further: the robots.txt `Crawl-delay` between any two
-  requests to the host, redirects followed only on the configured host and within the configured
+  requests to the host (a `Crawl-delay` over 24 h is obeyed as 24 h, as `Retry-After` is; the
+  import waits at least 8 s, the feeds have no floor), redirects followed only on the configured host and within the configured
   limit, the size cap. Any 2xx reply is a read: its body gives the rules, and an empty body means
   no crawl restrictions. A 4xx reply other than 403, 429 or 451 means no robots.txt: no crawl
   restrictions. A 403 or 451 reply stops the source, as on any request (FR-003; M1 FR-002). A 429
@@ -573,7 +605,10 @@ Configuration, records and tests:
   changes leaves the pool; (23) a clip below the loudness floor is left out (FR-004); (24) a
   stereo source clip is stored as a mono WAV and its channel count is logged (FR-004); (25) each
   clip's name equals the SHA-256 of its WAV (FR-005); (26) every record carries the credit fields
-  of FR-006; (27) the import writes 0 files outside its state root: 27 of 27.
+  of FR-006; (27) the import writes 0 files outside its state root; (28) a pair whose audio id
+  changes loses its old record and its new recording is fetched (FR-005); (29) a `Crawl-delay`
+  under 8 s spaces the clip requests by 8 s; (30) a `Crawl-delay` over 24 h spaces them by 24 h:
+  30 of 30.
 - **SC-011**: pass: the first real import on the workstation stores at least 200 pairs (the G2
   threshold); its log shows 0 clip requests closer than the robots.txt `Crawl-delay`; every
   stored clip has a before and an after measure in the import log, a true peak at or below -1.5 dBTP after normalisation, and every clip whose gain

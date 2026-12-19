@@ -48,7 +48,7 @@
   SC-012, SC-015; FR-008 to SC-007; FR-009 to FR-011 and FR-021 to US3, SC-004, SC-005; FR-012
   to SC-012; FR-013, FR-014 and FR-018 to US4 and SC-008; FR-015, FR-019 and FR-020 to SC-009;
   FR-016 and FR-017 to US1 and SC-006; FR-022 to US1 scenario 5 and SC-013 case 9; FR-023 to
-  FR-025 to SC-013; FR-026 to SC-014. FR-003 maps to US2 scenarios 2, 3 and 4 and the 27 cases
+  FR-025 to SC-013; FR-026 to SC-014. FR-003 maps to US2 scenarios 2, 3 and 4 and the 30 cases
   of SC-010; FR-009 to FR-011 to the 15 cases of SC-004; FR-018 to US4 scenarios 4 and 5 and
   cases 7 to 9 of SC-008.
 - Validation: 2 passes. Pass 1 found FR-004 (loudness floor), FR-005 (clip name), FR-007 (copy
