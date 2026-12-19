@@ -11,6 +11,8 @@ the vendored `agent-framework-builder-dotnet` skill (tag `dotnet-1.29.0`,
 official Tatoeba downloads page and export directory (read 2026-12-17), the G2 record
 ([../../docs/experiments/2026-12-13-g2-tatoeba-join.md](../../docs/experiments/2026-12-13-g2-tatoeba-join.md)),
 the M1 exit record ([../../docs/experiments/2026-12-17-m1-exit.md](../../docs/experiments/2026-12-17-m1-exit.md)),
+the project research §8.6 ([../../docs/research/lab-radio-research.md](../../docs/research/lab-radio-research.md):
+RFC 9309 and the Google crawler robots.txt specification, read 2026-12-19),
 and the M1 design and code (`specs/002-first-bulletin/`, `src/`, `tests/` as of the M2 specification commit).
 Evidence marks as in M1: **Read** (source read), **Stated** (documentation says), **Inferred**,
 **Checked** (a disposable program or command run on the workstation against the pinned package
@@ -20,6 +22,9 @@ or FFmpeg 8.1; nothing of it is kept or tracked), **Board check** (verified at M
 Decided 2026-12-17 for this plan: the preparation lead 20 min and the pairs budget 2 min (R16);
 FR-023 names seven import settings (R16); one new Apache-2.0 shared library for the
 source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about 1 minute (R16).
+Decided 2026-12-19 (M2 clarify, lab-radio 2.9.12 §3.2 "Fetch etiquette"): every robots.txt read,
+feeds and import, follows the Google crawler robots.txt specification with the radio's stricter
+rules (R20); a pairs budget that ends before the choice gives omitted `budget_exhausted` (R5).
 
 ## R1. Layout of the change
 
@@ -56,13 +61,16 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
     host), a body read under a size cap, each request ending at a given timeout on
     `TimeProvider`, and a hook called before every request (robots.txt and each redirect hop
     included) that may wait, count or refuse. Moved out of `FetchEtiquette`, `FetchStateStore`
-    and `RobotsTxt`.
+    and `RobotsTxt`. From FR-027: `RobotsPolicy`, the robots.txt reply classes, the 12 h
+    server-error pause, the 30-day age of the last good read and the 24 h crawl-delay cap, used
+    by both providers (R20).
   - `Processes/`: `IProcessRunner` and `ProcessRunner`, moved from the director's `Playout/`,
     plus a bounded standard-error capture and per-call bounds (R13).
 - What stays per source: the feed provider (director `FetchEtiquette`) keeps its interval, floor,
   jitter, conditional GET, gzip, daily cap, feed parse and its `FetchState` record and file form
-  (`source/hosts/<host>.json`, unchanged, so a stored stop survives the deploy). The clip
-  provider (import, R12) keeps the crawl-delay spacing, the robots read per run and every 24 h,
+  (`source/hosts/<host>.json`, only optional fields added, so a stored stop survives the deploy;
+  from FR-027 it also keeps the `Crawl-delay` spacing, with no floor, R20). The clip
+  provider (import, R12) keeps the crawl-delay spacing with its 8 s floor, the robots read per run and every 24 h,
   the `audio/*` check, its own state record, and "a stored clip is never requested". Each side
   keeps its own state-root layout type (director `StateRootPaths`, import paths, R14): the two
   layouts share only the `audio/` folder and the pool path `pairs/pool.jsonl`, declared once in
@@ -190,7 +198,9 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
      M1 `SpeechRendering` (one retry each, M1 FR-018); a failure, or a reply with `seconds` ≤ 0
      or above `Speech:SegmentLimit`, → fallback, reason `english_failed`, the same chosen pairs
      Japanese only (FR-013); budget expiry (an `OperationCanceledException` while the budget token
-     is cancelled, checked first) → fallback, reason `budget_exhausted`;
+     is cancelled, checked first) → fallback, reason `budget_exhausted`; the same expiry before the
+     choice (steps 1–4) → omitted, reason `budget_exhausted` (FR-014, SC-008 case 10; the code
+     at the clarify commit gives `executor_failed` there);
   7. all English rendered → ready: per pair a `pair_japanese` entry then a `pair_english` entry
      (R7);
   8. a caught exception (any type, including an `OperationCanceledException` when neither the run
@@ -349,7 +359,9 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
 - **Decision**: a sentence is CC0 only when the CC0 export lists it. A pair's `text_licence` is
   `CC0 1.0` when both its Japanese and its English sentence are listed, else `CC BY 2.0 FR`. The
   CC0 export is an optional fifth input: when absent, every pair is `CC BY 2.0 FR` and the run
-  log says so (this never overstates a licence). `audio_licence` is the recording's licence as
+  log says so (this never overstates a licence). It is read as four tab-separated columns of
+  which only the first, the sentence id, is used; a line with another column count is skipped and
+  counted (R10). `audio_licence` is the recording's licence as
   exported. `source_url` is the public sentence URL `<clip host>/en/sentences/show/<pair_id>`,
   built from the configured clip host. `credit` = `Tatoeba, <source_url>; audio: <contributor>,
   <audio_licence>, loudness-normalised; text: <text_licence>`. Credit data stays in the state
@@ -360,13 +372,15 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
   unpacks it); that the sentence URL pattern is current (checked by opening one URL in a browser
   at the first import, quickstart §3).
 
-## R12. Clip fetch policy (FR-003, SC-010 cases 2–21)
+## R12. Clip fetch policy (FR-003, FR-027, SC-010 cases 2–21)
 
 - **Facts**: the official audio route is `/audio/download/<audio id>` on the Tatoeba host,
   documented on the downloads page beside the audio export. G2 saw one redirect to a
   language-prefixed path, then an MP3 body (20 of 20 clips). robots.txt: group `*`,
   `Crawl-delay: 8`, no `Disallow` on audio or download paths (G2 2026-12-13; re-read 2026-12-17,
-  unchanged). `Crawl-delay` is not part of RFC 9309. M1 `RobotsTxt` does not parse it (Read).
+  unchanged). `Crawl-delay` is not part of RFC 9309. M1 `RobotsTxt` did not parse it; the shared
+  `RobotsTxt` reads the first valid value of the chosen groups as non-negative seconds and flags
+  an invalid one (Read, `src/LabRadio.Shared/Fetch/RobotsTxt.cs`).
 - **Decision**: one clip provider in the import, on the shared sender (R2):
   - URL `https://<clip host>/audio/download/<audio_id>` (path a constant, host from
     configuration); every request, redirect hops and robots.txt included, goes only to the
@@ -374,10 +388,10 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
     to it (SC-010 cases 9, 13); the redirect limit from configuration (case 10).
   - User-Agent: the shared format `LabRadio/<major.minor.patch> (+<info-url>)` (case 2).
   - robots.txt: read at the start of each run and again before the next request once 24 h have
-    passed (cases 3, 4); the group for `LabRadio`, else `*` (cases 5, 6); 4xx = allow all;
-    5xx, transport error or timeout = the run ends with nothing more requested (exit 75,
-    contracts/import-command.md); a disallowed clip path gets no request and the clip is
-    `failed` (retried next run).
+    passed (cases 3, 4); the group for `LabRadio`, else `*` (cases 5, 6); the replies as R20
+    (FR-027): when no fetch is allowed the run ends with nothing more requested (exit 75), and a
+    403 or 451 stops the source (exit 69; contracts/import-command.md); a disallowed clip path
+    gets no request and the clip is `failed` (retried next run).
   - Crawl delay: `max(Crawl-delay of the chosen group, 8 s)` (the floor a policy constant, the
     G2 value, so a robots file that drops the line never lowers the pace), capped at 24 h; a
     non-numeric or negative value is ignored with a log line. The next request starts no earlier
@@ -391,7 +405,7 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
     redirect) → backoff = `min(max(backoff × 2, 2 × delay), 24 h)`, reset after a success
     (case 16); 403 or 451 → `stop_reason` stored and the run ends (cases 17, 18).
   - State (`import/fetch/<host>.json`, atomic): `stop_reason`, `next_request_at`,
-    `backoff_until`, `backoff`. `next_request_at` is written before each request (start + delay)
+    `backoff_until`, `backoff`, and from FR-027 `robots_good_read` and `robots_failed_at` (R20). `next_request_at` is written before each request (start + delay)
     and after it (end + delay), so a killed run keeps the spacing; a stored stop holds until the
     operator deletes the file (case 19).
   - A clip whose source file is stored is never requested again (case 20); a failed clip leaves
@@ -399,7 +413,7 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
 - **Rationale**: lab-radio §3.2 "Fetch etiquette" ("Enclosures": HTTPS, `audio/*`, the configured
   host, once per URL, a size cap) and §4.2 (the daily feed cap does not apply); FR-003.
 - **Alternatives**: following the redirect without a second delay (rejected: every request, the
-  redirect hop included, waits the crawl delay, lab-radio 2.9.11 §4.2); a mirror or batch audio
+  redirect hop included, waits the crawl delay, lab-radio 2.9.12 §4.2); a mirror or batch audio
   download (none is official).
 - **Not verified**: the route's `Content-Type`, whether its redirect stays on the host, and
   `Content-Length`. The import fails closed on a wrong type or another host, and logs the type and
@@ -533,12 +547,15 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
   -16 LUFS, -1.5 dBTP. Plan-fixed policy constants: the -1.6 dBTP gain cap, the 8 s crawl floor,
   the decode input format `mp3`, the protocol list `file` and the 60 s decode limit, the trim threshold and kept edge, the measure output bound of 262,144 characters, the
   standard-error bound of 4,096 characters, the logged standard-error tail of 512 characters and
-  the -70 LUFS gate; the M1 etiquette caps (24 h) are reused from the shared library.
+  the -70 LUFS gate; the M1 etiquette caps (24 h) are reused from the shared library. Fixed by
+  lab-radio 2.9.12 §3.2 (FR-027) and shared by both providers: the robots.txt server-error pause
+  of 12 h and the 30-day age limit of the last good read; the crawl-delay cap of 24 h moves from
+  the import to the shared library (R20). No new key.
 - **Air time** (Decided 2026-12-17, lab-radio 2.9.10 "Air time": about 1 minute): per pair the
   clip (median 2.16 s) + pause 3 s + English about 2.7 s + entry gap 0.5 s ≈ 8.4 s; 5 pairs about
   42 s typical, about 58 s with the longest G2 clip and a 12-word English sentence (about 4.1 s), plus the lead-in
   for the unit. The hard-out fit uses `seconds` and gaps and is unaffected.
-- **Run time** (estimate; lab-radio 2.9.11 §4.2, Decided 2026-12-17): every request, the redirect
+- **Run time** (estimate; lab-radio 2.9.12 §4.2, Decided 2026-12-17): every request, the redirect
   hop included, waits the crawl delay; with the one hop that G2 saw, a clip is 2 requests, so at
   8 s per request 1,253 clips take 5 h 34 min of waits (about 6 h) and 200 clips (the SC-011
   minimum) about 53 min. The first import's log confirms the hop count. Later runs fetch new
@@ -583,7 +600,11 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
   (no Tatoeba sentence, recording or contributor name; AGENTS.md L.6, 6.4). The fake speech
   server records `speak` texts for SC-012. Scan tests: `SinkAccessScanTests` gains the allow-list
   entries of R13; the style, literal, timing, comment and clock scans cover the new projects.
-  One test per counted case of SC-004 to SC-010 and SC-013; an NFC test of the length rule runs
+  For FR-027 `FakeClipServer` and the M1 `FakeFeedServer` serve robots.txt as 403, 404, 429 and
+  451, a 204 with an empty body, a 1xx, a body over the size cap, a 5xx with and without
+  `Retry-After`, an answer that never ends (the timeout on the fake clock), a closed connection,
+  and redirects to another host and over the limit.
+  One test per counted case of SC-004 to SC-010, SC-013 and SC-016 (once per provider); an NFC test of the length rule runs
   with ICU (constitution IV).
 - **Rationale**: constitution "Test style", "Test timing", "Literals and constants".
 - **Alternatives**: none.
@@ -598,3 +619,73 @@ source-independent M1 code (R2); lab-radio 2.9.10 "Air time": 5 pairs take about
   import's measure command; the session count against the plan of 2 (range 2–3, lab-radio §8).
 - **Rationale**: constitution "Milestone exit"; every unverified fact above names its check here.
 - **Alternatives**: none.
+
+## R20. robots.txt replies (FR-027, SC-016)
+
+- **Facts**:
+  - Project research §8.6 (Google crawler robots.txt specification, read 2026-12-19): a 4xx other
+    than 429 is no robots.txt (no restrictions); 429 and 5xx are server errors: no crawl for 12 h
+    while robots.txt is retried, then the last good copy for up to 30 days, with none no crawl;
+    a timeout or network error stops the crawl, generally without the cached copy; a 2xx is
+    processed as sent; at most 500 KiB is read, the rest ignored; `crawl-delay` is ignored. (Read)
+  - RFC 9309 §2.3.1.3: a 4xx is "unavailable", any resource may be accessed; §2.3.1.4: a 5xx or
+    network failure is "unreachable", complete disallow; §2.4: a cached copy no longer than 24 h,
+    unless the file is unreachable. (Read, project research §8.6)
+  - Code at the clarify commit (Read): both providers read only a 200 body, take every 4xx (403, 429, 451 included) as
+    no restrictions and a 5xx, transport error, timeout, refused redirect or oversize body as
+    unreachable (`src/LabRadio.Director.Host/Source/FetchEtiquette.cs`,
+    `src/LabRadio.Pairs.Import/Fetch/ClipFetchPolicy.cs`); the feed provider keeps that result
+    24 h and sends no feed request, the import ends the run with exit 75; neither keeps a good
+    read past a failed one; the import keeps no robots.txt in its fetch state; the feed provider
+    does not use `Crawl-delay`, which the shared `RobotsTxt` reads (R12).
+- **Decision**: one `RobotsPolicy` in `LabRadio.Shared/Fetch`, used by the feed provider and the
+  clip provider:
+  - Reply classes: a 2xx with its body within the size cap → good read, `rules` (an empty body:
+    no restrictions); a 4xx other
+    than 403, 429 and 451 → good read, `unavailable` (no restrictions); 403 or 451 → the source
+    stops (`http_403`, `http_451`), as on any request; 429 or 5xx → server error; a timeout, a
+    transport error, a robots.txt redirect over the limit or off the host, a body over the size
+    cap (stricter than Google's cut at 500 KiB) or any status FR-027 does not name (a 1xx) →
+    unreachable: no request but robots.txt, no stored rules, the
+    failure period neither starts nor ends.
+  - State per host, in both fetch states: `robots_good_read` = the last good read (`fetched_at`,
+    `status` `rules` or `unavailable`, `body`); `robots_failed_at` = the time of the first server
+    error after it, null when none. A good read replaces `robots_good_read` and clears
+    `robots_failed_at`. Both are optional fields (absent = null), so a file written before this
+    change reads. The M1 feed field `robots` (the last read) keeps its M1 form and
+    records the last read; it no longer decides whether to fetch, `robots_good_read` and
+    `robots_failed_at` do (FR-027), and it stays so that an M1 build can read the file (Decided
+    2026-12-19, M2 plan); the import state has no `robots` field.
+  - After a server error: until `robots_failed_at` + 12 h no request but robots.txt; then the
+    rules of `robots_good_read` while it is at most 30 days old, each fetch under them logging the review
+    warning (the time of the read; review the source's robots.txt, licence and terms); else no
+    request but robots.txt. No "treat as absent" step after 30 days.
+  - Reads: a good read holds for 24 h (`RobotsCache.ReadAge`). While `robots_failed_at` is set,
+    and after an unreachable read, robots.txt is read at each next attempt: the next feed attempt; for the import the start of
+    the next run and the 24 h read within a run (FR-003).
+  - A `Retry-After` on a robots.txt reply, capped at 24 h, holds every request, the next read
+    included, to its end, as on any request (feeds `next_fetch_at`, import `backoff_until`); when
+    it ends after the 12 h it is the later bound.
+  - `Crawl-delay` of the chosen group (under stored rules, theirs), capped at 24 h, an invalid
+    value ignored with a log line, between any two requests to the host, robots.txt and redirect
+    hops included. Feeds: no floor; the spacing persists in a new optional field
+    `next_request_at`, written before and after each request as the import does. Import: the 8 s
+    floor stays (R12).
+  - Import: no fetch allowed after a read → stop reason `robots_unreachable`, exit 75; a 403 or
+    451 → `stop_reason` stored, exit 69; pairs not reached get no clip record. Feeds: no fetch
+    allowed → no feed request, the next attempt at the normal next fetch or the later
+    `Retry-After` end; a 403 or 451 → the M1 stop.
+  - 12 h and 30 days are values lab-radio §3.2 fixes: one policy constant each in `RobotsPolicy`,
+    no configuration key (constitution "Literals and constants"; FR-023).
+- **Rationale**: lab-radio 2.9.12 §3.2 and FR-027; RFC 9309 §2.4 allows the cached copy past
+  24 h while robots.txt is unreachable, used inside the 30-day window; within the 12 h and with
+  no good read the §2.3.1.4 complete disallow holds; the 403 or 451 stop, the unreachable
+  redirect and `Crawl-delay` go further than both sources. One policy for two consumers (R2;
+  constitution VI, one provider per source with each rule tested).
+- **Alternatives**: rules per provider (two implementations of FR-027); RFC 9309 alone (complete
+  disallow on every 5xx with no stored copy: a short outage stalls the source); a timeout as a
+  server error (FR-027 uses no stored rules then); configuration keys for 12 h and 30 days
+  (lab-radio fixes them); a robots.txt read before every clip request in a failure period (doubles
+  the import's requests at the crawl delay).
+- Tests: SC-016 on the fake feed and clip servers and a fake clock, 15 of 15 per provider (R18);
+  SC-010 stays 27 of 27.

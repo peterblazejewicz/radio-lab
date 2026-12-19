@@ -1,6 +1,6 @@
 # Implementation Plan: M2 Japanese pairs
 
-**Branch**: `feature/m2` | **Date**: 2026-12-17 | **Spec**: [spec.md](spec.md)
+**Branch**: `feature/m2` | **Date**: 2026-12-17 (updated 2026-12-19 for the clarify session of 2026-12-19) | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `specs/003-japanese-pairs/spec.md`
 
@@ -20,8 +20,12 @@ with FFmpeg (one capped gain toward -16 LUFS, measured before and after) and wri
 clips; a documented copy step takes them to the director. The source-independent M1 code (fetch
 etiquette core, atomic store, strict readers, process runner) moves first, as a refactor under the
 M1 tests, into one shared library that the director and the import both use. Exit: 3 programmes
-with pairs on the room speaker, 3 distinct development runs, the first real import. Research:
-[research.md](research.md).
+with pairs on the room speaker, 3 distinct development runs, the first real import. Added by the
+clarify session of 2026-12-19 (lab-radio 2.9.12 §3.2): every robots.txt read, the M1 feeds and
+the import, follows the Google crawler robots.txt specification with the radio's stricter rules,
+through one shared robots.txt policy (FR-027, SC-016; research.md R20), and the feeds obey
+`Crawl-delay`; a pairs budget that ends before the choice gives omitted `budget_exhausted`
+(FR-014). Research: [research.md](research.md).
 
 ## Technical Context
 
@@ -36,10 +40,12 @@ new package. FFmpeg is a separate process on the workstation only (its notices r
 **Storage**: files. Director state root: `pairs/pool.jsonl` and clips in `audio/`
 ([contracts/state-root.md](contracts/state-root.md)). Import state root: exports, fetch state,
 import log, sources, pool and clips ([contracts/import-state-root.md](contracts/import-state-root.md)).
-No database.
+Both per-host fetch states gain optional robots.txt fields (FR-027); the feed state also
+`next_request_at`. No database.
 
 **Testing**: xUnit v3 on Microsoft.Testing.Platform; `FakeTimeProvider`; hand-written fakes:
-clip server (HTTPS, robots.txt, redirects, statuses), scripted process runner as the fake loudness
+clip server (HTTPS, robots.txt, redirects, statuses) and the M1 feed server, both with the
+robots.txt replies of SC-016; scripted process runner as the fake loudness
 tool, M1 speech server and player; generated test clips; hand-written export and pool fixtures
 with invented ids and placeholder text.
 
@@ -55,26 +61,33 @@ about 6 hours at the 8 s crawl delay (research.md R16).
 
 **Constraints**: one pairs `SegmentResult` per run, every exception caught, own budget (II);
 human Japanese only, no Japanese to the speech agent (VI); the import under the full fetch
-etiquette with a test per applicable rule (VI); `TimeProvider` for all time, every setting from
+etiquette with a test per applicable rule (VI); robots.txt replies by FR-027 for feeds and import,
+a test per SC-016 case and provider (VI); `TimeProvider` for all time, every setting from
 the environment, fail closed (IV); playout the only sink opener (I); `dotnet test` with no
 board, audio device, model server, FFmpeg or network (III); no experimental API, no `<NoWarn>`.
 
 **Scale/Scope**: one programme a day; 5 pairs from a pool of about 1,253; about 0.2–0.45 GB of
-clips; M2 budget 2 sessions (range 2–3, lab-radio §8).
+clips; M2 budget 2 sessions (range 2–3, lab-radio §8). FR-027 and the FR-014 change come after
+the M2 exit record (result 2026-12-19, 3 sessions); FR-027 changes the M1 feed provider within M2.
+They count as M2 work: work on 2026-12-19 is inside session 3, a later session is a dated
+addendum to the exit record (SC-015).
 
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
+Re-checked 2026-12-19 for the clarify session (FR-027, FR-014): every row still passes; no new
+Complexity Tracking row.
+
 | Principle | Pre-research | Post-design | Evidence |
 |---|---|---|---|
-| Purpose | pass | pass | M2 teaches workflow state kept across supersteps (`StatefulExecutor<Slots, SegmentResult>`, private scope, build once; R3) and plain edges (R4); the audible result is 5 human-voiced pairs after the news |
+| Purpose | pass | pass | M2 teaches workflow state kept across supersteps (`StatefulExecutor<Slots, SegmentResult>`, private scope, build once; R3) and plain edges (R4); the audible result is 5 human-voiced pairs after the news; FR-027 adds no MAF lesson and no feature: it is source compliance under VI |
 | I. Boundaries, GPL isolation, endpoint trust | pass | pass | components exchange contract records (`PairRecord`, `SegmentResult`; R7); the slots are private workflow state; no GPL reference added, no project references the speech host; speech only over A2A, audio by `id`; playout stays the only sink opener and as-run writer; FFmpeg in the import writes files only and is named in the sink-scan allow-list (R13); the import is not a host, and the director receives its output only by the operator's copy step (R14); no new endpoint |
-| II. Code first, fail closed | pass | pass with one exception (Complexity Tracking, IV/II row) | code chooses the pairs (seeded mix, R6) and builds the running order (R8); the pairs executor catches every exception, including an internal `OperationCanceledException`, stops on `PairsBudget` and emits one result (R5); the import's every request ends at `RequestTimeout` on `TimeProvider` (R12); no retry beyond M1's one `speak` and one download retry. Exception: M1's clock-sync check fails closed on Linux only; elsewhere it logs "not checked" and continues, unchanged (M1 plan, Complexity Tracking) |
-| III. Test-first | pass | pass | tests first for the contracts, the selection (literal expected ids from an independent tool), the slots, every fallback, every applicable etiquette rule (27 import cases), the FFmpeg parse and gain rules; fakes for the clip server, the loudness tool, speech and player; no Tatoeba sentence, recording or contributor name in a fixture (R18) |
-| IV. Determinism, clocks, runtime safety | pass | pass with one exception | `TimeProvider` for the budget, crawl delay, backoff and `Retry-After` (R5, R12); every new value is a required key or a policy constant (contracts/configuration.md); the seed is SHA-256 of `programme_id`, never `Random` (R6); ICU on for the NFC length rule. Exception: M1's clock-sync check on Linux only, unchanged (M1 plan, Complexity Tracking) |
-| V. Simplicity, milestone discipline | pass | pass with two exceptions (both in Complexity Tracking) | one new record, enum members only, no new field (R7); no new package; two new projects, each with a current need: the import cannot run in a radio host (FR-001), and the shared library has two consumers now and replaces a second implementation (Decided 2026-12-17, R2); no links, barrier, checkpoints or `AddSwitch` (spec "Not in M2"). Exceptions: `AsRunEntry.outcome` keeps `muted`, which no path writes before M4 (carried from M1), and `news_omitted` stays as a value that no M2 path writes (Complexity Tracking) |
-| VI. Content compliance, licence hygiene | pass | pass | official downloads and the official audio route only, no page scraped (R10, R12); one clip provider on the shared etiquette core with a test per applicable rule; the daily cap and conditional GET do not apply to the import (lab-radio §4.2 and §3.2 "Enclosures"; spec FR-001, FR-003); only human Japanese on air, verbatim, and no Japanese to the speech agent (SC-012); credits per lab-radio §11.3 (R11); the Tatoeba and FFmpeg notices rows exist; nothing from the import is tracked (FR-007) |
+| II. Code first, fail closed | pass | pass with one exception (Complexity Tracking, IV/II row) | code chooses the pairs (seeded mix, R6) and builds the running order (R8); the pairs executor catches every exception, including an internal `OperationCanceledException`, stops on `PairsBudget` and emits one result (R5); the import's every request ends at `RequestTimeout` on `TimeProvider` (R12); an unreadable robots.txt allows no fetch unless FR-027 permits the last good read (R20); a budget expiry before the choice gives omitted `budget_exhausted` (R5); no retry beyond M1's one `speak` and one download retry. Exception: M1's clock-sync check fails closed on Linux only; elsewhere it logs "not checked" and continues, unchanged (M1 plan, Complexity Tracking) |
+| III. Test-first | pass | pass | tests first for the contracts, the selection (literal expected ids from an independent tool), the slots, every fallback, every applicable etiquette rule (27 import cases), the robots.txt cases (SC-016: 15 feed and 15 import cases, R20), the pairs fallback cases (SC-008, 10), the FFmpeg parse and gain rules; fakes for the clip server, the loudness tool, speech and player; no Tatoeba sentence, recording or contributor name in a fixture (R18) |
+| IV. Determinism, clocks, runtime safety | pass | pass with one exception | `TimeProvider` for the budget, crawl delay, backoff, `Retry-After`, the 12 h pause and the 30-day age (R5, R12, R20); the robots.txt failure state persists, so a restart keeps it; every new value is a required key or a policy constant (contracts/configuration.md); the seed is SHA-256 of `programme_id`, never `Random` (R6); ICU on for the NFC length rule. Exception: M1's clock-sync check on Linux only, unchanged (M1 plan, Complexity Tracking) |
+| V. Simplicity, milestone discipline | pass | pass with two exceptions (both in Complexity Tracking) | one new record, enum members only, no new field (R7); no new package; two new projects, each with a current need: the import cannot run in a radio host (FR-001), and the shared library has two consumers now and replaces a second implementation (Decided 2026-12-17, R2); no links, barrier, checkpoints or `AddSwitch` (spec "Not in M2"). FR-027 is a scope addition of the clarify session (Decided 2026-12-19): it changes the M1 feed provider in M2, after the M2 exit record; it is in the M2 specification, so it needs no exception: one shared policy for its two consumers (R2, R20), no new project, package or key. Exceptions: `AsRunEntry.outcome` keeps `muted`, which no path writes before M4 (carried from M1), and `news_omitted` stays as a value that no M2 path writes (Complexity Tracking) |
+| VI. Content compliance, licence hygiene | pass | pass | official downloads and the official audio route only, no page scraped (R10, R12); one clip provider on the shared etiquette core with a test per applicable rule; robots.txt replies by the Google crawler specification with the radio's stricter rules, for the feeds and the import, `Crawl-delay` obeyed by both (FR-027, R20); the daily cap and conditional GET do not apply to the import (lab-radio §4.2 and §3.2 "Enclosures"; spec FR-001, FR-003); only human Japanese on air, verbatim, and no Japanese to the speech agent (SC-012); credits per lab-radio §11.3 (R11); the Tatoeba and FFmpeg notices rows exist; nothing from the import is tracked (FR-007) |
 
 ## Project Structure
 
@@ -101,13 +114,15 @@ src/
 │   ├── Storage/                     # AtomicFile (+ *.tmp sweep), JsonLines (+ whole-file write), StateJson: moved from the director;
 │   │                                # StateRootLayout (new: audio/ and pairs/pool.jsonl, shared by both state roots)
 │   ├── Fetch/                       # RobotsTxt (+ Crawl-delay), RobotsCache, RobotsStatus, UserAgent, RetryAfter, Backoff,
-│   │                                # StopReasons, EtiquetteSender (redirects by hand, size cap, timeout, before-request hook)
+│   │                                # StopReasons, EtiquetteSender (redirects by hand, size cap, timeout, before-request hook),
+│   │                                # RobotsPolicy (FR-027: reply classes, 12 h pause, 30-day last good read, crawl-delay cap)
 │   └── Processes/                   # IProcessRunner, ProcessRunner (+ per-call bounds, standard-error capture): moved from Playout/
 ├── LabRadio.Contracts/              # + PairRecord; EntryKind, SegmentKind, SegmentReason, AsRunReason gain members
 ├── LabRadio.Director.Host/          # references LabRadio.Shared
 │   ├── Configuration/               # ProgrammeSettings: PairsBudget, PairPause, budget sum; PlayoutSettings: Gain:Tatoeba
 │   ├── Storage/                     # StateRootPaths (+ PairPool); the moved types removed
-│   ├── Source/                      # FetchEtiquette (feed policy on the shared sender), FetchStateStore, FeedReader, ...
+│   ├── Source/                      # FetchEtiquette (feed policy on the shared sender; + RobotsPolicy, Crawl-delay spacing),
+│   │                                # FetchStateStore (+ robots_good_read, robots_failed_at, next_request_at; M1 robots unchanged), FeedReader, ...
 │   ├── Pairs/                       # PairPool (strict reader, candidates), PairSelection (seeded mix, air order)
 │   ├── Workflow/                    # ProgrammeWorkflow (+ pairs, edges), PairsExecutor, Slots,
 │   │                                # RunningOrderExecutor (StatefulExecutor; units, gains, gaps, content_omitted)
@@ -118,14 +133,15 @@ src/
     ├── Program.cs, ImportApp.cs     # composition root, exit codes
     ├── Configuration/               # ImportSettings (seven required keys, InfoUrl)
     ├── Exports/                     # ExportReader (tolerant TSV), PairJoin (FR-002, NFC length), TextLicence
-    ├── Fetch/                       # ClipFetchPolicy (crawl delay, robots per run and 24 h, audio/*, stop, backoff), ClipFetchState + store
+    ├── Fetch/                       # ClipFetchPolicy (crawl delay, robots per run and 24 h with RobotsPolicy, audio/*, stop, backoff),
+    │                                # ClipFetchState (+ robots_good_read, robots_failed_at) + store
     ├── Audio/                       # FfmpegLoudness (recipe, metadata parse, gain), WavHeader
     ├── Pool/                        # PoolStore (refresh, whole-file write), PairCredit
     ├── ImportRun.cs                 # per-clip unit of work, progress, Ctrl+C
     └── ImportLog.cs                 # import log records
 
 tests/LabRadio.Tests/                # Apache-2.0; + references LabRadio.Shared, LabRadio.Pairs.Import
-├── Shared/                          # moved storage, robots, sender and runner tests; + Crawl-delay, standard-error capture
+├── Shared/                          # moved storage, robots, sender and runner tests; + Crawl-delay, standard-error capture, RobotsPolicy
 ├── Contracts/                       # + PairRecord, pair entries, pairs SegmentResult, content_omitted
 ├── Pairs/ Workflow/ Playout/        # selection cases, pool reader, slots, pairs executor, fallbacks, pairs unit;
 │                                    # Playout/M1RunningOrderTests.cs (M1-form RunningOrder)
@@ -174,6 +190,12 @@ tests.
 7. US5 part b (board): copy, deploy, quickstart §6–§9; M2 exit record (SC-001 to SC-003).
    Polish comes last: it runs quickstart §1 and §10 and completes the exit record (SC-015),
    because it needs the board results.
+8. After the M2 exit record (clarify session 2026-12-19), its own phase with its gate and commit:
+   FR-014's omitted `budget_exhausted` before the choice; `RobotsPolicy` test-first in the shared
+   library; then the feed provider (robots.txt replies, state fields, `Crawl-delay` spacing) and
+   the clip provider (stored good read, failure time, exits 75 and 69), each against its 15
+   SC-016 cases; SC-008 case 10; the M1 and M2 robots.txt tests whose expected result FR-027 changes are updated;
+   quickstart §1 and §3 (R20).
 
 ## Exit checks of M2
 
@@ -188,7 +210,7 @@ Each is recorded in the M2 exit record (quickstart sections in brackets).
 | Clip rates | first programme (§7) | 32 and 44.1 kHz mono WAVs play (spec assumption) |
 | Development runs | 3 triggers (§8) | 15 distinct pairs (SC-003) |
 | Speech-level method | measure one speech WAV (§9) | inside the recorded speech range with `dualmono=false` |
-| Session count | count (§10) | recorded against 2 (range 2–3), 1 of 1 (SC-015) |
+| Session count | count (§10) | recorded against 2 (range 2–3), the follow-up as M2 work, a later session as a dated addendum, 1 of 1 (SC-015) |
 
 ## Risks
 
@@ -207,13 +229,15 @@ Technical risks and accepted limits:
   clip fails `redirect_refused` (fail closed). Decide after the first import; the clip host is
   one setting.
 - **Run time.** Every request, the redirect hop included, waits the crawl delay, so the first
-  full import takes about 6 h (lab-radio 2.9.11 §4.2, Decided 2026-12-17; research.md R16). The
+  full import takes about 6 h (lab-radio 2.9.12 §4.2, Decided 2026-12-17; research.md R16). The
   first import's log confirms the hop count.
 - **FFmpeg environment.** A fully cleared environment may not start FFmpeg on the workstation OS
   (quickstart §3 records the outcome).
 - **Clip WAV rates on the board.** 32 and 44.1 kHz mono WAVs are not yet played on the board; the
   fallback is a resample at import (research.md R15).
 - **Levels.** The -9 dB Tatoeba gain and the 3 s pause are design values; SC-002 is the check.
+- **robots.txt rules from a third-party page.** FR-027 follows the Google specification as read
+  on 2026-12-19 (project research §8.6); a later change of that page is a new decision.
 
 ## Complexity Tracking
 

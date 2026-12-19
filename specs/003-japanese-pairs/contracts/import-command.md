@@ -15,14 +15,23 @@ dotnet run --project src/LabRadio.Pairs.Import -c Release
 2. Delete `*.tmp` and `*.part` under the import state root; empty `import/work/`. Read the
    exports; run `<FfmpegPath> -version`. Any failure stops the run before the first request
    (exit 78).
-3. Read the clip fetch state: a stored `stop_reason` ends the run with no request (exit 69).
+3. Read the clip fetch state: a file that does not hold a complete state ends the run with no
+   request (exit 78); a stored `stop_reason` ends the run with no request (exit 69).
 4. Join (FR-002); print and log the counts; refresh the pool (keep, refresh, remove; FR-005);
    write the pool.
 5. Per pair with a stored source and no WAV, one at a time: normalise the source again, with 0
    requests and no crawl-delay wait; store the WAV; log; rewrite the pool.
-6. Read robots.txt (the start of the run; again after 24 h).
+6. Read robots.txt (the start of the run; again after 24 h), after any stored `backoff_until`,
+   under FR-027 (data-model.md "robots.txt decision"): a good read (a 2xx, or a 4xx other than 403, 429 and 451) is stored with its time; a
+   403 or 451 stores `stop_reason` and ends the run (exit 69); a 429 or 5xx within 12 h of
+   `robots_failed_at`, or with no good read of at most 30 days, and a timeout, a transport error,
+   a robots.txt redirect off the host or over the limit, a body over the size cap or a status FR-027 does not name, end the run with nothing more
+   requested (exit 75); a 429 or 5xx after the 12 h with a good read of at most 30 days goes on
+   under its rules.
 7. Per pair without a stored clip, one at a time: wait for the crawl delay and any backoff;
-   request; store the source; normalise; store the WAV; log; rewrite the pool.
+   request (under stored rules, a `robots_review` record and a console warning first); store the
+   source; normalise; store the WAV; log; rewrite the pool. Pairs that the run does not reach get
+   no clip record and are tried by the next run.
 8. Log `run_ended` with the counts and the smallest gap between request starts.
 
 The import is resumable per clip: a killed or interrupted run loses at most the clip in flight,
@@ -47,7 +56,7 @@ start line gives the join counts and the crawl delay; an end line gives the coun
 | Code | Meaning |
 |---|---|
 | 0 | the run ended; failed clips (if any) are logged and are tried by the next run |
-| 69 | the source is stopped (403 or 451, now or from the stored fetch state); nothing more requested |
-| 75 | robots.txt is unreachable (5xx, transport error or timeout); nothing more requested this run |
-| 78 | a setting or an input is missing or invalid, or FFmpeg does not run; nothing requested |
+| 69 | the source is stopped (403 or 451 on any request, robots.txt included, now or from the stored fetch state); nothing more requested |
+| 75 | robots.txt cannot be read and FR-027 allows no fetch (step 6); nothing more requested this run |
+| 78 | a setting or an input is missing or invalid, the clip fetch state is unreadable, or FFmpeg does not run; nothing requested |
 | 130 | interrupted (Ctrl+C) after the pool write of the last finished clip |

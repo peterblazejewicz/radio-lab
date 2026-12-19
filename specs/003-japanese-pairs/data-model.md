@@ -70,7 +70,8 @@ pool, `display_text` = `ja`) or `pair_english` (`audio_key` and `seconds` of the
 decimal].
 
 Pairs segment states: started → pool read (missing, read error or no readable line → omitted
-`pool_unavailable`) → candidates (none → omitted `no_candidates`) → chosen → speech not ready
+`pool_unavailable`) → candidates (none → omitted `no_candidates`) → chosen (the pairs budget ends
+before it → omitted `budget_exhausted`, FR-014) → speech not ready
 (fallback `speech_unavailable`) | English loop → ready (1–5 pairs) | fallback (`english_failed`,
 `budget_exhausted`). A caught exception → omitted `executor_failed` before the choice, fallback
 `executor_failed` after it. Only a cancelled run token ends the executor without a result.
@@ -124,6 +125,23 @@ order written also when the news is omitted and the pairs are ready or in fallba
 unit, sign-off). A preparation whose run ends with a slot empty → skipped `workflow_failed`
 (M1).
 
+## Feed fetch state (director, M1; additions, FR-027)
+
+`source/hosts/<feed-host>.json` keeps every M1 field with its M1 meaning; the robots.txt decision
+is the one under "Import records" (same fields, same rules).
+
+| Field | Type | M2 rule |
+|---|---|---|
+| `robots` | object? | M1, unchanged: the last read; `rules` or `unavailable` for a good read, `unreachable` for any other |
+| `robots_good_read` | object? | new, optional (absent = null): as in the clip fetch state |
+| `robots_failed_at` | time? | new, optional (absent = null): as in the clip fetch state |
+| `next_request_at` | time? | new, optional (absent = null): the `Crawl-delay` spacing, written before each request (start + delay) and after it (end + delay); no floor |
+
+Transitions (M1 order): stop → not due → cap → robots.txt decision (a 403 or 451 stops the
+source; no fetch allowed → no feed request, the next attempt at the normal next fetch or a later
+`Retry-After` end) → feed request. Each feed fetch under stored rules logs the review warning
+(the time of the read; review the source's robots.txt, licence and terms).
+
 ## Import records (import, internal)
 
 ### Export rows
@@ -133,7 +151,7 @@ unit, sign-off). A preparation whose run ends with a slot empty → skipped `wor
 | `jpn_sentences.tsv`, `eng_sentences.tsv` | sentence id, language, text |
 | `jpn-eng_links.tsv` | two sentence ids (either order) |
 | `sentences_with_audio.csv` | sentence id, audio id, contributor, licence (the fifth column is not read) |
-| `sentences_CC0.csv` (optional) | sentence id |
+| `sentences_CC0.csv` (optional) | sentence id (four columns; the other three are not read) |
 
 ### Join counts (FR-002)
 
@@ -152,18 +170,36 @@ are logged in `run_ended`.
 | `next_request_at` | time | the crawl-delay spacing: written before each request (start + delay) and after it (end + delay) |
 | `backoff_until` | time? | the end of a `Retry-After` or backoff wait; null when none |
 | `backoff` | duration | the current doubled backoff in seconds, at most 24 h; 0 after a success |
+| `robots_good_read` | object? | the last good robots.txt read (FR-027): `fetched_at`, `status` (`rules` or `unavailable`), `body` (text, within the size cap, empty for an empty 2xx body; null when `unavailable`); null before the first; optional (absent = null) |
+| `robots_failed_at` | time? | the first server error (429 or 5xx) on robots.txt since the last good read; null when none, cleared by a good read; optional (absent = null) |
 
 The next request waits until the later of `next_request_at` and `backoff_until`.
+
+### robots.txt decision (feeds and import, FR-027)
+
+| Reply | Result |
+|---|---|
+| 2xx, body within the size cap | good read, `rules` (an empty body: no restrictions): `robots_good_read` replaced, `robots_failed_at` cleared |
+| 4xx other than 403, 429, 451 | good read, `unavailable` (no restrictions): as above |
+| 403 or 451 | `stop_reason` `http_403` or `http_451` |
+| 429 or 5xx | `robots_failed_at` set if null; until it + 12 h, no request but robots.txt; then the rules of `robots_good_read` if its `fetched_at` is at most 30 days old, each fetch logging the review warning; else no request but robots.txt |
+| timeout, transport error, redirect over the limit or off the host, body over the size cap, any status not named above (a 1xx, for example) | no request but robots.txt; `robots_good_read` not used; `robots_failed_at` unchanged |
+
+A `Retry-After` (cap 24 h) on any of them holds every request, robots.txt included, to its end.
+Between any two requests to the host the `Crawl-delay` of the rules in use applies (cap 24 h;
+the import's floor 8 s). A good read is used for 24 h; while `robots_failed_at` is set, and
+after an unreachable read, robots.txt is read at each next attempt.
 
 ### Import log records
 
 | `event` | Fields |
 |---|---|
 | `run_started` | `at`, `import_version`, `ffmpeg_version` (first line of `ffmpeg -version`), `text_licence_source` (`cc0_export` or `cc_by_only`), the `JoinCounts` |
-| `robots` | `at`, `status` (`rules`, `unavailable`, `unreachable`), `crawl_delay` (seconds, after the floor) |
+| `robots` | `at`, `status` (`rules`, `unavailable`, `stopped` (403 or 451), `server_error` (429 or 5xx, no fetch allowed), `stored_rules` (429 or 5xx, the last good read in use), `unreachable` (timeout, transport error, redirect over the limit or off the host, body over the cap, any status not named)), `http_status` (null when none), `crawl_delay` (seconds, after the floor), `good_read_at` (the `fetched_at` of the read in use; null unless `stored_rules`), `robots_failed_at` (null when none) |
+| `robots_review` | `at`, `path` (the clip path), `good_read_at`, `robots_failed_at`: one per clip request under `stored_rules`; the console prints the same warning, which asks for a review of the source's robots.txt, licence and terms |
 | `request` | `at` (request start), `path` (path and query only), `kind` (`robots`, `clip`, `redirect`), `status` (HTTP status or null), `ended_at` |
 | `clip` | `at`, `audio_id`, `pair_id`, `result` (`stored`, `dropped`, `failed`), `reason` (null when stored), `http_status`, `content_type`, `final_host`, `hops`, `bytes`, `source_channels`, `source_rate`, `before` and `after` (`i_lufs`, `tp_dbtp`; null when not measured), `gain_db`, `seconds`, `audio_key`, `stderr_tail` (only when `reason` is `measure_failed`: FFmpeg's standard error as the runner captured it, its last 4,096 characters, redacted whole first (the input and output paths replaced by `<source>` and `<output>`, any other absolute path by `<path>`, AGENTS.md 10.1), then cut to its last 512 characters) |
-| `run_ended` | `at`, `stored`, `dropped`, `failed`, `kept`, `added`, `removed`, `pool_size`, `min_request_gap` (seconds between consecutive request starts; null with fewer than 2), `stop_reason` (null, `http_403`, `http_451`, `robots_unreachable`, `interrupted`) |
+| `run_ended` | `at`, `stored`, `dropped`, `failed`, `kept`, `added`, `removed`, `pool_size`, `min_request_gap` (seconds between consecutive request starts; null with fewer than 2), `stop_reason` (null, `http_403` or `http_451` (any request, robots.txt included; exit 69), `robots_unreachable` (robots.txt cannot be read and FR-027 allows no fetch; exit 75), `interrupted`) |
 
 Closed `reason` list of a clip: `dropped`: `below_floor` (after-loudness under the floor, or no
 measurable loudness), `true_peak_over` (after-TP above -1.5 dBTP), `measure_failed` (FFmpeg exit

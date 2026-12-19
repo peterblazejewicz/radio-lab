@@ -48,6 +48,23 @@ pair pause, the English entry with the speech gain and the entry gap:
 the M1 build is read and aired unchanged (FR-022). An M1 build cannot read a file with pair
 entries and records `running_order_unreadable` (M1 FR-028).
 
+## `source/hosts/<feed-host>.json` (additions, FR-027)
+
+The M1 form, every M1 field with its M1 meaning, and three optional fields (absent = null, so
+an M1 file reads and a stored stop survives the deploy): `robots_good_read`, the last good read,
+and `robots_failed_at` and `next_request_at` (data-model.md "Feed fetch state"):
+
+```json
+{"host":"<feed-host>","stop_reason":null,"next_fetch_at":"2026-12-20T09:00:00+00:00",
+ "current_interval":10800,"feed_floor":0,"request_day":"2026-12-20","request_count":3,
+ "robots":{"fetched_at":"2026-12-20T06:00:00+00:00","status":"rules","body":"User-agent: *\n..."},
+ "robots_good_read":{"fetched_at":"2026-12-20T06:00:00+00:00","status":"rules","body":"User-agent: *\n..."},
+ "robots_failed_at":null,"next_request_at":"2026-12-20T06:00:01+00:00",
+ "validators":{"<feed-url>":{"etag":null,"last_modified":null}}}
+```
+
+A 403 or 451 on robots.txt sets `stop_reason` as on the feed request.
+
 ## `as-run/as-run.jsonl` (additions)
 
 A played pair entry, and the programme-level skip when news and pairs are both omitted:

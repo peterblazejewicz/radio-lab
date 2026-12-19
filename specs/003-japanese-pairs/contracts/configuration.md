@@ -59,6 +59,10 @@ Each is one constant in the type that owns it.
   absolute-gate value -70 LUFS below which a clip counts as not measurable.
 - Reused from the shared library (M1 values): the `Retry-After` cap 24 h, the backoff cap 24 h,
   the robots.txt read age 24 h, the product token `LabRadio`.
+- Fixed by lab-radio §3.2 (FR-027), in the shared library for the feeds and the import: the
+  robots.txt server-error pause of 12 h and the 30-day age limit of the last good read; with
+  them the crawl-delay cap of 24 h (fixed by this plan, moved from the import). No key is added:
+  the M1 feed keys and the import keys above are unchanged.
 
 ## Checks with the start values
 

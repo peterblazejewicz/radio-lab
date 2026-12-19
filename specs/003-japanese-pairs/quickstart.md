@@ -15,7 +15,7 @@ Runnable checks for [spec.md](spec.md). Contracts: [contracts/](contracts/). Pla
   `LabRadio__Import__*` keys in the shell environment, with `<import-state-root>` under
   `.experiments/`.
 
-## 1. Build and test on the workstation (SC-004 to SC-010, SC-012 to SC-014)
+## 1. Build and test on the workstation (SC-004 to SC-010, SC-012 to SC-014, SC-016)
 
 ```text
 dotnet build -c Release
@@ -27,8 +27,11 @@ git ls-files | grep -v "^tests/LabRadio.Tests/Fixtures/tatoeba/" | grep -E "pool
 Expected: 0 warnings; every test passes with no board, audio device, model server, FFmpeg or
 network; the run includes the selection cases (SC-004, 15 of 15), the 300-programme rotation
 (SC-005), the slot cases (SC-006), the pairs-executor failure cases (SC-007, 9 of 9), the
-fallback cases (SC-008, 9 of 9), the playout cases (SC-009, 5 of 5), the import cases (SC-010,
-27 of 27), the configuration and record cases (SC-013, 12 of 12); the M1 cases still pass. The
+fallback cases (SC-008, 10 of 10), the playout cases (SC-009, 5 of 5), the import cases (SC-010,
+27 of 27), the configuration and record cases (SC-013, 12 of 12), the robots.txt cases (SC-016,
+15 of 15 for the feeds, 15 of 15 for the import); the M1 cases still pass, except the M1 robots.txt
+tests whose expected result FR-027 changes (a 403, 429 or 451 on robots.txt; the reads and
+requests after a 5xx or a transport error), which are updated to FR-027. The
 `git ls-files` line prints nothing: no file from the import output, the exports or the clips is
 tracked (SC-012); the hand-written export fixtures are the only such names, and are excluded.
 
@@ -56,6 +59,12 @@ dotnet run --project src/LabRadio.Pairs.Import -c Release
 
 Expected before the first request: the join counts (pairs about 1,253, the G2 count), the crawl
 delay (8 s), the CC0 source used. Then one line per clip. Checks, recorded in the M2 exit record:
+
+- The `robots` record has `status` `rules` and the run has no `robots_review` record. A
+  `robots_review` record or console warning means the run fetches under a stored read after a
+  server error: review the source's robots.txt, licence and terms before the next run (FR-027).
+  Exit 75 means robots.txt could not be read: run again later; exit 69 means the source is
+  stopped.
 
 - FFmpeg started with the runner's cleared environment. If it did not, note the error, set the
   smallest environment that works, and record which variables (research.md R13).
@@ -122,7 +131,9 @@ compares like with like.
 
 ## 10. Session count (SC-015)
 
-Count the M2 sessions against the plan of 2 (range 2–3, lab-radio §8).
+Count the M2 sessions against the plan of 2 (range 2–3, lab-radio §8). The follow-up work after
+the exit record counts as M2 work: work on 2026-12-19 is inside session 3; a later session is
+recorded as a dated addendum to the exit record.
 
 Record every count of sections 3–10 in the M2 exit record under `docs/experiments/` (redacted,
 AGENTS.md 5.8): no sentence text, no contributor name, no host or path of the lab.

@@ -14,7 +14,7 @@ it is tracked (AGENTS.md 5.8, L.5, L.6). Record fields are in [../data-model.md]
 │   │   ├── eng_sentences.tsv
 │   │   ├── jpn-eng_links.tsv
 │   │   ├── sentences_with_audio.csv  # tab-separated, as exported
-│   │   └── sentences_CC0.csv        # optional (research.md R11)
+│   │   └── sentences_CC0.csv        # optional (research.md R11); tab-separated, four columns, only the sentence id read
 │   ├── fetch/<clip-host>.json       # clip fetch state (FR-003)
 │   ├── import-log.jsonl             # import log (one writer: the import)
 │   ├── sources/<audio_id>           # each downloaded clip as received; never copied to a board
@@ -39,12 +39,16 @@ under the root and empties `import/work/`.
 ## `import/fetch/<clip-host>.json`
 
 ```json
-{"host":"tatoeba.example","stop_reason":null,"next_request_at":"2026-12-18T10:00:08+00:00","backoff_until":null,"backoff":0}
+{"host":"tatoeba.example","stop_reason":null,"next_request_at":"2026-12-18T10:00:08+00:00","backoff_until":null,"backoff":0,
+ "robots_good_read":{"fetched_at":"2026-12-18T10:00:00+00:00","status":"rules","body":"User-agent: *\n..."},"robots_failed_at":null}
 ```
 
-`stop_reason` `http_403` or `http_451` stops the source across runs. It is cleared only by
-deleting this file (operator action). robots.txt is read again at the start of every run and is
-not kept in this file.
+`stop_reason` `http_403` or `http_451` stops the source across runs, also after a 403 or 451 on
+robots.txt. It is cleared only by deleting this file (operator action). robots.txt is read again
+at the start of every run; `robots_good_read` keeps the last good read and `robots_failed_at` the first
+server error since it (FR-027, data-model.md "Clip fetch state"), so a restart keeps the 12 h
+pause and the 30-day limit. A file without these two fields (written before FR-027) reads as no
+good read and no failure.
 
 ## `import/import-log.jsonl`
 

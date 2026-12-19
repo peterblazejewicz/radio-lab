@@ -90,6 +90,14 @@ topic matching of pairs to the news (after v1); more news feeds and a developmen
 - Q: What does a robots.txt redirect over the limit or to another host mean? → A: robots.txt
   is unreachable, as on a timeout: no fetch, no stored rules, read again at the next attempt
   (FR-027, SC-016).
+- Q: How is a robots.txt reply that FR-027 does not name treated (a 2xx other than 200, a body
+  over the size cap, any other status)? → A: Any 2xx is a read (an empty body means no
+  restrictions); a body over the size cap and any other status are unreachable (FR-027, SC-016).
+- Q: Is a pairs budget that ends before the choice a counted fallback case? → A: Yes, SC-008
+  case 10: omitted pairs, reason `budget_exhausted`, and the news airs; 10 of 10 (FR-014).
+- Q: How does the session count treat the follow-up work after the exit record? → A: As M2
+  work: work done on 2026-12-19 is inside session 3; a later session is added to the exit record
+  as a dated addendum (SC-015).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -462,20 +470,21 @@ Configuration, records and tests:
 - **FR-027**: Every robots.txt read of the radio (the M1 feeds and the clip import) MUST follow the
   Google crawler robots.txt specification as fetched on 2026-12-19 (research §8.6), and keep the
   radio's stricter rules where they go further: the robots.txt `Crawl-delay` between any two
-  requests to the host, redirects followed only on the
-  configured host and within the configured limit, the size cap. A 4xx reply other than 403, 429 or
-  451 means no robots.txt: no crawl restrictions. A 403 or 451 reply stops the source, as on any
-  request (FR-003; M1 FR-004). A 429 or 5xx reply is a server error: for 12 h after the first
-  failed read no request but robots.txt is sent (it is read again at each next attempt; a
-  `Retry-After`, capped at 24 h, that ends later than the 12 h delays every request, the next
-  read included, to its end); after the 12 h, or that later end, the rules of the last good read (a 200, or a 4xx that means no robots.txt) are
-  used if that read is at most 30 days old, and each fetch under them logs a warning that names the
-  time of the read and asks for a review of the source (its robots.txt, its licence, its terms);
-  with no such read, no request but robots.txt. A timeout or network error, or a robots.txt
-  redirect over the limit or to another host, gives no request but robots.txt, and no stored
-  rules are used. A good read ends the failure period. The last good
-  read, its time and the time of the first failed read MUST persist in the fetch state of the host,
-  so a restart keeps them.
+  requests to the host, redirects followed only on the configured host and within the configured
+  limit, the size cap. Any 2xx reply is a read: its body gives the rules, and an empty body means
+  no crawl restrictions. A 4xx reply other than 403, 429 or 451 means no robots.txt: no crawl
+  restrictions. A 403 or 451 reply stops the source, as on any request (FR-003; M1 FR-002). A 429
+  or 5xx reply is a server error: for 12 h after the first failed read no request but robots.txt is
+  sent (it is read again at each next attempt; a `Retry-After`, capped at 24 h, that ends later
+  than the 12 h delays every request, the next read included, to its end); after the 12 h, or that
+  later end, the rules of the last good read (a 2xx, or a 4xx that means no robots.txt) are used if
+  that read is at most 30 days old, and each fetch under them logs a warning that names the time of
+  the read and asks for a review of the source (its robots.txt, its licence, its terms); with no
+  such read, no request but robots.txt. A timeout or network error, a robots.txt redirect over the
+  limit or to another host, a body over the size cap, or any status not named here, gives no
+  request but robots.txt, and no stored rules are used. A good read ends the failure period. The
+  last good read, its time and the time of the first failed read MUST persist in the fetch state of
+  the host, so a restart keeps them.
 
 ### Key Entities
 
@@ -537,7 +546,9 @@ Configuration, records and tests:
   and (6) an unreadable pool each give omitted pairs and a programme with news (FR-014); (7)
   omitted news with ready pairs gives ident, pairs and sign-off, with no skip reason (FR-018);
   (8) both omitted give no `RunningOrder` and the reason `content_omitted`, never `news_omitted`
-  (FR-018); (9) both omitted with a missing ident give `content_omitted` (FR-018): 9 of 9.
+  (FR-018); (9) both omitted with a missing ident give `content_omitted` (FR-018); (10) a pairs budget that
+  ends before the choice gives omitted pairs, reason `budget_exhausted`, and a programme with news
+  (FR-014): 10 of 10.
 - **SC-009**: pass: the playout cases pass on a fake `TimeProvider`, each with its own test: a
   pairs unit that does not fit is skipped whole with `hard_out`; a failed clip gives
   `unit_incomplete` for the rest of the pairs unit; a broken first news unit leaves the pairs unit
@@ -582,7 +593,8 @@ Configuration, records and tests:
   board, audio device, model server, FFmpeg or network.
 - **SC-015**: pass: the M2 exit record holds the board checks of SC-001 to SC-003, the import
   counts of SC-011, the copy of the pool to the director board by the documented step of FR-007,
-  and the session count against the plan of 2 (range 2–3), 1 of 1.
+  and the session count against the plan of 2 (range 2–3), with the follow-up after the record
+  counted as M2 work (a session after 2026-12-19 is a dated addendum to the record), 1 of 1.
 - **SC-016**: pass: the robots.txt cases of FR-027 pass on a fake clock, each with its own test,
   once for the feeds and once for the import: (1) a 404 gives no restrictions; (2) a 429 within
   12 h of the first failed read gives 0 requests but robots.txt; (3) a 5xx within the 12 h gives
@@ -593,9 +605,10 @@ Configuration, records and tests:
   allowed, and with exit 69 after a 403 or 451 stop; (9) a 403 on robots.txt stops the source;
   (10) a 451 on robots.txt stops the source; (11) a 429 whose `Retry-After` ends after the 12 h
   sends no request before its end; (12) for the feeds, 0 requests to a host closer than its
-  `Crawl-delay` (the import has this as SC-010 case 7); (13) a robots.txt redirect to another host and one over the limit each give 0
-  requests but robots.txt, with a stored good read: 12 of 12 for the feeds, 12 of 12
-  for the import.
+  `Crawl-delay` (the import has this as SC-010 case 7); (13) a robots.txt redirect to another host and one over the limit each give 0 requests but robots.txt, with a stored good read; (14) a 204 with an empty body
+  gives no restrictions; (15) a robots.txt body over the size cap gives 0 requests but robots.txt, with a stored good
+  read; (16) a robots.txt reply with a status not named in FR-027 (a 1xx) gives 0 requests but
+  robots.txt, with a stored good read: 15 of 15 for the feeds, 15 of 15 for the import.
 
 ## Assumptions
 
