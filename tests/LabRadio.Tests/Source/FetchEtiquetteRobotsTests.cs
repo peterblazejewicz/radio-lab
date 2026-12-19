@@ -331,6 +331,39 @@ public sealed class FetchEtiquetteRobotsTests
     }
 
     /// <summary>
+    /// A robots.txt 200 with a <c>Retry-After</c> of 3 h and a <c>Crawl-delay</c> of 24 h holds the feed; the attempt at the end of the
+    /// hold still waits the <c>Crawl-delay</c> from the robots.txt request: one second before its end no feed request is sent.
+    /// </summary>
+    [Fact]
+    public async Task FetchFeedAsync_RobotsHoldShorterThanCrawlDelay_SpacesTheFeedRequestFromRobotsAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        const string Body = "User-agent: *\nCrawl-delay: 86400\nAllow: /\n";
+        rig.Server.Script(Robots, FeedAnswer.Text(Body) with { RetryAfter = "10800" });
+        FetchEtiquette etiquette = rig.Etiquette();
+        FeedFetch held = await etiquette.FetchFeedAsync(TestContext.Current.CancellationToken);
+        rig.Time.SetUtcNow(s_start.AddHours(3));
+        Task<FeedFetch> attempt = etiquette.FetchFeedAsync(TestContext.Current.CancellationToken);
+        Task spacing = rig.Time.WaitForTimerAsync(TimeSpan.FromHours(21), TestContext.Current.CancellationToken);
+
+        // Act
+        Task first = await Task.WhenAny(attempt, spacing);
+        rig.Time.Advance(TimeSpan.FromHours(21) - TimeSpan.FromSeconds(1));
+        int feedRequestsBeforeTheDelay = rig.Server.RequestsTo(Feed).Count;
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        FeedFetch fetch = await attempt.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(FeedFetchKind.Disallowed, held.Kind);
+        Assert.Equal(s_start.AddHours(3), held.NextFetchAt);
+        Assert.Same(spacing, first);
+        Assert.Equal(0, feedRequestsBeforeTheDelay);
+        Assert.Equal(FeedFetchKind.Fetched, fetch.Kind);
+        Assert.Equal([Robots, Feed], rig.Server.Requests.Select(r => r.Path));
+    }
+
+    /// <summary>
     /// A robots.txt request that waits 3 h for the spacing of the last request gets a 429 with a <c>Retry-After</c> of 10 h: the failure
     /// time and the hold count from the reply, not from the start of the attempt.
     /// </summary>

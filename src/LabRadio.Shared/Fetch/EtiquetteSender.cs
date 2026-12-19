@@ -9,7 +9,7 @@ namespace LabRadio.Shared.Fetch;
 /// Sends one GET under the fetch etiquette and follows redirects by hand: a redirect over the limit, to another host or to a
 /// non-<c>https</c> URL is a failure; the body of any 2xx is read under the size cap. Each request, its headers and its body, ends at the
 /// request timeout on the time provider. A hook runs before every request, each redirect hop included; it may wait, count or refuse.
-/// An optional hook runs after every request that was sent, with its URL and the status of its answer, or null when none arrived.
+/// A second hook runs after every request that was sent, with its URL and the status of its answer, or null when none arrived.
 /// </summary>
 /// <param name="http">The client; it follows no redirect itself.</param>
 /// <param name="time">The clock of the request timeout and of a <c>Retry-After</c> date.</param>
@@ -30,15 +30,15 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
     /// <param name="url">The URL; a redirect must stay on its host.</param>
     /// <param name="headers">Further request headers, sent on every request.</param>
     /// <param name="beforeRequest">Runs before every request; false refuses it and ends the exchange.</param>
-    /// <param name="cancellationToken">The caller's token; its cancellation is thrown, not returned as a failure, also when the after-request hook fails.</param>
     /// <param name="afterRequest">Runs after every request that was sent, also one that failed or was cancelled.</param>
+    /// <param name="cancellationToken">The caller's token; its cancellation is thrown, not returned as a failure, also when the after-request hook fails.</param>
     /// <returns>The exchange.</returns>
     public async Task<FetchExchange> SendAsync(
         Uri url,
         IEnumerable<KeyValuePair<string, string>> headers,
         Func<CancellationToken, Task<bool>> beforeRequest,
-        CancellationToken cancellationToken,
-        Func<Uri, HttpStatusCode?, Task>? afterRequest = null)
+        Func<Uri, HttpStatusCode?, Task> afterRequest,
+        CancellationToken cancellationToken)
     {
         Uri current = url;
         for (int hops = 0; ; hops++)
@@ -105,7 +105,7 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
             {
                 exchange = FetchExchange.Fail(ex.GetType().Name);
             }
-            catch when (afterRequest is not null)
+            catch
             {
                 try
                 {
@@ -119,10 +119,7 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
                 throw;
             }
 
-            if (afterRequest is not null)
-            {
-                await afterRequest(sent, answered).ConfigureAwait(false);
-            }
+            await afterRequest(sent, answered).ConfigureAwait(false);
 
             if (exchange is not null)
             {

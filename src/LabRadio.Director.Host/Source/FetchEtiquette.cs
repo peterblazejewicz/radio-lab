@@ -189,6 +189,12 @@ internal sealed class FetchEtiquette : IDisposable
                 this._logger.LogWarning("robots.txt gives a Crawl-delay that is not a non-negative number of seconds; it is ignored.");
             }
 
+            // The next request, also the first one after a hold, keeps the Crawl-delay of the rules now in use from this reply.
+            if (inUse is not null)
+            {
+                state = state with { NextRequestAt = now + CrawlDelay(rules) };
+            }
+
             if (inUse is null || decision.HoldUntil > now)
             {
                 DateTimeOffset normal = this.NormalNext(now, floor);
@@ -198,7 +204,6 @@ internal sealed class FetchEtiquette : IDisposable
                 return new FeedFetch(FeedFetchKind.Disallowed, next);
             }
 
-            state = state with { NextRequestAt = now + CrawlDelay(rules) };
             await this._store.WriteAsync(state, cancellationToken).ConfigureAwait(false);
         }
 
@@ -342,7 +347,7 @@ internal sealed class FetchEtiquette : IDisposable
         }
 
         FetchState current = state;
-        FetchExchange exchange = await sender.SendAsync(url, headers, CountAsync, cancellationToken, SpacedAsync).ConfigureAwait(false);
+        FetchExchange exchange = await sender.SendAsync(url, headers, CountAsync, SpacedAsync, cancellationToken).ConfigureAwait(false);
         return (current, exchange);
 
         async Task<bool> CountAsync(CancellationToken token)

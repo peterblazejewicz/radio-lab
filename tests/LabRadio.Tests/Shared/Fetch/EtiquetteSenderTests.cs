@@ -45,7 +45,7 @@ public sealed class EtiquetteSenderTests
         EtiquetteSender sender = Sender(services, time, redirectLimit, maxBodyBytes: 1024);
 
         // Act
-        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), TestContext.Current.CancellationToken);
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(expectedFailure, exchange.Failure);
@@ -71,7 +71,7 @@ public sealed class EtiquetteSenderTests
         EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 1024);
 
         // Act
-        await sender.SendAsync(new Uri(server.BaseUrl, First), [new KeyValuePair<string, string>(ExtraHeader, ExtraValue)], _ => Task.FromResult(true), TestContext.Current.CancellationToken);
+        await sender.SendAsync(new Uri(server.BaseUrl, First), [new KeyValuePair<string, string>(ExtraHeader, ExtraValue)], _ => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal([First, Second], server.Requests.Select(r => r.Path));
@@ -96,7 +96,7 @@ public sealed class EtiquetteSenderTests
         EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 1024);
 
         // Act
-        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), TestContext.Current.CancellationToken);
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal("redirect_refused", exchange.Failure);
@@ -119,7 +119,7 @@ public sealed class EtiquetteSenderTests
         EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 100);
 
         // Act
-        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), TestContext.Current.CancellationToken);
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(expectedFailure, exchange.Failure);
@@ -144,7 +144,7 @@ public sealed class EtiquetteSenderTests
         EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 100);
 
         // Act
-        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), TestContext.Current.CancellationToken);
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(expectedFailure, exchange.Failure);
@@ -170,7 +170,7 @@ public sealed class EtiquetteSenderTests
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         server.Script(First, FeedAnswer.Text(Body) with { Hold = release.Task });
         EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 1024);
-        Task<FetchExchange> send = sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), TestContext.Current.CancellationToken);
+        Task<FetchExchange> send = sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Act
         await time.AdvanceTimerAsync(s_timeout);
@@ -203,8 +203,8 @@ public sealed class EtiquetteSenderTests
         }
 
         // Act
-        await sender.SendAsync(new Uri(server.BaseUrl, Robots), [], Hook, TestContext.Current.CancellationToken);
-        await sender.SendAsync(new Uri(server.BaseUrl, First), [], Hook, TestContext.Current.CancellationToken);
+        await sender.SendAsync(new Uri(server.BaseUrl, Robots), [], Hook, (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
+        await sender.SendAsync(new Uri(server.BaseUrl, First), [], Hook, (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal([0, 1, 2], seen);
@@ -227,7 +227,7 @@ public sealed class EtiquetteSenderTests
         int calls = 0;
 
         // Act
-        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(calls++ < allowed), TestContext.Current.CancellationToken);
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(calls++ < allowed), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(exchange.Refused);
@@ -251,12 +251,12 @@ public sealed class EtiquetteSenderTests
             new Uri(server.BaseUrl, First),
             [],
             _ => Task.FromResult(true),
-            caller.Token,
             (_, _) =>
             {
                 afterCalls++;
                 throw new InvalidOperationException(HookError);
-            });
+            },
+            caller.Token);
         await server.WaitForRequestsAsync(1);
 
         // Act
@@ -288,8 +288,8 @@ public sealed class EtiquetteSenderTests
             new Uri(server.BaseUrl, First),
             [],
             _ => Task.FromResult(true),
-            TestContext.Current.CancellationToken,
-            (_, _) => throw new InvalidOperationException(HookError)));
+            (_, _) => throw new InvalidOperationException(HookError),
+            TestContext.Current.CancellationToken));
 
         // Assert
         Assert.Equal(HookError, Assert.IsType<InvalidOperationException>(thrown).Message);

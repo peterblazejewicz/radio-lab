@@ -256,7 +256,7 @@ internal sealed class ClipFetchPolicy
         this._sent = 0;
         this._last = null;
         this._lastStatus = null;
-        return this._sender.SendAsync(url, [], this.BeforeRequestAsync, cancellationToken, this.AfterRequestAsync);
+        return this._sender.SendAsync(url, [], this.BeforeRequestAsync, this.AfterRequestAsync, cancellationToken);
     }
 
     private async Task<bool> BeforeRequestAsync(CancellationToken cancellationToken)
