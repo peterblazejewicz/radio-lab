@@ -35,10 +35,10 @@ precedence = "override"
 SPDX-FileCopyrightText = ["Microsoft Corporation", "The radio-lab contributors"]
 SPDX-License-Identifier = "MIT"
 
-# Project files inside the Spec Kit folder: the constitution and the template overrides.
+# Project files inside the Spec Kit folder: the constitution, the template overrides and the bug reports.
 # The last matching table wins (REUSE 3.3), so this block stays last.
 [[annotations]]
-path = [".specify/memory/constitution.md", ".specify/templates/overrides/**"]
+path = [".specify/memory/constitution.md", ".specify/templates/overrides/**", ".specify/bugs/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "The radio-lab contributors"
 SPDX-License-Identifier = "Apache-2.0"

@@ -498,6 +498,9 @@ spikes/
 # Workstation state root: run output, fetched feeds, experiment and K3 data (AGENTS.md rule 5.8)
 .experiments/
 
+# Local only: Spec Kit workflow run state
+.specify/workflows/runs/
+
 # Local only: assistant settings, failed rewrites, backup bundles
 .claude/settings.local.json
 .git-rewrite/

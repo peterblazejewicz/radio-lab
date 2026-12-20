@@ -134,6 +134,54 @@ public sealed class PlayoutServiceTests
         Assert.Equal([s_gap, s_gap, s_gap, TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(1900), s_gap], waits);
     }
 
+    /// <summary>A forward step of the wall clock during a gap below the limit does not make the lead-in due: the gap is elapsed time.</summary>
+    [Fact]
+    public async Task AirAsync_WallClockStepsForwardDuringGap_PlaysNoLeadInAgainAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        RunningOrder order = PlayoutRig.Order(s_lateHardOut);
+        await rig.WriteAsync(order);
+
+        // Act
+        Task air = rig.Service.AirAsync(PlayoutRig.ProgrammeId, TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(s_gap, TestContext.Current.CancellationToken);
+        rig.Time.StepWallClock(TimeSpan.FromHours(1));
+        rig.Time.Advance(s_gap);
+        await rig.Time.AdvanceTimersUntilAsync(air);
+
+        // Assert
+        Assert.Equal([s_leadIn, .. Enumerable.Repeat(TimeSpan.Zero, 6)], rig.Scripted.Plays.Skip(1).Select(p => p.LeadIn));
+    }
+
+    /// <summary>A backward step of the wall clock during a gap at the limit (2 s) does not stop the lead-in from playing again.</summary>
+    [Fact]
+    public async Task AirAsync_WallClockStepsBackwardDuringGapAtLimit_PlaysLeadInAgainAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        RunningOrder order = PlayoutRig.Order(s_lateHardOut, gaps: [0.5, 0.5, 0.5, 2.0, 0.5, 0.5, 0]);
+        await rig.WriteAsync(order);
+        TimeSpan gapAtLimit = TimeSpan.FromSeconds(2);
+
+        // Act
+        Task air = rig.Service.AirAsync(PlayoutRig.ProgrammeId, TestContext.Current.CancellationToken);
+        for (int i = 0; i < 3; i++)
+        {
+            await rig.Time.AdvanceTimerAsync(s_gap);
+        }
+
+        await rig.Time.WaitForTimerAsync(gapAtLimit, TestContext.Current.CancellationToken);
+        rig.Time.StepWallClock(TimeSpan.FromHours(-1));
+        rig.Time.Advance(gapAtLimit);
+        await rig.Time.AdvanceTimersUntilAsync(air);
+
+        // Assert
+        Assert.Equal(
+            [s_leadIn, TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, s_leadIn, TimeSpan.Zero, TimeSpan.Zero],
+            rig.Scripted.Plays.Skip(1).Select(p => p.LeadIn));
+    }
+
     /// <summary>An idle-gap limit of 0 plays the lead-in before every entry.</summary>
     [Fact]
     public async Task AirAsync_IdleGapLimitOfZero_PlaysLeadInBeforeEveryEntryAsync()

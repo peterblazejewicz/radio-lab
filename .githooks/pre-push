@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Blocks a push when a commit or annotated tag it sends holds a leak: an added line, a changed path or a message.
+# Each commit not yet on the remote is checked like pre-commit and commit-msg check it; a merge against each parent.
+set -u -o pipefail
+. "$(git rev-parse --show-toplevel)/.githooks/leak-scan.sh"
+hook=pre-push
+remote=$1
+
+: > "$tmp/commits"
+while read -r lref loid rref roid; do
+  case "$loid" in *[!0]*) ;; *) continue;; esac          # a deletion sends no content
+  printf '\001ref %s name\n%s\n' "$rref" "$rref" | add_text ""   # the ref name lands on the remote too
+  if [ "$(git cat-file -t "$loid")" = tag ]; then
+    { printf '\001tag %s message\n' "${lref#refs/tags/}"; git cat-file tag "$loid" | sed '1,/^$/d'; } | add_text "" ||
+      { echo "pre-push: cannot read the tag $lref"; fail=1; }
+  fi
+  # Only commits the remote does not have yet; a new ref, or an old one this clone has not fetched, is cut at the remote's known refs.
+  case "$roid" in *[!0]*) git cat-file -e "$roid^{commit}" 2>/dev/null && range=("$roid..$loid") || range=("$loid" --not "--remotes=$remote");;
+    *) range=("$loid" --not "--remotes=$remote");; esac
+  git rev-list "${range[@]}" >> "$tmp/commits" || { echo "pre-push: cannot list the commits of $lref"; fail=1; }
+done
+
+if [ -s "$tmp/commits" ]; then
+  sort -u -o "$tmp/commits" "$tmp/commits"
+  git -c core.quotePath=false diff-tree --stdin -m -r --root --raw -p -U0 --no-color --no-ext-diff < "$tmp/commits" | split_patch ||
+    { echo "pre-push: cannot read the commits"; fail=1; }
+  git log --no-walk=unsorted --stdin --format='%x01commit %H message%n%B' < "$tmp/commits" | add_text "" ||
+    { echo "pre-push: cannot read the commit messages"; fail=1; }
+  while IFS= read -r l; do
+    echo "pre-push: forbidden path: $l"; fail=1
+  done < <(grep -nE "$forbidden" "$tmp/paths" | hit_labels "$tmp/paths.labels")
+fi
+scan
+
+[ $fail -eq 0 ] || { echo "pre-push: blocked. Rewrite the commits before the push; do not use --no-verify."; exit 1; }
