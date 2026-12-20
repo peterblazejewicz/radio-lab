@@ -10,7 +10,7 @@ if git diff --cached --name-only --diff-filter=ACMR | grep -E "$forbidden"; then
 fi
 
 # 2. Added lines, per file.
-git diff --cached --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ -U0 --diff-filter=ACMR | split_patch
+git diff --cached --no-renames --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ -U0 --diff-filter=ACMR | split_patch
 scan
 
 # 3. A staged C# file with unstaged edits: the build and format checks read the working tree, so they would not check the staged copy.

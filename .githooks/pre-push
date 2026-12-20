@@ -9,6 +9,7 @@ remote=$1
 : > "$tmp/commits"
 while read -r lref loid rref roid; do
   case "$loid" in *[!0]*) ;; *) continue;; esac          # a deletion sends no content
+  printf '\001ref %s name\n%s\n' "$rref" "$rref" | add_text ""   # the ref name lands on the remote too
   if [ "$(git cat-file -t "$loid")" = tag ]; then
     { printf '\001tag %s message\n' "${lref#refs/tags/}"; git cat-file tag "$loid" | sed '1,/^$/d'; } | add_text "" ||
       { echo "pre-push: cannot read the tag $lref"; fail=1; }
