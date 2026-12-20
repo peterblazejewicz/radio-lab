@@ -55,6 +55,15 @@ internal sealed class DirectorTestHost : IDisposable
     /// <summary>The placeholder node name of the speaker sink in the test configuration.</summary>
     public const string SinkName = "test.speaker-sink:0";
 
+    /// <summary>The feed id of entry 0 of the test feed list, the first news feed.</summary>
+    public const string MainichiFeedId = "mainichi-en";
+
+    /// <summary>The source name of entry 0 of the test feed list.</summary>
+    public const string MainichiSourceName = "The Mainichi";
+
+    /// <summary>The own credit of entry 0 of the test feed list.</summary>
+    public const string MainichiOwnCredit = "Mainichi";
+
     /// <summary>A complete, valid configuration of the director host.</summary>
     /// <param name="stateRoot">The state root folder.</param>
     /// <param name="speechBaseUrl">The speech base URL.</param>
@@ -78,16 +87,20 @@ internal sealed class DirectorTestHost : IDisposable
         values[ProgrammeSettings.NewsBudgetKey] = "00:10:00";
         values[ProgrammeSettings.RunningOrderBudgetKey] = "00:03:00";
         values[ProgrammeSettings.PairsBudgetKey] = "00:01:00";
+        values[ProgrammeSettings.PodcastBudgetKey] = "00:01:00";
         values[ProgrammeSettings.PairPauseKey] = "00:00:03";
         values[ProgrammeSettings.MinimumLengthKey] = "00:02:00";
         values[ProgrammeSettings.EntryGapKey] = "00:00:00.5";
         values[ProgrammeSettings.SyncWaitKey] = "00:05:00";
         values[ProgrammeSettings.SyncPollIntervalKey] = "00:00:05";
-        values[FeedSettings.UrlKey] = "https://feed.example/rss";
         values[FeedSettings.RequestTimeoutKey] = "00:00:30";
         values[FeedSettings.RedirectLimitKey] = "5";
         values[FeedSettings.MaxBodyBytesKey] = "1048576";
-        values[FeedSettings.MaxItemAgeKey] = "1.12:00:00";
+        values[FeedSettings.JoinWindowKey] = "14.00:00:00";
+        AddFeedList(values);
+        values[PodcastSettings.MaxEnclosureBytesKey] = "16777216";
+        values[PodcastSettings.EnclosureRedirectLimitKey] = "3";
+        values[PodcastSettings.FitAllowanceKey] = "00:03:00";
         values[WriterSettings.ModeKey] = WriterSettings.LiveMode;
         values[WriterSettings.BaseUrlKey] = "http://127.0.0.1:18082/";
         values[WriterSettings.ApiKeyKey] = "unit-test-writer-api-key-0123456789";
@@ -102,7 +115,62 @@ internal sealed class DirectorTestHost : IDisposable
         values[PlayoutSettings.IdleGapLimitKey] = "00:00:02";
         values[PlayoutSettings.SpeechGainKey] = "0";
         values[PlayoutSettings.TatoebaGainKey] = "-9";
+        values[PlayoutSettings.PodcastGainKey] = "-9";
         return values;
+    }
+
+    /// <summary>
+    /// Adds a valid feed list on <c>example</c> hosts: the first news feed with the wire drop, the second news feed with the enabled
+    /// flag, and the podcast feed. Its terms date is the start of the default fake clock, so it is not after today on any test clock.
+    /// </summary>
+    private static void AddFeedList(Dictionary<string, string?> values)
+    {
+        values[FeedListSettings.Key(0, FeedListSettings.IdField)] = MainichiFeedId;
+        values[FeedListSettings.Key(0, FeedListSettings.UrlField)] = "https://feed.example/rss";
+        values[FeedListSettings.Key(0, FeedListSettings.SourceNameField)] = MainichiSourceName;
+        values[FeedListSettings.Key(0, FeedListSettings.RoleField)] = FeedListSettings.NewsRole;
+        values[FeedListSettings.Key(0, FeedListSettings.MaxItemAgeField)] = "1.12:00:00";
+        values[FeedListSettings.Key(0, FeedListSettings.IntervalField)] = "03:00:00";
+        values[FeedListSettings.Key(0, FeedListSettings.WireDropField)] = "true";
+        values[FeedListSettings.Key(0, FeedListSettings.OwnCreditField)] = MainichiOwnCredit;
+        values[FeedListSettings.Key(1, FeedListSettings.IdField)] = "nippon-en";
+        values[FeedListSettings.Key(1, FeedListSettings.UrlField)] = "https://news.example/rss";
+        values[FeedListSettings.Key(1, FeedListSettings.SourceNameField)] = "nippon.com";
+        values[FeedListSettings.Key(1, FeedListSettings.RoleField)] = FeedListSettings.NewsRole;
+        values[FeedListSettings.Key(1, FeedListSettings.MaxItemAgeField)] = "7.00:00:00";
+        values[FeedListSettings.Key(1, FeedListSettings.IntervalField)] = "12:00:00";
+        values[FeedListSettings.Key(1, FeedListSettings.WireDropField)] = "false";
+        values[FeedListSettings.Key(1, FeedListSettings.EnabledField)] = "true";
+        values[FeedListSettings.Key(2, FeedListSettings.IdField)] = "radio-podcast-en";
+        values[FeedListSettings.Key(2, FeedListSettings.UrlField)] = "https://podcast.example/feed.xml";
+        values[FeedListSettings.Key(2, FeedListSettings.SourceNameField)] = "Example Radio";
+        values[FeedListSettings.Key(2, FeedListSettings.RoleField)] = FeedListSettings.PodcastRole;
+        values[FeedListSettings.Key(2, FeedListSettings.MaxItemAgeField)] = "06:00:00";
+        values[FeedListSettings.Key(2, FeedListSettings.FetchLeadField)] = "00:30:00";
+        values[FeedListSettings.Key(2, FeedListSettings.EnclosureHostsField) + ":0"] = "media.example";
+        values[FeedListSettings.Key(2, FeedListSettings.ShowTitleField)] = "Example Show";
+        values[FeedListSettings.Key(2, FeedListSettings.PublisherField)] = "Example Publisher";
+        values[FeedListSettings.Key(2, FeedListSettings.CreditField)] = "Example credit line";
+        values[FeedListSettings.Key(2, FeedListSettings.PublisherLinkField)] = "https://publisher.example/show";
+        values[FeedListSettings.Key(2, FeedListSettings.TermsCheckedOnField)] = "2000-01-01";
+    }
+
+    /// <summary>
+    /// Sets the URL of feed list entry 0 and removes every other entry, so a host that runs the source service fetches only that
+    /// feed.
+    /// </summary>
+    /// <param name="values">The configuration values.</param>
+    /// <param name="url">The feed URL of entry 0.</param>
+    public static void ServeOnlyFirstFeed(IDictionary<string, string?> values, Uri url)
+    {
+        const string Entries = FeedListSettings.FeedsKey + ":";
+        const string First = FeedListSettings.FeedsKey + ":0:";
+        foreach (string key in values.Keys.Where(k => k.StartsWith(Entries, StringComparison.Ordinal) && !k.StartsWith(First, StringComparison.Ordinal)).ToList())
+        {
+            values.Remove(key);
+        }
+
+        values[FeedListSettings.Key(0, FeedListSettings.UrlField)] = url.ToString();
     }
 
     /// <summary>

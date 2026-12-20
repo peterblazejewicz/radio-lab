@@ -13,8 +13,8 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
-/// <c>Select</c>: writes the programme window to the shared scope, then sends the stored items
-/// that are the feed's own, not repeated, not older than <c>Feed:MaxItemAge</c> and not aired, newest first, at most
+/// <c>Select</c>: writes the programme window to the shared scope, then sends the stored items of the first news feed that are
+/// not repeated, not older than its <c>MaxItemAge</c>, not aired and, with its wire drop on, the feed's own, newest first, at most
 /// <see cref="MaxItems"/>. A stopped source and every exception send an empty list.
 /// </summary>
 internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
@@ -32,7 +32,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
     private readonly Regex _ownCredit;
     private readonly AsRunReader _asRun;
     private readonly FetchStateStore _fetchState;
-    private readonly IOptions<FeedSettings> _settings;
+    private readonly FeedDefinition _feed;
     private readonly TimeProvider _time;
     private readonly ILogger<SelectExecutor> _logger;
 
@@ -42,7 +42,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
     /// <param name="wireCredits">The wire list.</param>
     /// <param name="asRun">The as-run reader (the aired set).</param>
     /// <param name="fetchState">The fetch state of the feed host (the stop reason).</param>
-    /// <param name="settings">The feed settings.</param>
+    /// <param name="feeds">The feed list.</param>
     /// <param name="time">The clock of the age check.</param>
     /// <param name="logger">The logger.</param>
     public SelectExecutor(
@@ -51,17 +51,17 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
         WireCredits wireCredits,
         AsRunReader asRun,
         FetchStateStore fetchState,
-        IOptions<FeedSettings> settings,
+        IOptions<FeedListSettings> feeds,
         TimeProvider time,
         ILogger<SelectExecutor> logger)
         : base(id)
     {
         this._store = store;
+        this._feed = feeds.Value.Feeds.First(f => f.Role == FeedRole.News);
         this._wire = WholeWords(wireCredits.Credits);
-        this._ownCredit = WholeWords([MainichiFeed.OwnCredit]);
+        this._ownCredit = WholeWords(this._feed.OwnCredit is { } ownCredit ? [ownCredit] : []);
         this._asRun = asRun;
         this._fetchState = fetchState;
-        this._settings = settings;
         this._time = time;
         this._logger = logger;
     }
@@ -72,7 +72,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
         try
         {
             await context.QueueStateUpdateAsync(ProgrammeWindow.StateKey, message, ProgrammeWindow.ScopeName, cancellationToken).ConfigureAwait(false);
-            FeedSettings feed = this._settings.Value;
+            FeedDefinition feed = this._feed;
             FetchState? state = await this._fetchState.ReadAsync(feed.Url.Host, cancellationToken).ConfigureAwait(false);
             if (state?.StopReason is { } stopReason)
             {
@@ -80,7 +80,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
                 return new SelectedItems([]);
             }
 
-            IReadOnlyList<FeedItem> items = await this._store.LatestItemsAsync(MainichiFeed.FeedId, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<FeedItem> items = await this._store.LatestItemsAsync(feed.Id, cancellationToken).ConfigureAwait(false);
             // A scheduled programme drops the aired items (what scheduled programmes played). A development run drops none: it
             // puts the items that no run has played first and re-airs the others after them. The set is a filter in the one
             // case and a sort key in the other; in a scheduled run no kept item is in it, so the sort keeps the order.
@@ -92,7 +92,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
                 seen.Add(i.ItemId)
                 && (i.PublishedAt ?? i.FetchedAt) >= oldest
                 && (development || !playedBefore.Contains(i.ItemId))
-                && !this.IsWireCopy(i))];
+                && !(feed.WireDrop && this.IsWireCopy(i)))];
             return new SelectedItems([.. kept.OrderBy(i => playedBefore.Contains(i.ItemId)).ThenByDescending(i => i.PublishedAt ?? i.FetchedAt).Take(MaxItems)]);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

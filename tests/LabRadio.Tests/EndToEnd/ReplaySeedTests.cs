@@ -48,7 +48,7 @@ public sealed class ReplaySeedTests : IDisposable
 
         // Assert
         Assert.Equal(3, seeded.Count);
-        IReadOnlyList<FeedItem> stored = await new ItemStore(paths, new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).LatestItemsAsync(MainichiFeed.FeedId, TestContext.Current.CancellationToken);
+        IReadOnlyList<FeedItem> stored = await new ItemStore(paths, new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).LatestItemsAsync(DirectorTestHost.MainichiFeedId, TestContext.Current.CancellationToken);
         Assert.Equal(seeded, stored);
         Assert.All(stored, item => Assert.Equal(s_now, item.FetchedAt));
         IReadOnlyDictionary<string, ReplayRecord> records = new ReplayCorpus(paths, NullLogger<ReplayCorpus>.Instance).Load();

@@ -76,7 +76,7 @@ public sealed class ItemStoreTests : IDisposable
         ItemStore store = this.CreateStore();
 
         // Act
-        FeedItem? item = await store.GetItemAsync("https://feed.example/a", TestContext.Current.CancellationToken);
+        FeedItem? item = await store.GetItemAsync(FeedId, "https://feed.example/a", TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Null(item);
@@ -175,8 +175,8 @@ public sealed class ItemStoreTests : IDisposable
         await store.MergeAsync(FeedId, [Item("a", "First title")], TestContext.Current.CancellationToken);
 
         // Act
-        FeedItem? known = await store.GetItemAsync("https://feed.example/a", TestContext.Current.CancellationToken);
-        FeedItem? unknown = await store.GetItemAsync("https://feed.example/z", TestContext.Current.CancellationToken);
+        FeedItem? known = await store.GetItemAsync(FeedId, "https://feed.example/a", TestContext.Current.CancellationToken);
+        FeedItem? unknown = await store.GetItemAsync(FeedId, "https://feed.example/z", TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal("First title", known?.Title);

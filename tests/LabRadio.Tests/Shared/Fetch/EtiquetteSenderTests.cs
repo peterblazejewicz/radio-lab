@@ -8,10 +8,11 @@ using LabRadio.Director.Host.Source;
 using LabRadio.Shared.Fetch;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Shared.Fetch;
 
-/// <summary>The shared sender against the fake feed server on a fake clock: redirects by hand, the size cap, the timeout and the hook.</summary>
+/// <summary>The shared sender against the fake feed and clip servers on a fake clock: redirects by hand, the hop predicate, the size cap, the timeout, the hooks, the sink and the header check.</summary>
 public sealed class EtiquetteSenderTests
 {
     private const string Agent = "LabRadio/1.2.3";
@@ -23,6 +24,10 @@ public sealed class EtiquetteSenderTests
     private const string ExtraHeader = "x-extra";
     private const string ExtraValue = "extra-value";
     private const string HookError = "hook failed";
+    private const string LoopbackIp = "127.0.0.1";
+    private const string Localhost = "localhost";
+    private const string Mpeg = "audio/mpeg";
+    private const string PlainText = "text/plain";
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(20);
 
@@ -45,7 +50,7 @@ public sealed class EtiquetteSenderTests
         EtiquetteSender sender = Sender(services, time, redirectLimit, maxBodyBytes: 1024);
 
         // Act
-        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], (_, _) => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(expectedFailure, exchange.Failure);
@@ -71,7 +76,7 @@ public sealed class EtiquetteSenderTests
         EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 1024);
 
         // Act
-        await sender.SendAsync(new Uri(server.BaseUrl, First), [new KeyValuePair<string, string>(ExtraHeader, ExtraValue)], _ => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
+        await sender.SendAsync(new Uri(server.BaseUrl, First), [new KeyValuePair<string, string>(ExtraHeader, ExtraValue)], (_, _) => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal([First, Second], server.Requests.Select(r => r.Path));
@@ -96,7 +101,7 @@ public sealed class EtiquetteSenderTests
         EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 1024);
 
         // Act
-        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], (_, _) => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal("redirect_refused", exchange.Failure);
@@ -119,7 +124,7 @@ public sealed class EtiquetteSenderTests
         EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 100);
 
         // Act
-        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], (_, _) => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(expectedFailure, exchange.Failure);
@@ -144,7 +149,7 @@ public sealed class EtiquetteSenderTests
         EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 100);
 
         // Act
-        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], (_, _) => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(expectedFailure, exchange.Failure);
@@ -170,7 +175,7 @@ public sealed class EtiquetteSenderTests
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         server.Script(First, FeedAnswer.Text(Body) with { Hold = release.Task });
         EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 1024);
-        Task<FetchExchange> send = sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
+        Task<FetchExchange> send = sender.SendAsync(new Uri(server.BaseUrl, First), [], (_, _) => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Act
         await time.AdvanceTimerAsync(s_timeout);
@@ -196,7 +201,7 @@ public sealed class EtiquetteSenderTests
         server.Script(Second, FeedAnswer.Text(Body));
         EtiquetteSender sender = Sender(services, time, redirectLimit: 5, maxBodyBytes: 1024);
         List<int> seen = [];
-        Task<bool> Hook(CancellationToken token)
+        Task<bool> Hook(Uri next, CancellationToken token)
         {
             seen.Add(server.Requests.Count);
             return Task.FromResult(true);
@@ -227,7 +232,7 @@ public sealed class EtiquetteSenderTests
         int calls = 0;
 
         // Act
-        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], _ => Task.FromResult(calls++ < allowed), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.BaseUrl, First), [], (_, _) => Task.FromResult(calls++ < allowed), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(exchange.Refused);
@@ -250,7 +255,7 @@ public sealed class EtiquetteSenderTests
         Task<FetchExchange> send = sender.SendAsync(
             new Uri(server.BaseUrl, First),
             [],
-            _ => Task.FromResult(true),
+            (_, _) => Task.FromResult(true),
             (_, _) =>
             {
                 afterCalls++;
@@ -287,7 +292,7 @@ public sealed class EtiquetteSenderTests
         Exception? thrown = await Record.ExceptionAsync(() => sender.SendAsync(
             new Uri(server.BaseUrl, First),
             [],
-            _ => Task.FromResult(true),
+            (_, _) => Task.FromResult(true),
             (_, _) => throw new InvalidOperationException(HookError),
             TestContext.Current.CancellationToken));
 
@@ -295,6 +300,251 @@ public sealed class EtiquetteSenderTests
         Assert.Equal(HookError, Assert.IsType<InvalidOperationException>(thrown).Message);
         Assert.Single(server.Requests);
     }
+
+    /// <summary>
+    /// A hop to another host of one fake server: with no predicate it is refused as before; a predicate that admits a hop from the
+    /// loopback IP to <c>localhost</c> follows that hop and refuses the hop back, each refusal before any request to the other host.
+    /// </summary>
+    /// <param name="withPredicate">Whether the predicate is given.</param>
+    /// <param name="startOnLocalhost">True to start on <c>localhost</c> and hop to the loopback IP, false for the reverse.</param>
+    /// <param name="expectedFailure">The failure, or null when the hop is followed.</param>
+    /// <param name="expectedRequests">The number of requests sent.</param>
+    [Theory]
+    [InlineData(false, false, "redirect_refused", 1)]
+    [InlineData(true, false, null, 2)]
+    [InlineData(true, true, "redirect_refused", 1)]
+    public async Task SendAsync_HopToAnotherHost_IsFollowedOnlyWhenThePredicateAdmitsItAsync(bool withPredicate, bool startOnLocalhost, string? expectedFailure, int expectedRequests)
+    {
+        // Arrange
+        FakeTimeProvider time = new(s_start);
+        using FakeClipServer server = await FakeClipServer.StartAsync(time, TestContext.Current.CancellationToken);
+        using ServiceProvider services = Services(server);
+        Uri from = startOnLocalhost ? server.LocalhostOrigin : server.Origin;
+        Uri to = startOnLocalhost ? server.Origin : server.LocalhostOrigin;
+        server.Script(First, ClipAnswer.Redirect(new Uri(to, Second).ToString()));
+        server.Script(Second, ClipAnswer.Text(Body));
+        Func<Uri, Uri, bool>? hopAllowed = withPredicate ? (f, t) => f.Host == LoopbackIp && t.Host == Localhost : null;
+        EtiquetteSender sender = Sender(services, time, maxBodyBytes: 1024);
+
+        // Act
+        FetchExchange exchange = await sender.SendAsync(new Uri(from, First), [], (_, _) => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken, hopAllowed);
+
+        // Assert
+        Assert.Equal(expectedFailure, exchange.Failure);
+        Assert.Equal(new[] { from.Authority, to.Authority }.Take(expectedRequests), server.Requests.Select(r => r.Header("host")));
+        if (expectedFailure is null)
+        {
+            Assert.Equal(Body, Encoding.UTF8.GetString(exchange.Body!));
+        }
+    }
+
+    /// <summary>The before-request hook receives the URI about to be sent, each hop included, before that request is sent.</summary>
+    [Fact]
+    public async Task SendAsync_BeforeRequestHook_ReceivesEachUriAboutToBeSentAsync()
+    {
+        // Arrange
+        FakeTimeProvider time = new(s_start);
+        using FakeClipServer server = await FakeClipServer.StartAsync(time, TestContext.Current.CancellationToken);
+        using ServiceProvider services = Services(server);
+        server.Script(First, ClipAnswer.Redirect(new Uri(server.LocalhostOrigin, Second).ToString()));
+        server.Script(Second, ClipAnswer.Redirect(Third));
+        server.Script(Third, ClipAnswer.Text(Body));
+        EtiquetteSender sender = Sender(services, time, maxBodyBytes: 1024);
+        List<(Uri Next, int Sent)> seen = [];
+        Task<bool> Hook(Uri next, CancellationToken token)
+        {
+            seen.Add((next, server.Requests.Count));
+            return Task.FromResult(true);
+        }
+
+        // Act
+        await sender.SendAsync(new Uri(server.Origin, First), [], Hook, (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken, (_, t) => t.Host == Localhost);
+
+        // Assert
+        Assert.Equal([new Uri(server.Origin, First), new Uri(server.LocalhostOrigin, Second), new Uri(server.LocalhostOrigin, Third)], seen.Select(s => s.Next));
+        Assert.Equal([0, 1, 2], seen.Select(s => s.Sent));
+    }
+
+    /// <summary>With a sink the body bytes go to the sink, not into the exchange.</summary>
+    [Fact]
+    public async Task SendAsync_Sink_ReceivesTheBodyBytesAsync()
+    {
+        // Arrange
+        FakeTimeProvider time = new(s_start);
+        using FakeClipServer server = await FakeClipServer.StartAsync(time, TestContext.Current.CancellationToken);
+        using ServiceProvider services = Services(server);
+        ClipAnswer clip = ClipAnswer.Clip();
+        server.Script(First, clip);
+        EtiquetteSender sender = Sender(services, time, maxBodyBytes: clip.Body!.Length);
+        using MemoryStream sink = new();
+
+        // Act
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.Origin, First), [], (_, _) => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken, sink: sink);
+
+        // Assert
+        Assert.Null(exchange.Failure);
+        Assert.Equal(HttpStatusCode.OK, exchange.Status);
+        Assert.Equal(Mpeg, exchange.ContentType);
+        Assert.Null(exchange.Body);
+        Assert.Equal(clip.Body, sink.ToArray());
+    }
+
+    /// <summary>A header check that refuses the content type ends the exchange before the body: nothing reaches the sink.</summary>
+    [Fact]
+    public async Task SendAsync_HeaderCheckRefusesTheContentType_StopsBeforeTheBodyAsync()
+    {
+        // Arrange
+        FakeTimeProvider time = new(s_start);
+        using FakeClipServer server = await FakeClipServer.StartAsync(time, TestContext.Current.CancellationToken);
+        using ServiceProvider services = Services(server);
+        server.Script(First, ClipAnswer.Text(Body));
+        EtiquetteSender sender = Sender(services, time, maxBodyBytes: 1024);
+        using MemoryStream sink = new();
+
+        // Act
+        FetchExchange exchange = await sender.SendAsync(
+            new Uri(server.Origin, First),
+            [],
+            (_, _) => Task.FromResult(true),
+            (_, _) => Task.CompletedTask,
+            TestContext.Current.CancellationToken,
+            sink: sink,
+            acceptHeaders: r => r.Content.Headers.ContentType?.MediaType == Mpeg);
+
+        // Assert
+        Assert.Equal("headers_refused", exchange.Failure);
+        Assert.Equal(HttpStatusCode.OK, exchange.Status);
+        Assert.Equal(PlainText, exchange.ContentType);
+        Assert.Equal(0, sink.Length);
+    }
+
+    /// <summary>A header check that accepts the answer lets the body reach the sink whole.</summary>
+    [Fact]
+    public async Task SendAsync_HeaderCheckAccepts_SinkReceivesTheWholeBodyAsync()
+    {
+        // Arrange
+        FakeTimeProvider time = new(s_start);
+        using FakeClipServer server = await FakeClipServer.StartAsync(time, TestContext.Current.CancellationToken);
+        using ServiceProvider services = Services(server);
+        ClipAnswer clip = ClipAnswer.Clip();
+        server.Script(First, clip);
+        EtiquetteSender sender = Sender(services, time, maxBodyBytes: clip.Body!.Length);
+        using MemoryStream sink = new();
+
+        // Act
+        FetchExchange exchange = await sender.SendAsync(
+            new Uri(server.Origin, First),
+            [],
+            (_, _) => Task.FromResult(true),
+            (_, _) => Task.CompletedTask,
+            TestContext.Current.CancellationToken,
+            sink: sink,
+            acceptHeaders: r => r.Content.Headers.ContentType?.MediaType == Mpeg);
+
+        // Assert
+        Assert.Null(exchange.Failure);
+        Assert.Equal(clip.Body, sink.ToArray());
+    }
+
+    /// <summary>A 404 answer is not checked: the header check is not called and the answer flows as for a call without a check.</summary>
+    [Fact]
+    public async Task SendAsync_NotFoundWithHeaderCheck_DoesNotCallTheCheckAsync()
+    {
+        // Arrange
+        FakeTimeProvider time = new(s_start);
+        using FakeClipServer server = await FakeClipServer.StartAsync(time, TestContext.Current.CancellationToken);
+        using ServiceProvider services = Services(server);
+        server.Script(First, ClipAnswer.Status((int)HttpStatusCode.NotFound));
+        EtiquetteSender sender = Sender(services, time, maxBodyBytes: 1024);
+        int checks = 0;
+
+        // Act
+        FetchExchange exchange = await sender.SendAsync(
+            new Uri(server.Origin, First),
+            [],
+            (_, _) => Task.FromResult(true),
+            (_, _) => Task.CompletedTask,
+            TestContext.Current.CancellationToken,
+            acceptHeaders: _ =>
+            {
+                checks++;
+                return false;
+            });
+
+        // Assert
+        Assert.Equal(0, checks);
+        Assert.Null(exchange.Failure);
+        Assert.Equal(HttpStatusCode.NotFound, exchange.Status);
+    }
+
+    /// <summary>The hop predicate gets the URI that the redirect leaves as its first argument and the redirect target as its second, on every hop.</summary>
+    [Fact]
+    public async Task SendAsync_TwoHops_PredicateSeesTheHopBeingLeftAsync()
+    {
+        // Arrange
+        FakeTimeProvider time = new(s_start);
+        using FakeClipServer server = await FakeClipServer.StartAsync(time, TestContext.Current.CancellationToken);
+        using ServiceProvider services = Services(server);
+        server.Script(First, ClipAnswer.Redirect(new Uri(server.LocalhostOrigin, Second).ToString()));
+        server.Script(Second, ClipAnswer.Redirect(Third));
+        server.Script(Third, ClipAnswer.Text(Body));
+        EtiquetteSender sender = Sender(services, time, maxBodyBytes: 1024);
+        List<(Uri From, Uri To)> seen = [];
+        bool Predicate(Uri from, Uri to)
+        {
+            seen.Add((from, to));
+            return true;
+        }
+
+        // Act
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.Origin, First), [], (_, _) => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken, Predicate);
+
+        // Assert
+        Assert.Null(exchange.Failure);
+        Assert.Equal([new Uri(server.Origin, First), new Uri(server.LocalhostOrigin, Second)], seen.Select(s => s.From));
+        Assert.Equal([new Uri(server.LocalhostOrigin, Second), new Uri(server.LocalhostOrigin, Third)], seen.Select(s => s.To));
+    }
+
+    /// <summary>
+    /// With a sink and a cap of 100 bytes: a stated <c>Content-Length</c> of 101 is refused before the body, nothing in the sink; a
+    /// body of 101 bytes without a stated length is cut at the 101st byte, the sink holding the first 100; a body of 100 is read whole.
+    /// </summary>
+    /// <param name="bodyBytes">The body length.</param>
+    /// <param name="chunked">Whether the body is sent without <c>Content-Length</c>.</param>
+    /// <param name="expectedFailure">The failure, or null when the body is read.</param>
+    /// <param name="expectedSinkBytes">The bytes in the sink.</param>
+    [Theory]
+    [InlineData(101, false, "body_too_large", 0)]
+    [InlineData(101, true, "body_too_large", 100)]
+    [InlineData(100, true, null, 100)]
+    public async Task SendAsync_SinkBodyOverTheCap_IsRefusedAsync(int bodyBytes, bool chunked, string? expectedFailure, int expectedSinkBytes)
+    {
+        // Arrange
+        FakeTimeProvider time = new(s_start);
+        using FakeClipServer server = await FakeClipServer.StartAsync(time, TestContext.Current.CancellationToken);
+        using ServiceProvider services = Services(server);
+        server.Script(First, new ClipAnswer(Body: new byte[bodyBytes], Chunked: chunked));
+        EtiquetteSender sender = Sender(services, time, maxBodyBytes: 100);
+        using MemoryStream sink = new();
+
+        // Act
+        FetchExchange exchange = await sender.SendAsync(new Uri(server.Origin, First), [], (_, _) => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken, sink: sink);
+
+        // Assert
+        Assert.Equal(expectedFailure, exchange.Failure);
+        Assert.Equal(expectedSinkBytes, sink.Length);
+    }
+
+    private static ServiceProvider Services(FakeClipServer server)
+    {
+        ServiceCollection services = new();
+        DirectorApp.AddFeedClient(services);
+        server.PinClipClient(services, FetchEtiquette.HttpClientName);
+        return services.BuildServiceProvider();
+    }
+
+    private static EtiquetteSender Sender(ServiceProvider services, TimeProvider time, int maxBodyBytes) =>
+        new(services.GetRequiredService<IHttpClientFactory>().CreateClient(FetchEtiquette.HttpClientName), time, Agent, 5, maxBodyBytes, s_timeout);
 
     private static ServiceProvider Services(FakeFeedServer server)
     {

@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
@@ -48,6 +49,28 @@ public sealed class SelectFilterTests : IDisposable
 
         // Act
         SelectedItems selected = await this.SelectAsync();
+
+        // Assert
+        Assert.Equal(kept ? 1 : 0, selected.Items.Count);
+    }
+
+    /// <summary>With the wire drop off on the feed, a wire-credited item is kept; with it on, the same item is dropped.</summary>
+    /// <param name="wireDrop">The wire drop setting of the news feed.</param>
+    /// <param name="kept">Whether the item is kept.</param>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task HandleAsync_WireDropSetting_DecidesWhetherWireCopyIsDroppedAsync(bool wireDrop, bool kept)
+    {
+        // Arrange
+        await this.StoreAsync(Item("a", "Ferry service to the islands resumes", "HARBORTON (Kyodo) -- Ferry service resumed on"));
+        SelectExecutor select = TestSelect.Create(
+            this._stateRoot,
+            new FakeTimeProvider(s_now),
+            v => v[FeedListSettings.Key(0, FeedListSettings.WireDropField)] = wireDrop ? "true" : "false");
+
+        // Act
+        SelectedItems selected = await select.HandleAsync(s_start, new FakeWorkflowContext(), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(kept ? 1 : 0, selected.Items.Count);
@@ -107,7 +130,7 @@ public sealed class SelectFilterTests : IDisposable
         Assert.Equal(["First title", "Third title"], selected.Items.Select(i => i.Title));
     }
 
-    /// <summary>Items over <c>Feed:MaxItemAge</c> (36 h) from <c>published_at</c>, else <c>fetched_at</c>, are dropped; at the age they are kept.</summary>
+    /// <summary>Items over the feed's <c>MaxItemAge</c> (36 h) from <c>published_at</c>, else <c>fetched_at</c>, are dropped; at the age they are kept.</summary>
     [Fact]
     public async Task HandleAsync_ItemAge_DropsItemsOverTheLimitAsync()
     {

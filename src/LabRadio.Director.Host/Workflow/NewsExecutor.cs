@@ -29,6 +29,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="phrases">The phrase index.</param>
 /// <param name="lastGood">The last-good-bulletin store and the one fallback function.</param>
 /// <param name="programme">The programme settings.</param>
+/// <param name="feeds">The feed list: the first news feed gives the attribution and the stored source name.</param>
 /// <param name="writerSettings">The writer settings: the health wait runs in <c>live</c> mode only.</param>
 /// <param name="time">The clock of the news budget and the time stamps.</param>
 /// <param name="logger">The logger.</param>
@@ -44,6 +45,7 @@ internal sealed class NewsExecutor(
     PhraseIndex phrases,
     LastGoodBulletinStore lastGood,
     IOptions<ProgrammeSettings> programme,
+    IOptions<FeedListSettings> feeds,
     IOptions<WriterSettings> writerSettings,
     TimeProvider time,
     ILogger<NewsExecutor> logger) : Executor<SelectedItems, SegmentResult>(id)
@@ -56,6 +58,7 @@ internal sealed class NewsExecutor(
 
     private readonly ProgrammeSettings _programme = programme.Value;
     private readonly WriterSettings _writer = writerSettings.Value;
+    private readonly FeedDefinition _feed = feeds.Value.Feeds.First(f => f.Role == FeedRole.News);
 
     /// <inheritdoc/>
     public override async ValueTask<SegmentResult> HandleAsync(SelectedItems message, IWorkflowContext context, CancellationToken cancellationToken = default)
@@ -201,7 +204,7 @@ internal sealed class NewsExecutor(
         (EntryKind Kind, string Text)[] lines =
         [
             (EntryKind.DateLine, DateLine.For(bulletin.Window!.StartAt, this._programme.TimeZone)),
-            (EntryKind.Attribution, DateLine.Attribution),
+            (EntryKind.Attribution, DateLine.Attribution(this._feed.SourceName)),
         ];
         foreach ((EntryKind kind, string text) in lines)
         {
@@ -237,7 +240,7 @@ internal sealed class NewsExecutor(
                     time.GetUtcNow(),
                     window.ProgrammeId,
                     bulletin.Entries[0].DisplayText,
-                    MainichiFeed.SourceName,
+                    this._feed.SourceName,
                     [.. bulletin.Texts],
                     [.. bulletin.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds)],
                     [.. bulletin.Entries]),

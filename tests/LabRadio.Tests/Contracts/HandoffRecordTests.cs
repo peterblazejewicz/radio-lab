@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using LabRadio.Contracts;
+using LabRadio.Shared.Storage;
 
 namespace LabRadio.Tests.Contracts;
 
@@ -197,6 +198,11 @@ public sealed class HandoffRecordTests
     [InlineData(SegmentReason.PoolUnavailable, "\"pool_unavailable\"")]
     [InlineData(SegmentReason.NoCandidates, "\"no_candidates\"")]
     [InlineData(SegmentReason.EnglishFailed, "\"english_failed\"")]
+    [InlineData(SegmentReason.NoEpisode, "\"no_episode\"")]
+    [InlineData(SegmentReason.EpisodeTooLong, "\"episode_too_long\"")]
+    [InlineData(SegmentReason.SourceStopped, "\"source_stopped\"")]
+    [InlineData(SegmentReason.DownloadFailed, "\"download_failed\"")]
+    [InlineData(SegmentReason.EpisodeUnreadable, "\"episode_unreadable\"")]
     public void SegmentReason_EachValue_HasContractText(SegmentReason reason, string expected)
     {
         // Arrange
@@ -213,6 +219,7 @@ public sealed class HandoffRecordTests
     [Theory]
     [InlineData(SegmentKind.News, "\"news\"")]
     [InlineData(SegmentKind.Pairs, "\"pairs\"")]
+    [InlineData(SegmentKind.Podcast, "\"podcast\"")]
     public void SegmentKind_EachValue_HasContractText(SegmentKind kind, string expected)
     {
         // Arrange
@@ -293,6 +300,8 @@ public sealed class HandoffRecordTests
     [InlineData(EntryKind.Programme, "\"programme\"")]
     [InlineData(EntryKind.PairJapanese, "\"pair_japanese\"")]
     [InlineData(EntryKind.PairEnglish, "\"pair_english\"")]
+    [InlineData(EntryKind.Link, "\"link\"")]
+    [InlineData(EntryKind.Episode, "\"episode\"")]
     public void EntryKind_EachValue_HasContractText(EntryKind kind, string expected)
     {
         // Arrange
@@ -400,5 +409,93 @@ public sealed class HandoffRecordTests
 
         // Assert
         Assert.IsType<JsonException>(ex);
+    }
+
+    /// <summary>The members that the podcast adds are the last of their enums, so no earlier value changes.</summary>
+    [Fact]
+    public void Enums_PodcastMembers_AreTheLastOfEachEnum()
+    {
+        // Arrange
+        // Act
+        SegmentKind[] kinds = Enum.GetValues<SegmentKind>();
+        EntryKind[] entryKinds = Enum.GetValues<EntryKind>();
+        SegmentReason[] reasons = Enum.GetValues<SegmentReason>();
+
+        // Assert
+        Assert.Equal(SegmentKind.Podcast, kinds[^1]);
+        Assert.Equal([EntryKind.Link, EntryKind.Episode], entryKinds[^2..]);
+        Assert.Equal(
+            [SegmentReason.NoEpisode, SegmentReason.EpisodeTooLong, SegmentReason.SourceStopped, SegmentReason.DownloadFailed, SegmentReason.EpisodeUnreadable],
+            reasons[^5..]);
+    }
+
+    /// <summary>A ready podcast result with one episode entry round-trips with the publisher link.</summary>
+    [Fact]
+    public void SegmentResult_PodcastReady_RoundTripsWithThePublisherLink()
+    {
+        // Arrange
+        const string Expected = """{"kind":"podcast","status":"ready","reason":null,"entries":[{"kind":"episode","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":659.3,"display_text":"Invented Show: Invented episode","credit":"Invented credit line","ref_ids":["https://podcast.example/episodes/0001"],"publisher_link":"https://podcast.example/"}]}""";
+
+        // Act
+        SegmentResult result = JsonSerializer.Deserialize<SegmentResult>(Expected, StateJson.Options)!;
+        string json = JsonSerializer.Serialize(result, RecordJson.Options);
+
+        // Assert
+        Assert.Equal((SegmentKind.Podcast, SegmentStatus.Ready, EntryKind.Episode), (result.Kind, result.Status, result.Entries[0].Kind));
+        Assert.Equal("https://podcast.example/", result.Entries[0].PublisherLink);
+        Assert.Equal(Expected, json);
+    }
+
+    /// <summary>An omitted podcast result with a reason and no entry round-trips.</summary>
+    [Fact]
+    public void SegmentResult_PodcastOmitted_RoundTripsWithItsReason()
+    {
+        // Arrange
+        const string Expected = """{"kind":"podcast","status":"omitted","reason":"episode_too_long","entries":[]}""";
+
+        // Act
+        SegmentResult result = JsonSerializer.Deserialize<SegmentResult>(Expected, StateJson.Options)!;
+        string json = JsonSerializer.Serialize(result, RecordJson.Options);
+
+        // Assert
+        Assert.Equal((SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.EpisodeTooLong), (result.Kind, result.Status, result.Reason));
+        Assert.Empty(result.Entries);
+        Assert.Equal(Expected, json);
+    }
+
+    /// <summary>A running order with the link and episode entries of a pairs unit and a podcast unit round-trips; a link entry carries no publisher link.</summary>
+    [Fact]
+    public void RunningOrder_LinkAndEpisodeEntries_RoundTripWithThePublisherLinkOnTheEpisodeOnly()
+    {
+        // Arrange
+        const string Expected = """{"programme_id":"2026-12-20","start_at":"2026-12-20T07:00:00+00:00","hard_out_at":"2026-12-20T22:00:00+00:00","entries":[{"index":5,"unit":2,"kind":"link","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":2.4,"gap_after":0.5,"gain_db":0,"display_text":"Now, five sentences in Japanese.","credit":null,"ref_ids":[]},{"index":16,"unit":3,"kind":"link","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":3.6,"gap_after":0.5,"gain_db":0,"display_text":"And now, Invented Show, from Invented Publisher.","credit":null,"ref_ids":[]},{"index":17,"unit":3,"kind":"episode","audio_key":"fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210","seconds":659.3,"gap_after":0.5,"gain_db":-9,"display_text":"Invented Show: Invented episode","credit":"Invented credit line","ref_ids":["https://podcast.example/episodes/0001"],"publisher_link":"https://podcast.example/"},{"index":18,"unit":4,"kind":"sign_off","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":4.1,"gap_after":0,"gain_db":0,"display_text":"This is Lab Radio. That is the end of today\u0027s programme.","credit":null,"ref_ids":[]}]}""";
+
+        // Act
+        RunningOrder order = JsonSerializer.Deserialize<RunningOrder>(Expected, StateJson.Options)!;
+        string json = JsonSerializer.Serialize(order, RecordJson.Options);
+
+        // Assert
+        Assert.Equal([EntryKind.Link, EntryKind.Link, EntryKind.Episode, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
+        Assert.Equal([null, null, "https://podcast.example/", null], order.Entries.Select(e => e.PublisherLink));
+        Assert.Equal(Expected, json);
+    }
+
+    /// <summary>A segment entry and a running-order entry without a publisher link read it as null.</summary>
+    [Fact]
+    public void PublisherLink_AbsentOnEntries_ReadsAsNull()
+    {
+        // Arrange
+        const string SegmentEntryJson = """{"kind":"news_item","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":3.5,"display_text":"An invented brief.","credit":"The Mainichi","ref_ids":["https://news.example/articles/1"]}""";
+        const string RunningOrderEntryJson = """{"index":1,"unit":1,"kind":"news_item","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":3.5,"gap_after":0,"gain_db":0,"display_text":"An invented brief.","credit":"The Mainichi","ref_ids":["https://news.example/articles/1"]}""";
+
+        // Act
+        SegmentEntry segmentEntry = JsonSerializer.Deserialize<SegmentEntry>(SegmentEntryJson, StateJson.Options)!;
+        RunningOrderEntry runningOrderEntry = JsonSerializer.Deserialize<RunningOrderEntry>(RunningOrderEntryJson, StateJson.Options)!;
+
+        // Assert
+        Assert.Null(segmentEntry.PublisherLink);
+        Assert.Null(runningOrderEntry.PublisherLink);
+        Assert.Equal(SegmentEntryJson, JsonSerializer.Serialize(segmentEntry, RecordJson.Options));
+        Assert.Equal(RunningOrderEntryJson, JsonSerializer.Serialize(runningOrderEntry, RecordJson.Options));
     }
 }

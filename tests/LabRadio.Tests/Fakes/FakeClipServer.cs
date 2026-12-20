@@ -116,6 +116,9 @@ internal sealed class FakeClipServer : IDisposable
     /// <summary>Gets the plain HTTP origin of the second listener.</summary>
     public Uri HttpOrigin { get; }
 
+    /// <summary>Gets the HTTPS origin by the name <c>localhost</c>: the same listener as a second host, which the certificate also names.</summary>
+    public Uri LocalhostOrigin => new UriBuilder(this.Origin) { Host = "localhost" }.Uri;
+
     /// <summary>Gets the requests in arrival order.</summary>
     public IReadOnlyList<ClipRequest> Requests => [.. this._requests];
 
@@ -152,12 +155,13 @@ internal sealed class FakeClipServer : IDisposable
     /// <returns>The path.</returns>
     public static string ClipPath(long audioId) => ClipPathPrefix + audioId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>Pins the import's named client to this server's certificate, on the primary handler that production configures.</summary>
+    /// <summary>Pins a named client, by default the import's, to this server's certificate, on the primary handler that production configures.</summary>
     /// <param name="services">The services that hold the client registration.</param>
-    public void PinClipClient(IServiceCollection services)
+    /// <param name="clientName">The name of the client.</param>
+    public void PinClipClient(IServiceCollection services, string clientName = ImportApp.HttpClientName)
     {
         string thumbprint = this._certificate.GetCertHashString(HashAlgorithmName.SHA256);
-        services.AddHttpClient(ImportApp.HttpClientName).ConfigurePrimaryHttpMessageHandler((handler, _) =>
+        services.AddHttpClient(clientName).ConfigurePrimaryHttpMessageHandler((handler, _) =>
             ((SocketsHttpHandler)handler).SslOptions.RemoteCertificateValidationCallback = (_, certificate, _, _) =>
                 certificate is not null && string.Equals(certificate.GetCertHashString(HashAlgorithmName.SHA256), thumbprint, StringComparison.Ordinal));
     }

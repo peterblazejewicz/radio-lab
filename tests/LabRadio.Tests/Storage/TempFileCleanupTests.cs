@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -51,7 +52,44 @@ public sealed class TempFileCleanupTests : IDisposable
 
         using HttpClient http = new();
         AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
-        TempFileCleanup cleanup = new(paths, downloader);
+        using EpisodeStore episodes = new(paths, NullLogger<EpisodeStore>.Instance);
+        TempFileCleanup cleanup = new(paths, downloader, episodes);
+
+        // Act
+        await cleanup.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.All(deleted, file => Assert.False(File.Exists(file), file));
+        Assert.All(kept, file => Assert.True(File.Exists(file), file));
+    }
+
+    /// <summary>At start-up every <c>*.part</c> file of the episodes folder is deleted through the episode store; the episode files stay.</summary>
+    [Fact]
+    public async Task StartAsync_EpisodePartFiles_AreDeletedAndEpisodeFilesStayAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._folder);
+        string episodes = Path.Combine(this._folder, "episodes");
+        Directory.CreateDirectory(episodes);
+        string[] deleted =
+        [
+            Path.Combine(episodes, new string('a', 64) + ".part"),
+            Path.Combine(episodes, new string('b', 64) + ".part"),
+        ];
+        string[] kept =
+        [
+            Path.Combine(episodes, new string('c', 64) + ".mp3"),
+            Path.Combine(episodes, new string('d', 64) + ".mp3"),
+        ];
+        foreach (string file in deleted.Concat(kept))
+        {
+            await File.WriteAllBytesAsync(file, [1], TestContext.Current.CancellationToken);
+        }
+
+        using HttpClient http = new();
+        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
+        using EpisodeStore store = new(paths, NullLogger<EpisodeStore>.Instance);
+        TempFileCleanup cleanup = new(paths, downloader, store);
 
         // Act
         await cleanup.StartAsync(TestContext.Current.CancellationToken);

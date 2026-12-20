@@ -36,4 +36,48 @@ public sealed class StateRootPathsTests
         // Assert
         Assert.Equal(("pairs/pool.jsonl", "audio/" + key + ".wav"), relative);
     }
+
+    /// <summary>A downloaded episode is an MP3 file in the episodes folder, named by the SHA-256 of its bytes.</summary>
+    [Fact]
+    public void EpisodeFile_Sha256_IsAnMp3FileUnderEpisodes()
+    {
+        // Arrange
+        StateRootPaths paths = new(Path.Combine(Path.GetTempPath(), "labradio-state-root"));
+        string sha256 = new('b', 64);
+
+        // Act
+        (string Folder, string File) relative = (paths.Relative(paths.Episodes), paths.Relative(paths.EpisodeFile(sha256)));
+
+        // Assert
+        Assert.Equal(("episodes", "episodes/" + sha256 + ".mp3"), relative);
+    }
+
+    /// <summary>A download in progress is a part file in the episodes folder, named by the SHA-256 of the enclosure URL.</summary>
+    [Fact]
+    public void EpisodePart_UrlHash_IsAPartFileUnderEpisodes()
+    {
+        // Arrange
+        StateRootPaths paths = new(Path.Combine(Path.GetTempPath(), "labradio-state-root"));
+        string urlHash = new('c', 64);
+
+        // Act
+        string relative = paths.Relative(paths.EpisodePart(urlHash));
+
+        // Assert
+        Assert.Equal("episodes/" + urlHash + ".part", relative);
+    }
+
+    /// <summary>The episode store of a podcast feed is one JSON file in the feed's source folder.</summary>
+    [Fact]
+    public void EpisodeStore_FeedId_IsEpisodesJsonUnderTheFeedFolder()
+    {
+        // Arrange
+        StateRootPaths paths = new(Path.Combine(Path.GetTempPath(), "labradio-state-root"));
+
+        // Act
+        string relative = paths.Relative(paths.EpisodeStore("podcast-a"));
+
+        // Assert
+        Assert.Equal("source/podcast-a/episodes.json", relative);
+    }
 }

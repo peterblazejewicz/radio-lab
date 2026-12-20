@@ -59,6 +59,17 @@ internal static class TestSettings
         return Options.Create(settings);
     }
 
+    /// <summary>Reads the feed list and asserts that it is valid.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="time">The clock of the terms date check.</param>
+    /// <returns>The feed list.</returns>
+    public static IOptions<FeedListSettings> FeedList(IConfiguration configuration, TimeProvider time)
+    {
+        FeedListSettings settings = new();
+        Assert.Empty(settings.Populate(configuration, time));
+        return Options.Create(settings);
+    }
+
     /// <summary>Reads the feed settings; values out of range stay unset, as <c>Populate</c> leaves them.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The settings.</returns>

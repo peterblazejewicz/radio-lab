@@ -35,7 +35,7 @@ public sealed class FeedSourceServiceTests
 
         // Act
         using DirectorTestHost host = await StartAsync(server, time, stateRoot);
-        await Eventually.HoldsAsync(() => File.Exists(new StateRootPaths(stateRoot).Items(MainichiFeed.FeedId)));
+        await Eventually.HoldsAsync(() => File.Exists(new StateRootPaths(stateRoot).Items(DirectorTestHost.MainichiFeedId)));
 
         // Assert
         IReadOnlyList<FeedItem> items = await new ItemStore(new StateRootPaths(stateRoot), time, NullLogger<ItemStore>.Instance).LatestItemsAsync(FeedId, TestContext.Current.CancellationToken);
@@ -54,8 +54,8 @@ public sealed class FeedSourceServiceTests
         string stateRoot = Directory.CreateTempSubdirectory("labradio-source-").FullName;
         DateTimeOffset old = s_start.AddMinutes(-181);
         await new ItemStore(new StateRootPaths(stateRoot), time, NullLogger<ItemStore>.Instance).MergeAsync(
-            MainichiFeed.FeedId,
-            [new FeedItem("https://news.example/articles/000", MainichiFeed.FeedId, MainichiFeed.SourceName, "An older invented title", string.Empty, old, old, "https://news.example/articles/000")],
+            DirectorTestHost.MainichiFeedId,
+            [new FeedItem("https://news.example/articles/000", DirectorTestHost.MainichiFeedId, DirectorTestHost.MainichiSourceName, "An older invented title", string.Empty, old, old, "https://news.example/articles/000")],
             TestContext.Current.CancellationToken);
 
         // Act
@@ -246,7 +246,7 @@ public sealed class FeedSourceServiceTests
         using DirectorTestHost host = await DirectorTestHost.StartAsync(
             s_speech,
             new FakeAudioPlayer(),
-            adjust: values => values[FeedSettings.UrlKey] = server.FeedUrl.ToString(),
+            adjust: values => values[FeedListSettings.Key(0, FeedListSettings.UrlField)] = server.FeedUrl.ToString(),
             configure: builder => server.PinFeedClient(builder.Services)).ConfigureAwait(true);
 
         // Assert
@@ -257,7 +257,7 @@ public sealed class FeedSourceServiceTests
 
     private static int ItemCount(string stateRoot)
     {
-        string path = new StateRootPaths(stateRoot).Items(MainichiFeed.FeedId);
+        string path = new StateRootPaths(stateRoot).Items(DirectorTestHost.MainichiFeedId);
         try
         {
             return File.ReadAllText(path).Split("\"item_id\"").Length - 1;
@@ -276,12 +276,13 @@ public sealed class FeedSourceServiceTests
     private static Task<DirectorTestHost> StartAsync(FakeFeedServer server, TimeProvider time, string stateRoot)
     {
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(stateRoot, s_speech);
-        values[FeedSettings.UrlKey] = server.FeedUrl.ToString();
+        DirectorTestHost.ServeOnlyFirstFeed(values, server.FeedUrl);
         return DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, builder =>
         {
             server.PinFeedClient(builder.Services);
             builder.Services.AddFeedSourceService();
-            builder.Services.AddSingleton(sp => new FetchEtiquette(
+            builder.Services.AddSingleton(sp => new FetchEtiquetteRegistry(
+                sp.GetRequiredService<IOptions<FeedListSettings>>(),
                 sp.GetRequiredService<IHttpClientFactory>(),
                 sp.GetRequiredService<FetchStateStore>(),
                 sp.GetRequiredService<IOptions<FeedSettings>>(),

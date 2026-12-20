@@ -23,6 +23,9 @@ internal sealed class PlayoutSettings
     /// <summary>Configuration key of the gain of the Japanese Tatoeba clips in dB.</summary>
     public const string TatoebaGainKey = "LabRadio:Playback:Gain:Tatoeba";
 
+    /// <summary>Configuration key of the gain of podcast episodes in dB.</summary>
+    public const string PodcastGainKey = "LabRadio:Playback:Gain:Podcast";
+
     private const double MinGainDb = -40;
     private const double MaxGainDb = 0;
 
@@ -43,6 +46,9 @@ internal sealed class PlayoutSettings
     /// <summary>Gets the gain of the Japanese Tatoeba clips (−40 to 0 dB; a positive value stops start-up).</summary>
     public double TatoebaGainDb { get; private set; }
 
+    /// <summary>Gets the gain of podcast episodes (−40 to 0 dB; a positive value stops start-up).</summary>
+    public double PodcastGainDb { get; private set; }
+
     /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The failure messages; empty when every setting is valid.</returns>
@@ -55,6 +61,7 @@ internal sealed class PlayoutSettings
 
         this.SpeechGainDb = ReadGain(configuration, SpeechGainKey, failures) ?? default;
         this.TatoebaGainDb = ReadGain(configuration, TatoebaGainKey, failures) ?? default;
+        this.PodcastGainDb = ReadGain(configuration, PodcastGainKey, failures) ?? default;
         return failures;
     }
 

@@ -9,9 +9,16 @@ namespace LabRadio.Director.Host.Storage;
 /// <param name="root">The state root (<c>LabRadio:StateRoot</c>).</param>
 internal sealed class StateRootPaths(string root)
 {
+    /// <summary>The extension of an episode download in progress.</summary>
+    public const string PartExtension = ".part";
+
     private const string SourceFolder = "source";
 
     private const string JsonExtension = ".json";
+
+    private const string EpisodesFolder = "episodes";
+
+    private const string Mp3Extension = ".mp3";
 
     /// <summary>Gets the state root.</summary>
     public string Root { get; } = root;
@@ -23,6 +30,19 @@ internal sealed class StateRootPaths(string root)
     /// <param name="id">The audio id (64 lower-case hexadecimal characters).</param>
     /// <returns>The path.</returns>
     public string AudioFile(string id) => Path.Combine(this.Audio, id + StateRootLayout.WavExtension);
+
+    /// <summary>Gets the folder of the downloaded podcast episodes and their downloads in progress.</summary>
+    public string Episodes => Path.Combine(this.Root, EpisodesFolder);
+
+    /// <summary>Gets the stored MP3 of one episode, named by the SHA-256 of its bytes.</summary>
+    /// <param name="sha256">The SHA-256 of the file (64 lower-case hexadecimal characters).</param>
+    /// <returns>The path.</returns>
+    public string EpisodeFile(string sha256) => Path.Combine(this.Episodes, sha256 + Mp3Extension);
+
+    /// <summary>Gets the download in progress of one enclosure, named by the SHA-256 of its URL.</summary>
+    /// <param name="urlHash">The SHA-256 of the enclosure URL (64 lower-case hexadecimal characters).</param>
+    /// <returns>The path.</returns>
+    public string EpisodePart(string urlHash) => Path.Combine(this.Episodes, urlHash + PartExtension);
 
     /// <summary>Gets the pair pool, which only the copy step from the workstation writes.</summary>
     public string PairPool => Path.Combine(this.Root, StateRootLayout.PairsFolder, StateRootLayout.PoolFile);
@@ -51,6 +71,11 @@ internal sealed class StateRootPaths(string root)
     /// <param name="feedId">The feed id.</param>
     /// <returns>The path.</returns>
     public string Items(string feedId) => Path.Combine(this.Root, SourceFolder, feedId, "items.json");
+
+    /// <summary>Gets the episode store of the podcast feed.</summary>
+    /// <param name="feedId">The feed id.</param>
+    /// <returns>The path.</returns>
+    public string EpisodeStore(string feedId) => Path.Combine(this.Root, SourceFolder, feedId, "episodes.json");
 
     /// <summary>Gets the folder of the running orders, one file per programme.</summary>
     public string RunningOrders => Path.Combine(this.Root, "running-orders");

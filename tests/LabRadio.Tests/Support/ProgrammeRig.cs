@@ -56,7 +56,7 @@ internal sealed class ProgrammeRig : IDisposable
     /// <param name="lead">The lead.</param>
     /// <returns>The item.</returns>
     public static FeedItem Item(string key, string title, string lead = "A lead.") =>
-        new("https://feed.example/" + key, MainichiFeed.FeedId, MainichiFeed.SourceName, title, lead, Now.AddHours(-1), Now.AddMinutes(-30), "https://feed.example/" + key);
+        new("https://feed.example/" + key, DirectorTestHost.MainichiFeedId, DirectorTestHost.MainichiSourceName, title, lead, Now.AddHours(-1), Now.AddMinutes(-30), "https://feed.example/" + key);
 
     /// <summary>Starts the servers and the host.</summary>
     /// <param name="adjust">Changes to the configuration values.</param>
@@ -132,7 +132,7 @@ internal sealed class ProgrammeRig : IDisposable
     /// <param name="items">The items.</param>
     /// <returns>A task that completes when they are stored.</returns>
     public Task StoreAsync(params FeedItem[] items) =>
-        this.Services.GetRequiredService<ItemStore>().MergeAsync(MainichiFeed.FeedId, items, TestContext.Current.CancellationToken);
+        this.Services.GetRequiredService<ItemStore>().MergeAsync(DirectorTestHost.MainichiFeedId, items, TestContext.Current.CancellationToken);
 
     /// <inheritdoc/>
     public void Dispose()

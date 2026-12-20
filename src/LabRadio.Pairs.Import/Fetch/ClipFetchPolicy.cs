@@ -259,7 +259,7 @@ internal sealed class ClipFetchPolicy
         return this._sender.SendAsync(url, [], this.BeforeRequestAsync, this.AfterRequestAsync, cancellationToken);
     }
 
-    private async Task<bool> BeforeRequestAsync(CancellationToken cancellationToken)
+    private async Task<bool> BeforeRequestAsync(Uri next, CancellationToken cancellationToken)
     {
         await this.WaitAsync(cancellationToken).ConfigureAwait(false);
         this._start = this._time.GetUtcNow();

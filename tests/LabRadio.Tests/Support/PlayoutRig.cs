@@ -5,7 +5,6 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
-using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Processes;
@@ -138,7 +137,7 @@ internal sealed class PlayoutRig : IDisposable
             gapAfter,
             gainDb,
             "Entry " + index + ".",
-            kind == EntryKind.NewsItem ? MainichiFeed.SourceName : null,
+            kind == EntryKind.NewsItem ? DirectorTestHost.MainichiSourceName : null,
             kind == EntryKind.NewsItem ? ["https://news.example/" + index] : []);
 
     /// <summary>Gets the audio file of an entry in the rig's state root.</summary>

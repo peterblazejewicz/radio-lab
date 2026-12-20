@@ -55,8 +55,8 @@ public sealed class WallClockDeadlineScanTests
         // After a failed attempt the next fetch is an instant on the same scale as the next fetch time in the fetch state.
         ["src/LabRadio.Director.Host/Source/FeedSourceService.cs"] = 1,
 
-        // The next fetch and the next request (Crawl-delay spacing) are instants kept in the fetch state across restarts.
-        ["src/LabRadio.Director.Host/Source/FetchEtiquette.cs"] = 6,
+        // The next fetch, the backoff end and the next request (Crawl-delay spacing) are instants kept in the fetch state across restarts.
+        ["src/LabRadio.Director.Host/Source/FetchEtiquette.cs"] = 8,
 
         // The next request, the backoff end and the robots.txt read time are instants kept in the clip fetch state across runs.
         ["src/LabRadio.Pairs.Import/Fetch/ClipFetchPolicy.cs"] = 6,

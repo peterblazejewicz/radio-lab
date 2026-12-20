@@ -163,3 +163,25 @@ count in the M2 exit record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 | Three programmes | §7, room speaker | ident, news, 5 pairs, sign-off, every entry ended before the hard out, 3 of 3; 15 of 15 Japanese clips `played`; at least 14 of 15 complete and clearly audible beside the English voice, 0 of 15 barely audible |
 | Three development runs | §8 | 15 distinct `pair_id`s over the 3 running orders |
 | Speech level | §9, workstation | one speech WAV measures inside the recorded speech range |
+
+## 9. M3: feed list
+
+The M3 director reads its feeds from the feed list `LabRadio__Feeds__<n>__*` of
+`deploy/labradio.env.example`. `LabRadio__Feed__Url` and `LabRadio__Feed__MaxItemAge` are removed: a
+set old key stops start-up with exit 78 and one log line that names its feed list key, also on a cold
+boot, so the director does not run until the file is fixed.
+
+Before the first M3 start:
+
+1. Stop the director and keep a copy of the board's M2 environment file outside the repository, for a
+   rollback.
+2. Rewrite the board's untracked environment file to the feed list: entry 0 takes the old
+   `LabRadio__Feed__Url` value as `LabRadio__Feeds__0__Url` and the old `LabRadio__Feed__MaxItemAge`
+   value as `LabRadio__Feeds__0__MaxItemAge`, and keeps the id `mainichi-en`, so the stored items and the
+   fetch state stay valid. Remove both old keys. Add the other feed list entries and the new keys of
+   the sample.
+3. Deploy the M3 build (section 4) and start the units.
+
+Rollback to M2: stop the units, deploy the M2 build and restore the kept M2 environment file with it.
+The M2 build needs the old keys, and the M3 build stops when they are set, so one file cannot serve
+both builds.

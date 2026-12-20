@@ -42,14 +42,16 @@ internal enum FeedFetchKind
 internal sealed record FeedFetch(FeedFetchKind Kind, DateTimeOffset NextFetchAt, FeedDocument? Document = null);
 
 /// <summary>
-/// The fetch etiquette provider of the feed host: one
+/// The fetch etiquette provider of one host, from <see cref="FetchEtiquetteRegistry"/>; a feed fetch takes the values of its feed. One
 /// request at a time; the User-Agent <c>LabRadio/&lt;major.minor.patch&gt; (+&lt;info-url&gt;)</c>; gzip; conditional GET; the jittered
 /// interval raised to the floors; <c>Retry-After</c> or a doubled interval after an error; a stop on 403 or 451; a daily cap; redirects
 /// by hand, only to <c>https</c> on the feed host; a size cap on decompressed bodies. robots.txt is decided by <see cref="RobotsPolicy"/>:
 /// a good read holds for 24 h; after a server error or a failed read it is read again at each attempt; a 403 or 451 on it stops the
 /// source; its <c>Retry-After</c> holds the next attempt; a feed fetch under the stored read after a server error logs a review warning;
 /// its <c>Crawl-delay</c>, capped, spaces every request to the host. Every rule value is a policy constant here or in the shared policy.
-/// The per-host state lives in <see cref="FetchStateStore"/>, so a restart keeps every rule.
+/// The end of each <c>Retry-After</c> or doubled-interval hold, of the feed or of robots.txt, is kept as the backoff end, without the
+/// floors, so the next fetch is never earlier; a 200 or a 304 clears it. The per-host state lives in <see cref="FetchStateStore"/>, so
+/// a restart keeps every rule.
 /// </summary>
 internal sealed class FetchEtiquette : IDisposable
 {
@@ -61,9 +63,6 @@ internal sealed class FetchEtiquette : IDisposable
 
     /// <summary>The most requests to the host in one UTC day, robots.txt and redirect hops included (policy value).</summary>
     public const int DailyRequestCap = 20;
-
-    /// <summary>The fetch interval of the feed, 180 min (policy value; the one declaration).</summary>
-    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(180);
 
     /// <summary>The floor of every next-fetch wait, 30 min (policy value).</summary>
     public static readonly TimeSpan Floor = TimeSpan.FromMinutes(30);
@@ -100,15 +99,17 @@ internal sealed class FetchEtiquette : IDisposable
         this._userAgent = UserAgent.Format(typeof(FetchEtiquette).Assembly.GetName().Version ?? new Version(0, 0, 0), settings.Value.InfoUrl);
     }
 
-    /// <summary>Makes one fetch attempt under the etiquette; one attempt at a time.</summary>
+    /// <summary>Makes one fetch attempt of a feed on this provider's host under the etiquette; one attempt at a time.</summary>
+    /// <param name="feed">The feed: its URL, interval, id and source name.</param>
+    /// <param name="endBy">The end bound that the caller passes; the news path passes <see cref="DateTimeOffset.MaxValue"/> (no bound) and the fetch does not use it yet.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>What the attempt did and when the next may run.</returns>
-    public async Task<FeedFetch> FetchFeedAsync(CancellationToken cancellationToken)
+    public async Task<FeedFetch> FetchFeedAsync(FeedDefinition feed, DateTimeOffset endBy, CancellationToken cancellationToken)
     {
         await this._gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await this.AttemptAsync(cancellationToken).ConfigureAwait(false);
+            return await this.AttemptAsync(feed, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -130,13 +131,14 @@ internal sealed class FetchEtiquette : IDisposable
     private static TimeSpan CrawlDelay(RobotsTxt? rules) =>
         rules?.CrawlDelay(UserAgent.ProductToken) is { } delay ? Min(delay, RobotsPolicy.CrawlDelayCap) : TimeSpan.Zero;
 
-    private async Task<FeedFetch> AttemptAsync(CancellationToken cancellationToken)
+    private async Task<FeedFetch> AttemptAsync(FeedDefinition feed, CancellationToken cancellationToken)
     {
-        Uri url = this._settings.Value.Url;
+        Uri url = feed.Url;
+        TimeSpan interval = feed.Interval!.Value;
         DateTimeOffset now = this._time.GetUtcNow();
         DateOnly today = DateOnly.FromDateTime(now.UtcDateTime);
         FetchState state = await this._store.ReadAsync(url.Host, cancellationToken).ConfigureAwait(false)
-            ?? new FetchState(url.Host, null, now, Interval.TotalSeconds, 0, today, 0, null, new Dictionary<string, FeedValidators>(StringComparer.Ordinal));
+            ?? new FetchState(url.Host, null, now, interval.TotalSeconds, 0, today, 0, null, new Dictionary<string, FeedValidators>(StringComparer.Ordinal));
         if (state.StopReason is { } stopReason)
         {
             this._logger.LogWarning("Feed source stopped earlier ({Reason}); no request sent. Delete the host's fetch state to start it again.", stopReason);
@@ -165,7 +167,7 @@ internal sealed class FetchEtiquette : IDisposable
             now = this._time.GetUtcNow();
             if (robots.Refused)
             {
-                return await this.CappedAsync(state, now, today, floor, cancellationToken).ConfigureAwait(false);
+                return await this.CappedAsync(state, now, today, interval, floor, cancellationToken).ConfigureAwait(false);
             }
 
             RobotsDecision decision = RobotsPolicy.Decide(robots, state.RobotsGoodRead, state.RobotsFailedAt, now);
@@ -197,8 +199,13 @@ internal sealed class FetchEtiquette : IDisposable
 
             if (inUse is null || decision.HoldUntil > now)
             {
-                DateTimeOffset normal = this.NormalNext(now, floor);
+                DateTimeOffset normal = this.NormalNext(now, interval, floor);
                 DateTimeOffset next = decision.HoldUntil > normal ? decision.HoldUntil.Value : normal;
+                if (decision.HoldUntil > now)
+                {
+                    state = state with { BackoffUntil = decision.HoldUntil };
+                }
+
                 await this._store.WriteAsync(state with { NextFetchAt = next }, cancellationToken).ConfigureAwait(false);
                 this._logger.LogWarning("robots.txt answer ({Reply}) allows no feed request now; next attempt at {Next}.", decision.Reply, next);
                 return new FeedFetch(FeedFetchKind.Disallowed, next);
@@ -209,7 +216,7 @@ internal sealed class FetchEtiquette : IDisposable
 
         if (rules?.IsAllowed(UserAgent.ProductToken, url.PathAndQuery) == false)
         {
-            DateTimeOffset next = this.NormalNext(now, floor);
+            DateTimeOffset next = this.NormalNext(now, interval, floor);
             await this._store.WriteAsync(state with { NextFetchAt = next }, cancellationToken).ConfigureAwait(false);
             this._logger.LogWarning("robots.txt does not allow the feed path; no feed request.");
             return new FeedFetch(FeedFetchKind.Disallowed, next);
@@ -227,7 +234,7 @@ internal sealed class FetchEtiquette : IDisposable
         now = this._time.GetUtcNow();
         if (exchange.Refused)
         {
-            return await this.CappedAsync(state, now, today, floor, cancellationToken).ConfigureAwait(false);
+            return await this.CappedAsync(state, now, today, interval, floor, cancellationToken).ConfigureAwait(false);
         }
 
         if (exchange.Failure is { } failure)
@@ -238,11 +245,11 @@ internal sealed class FetchEtiquette : IDisposable
         switch (exchange.Status)
         {
             case HttpStatusCode.OK:
-                return await this.FetchedAsync(state, now, key, exchange, floor, cancellationToken).ConfigureAwait(false);
+                return await this.FetchedAsync(state, feed, now, key, exchange, floor, cancellationToken).ConfigureAwait(false);
             case HttpStatusCode.NotModified:
             {
-                DateTimeOffset next = this.NormalNext(now, floor);
-                await this._store.WriteAsync(state with { CurrentInterval = Interval.TotalSeconds, NextFetchAt = next }, cancellationToken).ConfigureAwait(false);
+                DateTimeOffset next = this.NormalNext(now, interval, floor);
+                await this._store.WriteAsync(state with { CurrentInterval = interval.TotalSeconds, NextFetchAt = next, BackoffUntil = null }, cancellationToken).ConfigureAwait(false);
                 return new FeedFetch(FeedFetchKind.NotModified, next);
             }
 
@@ -253,8 +260,10 @@ internal sealed class FetchEtiquette : IDisposable
 
         if (exchange.RetryAfter is { } retryAfter)
         {
-            DateTimeOffset next = now + Max(Min(retryAfter, RetryAfter.Cap), floor);
-            await this._store.WriteAsync(state with { NextFetchAt = next }, cancellationToken).ConfigureAwait(false);
+            TimeSpan hold = Min(retryAfter, RetryAfter.Cap);
+            DateTimeOffset backoffUntil = now + hold;
+            DateTimeOffset next = now + Max(hold, floor);
+            await this._store.WriteAsync(state with { NextFetchAt = next, BackoffUntil = backoffUntil }, cancellationToken).ConfigureAwait(false);
             this._logger.LogWarning("Feed answered {Status} with Retry-After; next fetch at {Next}.", (int)exchange.Status, next);
             return new FeedFetch(FeedFetchKind.Failed, next);
         }
@@ -262,13 +271,14 @@ internal sealed class FetchEtiquette : IDisposable
         return await this.BackoffAsync(state, now, floor, ((int)exchange.Status).ToString(CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<FeedFetch> FetchedAsync(FetchState state, DateTimeOffset now, string key, FetchExchange exchange, TimeSpan floor, CancellationToken cancellationToken)
+    private async Task<FeedFetch> FetchedAsync(FetchState state, FeedDefinition feed, DateTimeOffset now, string key, FetchExchange exchange, TimeSpan floor, CancellationToken cancellationToken)
     {
+        TimeSpan interval = feed.Interval!.Value;
         FeedDocument document;
         try
         {
             using MemoryStream body = new(exchange.Body!, writable: false);
-            document = FeedReader.Read(body, MainichiFeed.FeedId, MainichiFeed.SourceName, now);
+            document = FeedReader.Read(body, feed.Id, feed.SourceName, now);
         }
         catch (XmlException)
         {
@@ -279,9 +289,9 @@ internal sealed class FetchEtiquette : IDisposable
         {
             [key] = new FeedValidators(exchange.ETag, exchange.LastModified),
         };
-        DateTimeOffset next = this.NormalNext(now, Max(Floor, document.Floor));
+        DateTimeOffset next = this.NormalNext(now, interval, Max(Floor, document.Floor));
         await this._store.WriteAsync(
-            state with { CurrentInterval = Interval.TotalSeconds, FeedFloor = document.Floor.TotalSeconds, Validators = validators, NextFetchAt = next },
+            state with { CurrentInterval = interval.TotalSeconds, FeedFloor = document.Floor.TotalSeconds, Validators = validators, NextFetchAt = next, BackoffUntil = null },
             cancellationToken).ConfigureAwait(false);
         if (this._logger.IsEnabled(LogLevel.Information))
         {
@@ -303,17 +313,18 @@ internal sealed class FetchEtiquette : IDisposable
     private async Task<FeedFetch> BackoffAsync(FetchState state, DateTimeOffset now, TimeSpan floor, string failure, CancellationToken cancellationToken)
     {
         TimeSpan interval = Backoff.Doubled(TimeSpan.FromSeconds(state.CurrentInterval));
+        DateTimeOffset backoffUntil = now + interval;
         DateTimeOffset next = now + Max(interval, floor);
-        await this._store.WriteAsync(state with { CurrentInterval = interval.TotalSeconds, NextFetchAt = next }, cancellationToken).ConfigureAwait(false);
+        await this._store.WriteAsync(state with { CurrentInterval = interval.TotalSeconds, NextFetchAt = next, BackoffUntil = backoffUntil }, cancellationToken).ConfigureAwait(false);
         this._logger.LogWarning("Feed fetch failed ({Failure}); next fetch at {Next}.", failure, next);
         return new FeedFetch(FeedFetchKind.Failed, next);
     }
 
     /// <summary>The next fetch after the cap stops an attempt: the later of the next UTC midnight and the normal next fetch.</summary>
-    private async Task<FeedFetch> CappedAsync(FetchState state, DateTimeOffset now, DateOnly today, TimeSpan floor, CancellationToken cancellationToken)
+    private async Task<FeedFetch> CappedAsync(FetchState state, DateTimeOffset now, DateOnly today, TimeSpan interval, TimeSpan floor, CancellationToken cancellationToken)
     {
         DateTimeOffset nextDay = new(today.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        DateTimeOffset normal = this.NormalNext(now, floor);
+        DateTimeOffset normal = this.NormalNext(now, interval, floor);
         DateTimeOffset next = normal > nextDay ? normal : nextDay;
         await this._store.WriteAsync(state with { NextFetchAt = next }, cancellationToken).ConfigureAwait(false);
         this._logger.LogWarning("Daily request cap of {Cap} reached; no request until {Next}.", DailyRequestCap, next);
@@ -321,10 +332,10 @@ internal sealed class FetchEtiquette : IDisposable
     }
 
     /// <summary>The normal next fetch: now plus the jittered interval, at least the floor.</summary>
-    private DateTimeOffset NormalNext(DateTimeOffset now, TimeSpan floor) => now + Max(this.Jittered(), floor);
+    private DateTimeOffset NormalNext(DateTimeOffset now, TimeSpan interval, TimeSpan floor) => now + Max(this.Jittered(interval), floor);
 
     /// <summary>The base interval × uniform(1 − jitter, 1 + jitter), before the floors.</summary>
-    private TimeSpan Jittered() => Interval * (1 - Jitter + (2 * Jitter * this._random.NextDouble()));
+    private TimeSpan Jittered(TimeSpan interval) => interval * (1 - Jitter + (2 * Jitter * this._random.NextDouble()));
 
     /// <summary>
     /// Sends one GET through the shared sender; before each request, redirect hops included, the daily cap is checked, the request
@@ -350,7 +361,7 @@ internal sealed class FetchEtiquette : IDisposable
         FetchExchange exchange = await sender.SendAsync(url, headers, CountAsync, SpacedAsync, cancellationToken).ConfigureAwait(false);
         return (current, exchange);
 
-        async Task<bool> CountAsync(CancellationToken token)
+        async Task<bool> CountAsync(Uri next, CancellationToken token)
         {
             if (current.RequestCount >= DailyRequestCap)
             {

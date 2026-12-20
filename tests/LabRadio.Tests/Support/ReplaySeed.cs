@@ -27,7 +27,7 @@ internal static class ReplaySeed
     /// <summary>Writes the items to <c>source/mainichi-en/items.json</c> and their records to <c>replay/writer.jsonl</c>.</summary>
     /// <param name="stateRoot">The state root.</param>
     /// <param name="modelFile">The model file name of the replay key.</param>
-    /// <param name="now">The fetch time of the items, so <c>Feed:MaxItemAge</c> keeps them.</param>
+    /// <param name="now">The fetch time of the items, so the feed's <c>MaxItemAge</c> keeps them.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The seeded items, newest first.</returns>
     public static async Task<IReadOnlyList<FeedItem>> SeedAsync(string stateRoot, string modelFile, DateTimeOffset now, CancellationToken cancellationToken)
@@ -35,8 +35,8 @@ internal static class ReplaySeed
         StateRootPaths paths = new(stateRoot);
         WriterPrompt prompt = WriterPrompt.LoadEmbedded();
         FeedItem[] items = [.. s_items.Select((s, i) => new FeedItem(
-            "https://feed.example/" + s.Key, MainichiFeed.FeedId, MainichiFeed.SourceName, s.Title, "An invented lead.", now.AddMinutes(-1 - i), now, "https://feed.example/" + s.Key))];
-        await new ItemStore(paths, new FakeTimeProvider(now), NullLogger<ItemStore>.Instance).MergeAsync(MainichiFeed.FeedId, items, cancellationToken).ConfigureAwait(false);
+            "https://feed.example/" + s.Key, DirectorTestHost.MainichiFeedId, DirectorTestHost.MainichiSourceName, s.Title, "An invented lead.", now.AddMinutes(-1 - i), now, "https://feed.example/" + s.Key))];
+        await new ItemStore(paths, new FakeTimeProvider(now), NullLogger<ItemStore>.Instance).MergeAsync(DirectorTestHost.MainichiFeedId, items, cancellationToken).ConfigureAwait(false);
         ReplayCorpus corpus = new(paths, NullLogger<ReplayCorpus>.Instance);
         for (int i = 0; i < items.Length; i++)
         {

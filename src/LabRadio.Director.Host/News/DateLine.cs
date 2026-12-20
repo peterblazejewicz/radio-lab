@@ -3,15 +3,16 @@
 
 using System.Globalization;
 using System.Text;
-using LabRadio.Director.Host.Source;
 
 namespace LabRadio.Director.Host.News;
 
 /// <summary>The date line and the attribution of the news segment.</summary>
 internal static class DateLine
 {
-    /// <summary>The attribution read after the date line.</summary>
-    public const string Attribution = "From " + MainichiFeed.SourceName + ".";
+    /// <summary>The attribution read after the date line: "From &lt;source name&gt;.".</summary>
+    /// <param name="sourceName">The source name of the feed.</param>
+    /// <returns>The attribution text.</returns>
+    public static string Attribution(string sourceName) => "From " + sourceName + ".";
 
     private static readonly CompositeFormat s_format = CompositeFormat.Parse("Here is the news from Japan of {0}, {1} {2}.");
 

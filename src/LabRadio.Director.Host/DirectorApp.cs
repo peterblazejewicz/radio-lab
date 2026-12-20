@@ -49,11 +49,13 @@ internal static class DirectorApp
         builder.AddLabRadioHostSettings();
         builder.AddLabRadioTelemetry(ServiceName, ActivitySourceName, WorkflowsSourceName);
         IServiceCollection services = builder.Services;
-        AddSettings<DirectorSettings>(services, (settings, configuration) => settings.Populate(configuration));
-        AddSettings<ProgrammeSettings>(services, (settings, configuration) => settings.Populate(configuration));
-        AddSettings<FeedSettings>(services, (settings, configuration) => settings.Populate(configuration));
-        AddSettings<WriterSettings>(services, (settings, configuration) => settings.Populate(configuration));
-        AddSettings<PlayoutSettings>(services, (settings, configuration) => settings.Populate(configuration));
+        AddSettings<DirectorSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<ProgrammeSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<FeedSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<FeedListSettings>(services, (settings, configuration, time) => settings.Populate(configuration, time));
+        AddSettings<PodcastSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<WriterSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<PlayoutSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         services.AddControlTokenAuthentication();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IProcessRunner, ProcessRunner>();
@@ -145,12 +147,13 @@ internal static class DirectorApp
         services.AddHttpClient(FetchEtiquette.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.GZip, AllowAutoRedirect = false });
 
-    /// <summary>Registers the feed source: its client, the fetch state, the etiquette provider and the hosted service, after the start-up checks and the clean-up.</summary>
+    /// <summary>Registers the feed source: its client, the fetch state, the etiquette providers and the hosted service, after the start-up checks and the clean-up.</summary>
     private static void AddFeedSource(IServiceCollection services)
     {
         AddFeedClient(services);
         services.AddSingleton<FetchStateStore>();
-        services.AddSingleton(sp => new FetchEtiquette(
+        services.AddSingleton(sp => new FetchEtiquetteRegistry(
+            sp.GetRequiredService<IOptions<FeedListSettings>>(),
             sp.GetRequiredService<IHttpClientFactory>(),
             sp.GetRequiredService<FetchStateStore>(),
             sp.GetRequiredService<IOptions<FeedSettings>>(),
@@ -170,12 +173,14 @@ internal static class DirectorApp
         services.AddHttpClient(WriterAgent.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
             .AddTypedClient<WriterAgent>()
             .AddTypedClient<ModelServerHealth>();
-        services.AddSingleton(sp => new RestatementGate(
-            sp.GetRequiredService<GateData>(),
-            MainichiFeed.SourceName,
-            sp.GetRequiredService<IOptions<FeedSettings>>().Value.Url.Host));
+        services.AddSingleton(sp =>
+        {
+            FeedDefinition feed = sp.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds.First(f => f.Role == FeedRole.News);
+            return new RestatementGate(sp.GetRequiredService<GateData>(), feed.SourceName, feed.Url.Host);
+        });
         services.AddSingleton<GateResultLog>();
         services.AddSingleton<ItemStore>();
+        services.AddSingleton<EpisodeStore>();
         services.AddSingleton<PhraseIndex>();
         services.AddSingleton<LastGoodBulletinStore>();
         services.AddSingleton<RunningOrderStore>();
@@ -195,22 +200,28 @@ internal static class DirectorApp
     private static AuthenticationHeaderValue Bearer(IServiceProvider services) =>
         new("Bearer", services.GetRequiredService<IOptions<HostSettings>>().Value.ControlToken);
 
-    /// <summary>Binds a settings type through its <c>Populate</c> method and validates it on start (exit 78 through <c>StartupExit</c>).</summary>
-    private static void AddSettings<TSettings>(IServiceCollection services, Func<TSettings, IConfiguration, List<string>> populate)
+    /// <summary>
+    /// Binds a settings type through its <c>Populate</c> method and validates it on start (exit 78 through <c>StartupExit</c>);
+    /// the clock is the registered time provider, for a check against today.
+    /// </summary>
+    private static void AddSettings<TSettings>(IServiceCollection services, Func<TSettings, IConfiguration, TimeProvider, List<string>> populate)
         where TSettings : class, new()
     {
         services.AddOptions<TSettings>()
-            .Configure<IConfiguration>((settings, configuration) => populate(settings, configuration))
+            .Configure<IConfiguration, TimeProvider>((settings, configuration, time) => populate(settings, configuration, time))
             .ValidateOnStart();
-        services.AddSingleton<IValidateOptions<TSettings>>(sp => new SettingsValidator<TSettings>(sp.GetRequiredService<IConfiguration>(), populate));
+        services.AddSingleton<IValidateOptions<TSettings>>(sp => new SettingsValidator<TSettings>(
+            sp.GetRequiredService<IConfiguration>(),
+            sp.GetRequiredService<TimeProvider>(),
+            populate));
     }
 
-    private sealed class SettingsValidator<TSettings>(IConfiguration configuration, Func<TSettings, IConfiguration, List<string>> populate) : IValidateOptions<TSettings>
+    private sealed class SettingsValidator<TSettings>(IConfiguration configuration, TimeProvider time, Func<TSettings, IConfiguration, TimeProvider, List<string>> populate) : IValidateOptions<TSettings>
         where TSettings : class, new()
     {
         public ValidateOptionsResult Validate(string? name, TSettings options)
         {
-            List<string> failures = populate(new TSettings(), configuration);
+            List<string> failures = populate(new TSettings(), configuration, time);
             return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
         }
     }

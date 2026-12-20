@@ -82,13 +82,14 @@ internal sealed class ItemStore(StateRootPaths paths, TimeProvider time, ILogger
         }
     }
 
-    /// <summary>Finds an item of the M1 feed by its id.</summary>
+    /// <summary>Finds an item of a feed by its id.</summary>
+    /// <param name="feedId">The feed id.</param>
     /// <param name="itemId">The item id.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The item, or null.</returns>
-    public async Task<FeedItem?> GetItemAsync(string itemId, CancellationToken cancellationToken)
+    public async Task<FeedItem?> GetItemAsync(string feedId, string itemId, CancellationToken cancellationToken)
     {
-        IReadOnlyList<FeedItem> items = await this.LatestItemsAsync(MainichiFeed.FeedId, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<FeedItem> items = await this.LatestItemsAsync(feedId, cancellationToken).ConfigureAwait(false);
         return items.FirstOrDefault(i => i.ItemId == itemId);
     }
 

@@ -22,9 +22,10 @@ internal sealed class FeedRig : IDisposable
     private readonly ServiceProvider _services;
     private readonly List<FetchEtiquette> _created = [];
 
-    private FeedRig(FakeFeedServer server, TrackingTimeProvider time, string stateRoot, IOptions<FeedSettings> settings, ServiceProvider services, ListLoggerProvider logs)
+    private FeedRig(FakeFeedServer server, TrackingTimeProvider time, string stateRoot, IOptions<FeedSettings> settings, FeedDefinition feed, ServiceProvider services, ListLoggerProvider logs)
     {
         this.Server = server;
+        this.Feed = feed;
         this.Time = time;
         this.StateRoot = stateRoot;
         this.Settings = settings;
@@ -45,6 +46,9 @@ internal sealed class FeedRig : IDisposable
     /// <summary>Gets the feed settings.</summary>
     public IOptions<FeedSettings> Settings { get; }
 
+    /// <summary>Gets the Mainichi feed definition of the test feed list, on the fake server.</summary>
+    public FeedDefinition Feed { get; }
+
     /// <summary>Gets the fetch state store of the state root.</summary>
     public FetchStateStore Store { get; }
 
@@ -52,7 +56,7 @@ internal sealed class FeedRig : IDisposable
     public ListLoggerProvider Logs { get; }
 
     /// <summary>Gets the feed host.</summary>
-    public string Host => this.Settings.Value.Url.Host;
+    public string Host => this.Feed.Url.Host;
 
     /// <summary>Starts the server and builds the feed client.</summary>
     /// <param name="change">Changes to the configuration values.</param>
@@ -62,11 +66,14 @@ internal sealed class FeedRig : IDisposable
     {
         FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         string stateRoot = Directory.CreateTempSubdirectory("labradio-feed-").FullName;
-        IOptions<FeedSettings> settings = TestSettings.Feed(TestSettings.Configuration(stateRoot, change: values =>
+        IConfiguration configuration = TestSettings.Configuration(stateRoot, change: values =>
         {
-            values[FeedSettings.UrlKey] = server.FeedUrl.ToString();
+            values[FeedListSettings.Key(0, FeedListSettings.UrlField)] = server.FeedUrl.ToString();
             change?.Invoke(values);
-        }));
+        });
+        IOptions<FeedSettings> settings = TestSettings.Feed(configuration);
+        TrackingTimeProvider time = new(Start);
+        IOptions<FeedListSettings> feeds = TestSettings.FeedList(configuration, time);
         ListLoggerProvider logs = new();
         ServiceCollection services = new();
         services.AddLogging(logging => logging.AddProvider(logs));
@@ -78,7 +85,7 @@ internal sealed class FeedRig : IDisposable
         }
 
         server.PinFeedClient(services);
-        return new FeedRig(server, new TrackingTimeProvider(Start), stateRoot, settings, services.BuildServiceProvider(), logs);
+        return new FeedRig(server, time, stateRoot, settings, feeds.Value.Feeds[0], services.BuildServiceProvider(), logs);
     }
 
     /// <summary>Creates an etiquette instance over the rig's state root; a second instance is a restart.</summary>
