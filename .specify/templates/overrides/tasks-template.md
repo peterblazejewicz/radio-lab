@@ -167,7 +167,6 @@ Examples of foundational tasks (adjust based on your project):
 - [ ] TXXX [P] Additional unit tests in tests/LabRadio.Tests/
 - [ ] TXXX Security hardening
 - [ ] TXXX Run quickstart.md validation
-- [ ] TXXX `reuse lint` passes (licence headers and the REUSE map; part of `scripts/verify.sh`)
 - [ ] TXXX Third-party notices list every dependency, asset and content source added (AGENTS.md rule L.7)
 - [ ] TXXX Delivery gate of the Polish phase: `scripts/verify.sh` passes (Release build with the format verify and 0 warnings, `dotnet test`, `reuse lint`; AGENTS.md A.4, A.7)
 - [ ] TXXX Review gate of the Polish phase: the `phase-reviewer` agent reviews the Polish phase diff once, against its tasks, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then the delivery gate runs again (constitution "Review gate for a phase")
@@ -262,7 +261,7 @@ With multiple developers:
 - [Story] label maps task to specific user story for traceability
 - Each user story should be independently completable and testable
 - Verify tests fail before implementing
-- One commit per phase that stands alone, made by its delivery-gate task (AGENTS.md A.1, rule 8): staged by explicit path, never pushed; no commit when the plan, the tasks or the implement input says so
+- One commit per phase that stands alone, made by its commit task (AGENTS.md A.1, rule 8): staged by explicit path, never pushed; no commit when the plan, the tasks or the implement input says so
 - A shared file (solution, central packages, notices) goes into the first phase commit that needs it
 - Stop at any checkpoint to validate story independently
 - Avoid: vague tasks, same file conflicts, cross-story dependencies that break independence
