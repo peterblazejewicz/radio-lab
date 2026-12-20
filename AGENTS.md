@@ -4,8 +4,8 @@ Rules for every agent and every human contributor of this repository.
 
 | | |
 |---|---|
-| Version | 1.14.0 |
-| Date | 2026-12-17 |
+| Version | 1.15.0 |
+| Date | 2026-12-20 |
 
 ## Documents
 
@@ -24,7 +24,7 @@ Rules for every agent and every human contributor of this repository.
 - A.4 `dotnet build` and `dotnet test` are the gate. Editor and language-server diagnostics help; they do not replace the gate.
 - A.5 Skills by phase. Specify, clarify, plan and tasks: the Spec Kit skills only, plus the project skill `spec-fact-check` as a mandatory `after_specify`, `after_clarify` and `after_plan` hook in `.specify/extensions.yml`; the agent-skills spec, planning and idea skills are not used here (A.1). Plan research: the local knowledge base first (rule 5.7), then Microsoft Learn (the `microsoft-docs` plugin) for MAF, A2A and .NET APIs (A.3). Implement: `cupid:guard` runs before the first edit (a mandatory `before_implement` hook in `.specify/extensions.yml`); tests first (`agent-skills:test-driven-development` and the .NET test skills, for example `code-testing`); C# work with `csharp-expert` and `csharp-refactoring`; tests follow the constitution's "Test style" (MAF naming and Arrange/Act/Assert comments) and "Test timing" (no real-time limit decides a pass) and all code its "Literals and constants" (one constant per contract value in production code, literals in contract tests, exact integer expected values) and its "Comments" (behaviour in own words, no planning or rule identifiers), also outside Spec Kit. Review: before each phase commit, one fresh-context subagent runs `agent-skills:code-review-and-quality` once on the phase diff (constitution, "Review gate for a phase"); `cupid:review` runs after implement (a mandatory `after_implement` hook); `agent-skills:code-review-and-quality` is also offered as an optional `after_implement` hook.
 - A.6 MAF pattern guide. The vendored `agent-framework-builder-dotnet` skill (Microsoft, MIT) is required in plan research and in implement before a MAF pattern, package or API is chosen; check its advice against the pinned packages (A.3). The decision document and the specification win over it: no Azure or Foundry defaults and no harness agent unless the decision document chooses them. Vendored skills are pinned by upstream tag, commit and per-file SHA-256 in `.claude/skills/vendored-skills.json` and are never edited; a MAF upgrade re-vendors the skill from the matching release tag in the same commit.
-- A.7 Formatting. `.editorconfig` is the rule source; C# files are UTF-8 with BOM. Format by hand with `dotnet format LabRadio.slnx` (or one project file) before staging; stage the files it changed with the change that caused them. A Release build runs `dotnet format --verify-no-changes` on each project before it compiles (`Directory.Build.targets`) and fails on a file that is not formatted; it never rewrites a file, so the gate and the staged-copy check build exactly what is committed, and parallel builds do not change files that other agents edit.
+- A.7 Formatting. `.editorconfig` is the rule source; C# files are UTF-8 with BOM. Format by hand with `dotnet format LabRadio.slnx` (or one project file) before staging; stage the files it changed with the change that caused them. A Release build runs `dotnet format --verify-no-changes` on each project before it compiles (`Directory.Build.targets`) and fails on a file that is not formatted; it never rewrites a file, so the gate and the staged-copy check build exactly what is committed, and parallel builds do not change files that other agents edit. The staged-copy check is in `.githooks/pre-commit`: it blocks a commit when a staged C# file also has unstaged edits, because the format and build checks read the working tree.
 
 ## Writing rules
 
@@ -112,10 +112,10 @@ These rules apply to every agent and every human contributor. They apply to ever
 
 ### 8. Git hygiene
 
-- 8.1 `.archive/` holds superseded documents, forensic reports and backup bundles. `.experiments/` (the workstation state root, rule 5.8), `.remember/`, `.idea/`, `.claude/settings.local.json` and `.git-rewrite/` are local. All of them are ignored by the tracked `.gitignore` and are never added, also not with `git add -f`.
+- 8.1 `.archive/` holds superseded documents, forensic reports and backup bundles. `.experiments/` (the workstation state root, rule 5.8), `.remember/`, `.idea/`, `.claude/settings.local.json`, `.git-rewrite/` and `.specify/workflows/runs/` (Spec Kit workflow run state, which holds captured text without redaction) are local. All of them are ignored by the tracked `.gitignore` and are never added, also not with `git add -f`.
 - 8.2 Stage by explicit path. Do not use `git add -A`, `git add .` or `git commit -a`.
 - 8.3 Before every commit, run the leak check (rule 11) on the staged diff. A hit blocks the commit. Do not bypass a hook with `--no-verify`.
-- 8.4 Agents never push. A human pushes, and only after the scrub check of rule 8.8 passes on the exact commits to be pushed.
+- 8.4 Agents never push. A human pushes, and only after the scrub check of rule 8.8 passes on the exact commits to be pushed. The pre-push hook runs the pattern and deny-list scan on each commit and annotated tag that the push sends; the `fsck` and `git clone --no-local` checks of rule 8.8 step 5 stay manual.
 - 8.5 Do not use `git stash` in this repository while unpublished history may hold a leak. A stash keeps old trees alive.
 - 8.6 Commit metadata follows the GitHub convention: the contributor's GitHub name and GitHub no-reply e-mail address (`<id>+<user>@users.noreply.github.com` or `<user>@users.noreply.github.com`), with the local time offset that git records. This is the one exception to rules 1.5 and 2: it applies to commit metadata only, never to file content or commit messages. Never use a private mailbox address.
 - 8.7 Commit messages follow rules 1 to 7. No paths, hostnames or names of private projects in a message.
@@ -165,6 +165,6 @@ The patterns live in `.githooks/leak-patterns.txt` (one per line; prefix `(v)` =
 
 Local deny-list. Each clone keeps `.git/info/leak-denylist` (never tracked, never cloned): one extended regex per line for the values that only this lab knows, such as its hostnames, its addresses, private project and namespace names, private experiment id formats, product names of its machines, personal names, the country and national words. The hook reads it if it exists. The file itself is a secret: do not copy it into a tracked file, an issue, or a commit message.
 
-Hooks: enable them once per clone with `git config core.hooksPath .githooks`. `.githooks/pre-commit` checks forbidden paths, the generic patterns, the local deny-list, and a no-reply commit e-mail. `.githooks/commit-msg` checks the commit message with the same generic patterns and the local deny-list (rule 8.7). The e-mail pattern excludes the two allowed addresses (the co-author trailer address and `git@github.com`).
+Hooks: enable them once per clone with `git config core.hooksPath .githooks`. `.githooks/pre-commit` checks forbidden paths, the generic patterns, the local deny-list, and a no-reply commit e-mail. `.githooks/commit-msg` checks the commit message with the same generic patterns and the local deny-list (rule 8.7). `.githooks/pre-push` runs the same checks on each commit and annotated tag that a push sends and the remote does not have yet, merge commits included, and blocks the push on a hit. The three hooks share `.githooks/leak-scan.sh`. The e-mail pattern excludes the two allowed addresses (the co-author trailer address and `git@github.com`).
 
 The hook prints the matching generic pattern, never the matching text of the deny-list. It needs a `grep` with `-P` (Git for Windows has it). It was tested on 2026-12-12: the synthesis documents pass with one review warning, and a line with a private address, a local path and an e-mail address is blocked.

@@ -1,40 +1,24 @@
 #!/usr/bin/env bash
 # Blocks a commit when an added line matches a leak pattern.
 set -u
-root=$(git rev-parse --show-toplevel)
-generic="$root/.githooks/leak-patterns.txt"        # tracked: the generic patterns above, one per line, "(v) " prefix kept
-deny="$(git rev-parse --git-common-dir)/info/leak-denylist"   # local, optional
-fail=0
+. "$(git rev-parse --show-toplevel)/.githooks/leak-scan.sh"
+hook=pre-commit
 
 # 1. Forbidden paths.
-if git diff --cached --name-only --diff-filter=ACMR | grep -E '^(\.archive|\.experiments|\.remember|\.idea|\.git-rewrite|spikes)/|(^|/)\.env$|settings\.local\.json$|\.bundle$'; then
+if git diff --cached --name-only --diff-filter=ACMR | grep -E "$forbidden"; then
   echo "pre-commit: forbidden path staged (above)"; fail=1
 fi
 
 # 2. Added lines, per file.
-while IFS= read -r f; do
-  added=$(git diff --cached -U0 -- "$f" | grep -a '^+' | grep -av '^+++' | sed 's/^+//')   # added lines without the diff marker
-  [ -z "$added" ] && continue
-  vendored=0; case "$f" in .specify/memory/constitution.md|.specify/templates/overrides/*) ;; .specify/*|.claude/skills/speckit-*/*) vendored=1;; esac
-  rules=0; case "$f" in AGENTS.md|.githooks/*) rules=1;; esac   # these files document the patterns
-  while IFS= read -r p; do
-    case "$p" in ''|'#'*) continue;; esac
-    [ $rules -eq 1 ] && continue
-    p=${p%%[[:space:]]#*}                       # drop trailing comment
-    p="${p%"${p##*[![:space:]]}"}"              # trim trailing spaces
-    warn=0; if [ "${p#\(w\) }" != "$p" ]; then warn=1; p=${p#\(w\) }; fi
-    if [ "${p#\(v\) }" != "$p" ]; then [ $vendored -eq 1 ] && continue; p=${p#\(v\) }; fi
-    if printf '%s\n' "$added" | grep -aiPq -- "$p"; then
-      if [ $warn -eq 1 ]; then echo "pre-commit: WARNING (review): $f matches: $p"
-      else echo "pre-commit: $f matches generic pattern: $p"; fail=1; fi
-    fi
-  done < "$generic"
-  if [ -f "$deny" ] && printf '%s\n' "$added" | grep -aiEqf "$deny"; then
-    echo "pre-commit: $f matches the local deny-list (value not shown)"; fail=1
-  fi
-done < <(git diff --cached --name-only --diff-filter=ACMR)
+git diff --cached --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ -U0 --diff-filter=ACMR | split_patch
+scan
 
-# 3. Identity of the commit about to be made (GitHub no-reply convention, AGENTS.md rule 8.6).
+# 3. A staged C# file with unstaged edits: the build and format checks read the working tree, so they would not check the staged copy.
+if git diff --name-only -- '*.cs' | grep -Fx -f <(git diff --cached --name-only --diff-filter=ACMR -- '*.cs'); then
+  echo "pre-commit: staged C# file has unstaged edits (above). Stage the edits or revert them, then commit again."; fail=1
+fi
+
+# 4. Identity of the commit about to be made (GitHub no-reply convention, AGENTS.md rule 8.6).
 case "$(git config user.email)" in *noreply*|'') ;; *) echo "pre-commit: user.email is not a no-reply address"; fail=1;; esac
 
 [ $fail -eq 0 ] || { echo "pre-commit: blocked. Fix the lines; do not use --no-verify."; exit 1; }
