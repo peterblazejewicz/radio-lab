@@ -19,7 +19,7 @@ M1 and M2 cases of K5 keep passing with the podcast unit and the links added.
 and working on the proposal for M3"
 
 Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio")
-2.9.14, §3.2 ("Bulletin feeds", "Podcasts", "Fetch etiquette", "Content gates"), §3.3
+2.9.15, §3.2 ("Bulletin feeds", "Podcasts", "Fetch etiquette", "Content gates"), §3.3
 ("Programme order", "Air time", "News items", "Ident and continuity", "Segment fallback",
 "Levels"), §3.5 ("Playout", "Clocks", "Workflow shape", "Item routing", "Source", "As-run log"),
 §4.1, §5.1, §5.2 ("Podcast candidate", "Running order", contract rules), §5.4 (`EpisodeRecord`,
@@ -64,6 +64,31 @@ not in M3).
 - Q: How are SC-012 and SC-015 counted? → A: SC-012 lists 14 feed rules for each of the 3 feeds,
   8 per-host rules for the enclosure host and 1 no-floor case: 51 of 51; SC-015 counts the 3
   process fields of the exit record, with no session limit: 3 of 3.
+
+### Session 2026-12-20 (after the plan)
+
+- Q: What does the pairs link say when the pairs unit holds one pair? → A: "Now, one sentence
+  in Japanese."; for 2 or more pairs, "Now, <n> sentences in Japanese." (FR-017, SC-009;
+  lab-radio 2.9.15 §3.3).
+- Q: What does the fit allowance of the pre-download check cover? → A: One configured allowance
+  covers the units before the podcast, the podcast link and the sign-off; the check is
+  `start_at` + allowance + the episode seconds ≤ `hard_out_at` (FR-011, FR-031).
+- Q: Does the podcast feed name a fetch interval and its own age limit? → A: No interval: its
+  schedule is the programme day of FR-008, and an interval set on it stops start-up; its age
+  limit is the episode age limit of FR-031 (FR-006, FR-008, FR-010).
+- Q: How do a branch that does not emit, a robots.txt disallow of the enclosure URL and a
+  missing libsndfile end? → A: A hanging branch ends at the preparation backstop,
+  `preparation_timeout`; a branch that returns without a result ends the run at once,
+  `workflow_failed`. A disallowed enclosure URL gets no request, is not marked requested, and the
+  podcast is omitted, `download_failed`. A missing libsndfile is logged at start-up and does not
+  stop it; the candidate omits the podcast, `episode_unreadable`, before any request (edge cases,
+  FR-003, FR-012, FR-013).
+- Q: How are the fact-check gaps of this session closed? → A: SC-018 counts an interval set on
+  the podcast feed (19 of 19) and SC-019 the start-up log of a missing libsndfile (9 of 9); the
+  podcast feed's interval for the floors and the doubled backoff is the programme day, 24 h
+  (SC-012 stays 51 of 51); an enclosure host at its daily cap gets no request, the URL is not
+  marked requested, and the podcast is omitted, `download_failed` (FR-012, SC-008 case 14)
+  (FR-006, FR-008, FR-012, FR-013, SC-008, SC-012, SC-018, SC-019).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -231,9 +256,15 @@ speech, feeds and enclosure; then the board runs of SC-001.
 
 ### Edge Cases
 
-- The barrier never releases because a branch did not emit: the run ends at the preparation
-  backstop, no `RunningOrder` is written, and the programme is skipped, `preparation_timeout`
-  (M1). K4 tests that no branch reaches this state through an exception or a timeout.
+- A branch hangs, so the barrier never releases: the run ends at the preparation backstop, no
+  `RunningOrder` is written, and the programme is skipped, `preparation_timeout` (M1).
+- A branch returns without emitting a result: the run goes idle at once with a slot unfilled, no
+  `RunningOrder` is written, and the programme is logged `workflow_failed` (FR-003). K4 tests that
+  no branch reaches either state through an exception or a timeout.
+- robots.txt disallows the enclosure URL: no request is sent, the URL is not marked requested,
+  and the podcast is omitted, `download_failed` (FR-012).
+- libsndfile is missing on the director: start-up logs it and goes on; the candidate omits the
+  podcast, `episode_unreadable`, before any request, so no URL is spent (FR-013).
 - The run's own token is cancelled (shutdown, backstop): the run stops with no `RunningOrder`;
   branches do not turn that cancellation into a result (FR-002).
 - The podcast feed has not been fetched yet (cold boot, empty store) or the store is stale: the
@@ -316,9 +347,12 @@ Feeds and the source service:
   and the fragment removed.
 - **FR-006**: Feeds MUST come from a configured list. Each feed MUST name its id, URL, source name,
   role (restated news or podcast), fetch interval, age limit and per-feed filters (wire drop and
-  own credit for news feeds). Enclosure hosts MUST be configured per podcast feed, separately from
+  own credit for news feeds). A podcast feed names no fetch interval (its schedule is FR-008; an
+  interval set on it MUST stop start-up; for the floors and the doubled backoff of FR-007 its
+  interval is the programme day, 24 h), and its age limit is the episode age limit (FR-010,
+  FR-031). Enclosure hosts MUST be configured per podcast feed, separately from
   feed hosts. The v1 list is The Mainichi (restated news, 180 min), nippon.com (restated news, 720
-  min) and the NHK WORLD RADIO JAPAN English podcast (podcast, daily). A missing or invalid value
+  min) and the NHK WORLD RADIO JAPAN English podcast (podcast, once per programme day, FR-008). A missing or invalid value
   MUST stop start-up (AGENTS.md 9.4). The Mainichi item store and fetch
   state written by M1 and M2 MUST stay readable.
 - **FR-007**: Each source host MUST have one provider that applies the full fetch etiquette of
@@ -335,8 +369,8 @@ Feeds and the source service:
 - **FR-008**: The podcast feed's daily fetch MUST run once per programme day at a configured
   fetch lead before the preparation start, so the stored episode and its enclosure URL are recent
   (the NHK feed carries one item, replaced about every hour, research §2.1). Its jitter MUST be at
-  most ±10 % of the fetch lead, not of the daily interval, and the fetch MUST end before the
-  preparation starts; the 30-minute floor, the daily cap and every other etiquette rule (FR-007)
+  most ±10 % of the fetch lead (the feed has no fetch interval, FR-006), and the fetch MUST end
+  before the preparation starts; the 30-minute floor, the daily cap and every other etiquette rule (FR-007)
   stay. A fetch that fails or is delayed by `Retry-After` or backoff is not repeated before the
   next programme day; the candidate then works from the store as it is. lab-radio 2.9.14
   §3.2 "Fetch etiquette" states this rule for this one feed (decided 2026-12-20).
@@ -357,8 +391,8 @@ Podcast candidate:
   been requested before (FR-012, FR-016). A development run MUST ignore the aired check and MUST NOT request a URL that was
   requested before.
 - **FR-011**: Before any download the candidate MUST check the fit: `start_at` plus the configured
-  allowance for the units before the podcast plus the podcast link and the episode's
-  `feed_seconds` plus the sign-off MUST be at most `hard_out_at`; else the podcast is omitted,
+  fit allowance (one setting that covers the units before the podcast, the podcast link and the
+  sign-off) plus the episode's `feed_seconds` MUST be at most `hard_out_at`; else the podcast is omitted,
   `episode_too_long`, with no request. When `feed_seconds` is empty the check MUST run after the
   download, on the measured seconds (FR-013).
 - **FR-012**: The enclosure download MUST follow the "Enclosures" rule of lab-radio §3.2: HTTPS
@@ -368,12 +402,16 @@ Podcast candidate:
   body at most the configured size cap, checked against `Content-Length` before the body and on
   the bytes read; the body written to a `.part` file and renamed only after the whole body is read
   and its size equals `Content-Length` when one was sent; no retry. The URL MUST be recorded as
-  requested before the request is sent, so it is never requested again, whatever the outcome.
+  requested before the request is sent, so it is never requested again, whatever the outcome; a
+  URL that robots.txt disallows, or whose host has reached its daily cap, gets no request and is
+  not recorded as requested.
   Any failure MUST omit the podcast, `download_failed`, and delete the `.part` file. A stopped
   enclosure host MUST omit the podcast, `source_stopped`, with no request.
 - **FR-013**: After the download the candidate MUST compute the file's SHA-256 and measure its
   duration from the decoded audio, and add both to the `EpisodeRecord`. A file whose duration
-  cannot be measured MUST be deleted and the podcast omitted, `episode_unreadable`. The measured
+  cannot be measured MUST be deleted and the podcast omitted, `episode_unreadable`. When the
+  duration meter (libsndfile) is not available, start-up MUST log it and go on, and the candidate
+  MUST omit the podcast, `episode_unreadable`, before any request. The measured
   seconds MUST replace `feed_seconds` for the fit check (FR-011) and in the `RunningOrder`; a file
   that then does not fit is kept for a later programme and the podcast is omitted,
   `episode_too_long`. The file MUST be stored in the director's state root by its SHA-256 and MUST
@@ -395,7 +433,8 @@ Continuity and the running order:
 - **FR-017**: `RunningOrderExecutor` MUST render two link phrases with ordinary `speak` calls,
   stored by content hash and in the phrase index (M1) for use with speech down: the pairs link
   "Now, <n> sentences in Japanese.", with <n> the number of pairs in the pairs unit as an English
-  number word, and the podcast link "And now, <show title>, from <publisher>.", from the feed
+  number word, or "Now, one sentence in Japanese." when the unit holds one pair, and the
+  podcast link "And now, <show title>, from <publisher>.", from the feed
   configuration. A link that cannot be rendered and is not in the phrase index MUST be left out:
   its unit airs without it (a silent gap).
 - **FR-018**: The running order MUST be: the ident; the news units (M1); one unit of the pairs link
@@ -535,7 +574,8 @@ Configuration and budgets:
   file is not chosen; (6) an unfitting `feed_seconds` omits with no request; (7) an empty `feed_seconds` is
   checked on the measured seconds; (8) measured seconds replace a wrong `feed_seconds`; (9) a
   restart run reuses the file with 0 requests; (10) no fresh episode gives `no_episode`; (11) an
-  exhausted budget gives `budget_exhausted`: 11 of 11.
+  exhausted budget gives `budget_exhausted`; (12) a missing duration meter gives
+  `episode_unreadable` with 0 requests: 12 of 12.
 - **SC-008**: pass: the enclosure guard cases pass, each with its own test, with the request log of
   the fake server: (1) an `http` URL gets 0 requests; (2) a redirect to an unconfigured host is not
   followed; (3) a redirect chain over the limit is rejected; (4) a `Content-Length` over the cap is
@@ -543,12 +583,15 @@ Configuration and budgets:
   is not `audio/mpeg` is rejected; (7) a short body against `Content-Length` is rejected; (8) a failed
   URL gets 0 requests on the next run; (9) a stopped enclosure host gets 0 requests; (10) every
   request carries the radio's User-Agent; (11) no `.part` file survives a failure or a restart; (12)
-  an unmeasurable file gives `episode_unreadable`: 12 of 12.
+  an unmeasurable file gives `episode_unreadable`; (13) a URL that robots.txt disallows gets 0
+  requests, is not marked requested, and gives `download_failed`; (14) an enclosure host at its
+  daily cap gets 0 requests, the URL is not marked requested, and the podcast gives
+  `download_failed`: 14 of 14.
 - **SC-009**: pass: the running-order cases pass, each with its own test: the 7 combinations of
   news, pairs and podcast with at least one not omitted give the units of FR-018 in order with the
   right links, and the 8th (all omitted) gives `content_omitted` with no `RunningOrder`; a missing
   pairs link and a missing podcast link each give their unit without the link; the pairs link names
-  the number of pairs in the unit: 11 of 11.
+  the number of pairs in the unit, with the singular phrase for one pair: 11 of 11.
 - **SC-010**: pass: the playout cases pass on a fake `TimeProvider`, each with its own test: the
   podcast unit plays after a broken first news unit; it plays after a skipped pairs unit; the
   episode gets the podcast gain and the link the speech gain; a failed episode gives `failed`,
@@ -561,12 +604,13 @@ Configuration and budgets:
 - **SC-012**: pass: the fetch etiquette cases of FR-007 pass, each with its own test, on a fake
   `TimeProvider` and a fake server. For each feed provider (Mainichi, nippon.com, the podcast
   feed): (1) the radio's User-Agent; (2) the 30-minute floor; (3) a `ttl` floor; (4) a `syn`
-  period floor; (5) jitter within ±10 % (of the fetch lead for the podcast feed, FR-008); (6) one request at a time per host; (7) gzip; (8) a
-  conditional GET when validators were offered; (9) `Retry-After` honoured, capped at 24 h; (10)
-  doubled backoff without `Retry-After`, up to 24 h; (11) the stop on 403 or 451; (12) at most 20
-  requests a day per host; (13) robots.txt `*` group and own-token rules obeyed; (14)
-  `Crawl-delay` waited, capped at 24 h: 42 cases. For the enclosure host: (1) the User-Agent; (2)
-  one request at a time; (3) the daily cap shared with a feed on the same host; (4) robots.txt
+  period floor; (5) jitter within ±10 % (of the fetch lead for the podcast feed, FR-008); (6) one
+  request at a time per host; (7) gzip; (8) a conditional GET when validators were offered; (9)
+  `Retry-After` honoured, capped at 24 h; (10) doubled backoff without `Retry-After`, up to 24 h;
+  (11) the stop on 403 or 451; (12) at most 20 requests a day per host; (13) robots.txt `*` group
+  and own-token rules obeyed; (14) `Crawl-delay` waited, capped at 24 h: 42 cases; for the podcast
+  feed, cases (2) to (4) and (10) use its interval of one programme day, 24 h (FR-006). For the
+  enclosure host: (1) the User-Agent; (2) one request at a time; (3) the daily cap shared with a feed on the same host; (4) robots.txt
   rules obeyed; (5) `Crawl-delay` waited; (6) `Retry-After` honoured; (7) doubled backoff; (8)
   the stop on 403 or 451: 8 cases. And (51) an enclosure download sent within 30 minutes of a feed
   fetch on the same host, with no `Crawl-delay`, is not delayed: 51 of 51.
@@ -590,9 +634,9 @@ Configuration and budgets:
   stays within ±10 % of the lead; (3) a fetch delayed by `Retry-After` past the preparation start
   is not sent that day; (4) one fetch per programme day: 4 of 4.
 - **SC-018**: pass: the start-up cases pass, each with its own test: each of the 16 settings of
-  FR-031 missing (16 cases), a positive podcast `gain_db` (FR-020) and a preparation lead that
-  breaks the budget-sum invariant (FR-031) each stop start-up with an error that names the
-  setting: 18 of 18.
+  FR-031 missing (16 cases), a positive podcast `gain_db` (FR-020), a preparation lead that
+  breaks the budget-sum invariant (FR-031) and an interval set on the podcast feed (FR-006) each
+  stop start-up with an error that names the setting: 19 of 19.
 - **SC-019**: pass: the records and logs cases pass, each with its own test: (1) an episode file is
   deleted after it ends `played` in a scheduled programme; (2) it is kept after a development run
   plays it; (3) it is kept when it has not aired and no newer record supersedes it; (4) it is
@@ -600,7 +644,7 @@ Configuration and budgets:
   row carries `feed_id` and `programme_id` (FR-029); (6) each branch is one span under the
   programme run, with `programme_id` on its logs; (7) the candidate logs the chosen `episode_id`,
   the fit numbers and the download outcome; (8) 0 log lines hold a full `Authorization` header
-  (FR-032): 8 of 8.
+  (FR-032); (9) a missing libsndfile is logged at start-up and start-up goes on (FR-013): 9 of 9.
 
 ## Assumptions
 
