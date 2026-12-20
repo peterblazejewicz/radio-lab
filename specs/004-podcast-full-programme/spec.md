@@ -89,6 +89,10 @@ not in M3).
   (SC-012 stays 51 of 51); an enclosure host at its daily cap gets no request, the URL is not
   marked requested, and the podcast is omitted, `download_failed` (FR-012, SC-008 case 14)
   (FR-006, FR-008, FR-012, FR-013, SC-008, SC-012, SC-018, SC-019).
+- Q: Does the RSS 2.0 reader also read the channel's `syn` period for the interval floor? → A:
+  Yes: the channel `sy:updatePeriod` (default daily) divided by `sy:updateFrequency` (default
+  1), as the M1 RSS 1.0 reader; 0 when both are absent or the period is unknown (FR-005, FR-007,
+  SC-012 case 4).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -340,7 +344,9 @@ Feeds and the source service:
 - **FR-005**: One feed reader MUST read RSS 1.0 (RDF) and RSS 2.0, MUST ignore the served content
   type, and MUST give for the Mainichi feed the same `FeedItem`s as the M1 reader. For RSS 2.0 it
   MUST read the item title, description (as the lead), link, `guid`, `pubDate`, `enclosure` (URL,
-  type, length) and `itunes:duration` (seconds, `mm:ss` or `hh:mm:ss`), and the channel `ttl`. An
+  type, length) and `itunes:duration` (seconds, `mm:ss` or `hh:mm:ss`), and the channel `ttl` and
+  `syn` period (`sy:updatePeriod`, default daily, divided by `sy:updateFrequency`, default 1; 0
+  when both are absent or the period is unknown, as the M1 RSS 1.0 reader). An
   item without a title or without both `guid` and link MUST be skipped and logged; an unreadable
   `pubDate` or `itunes:duration` MUST leave that field empty, not drop the item. The RSS 2.0
   `item_id` MUST be the trimmed `guid`, else the link, with the URL scheme and host in lower case
