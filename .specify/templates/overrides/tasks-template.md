@@ -21,9 +21,7 @@ description: "Task list template for feature implementation"
 
 ## Path Conventions
 
-- **Single project**: `src/`, `tests/` at repository root
-- **Web app**: `backend/src/`, `frontend/src/`
-- **Mobile**: `api/src/`, `ios/src/` or `android/src/`
+- **Projects**: `src/LabRadio.[Project]/`; tests in `tests/LabRadio.Tests/` (the speech host: `tests/LabRadio.Speech.Host.Tests/`)
 - Paths shown below assume single project - adjust based on plan.md structure
 
 <!--
@@ -69,7 +67,9 @@ Examples of foundational tasks (adjust based on your project):
 - [ ] T007 Create base models/entities that all stories depend on
 - [ ] T008 Configure error handling and logging infrastructure
 - [ ] T009 Setup environment configuration management
-- [ ] TXXX Delivery gate and commit of Setup and Foundational: Release build 0 warnings, `dotnet test`, `reuse lint`, notices complete; stage the phase's files by explicit path; commit (the leak hook runs; constitution "Delivery cadence")
+- [ ] TXXX Delivery gate of Setup and Foundational: `scripts/verify.sh` passes (Release build with the format verify and 0 warnings, `dotnet test`, `reuse lint`; AGENTS.md A.4, A.7)
+- [ ] TXXX Review gate of Setup and Foundational: the `phase-reviewer` agent reviews the Setup and Foundational diff once, against its tasks, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then the delivery gate runs again (constitution "Review gate for a phase")
+- [ ] TXXX Commit of Setup and Foundational: `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
 **Checkpoint**: Foundation ready - user story implementation can now begin in parallel
 
@@ -85,18 +85,20 @@ Examples of foundational tasks (adjust based on your project):
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T010 [P] [US1] Contract test for [endpoint] in tests/contract/test_[name].py
-- [ ] T011 [P] [US1] Integration test for [user journey] in tests/integration/test_[name].py
+- [ ] T010 [P] [US1] Contract test for [endpoint] in tests/LabRadio.Tests/[Area]/[Type]ContractTests.cs
+- [ ] T011 [P] [US1] Integration test for [user journey] in tests/LabRadio.Tests/[Area]/[Type]IntegrationTests.cs
 
 ### Implementation for User Story 1
 
-- [ ] T012 [P] [US1] Create [Entity1] model in src/models/[entity1].py
-- [ ] T013 [P] [US1] Create [Entity2] model in src/models/[entity2].py
-- [ ] T014 [US1] Implement [Service] in src/services/[service].py (depends on T012, T013)
-- [ ] T015 [US1] Implement [endpoint/feature] in src/[location]/[file].py
+- [ ] T012 [P] [US1] Create [Entity1] model in src/LabRadio.[Project]/[Area]/[Entity1].cs
+- [ ] T013 [P] [US1] Create [Entity2] model in src/LabRadio.[Project]/[Area]/[Entity2].cs
+- [ ] T014 [US1] Implement [Service] in src/LabRadio.[Project]/[Area]/[Service].cs (depends on T012, T013)
+- [ ] T015 [US1] Implement [endpoint/feature] in src/LabRadio.[Project]/[Area]/[Type].cs
 - [ ] T016 [US1] Add validation and error handling
 - [ ] T017 [US1] Add logging for user story 1 operations
-- [ ] TXXX [US1] Delivery gate and commit of User Story 1 (as for Foundational)
+- [ ] TXXX [US1] Delivery gate of User Story 1: `scripts/verify.sh` passes (Release build with the format verify and 0 warnings, `dotnet test`, `reuse lint`; AGENTS.md A.4, A.7)
+- [ ] TXXX [US1] Review gate of User Story 1: the `phase-reviewer` agent reviews the User Story 1 diff once, against its tasks, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then the delivery gate runs again (constitution "Review gate for a phase")
+- [ ] TXXX [US1] Commit of User Story 1: `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
 **Checkpoint**: At this point, User Story 1 should be fully functional and testable independently
 
@@ -110,16 +112,18 @@ Examples of foundational tasks (adjust based on your project):
 
 ### Tests for User Story 2 (MANDATORY - write first) ⚠️
 
-- [ ] T018 [P] [US2] Contract test for [endpoint] in tests/contract/test_[name].py
-- [ ] T019 [P] [US2] Integration test for [user journey] in tests/integration/test_[name].py
+- [ ] T018 [P] [US2] Contract test for [endpoint] in tests/LabRadio.Tests/[Area]/[Type]ContractTests.cs
+- [ ] T019 [P] [US2] Integration test for [user journey] in tests/LabRadio.Tests/[Area]/[Type]IntegrationTests.cs
 
 ### Implementation for User Story 2
 
-- [ ] T020 [P] [US2] Create [Entity] model in src/models/[entity].py
-- [ ] T021 [US2] Implement [Service] in src/services/[service].py
-- [ ] T022 [US2] Implement [endpoint/feature] in src/[location]/[file].py
+- [ ] T020 [P] [US2] Create [Entity] model in src/LabRadio.[Project]/[Area]/[Entity].cs
+- [ ] T021 [US2] Implement [Service] in src/LabRadio.[Project]/[Area]/[Service].cs
+- [ ] T022 [US2] Implement [endpoint/feature] in src/LabRadio.[Project]/[Area]/[Type].cs
 - [ ] T023 [US2] Integrate with User Story 1 components (if needed)
-- [ ] TXXX [US2] Delivery gate and commit of User Story 2 (as for Foundational)
+- [ ] TXXX [US2] Delivery gate of User Story 2: `scripts/verify.sh` passes (Release build with the format verify and 0 warnings, `dotnet test`, `reuse lint`; AGENTS.md A.4, A.7)
+- [ ] TXXX [US2] Review gate of User Story 2: the `phase-reviewer` agent reviews the User Story 2 diff once, against its tasks, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then the delivery gate runs again (constitution "Review gate for a phase")
+- [ ] TXXX [US2] Commit of User Story 2: `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
 **Checkpoint**: At this point, User Stories 1 AND 2 should both work independently
 
@@ -133,15 +137,17 @@ Examples of foundational tasks (adjust based on your project):
 
 ### Tests for User Story 3 (MANDATORY - write first) ⚠️
 
-- [ ] T024 [P] [US3] Contract test for [endpoint] in tests/contract/test_[name].py
-- [ ] T025 [P] [US3] Integration test for [user journey] in tests/integration/test_[name].py
+- [ ] T024 [P] [US3] Contract test for [endpoint] in tests/LabRadio.Tests/[Area]/[Type]ContractTests.cs
+- [ ] T025 [P] [US3] Integration test for [user journey] in tests/LabRadio.Tests/[Area]/[Type]IntegrationTests.cs
 
 ### Implementation for User Story 3
 
-- [ ] T026 [P] [US3] Create [Entity] model in src/models/[entity].py
-- [ ] T027 [US3] Implement [Service] in src/services/[service].py
-- [ ] T028 [US3] Implement [endpoint/feature] in src/[location]/[file].py
-- [ ] TXXX [US3] Delivery gate and commit of User Story 3 (as for Foundational)
+- [ ] T026 [P] [US3] Create [Entity] model in src/LabRadio.[Project]/[Area]/[Entity].cs
+- [ ] T027 [US3] Implement [Service] in src/LabRadio.[Project]/[Area]/[Service].cs
+- [ ] T028 [US3] Implement [endpoint/feature] in src/LabRadio.[Project]/[Area]/[Type].cs
+- [ ] TXXX [US3] Delivery gate of User Story 3: `scripts/verify.sh` passes (Release build with the format verify and 0 warnings, `dotnet test`, `reuse lint`; AGENTS.md A.4, A.7)
+- [ ] TXXX [US3] Review gate of User Story 3: the `phase-reviewer` agent reviews the User Story 3 diff once, against its tasks, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then the delivery gate runs again (constitution "Review gate for a phase")
+- [ ] TXXX [US3] Commit of User Story 3: `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
 **Checkpoint**: All user stories should now be independently functional
 
@@ -158,12 +164,14 @@ Examples of foundational tasks (adjust based on your project):
 - [ ] TXXX [P] Documentation updates in docs/
 - [ ] TXXX Code cleanup and refactoring
 - [ ] TXXX Performance optimization across all stories
-- [ ] TXXX [P] Additional unit tests in tests/unit/
+- [ ] TXXX [P] Additional unit tests in tests/LabRadio.Tests/
 - [ ] TXXX Security hardening
 - [ ] TXXX Run quickstart.md validation
-- [ ] TXXX `reuse lint` passes (licence headers and the REUSE map)
+- [ ] TXXX `reuse lint` passes (licence headers and the REUSE map; part of `scripts/verify.sh`)
 - [ ] TXXX Third-party notices list every dependency, asset and content source added (AGENTS.md rule L.7)
-- [ ] TXXX Delivery gate and commit of the Polish phase (as for Foundational)
+- [ ] TXXX Delivery gate of the Polish phase: `scripts/verify.sh` passes (Release build with the format verify and 0 warnings, `dotnet test`, `reuse lint`; AGENTS.md A.4, A.7)
+- [ ] TXXX Review gate of the Polish phase: the `phase-reviewer` agent reviews the Polish phase diff once, against its tasks, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then the delivery gate runs again (constitution "Review gate for a phase")
+- [ ] TXXX Commit of the Polish phase: `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
 ---
 
@@ -207,12 +215,12 @@ Examples of foundational tasks (adjust based on your project):
 
 ```bash
 # Launch all tests for User Story 1 together:
-Task: "Contract test for [endpoint] in tests/contract/test_[name].py"
-Task: "Integration test for [user journey] in tests/integration/test_[name].py"
+Task: "Contract test for [endpoint] in tests/LabRadio.Tests/[Area]/[Type]ContractTests.cs"
+Task: "Integration test for [user journey] in tests/LabRadio.Tests/[Area]/[Type]IntegrationTests.cs"
 
 # Launch all models for User Story 1 together:
-Task: "Create [Entity1] model in src/models/[entity1].py"
-Task: "Create [Entity2] model in src/models/[entity2].py"
+Task: "Create [Entity1] model in src/LabRadio.[Project]/[Area]/[Entity1].cs"
+Task: "Create [Entity2] model in src/LabRadio.[Project]/[Area]/[Entity2].cs"
 ```
 
 ---
