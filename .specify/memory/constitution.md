@@ -84,6 +84,18 @@ Rationale: the radio runs unattended on boards; local tests are the only cheap e
 - All time comes from `TimeProvider`: clocks, budgets, retries, expiry sweeps and the hard out.
   Production code MUST NOT read `DateTime.Now`, `DateTime.UtcNow`, `DateTimeOffset.Now` or
   `DateTimeOffset.UtcNow`, and every delay or timeout takes the injected `TimeProvider`.
+- An elapsed time (a wait, a timeout, an idle gap, an age within one process) is measured on
+  the monotonic clock: `TimeProvider.GetTimestamp` and `GetElapsedTime`. A wall-clock deadline
+  (`GetUtcNow()` plus a duration) or a wall-clock difference (`GetUtcNow()` minus a stored
+  `GetUtcNow()`) is allowed only for an instant on the air schedule, or one kept in a state file
+  or record across restarts. A time sync steps the wall clock, and a step must neither end nor
+  lengthen a wait. Scope: production code. Exclusions: tests and test support code (they run on
+  a fake `TimeProvider`); schedule and persisted instants, listed per file with a finding count
+  in the scan's allow-list. Example: `long started = time.GetTimestamp(); … if
+  (time.GetElapsedTime(started) >= clock.SyncWait)`. Counter-example: `DateTimeOffset deadline =
+  time.GetUtcNow() + clock.SyncWait;`. Enforcement: a source-scan test fails on a wall-clock
+  instant followed by `+`, by `Add…(`, or by `-` and a plain name, outside the allow-list
+  counts.
 - Playout never starts a unit that cannot end by `hard_out_at`. Silence is an acceptable
   outcome and is logged as skipped with a reason (lab-radio §3.3, §5.4; gate K5).
 - Every machine value, endpoint, credential, state root, gain and timeout comes from the
@@ -216,7 +228,7 @@ Rationale: the radio exists only within the terms of its sources.
   (001 = M0).
 - **Fact-check of a draft.** The project skill `spec-fact-check` runs once after
   `/speckit-specify`, `/speckit-clarify` and `/speckit-plan` (mandatory hooks in
-  `.specify/extensions.yml`), in a fresh-context subagent. It corrects only the files that the
+  `.specify/extensions.yml`), in a fresh-context subagent (the `fact-checker` agent). It corrects only the files that the
   step wrote, only where a higher document of the authority order is unambiguous, and lists
   every correction. A conflict between spec and plan, or with a higher document, is reported
   for a decision and never corrected. Every hardware or runtime fact that is not yet verified
@@ -228,17 +240,21 @@ Rationale: the radio exists only within the terms of its sources.
   the board last (lab-radio §7.2).
 - **Done gate for a task.** `dotnet build` with zero warnings and `dotnet test` pass
   (AGENTS.md A.4).
-- **Commit gate.** `reuse lint` passes; `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7);
+- **Commit gate.** `reuse lint` passes (part of `scripts/verify.sh`, the delivery gate of a
+  phase); `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7);
   the leak check passes (AGENTS.md 8.3, rule 11).
-- **Review gate for a phase.** Before a phase is staged, one fresh-context subagent reviews
-  the phase diff once with `agent-skills:code-review-and-quality`, against the phase's tasks,
+- **Review gate for a phase.** Before a phase is staged, the `phase-reviewer` agent (fresh
+  context, read-only) reviews the phase diff once with `agent-skills:code-review-and-quality`,
+  against the phase's tasks,
   the spec and contract sections those tasks cite, and this constitution. For each changed
   argument, constant and branch it asks whether a test fails when it changes. One pass: no
   second review after the fixes; the done gate runs again instead. Each finding ends fixed in
   the phase, recorded as a task in `tasks.md`, or rejected with a one-line reason in the
   implement report. Only a correctness, contract or constitution finding blocks the commit. A
   finding that needs a rule change is recorded, not fixed in the phase (Governance, "Rule
-  introduction").
+  introduction"). The reviewer may ask the `advisor` agent only about an important decision in
+  the phase (a pivot from the plan, an architecture change, a contract change); the advisor
+  gives an opinion and does no review work.
 - **Delivery cadence.** `/speckit-implement` commits each phase that stands alone (Setup with
   Foundational, then each user story, then Polish) after its delivery gate passes: the done
   gate, the review gate, the commit gate and the leak hook. It stages by explicit path, writes
@@ -275,4 +291,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.5.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-16
+**Version**: 1.6.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-20
