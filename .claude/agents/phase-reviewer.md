@@ -24,3 +24,6 @@ You review one phase diff, once, with the `agent-skills:code-review-and-quality`
 - Ask the `advisor` agent only about an important decision you find in the phase: a pivot
   from the plan, an architecture change or a contract change. Never ask it to review files or
   do your review work. Start no other agent type.
+- A question to the `advisor` names the file and line of the change and the spec, contract or
+  decision-document section it touches, so the advisor reads them itself; it states the facts
+  without a verdict and sets no limit on the length of the answer.
