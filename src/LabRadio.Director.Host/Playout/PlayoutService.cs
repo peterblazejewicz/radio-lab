@@ -254,7 +254,8 @@ internal sealed class PlayoutService : BackgroundService
         private AsRunReason? _firstContentReason;
         private bool _needProbe = true;
         private bool _sinkLost;
-        private DateTimeOffset? _lastEnded;
+        // A monotonic timestamp: a step of the wall clock must neither shorten nor lengthen the idle gap.
+        private long? _lastEnded;
 
         public ProgrammeAir(PlayoutService playout, RunningOrder order, IReadOnlyList<AsRunEntry> earlier)
         {
@@ -438,7 +439,7 @@ internal sealed class PlayoutService : BackgroundService
             UnitFit.Fits(this.Now, this._order.HardOutAt, entries, this.LeadInDue(), this.LeadIn, this._playout._director.Margin, this._playout._playout.IdleGapLimit);
 
         /// <summary>The lead-in is due before the session's first entry and after an idle gap of at least the limit.</summary>
-        private bool LeadInDue() => this._lastEnded is not { } ended || this.Now - ended >= this._playout._playout.IdleGapLimit;
+        private bool LeadInDue() => this._lastEnded is not { } ended || this._playout._time.GetElapsedTime(ended) >= this._playout._playout.IdleGapLimit;
 
         /// <summary>Plays a unit entry by entry; returns null when all played, or <c>unit_incomplete</c> after a failed entry.</summary>
         private async Task<AsRunReason?> PlayUnitAsync(RunningOrderEntry[] unit, CancellationToken stoppingToken)
@@ -475,7 +476,7 @@ internal sealed class PlayoutService : BackgroundService
                 }
 
                 await this.RecordAsync([entry], AsRunOutcome.Played, null).ConfigureAwait(false);
-                this._lastEnded = this.Now;
+                this._lastEnded = this._playout._time.GetTimestamp();
                 if (entry.GapAfter > 0)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(entry.GapAfter), this._playout._time, stoppingToken).ConfigureAwait(false);
