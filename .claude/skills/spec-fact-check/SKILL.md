@@ -18,7 +18,7 @@ It runs once after `/speckit-specify`, `/speckit-clarify` or `/speckit-plan`.
 
 ## Run
 
-Start exactly one subagent (Agent tool, `general-purpose`) with the brief below. Do not pass a
+Start exactly one subagent (Agent tool, agent type `fact-checker`) with the brief below. Do not pass a
 summary of the drafting session: the subagent reads every file itself. Wait for its report, then
 print the report. One pass per run of a Spec Kit step: do not start a second check after its
 corrections. A new run of the step is a new pass.
