@@ -238,8 +238,8 @@ Rationale: the radio exists only within the terms of its sources.
   Tracking row (Governance).
 - **Debug order.** Local with fakes and replays; then a local process against remote agents;
   the board last (lab-radio §7.2).
-- **Done gate for a task.** `dotnet build` with zero warnings and `dotnet test` pass
-  (AGENTS.md A.4).
+- **Done gate for a task.** The build and test steps of the gate pass (AGENTS.md A.4): a build
+  with zero warnings and `dotnet test`.
 - **Commit gate.** `reuse lint` passes (part of `scripts/verify.sh`, the delivery gate of a
   phase); `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7);
   the leak check passes (AGENTS.md 8.3, rule 11).
