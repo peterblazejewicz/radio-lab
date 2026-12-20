@@ -56,7 +56,7 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | PipeWire `pw-play`, libsndfile | MIT; LGPL-2.1+ | playback child process on the director board; not linked |
 | Aspire dashboard container `mcr.microsoft.com/dotnet/aspire-dashboard` (dotnet/aspire) | MIT | OTLP trace and log viewer on the workstation (developer tool, `deploy/README.md`); not shipped |
 | reuse-tool 6.3.0 (fsfe/reuse-tool), with its `charset-normalizer` extra | GPL-3.0-or-later | `reuse lint` licence check in `scripts/verify.sh`, run with `uvx` on the workstation (developer tool); not shipped |
-| Spec Kit 1.5.0 (github/spec-kit), with its `assess` and `bug` extensions | MIT | specification workflow of the coding agents; vendored in `.specify/` and `.claude/skills/speckit-*/`; not shipped |
+| Spec Kit 1.5.0 (github/spec-kit), with its `bug` extension | MIT | specification workflow of the coding agents; vendored in `.specify/` and `.claude/skills/speckit-*/`; not shipped |
 | MAF builder skill `agent-framework-builder-dotnet` (microsoft/agent-framework, tag `dotnet-1.29.0`, commit `05e5fe82a5`) | MIT | MAF pattern guidance for the coding agents; vendored in `.claude/skills/agent-framework-builder-dotnet/`, pinned in `.claude/skills/vendored-skills.json`; not shipped |
 | MAF .NET code style `dotnet/.editorconfig` (microsoft/agent-framework, tag `dotnet-1.29.0`, commit `05e5fe82a5`) | MIT | code style and analyzer severities for the C# sources; adapted in the root `.editorconfig` (local changes marked `radio-lab:`); not shipped |
 
