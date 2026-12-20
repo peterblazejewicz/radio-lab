@@ -93,6 +93,10 @@ not in M3).
   Yes: the channel `sy:updatePeriod` (default daily) divided by `sy:updateFrequency` (default
   1), as the M1 RSS 1.0 reader; 0 when both are absent or the period is unknown (FR-005, FR-007,
   SC-012 case 4).
+- Q: Does a stored episode file that does not fit, checked on its measured seconds, count as its
+  own SC-007 case? → A: Yes: case 13, a stored file that does not fit on its measured `seconds`
+  omits the podcast, `episode_too_long`, with 0 requests; SC-007 is 13 of 13 (FR-011, FR-013,
+  SC-007).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -400,7 +404,8 @@ Podcast candidate:
   fit allowance (one setting that covers the units before the podcast, the podcast link and the
   sign-off) plus the episode's `feed_seconds` MUST be at most `hard_out_at`; else the podcast is omitted,
   `episode_too_long`, with no request. When `feed_seconds` is empty the check MUST run after the
-  download, on the measured seconds (FR-013).
+  download, on the measured seconds (FR-013). For a file already stored, the check MUST use its
+  measured `seconds` in place of `feed_seconds`, with no request.
 - **FR-012**: The enclosure download MUST follow the "Enclosures" rule of lab-radio §3.2: HTTPS
   only; the URL and every redirect hop on a configured enclosure host, within the configured
   redirect limit; the radio's User-Agent; a response status 200 with the content type `audio/mpeg` (a stricter form of the
@@ -581,7 +586,8 @@ Configuration and budgets:
   checked on the measured seconds; (8) measured seconds replace a wrong `feed_seconds`; (9) a
   restart run reuses the file with 0 requests; (10) no fresh episode gives `no_episode`; (11) an
   exhausted budget gives `budget_exhausted`; (12) a missing duration meter gives
-  `episode_unreadable` with 0 requests: 12 of 12.
+  `episode_unreadable` with 0 requests; (13) a stored file that does not fit on its measured
+  `seconds` gives `episode_too_long` with 0 requests: 13 of 13.
 - **SC-008**: pass: the enclosure guard cases pass, each with its own test, with the request log of
   the fake server: (1) an `http` URL gets 0 requests; (2) a redirect to an unconfigured host is not
   followed; (3) a redirect chain over the limit is rejected; (4) a `Content-Length` over the cap is

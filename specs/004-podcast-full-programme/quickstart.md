@@ -41,7 +41,7 @@ dotnet test --project tests/LabRadio.Tests -c Release --filter-class "LabRadio.T
 |---|---|---|
 | US1 full programme | `*.Workflow.ProgrammeWorkflowTests`, `*.Workflow.RunningOrderExecutorTests`, `*.Workflow.RunningOrderSlotsTests`, `*.Workflow.RunningOrderLinkTests` | SC-009 11 of 11; US1 scenario 3 order runs |
 | US2 feed and episode store | `*.Source.FeedReaderTests`, `*.Source.EpisodeStoreTests`, `*.Source.FeedListSettingsTests`, `*.Source.HostFetch*`, `*.Source.PodcastFetchScheduleTests` | SC-005 10, SC-006 6, SC-012 51, SC-017 4 |
-| US3 choose and fetch | `*.Podcast.EpisodeChoiceTests`, `*.Podcast.EnclosureDownloadTests`, `*.Podcast.EpisodeRetentionTests`, `*.Podcast.SndfileEpisodeMeterTests` | SC-007 12, SC-008 14, SC-019 cases 1–4 |
+| US3 choose and fetch | `*.Podcast.EpisodeChoiceTests`, `*.Podcast.EnclosureDownloadTests`, `*.Podcast.EpisodeRetentionTests`, `*.Podcast.SndfileEpisodeMeterTests` | SC-007 13, SC-008 14, SC-019 cases 1–4 |
 | US4 always emit, fallback | `*.Programme.BranchFaultTests`, `*.Playout.PodcastPlayoutTests`, `*.Playout.HardOutTests` | SC-002 7, SC-004 3 + M1/M2 K5, SC-010 5 |
 | US5 nippon.com | `*.Workflow.SelectFeedChoiceTests`, `*.Workflow.NewsExecutorTests` | SC-011 7; SC-016 flag-off case |
 | US6 as-run join | `*.EndToEnd.AsRunJoinTests` | SC-003 |
