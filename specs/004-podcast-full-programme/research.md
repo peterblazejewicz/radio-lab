@@ -195,14 +195,17 @@ for the measured seconds (R15); the indexed feed list with no fallback to the M1
   more than 24 h give empty. `item_id`: the trimmed `guid`, else the link; an absolute http(s)
   value gets scheme and host lower case and the fragment removed; a `guid` that is not a URL is
   kept trimmed; a link that is not an absolute http(s) URL gives no id. An item with no title or
-  no id is skipped and logged with the failed check, no item text. `FeedItem` is unchanged; the
-  reader returns `FeedDocument(Items, Floor, Enclosures)`, the enclosures keyed by `item_id`. The
+  no id is skipped and logged with the failed check, no item text. The channel floor: `ttl` and
+  the `syn` period of the `rss/channel` element through the M1 helpers, unchanged
+  (`sy:updatePeriod` default daily, divided by `sy:updateFrequency` default 1, 0 when both are
+  absent or the period is unknown); `Floor` is the larger of the two, as M1. `FeedItem` is
+  unchanged; the reader returns `FeedDocument(Items, Floor, Enclosures)`, the enclosures keyed by `item_id`. The
   M1 `ItemIds.Canonical` stays as it is, so stored Mainichi ids do not change. Markup in a
   `description` is kept as text: nippon.com airs titles only and the podcast never reaches the
   writer.
 - **Tests**: the 10 SC-005 cases on hand-written feeds; case 3 compares the new reader's output
   with the M1 expected items of `Fixtures/feeds/feed.rdf`; case 10 is the M1 floor test on an RSS
-  2.0 body.
+  2.0 body, for `ttl` and for the `syn` period with its defaults.
 - **Alternatives**: the Syndication package for RSS 2.0 (two readers, one package, the extension
   code anyway; M1 R13 rejected it on the same ground); `XmlSerializer` types.
 

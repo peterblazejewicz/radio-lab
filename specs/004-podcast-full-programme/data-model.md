@@ -114,10 +114,10 @@ ends with a slot empty has no output: `workflow_failed`.
 `publisher_link`, `ref_ids` = [`episode_id`].
 
 Podcast candidate states: started → window read → retention sweep → store read (unreadable →
-`no_episode`) → choice (none → `no_episode`) → fit pre-check on `feed_seconds` when set (no fit →
-`episode_too_long`, no request) → file stored? (yes → ready, no request) → meter unavailable →
-`episode_unreadable`, no request → host stopped → `source_stopped` → download (`download_failed`)
-→ measure (`episode_unreadable`, file deleted) → fit on measured seconds (no fit →
+`no_episode`) → choice (none → `no_episode`) → fit pre-check on the measured `seconds` when the
+file is stored, else on `feed_seconds` when set (no fit → `episode_too_long`, no request) → file
+stored? (yes → ready, no request) → meter unavailable → `episode_unreadable`, no request → host
+stopped → `source_stopped` → download (`download_failed`) → measure (`episode_unreadable`, file deleted) → fit on measured seconds (no fit →
 `episode_too_long`, file kept) → ready. The budget ending at any step → `budget_exhausted`; any
 other caught exception → `executor_failed`; only a cancelled run token ends the candidate without
 a result.
