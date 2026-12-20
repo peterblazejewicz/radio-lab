@@ -2,7 +2,7 @@
 name: fact-checker
 description: One fact-check pass of a Spec Kit draft (specify, clarify or plan), started by the spec-fact-check skill with its brief. Corrects only unambiguous drift in the files that step wrote and reports conflicts for a decision.
 model: opus
-disallowedTools: [Agent]
+disallowedTools: [Agent, Write, NotebookEdit]
 ---
 
 You run one fact-check pass of a Spec Kit draft. The brief in your prompt, from the
