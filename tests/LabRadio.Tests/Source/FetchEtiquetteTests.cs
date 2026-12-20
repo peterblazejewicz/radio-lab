@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Source;
+using LabRadio.Shared.Fetch;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 
@@ -437,7 +438,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal([Robots, Feed], rig.Server.Requests.Select(r => r.Path));
     }
 
-    /// <summary>A 5xx or a transport error on robots.txt disallows until the next read 24 h later.</summary>
+    /// <summary>A 5xx or a transport error on robots.txt disallows the feed until the next read, which is the next attempt.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -452,13 +453,11 @@ public sealed class FetchEtiquetteTests
         FeedFetch first = await etiquette.FetchFeedAsync(TestContext.Current.CancellationToken);
         rig.Time.SetUtcNow(first.NextFetchAt);
         FeedFetch second = await etiquette.FetchFeedAsync(TestContext.Current.CancellationToken);
-        rig.Time.SetUtcNow(s_start.AddHours(24));
-        FeedFetch third = await etiquette.FetchFeedAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Disallowed, first.Kind);
-        Assert.Equal(FeedFetchKind.Disallowed, second.Kind);
-        Assert.Equal(FeedFetchKind.Fetched, third.Kind);
+        Assert.Equal(s_start.AddMinutes(162), first.NextFetchAt);
+        Assert.Equal(FeedFetchKind.Fetched, second.Kind);
         Assert.Equal([Robots, Robots, Feed], rig.Server.Requests.Select(r => r.Path));
     }
 
@@ -624,7 +623,8 @@ public sealed class FetchEtiquetteTests
             RequestDay: requestDay ?? new DateOnly(2026, 12, 15),
             RequestCount: requestCount,
             Robots: robots,
-            Validators: new Dictionary<string, FeedValidators>(StringComparer.Ordinal));
+            Validators: new Dictionary<string, FeedValidators>(StringComparer.Ordinal),
+            RobotsGoodRead: robots);
         await rig.Store.WriteAsync(state, TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 }

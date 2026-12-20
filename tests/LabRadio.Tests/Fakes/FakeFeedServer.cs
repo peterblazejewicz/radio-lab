@@ -201,7 +201,9 @@ internal sealed class FakeFeedServer : IDisposable
         this._signal.Dispose();
     }
 
-    private static X509Certificate2 CreateCertificate()
+    /// <summary>Makes a self-signed loopback server certificate with a usable key.</summary>
+    /// <returns>The certificate.</returns>
+    internal static X509Certificate2 CreateCertificate()
     {
         using RSA key = RSA.Create(2048);
         CertificateRequest request = new("CN=feed.test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

@@ -5,9 +5,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Playout;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Hosting;
+using LabRadio.Shared.Processes;
 using LabRadio.Tests.Fakes;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Time.Testing;
@@ -77,6 +77,8 @@ internal sealed class DirectorTestHost : IDisposable
         values[ProgrammeSettings.PreparationLeadKey] = "00:15:00";
         values[ProgrammeSettings.NewsBudgetKey] = "00:10:00";
         values[ProgrammeSettings.RunningOrderBudgetKey] = "00:03:00";
+        values[ProgrammeSettings.PairsBudgetKey] = "00:01:00";
+        values[ProgrammeSettings.PairPauseKey] = "00:00:03";
         values[ProgrammeSettings.MinimumLengthKey] = "00:02:00";
         values[ProgrammeSettings.EntryGapKey] = "00:00:00.5";
         values[ProgrammeSettings.SyncWaitKey] = "00:05:00";
@@ -99,6 +101,7 @@ internal sealed class DirectorTestHost : IDisposable
         values[PlayoutSettings.ProbeIntervalKey] = "00:00:30";
         values[PlayoutSettings.IdleGapLimitKey] = "00:00:02";
         values[PlayoutSettings.SpeechGainKey] = "0";
+        values[PlayoutSettings.TatoebaGainKey] = "-9";
         return values;
     }
 

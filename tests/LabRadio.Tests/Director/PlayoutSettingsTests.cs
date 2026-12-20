@@ -14,6 +14,7 @@ public sealed class PlayoutSettingsTests : IDisposable
     private const string ProbeIntervalKey = "LabRadio:Playback:ProbeInterval";
     private const string IdleGapLimitKey = "LabRadio:Playback:IdleGapLimit";
     private const string SpeechGainKey = "LabRadio:Playback:Gain:Speech";
+    private const string TatoebaGainKey = "LabRadio:Playback:Gain:Tatoeba";
     private const int ConfigExitCode = 78;
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-playout-settings-").FullName;
@@ -82,6 +83,61 @@ public sealed class PlayoutSettingsTests : IDisposable
         // Assert
         Assert.Equal(ConfigExitCode, exitCode);
         Assert.Contains(SpeechGainKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A missing Tatoeba gain stops start-up with exit 78 and one line that names the key.</summary>
+    [Fact]
+    public async Task Start_TatoebaGainMissing_Exits78AndNamesKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values.Remove(TatoebaGainKey);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(TatoebaGainKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A positive Tatoeba gain, or one below -40 dB, stops start-up and names the key, never the value.</summary>
+    [Theory]
+    [InlineData("0.1")]
+    [InlineData("-40.1")]
+    public async Task Start_TatoebaGainOutOfRange_Exits78AndNamesKeyAsync(string value)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[TatoebaGainKey] = value;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(TatoebaGainKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>The Tatoeba gain limits 0 and -40 dB are accepted and read.</summary>
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("-40", -40)]
+    public async Task Start_TatoebaGainLimits_AreAcceptedAndReadAsync(string value, int expectedDb)
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v => v[TatoebaGainKey] = value).ConfigureAwait(true);
+
+        // Act
+        PlayoutSettings settings = host.Services.GetRequiredService<IOptions<PlayoutSettings>>().Value;
+
+        // Assert
+        Assert.Equal(expectedDb, settings.TatoebaGainDb);
     }
 
     /// <summary>The upper limits of the ranges are accepted and read.</summary>

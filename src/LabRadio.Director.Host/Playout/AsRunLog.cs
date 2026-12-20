@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 
 namespace LabRadio.Director.Host.Playout;
 

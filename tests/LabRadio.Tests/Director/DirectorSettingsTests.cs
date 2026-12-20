@@ -25,6 +25,7 @@ public sealed class DirectorSettingsTests : IDisposable
     private const int ConfigExitCode = 78;
     private const string RunningOrderBudgetKey = "LabRadio:Programme:RunningOrderBudget";
     private const string PreparationLeadKey = "LabRadio:Programme:PreparationLead";
+    private const string PairsBudgetKey = "LabRadio:Programme:PairsBudget";
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-director-settings-").FullName;
 
@@ -143,7 +144,8 @@ public sealed class DirectorSettingsTests : IDisposable
         values[CallTimeoutKey] = "00:04:59";
         values[CallBudgetKey] = "00:05:00";
         values[RunningOrderBudgetKey] = "00:05:01";
-        values[PreparationLeadKey] = "00:20:00";
+        values[PairsBudgetKey] = "00:05:01";
+        values[PreparationLeadKey] = "00:21:00";
         values[DownloadTimeoutKey] = "00:01:00";
         values[LeadInKey] = "00:00:03";
         values[MarginKey] = "00:00:30";

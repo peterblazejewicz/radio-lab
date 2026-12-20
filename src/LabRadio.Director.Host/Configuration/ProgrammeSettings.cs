@@ -32,6 +32,12 @@ internal sealed class ProgrammeSettings
     /// <summary>Configuration key of the budget of the running-order executor.</summary>
     public const string RunningOrderBudgetKey = "LabRadio:Programme:RunningOrderBudget";
 
+    /// <summary>Configuration key of the budget of the pairs executor.</summary>
+    public const string PairsBudgetKey = "LabRadio:Programme:PairsBudget";
+
+    /// <summary>Configuration key of the pause between the Japanese clip of a pair and its English sentence.</summary>
+    public const string PairPauseKey = "LabRadio:Programme:PairPause";
+
     /// <summary>Configuration key of the shortest programme that may start.</summary>
     public const string MinimumLengthKey = "LabRadio:Programme:MinimumLength";
 
@@ -52,6 +58,10 @@ internal sealed class ProgrammeSettings
     private static readonly TimeSpan s_maxNewsBudget = TimeSpan.FromHours(1);
     private static readonly TimeSpan s_minRunningOrderBudget = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan s_maxRunningOrderBudget = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan s_minPairsBudget = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_maxPairsBudget = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan s_minPairPause = TimeSpan.Zero;
+    private static readonly TimeSpan s_maxPairPause = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan s_minMinimumLength = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan s_maxMinimumLength = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan s_minEntryGap = TimeSpan.Zero;
@@ -73,7 +83,7 @@ internal sealed class ProgrammeSettings
     /// <summary>Gets the local start time of the daily programme.</summary>
     public TimeOnly SlotTime { get; private set; }
 
-    /// <summary>Gets the preparation lead (1 min to 2 h; greater than <see cref="NewsBudget"/> + <see cref="RunningOrderBudget"/>).</summary>
+    /// <summary>Gets the preparation lead (1 min to 2 h; greater than <see cref="NewsBudget"/> + <see cref="PairsBudget"/> + <see cref="RunningOrderBudget"/>).</summary>
     public TimeSpan PreparationLead { get; private set; }
 
     /// <summary>Gets the news budget (30 s to 1 h).</summary>
@@ -81,6 +91,12 @@ internal sealed class ProgrammeSettings
 
     /// <summary>Gets the running-order budget (10 s to 30 min).</summary>
     public TimeSpan RunningOrderBudget { get; private set; }
+
+    /// <summary>Gets the pairs budget (30 s to 30 min; greater than the speech call budget).</summary>
+    public TimeSpan PairsBudget { get; private set; }
+
+    /// <summary>Gets the pause between the Japanese clip of a pair and its English sentence (0 to 10 s).</summary>
+    public TimeSpan PairPause { get; private set; }
 
     /// <summary>Gets the shortest programme that may start (10 s to 30 min).</summary>
     public TimeSpan MinimumLength { get; private set; }
@@ -116,11 +132,13 @@ internal sealed class ProgrammeSettings
         TimeOnly? slot = ReadLocalTime(configuration, SlotTimeKey, failures);
         TimeSpan? lead = DirectorSettings.ReadDuration(configuration, PreparationLeadKey, s_minPreparationLead, s_maxPreparationLead, failures);
         TimeSpan? news = DirectorSettings.ReadDuration(configuration, NewsBudgetKey, s_minNewsBudget, s_maxNewsBudget, failures);
+        TimeSpan? pairs = DirectorSettings.ReadDuration(configuration, PairsBudgetKey, s_minPairsBudget, s_maxPairsBudget, failures);
         TimeSpan? runningOrder = DirectorSettings.ReadDuration(configuration, RunningOrderBudgetKey, s_minRunningOrderBudget, s_maxRunningOrderBudget, failures);
         TimeSpan? minimum = DirectorSettings.ReadDuration(configuration, MinimumLengthKey, s_minMinimumLength, s_maxMinimumLength, failures);
         TimeSpan? syncWait = DirectorSettings.ReadDuration(configuration, SyncWaitKey, s_minSyncWait, s_maxSyncWait, failures);
         TimeSpan? syncPoll = DirectorSettings.ReadDuration(configuration, SyncPollIntervalKey, s_minSyncPollInterval, s_maxSyncPollInterval, failures);
         this.EntryGap = DirectorSettings.ReadDuration(configuration, EntryGapKey, s_minEntryGap, s_maxEntryGap, failures) ?? default;
+        this.PairPause = DirectorSettings.ReadDuration(configuration, PairPauseKey, s_minPairPause, s_maxPairPause, failures) ?? default;
 
         if (start is { } s && end is { } e && e <= s)
         {
@@ -132,9 +150,9 @@ internal sealed class ProgrammeSettings
             failures.Add($"{SlotTimeKey} must be at or after {OnAirStartKey}, and {SlotTimeKey} + {MinimumLengthKey} at or before {OnAirEndKey}.");
         }
 
-        if (lead is { } l && news is { } n && runningOrder is { } r && l <= n + r)
+        if (lead is { } l && news is { } n && pairs is { } pb && runningOrder is { } r && l <= n + pb + r)
         {
-            failures.Add($"{PreparationLeadKey} must be greater than {NewsBudgetKey} + {RunningOrderBudgetKey}.");
+            failures.Add($"{PreparationLeadKey} must be greater than {NewsBudgetKey} + {PairsBudgetKey} + {RunningOrderBudgetKey}.");
         }
 
         // The cross-checks read the other settings only when they are valid; their own validators report them otherwise.
@@ -145,9 +163,15 @@ internal sealed class ProgrammeSettings
         }
 
         DirectorSettings director = new();
-        if (runningOrder is { } r2 && director.Populate(configuration).Count == 0 && director.CallBudget >= r2)
+        bool directorValid = director.Populate(configuration).Count == 0;
+        if (runningOrder is { } r2 && directorValid && director.CallBudget >= r2)
         {
             failures.Add($"{RunningOrderBudgetKey} must be greater than {DirectorSettings.CallBudgetKey}.");
+        }
+
+        if (pairs is { } pb2 && directorValid && director.CallBudget >= pb2)
+        {
+            failures.Add($"{PairsBudgetKey} must be greater than {DirectorSettings.CallBudgetKey}.");
         }
 
         if (syncWait is { } w && syncPoll is { } p && p >= w)
@@ -161,6 +185,7 @@ internal sealed class ProgrammeSettings
         this.PreparationLead = lead ?? default;
         this.NewsBudget = news ?? default;
         this.RunningOrderBudget = runningOrder ?? default;
+        this.PairsBudget = pairs ?? default;
         this.MinimumLength = minimum ?? default;
         this.SyncWait = syncWait ?? default;
         this.SyncPollInterval = syncPoll ?? default;

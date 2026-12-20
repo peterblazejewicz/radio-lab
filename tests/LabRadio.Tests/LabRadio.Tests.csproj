@@ -24,11 +24,14 @@ SPDX-License-Identifier: Apache-2.0
     <ProjectReference Include="..\..\src\LabRadio.Contracts\LabRadio.Contracts.csproj" />
     <ProjectReference Include="..\..\src\LabRadio.ServiceDefaults\LabRadio.ServiceDefaults.csproj" />
     <ProjectReference Include="..\..\src\LabRadio.Director.Host\LabRadio.Director.Host.csproj" />
+    <ProjectReference Include="..\..\src\LabRadio.Pairs.Import\LabRadio.Pairs.Import.csproj" />
+    <ProjectReference Include="..\..\src\LabRadio.Shared\LabRadio.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Fixtures/feeds/feed.rdf" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/tatoeba/*.tsv;Fixtures/tatoeba/*.csv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

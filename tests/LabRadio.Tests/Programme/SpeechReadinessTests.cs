@@ -65,7 +65,7 @@ public sealed class SpeechReadinessTests
     /// <summary>
     /// A speech host not ready at preparation gives the speech-down fallbacks: no <c>speak</c> and no writer call; with a last good
     /// bulletin the news is its fallback and the ident and the sign-off come from the phrase index; without one the news is omitted
-    /// and the programme is skipped <c>news_omitted</c>.
+    /// and, with no pair pool, the programme is skipped <c>content_omitted</c>.
     /// </summary>
     /// <param name="withBulletin">Whether a fresh last good bulletin is stored.</param>
     [Theory]
@@ -105,7 +105,7 @@ public sealed class SpeechReadinessTests
         {
             Assert.Null(order);
             AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
-            Assert.Equal(AsRunReason.NewsOmitted, record.Reason);
+            Assert.Equal(AsRunReason.ContentOmitted, record.Reason);
         }
     }
 }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
-using LabRadio.Director.Host.Playout;
+using LabRadio.Shared.Processes;
 
 namespace LabRadio.Tests.Fakes;
 
@@ -52,6 +52,13 @@ internal sealed class FakeAudioPlayer : IProcessRunner
     /// <inheritdoc/>
     public async Task<int> RunAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken) =>
         (await this.RunForOutputAsync(fileName, arguments, environment, cancellationToken).ConfigureAwait(false)).ExitCode;
+
+    /// <inheritdoc/>
+    public async Task<CapturedRun> RunCapturedAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, int outputLimit, CancellationToken cancellationToken)
+    {
+        (int exitCode, string output) = await this.RunForOutputAsync(fileName, arguments, environment, cancellationToken).ConfigureAwait(false);
+        return new CapturedRun(exitCode, output, OutputTruncated: false, StandardError: string.Empty);
+    }
 
     /// <inheritdoc/>
     public Task<(int ExitCode, string Output)> RunForOutputAsync(string fileName, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)

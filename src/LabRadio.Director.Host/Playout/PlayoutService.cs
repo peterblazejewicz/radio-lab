@@ -243,10 +243,13 @@ internal sealed class PlayoutService : BackgroundService
         private readonly RunningOrder _order;
         private readonly Dictionary<int, AsRunEntry> _earlier;
         private readonly List<RunningOrderEntry[]> _units;
-        private readonly RunningOrderEntry[]? _firstContent;
+        private readonly RunningOrderEntry[]? _firstNews;
+        private readonly RunningOrderEntry[]? _pairs;
         private bool _anyRecord;
         private bool _identPlayed;
         private bool _contentPlayed;
+        private bool _firstNewsResolved;
+        private AsRunReason? _firstNewsReason;
         private bool _firstContentResolved;
         private AsRunReason? _firstContentReason;
         private bool _needProbe = true;
@@ -259,7 +262,8 @@ internal sealed class PlayoutService : BackgroundService
             this._order = order;
             this._earlier = earlier.Where(r => r.EntryIndex is not null).GroupBy(r => r.EntryIndex!.Value).ToDictionary(g => g.Key, g => g.Last());
             this._units = [.. order.Entries.OrderBy(e => e.Index).GroupBy(e => e.Unit).Select(g => g.ToArray())];
-            this._firstContent = this._units.FirstOrDefault(IsContent);
+            this._firstNews = this._units.FirstOrDefault(IsNews);
+            this._pairs = this._units.FirstOrDefault(IsPairs);
             this._anyRecord = this._earlier.Count > 0;
         }
 
@@ -308,6 +312,10 @@ internal sealed class PlayoutService : BackgroundService
 
         private static bool IsContent(RunningOrderEntry[] unit) => !IsIdent(unit) && !IsSignOff(unit);
 
+        private static bool IsPairs(RunningOrderEntry[] unit) => unit.Any(e => e.Kind is EntryKind.PairJapanese or EntryKind.PairEnglish);
+
+        private static bool IsNews(RunningOrderEntry[] unit) => IsContent(unit) && !IsPairs(unit);
+
         /// <summary>The skip a unit takes before any fit check, or null when it may play.</summary>
         private AsRunReason? SkipReason(RunningOrderEntry[] unit, RunningOrderEntry[] open)
         {
@@ -321,7 +329,8 @@ internal sealed class PlayoutService : BackgroundService
                 return AsRunReason.UnitIncomplete;
             }
 
-            if (IsContent(unit) && unit != this._firstContent && this._firstContentReason is { } firstReason)
+            // A broken first news unit skips the later news units; the pairs unit does not follow it.
+            if (IsNews(unit) && unit != this._firstNews && this._firstNewsReason is { } firstReason)
             {
                 return firstReason;
             }
@@ -358,10 +367,16 @@ internal sealed class PlayoutService : BackgroundService
             else if (IsContent(unit))
             {
                 this._contentPlayed |= broken is null;
-                if (unit == this._firstContent)
+                if (!this._firstContentResolved)
                 {
                     this._firstContentResolved = true;
                     this._firstContentReason = broken;
+                }
+
+                if (unit == this._firstNews)
+                {
+                    this._firstNewsResolved = true;
+                    this._firstNewsReason = broken;
                 }
             }
         }
@@ -399,19 +414,22 @@ internal sealed class PlayoutService : BackgroundService
         }
 
         /// <summary>
-        /// Before the ident: whether the ident and the first news unit fit. After it: whether some remaining unit that may still play
-        /// fits (a later news unit only once the first one played; the sign-off only after a content unit played).
+        /// Before the ident: whether the ident and the first news unit, or the ident and the pairs unit, fit. After it: whether some
+        /// remaining unit that may still play fits (a later news unit only once the first one played; the pairs unit; the sign-off only
+        /// after a content unit played).
         /// </summary>
         private bool SomeUnitFits(int from)
         {
             if (IsIdent(this._units[from]))
             {
-                return this._firstContent is not null && this.Fits([.. this._units[from], .. this._firstContent]);
+                return (this._firstNews is not null && this.Fits([.. this._units[from], .. this._firstNews]))
+                    || (this._pairs is not null && this.Fits([.. this._units[from], .. this._pairs]));
             }
 
             return this._units.Skip(from).Any(unit =>
                 unit.All(e => !this._earlier.ContainsKey(e.Index))
-                && ((IsContent(unit) && (unit == this._firstContent || (this._firstContentResolved && this._firstContentReason is null)))
+                && ((IsNews(unit) && (unit == this._firstNews || (this._firstNewsResolved && this._firstNewsReason is null)))
+                    || IsPairs(unit)
                     || (IsSignOff(unit) && this._contentPlayed))
                 && this.Fits(unit));
         }

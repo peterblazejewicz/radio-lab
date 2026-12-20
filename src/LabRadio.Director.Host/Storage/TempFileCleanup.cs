@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Speech;
+using LabRadio.Shared.Storage;
 
 namespace LabRadio.Director.Host.Storage;
 
@@ -13,14 +14,7 @@ internal sealed class TempFileCleanup(StateRootPaths paths, AudioDownloader down
     /// <inheritdoc/>
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (Directory.Exists(paths.Root))
-        {
-            foreach (string temp in Directory.EnumerateFiles(paths.Root, "*" + AtomicFile.TempExtension, SearchOption.AllDirectories))
-            {
-                File.Delete(temp);
-            }
-        }
-
+        AtomicFile.DeleteTempFiles(paths.Root);
         downloader.DeletePartFiles();
         return Task.CompletedTask;
     }

@@ -125,6 +125,47 @@ public sealed class StartupChecksTests : IDisposable
         Assert.Equal(3, probe.Calls.Count);
     }
 
+    /// <summary>A forward step of the wall clock during the wait neither ends it nor cuts the probe; the next synchronised probe passes.</summary>
+    [Fact]
+    public async Task StartAsync_WallClockStepsForwardThenSynchronised_CompletesAsync()
+    {
+        // Arrange
+        FakeTimeSyncProbe probe = new(this._time);
+        probe.Script(TimeSyncStatus.Unsynchronised, TimeSyncStatus.Unsynchronised, TimeSyncStatus.Synchronised);
+        StartupChecks checks = this.Create(probe);
+        long started = this._time.GetTimestamp();
+
+        // Act
+        Task start = checks.StartAsync(TestContext.Current.CancellationToken);
+        await this.AdvancePollsWithWallStepUntilAsync(start, new TimeSpan(7, 40, 0));
+
+        // Assert
+        await start.ConfigureAwait(true);
+        Assert.Equal(3, probe.Calls.Count);
+        Assert.Equal(TimeSpan.FromSeconds(10), this._time.GetElapsedTime(started));
+    }
+
+    /// <summary>A backward step of the wall clock during the wait does not lengthen it: a clock never synchronised fails at the sync wait.</summary>
+    [Fact]
+    public async Task StartAsync_WallClockStepsBackwardNeverSynchronised_ThrowsCheckFailureAtSyncWaitAsync()
+    {
+        // Arrange
+        FakeTimeSyncProbe probe = new(this._time);
+        probe.Script([.. Enumerable.Repeat(TimeSyncStatus.Unsynchronised, 10)]);
+        StartupChecks checks = this.Create(probe);
+        long started = this._time.GetTimestamp();
+
+        // Act
+        Task start = checks.StartAsync(TestContext.Current.CancellationToken);
+        await this.AdvancePollsWithWallStepUntilAsync(start, TimeSpan.FromHours(-1));
+
+        // Assert
+        StartupCheckException ex = await Assert.ThrowsAsync<StartupCheckException>(() => start);
+        Assert.Contains(SyncWaitKey, ex.Message, StringComparison.Ordinal);
+        Assert.Equal(5, probe.Calls.Count);
+        Assert.Equal(TimeSpan.FromSeconds(20), this._time.GetElapsedTime(started));
+    }
+
     /// <summary>The probe is polled every sync poll interval.</summary>
     [Fact]
     public async Task StartAsync_UnsynchronisedClock_ProbesEverySyncPollIntervalAsync()
@@ -272,6 +313,46 @@ public sealed class StartupChecksTests : IDisposable
 
             this._time.Advance(s_poll);
             polls++;
+        }
+    }
+
+    /// <summary>
+    /// Advances the clock one sync poll at a time until <paramref name="work"/> completes, and steps the wall clock by
+    /// <paramref name="wallStep"/> during the first poll interval. Each poll creates the cut timer of its probe and then the poll timer;
+    /// both are taken by count, not by due time, because a cut measured on the wall clock changes with the step. The clock moves only
+    /// after both exist. More polls than the sync wait holds fail the test, so a wait that a backward step lengthens ends on its own.
+    /// </summary>
+    /// <param name="work">The start-up under test.</param>
+    /// <param name="wallStep">The step of the wall clock; negative steps backward.</param>
+    /// <returns>A task that completes when the work completes.</returns>
+    private async Task AdvancePollsWithWallStepUntilAsync(Task work, TimeSpan wallStep)
+    {
+        int maxPolls = (int)(s_syncWait / s_poll);
+        using CancellationTokenSource pending = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        for (int polls = 0; ; polls++)
+        {
+            Assert.True(polls <= maxPolls, $"The start-up made more than {maxPolls} sync polls.");
+            Task poll = this._time.WaitForTimersAsync(2, pending.Token);
+            if (await Task.WhenAny(work, poll).ConfigureAwait(false) == work)
+            {
+                await pending.CancelAsync().ConfigureAwait(false);
+                try
+                {
+                    await poll.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (pending.IsCancellationRequested)
+                {
+                }
+
+                return;
+            }
+
+            if (polls == 0)
+            {
+                this._time.StepWallClock(wallStep);
+            }
+
+            this._time.Advance(s_poll);
         }
     }
 

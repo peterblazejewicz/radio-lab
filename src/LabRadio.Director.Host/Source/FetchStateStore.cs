@@ -2,27 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Fetch;
+using LabRadio.Shared.Storage;
 
 namespace LabRadio.Director.Host.Source;
-
-/// <summary>The status of a robots.txt read. On the wire each is its snake_case name.</summary>
-internal enum RobotsStatus
-{
-    /// <summary>The body was read: its rules apply.</summary>
-    Rules,
-
-    /// <summary>A 4xx answer: no rules, everything allowed.</summary>
-    Unavailable,
-
-    /// <summary>A 5xx answer, a transport error, a timeout or a refused body: everything disallowed until the next read.</summary>
-    Unreachable,
-}
-
-/// <summary>The robots.txt cache of a host.</summary>
-/// <param name="FetchedAt">When it was read.</param>
-/// <param name="Status">The read status.</param>
-/// <param name="Body">The body when <see cref="RobotsStatus.Rules"/>, else null.</param>
-internal sealed record RobotsCache(DateTimeOffset FetchedAt, RobotsStatus Status, string? Body);
 
 /// <summary>The validators of a feed URL, as received.</summary>
 /// <param name="Etag">The <c>ETag</c>, or null.</param>
@@ -31,14 +14,17 @@ internal sealed record FeedValidators(string? Etag, string? LastModified);
 
 /// <summary>The fetch state of one feed host.</summary>
 /// <param name="Host">The host, lower case.</param>
-/// <param name="StopReason"><see cref="Http403"/> or <see cref="Http451"/>; set means no request to the host.</param>
+/// <param name="StopReason"><see cref="StopReasons.Http403"/> or <see cref="StopReasons.Http451"/>; set means no request to the host.</param>
 /// <param name="NextFetchAt">The earliest next feed request.</param>
 /// <param name="CurrentInterval">The base or the doubled interval in seconds, at most 24 h.</param>
 /// <param name="FeedFloor">The larger of the last parsed body's <c>ttl</c> and <c>syn</c> period in seconds; 0 when neither.</param>
 /// <param name="RequestDay">The UTC date of <paramref name="RequestCount"/>.</param>
 /// <param name="RequestCount">The requests of <paramref name="RequestDay"/>; robots.txt and redirect hops count.</param>
-/// <param name="Robots">The robots.txt cache, or null before the first read.</param>
+/// <param name="Robots">The last robots.txt read, in the form an earlier build reads; or null before the first. It does not decide whether to fetch.</param>
 /// <param name="Validators">The validators per feed URL.</param>
+/// <param name="RobotsGoodRead">The last good robots.txt read, whose rules apply; null before the first, and in a file without the field.</param>
+/// <param name="RobotsFailedAt">The first server error on robots.txt since the last good read; null when none, and in a file without the field.</param>
+/// <param name="NextRequestAt">The earliest start of the next request to the host under the rules' <c>Crawl-delay</c>; null in a file without the field.</param>
 internal sealed record FetchState(
     string Host,
     string? StopReason,
@@ -48,14 +34,10 @@ internal sealed record FetchState(
     DateOnly RequestDay,
     int RequestCount,
     RobotsCache? Robots,
-    IReadOnlyDictionary<string, FeedValidators> Validators)
-{
-    /// <summary>The stop reason of a 403 answer.</summary>
-    public const string Http403 = "http_403";
-
-    /// <summary>The stop reason of a 451 answer.</summary>
-    public const string Http451 = "http_451";
-}
+    IReadOnlyDictionary<string, FeedValidators> Validators,
+    RobotsCache? RobotsGoodRead = null,
+    DateTimeOffset? RobotsFailedAt = null,
+    DateTimeOffset? NextRequestAt = null);
 
 /// <summary>Reads and writes <c>source/hosts/&lt;feed-host&gt;.json</c> atomically.</summary>
 /// <param name="paths">The state-root layout.</param>

@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 
 namespace LabRadio.Director.Host.Writer;
 

@@ -146,5 +146,5 @@ Reading of the 20 brief matches (one pass, the pair against the news subject):
 
 Result: the G2 finding holds on real leads. Every lead gets a match, but the match is chance: no
 pair is topical, and the "RARE MATCH" flag fires on 18 of 20, so it does not separate topical
-matches. Decided 2026-12-17: pairs go by level and rotation only; keyword matching leaves v1
-(lab-radio 2.9.8, section 3.2).
+matches. Decided 2026-12-17: keyword matching leaves v1; pairs go by rotation (lab-radio 2.9.8),
+as a seeded mix of the least-aired pairs (lab-radio 2.9.9, section 3.2).

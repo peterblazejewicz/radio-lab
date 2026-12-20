@@ -1,15 +1,14 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Shared.Storage;
+
 namespace LabRadio.Director.Host.Storage;
 
 /// <summary>The paths of the director state root. Folders are created on first write.</summary>
 /// <param name="root">The state root (<c>LabRadio:StateRoot</c>).</param>
 internal sealed class StateRootPaths(string root)
 {
-    /// <summary>The extension of a stored speech audio file.</summary>
-    internal const string WavExtension = ".wav";
-
     private const string SourceFolder = "source";
 
     private const string JsonExtension = ".json";
@@ -17,13 +16,16 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the state root.</summary>
     public string Root { get; } = root;
 
-    /// <summary>Gets the folder of downloaded speech audio and the lead-in WAV.</summary>
-    public string Audio => Path.Combine(this.Root, "audio");
+    /// <summary>Gets the folder of downloaded speech audio, the pair clips and the lead-in WAV.</summary>
+    public string Audio => Path.Combine(this.Root, StateRootLayout.AudioFolder);
 
-    /// <summary>Gets the stored WAV of one speech audio id.</summary>
+    /// <summary>Gets the stored WAV of one audio id: speech audio or a pair clip.</summary>
     /// <param name="id">The audio id (64 lower-case hexadecimal characters).</param>
     /// <returns>The path.</returns>
-    public string AudioFile(string id) => Path.Combine(this.Audio, id + WavExtension);
+    public string AudioFile(string id) => Path.Combine(this.Audio, id + StateRootLayout.WavExtension);
+
+    /// <summary>Gets the pair pool, which only the copy step from the workstation writes.</summary>
+    public string PairPool => Path.Combine(this.Root, StateRootLayout.PairsFolder, StateRootLayout.PoolFile);
 
     /// <summary>Gets the gate results (JSONL, one writer: the news executor).</summary>
     public string GateResults => Path.Combine(this.Root, "gate", "gate-results.jsonl");

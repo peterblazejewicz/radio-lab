@@ -5,6 +5,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
+using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 
@@ -61,8 +62,13 @@ internal sealed class ProgrammeRig : IDisposable
     /// <param name="adjust">Changes to the configuration values.</param>
     /// <param name="configure">More changes to the host builder.</param>
     /// <param name="now">The fake time at the start; null for <see cref="Now"/>.</param>
+    /// <param name="speechFault">
+    /// An exception that the speech client's HTTP pipeline throws, before sending, on each <c>speak</c> request that carries a placeholder
+    /// English text of <see cref="PairPoolSeed"/>: the first English call of the pairs executor and its retry fail, and the executor sends
+    /// no English call after a failed one. Every other request passes. Null for no fault.
+    /// </param>
     /// <returns>The rig.</returns>
-    public static async Task<ProgrammeRig> StartAsync(Action<IDictionary<string, string?>>? adjust = null, Action<WebApplicationBuilder>? configure = null, DateTimeOffset? now = null)
+    public static async Task<ProgrammeRig> StartAsync(Action<IDictionary<string, string?>>? adjust = null, Action<WebApplicationBuilder>? configure = null, DateTimeOffset? now = null, Exception? speechFault = null)
     {
         TrackingTimeProvider time = new(now ?? Now);
         FakeSpeechServer speech = await FakeSpeechServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
@@ -76,7 +82,15 @@ internal sealed class ProgrammeRig : IDisposable
                 values[WriterSettings.BaseUrlKey] = model.BaseUrl.ToString();
                 adjust?.Invoke(values);
             },
-            configure: configure).ConfigureAwait(false);
+            configure: builder =>
+            {
+                if (speechFault is not null)
+                {
+                    builder.Services.AddHttpClient(SpeechClient.HttpClientName).AddHttpMessageHandler(() => new SpeechFaultHandler(speechFault));
+                }
+
+                configure?.Invoke(builder);
+            }).ConfigureAwait(false);
         return new ProgrammeRig(host, speech, model, time);
     }
 
@@ -96,6 +110,24 @@ internal sealed class ProgrammeRig : IDisposable
     /// <returns>The executor.</returns>
     public T Create<T>(string id) => ActivatorUtilities.CreateInstance<T>(this.Services, id);
 
+    /// <summary>
+    /// Sends a news result and then a pairs result to one new <see cref="RunningOrderExecutor"/> through one context, as the workflow
+    /// delivers them in two supersteps, and returns the one outcome that the executor yielded.
+    /// </summary>
+    /// <param name="news">The news result.</param>
+    /// <param name="pairs">The pairs result.</param>
+    /// <param name="context">The workflow context; null for one with the window of <see cref="Window"/>.</param>
+    /// <param name="cancellationToken">The run token; null for the test's token.</param>
+    /// <returns>The outcome.</returns>
+    public async Task<ProgrammeOutcome> RunningOrderAsync(SegmentResult news, SegmentResult pairs, FakeWorkflowContext? context = null, CancellationToken? cancellationToken = null)
+    {
+        RunningOrderExecutor executor = this.Create<RunningOrderExecutor>(ProgrammeWorkflow.RunningOrderId);
+        context ??= new FakeWorkflowContext(Window());
+        await executor.HandleAsync(news, context, cancellationToken ?? TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await executor.HandleAsync(pairs, context, cancellationToken ?? TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return Assert.IsType<ProgrammeOutcome>(Assert.Single(context.Outputs));
+    }
+
     /// <summary>Stores items in the feed's item store.</summary>
     /// <param name="items">The items.</param>
     /// <returns>A task that completes when they are stored.</returns>
@@ -109,5 +141,20 @@ internal sealed class ProgrammeRig : IDisposable
         this.Model.Dispose();
         this.Speech.Dispose();
         this.Time.Dispose();
+    }
+
+    /// <summary>Throws the rig's fault on each request whose body holds a placeholder English text.</summary>
+    private sealed class SpeechFaultHandler(Exception fault) : DelegatingHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Content is not null
+                && (await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)).Contains(PairPoolSeed.EnglishPrefix, StringComparison.Ordinal))
+            {
+                throw fault;
+            }
+
+            return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        }
     }
 }
