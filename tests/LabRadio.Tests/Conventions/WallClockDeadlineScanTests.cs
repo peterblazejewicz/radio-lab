@@ -8,7 +8,7 @@ namespace LabRadio.Tests.Conventions;
 /// <summary>
 /// Reports elapsed-time arithmetic on wall-clock instants in C# source text. A wall-clock instant is a <c>GetUtcNow()</c> call, a
 /// property declared <c>=&gt; ….GetUtcNow();</c>, or a name that the same file assigns from either. Reported: such an instant
-/// followed by <c>+</c> or an <c>Add…(</c> call (a deadline), and such an instant followed by <c>-</c> and a plain name (an
+/// followed by <c>+</c>, <c>+=</c> or an <c>Add…(</c> call (a deadline), and such an instant followed by <c>-</c> and a plain name (an
 /// elapsed time since a stored instant). Comments, string literals and character literals are blanked before the match. Known
 /// limits: text-based, so an instant passed in from another file or held in a pattern variable is not seen as one, a wall-clock
 /// instant minus a plain name that holds a duration is reported, and a deadline compared without arithmetic is not seen.
@@ -28,7 +28,7 @@ internal static class WallClockDeadlineScanner
         Regex assignment = new(@"(?:\bthis\.|(?<![\w.]))(@?\w+)\s*=\s*(?:[\w.]+\.)?" + read + @"\s*[;,)}]", RegexOptions.CultureInvariant);
         HashSet<string> stored = [.. assignment.Matches(code).Select(m => m.Groups[1].Value)];
         string instant = Instant([.. reads, .. stored]);
-        Regex finding = new(instant + @"\s*(?:\+(?![+=])|\.Add\w*\s*\(|-(?![-=])\s*(?:\bthis\.|(?<![\w.]))@?\w+\b(?!\s*[.(\[]))", RegexOptions.CultureInvariant);
+        Regex finding = new(instant + @"\s*(?:\+(?!\+)|\.Add\w*\s*\(|-\s*(?:\bthis\.|(?<![\w.]))@?\w+\b(?!\s*[.(\[]))", RegexOptions.CultureInvariant);
         return [.. finding.Matches(code).Select(m => $"{LineOf(code, m.Index)}: {s_whitespace.Replace(m.Value, " ")}")];
     }
 
@@ -73,6 +73,7 @@ public sealed class WallClockDeadlineScanTests
     [InlineData("this._startedAt = this._time.GetUtcNow();\nif (this._time.GetUtcNow() - this._startedAt >= limit) { }", 1)]
     [InlineData("private DateTimeOffset Now => this._time.GetUtcNow();\nbool due = this.Now - ended >= limit;", 1)]
     [InlineData("private DateTimeOffset Now => this._time.GetUtcNow();\nthis._lastEnded = this.Now;\nbool late = this._lastEnded + limit < other;", 1)]
+    [InlineData("DateTimeOffset deadline = time.GetUtcNow();\ndeadline += wait;", 1)]
     public void Findings_PlantedText_ReportsExpectedCount(string source, int expected)
     {
         // Arrange
@@ -100,6 +101,8 @@ public sealed class WallClockDeadlineScanTests
     [InlineData("// the deadline was time.GetUtcNow() + wait")]
     [InlineData("/* DateTimeOffset now = time.GetUtcNow(); now + wait */")]
     [InlineData("string s = \"time.GetUtcNow() + wait\";")]
+    [InlineData("DateTimeOffset now = time.GetUtcNow();\nnow++;")]
+    [InlineData("DateTimeOffset now = time.GetUtcNow();\nnow--;\nnow -= step;")]
     [InlineData("DateTimeOffset now = time.GetUtcNow();\nint next = count + 1;\nstring nowText = now.ToString(format);")]
     public void Findings_AllowedText_ReportsNothing(string source)
     {
