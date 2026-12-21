@@ -119,6 +119,40 @@ public sealed class PlayoutRestartTests
         Assert.All(rig.Records().Skip(4), r => Assert.Equal((AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (r.Outcome, r.Reason)));
     }
 
+    /// <summary>
+    /// A restart after a podcast unit whose link failed and whose episode played: the unit counts as played, not
+    /// <c>unit_incomplete</c>, so the sign-off plays after the probe and no ended entry plays again.
+    /// </summary>
+    [Fact]
+    public async Task AirAsync_RestartAfterFailedLinkAndPlayedEpisode_PlaysTheSignOffWithoutUnitIncompleteAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(s_restartAt);
+        RunningOrder order = new(
+            PlayoutRig.ProgrammeId,
+            PlayoutRig.StartAt,
+            s_hardOut,
+            [
+                PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5),
+                PlayoutRig.Entry(1, 1, EntryKind.Link, 4, 0.5),
+                PlayoutRig.Entry(2, 1, EntryKind.Episode, 30, 0.5),
+                PlayoutRig.Entry(3, 2, EntryKind.SignOff, 3, 0),
+            ]);
+        await rig.WriteAsync(order);
+        await RecordAsync(rig, order, AsRunOutcome.Played, null, 0);
+        await RecordAsync(rig, order, AsRunOutcome.Failed, AsRunReason.PlayerFailed, 1);
+        await RecordAsync(rig, order, AsRunOutcome.Played, null, 2);
+
+        // Act
+        await rig.AirAsync();
+
+        // Assert
+        Assert.Equal([rig.AudioOf(order.Entries[3])], rig.Scripted.Plays.Skip(1).Select(p => p.Path));
+        Assert.Equal([0, 1, 2, 3], rig.Records().Select(r => r.EntryIndex ?? -1));
+        Assert.Equal((AsRunOutcome.Played, null), (rig.Records()[3].Outcome, rig.Records()[3].Reason));
+        Assert.DoesNotContain(rig.Records(), r => r.Reason == AsRunReason.UnitIncomplete);
+    }
+
     private static async Task RecordAsync(PlayoutRig rig, RunningOrder order, AsRunOutcome outcome, AsRunReason? reason, params int[] indexes)
     {
         foreach (int index in indexes)
