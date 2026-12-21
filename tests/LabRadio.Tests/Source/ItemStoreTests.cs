@@ -25,6 +25,9 @@ public sealed class ItemStoreTests : IDisposable
     private const string NoItemsJson = "{}";
     private const string ItemWithoutTitleJson = """{"items":[{"item_id":"https://feed.example/a","feed_id":"mainichi-en","source_name":"The Mainichi","lead":"A lead.","published_at":null,"fetched_at":"2026-12-15T03:00:00+00:00","url":"https://feed.example/a"}]}""";
     private const string NullItemJson = """{"items":[null]}""";
+    private const string PastLimit = "2026-11-29T15:04:05.677+00:00";
+    private const string WithinLimit = "2026-12-10T03:00:00+00:00";
+    private const string Published = "2026-11-29T12:00:00+00:00";
     private static readonly DateTimeOffset s_fetched = new(2026, 12, 15, 3, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 3, 4, 5, 678, TimeSpan.Zero);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-items-").FullName;
@@ -236,6 +239,80 @@ public sealed class ItemStoreTests : IDisposable
     }
 
     /// <summary>
+    /// An undated stored item fetched 1 ms before the limit (14 days plus 36 h before now) that the fetched feed still lists is kept
+    /// once, with its stored fetch time; the new item is added after it.
+    /// </summary>
+    [Fact]
+    public async Task MergeAsync_UndatedItemStillListedPastTheLimit_KeepsItsStoredFetchTimeAsync()
+    {
+        // Arrange
+        await this.WriteStoredItemsAsync(FeedItemOf(FeedId, "listed", Instant(PastLimit)));
+        ItemStore store = this.CreateStore();
+
+        // Act
+        FeedItem listed = FeedItemOf(FeedId, "listed", s_fetched) with { Url = "https://feed.example/listed-page" };
+        await store.MergeAsync(FeedId, [listed, FeedItemOf(FeedId, "new", s_fetched)], TestContext.Current.CancellationToken);
+
+        // Assert
+        IReadOnlyList<FeedItem> items = await store.LatestItemsAsync(FeedId, TestContext.Current.CancellationToken);
+        Assert.Equal(["https://feed.example/listed", "https://feed.example/new"], items.Select(i => i.ItemId));
+        Assert.Equal(Instant(PastLimit), items[0].FetchedAt);
+        Assert.Null(items[0].PublishedAt);
+    }
+
+    /// <summary>
+    /// A dated stored item fetched 1 ms before the limit that the fetched feed still lists is kept once, with its stored fetch time.
+    /// </summary>
+    [Fact]
+    public async Task MergeAsync_DatedItemStillListedPastTheLimit_KeepsItsStoredFetchTimeAsync()
+    {
+        // Arrange
+        await this.WriteStoredItemsAsync(FeedItemOf(FeedId, "listed", Instant(PastLimit), Instant(Published)));
+        ItemStore store = this.CreateStore();
+
+        // Act
+        await store.MergeAsync(FeedId, [FeedItemOf(FeedId, "listed", s_fetched, Instant(Published))], TestContext.Current.CancellationToken);
+
+        // Assert
+        FeedItem item = Assert.Single(await store.LatestItemsAsync(FeedId, TestContext.Current.CancellationToken));
+        Assert.Equal("https://feed.example/listed", item.ItemId);
+        Assert.Equal(Instant(PastLimit), item.FetchedAt);
+    }
+
+    /// <summary>A stored item fetched 1 ms before the limit that the fetched feed no longer lists is dropped.</summary>
+    [Fact]
+    public async Task MergeAsync_UnlistedItemPastTheLimit_DropsItAsync()
+    {
+        // Arrange
+        await this.WriteStoredItemsAsync(FeedItemOf(FeedId, "gone", Instant(PastLimit)));
+        ItemStore store = this.CreateStore();
+
+        // Act
+        await store.MergeAsync(FeedId, [FeedItemOf(FeedId, "new", s_fetched)], TestContext.Current.CancellationToken);
+
+        // Assert
+        IReadOnlyList<FeedItem> items = await store.LatestItemsAsync(FeedId, TestContext.Current.CancellationToken);
+        Assert.Equal(["https://feed.example/new"], items.Select(i => i.ItemId));
+    }
+
+    /// <summary>A stored item fetched after the limit that the fetched feed no longer lists is kept, with its stored fetch time.</summary>
+    [Fact]
+    public async Task MergeAsync_UnlistedItemWithinTheLimit_KeepsItAsync()
+    {
+        // Arrange
+        await this.WriteStoredItemsAsync(FeedItemOf(FeedId, "gone", Instant(WithinLimit)));
+        ItemStore store = this.CreateStore();
+
+        // Act
+        await store.MergeAsync(FeedId, [FeedItemOf(FeedId, "new", s_fetched)], TestContext.Current.CancellationToken);
+
+        // Assert
+        IReadOnlyList<FeedItem> items = await store.LatestItemsAsync(FeedId, TestContext.Current.CancellationToken);
+        Assert.Equal(["https://feed.example/gone", "https://feed.example/new"], items.Select(i => i.ItemId));
+        Assert.Equal(Instant(WithinLimit), items[0].FetchedAt);
+    }
+
+    /// <summary>
     /// The lookup takes the feed id: an item of the fallback feed is found in <c>source/nippon-en/items.json</c>, and the same id is
     /// not found in the store of the first news feed.
     /// </summary>
@@ -278,6 +355,9 @@ public sealed class ItemStoreTests : IDisposable
         Directory.CreateDirectory(this.Folder);
         await File.WriteAllTextAsync(Path.Combine(this.Folder, ItemsFile), json, TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
+
+    private Task WriteStoredItemsAsync(params FeedItem[] items) =>
+        AtomicFile.WriteJsonAsync(new StateRootPaths(this._stateRoot).Items(FeedId), new ItemStore.StoreFile(items), TestContext.Current.CancellationToken);
 
     /// <summary>One renamed file holds the original bytes; one error names the relative path, with no absolute path and no content.</summary>
     private async Task AssertRenamedAsideAsync(string json)

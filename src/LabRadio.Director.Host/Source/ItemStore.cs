@@ -13,10 +13,12 @@ namespace LabRadio.Director.Host.Source;
 
 /// <summary>
 /// The item store <c>source/&lt;feed_id&gt;/items.json</c>: merged by <c>item_id</c>, first copy kept, written atomically. The source
-/// service is its one writer. A merge drops each stored item fetched before now minus the join window and the feed's item age limit:
-/// an item airs at most that limit after its fetch and then stays a full window, so the as-run log joins to it. A store that does not
-/// parse is renamed aside on any read, with the suffix <c>.bad-&lt;UTC time&gt;</c>, and counts as empty. One lock covers each read with
-/// its rename and each merge, so a reader never renames a store that a merge has just written.
+/// service is its one writer. A merge drops each stored item that the fetched feed no longer lists and that was fetched before now
+/// minus the join window and the feed's item age limit: an item airs at most that limit after its fetch and then stays a full window,
+/// so the as-run log joins to it. A stored item that the feed still lists keeps its first fetch time, so it does not look new again
+/// while it is listed. A store
+/// that does not parse is renamed aside on any read, with the suffix <c>.bad-&lt;UTC time&gt;</c>, and counts as empty. One lock covers
+/// each read with its rename and each merge, so a reader never renames a store that a merge has just written.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
 /// <param name="feed">The feed settings: the join window.</param>
@@ -31,8 +33,8 @@ internal sealed class ItemStore(StateRootPaths paths, IOptions<FeedSettings> fee
     private readonly SemaphoreSlim _lock = new(1, 1);
 
     /// <summary>
-    /// Merges fetched items into the store of a feed of the feed list; stored items past the join window are dropped first, one
-    /// fetched exactly at the limit is kept.
+    /// Merges fetched items into the store of a feed of the feed list; stored items past the join window that the fetch does not
+    /// list are dropped first, one fetched exactly at the limit is kept.
     /// </summary>
     /// <param name="feedId">The feed id.</param>
     /// <param name="items">The fetched items in feed order.</param>
@@ -45,7 +47,8 @@ internal sealed class ItemStore(StateRootPaths paths, IOptions<FeedSettings> fee
         {
             List<FeedItem> stored = [.. await this.ReadAsync(feedId, cancellationToken).ConfigureAwait(false)];
             DateTimeOffset oldest = time.GetUtcNow() - feed.Value.JoinWindow - feeds.Value.Feeds.Single(f => f.Id == feedId).MaxItemAge;
-            stored.RemoveAll(i => i.FetchedAt < oldest);
+            HashSet<string> listed = [.. items.Select(i => i.ItemId)];
+            stored.RemoveAll(i => i.FetchedAt < oldest && !listed.Contains(i.ItemId));
             HashSet<string> known = [.. stored.Select(i => i.ItemId)];
             stored.AddRange(items.Where(i => known.Add(i.ItemId)));
             await AtomicFile.WriteJsonAsync(paths.Items(feedId), new StoreFile(stored), cancellationToken).ConfigureAwait(false);

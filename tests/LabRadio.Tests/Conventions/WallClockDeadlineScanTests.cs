@@ -73,6 +73,7 @@ public sealed class WallClockDeadlineScanTests
     [InlineData("this._startedAt = this._time.GetUtcNow();\nif (this._time.GetUtcNow() - this._startedAt >= limit) { }", 1)]
     [InlineData("private DateTimeOffset Now => this._time.GetUtcNow();\nbool due = this.Now - ended >= limit;", 1)]
     [InlineData("private DateTimeOffset Now => this._time.GetUtcNow();\nthis._lastEnded = this.Now;\nbool late = this._lastEnded + limit < other;", 1)]
+    [InlineData("DateTimeOffset retryAt = time.GetUtcNow() + feed.EnclosureWait;", 1)]
     [InlineData("DateTimeOffset deadline = time.GetUtcNow();\ndeadline += wait;", 1)]
     public void Findings_PlantedText_ReportsExpectedCount(string source, int expected)
     {

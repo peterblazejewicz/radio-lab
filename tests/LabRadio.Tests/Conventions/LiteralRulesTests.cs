@@ -39,6 +39,7 @@ public sealed class LiteralRulesTests
     /// <summary>A cast of an expression with a decimal literal is reported; other casts are clean.</summary>
     [Theory]
     [InlineData("int n = 44 + (int)(0.7 * rate);", 1)]
+    [InlineData("int gain = (int)(0.5 * episodeLevel);", 1)]
     [InlineData("long n = (long)(1.5 * rate);", 1)]
     [InlineData("int n = (int)Math.Round(rate * 2.0);", 1)]
     [InlineData("int n = 44 + (7 * 4800);", 0)]
