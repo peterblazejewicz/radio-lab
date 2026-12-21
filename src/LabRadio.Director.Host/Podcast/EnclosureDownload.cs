@@ -54,7 +54,8 @@ internal sealed record EnclosureOutcome
 /// the size cap has its body read; the body is hashed and counted as it is written, cut at the first byte over the cap, must match a
 /// stated length, and is flushed to disk. There is no retry. The caller's token is the only time bound of the request. Any exception
 /// other than a transport error passes to the caller, also a cancellation of no token of the caller. On every failure the part file is
-/// discarded.
+/// discarded. The outcome of a sent request is logged with the host of the enclosure URL, never its path or query, the status and the
+/// bytes written.
 /// </summary>
 /// <param name="store">The episode store: the part file and the request time.</param>
 /// <param name="providers">The etiquette providers of the hosts.</param>
@@ -120,7 +121,7 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
                 string? failure = exchange.Failure ?? (statedLength is { } length && sink.Count != length ? ShortBodyFailure : null);
                 if (exchange.Status != HttpStatusCode.OK || failure is not null)
                 {
-                    logger.LogWarning("Episode download failed ({Status}, {Failure}, {Bytes} bytes).", (int)exchange.Status, failure ?? "none", sink.Count);
+                    logger.LogWarning("Episode download failed from {Host} ({Status}, {Failure}, {Bytes} bytes).", url.Host, (int)exchange.Status, failure ?? "none", sink.Count);
                     return EnclosureOutcome.Failed(SegmentReason.DownloadFailed);
                 }
 
@@ -128,7 +129,7 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
                 sha256 = sink.Sha256();
                 if (logger.IsEnabled(LogLevel.Information))
                 {
-                    logger.LogInformation("Episode downloaded: {Bytes} bytes.", sink.Count);
+                    logger.LogInformation("Episode downloaded from {Host} ({Status}, {Bytes} bytes).", url.Host, (int)exchange.Status, sink.Count);
                 }
             }
 

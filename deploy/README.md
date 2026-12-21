@@ -185,3 +185,28 @@ Before the first M3 start:
 Rollback to M2: stop the units, deploy the M2 build and restore the kept M2 environment file with it.
 The M2 build needs the old keys, and the M3 build stops when they are set, so one file cannot serve
 both builds.
+
+### M3 settings and checks
+
+- Set `LabRadio__Programme__RunningOrderBudget=00:05:00` in the board's untracked environment file.
+  With `LabRadio__Programme__PreparationLead` it must satisfy the rule of the sample: the lead is greater
+  than the news budget plus the larger of the pairs budget and the podcast budget, plus the running-order
+  budget; otherwise start-up ends with exit 78 and names the keys.
+- The podcast feed's enclosure host, `LabRadio__Feeds__2__EnclosureHosts__0`, is required at start-up: a
+  missing value ends start-up with exit 78. Start with the feed's own host. If the first feed read skips
+  the item as `host_not_configured` (M3 quickstart §6 step 1), set the host that the log names as the bare
+  lower-case host name and restart; the next programme day's fetch stores the episode.
+- The director needs libsndfile (`libsndfile.so.1`) on the board; it measures the episode, and it is also
+  the `pw-play` dependency. Check the director start-up log: `Episode meter SndfileEpisodeMeter
+  (libsndfile.so.1) available.` A warning line `... not available: the podcast is omitted,
+  episode_unreadable, before any request` means the library is missing; install it and restart.
+- An episode store that does not parse (`source/<podcast feed id>/episodes.json` under the state root) is
+  not renamed aside, unlike the item store: the file holds the marks that keep each URL requested once. The
+  director logs an error line on each read of the store, and the podcast stops (`no_episode`) until the
+  file is repaired by hand; the news and the pairs go on. Repair the JSON in place, keeping every record,
+  and restart.
+- Podcast gain: after the first episode downloads, measure its loudness and set
+  `LabRadio__Playback__Gain__Podcast` from the measured loudness as M3 quickstart §7 says,
+  then restart before the counted programmes.
+- The second news feed's `LabRadio__Feeds__1__Enabled` stays `false` in the environment file. It changes
+  to `true` only as a deploy value, after the nippon.com wording check passes (M3 quickstart §9).

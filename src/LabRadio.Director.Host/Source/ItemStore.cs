@@ -4,28 +4,36 @@
 using System.Globalization;
 using System.Text.Json;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
+using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Source;
 
 /// <summary>
-/// The item store <c>source/&lt;feed_id&gt;/items.json</c>: merged by <c>item_id</c>, first copy kept,
-/// written atomically. The source service is its one writer. No pruning in M1. A store that does not parse is renamed aside on
-/// any read, with the suffix <c>.bad-&lt;UTC time&gt;</c>, and counts as empty. One lock covers each read with its rename and each
-/// merge, so a reader never renames a store that a merge has just written.
+/// The item store <c>source/&lt;feed_id&gt;/items.json</c>: merged by <c>item_id</c>, first copy kept, written atomically. The source
+/// service is its one writer. A merge drops each stored item fetched before now minus the join window and the feed's item age limit:
+/// an item airs at most that limit after its fetch and then stays a full window, so the as-run log joins to it. A store that does not
+/// parse is renamed aside on any read, with the suffix <c>.bad-&lt;UTC time&gt;</c>, and counts as empty. One lock covers each read with
+/// its rename and each merge, so a reader never renames a store that a merge has just written.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
-/// <param name="time">The clock of the suffix of a store renamed aside.</param>
+/// <param name="feed">The feed settings: the join window.</param>
+/// <param name="feeds">The feed list: the item age limit of each feed.</param>
+/// <param name="time">The clock of the merge and of the suffix of a store renamed aside.</param>
 /// <param name="logger">The logger of an unreadable store.</param>
-internal sealed class ItemStore(StateRootPaths paths, TimeProvider time, ILogger<ItemStore> logger) : IDisposable
+internal sealed class ItemStore(StateRootPaths paths, IOptions<FeedSettings> feed, IOptions<FeedListSettings> feeds, TimeProvider time, ILogger<ItemStore> logger) : IDisposable
 {
     private const string RenamedSuffix = ".bad-";
     private const string RenamedTimeFormat = "yyyyMMdd'T'HHmmssfff'Z'";
 
     private readonly SemaphoreSlim _lock = new(1, 1);
 
-    /// <summary>Merges fetched items into the store of a feed.</summary>
+    /// <summary>
+    /// Merges fetched items into the store of a feed of the feed list; stored items past the join window are dropped first, one
+    /// fetched exactly at the limit is kept.
+    /// </summary>
     /// <param name="feedId">The feed id.</param>
     /// <param name="items">The fetched items in feed order.</param>
     /// <param name="cancellationToken">The caller's token.</param>
@@ -36,6 +44,8 @@ internal sealed class ItemStore(StateRootPaths paths, TimeProvider time, ILogger
         try
         {
             List<FeedItem> stored = [.. await this.ReadAsync(feedId, cancellationToken).ConfigureAwait(false)];
+            DateTimeOffset oldest = time.GetUtcNow() - feed.Value.JoinWindow - feeds.Value.Feeds.Single(f => f.Id == feedId).MaxItemAge;
+            stored.RemoveAll(i => i.FetchedAt < oldest);
             HashSet<string> known = [.. stored.Select(i => i.ItemId)];
             stored.AddRange(items.Where(i => known.Add(i.ItemId)));
             await AtomicFile.WriteJsonAsync(paths.Items(feedId), new StoreFile(stored), cancellationToken).ConfigureAwait(false);

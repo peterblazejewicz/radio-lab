@@ -102,7 +102,7 @@ public sealed class SelectFilterTests : IDisposable
     {
         // Arrange
         using MemoryStream body = new(FakeFeedServer.Fixture());
-        await new ItemStore(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, FeedReader.Read(body, FeedId, "The Mainichi", s_now.AddHours(-1), NullLogger.Instance).Items, TestContext.Current.CancellationToken);
+        await TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, FeedReader.Read(body, FeedId, "The Mainichi", s_now.AddHours(-1), NullLogger.Instance).Items, TestContext.Current.CancellationToken);
 
         // Act
         SelectedItems selected = await this.SelectAsync();
@@ -323,7 +323,7 @@ public sealed class SelectFilterTests : IDisposable
         new(programmeId, 3, AsRunEvent.Ended, EntryKind.NewsItem, [itemId], s_now.AddDays(-1), s_now.AddDays(-1), outcome, reason);
 
     private Task StoreAsync(params FeedItem[] items) =>
-        new ItemStore(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, items, TestContext.Current.CancellationToken);
+        TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, items, TestContext.Current.CancellationToken);
 
     private Task<SelectedItems> SelectAsync() => this.SelectAsync(s_start);
 

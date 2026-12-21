@@ -79,7 +79,7 @@ public sealed class CompatibilityTests : IDisposable
         StateRootPaths paths = new(this._stateRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(paths.Items("mainichi-en"))!);
         await File.WriteAllTextAsync(paths.Items("mainichi-en"), ItemStoreJson, TestContext.Current.CancellationToken);
-        using ItemStore store = new(paths, new FakeTimeProvider(), NullLogger<ItemStore>.Instance);
+        using ItemStore store = TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(), NullLogger<ItemStore>.Instance);
 
         // Act
         IReadOnlyList<FeedItem> items = await store.LatestItemsAsync("mainichi-en", TestContext.Current.CancellationToken);

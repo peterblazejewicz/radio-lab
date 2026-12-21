@@ -3,7 +3,10 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using LabRadio.Contracts;
 using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Source;
+using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using OpenTelemetry.Trace;
@@ -20,6 +23,12 @@ public sealed class ProgrammeTraceTests
 {
     /// <summary>The speak calls of one run: date line, attribution, one item, 5 English sentences, ident, pairs link and sign-off.</summary>
     private const int SpeakCalls = 11;
+
+    private const string EnclosurePath = "/episodes/1.mp3";
+    private const string PodcastCategory = "LabRadio.Director.Host.Workflow.PodcastCandidateExecutor";
+    private const string PairsCategory = "LabRadio.Director.Host.Workflow.PairsExecutor";
+    private const string Credential = "Bearer placeholder-credential";
+    private const string HeaderName = "Authorization";
 
     /// <summary>One <c>prepare_programme</c> trace is tagged with the run's <c>programme_id</c>, and the run's logs carry it.</summary>
     [Fact]
@@ -79,6 +88,156 @@ public sealed class ProgrammeTraceTests
         Assert.Equal(5, server.Count(s => IsUnder(s, pairs, spans)));
     }
 
+    /// <summary>
+    /// One run has exactly one span of the podcast candidate and one of the pairs executor, each under the run's root, and every log
+    /// line of the two branches carries the run's <c>programme_id</c>.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_OneRun_EachBranchIsOneSpanUnderTheRunAsync()
+    {
+        // Arrange
+        const string ProgrammeId = "2026-12-15.43";
+        List<Activity> exported = [];
+        ScopeLoggerProvider logs = new();
+        using ProgrammeRig rig = await StartAsync(exported, logs);
+
+        // Act
+        await rig.RunAsync(ProgrammeId);
+
+        // Assert
+        Activity[] spans = await WaitForRunAsync(rig, exported, ProgrammeId);
+        Activity root = Assert.Single(spans, a => a.ParentSpanId == default);
+        Activity podcast = Assert.Single(spans, a => a.GetTagItem("executor.id") as string == "podcast");
+        Activity pairs = Assert.Single(spans, a => a.GetTagItem("executor.id") as string == "pairs");
+        Assert.True(IsUnder(podcast, root, spans), podcast.DisplayName);
+        Assert.True(IsUnder(pairs, root, spans), pairs.DisplayName);
+        (string Category, string? ProgrammeId)[] branchLogs = [.. logs.Records.Where(r => r.Category is PodcastCategory or PairsCategory)];
+        Assert.Contains(branchLogs, r => r.Category == PodcastCategory);
+        Assert.Contains(branchLogs, r => r.Category == PairsCategory);
+        Assert.All(branchLogs, r => Assert.Equal(ProgrammeId, r.ProgrammeId));
+    }
+
+    /// <summary>
+    /// A downloaded episode that fits by the feed's seconds and not by its measured seconds: the candidate logs the chosen episode id,
+    /// each fit check with the start, the allowance, the seconds and their source, the hard out and the verdict, the download outcome
+    /// with the enclosure host, the status and the bytes, and the measured seconds against the feed's; no line holds the query string of
+    /// the enclosure URL.
+    /// </summary>
+    [Fact]
+    public async Task CandidateAsync_EpisodeDownloaded_LogsChoiceFitAndOutcomeAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        EpisodeRecord episode = rig.Episode(1, feedSeconds: 45);
+        await rig.SeedEpisodesAsync(episode with { EnclosureUrl = episode.EnclosureUrl + "?token=query-value" });
+        rig.Enclosures.Script(EnclosurePath, ClipAnswer.Bytes(GeneratedMp3.Build(25)));
+        PrepareProgramme window = new("2026-12-15", new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 15, 7, 3, 50, TimeSpan.Zero), true);
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(window);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.EpisodeTooLong), (result.Status, result.Reason));
+        Assert.Equal(
+            [
+                "Podcast episode chosen: https://podcast.example/episodes/1.",
+                "Podcast fit: start 2026-12-15T07:00:00.0000000+00:00 + allowance 00:03:00 + 45 s (feed) against hard out 2026-12-15T07:03:50.0000000+00:00: fits.",
+                "Episode downloaded from localhost (200, 5200 bytes).",
+                "Podcast episode measured: 60 s; feed seconds 45.",
+                "Podcast fit: start 2026-12-15T07:00:00.0000000+00:00 + allowance 00:03:00 + 60 s (measured) against hard out 2026-12-15T07:03:50.0000000+00:00: too long.",
+                "Podcast segment Omitted (EpisodeTooLong).",
+            ],
+            CandidateLines(rig));
+        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.Contains("query-value", StringComparison.Ordinal));
+    }
+
+    /// <summary>An episode with no feed seconds is measured after its download; the measured line says <c>feed seconds none</c>.</summary>
+    [Fact]
+    public async Task CandidateAsync_EpisodeWithoutFeedSeconds_LogsMeasuredSecondsAgainstNoneAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await rig.SeedEpisodesAsync(rig.Episode(1, feedSeconds: null));
+        rig.Enclosures.Script(EnclosurePath, ClipAnswer.Bytes(GeneratedMp3.Build(25)));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(ProgrammeRig.Window());
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Contains("Podcast episode measured: 60 s; feed seconds none.", CandidateLines(rig));
+    }
+
+    /// <summary>
+    /// A stored file is not downloaded again: the fit line gives its seconds as measured, and no download line is logged.
+    /// </summary>
+    [Fact]
+    public async Task CandidateAsync_StoredFile_LogsMeasuredFitAndNoDownloadAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await rig.SeedEpisodesAsync(rig.Episode(1, storedFrames: 25));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(ProgrammeRig.Window());
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        List<string> lines = CandidateLines(rig);
+        Assert.Contains(lines, m => m.StartsWith("Podcast fit: ", StringComparison.Ordinal) && m.Contains("(measured)", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, m => m.StartsWith("Episode download", StringComparison.Ordinal));
+    }
+
+    /// <summary>A refused download is logged with the enclosure host, the status, the reason and the bytes written.</summary>
+    [Fact]
+    public async Task CandidateAsync_DownloadRefused_LogsStatusReasonAndBytesAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await rig.SeedEpisodesAsync(rig.Episode(1));
+        rig.Enclosures.Script(EnclosurePath, new ClipAnswer(206, GeneratedMp3.Build(25)));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(ProgrammeRig.Window());
+
+        // Assert
+        Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.DownloadFailed), (result.Status, result.Reason));
+        Assert.Equal(
+            [
+                "Podcast episode chosen: https://podcast.example/episodes/1.",
+                "Podcast fit: start 2026-12-15T07:00:00.0000000+00:00 + allowance 00:03:00 + 60 s (feed) against hard out 2026-12-15T22:00:00.0000000+00:00: fits.",
+                "Episode download failed from localhost (206, headers_refused, 0 bytes).",
+                "Podcast segment Omitted (DownloadFailed).",
+            ],
+            CandidateLines(rig));
+    }
+
+    /// <summary>
+    /// A candidate run with a failed download, with every log level on and an <c>Authorization</c> header on the enclosure request:
+    /// the header reaches the server, and 0 log lines hold the full header.
+    /// </summary>
+    [Fact]
+    public async Task CandidateAsync_RunWithFailures_LogsNoAuthorizationHeaderAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: builder =>
+        {
+            builder.Logging.SetMinimumLevel(LogLevel.Trace);
+            builder.Services.AddHttpClient(FetchEtiquette.EnclosureHttpClientName).AddHttpMessageHandler(() => new CredentialHandler());
+        });
+        await rig.SeedEpisodesAsync(rig.Episode(1));
+        rig.Enclosures.Script(EnclosurePath, ClipAnswer.Status(500));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(ProgrammeRig.Window());
+
+        // Assert
+        Assert.Equal(SegmentReason.DownloadFailed, result.Reason);
+        Assert.Equal(Credential, Assert.Single(rig.Enclosures.RequestsTo(EnclosurePath)).Header("authorization"));
+        Assert.Contains(rig.Host.Logs.Messages, m => m.StartsWith("Episode download failed", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.Contains("Authorization: " + Credential, StringComparison.OrdinalIgnoreCase) || m.Contains("placeholder-credential", StringComparison.Ordinal));
+    }
+
     private static async Task<ProgrammeRig> StartAsync(List<Activity> exported, ScopeLoggerProvider logs)
     {
         ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b =>
@@ -91,6 +250,14 @@ public sealed class ProgrammeTraceTests
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [(9000001, 4), (9000002, 2), (9000003, 6), (9000004, 3), (9000005, 5)]).ConfigureAwait(false);
         return rig;
     }
+
+    /// <summary>The log lines of the podcast candidate and of its enclosure download, in order.</summary>
+    private static List<string> CandidateLines(ProgrammeRig rig) =>
+        [.. rig.Host.Logs.Messages.Where(m =>
+            m.StartsWith("Podcast episode ", StringComparison.Ordinal)
+            || m.StartsWith("Podcast fit: ", StringComparison.Ordinal)
+            || m.StartsWith("Podcast segment ", StringComparison.Ordinal)
+            || m.StartsWith("Episode download", StringComparison.Ordinal))];
 
     private static bool IsRunCategory(string category) =>
         category.StartsWith("LabRadio.Director.Host.Programme.", StringComparison.Ordinal)
@@ -144,6 +311,16 @@ public sealed class ProgrammeTraceTests
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
             return [];
+        }
+    }
+
+    /// <summary>Puts an <c>Authorization</c> header on every request of the client.</summary>
+    private sealed class CredentialHandler : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            request.Headers.Add(HeaderName, Credential);
+            return base.SendAsync(request, cancellationToken);
         }
     }
 

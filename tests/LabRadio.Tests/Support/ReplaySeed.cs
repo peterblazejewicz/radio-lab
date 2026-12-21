@@ -36,7 +36,7 @@ internal static class ReplaySeed
         WriterPrompt prompt = WriterPrompt.LoadEmbedded();
         FeedItem[] items = [.. s_items.Select((s, i) => new FeedItem(
             "https://feed.example/" + s.Key, DirectorTestHost.MainichiFeedId, DirectorTestHost.MainichiSourceName, s.Title, "An invented lead.", now.AddMinutes(-1 - i), now, "https://feed.example/" + s.Key))];
-        await new ItemStore(paths, new FakeTimeProvider(now), NullLogger<ItemStore>.Instance).MergeAsync(DirectorTestHost.MainichiFeedId, items, cancellationToken).ConfigureAwait(false);
+        await TestSettings.CreateItemStore(stateRoot, new FakeTimeProvider(now), NullLogger<ItemStore>.Instance).MergeAsync(DirectorTestHost.MainichiFeedId, items, cancellationToken).ConfigureAwait(false);
         ReplayCorpus corpus = new(paths, NullLogger<ReplayCorpus>.Instance);
         for (int i = 0; i < items.Length; i++)
         {

@@ -1,21 +1,24 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Source;
 
-/// <summary>Tests for the item store <c>source/mainichi-en/items.json</c>.</summary>
+/// <summary>Tests for the item store <c>source/&lt;feed_id&gt;/items.json</c>.</summary>
 public sealed class ItemStoreTests : IDisposable
 {
     private const string ItemsFile = "items.json";
     private const string SourceFolder = "source";
     private const string FeedId = "mainichi-en";
+    private const string NipponFeedId = "nippon-en";
     private const string StorePath = "source/mainichi-en/items.json";
     private const string RenamedName = "items.json.bad-20261215T030405678Z";
     private const string TruncatedJson = """{"items":[""";
@@ -202,6 +205,58 @@ public sealed class ItemStoreTests : IDisposable
         Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
     }
 
+    /// <summary>
+    /// A merge drops a stored item fetched before now minus the join window (14 days) plus the feed's item age limit (36 h for the
+    /// first news feed, 7 days for the fallback feed), keeps one fetched exactly at that limit, and adds the merged item. The
+    /// fetch time decides: the dropped item was published after the limit and the kept one before it.
+    /// </summary>
+    /// <param name="feedId">The feed id.</param>
+    /// <param name="atLimit">The fetch time exactly at the limit.</param>
+    /// <param name="older">The fetch time 1 ms before the limit.</param>
+    [Theory]
+    [InlineData(FeedId, "2026-11-29T15:04:05.678+00:00", "2026-11-29T15:04:05.677+00:00")]
+    [InlineData(NipponFeedId, "2026-11-24T03:04:05.678+00:00", "2026-11-24T03:04:05.677+00:00")]
+    public async Task MergeAsync_ItemsPastTheJoinWindow_DropsTheOlderAndKeepsTheOneAtTheLimitAsync(string feedId, string atLimit, string older)
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        await AtomicFile.WriteJsonAsync(
+            paths.Items(feedId),
+            new ItemStore.StoreFile([FeedItemOf(feedId, "old", Instant(older), Instant(atLimit).AddDays(1)), FeedItemOf(feedId, "limit", Instant(atLimit), Instant(older).AddDays(-1))]),
+            TestContext.Current.CancellationToken);
+        ItemStore store = this.CreateStore();
+
+        // Act
+        await store.MergeAsync(feedId, [FeedItemOf(feedId, "new", s_fetched)], TestContext.Current.CancellationToken);
+
+        // Assert
+        IReadOnlyList<FeedItem> items = await store.LatestItemsAsync(feedId, TestContext.Current.CancellationToken);
+        Assert.Equal(["https://feed.example/limit", "https://feed.example/new"], items.Select(i => i.ItemId));
+        Assert.Equal(Instant(atLimit), items[0].FetchedAt);
+    }
+
+    /// <summary>
+    /// The lookup takes the feed id: an item of the fallback feed is found in <c>source/nippon-en/items.json</c>, and the same id is
+    /// not found in the store of the first news feed.
+    /// </summary>
+    [Fact]
+    public async Task GetItemAsync_FallbackFeedItem_IsFoundInItsOwnStoreOnlyAsync()
+    {
+        // Arrange
+        ItemStore store = this.CreateStore();
+        await store.MergeAsync(FeedId, [Item("a", "First title")], TestContext.Current.CancellationToken);
+        await store.MergeAsync(NipponFeedId, [FeedItemOf(NipponFeedId, "n", s_fetched)], TestContext.Current.CancellationToken);
+
+        // Act
+        FeedItem? found = await store.GetItemAsync(NipponFeedId, "https://feed.example/n", TestContext.Current.CancellationToken);
+        FeedItem? inOtherStore = await store.GetItemAsync(FeedId, "https://feed.example/n", TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(File.Exists(Path.Combine(this._stateRoot, SourceFolder, NipponFeedId, ItemsFile)));
+        Assert.Equal((NipponFeedId, "Title n"), (found?.FeedId, found?.Title));
+        Assert.Null(inOtherStore);
+    }
+
     /// <summary>A feed with no store file has no items.</summary>
     [Fact]
     public async Task LatestItemsAsync_NoStoreFile_GivesAnEmptyListAsync()
@@ -216,7 +271,7 @@ public sealed class ItemStoreTests : IDisposable
         Assert.Empty(items);
     }
 
-    private ItemStore CreateStore() => new(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), this._loggers.CreateLogger<ItemStore>());
+    private ItemStore CreateStore() => TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_now), this._loggers.CreateLogger<ItemStore>());
 
     private async Task WriteStoreAsync(string json)
     {
@@ -235,6 +290,11 @@ public sealed class ItemStoreTests : IDisposable
         Assert.DoesNotContain(this._stateRoot, error, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(json, error, StringComparison.Ordinal);
     }
+
+    private static DateTimeOffset Instant(string text) => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture);
+
+    private static FeedItem FeedItemOf(string feedId, string key, DateTimeOffset fetchedAt, DateTimeOffset? publishedAt = null) =>
+        new("https://feed.example/" + key, feedId, "A source", "Title " + key, "A lead.", publishedAt, fetchedAt, "https://feed.example/" + key);
 
     private static FeedItem Item(string key, string title) =>
         new("https://feed.example/" + key, FeedId, "The Mainichi", title, "A lead.", null, s_fetched, "https://feed.example/" + key);

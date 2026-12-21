@@ -377,7 +377,7 @@ public sealed class SelectFeedChoiceTests : IDisposable
         using ILoggerFactory loggers = LoggerFactory.Create(b => b.AddProvider(this._logs));
         SelectExecutor select = new(
             "select",
-            new ItemStore(paths, time, NullLogger<ItemStore>.Instance),
+            TestSettings.CreateItemStore(this._stateRoot, time, NullLogger<ItemStore>.Instance),
             GateData.LoadWireCredits(),
             new AsRunReader(paths, NullLogger<AsRunReader>.Instance),
             new FetchStateStore(paths),

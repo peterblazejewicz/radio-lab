@@ -18,7 +18,8 @@ namespace LabRadio.Director.Host.Workflow;
 /// stored file, else on the feed's seconds when the feed gives them, and after a download on the measured seconds; a downloaded file
 /// that does not fit is kept for a later programme. With no meter available it sends no request. A result of any kind and status
 /// only starts it. It ends with exactly one <see cref="SegmentResult"/>, ready with one episode entry or omitted with a reason; only
-/// a cancelled run token propagates. It makes no <c>speak</c> call.
+/// a cancelled run token propagates. It makes no <c>speak</c> call. It logs the chosen episode id, each fit check with its numbers,
+/// the source of the seconds and the verdict, and the measured seconds against the feed's.
 /// </summary>
 /// <param name="id">The executor id.</param>
 /// <param name="store">The episode store.</param>
@@ -42,6 +43,9 @@ internal sealed class PodcastCandidateExecutor(
     TimeProvider time,
     ILogger<PodcastCandidateExecutor> logger) : Executor<SegmentResult, SegmentResult>(id)
 {
+    private const string FeedSecondsSource = "feed";
+    private const string MeasuredSecondsSource = "measured";
+
     private readonly ProgrammeSettings _programme = programme.Value;
     private readonly TimeSpan _fitAllowance = podcast.Value.FitAllowance;
     private readonly FeedDefinition? _feed = feeds.Value.Feeds.FirstOrDefault(f => f.Role == FeedRole.Podcast);
@@ -107,8 +111,14 @@ internal sealed class PodcastCandidateExecutor(
             return Omitted(SegmentReason.NoEpisode);
         }
 
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("Podcast episode chosen: {EpisodeId}.", episode.EpisodeId);
+        }
+
         string? stored = episode.Sha256 is { } sha256 && store.IsStored(sha256) ? sha256 : null;
-        if ((stored is not null ? episode.Seconds : episode.FeedSeconds) is { } seconds && !this.Fits(window, seconds))
+        if ((stored is not null ? episode.Seconds : episode.FeedSeconds) is { } seconds
+            && !this.Fits(window, seconds, stored is not null ? MeasuredSecondsSource : FeedSecondsSource))
         {
             return Omitted(SegmentReason.EpisodeTooLong);
         }
@@ -140,6 +150,11 @@ internal sealed class PodcastCandidateExecutor(
                 return Omitted(SegmentReason.EpisodeUnreadable);
             }
 
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation("Podcast episode measured: {Seconds} s; feed seconds {FeedSeconds}.", measured.Seconds, (object?)episode.FeedSeconds ?? "none");
+            }
+
             store.CommitPart(episode.EnclosureUrl, part.Sha256);
             committed = true;
 
@@ -148,7 +163,7 @@ internal sealed class PodcastCandidateExecutor(
             cancellationToken.ThrowIfCancellationRequested();
 
             // A file that does not fit stays stored for a later programme.
-            return this.Fits(window, measured.Seconds) ? Ready(episode, part.Sha256, measured.Seconds) : Omitted(SegmentReason.EpisodeTooLong);
+            return this.Fits(window, measured.Seconds, MeasuredSecondsSource) ? Ready(episode, part.Sha256, measured.Seconds) : Omitted(SegmentReason.EpisodeTooLong);
         }
         finally
         {
@@ -159,7 +174,25 @@ internal sealed class PodcastCandidateExecutor(
         }
     }
 
-    /// <summary>Whether the episode fits: the programme start plus the fit allowance plus its seconds is at most the hard out.</summary>
-    private bool Fits(PrepareProgramme window, double seconds) =>
-        window.StartAt + this._fitAllowance + TimeSpan.FromSeconds(seconds) <= window.HardOutAt;
+    /// <summary>
+    /// Whether the episode fits: the programme start plus the fit allowance plus its seconds is at most the hard out. Logs the numbers,
+    /// the source of the seconds and the verdict.
+    /// </summary>
+    private bool Fits(PrepareProgramme window, double seconds, string source)
+    {
+        bool fits = window.StartAt + this._fitAllowance + TimeSpan.FromSeconds(seconds) <= window.HardOutAt;
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Podcast fit: start {StartAt:O} + allowance {Allowance} + {Seconds} s ({Source}) against hard out {HardOutAt:O}: {Verdict}.",
+                window.StartAt,
+                this._fitAllowance,
+                seconds,
+                source,
+                window.HardOutAt,
+                fits ? "fits" : "too long");
+        }
+
+        return fits;
+    }
 }

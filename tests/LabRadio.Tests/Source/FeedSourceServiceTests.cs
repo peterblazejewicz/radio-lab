@@ -50,7 +50,7 @@ public sealed class FeedSourceServiceTests
         await Eventually.HoldsAsync(() => File.Exists(new StateRootPaths(stateRoot).Items(DirectorTestHost.MainichiFeedId)));
 
         // Assert
-        IReadOnlyList<FeedItem> items = await new ItemStore(new StateRootPaths(stateRoot), time, NullLogger<ItemStore>.Instance).LatestItemsAsync(FeedId, TestContext.Current.CancellationToken);
+        IReadOnlyList<FeedItem> items = await TestSettings.CreateItemStore(stateRoot, time, NullLogger<ItemStore>.Instance).LatestItemsAsync(FeedId, TestContext.Current.CancellationToken);
         Assert.Equal(9, items.Count);
         Assert.All(items, i => Assert.Equal(s_start, i.FetchedAt));
         Assert.Single(server.RequestsTo(FakeFeedServer.FeedPath));
@@ -65,7 +65,7 @@ public sealed class FeedSourceServiceTests
         using TrackingTimeProvider time = new(s_start);
         string stateRoot = Directory.CreateTempSubdirectory("labradio-source-").FullName;
         DateTimeOffset old = s_start.AddMinutes(-181);
-        await new ItemStore(new StateRootPaths(stateRoot), time, NullLogger<ItemStore>.Instance).MergeAsync(
+        await TestSettings.CreateItemStore(stateRoot, time, NullLogger<ItemStore>.Instance).MergeAsync(
             DirectorTestHost.MainichiFeedId,
             [new FeedItem("https://news.example/articles/000", DirectorTestHost.MainichiFeedId, DirectorTestHost.MainichiSourceName, "An older invented title", string.Empty, old, old, "https://news.example/articles/000")],
             TestContext.Current.CancellationToken);

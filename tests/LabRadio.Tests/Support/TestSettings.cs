@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Source;
+using LabRadio.Director.Host.Storage;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Support;
@@ -78,5 +80,16 @@ internal static class TestSettings
         FeedSettings settings = new();
         settings.Populate(configuration);
         return Options.Create(settings);
+    }
+
+    /// <summary>An item store over a state root with the join window and the feed list of the valid test configuration.</summary>
+    /// <param name="stateRoot">The state root.</param>
+    /// <param name="time">The clock of the merge and of the suffix of a store renamed aside.</param>
+    /// <param name="logger">The logger of the store.</param>
+    /// <returns>The store.</returns>
+    public static ItemStore CreateItemStore(string stateRoot, TimeProvider time, ILogger<ItemStore> logger)
+    {
+        IConfiguration configuration = Configuration(stateRoot);
+        return new ItemStore(new StateRootPaths(stateRoot), Feed(configuration), FeedList(configuration, time), time, logger);
     }
 }

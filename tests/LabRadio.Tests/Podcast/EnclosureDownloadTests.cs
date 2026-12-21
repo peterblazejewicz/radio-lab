@@ -140,7 +140,7 @@ public sealed class EnclosureDownloadTests
 
         // Assert
         Assert.Equal((null, (SegmentReason?)SegmentReason.DownloadFailed), (outcome.Part, outcome.Failure));
-        Assert.Equal(["Episode download failed (0, body_too_large, 0 bytes)."], FailedLines(rig));
+        Assert.Equal(["Episode download failed from localhost (0, body_too_large, 0 bytes)."], FailedLines(rig));
         AssertNoPartFile(rig);
     }
 
@@ -162,7 +162,7 @@ public sealed class EnclosureDownloadTests
 
         // Assert
         Assert.Equal((null, (SegmentReason?)SegmentReason.DownloadFailed), (outcome.Part, outcome.Failure));
-        Assert.Equal(["Episode download failed (0, body_too_large, 1048576 bytes)."], FailedLines(rig));
+        Assert.Equal(["Episode download failed from localhost (0, body_too_large, 1048576 bytes)."], FailedLines(rig));
         AssertNoPartFile(rig);
     }
 
@@ -175,9 +175,9 @@ public sealed class EnclosureDownloadTests
     /// <param name="contentType">The <c>Content-Type</c> of the answer.</param>
     /// <param name="line">The expected failure log line.</param>
     [Theory]
-    [InlineData(200, "audio/mp4", "Episode download failed (200, headers_refused, 0 bytes).")]
-    [InlineData(206, "audio/mpeg", "Episode download failed (206, headers_refused, 0 bytes).")]
-    [InlineData(500, "audio/mpeg", "Episode download failed (500, none, 0 bytes).")]
+    [InlineData(200, "audio/mp4", "Episode download failed from localhost (200, headers_refused, 0 bytes).")]
+    [InlineData(206, "audio/mpeg", "Episode download failed from localhost (206, headers_refused, 0 bytes).")]
+    [InlineData(500, "audio/mpeg", "Episode download failed from localhost (500, none, 0 bytes).")]
     public async Task DownloadAsync_NotOkOrNotMpeg_FailsBeforeTheBodyAsync(int code, string contentType, string line)
     {
         // Arrange

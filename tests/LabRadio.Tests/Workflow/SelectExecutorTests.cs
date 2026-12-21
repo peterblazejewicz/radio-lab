@@ -3,7 +3,6 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Source;
-using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -28,7 +27,7 @@ public sealed class SelectExecutorTests : IDisposable
     public async Task HandleAsync_StoredItems_OrdersNewestFirstThenFeedOrderAsync()
     {
         // Arrange
-        ItemStore store = new(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_fetched), NullLogger<ItemStore>.Instance);
+        ItemStore store = TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_fetched), NullLogger<ItemStore>.Instance);
         await store.MergeAsync(
             FeedId,
             [
@@ -52,7 +51,7 @@ public sealed class SelectExecutorTests : IDisposable
     public async Task HandleAsync_TwelveItems_SendsEightAsync()
     {
         // Arrange
-        ItemStore store = new(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_fetched), NullLogger<ItemStore>.Instance);
+        ItemStore store = TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_fetched), NullLogger<ItemStore>.Instance);
         await store.MergeAsync(FeedId, [.. Enumerable.Range(0, 12).Select(i => Item(i.ToString("00", System.Globalization.CultureInfo.InvariantCulture), s_fetched.AddMinutes(-i)))], TestContext.Current.CancellationToken);
         SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched));
 
@@ -101,7 +100,7 @@ public sealed class SelectExecutorTests : IDisposable
     public async Task HandleAsync_StateWriteFails_SendsAnEmptyListAsync()
     {
         // Arrange
-        ItemStore store = new(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_fetched), NullLogger<ItemStore>.Instance);
+        ItemStore store = TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_fetched), NullLogger<ItemStore>.Instance);
         await store.MergeAsync(FeedId, [Item("a", s_fetched.AddHours(-1))], TestContext.Current.CancellationToken);
         SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched));
         FakeWorkflowContext context = new() { WriteFailure = new InvalidOperationException("state store failed") };
