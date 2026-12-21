@@ -1,12 +1,14 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Director.Host.Writer;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 
@@ -18,6 +20,7 @@ public sealed class NewsExecutorTests
     private const string NewsExecutorId = "news";
     private const string DateLineText = "Here is the news from Japan of Tuesday, December fifteenth.";
     private const string AttributionText = "From The Mainichi.";
+    private const string NipponAttributionText = "From nippon.com.";
     private static readonly TimeSpan s_gap = TimeSpan.FromMilliseconds(500);
 
     /// <summary>Eight passing items give at most 5 items, under 60 s summed.</summary>
@@ -30,7 +33,7 @@ public sealed class NewsExecutorTests
         rig.Model.Script([.. Enumerable.Range(1, 8).Select(i => ModelStep.Reply($"A hall opens, number {i}."))]);
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items, DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Ready, result.Status);
@@ -55,7 +58,7 @@ public sealed class NewsExecutorTests
             ModelStep.Reply("The parks are open."));
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items, DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Ready, result.Status);
@@ -79,7 +82,7 @@ public sealed class NewsExecutorTests
         rig.Model.Script([.. Enumerable.Range(1, 5).Select(i => ModelStep.Reply($"A hall opens, number {i}."))]);
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items, DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(2, result.Entries.Count(e => e.Kind == EntryKind.NewsItem));
@@ -101,7 +104,7 @@ public sealed class NewsExecutorTests
 
         // Act
         SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
-            new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]),
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")], DirectorTestHost.MainichiFeedId),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
 
@@ -126,7 +129,7 @@ public sealed class NewsExecutorTests
 
         // Act
         Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
-            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken).AsTask();
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
@@ -158,7 +161,7 @@ public sealed class NewsExecutorTests
         FeedItem item = ProgrammeRig.Item("a", "Ferry adds a run", "KOBE -- The ferry adds a run at 9 p.m. from next month.");
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([item]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([item], DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Omitted, result.Status);
@@ -179,7 +182,7 @@ public sealed class NewsExecutorTests
 
         // Act
         SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
-            new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens"), ProgrammeRig.Item("c", "Park opens")]),
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens"), ProgrammeRig.Item("c", "Park opens")], DirectorTestHost.MainichiFeedId),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
 
@@ -204,7 +207,7 @@ public sealed class NewsExecutorTests
 
         // Act
         SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
-            new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]),
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")], DirectorTestHost.MainichiFeedId),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
 
@@ -235,7 +238,7 @@ public sealed class NewsExecutorTests
 
         // Act
         SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
-            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
 
@@ -257,7 +260,7 @@ public sealed class NewsExecutorTests
 
         // Act
         SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
-            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
 
@@ -276,11 +279,11 @@ public sealed class NewsExecutorTests
         rig.Speech.Script(SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
         rig.Model.Script(ModelStep.Reply("Kawa opened 9 halls."), ModelStep.Reply("The hall opens."));
         NewsExecutor news = rig.Create<NewsExecutor>(NewsExecutorId);
-        SelectedItems one = new([ProgrammeRig.Item("a", "Halls open")]);
+        SelectedItems one = new([ProgrammeRig.Item("a", "Halls open")], DirectorTestHost.MainichiFeedId);
 
         // Act
         SegmentResult speechDown = await news.HandleAsync(one, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)), TestContext.Current.CancellationToken);
-        SegmentResult noItems = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult noItems = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([], null), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
         SegmentResult dropped = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(one, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
         SegmentResult continuity = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(one, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
@@ -303,7 +306,7 @@ public sealed class NewsExecutorTests
 
         // Act
         Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
-            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask();
         for (int poll = 1; poll <= 30; poll++)
         {
@@ -331,7 +334,7 @@ public sealed class NewsExecutorTests
         FakeWorkflowContext context = new(ProgrammeRig.Window()) { ReadFailure = new InvalidOperationException("state store failed") };
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), context, TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), context, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((SegmentStatus.Fallback, SegmentReason.ExecutorFailed), (result.Status, result.Reason));
@@ -353,7 +356,7 @@ public sealed class NewsExecutorTests
         };
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), context, TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), context, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.ExecutorFailed, []), result with { Entries = [] });
@@ -379,7 +382,7 @@ public sealed class NewsExecutorTests
 
         // Act
         Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
-            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")], DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask();
         await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
         rig.Time.Advance(TimeSpan.FromSeconds(20));
@@ -406,7 +409,7 @@ public sealed class NewsExecutorTests
 
         // Act
         Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
-            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens")], DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask();
         await rig.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
         rig.Time.Advance(TimeSpan.FromSeconds(30));
@@ -426,7 +429,7 @@ public sealed class NewsExecutorTests
         rig.Model.Script(ModelStep.Hang);
         using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
-            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), runToken.Token)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), runToken.Token)
             .AsTask();
         await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
 
@@ -448,7 +451,7 @@ public sealed class NewsExecutorTests
 
         // Act
         SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
-            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]),
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId),
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
 
@@ -470,7 +473,7 @@ public sealed class NewsExecutorTests
         rig.Model.Script(ModelStep.Reply("The hall opens."));
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Omitted, result.Status);
@@ -489,12 +492,135 @@ public sealed class NewsExecutorTests
         rig.Model.Script(ModelStep.Reply("The hall opens."));
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Omitted, result.Status);
         Assert.Equal(SegmentReason.ExecutorFailed, result.Reason);
         Assert.DoesNotContain(result.Entries, e => e.Kind == EntryKind.NewsItem);
         Assert.Single(rig.Model.Requests);
+    }
+
+    /// <summary>nippon.com items reach the writer as their titles only, through the frozen title-only prompt; no lead is sent.</summary>
+    [Fact]
+    public async Task HandleAsync_NipponItems_SendsTitlesOnlyThroughTheFrozenPromptAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The dock opens."));
+        FeedItem[] items = [ProgrammeRig.NipponItem("a", "Hall opens", "A lead about the hall."), ProgrammeRig.NipponItem("b", "Dock opens", "A lead about the dock.")];
+        string instructions = WriterPrompt.LoadEmbedded().Instructions;
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items, DirectorTestHost.NipponFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal(
+            [("system", instructions), ("user", "Title: Hall opens"), ("system", instructions), ("user", "Title: Dock opens")],
+            rig.Model.Requests.SelectMany(r => Messages(r.Body)));
+        Assert.All(rig.Model.Requests, r => Assert.DoesNotContain("A lead about", r.Body, StringComparison.Ordinal));
+    }
+
+    /// <summary>A nippon.com bulletin opens with the date line of its programme and the attribution of its feed, not of the first feed.</summary>
+    [Fact]
+    public async Task HandleAsync_NipponBulletin_CarriesItsDateLineAndAttributionAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
+            new SelectedItems([ProgrammeRig.NipponItem("a", "Hall opens")], DirectorTestHost.NipponFeedId),
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal([EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem], result.Entries.Select(e => e.Kind));
+        Assert.Equal([DateLineText, NipponAttributionText, "The hall opens."], result.Entries.Select(e => e.DisplayText));
+        Assert.Equal([DateLineText, NipponAttributionText, "The hall opens."], rig.Speech.Calls.Select(c => c.Text));
+        Assert.Equal("nippon.com", result.Entries[2].Credit);
+    }
+
+    /// <summary>
+    /// When every nippon.com brief drops at the gate, here because each names the feed's source, the news is the last good
+    /// bulletin; each drop row names the nippon.com feed.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_EveryNipponBriefDrops_TakesTheLastGoodBulletinAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        LastGoodBulletin stored = await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
+        rig.Model.Script(ModelStep.Reply("A Nippon hall opens."), ModelStep.Reply("A Nippon dock opens."));
+        FeedItem[] items = [ProgrammeRig.NipponItem("a", "Nippon hall opens"), ProgrammeRig.NipponItem("b", "Nippon dock opens")];
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items, DirectorTestHost.NipponFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Fallback, SegmentReason.AllItemsDropped), (result.Status, result.Reason));
+        Assert.Equal(stored.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));
+        Assert.Equal(2, rig.Model.Requests.Count);
+        Assert.Equal(
+            [("https://news.example/a", GateVerdict.Drop, GateRule.Name, "Nippon", "nippon-en"), ("https://news.example/b", GateVerdict.Drop, GateRule.Name, "Nippon", "nippon-en")],
+            rig.Services.GetRequiredService<GateResultLog>().ReadLatest().Select(r => (r.ItemId, r.Verdict, r.Rule, r.Token, r.FeedId)));
+    }
+
+    /// <summary>A brief of a nippon.com item that names the feed's host is dropped by the names rule of that feed's gate.</summary>
+    [Fact]
+    public async Task HandleAsync_NipponBriefNamesTheFeedHost_DropsAtTheGateAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
+        rig.Model.Script(ModelStep.Reply("A dock opens, news.example says."));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
+            new SelectedItems([ProgrammeRig.NipponItem("a", "Dock opens")], DirectorTestHost.NipponFeedId),
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Fallback, SegmentReason.AllItemsDropped), (result.Status, result.Reason));
+        Assert.Equal(
+            [("https://news.example/a", GateVerdict.Drop, GateRule.Name, "news", "nippon-en")],
+            rig.Services.GetRequiredService<GateResultLog>().ReadLatest().Select(r => (r.ItemId, r.Verdict, r.Rule, r.Token, r.FeedId)));
+    }
+
+    /// <summary>A selection whose feed id is the podcast feed, not a news feed, is an executor failure.</summary>
+    [Fact]
+    public async Task HandleAsync_FeedIdNotANewsFeed_FallsBackExecutorFailedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], "radio-podcast-en"),
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Fallback, SegmentReason.ExecutorFailed), (result.Status, result.Reason));
+    }
+
+    /// <summary>The role and the text of each message of a chat request body.</summary>
+    private static IEnumerable<(string? Role, string? Text)> Messages(string body)
+    {
+        using JsonDocument document = JsonDocument.Parse(body);
+        return [.. document.RootElement.GetProperty("messages").EnumerateArray().Select(m => (m.GetProperty("role").GetString(), ContentText(m)))];
+    }
+
+    private static string? ContentText(JsonElement message)
+    {
+        JsonElement content = message.GetProperty("content");
+        return content.ValueKind == JsonValueKind.String
+            ? content.GetString()
+            : string.Concat(content.EnumerateArray().Select(part => part.GetProperty("text").GetString()));
     }
 }

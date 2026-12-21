@@ -80,6 +80,14 @@ internal sealed class ProgrammeRig : IDisposable
     public static FeedItem Item(string key, string title, string lead = "A lead.") =>
         new("https://feed.example/" + key, DirectorTestHost.MainichiFeedId, DirectorTestHost.MainichiSourceName, title, lead, Now.AddHours(-1), Now.AddMinutes(-30), "https://feed.example/" + key);
 
+    /// <summary>An item of the runtime fallback news feed, on the host of its feed URL.</summary>
+    /// <param name="key">The last segment of its id.</param>
+    /// <param name="title">The title.</param>
+    /// <param name="lead">The lead.</param>
+    /// <returns>The item.</returns>
+    public static FeedItem NipponItem(string key, string title, string lead = "A lead.") =>
+        new("https://news.example/" + key, DirectorTestHost.NipponFeedId, DirectorTestHost.NipponSourceName, title, lead, Now.AddHours(-1), Now.AddMinutes(-30), "https://news.example/" + key);
+
     /// <summary>Starts the servers and the host.</summary>
     /// <param name="adjust">Changes to the configuration values.</param>
     /// <param name="configure">More changes to the host builder.</param>

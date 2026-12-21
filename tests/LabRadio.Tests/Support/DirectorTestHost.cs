@@ -64,6 +64,12 @@ internal sealed class DirectorTestHost : IDisposable
     /// <summary>The own credit of entry 0 of the test feed list.</summary>
     public const string MainichiOwnCredit = "Mainichi";
 
+    /// <summary>The feed id of entry 1 of the test feed list, the runtime fallback news feed.</summary>
+    public const string NipponFeedId = "nippon-en";
+
+    /// <summary>The source name of entry 1 of the test feed list.</summary>
+    public const string NipponSourceName = "nippon.com";
+
     /// <summary>A complete, valid configuration of the director host.</summary>
     /// <param name="stateRoot">The state root folder.</param>
     /// <param name="speechBaseUrl">The speech base URL.</param>
@@ -133,9 +139,9 @@ internal sealed class DirectorTestHost : IDisposable
         values[FeedListSettings.Key(0, FeedListSettings.IntervalField)] = "03:00:00";
         values[FeedListSettings.Key(0, FeedListSettings.WireDropField)] = "true";
         values[FeedListSettings.Key(0, FeedListSettings.OwnCreditField)] = MainichiOwnCredit;
-        values[FeedListSettings.Key(1, FeedListSettings.IdField)] = "nippon-en";
+        values[FeedListSettings.Key(1, FeedListSettings.IdField)] = NipponFeedId;
         values[FeedListSettings.Key(1, FeedListSettings.UrlField)] = "https://news.example/rss";
-        values[FeedListSettings.Key(1, FeedListSettings.SourceNameField)] = "nippon.com";
+        values[FeedListSettings.Key(1, FeedListSettings.SourceNameField)] = NipponSourceName;
         values[FeedListSettings.Key(1, FeedListSettings.RoleField)] = FeedListSettings.NewsRole;
         values[FeedListSettings.Key(1, FeedListSettings.MaxItemAgeField)] = "7.00:00:00";
         values[FeedListSettings.Key(1, FeedListSettings.IntervalField)] = "12:00:00";

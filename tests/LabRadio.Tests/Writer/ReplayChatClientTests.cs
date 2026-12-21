@@ -141,7 +141,7 @@ public sealed class ReplayChatClientTests : IDisposable
 
         // Act
         SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId)
-            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask()
             .WaitAsync(TestContext.Current.CancellationToken);
 
@@ -161,7 +161,7 @@ public sealed class ReplayChatClientTests : IDisposable
 
         // Act
         SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId)
-            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")]), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken)
             .AsTask()
             .WaitAsync(TestContext.Current.CancellationToken);
 

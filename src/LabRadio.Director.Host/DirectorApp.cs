@@ -181,8 +181,8 @@ internal static class DirectorApp
     }
 
     /// <summary>
-    /// Registers the writer, the gate, the stores, the enclosure download, the episode meter, the programme workflow, its runner, the
-    /// programme gate and clock, and the daily scheduler.
+    /// Registers the writer, the gate result log, the stores, the enclosure download, the episode meter, the programme workflow, its
+    /// runner, the programme gate and clock, and the daily scheduler.
     /// </summary>
     private static void AddPreparation(IServiceCollection services)
     {
@@ -190,11 +190,6 @@ internal static class DirectorApp
         services.AddHttpClient(WriterAgent.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
             .AddTypedClient<WriterAgent>()
             .AddTypedClient<ModelServerHealth>();
-        services.AddSingleton(sp =>
-        {
-            FeedDefinition feed = sp.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds.First(f => f.Role == FeedRole.News);
-            return new RestatementGate(sp.GetRequiredService<GateData>(), feed.SourceName, feed.Url.Host);
-        });
         services.AddSingleton<GateResultLog>();
         services.AddSingleton<ItemStore>();
         services.AddSingleton<EpisodeStore>();
