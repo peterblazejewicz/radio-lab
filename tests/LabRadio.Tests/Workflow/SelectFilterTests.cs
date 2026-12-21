@@ -102,7 +102,7 @@ public sealed class SelectFilterTests : IDisposable
     {
         // Arrange
         using MemoryStream body = new(FakeFeedServer.Fixture());
-        await new ItemStore(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, FeedReader.Read(body, FeedId, "The Mainichi", s_now.AddHours(-1)).Items, TestContext.Current.CancellationToken);
+        await new ItemStore(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, FeedReader.Read(body, FeedId, "The Mainichi", s_now.AddHours(-1), NullLogger.Instance).Items, TestContext.Current.CancellationToken);
 
         // Act
         SelectedItems selected = await this.SelectAsync();

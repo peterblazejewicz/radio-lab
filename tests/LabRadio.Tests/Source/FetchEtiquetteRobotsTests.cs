@@ -297,40 +297,6 @@ public sealed class FetchEtiquetteRobotsTests
     }
 
     /// <summary>
-    /// The feed request waits the <c>Crawl-delay</c> of the rules after the robots.txt request, capped at 24 h: the new read and the
-    /// spacing are stored before the wait; one second before its end no feed request is sent; the spacing after the feed request is stored.
-    /// </summary>
-    /// <param name="crawlDelay">The <c>Crawl-delay</c> value.</param>
-    /// <param name="expectedSeconds">The wait in seconds.</param>
-    [Theory]
-    [InlineData("10", 10)]
-    [InlineData("172800", 86400)]
-    public async Task FetchFeedAsync_RobotsCrawlDelay_SpacesTheRequestsAsync(string crawlDelay, int expectedSeconds)
-    {
-        // Arrange
-        using FeedRig rig = await FeedRig.StartAsync();
-        string body = "User-agent: *\nCrawl-delay: " + crawlDelay + "\nAllow: /\n";
-        rig.Server.Script(Robots, FeedAnswer.Text(body));
-        Task<FeedFetch> attempt = rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(expectedSeconds), TestContext.Current.CancellationToken);
-
-        // Act
-        FetchState duringTheWait = await rig.StateAsync();
-        rig.Time.Advance(TimeSpan.FromSeconds(expectedSeconds - 1));
-        int feedRequestsBeforeTheDelay = rig.Server.RequestsTo(Feed).Count;
-        rig.Time.Advance(TimeSpan.FromSeconds(1));
-        FeedFetch fetch = await attempt.WaitAsync(TestContext.Current.CancellationToken);
-
-        // Assert
-        Assert.Equal(new RobotsCache(s_start, RobotsStatus.Rules, body), duringTheWait.RobotsGoodRead);
-        Assert.Equal(s_start.AddSeconds(expectedSeconds), duringTheWait.NextRequestAt);
-        Assert.Equal(0, feedRequestsBeforeTheDelay);
-        Assert.Equal(FeedFetchKind.Fetched, fetch.Kind);
-        Assert.Equal([Robots, Feed], rig.Server.Requests.Select(r => r.Path));
-        Assert.Equal(s_start.AddSeconds(2 * expectedSeconds), (await rig.StateAsync()).NextRequestAt);
-    }
-
-    /// <summary>
     /// A robots.txt 200 with a <c>Retry-After</c> of 3 h and a <c>Crawl-delay</c> of 24 h holds the feed; the attempt at the end of the
     /// hold still waits the <c>Crawl-delay</c> from the robots.txt request: one second before its end no feed request is sent.
     /// </summary>

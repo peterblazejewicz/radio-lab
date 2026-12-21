@@ -131,7 +131,7 @@ public sealed class BranchFaultTests
                 pairsCompleted.TrySetResult();
             }
         });
-        await rig.Enclosures.WaitForRequestsAsync(1);
+        await rig.Enclosures.WaitForRequestsAsync(2);
         await pairsCompleted.Task.WaitAsync(TestContext.Current.CancellationToken);
 
         // Act
@@ -184,7 +184,7 @@ public sealed class BranchFaultTests
         {
             Task watching = CollectAsync(run, events, _ => { }, watch.Token);
             await rig.Speech.WaitForCallsAsync(1, TestContext.Current.CancellationToken);
-            await rig.Enclosures.WaitForRequestsAsync(1);
+            await rig.Enclosures.WaitForRequestsAsync(2);
 
             // Act
             await watch.CancelAsync();

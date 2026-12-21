@@ -66,7 +66,7 @@ public sealed class PodcastCandidateExecutorTests
         Assert.Empty(rig.Model.Requests);
     }
 
-    /// <summary>The request time of the episode is in the store file when the fake enclosure server sees the request.</summary>
+    /// <summary>The request time of the episode is in the store file when the fake enclosure server sees the request after robots.txt.</summary>
     [Fact]
     public async Task HandleAsync_EnclosureRequestArrives_RequestedAtIsAlreadyStoredAsync()
     {
@@ -78,7 +78,7 @@ public sealed class PodcastCandidateExecutorTests
         Task<SegmentResult> run = RunAsync(rig, s_newsOmitted);
 
         // Act
-        await rig.Enclosures.WaitForRequestsAsync(1);
+        await rig.Enclosures.WaitForRequestsAsync(2);
         EpisodeRecord atRequest = Assert.Single(await StoredAsync(rig));
         reply.SetResult();
         SegmentResult result = await run.ConfigureAwait(true);
@@ -242,7 +242,7 @@ public sealed class PodcastCandidateExecutorTests
         rig.Enclosures.Script(EnclosurePath, new ClipAnswer(Body: GeneratedMp3.Build(25), HoldBody: body.Task));
         using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         Task<SegmentResult> run = Create(rig).HandleAsync(s_newsOmitted, new FakeWorkflowContext(ProgrammeRig.Window()), runToken.Token).AsTask();
-        await rig.Enclosures.WaitForRequestsAsync(1);
+        await rig.Enclosures.WaitForRequestsAsync(2);
 
         // Act
         await runToken.CancelAsync();
@@ -311,7 +311,7 @@ public sealed class PodcastCandidateExecutorTests
 
     /// <summary>
     /// An <see cref="OperationCanceledException"/> of no known token in the enclosure client's pipeline gives <c>omitted</c>,
-    /// <c>executor_failed</c>, not <c>download_failed</c>; no request reaches the server and no part file is left.
+    /// <c>executor_failed</c>, not <c>download_failed</c>; no enclosure request reaches the server and no part file is left.
     /// </summary>
     [Fact]
     public async Task HandleAsync_EnclosureClientCancelledByNoToken_IsOmittedExecutorFailedAsync()
@@ -326,14 +326,14 @@ public sealed class PodcastCandidateExecutorTests
 
         // Assert
         Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.ExecutorFailed, 0), (result.Status, result.Reason, result.Entries.Count));
-        Assert.Empty(rig.Enclosures.Requests);
+        Assert.Empty(rig.Enclosures.RequestsTo(EnclosurePath));
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(rig.Host.StateRoot, "episodes")));
         Assert.Equal(["Podcast segment Omitted (ExecutorFailed)."], ResultLines(rig));
     }
 
     /// <summary>
-    /// One download counts one request of the enclosure host on today's date in <c>source/hosts/&lt;host&gt;.json</c>, and the
-    /// enclosure GET carries the radio's User-Agent and no <c>Accept-Encoding</c>.
+    /// One download on a fresh host counts two requests of the enclosure host, robots.txt and the GET, on today's date in
+    /// <c>source/hosts/&lt;host&gt;.json</c>, and the enclosure GET carries the radio's User-Agent and no <c>Accept-Encoding</c>.
     /// </summary>
     [Fact]
     public async Task HandleAsync_EpisodeDownloaded_CountsTheRequestAndSendsTheRadioHeadersAsync()
@@ -350,7 +350,7 @@ public sealed class PodcastCandidateExecutorTests
         Assert.Equal(SegmentStatus.Ready, result.Status);
         Assert.True(File.Exists(Path.Combine(rig.Host.StateRoot, "source", "hosts", "localhost.json")));
         FetchState? state = await rig.Services.GetRequiredService<FetchStateStore>().ReadAsync("localhost", TestContext.Current.CancellationToken);
-        Assert.Equal((1, new DateOnly(2026, 12, 15)), (state!.RequestCount, state.RequestDay));
+        Assert.Equal((2, new DateOnly(2026, 12, 15)), (state!.RequestCount, state.RequestDay));
         ClipRequest request = Assert.Single(rig.Enclosures.RequestsTo(EnclosurePath));
         Assert.Matches(@"^LabRadio/\d+\.\d+\.\d+$", request.Header("user-agent"));
         Assert.Null(request.Header("accept-encoding"));

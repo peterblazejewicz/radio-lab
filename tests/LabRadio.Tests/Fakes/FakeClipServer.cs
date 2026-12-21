@@ -25,6 +25,8 @@ namespace LabRadio.Tests.Fakes;
 /// <param name="Hold">A task the answer waits for before it is sent, or null.</param>
 /// <param name="HoldBody">A task the answer waits for after its headers are sent and before its body, or null.</param>
 /// <param name="BodyBeforeHold">The bytes of the body sent before the answer waits for <paramref name="HoldBody"/>.</param>
+/// <param name="ETag">The <c>ETag</c> header, or null.</param>
+/// <param name="LastModified">The <c>Last-Modified</c> header, or null.</param>
 internal sealed record ClipAnswer(
     int Code = 200,
     byte[]? Body = null,
@@ -36,7 +38,9 @@ internal sealed record ClipAnswer(
     bool Abort = false,
     Task? Hold = null,
     Task? HoldBody = null,
-    int BodyBeforeHold = 0)
+    int BodyBeforeHold = 0,
+    string? ETag = null,
+    string? LastModified = null)
 {
     /// <summary>The content type of a clip.</summary>
     public const string Mpeg = "audio/mpeg";
@@ -290,6 +294,16 @@ internal sealed class FakeClipServer : IDisposable
             if (answer.Location is not null)
             {
                 context.Response.Headers.Location = answer.Location;
+            }
+
+            if (answer.ETag is not null)
+            {
+                context.Response.Headers.ETag = answer.ETag;
+            }
+
+            if (answer.LastModified is not null)
+            {
+                context.Response.Headers.LastModified = answer.LastModified;
             }
 
             if (answer.Body is { } body)

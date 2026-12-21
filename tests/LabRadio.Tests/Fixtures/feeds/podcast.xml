@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: The radio-lab contributors
+SPDX-License-Identifier: Apache-2.0
+
+Invented RSS 2.0 podcast feed for the reader and episode store tests; no real episode. See README.md.
+-->
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>Example Show</title>
+    <link>https://podcast.example/show</link>
+    <description>An invented English news podcast for tests.</description>
+    <language>en</language>
+    <itunes:author>Example Publisher</itunes:author>
+    <itunes:explicit>false</itunes:explicit>
+    <itunes:image href="https://podcast.example/show/cover.jpg"/>
+    <item>
+      <title>Evening news   in English,
+        14 December</title>
+      <description>The main stories of the day, read slowly:   a new bridge, a winter festival and the weather.</description>
+      <pubDate>Mon, 14 Dec 2026 19:00:00 +0900</pubDate>
+      <enclosure url="https://media.example/podcast/evening-20261214.mp3" length="6034560" type="audio/mpeg"/>
+      <guid isPermaLink="false">https://podcast.example/episodes/20261214</guid>
+      <itunes:duration>12:34</itunes:duration>
+    </item>
+  </channel>
+</rss>

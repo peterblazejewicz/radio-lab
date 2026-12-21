@@ -85,8 +85,8 @@ internal sealed class ProgrammeRig : IDisposable
     /// no English call after a failed one. Every other request passes. Null for no fault.
     /// </param>
     /// <param name="enclosureClientName">
-    /// The name of the enclosure HTTP client, whose primary handler is pinned to the fake enclosure server's certificate; by default the
-    /// production enclosure client; null pins none.
+    /// The name of the enclosure HTTP client, whose primary handler is pinned to the fake enclosure server's certificate, with the feed
+    /// client, which reads the enclosure host's robots.txt; by default the production enclosure client; null pins neither.
     /// </param>
     /// <param name="meter">The episode meter; null for an available one that answers <see cref="FakeEpisodeMeter.DefaultMeasurement"/>.</param>
     /// <returns>The rig.</returns>
@@ -122,6 +122,7 @@ internal sealed class ProgrammeRig : IDisposable
                 if (enclosureClientName is not null)
                 {
                     enclosures.PinClipClient(builder.Services, enclosureClientName);
+                    enclosures.PinClipClient(builder.Services, FetchEtiquette.HttpClientName);
                 }
 
                 if (speechFault is not null)

@@ -149,21 +149,31 @@ internal static class DirectorApp
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.GZip, AllowAutoRedirect = false });
 
     /// <summary>
+    /// Registers the named enclosure client: a <see cref="SocketsHttpHandler"/> that decompresses nothing and follows no redirect
+    /// as the primary handler, and no timeout of its own (the podcast budget on the time provider bounds each download).
+    /// </summary>
+    /// <param name="services">The services.</param>
+    /// <returns>The client builder.</returns>
+    internal static IHttpClientBuilder AddEnclosureClient(IServiceCollection services) =>
+        services.AddHttpClient(FetchEtiquette.EnclosureHttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.None, AllowAutoRedirect = false });
+
+    /// <summary>
     /// Registers the feed source: its client, the enclosure client, the fetch state, the etiquette providers and the hosted service,
-    /// after the start-up checks and the clean-up. The enclosure client decompresses nothing, follows no redirect itself and has no
-    /// timeout of its own (the podcast budget on the time provider bounds each download).
+    /// after the start-up checks and the clean-up.
     /// </summary>
     private static void AddFeedSource(IServiceCollection services)
     {
         AddFeedClient(services);
-        services.AddHttpClient(FetchEtiquette.EnclosureHttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.None, AllowAutoRedirect = false });
+        AddEnclosureClient(services);
         services.AddSingleton<FetchStateStore>();
         services.AddSingleton(sp => new FetchEtiquetteRegistry(
             sp.GetRequiredService<IOptions<FeedListSettings>>(),
             sp.GetRequiredService<IHttpClientFactory>(),
             sp.GetRequiredService<FetchStateStore>(),
             sp.GetRequiredService<IOptions<FeedSettings>>(),
+            sp.GetRequiredService<IOptions<ProgrammeSettings>>(),
+            sp.GetRequiredService<ProgrammeClock>(),
             sp.GetRequiredService<TimeProvider>(),
             Random.Shared,
             sp.GetRequiredService<ILogger<FetchEtiquette>>()));

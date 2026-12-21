@@ -20,6 +20,24 @@ namespace LabRadio.Director.Host.Source;
 /// <param name="logger">The logger of an unreadable store.</param>
 internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> logger) : IDisposable
 {
+    /// <summary>The only media type of an enclosure that is stored: the merge and the download accept no other.</summary>
+    public const string MediaType = "audio/mpeg";
+
+    /// <summary>The check logged when an item has no enclosure with a URL.</summary>
+    private const string NoEnclosureCheck = "no_enclosure";
+
+    /// <summary>The check logged when an enclosure URL is not an absolute <c>https</c> URL.</summary>
+    private const string NotHttpsCheck = "not_https";
+
+    /// <summary>The check logged when an enclosure type is not <c>audio/mpeg</c>.</summary>
+    private const string TypeNotMpegCheck = "type_not_mpeg";
+
+    /// <summary>The check logged when an enclosure host is not one of the feed's enclosure hosts.</summary>
+    private const string HostNotConfiguredCheck = "host_not_configured";
+
+    /// <summary>The host logged for a skipped enclosure whose URL has none.</summary>
+    private const string UnknownHost = "unknown";
+
     private readonly SemaphoreSlim _lock = new(1, 1);
 
     /// <summary>Reads the stored episodes of a feed.</summary>
@@ -36,6 +54,84 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
         catch (JsonException)
         {
             return null;
+        }
+        finally
+        {
+            this._lock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Merges a read of the podcast feed into the store. An item whose first enclosure is an <c>https</c> URL on one of the feed's enclosure
+    /// hosts and of type <c>audio/mpeg</c> (parameters ignored, case ignored) is added with the show, credit, publisher link and terms date
+    /// of the feed definition; a known episode id keeps everything but its title and feed seconds, which are refreshed. Any other item is
+    /// skipped and logged with the failed check and the enclosure host, never the query string. The file is written only when it changes.
+    /// </summary>
+    /// <param name="feed">The podcast feed definition.</param>
+    /// <param name="document">The parsed feed body.</param>
+    /// <param name="fetchedAt">The time of the read, stored as <c>fetched_at</c> of each new episode.</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>True when the merge ran; false when the store is unreadable (logged once, the file kept as it is).</returns>
+    public async Task<bool> MergeAsync(FeedDefinition feed, FeedDocument document, DateTimeOffset fetchedAt, CancellationToken cancellationToken)
+    {
+        await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            List<EpisodeRecord> episodes;
+            try
+            {
+                episodes = [.. await this.ReadLockedAsync(feed.Id, cancellationToken).ConfigureAwait(false)];
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+
+            bool changed = false;
+            foreach (FeedItem item in document.Items)
+            {
+                if (!document.Enclosures.TryGetValue(item.ItemId, out FeedEnclosure? enclosure))
+                {
+                    logger.LogWarning("Item of feed {FeedId} skipped: {Check}.", feed.Id, NoEnclosureCheck);
+                    continue;
+                }
+
+                if (FailedCheck(feed, enclosure, out string host) is { } check)
+                {
+                    logger.LogWarning("Enclosure of feed {FeedId} skipped: {Check}, host {Host}.", feed.Id, check, host);
+                    continue;
+                }
+
+                int index = episodes.FindIndex(e => e.EpisodeId == item.ItemId);
+                if (index >= 0)
+                {
+                    EpisodeRecord known = episodes[index];
+                    EpisodeRecord refreshed = known with { Title = item.Title, FeedSeconds = enclosure.FeedSeconds };
+                    changed |= refreshed != known;
+                    episodes[index] = refreshed;
+                    continue;
+                }
+
+                episodes.Add(new EpisodeRecord(
+                    item.ItemId,
+                    feed.ShowTitle!,
+                    item.Title,
+                    enclosure.Url,
+                    enclosure.FeedSeconds,
+                    item.PublishedAt,
+                    fetchedAt,
+                    feed.Credit!,
+                    feed.PublisherLink!.OriginalString,
+                    feed.TermsCheckedOn!.Value));
+                changed = true;
+            }
+
+            if (changed)
+            {
+                await AtomicFile.WriteJsonAsync(paths.EpisodeStore(feed.Id), new StoreFile(episodes), cancellationToken).ConfigureAwait(false);
+            }
+
+            return true;
         }
         finally
         {
@@ -118,6 +214,25 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
 
     /// <inheritdoc/>
     public void Dispose() => this._lock.Dispose();
+
+    /// <summary>The first failed check of an enclosure, or null when it passes; <paramref name="host"/> is the URL's host for the log.</summary>
+    private static string? FailedCheck(FeedDefinition feed, FeedEnclosure enclosure, out string host)
+    {
+        bool parsed = Uri.TryCreate(enclosure.Url, UriKind.Absolute, out Uri? url);
+        host = parsed ? url!.Host : UnknownHost;
+        if (!parsed || url!.Scheme != Uri.UriSchemeHttps)
+        {
+            return NotHttpsCheck;
+        }
+
+        string? mediaType = enclosure.Type?.Split(';')[0].Trim();
+        if (!string.Equals(mediaType, MediaType, StringComparison.OrdinalIgnoreCase))
+        {
+            return TypeNotMpegCheck;
+        }
+
+        return feed.EnclosureHosts.Contains(url.Host, StringComparer.Ordinal) ? null : HostNotConfiguredCheck;
+    }
 
     private string PartPath(string enclosureUrl) =>
         paths.EpisodePart(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(enclosureUrl))));

@@ -26,9 +26,6 @@ namespace LabRadio.Director.Host.Podcast;
 /// <param name="logger">The logger.</param>
 internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegistry providers, IOptions<PodcastSettings> settings, TimeProvider time, ILogger<EnclosureDownload> logger)
 {
-    /// <summary>The only media type of an enclosure that is stored.</summary>
-    public const string MediaType = "audio/mpeg";
-
     /// <summary>Downloads the enclosure of an episode into its part file.</summary>
     /// <param name="feed">The podcast feed: its id and enclosure hosts.</param>
     /// <param name="episode">The episode.</param>
@@ -55,6 +52,7 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
                     (_, next) => feed.EnclosureHosts.Contains(next.Host, StringComparer.Ordinal),
                     podcast.EnclosureRedirectLimit,
                     podcast.MaxEnclosureBytes,
+                    providers,
                     cancellationToken).ConfigureAwait(false);
 
                 // The sender reports an exception of the transport as a failure; a cancellation there came from no token of this
@@ -110,7 +108,7 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
     }
 
     private static bool IsMpegOk(HttpResponseMessage response) =>
-        response.StatusCode == HttpStatusCode.OK && string.Equals(response.Content.Headers.ContentType?.MediaType, MediaType, StringComparison.OrdinalIgnoreCase);
+        response.StatusCode == HttpStatusCode.OK && string.Equals(response.Content.Headers.ContentType?.MediaType, EpisodeStore.MediaType, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A write-only stream that hashes and counts the bytes it passes to its target; it leaves the target open.</summary>
     /// <param name="target">The target.</param>
