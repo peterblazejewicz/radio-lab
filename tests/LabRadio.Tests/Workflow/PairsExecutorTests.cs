@@ -372,7 +372,7 @@ public sealed class PairsExecutorTests
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_six);
-        FailingLogger logger = new(() => throw (cancelled ? new OperationCanceledException() : new InvalidOperationException("after the choice")));
+        ProgrammeRig.FailingPairsLogger logger = new(() => throw (cancelled ? new OperationCanceledException() : new InvalidOperationException("after the choice")));
         PairsExecutor executor = ActivatorUtilities.CreateInstance<PairsExecutor>(rig.Services, PairsExecutorId, logger);
 
         // Act
@@ -390,7 +390,7 @@ public sealed class PairsExecutorTests
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_six);
-        FailingLogger logger = new(() =>
+        ProgrammeRig.FailingPairsLogger logger = new(() =>
         {
             rig.Time.Advance(TimeSpan.FromMinutes(1));
             throw new OperationCanceledException();
@@ -532,21 +532,4 @@ public sealed class PairsExecutorTests
 
     private static Task<SegmentResult> RunAsync(ProgrammeRig rig, PrepareProgramme? window = null) =>
         rig.Create<PairsExecutor>(PairsExecutorId).HandleAsync(s_newsOmitted, new FakeWorkflowContext(window ?? ProgrammeRig.Window()), TestContext.Current.CancellationToken).AsTask();
-
-    /// <summary>The executor's logger: it runs a failure at the line that names the chosen pairs and drops every other line.</summary>
-    private sealed class FailingLogger(Action fail) : ILogger<PairsExecutor>
-    {
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            if (formatter(state, exception).StartsWith("Pairs chosen", StringComparison.Ordinal))
-            {
-                fail();
-            }
-        }
-    }
 }

@@ -202,6 +202,35 @@ internal sealed class ProgrammeRig : IDisposable
         this.Time.Dispose();
     }
 
+    /// <summary>Throws a given exception on every request, before sending; added to a named HTTP client through the configure hook.</summary>
+    /// <param name="fault">The exception.</param>
+    public sealed class ThrowingHandler(Exception fault) : DelegatingHandler
+    {
+        /// <inheritdoc/>
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => throw fault;
+    }
+
+    /// <summary>A logger of the pairs executor: it runs a failure at the line that names the chosen pairs and drops every other line.</summary>
+    /// <param name="fail">The failure.</param>
+    public sealed class FailingPairsLogger(Action fail) : ILogger<PairsExecutor>
+    {
+        /// <inheritdoc/>
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        /// <inheritdoc/>
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        /// <inheritdoc/>
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (formatter(state, exception).StartsWith("Pairs chosen", StringComparison.Ordinal))
+            {
+                fail();
+            }
+        }
+    }
+
     /// <summary>Throws the rig's fault on each request whose body holds a placeholder English text.</summary>
     private sealed class SpeechFaultHandler(Exception fault) : DelegatingHandler
     {

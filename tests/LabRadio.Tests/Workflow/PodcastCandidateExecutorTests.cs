@@ -318,7 +318,7 @@ public sealed class PodcastCandidateExecutorTests
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: builder =>
-            builder.Services.AddHttpClient(FetchEtiquette.EnclosureHttpClientName).AddHttpMessageHandler(() => new CancelledHandler()));
+            builder.Services.AddHttpClient(FetchEtiquette.EnclosureHttpClientName).AddHttpMessageHandler(() => new ProgrammeRig.ThrowingHandler(new OperationCanceledException())));
         await rig.SeedEpisodesAsync(rig.Episode(1));
 
         // Act
@@ -413,13 +413,6 @@ public sealed class PodcastCandidateExecutorTests
         }
 
         return new FileInfo(path).Length;
-    }
-
-    /// <summary>Throws an <see cref="OperationCanceledException"/> of no token on every request, before sending.</summary>
-    private sealed class CancelledHandler : DelegatingHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            throw new OperationCanceledException();
     }
 
     /// <summary>A meter that signals when it starts, then waits for a release that ignores the caller's token, and answers one minute.</summary>
