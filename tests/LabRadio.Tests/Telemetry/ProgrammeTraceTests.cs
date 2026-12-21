@@ -18,8 +18,8 @@ namespace LabRadio.Tests.Telemetry;
 [Collection(nameof(TraceSerial))]
 public sealed class ProgrammeTraceTests
 {
-    /// <summary>The speak calls of one run: date line, attribution, one item, 5 English sentences, ident and sign-off.</summary>
-    private const int SpeakCalls = 10;
+    /// <summary>The speak calls of one run: date line, attribution, one item, 5 English sentences, ident, pairs link and sign-off.</summary>
+    private const int SpeakCalls = 11;
 
     /// <summary>One <c>prepare_programme</c> trace is tagged with the run's <c>programme_id</c>, and the run's logs carry it.</summary>
     [Fact]
@@ -71,10 +71,10 @@ public sealed class ProgrammeTraceTests
         Assert.True(spans.Any(a => a.DisplayName.StartsWith("invoke_agent labradio.writer", StringComparison.Ordinal)), names);
         Assert.True(spans.Any(a => a.DisplayName.StartsWith("chat", StringComparison.Ordinal)), names);
 
-        // Date line, attribution, the item, the 5 English sentences, the ident and the sign-off: ten speak calls reach the fake speech
-        // agent in this trace; the 5 English ones under the pairs executor's span.
+        // Date line, attribution, the item, the 5 English sentences, the ident, the pairs link and the sign-off: eleven speak calls
+        // reach the fake speech agent in this trace; the 5 English ones under the pairs executor's span.
         Activity[] server = [.. spans.Where(a => a.Source.Name == "A2A.AspNetCore" && a.Kind == ActivityKind.Server)];
-        Assert.Equal(10, server.Length);
+        Assert.Equal(11, server.Length);
         Activity pairs = Assert.Single(spans, a => a.GetTagItem("executor.id") as string == "pairs");
         Assert.Equal(5, server.Count(s => IsUnder(s, pairs, spans)));
     }
@@ -110,7 +110,7 @@ public sealed class ProgrammeTraceTests
     }
 
     /// <summary>
-    /// Flushes and reads the exported spans until the run's trace holds its root and the ten speak calls' server spans; the server
+    /// Flushes and reads the exported spans until the run's trace holds its root and the eleven speak calls' server spans; the server
     /// spans end after the client has its reply, so they can arrive after the run has ended.
     /// </summary>
     private static async Task<Activity[]> WaitForRunAsync(ProgrammeRig rig, List<Activity> exported, string programmeId)

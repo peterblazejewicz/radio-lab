@@ -3,26 +3,37 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace LabRadio.Tests.Support;
 
 /// <summary>
-/// A director host wired to a fake speech server and a fake model server on a fake clock, for the workflow, executor, runner and
-/// trace tests of the programme preparation.
+/// A director host wired to a fake speech server, a fake model server and a fake enclosure server on a fake clock, for the workflow,
+/// executor, runner and trace tests of the programme preparation. The podcast feed's enclosure host is <c>localhost</c>, which the
+/// fake enclosure server's certificate names, and the episode meter is a <see cref="FakeEpisodeMeter"/>.
 /// </summary>
 internal sealed class ProgrammeRig : IDisposable
 {
+    /// <summary>The index of the podcast feed in the test feed list.</summary>
+    private const int PodcastFeedEntry = 2;
+
     /// <summary>The fake time at which every rig starts.</summary>
     public static readonly DateTimeOffset Now = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
 
-    private ProgrammeRig(DirectorTestHost host, FakeSpeechServer speech, FakeModelServer model, TrackingTimeProvider time)
+    /// <summary>The path prefix of the enclosures of the fake enclosure server.</summary>
+    public const string EnclosurePathPrefix = "/episodes/";
+
+    private ProgrammeRig(DirectorTestHost host, FakeSpeechServer speech, FakeModelServer model, FakeClipServer enclosures, FakeEpisodeMeter meter, TrackingTimeProvider time)
     {
         this.Host = host;
+        this.Enclosures = enclosures;
+        this.Meter = meter;
         this.Speech = speech;
         this.Model = model;
         this.Time = time;
@@ -36,6 +47,12 @@ internal sealed class ProgrammeRig : IDisposable
 
     /// <summary>Gets the fake model server.</summary>
     public FakeModelServer Model { get; }
+
+    /// <summary>Gets the fake enclosure server, with no crawl delay in its robots.txt.</summary>
+    public FakeClipServer Enclosures { get; }
+
+    /// <summary>Gets the episode meter that replaces the production meter.</summary>
+    public FakeEpisodeMeter Meter { get; }
 
     /// <summary>Gets the fake clock.</summary>
     public TrackingTimeProvider Time { get; }
@@ -67,12 +84,27 @@ internal sealed class ProgrammeRig : IDisposable
     /// English text of <see cref="PairPoolSeed"/>: the first English call of the pairs executor and its retry fail, and the executor sends
     /// no English call after a failed one. Every other request passes. Null for no fault.
     /// </param>
+    /// <param name="enclosureClientName">
+    /// The name of the enclosure HTTP client, whose primary handler is pinned to the fake enclosure server's certificate; by default the
+    /// production enclosure client; null pins none.
+    /// </param>
+    /// <param name="meter">The episode meter; null for an available one that answers <see cref="FakeEpisodeMeter.DefaultMeasurement"/>.</param>
     /// <returns>The rig.</returns>
-    public static async Task<ProgrammeRig> StartAsync(Action<IDictionary<string, string?>>? adjust = null, Action<WebApplicationBuilder>? configure = null, DateTimeOffset? now = null, Exception? speechFault = null)
+    public static async Task<ProgrammeRig> StartAsync(
+        Action<IDictionary<string, string?>>? adjust = null,
+        Action<WebApplicationBuilder>? configure = null,
+        DateTimeOffset? now = null,
+        Exception? speechFault = null,
+        string? enclosureClientName = FetchEtiquette.EnclosureHttpClientName,
+        FakeEpisodeMeter? meter = null)
     {
         TrackingTimeProvider time = new(now ?? Now);
         FakeSpeechServer speech = await FakeSpeechServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         FakeModelServer model = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        FakeClipServer enclosures = await FakeClipServer.StartAsync(time, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        enclosures.EnclosurePathPrefix = EnclosurePathPrefix;
+        enclosures.Robots = FakeClipServer.RobotsWithoutDelay;
+        FakeEpisodeMeter episodeMeter = meter ?? new FakeEpisodeMeter();
         DirectorTestHost host = await DirectorTestHost.StartAsync(
             speech.BaseUrl,
             new FakeAudioPlayer(),
@@ -80,10 +112,18 @@ internal sealed class ProgrammeRig : IDisposable
             adjust: values =>
             {
                 values[WriterSettings.BaseUrlKey] = model.BaseUrl.ToString();
+                values[FeedListSettings.Key(PodcastFeedEntry, FeedListSettings.EnclosureHostsField) + ":0"] = enclosures.LocalhostOrigin.Host;
                 adjust?.Invoke(values);
             },
             configure: builder =>
             {
+                builder.Services.RemoveAll<IEpisodeMeter>();
+                builder.Services.AddSingleton<IEpisodeMeter>(episodeMeter);
+                if (enclosureClientName is not null)
+                {
+                    enclosures.PinClipClient(builder.Services, enclosureClientName);
+                }
+
                 if (speechFault is not null)
                 {
                     builder.Services.AddHttpClient(SpeechClient.HttpClientName).AddHttpMessageHandler(() => new SpeechFaultHandler(speechFault));
@@ -91,7 +131,7 @@ internal sealed class ProgrammeRig : IDisposable
 
                 configure?.Invoke(builder);
             }).ConfigureAwait(false);
-        return new ProgrammeRig(host, speech, model, time);
+        return new ProgrammeRig(host, speech, model, enclosures, episodeMeter, time);
     }
 
     /// <summary>Runs one preparation through the host's runner with the window of <see cref="Window"/> (start 07:00, hard out 22:00).</summary>
@@ -111,22 +151,40 @@ internal sealed class ProgrammeRig : IDisposable
     public T Create<T>(string id) => ActivatorUtilities.CreateInstance<T>(this.Services, id);
 
     /// <summary>
-    /// Sends a news result and then a pairs result to one new <see cref="RunningOrderExecutor"/> through one context, as the workflow
-    /// delivers them in two supersteps, and returns the one outcome that the executor yielded.
+    /// Sends a news result, a pairs result and a podcast result to one new <see cref="RunningOrderExecutor"/> through one context, in
+    /// that order, and returns the one outcome that the executor yielded.
     /// </summary>
     /// <param name="news">The news result.</param>
     /// <param name="pairs">The pairs result.</param>
+    /// <param name="podcast">The podcast result.</param>
     /// <param name="context">The workflow context; null for one with the window of <see cref="Window"/>.</param>
     /// <param name="cancellationToken">The run token; null for the test's token.</param>
     /// <returns>The outcome.</returns>
-    public async Task<ProgrammeOutcome> RunningOrderAsync(SegmentResult news, SegmentResult pairs, FakeWorkflowContext? context = null, CancellationToken? cancellationToken = null)
+    public async Task<ProgrammeOutcome> RunningOrderAsync(SegmentResult news, SegmentResult pairs, SegmentResult podcast, FakeWorkflowContext? context = null, CancellationToken? cancellationToken = null)
     {
         RunningOrderExecutor executor = this.Create<RunningOrderExecutor>(ProgrammeWorkflow.RunningOrderId);
         context ??= new FakeWorkflowContext(Window());
-        await executor.HandleAsync(news, context, cancellationToken ?? TestContext.Current.CancellationToken).ConfigureAwait(false);
-        await executor.HandleAsync(pairs, context, cancellationToken ?? TestContext.Current.CancellationToken).ConfigureAwait(false);
+        foreach (SegmentResult result in new[] { news, pairs, podcast })
+        {
+            await executor.HandleAsync(result, context, cancellationToken ?? TestContext.Current.CancellationToken).ConfigureAwait(false);
+        }
+
         return Assert.IsType<ProgrammeOutcome>(Assert.Single(context.Outputs));
     }
+
+    /// <summary>An episode of the podcast feed whose enclosure is on the fake enclosure server, fetched at the fake time of now.</summary>
+    /// <param name="number">The episode number.</param>
+    /// <param name="storedFrames">The frames of the stored file, written into the state root; null for no file.</param>
+    /// <param name="feedSeconds">The length of the feed; null for none.</param>
+    /// <param name="tag">The ID3 text that makes the stored file's SHA-256 distinct; null for none.</param>
+    /// <returns>The record.</returns>
+    public EpisodeRecord Episode(int number, int? storedFrames = null, int? feedSeconds = 60, string? tag = null) =>
+        EpisodeStoreSeed.Episode(this.Host.StateRoot, number, this.Enclosures.EnclosureUrl(number + ".mp3"), this.Time.GetUtcNow(), feedSeconds, storedFrames, tag);
+
+    /// <summary>Writes the episode store of the podcast feed.</summary>
+    /// <param name="episodes">The episodes.</param>
+    /// <returns>A task that completes when the file is in place.</returns>
+    public Task SeedEpisodesAsync(params EpisodeRecord[] episodes) => EpisodeStoreSeed.WriteAsync(this.Host.StateRoot, episodes);
 
     /// <summary>Stores items in the feed's item store.</summary>
     /// <param name="items">The items.</param>
@@ -139,6 +197,7 @@ internal sealed class ProgrammeRig : IDisposable
     {
         this.Host.Dispose();
         this.Model.Dispose();
+        this.Enclosures.Dispose();
         this.Speech.Dispose();
         this.Time.Dispose();
     }

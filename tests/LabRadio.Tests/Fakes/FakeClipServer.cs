@@ -24,6 +24,7 @@ namespace LabRadio.Tests.Fakes;
 /// <param name="Abort">Whether the connection is closed with no response.</param>
 /// <param name="Hold">A task the answer waits for before it is sent, or null.</param>
 /// <param name="HoldBody">A task the answer waits for after its headers are sent and before its body, or null.</param>
+/// <param name="BodyBeforeHold">The bytes of the body sent before the answer waits for <paramref name="HoldBody"/>.</param>
 internal sealed record ClipAnswer(
     int Code = 200,
     byte[]? Body = null,
@@ -34,7 +35,8 @@ internal sealed record ClipAnswer(
     string? Location = null,
     bool Abort = false,
     Task? Hold = null,
-    Task? HoldBody = null)
+    Task? HoldBody = null,
+    int BodyBeforeHold = 0)
 {
     /// <summary>The content type of a clip.</summary>
     public const string Mpeg = "audio/mpeg";
@@ -42,6 +44,12 @@ internal sealed record ClipAnswer(
     /// <summary>A clip body: a generated test clip.</summary>
     /// <returns>The answer.</returns>
     public static ClipAnswer Clip() => new(Body: TestClips.Build(1, 32000, 1600));
+
+    /// <summary>A byte body, for an enclosure.</summary>
+    /// <param name="body">The body bytes.</param>
+    /// <param name="contentType">The <c>Content-Type</c>.</param>
+    /// <returns>The answer.</returns>
+    public static ClipAnswer Bytes(byte[] body, string contentType = Mpeg) => new(Body: body, ContentType: contentType);
 
     /// <summary>A plain-text body, for robots.txt.</summary>
     /// <param name="text">The body text (UTF-8).</param>
@@ -92,6 +100,12 @@ internal sealed class FakeClipServer : IDisposable
     /// <summary>The default robots.txt: everything allowed, a crawl delay of 8 s.</summary>
     public const string DefaultRobots = "User-agent: *\nCrawl-delay: 8\nAllow: /\n";
 
+    /// <summary>A robots.txt that allows everything and sets no crawl delay.</summary>
+    public const string RobotsWithoutDelay = "User-agent: *\nAllow: /\n";
+
+    /// <summary>The generated MP3 frames of the default answer of an enclosure path.</summary>
+    public const int DefaultEnclosureFrames = 40;
+
     private readonly WebApplication _app;
     private readonly X509Certificate2 _certificate;
     private readonly TimeProvider _time;
@@ -118,6 +132,15 @@ internal sealed class FakeClipServer : IDisposable
 
     /// <summary>Gets the HTTPS origin by the name <c>localhost</c>: the same listener as a second host, which the certificate also names.</summary>
     public Uri LocalhostOrigin => new UriBuilder(this.Origin) { Host = "localhost" }.Uri;
+
+    /// <summary>Gets or sets the robots.txt that the server answers when no answer is scripted for it.</summary>
+    public string Robots { get; set; } = DefaultRobots;
+
+    /// <summary>
+    /// Gets or sets the path prefix of the enclosures: an unscripted path under it gives a generated MP3 as <c>audio/mpeg</c>. Null for
+    /// none.
+    /// </summary>
+    public string? EnclosurePathPrefix { get; set; }
 
     /// <summary>Gets the requests in arrival order.</summary>
     public IReadOnlyList<ClipRequest> Requests => [.. this._requests];
@@ -154,6 +177,11 @@ internal sealed class FakeClipServer : IDisposable
     /// <param name="audioId">The audio id.</param>
     /// <returns>The path.</returns>
     public static string ClipPath(long audioId) => ClipPathPrefix + audioId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The URL of an enclosure on the <c>localhost</c> origin, under <see cref="EnclosurePathPrefix"/>.</summary>
+    /// <param name="name">The last path segment.</param>
+    /// <returns>The absolute URL.</returns>
+    public Uri EnclosureUrl(string name) => new(this.LocalhostOrigin, this.EnclosurePathPrefix + name);
 
     /// <summary>Pins a named client, by default the import's, to this server's certificate, on the primary handler that production configures.</summary>
     /// <param name="services">The services that hold the client registration.</param>
@@ -212,7 +240,12 @@ internal sealed class FakeClipServer : IDisposable
 
         if (path == RobotsPath)
         {
-            return ClipAnswer.Text(DefaultRobots);
+            return ClipAnswer.Text(this.Robots);
+        }
+
+        if (this.EnclosurePathPrefix is { } prefix && path.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return ClipAnswer.Bytes(GeneratedMp3.Build(DefaultEnclosureFrames));
         }
 
         return path.StartsWith(ClipPathPrefix, StringComparison.Ordinal) ? ClipAnswer.Clip() : ClipAnswer.Status((int)HttpStatusCode.NotFound);
@@ -267,14 +300,17 @@ internal sealed class FakeClipServer : IDisposable
                     context.Response.ContentLength = answer.ContentLength ?? body.Length;
                 }
 
+                int sent = 0;
                 if (answer.HoldBody is { } holdBody)
                 {
+                    sent = answer.BodyBeforeHold;
                     await context.Response.StartAsync(context.RequestAborted).ConfigureAwait(false);
+                    await context.Response.Body.WriteAsync(body.AsMemory(0, sent), context.RequestAborted).ConfigureAwait(false);
                     await context.Response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
                     await holdBody.WaitAsync(context.RequestAborted).ConfigureAwait(false);
                 }
 
-                await context.Response.Body.WriteAsync(body, context.RequestAborted).ConfigureAwait(false);
+                await context.Response.Body.WriteAsync(body.AsMemory(sent), context.RequestAborted).ConfigureAwait(false);
             }
 
             await context.Response.CompleteAsync().ConfigureAwait(false);

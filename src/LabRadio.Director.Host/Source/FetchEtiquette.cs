@@ -42,7 +42,8 @@ internal enum FeedFetchKind
 internal sealed record FeedFetch(FeedFetchKind Kind, DateTimeOffset NextFetchAt, FeedDocument? Document = null);
 
 /// <summary>
-/// The fetch etiquette provider of one host, from <see cref="FetchEtiquetteRegistry"/>; a feed fetch takes the values of its feed. One
+/// The fetch etiquette provider of one host, from <see cref="FetchEtiquetteRegistry"/>; a feed fetch takes the values of its feed, and
+/// an enclosure download shares the host's request gate, daily cap and request spacing. One
 /// request at a time; the User-Agent <c>LabRadio/&lt;major.minor.patch&gt; (+&lt;info-url&gt;)</c>; gzip; conditional GET; the jittered
 /// interval raised to the floors; <c>Retry-After</c> or a doubled interval after an error; a stop on 403 or 451; a daily cap; redirects
 /// by hand, only to <c>https</c> on the feed host; a size cap on decompressed bodies. robots.txt is decided by <see cref="RobotsPolicy"/>:
@@ -57,6 +58,12 @@ internal sealed class FetchEtiquette : IDisposable
 {
     /// <summary>The name of the feed's <see cref="HttpClient"/>, registered in <c>DirectorApp</c>.</summary>
     public const string HttpClientName = "labradio.feed";
+
+    /// <summary>
+    /// The name of the enclosure <see cref="HttpClient"/>, registered in <c>DirectorApp</c>: no automatic decompression, so a
+    /// <c>Content-Length</c> counts the bytes stored, and no timeout of its own.
+    /// </summary>
+    public const string EnclosureHttpClientName = "labradio.enclosure";
 
     /// <summary>The jitter of the interval: ±10 % (policy value).</summary>
     public const double Jitter = 0.1;
@@ -110,6 +117,54 @@ internal sealed class FetchEtiquette : IDisposable
         try
         {
             return await this.AttemptAsync(feed, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this._gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Downloads one enclosure on this provider's host, one request of the host at a time, on the enclosure client with the radio's
+    /// User-Agent and no conditional headers. Each request, redirect hops included, counts against the host's daily cap and keeps the
+    /// host's request spacing; the caller's mark runs before the first request is sent. The request has no time limit of its own: the
+    /// caller's token bounds its headers and body.
+    /// </summary>
+    /// <param name="url">The enclosure URL.</param>
+    /// <param name="sink">Receives the body.</param>
+    /// <param name="markRequested">Records the request before it is sent.</param>
+    /// <param name="acceptHeaders">Decides on the headers of a 2xx answer whether its body is read.</param>
+    /// <param name="hopAllowed">Decides whether a redirect from the first URI to the second is followed.</param>
+    /// <param name="redirectLimit">The most redirects followed.</param>
+    /// <param name="maxBodyBytes">The most bytes of the body.</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>The exchange.</returns>
+    public async Task<FetchExchange> DownloadEnclosureAsync(
+        Uri url,
+        Stream sink,
+        Func<CancellationToken, Task> markRequested,
+        Func<HttpResponseMessage, bool> acceptHeaders,
+        Func<Uri, Uri, bool> hopAllowed,
+        int redirectLimit,
+        int maxBodyBytes,
+        CancellationToken cancellationToken)
+    {
+        await this._gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            DateTimeOffset now = this._time.GetUtcNow();
+            DateOnly today = DateOnly.FromDateTime(now.UtcDateTime);
+            FetchState state = await this._store.ReadAsync(url.Host, cancellationToken).ConfigureAwait(false)
+                ?? new FetchState(url.Host, null, now, Floor.TotalSeconds, 0, today, 0, null, new Dictionary<string, FeedValidators>(StringComparer.Ordinal));
+            if (state.RequestDay != today)
+            {
+                state = state with { RequestDay = today, RequestCount = 0 };
+            }
+
+            EtiquetteSender sender = new(this._httpFactory.CreateClient(EnclosureHttpClientName), this._time, this._userAgent, redirectLimit, maxBodyBytes, Timeout.InfiniteTimeSpan);
+            TimeSpan crawlDelay = CrawlDelay(state.RobotsGoodRead is { } read ? Rules(read) : null);
+            (_, FetchExchange exchange) = await this.SendCountedAsync(state, sender, url, [], crawlDelay, markRequested, cancellationToken, hopAllowed, sink, acceptHeaders).ConfigureAwait(false);
+            return exchange;
         }
         finally
         {
@@ -357,8 +412,27 @@ internal sealed class FetchEtiquette : IDisposable
             headers.Add(new(IfModifiedSince, lastModified));
         }
 
+        return await this.SendCountedAsync(state, sender, url, headers, crawlDelay, markRequested: null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sends one GET through a sender under the per-host rules of <see cref="SendAsync(FetchState, Uri, FeedValidators?, TimeSpan, CancellationToken)"/>;
+    /// a mark, when given, runs once, after the cap check and the spacing wait of the first request and before it is sent.
+    /// </summary>
+    private async Task<(FetchState State, FetchExchange Exchange)> SendCountedAsync(
+        FetchState state,
+        EtiquetteSender sender,
+        Uri url,
+        IEnumerable<KeyValuePair<string, string>> headers,
+        TimeSpan crawlDelay,
+        Func<CancellationToken, Task>? markRequested,
+        CancellationToken cancellationToken,
+        Func<Uri, Uri, bool>? hopAllowed = null,
+        Stream? sink = null,
+        Func<HttpResponseMessage, bool>? acceptHeaders = null)
+    {
         FetchState current = state;
-        FetchExchange exchange = await sender.SendAsync(url, headers, CountAsync, SpacedAsync, cancellationToken).ConfigureAwait(false);
+        FetchExchange exchange = await sender.SendAsync(url, headers, CountAsync, SpacedAsync, cancellationToken, hopAllowed, sink, acceptHeaders).ConfigureAwait(false);
         return (current, exchange);
 
         async Task<bool> CountAsync(Uri next, CancellationToken token)
@@ -371,6 +445,12 @@ internal sealed class FetchEtiquette : IDisposable
             if (current.NextRequestAt - this._time.GetUtcNow() is { } wait && wait > TimeSpan.Zero)
             {
                 await Task.Delay(wait, this._time, token).ConfigureAwait(false);
+            }
+
+            if (markRequested is { } mark)
+            {
+                markRequested = null;
+                await mark(token).ConfigureAwait(false);
             }
 
             current = current with { RequestCount = current.RequestCount + 1, NextRequestAt = this._time.GetUtcNow() + crawlDelay };

@@ -9,6 +9,7 @@ using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
@@ -147,10 +148,16 @@ internal static class DirectorApp
         services.AddHttpClient(FetchEtiquette.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.GZip, AllowAutoRedirect = false });
 
-    /// <summary>Registers the feed source: its client, the fetch state, the etiquette providers and the hosted service, after the start-up checks and the clean-up.</summary>
+    /// <summary>
+    /// Registers the feed source: its client, the enclosure client, the fetch state, the etiquette providers and the hosted service,
+    /// after the start-up checks and the clean-up. The enclosure client decompresses nothing, follows no redirect itself and has no
+    /// timeout of its own (the podcast budget on the time provider bounds each download).
+    /// </summary>
     private static void AddFeedSource(IServiceCollection services)
     {
         AddFeedClient(services);
+        services.AddHttpClient(FetchEtiquette.EnclosureHttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.None, AllowAutoRedirect = false });
         services.AddSingleton<FetchStateStore>();
         services.AddSingleton(sp => new FetchEtiquetteRegistry(
             sp.GetRequiredService<IOptions<FeedListSettings>>(),
@@ -164,8 +171,8 @@ internal static class DirectorApp
     }
 
     /// <summary>
-    /// Registers the writer, the gate, the stores, the programme workflow, its runner, the programme gate and clock, and the daily
-    /// scheduler.
+    /// Registers the writer, the gate, the stores, the enclosure download, the episode meter, the programme workflow, its runner, the
+    /// programme gate and clock, and the daily scheduler.
     /// </summary>
     private static void AddPreparation(IServiceCollection services)
     {
@@ -181,6 +188,8 @@ internal static class DirectorApp
         services.AddSingleton<GateResultLog>();
         services.AddSingleton<ItemStore>();
         services.AddSingleton<EpisodeStore>();
+        services.AddSingleton<EnclosureDownload>();
+        services.AddSingleton<IEpisodeMeter, SndfileEpisodeMeter>();
         services.AddSingleton<PhraseIndex>();
         services.AddSingleton<LastGoodBulletinStore>();
         services.AddSingleton<RunningOrderStore>();

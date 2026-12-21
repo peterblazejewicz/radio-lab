@@ -124,9 +124,17 @@ public sealed class PreparationRunnerTests
         {
             ExecutorBinding start = new ReadySegmentExecutor().BindExecutor();
             ExecutorBinding pairs = new OmittedPairsExecutor().BindExecutor();
+            ExecutorBinding podcast = new OmittedPodcastExecutor().BindExecutor();
             Func<string, string, ValueTask<RunningOrderExecutor>> factory = (id, _) => ValueTask.FromResult(ActivatorUtilities.CreateInstance<RunningOrderExecutor>(sp, id));
             ExecutorBinding runningOrder = factory.BindExecutor("running-order");
-            return new WorkflowBuilder(start).AddEdge(start, pairs).AddEdge(start, runningOrder).AddEdge(pairs, runningOrder).WithOutputFrom(runningOrder).Build();
+            return new WorkflowBuilder(start)
+                .AddEdge(start, pairs)
+                .AddEdge(start, podcast)
+                .AddEdge(start, runningOrder)
+                .AddEdge(pairs, runningOrder)
+                .AddEdge(podcast, runningOrder)
+                .WithOutputFrom(runningOrder)
+                .Build();
         }));
 
         // Act
@@ -140,7 +148,7 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// Pairs withheld: a workflow with the edges of the programme workflow whose pairs executor emits nothing writes no running order;
+    /// Pairs withheld: a workflow with a news, a pairs and a podcast branch whose pairs executor emits nothing writes no running order;
     /// the programme is recorded <c>skipped</c>, <c>workflow_failed</c>, with no workflow error event.
     /// </summary>
     [Fact]
@@ -152,12 +160,15 @@ public sealed class PreparationRunnerTests
             ExecutorBinding select = Factory<SelectExecutor>(sp).BindExecutor("select");
             ExecutorBinding news = Factory<NewsExecutor>(sp).BindExecutor("news");
             ExecutorBinding pairs = new SilentPairsExecutor().BindExecutor();
+            ExecutorBinding podcast = new OmittedPodcastExecutor().BindExecutor();
             ExecutorBinding runningOrder = Factory<RunningOrderExecutor>(sp).BindExecutor("running-order");
             return new WorkflowBuilder(select)
                 .AddEdge(select, news)
                 .AddEdge(news, pairs)
+                .AddEdge(news, podcast)
                 .AddEdge(news, runningOrder)
                 .AddEdge(pairs, runningOrder)
+                .AddEdge(podcast, runningOrder)
                 .WithOutputFrom(runningOrder)
                 .Build();
         }));
@@ -176,11 +187,11 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// Both omitted: with no feed item and no pair pool the runner records one programme-level <c>content_omitted</c>; no record
-    /// holds <c>news_omitted</c>.
+    /// All three omitted: with no feed item, no pair pool and no episode store the runner records one programme-level
+    /// <c>content_omitted</c>, writes no running order and makes no <c>speak</c> call; no record holds <c>news_omitted</c>.
     /// </summary>
     [Fact]
-    public async Task RunAsync_NewsAndPairsOmitted_RecordsContentOmittedAsync()
+    public async Task RunAsync_NewsPairsAndPodcastOmitted_RecordsContentOmittedAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
@@ -190,8 +201,11 @@ public sealed class PreparationRunnerTests
 
         // Assert
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped), (record.Kind, record.Outcome));
         Assert.Equal("content_omitted", JsonSerializer.Serialize(record.Reason, RecordJson.Options).Trim('"'));
         Assert.DoesNotContain("news_omitted", await File.ReadAllTextAsync(Path.Combine(rig.Host.StateRoot, "as-run", "as-run.jsonl"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
+        Assert.Empty(rig.Speech.Calls);
     }
 
     /// <summary>
@@ -407,6 +421,13 @@ public sealed class PreparationRunnerTests
     {
         public override ValueTask<SegmentResult> HandleAsync(SegmentResult message, IWorkflowContext context, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(new SegmentResult(SegmentKind.Pairs, SegmentStatus.Omitted, SegmentReason.NoCandidates, []));
+    }
+
+    /// <summary>Sends an omitted podcast segment for any segment it gets.</summary>
+    private sealed class OmittedPodcastExecutor() : Executor<SegmentResult, SegmentResult>("omitted-podcast")
+    {
+        public override ValueTask<SegmentResult> HandleAsync(SegmentResult message, IWorkflowContext context, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new SegmentResult(SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.NoEpisode, []));
     }
 
     /// <summary>Takes the news segment and emits nothing, so the pairs slot of the running order stays empty.</summary>

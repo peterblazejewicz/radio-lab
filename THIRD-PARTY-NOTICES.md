@@ -53,7 +53,7 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 |---|---|---|
 | llama.cpp (`llama-server`) | MIT | serves the writer model on the GPU board; a separate process, not linked |
 | FFmpeg | LGPL-2.1+ or GPL (by build) | Tatoeba loudness normalisation on the workstation; a separate process; nothing ships |
-| PipeWire `pw-play`, libsndfile | MIT; LGPL-2.1+ | playback child process on the director board; not linked |
+| PipeWire `pw-play`, libsndfile | MIT; LGPL-2.1+ | playback child process on the director board; libsndfile loaded at run time from the system by the director; not shipped |
 | Aspire dashboard container `mcr.microsoft.com/dotnet/aspire-dashboard` (dotnet/aspire) | MIT | OTLP trace and log viewer on the workstation (developer tool, `deploy/README.md`); not shipped |
 | reuse-tool 6.3.0 (fsfe/reuse-tool), with its `charset-normalizer` extra (MIT) | GPL-3.0-or-later | `reuse lint` licence check in `scripts/verify.sh`, run with `uvx` on the workstation (developer tool); not shipped |
 | uv and uvx (astral-sh/uv) | MIT OR Apache-2.0 | runs reuse-tool in `scripts/verify.sh` and installs the Spec Kit CLI on the workstation (developer tool); not shipped |

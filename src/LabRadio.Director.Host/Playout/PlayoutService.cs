@@ -447,7 +447,7 @@ internal sealed class PlayoutService : BackgroundService
             for (int i = 0; i < unit.Length; i++)
             {
                 RunningOrderEntry entry = unit[i];
-                string path = this._playout._paths.AudioFile(entry.AudioKey);
+                string path = entry.Kind == EntryKind.Episode ? this._playout._paths.EpisodeFile(entry.AudioKey) : this._playout._paths.AudioFile(entry.AudioKey);
                 TimeSpan leadIn = this.LeadInDue() ? this.LeadIn : TimeSpan.Zero;
                 bool played;
                 try

@@ -15,19 +15,20 @@ public sealed class PairsSpeechTextTests
 {
     private const string Ident = "This is Lab Radio calling, read by Kokoro, a synthetic voice.";
     private const string SignOff = "This is Lab Radio. That is the end of today's programme.";
+    private const string PairsLink = "Now, five sentences in Japanese.";
 
     /// <summary>Five pairs, 9000001 to 9000005, each as long in code points as its last digit: every one is chosen.</summary>
     private static readonly (long PairId, int JaLength)[] s_five = [.. Enumerable.Range(1, 5).Select(i => (9000000L + i, i))];
 
     /// <summary>
-    /// Ready, the 5 English texts and the 2 continuity texts are spoken; in fallback after the first English call fails twice, that
-    /// English text twice and the 2 continuity texts. No spoken text holds Japanese.
+    /// Ready, the 5 English texts and the 3 continuity texts (ident, pairs link, sign-off) are spoken; in fallback after the first
+    /// English call fails twice, that English text twice and the 3 continuity texts. No spoken text holds Japanese.
     /// </summary>
     /// <param name="fallback">Whether the first English call fails after its retry.</param>
     /// <param name="calls">The expected number of <c>speak</c> calls.</param>
     [Theory]
-    [InlineData(false, 7)]
-    [InlineData(true, 4)]
+    [InlineData(false, 8)]
+    [InlineData(true, 5)]
     public async Task RunAsync_ReadyOrFallback_SpeaksNoJapaneseAsync(bool fallback, int calls)
     {
         // Arrange
@@ -43,7 +44,7 @@ public sealed class PairsSpeechTextTests
 
         // Assert
         List<string> texts = [.. rig.Speech.Calls.Select(c => c.Text)];
-        string[] allowed = [.. pool.Select(p => p.En), Ident, SignOff];
+        string[] allowed = [.. pool.Select(p => p.En), Ident, PairsLink, SignOff];
         Assert.Equal(calls, texts.Count);
         Assert.All(texts, t => Assert.Contains(t, allowed));
         Assert.All(texts, t => Assert.DoesNotContain(pool, p => t.Contains(p.Ja, StringComparison.Ordinal)));
