@@ -194,9 +194,33 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
     /// <param name="enclosureUrl">The enclosure URL of the part file.</param>
     public void DiscardPart(string enclosureUrl) => File.Delete(this.PartPath(enclosureUrl));
 
+    /// <summary>Whether the episode file of a SHA-256 is present.</summary>
+    /// <param name="sha256">The SHA-256 of the file (64 lower-case hexadecimal characters).</param>
+    /// <returns>True when the file exists.</returns>
+    public bool IsStored(string sha256) => File.Exists(paths.EpisodeFile(sha256));
+
     /// <summary>Deletes an episode file; nothing happens when there is none.</summary>
     /// <param name="sha256">The SHA-256 of the file (64 lower-case hexadecimal characters).</param>
     public void DeleteEpisodeFile(string sha256) => File.Delete(paths.EpisodeFile(sha256));
+
+    /// <summary>Deletes every episode file but one; the part files stay.</summary>
+    /// <param name="keptSha256">The SHA-256 of the file that stays; null to delete every episode file.</param>
+    public void DeleteEpisodeFilesExcept(string? keptSha256)
+    {
+        if (!Directory.Exists(paths.Episodes))
+        {
+            return;
+        }
+
+        string? kept = keptSha256 is null ? null : paths.EpisodeFile(keptSha256);
+        foreach (string file in Directory.EnumerateFiles(paths.Episodes, "*" + StateRootPaths.Mp3Extension))
+        {
+            if (file != kept)
+            {
+                File.Delete(file);
+            }
+        }
+    }
 
     /// <summary>Deletes the part files that interrupted downloads left behind; the episode files stay.</summary>
     public void DeletePartFiles()

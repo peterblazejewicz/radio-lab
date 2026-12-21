@@ -15,8 +15,10 @@ namespace LabRadio.Tests.Support;
 
 /// <summary>
 /// A director host wired to a fake speech server, a fake model server and a fake enclosure server on a fake clock, for the workflow,
-/// executor, runner and trace tests of the programme preparation. The podcast feed's enclosure host is <c>localhost</c>, which the
-/// fake enclosure server's certificate names, and the episode meter is a <see cref="FakeEpisodeMeter"/>.
+/// executor, runner and trace tests of the programme preparation. The podcast feed's enclosure host is <c>localhost</c>; the enclosure
+/// client sends every connection to the fake enclosure server, so an enclosure URL names the host on the default HTTPS port, and the
+/// feed client sends there only its connections to the configured enclosure hosts, which read their robots.txt.
+/// The episode meter is a <see cref="FakeEpisodeMeter"/>.
 /// </summary>
 internal sealed class ProgrammeRig : IDisposable
 {
@@ -28,6 +30,9 @@ internal sealed class ProgrammeRig : IDisposable
 
     /// <summary>The path prefix of the enclosures of the fake enclosure server.</summary>
     public const string EnclosurePathPrefix = "/episodes/";
+
+    /// <summary>The enclosure host of the podcast feed.</summary>
+    public const string EnclosureHost = "localhost";
 
     private ProgrammeRig(DirectorTestHost host, FakeSpeechServer speech, FakeModelServer model, FakeClipServer enclosures, FakeEpisodeMeter meter, TrackingTimeProvider time)
     {
@@ -85,8 +90,9 @@ internal sealed class ProgrammeRig : IDisposable
     /// no English call after a failed one. Every other request passes. Null for no fault.
     /// </param>
     /// <param name="enclosureClientName">
-    /// The name of the enclosure HTTP client, whose primary handler is pinned to the fake enclosure server's certificate, with the feed
-    /// client, which reads the enclosure host's robots.txt; by default the production enclosure client; null pins neither.
+    /// The name of the enclosure HTTP client, which is routed to the fake enclosure server and pinned to its certificate, with the feed
+    /// client for the configured enclosure hosts, whose robots.txt it reads; by default the production enclosure client; null routes
+    /// neither.
     /// </param>
     /// <param name="meter">The episode meter; null for an available one that answers <see cref="FakeEpisodeMeter.DefaultMeasurement"/>.</param>
     /// <returns>The rig.</returns>
@@ -105,6 +111,8 @@ internal sealed class ProgrammeRig : IDisposable
         enclosures.EnclosurePathPrefix = EnclosurePathPrefix;
         enclosures.Robots = FakeClipServer.RobotsWithoutDelay;
         FakeEpisodeMeter episodeMeter = meter ?? new FakeEpisodeMeter();
+        string hostKeyPrefix = FeedListSettings.Key(PodcastFeedEntry, FeedListSettings.EnclosureHostsField) + ":";
+        HashSet<string> enclosureHosts = new(StringComparer.Ordinal);
         DirectorTestHost host = await DirectorTestHost.StartAsync(
             speech.BaseUrl,
             new FakeAudioPlayer(),
@@ -112,8 +120,9 @@ internal sealed class ProgrammeRig : IDisposable
             adjust: values =>
             {
                 values[WriterSettings.BaseUrlKey] = model.BaseUrl.ToString();
-                values[FeedListSettings.Key(PodcastFeedEntry, FeedListSettings.EnclosureHostsField) + ":0"] = enclosures.LocalhostOrigin.Host;
+                values[hostKeyPrefix + "0"] = EnclosureHost;
                 adjust?.Invoke(values);
+                enclosureHosts.UnionWith(values.Where(v => v.Key.StartsWith(hostKeyPrefix, StringComparison.Ordinal)).Select(v => v.Value).OfType<string>());
             },
             configure: builder =>
             {
@@ -121,8 +130,8 @@ internal sealed class ProgrammeRig : IDisposable
                 builder.Services.AddSingleton<IEpisodeMeter>(episodeMeter);
                 if (enclosureClientName is not null)
                 {
-                    enclosures.PinClipClient(builder.Services, enclosureClientName);
-                    enclosures.PinClipClient(builder.Services, FetchEtiquette.HttpClientName);
+                    enclosures.RouteClipClient(builder.Services, enclosureClientName);
+                    enclosures.RouteClipClient(builder.Services, FetchEtiquette.HttpClientName, enclosureHosts);
                 }
 
                 if (speechFault is not null)
@@ -180,12 +189,32 @@ internal sealed class ProgrammeRig : IDisposable
     /// <param name="tag">The ID3 text that makes the stored file's SHA-256 distinct; null for none.</param>
     /// <returns>The record.</returns>
     public EpisodeRecord Episode(int number, int? storedFrames = null, int? feedSeconds = 60, string? tag = null) =>
-        EpisodeStoreSeed.Episode(this.Host.StateRoot, number, this.Enclosures.EnclosureUrl(number + ".mp3"), this.Time.GetUtcNow(), feedSeconds, storedFrames, tag);
+        EpisodeStoreSeed.Episode(this.Host.StateRoot, number, EnclosureUrl(EnclosureHost, number + ".mp3"), this.Time.GetUtcNow(), feedSeconds, storedFrames, tag);
+
+    /// <summary>The URL of an enclosure of the fake enclosure server on the default HTTPS port of a host.</summary>
+    /// <param name="host">The host.</param>
+    /// <param name="name">The last path segment.</param>
+    /// <returns>The absolute URL.</returns>
+    public static Uri EnclosureUrl(string host, string name) => new("https://" + host + EnclosurePathPrefix + name);
 
     /// <summary>Writes the episode store of the podcast feed.</summary>
     /// <param name="episodes">The episodes.</param>
     /// <returns>A task that completes when the file is in place.</returns>
     public Task SeedEpisodesAsync(params EpisodeRecord[] episodes) => EpisodeStoreSeed.WriteAsync(this.Host.StateRoot, episodes);
+
+    /// <summary>Runs one new podcast candidate, started by an omitted news result.</summary>
+    /// <param name="window">The programme window in the workflow state.</param>
+    /// <returns>The podcast result.</returns>
+    public Task<SegmentResult> CandidateAsync(PrepareProgramme window) =>
+        ActivatorUtilities.CreateInstance<PodcastCandidateExecutor>(this.Services, ProgrammeWorkflow.PodcastId, this.Services.GetRequiredService<EnclosureDownload>())
+            .HandleAsync(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []), new FakeWorkflowContext(window), TestContext.Current.CancellationToken)
+            .AsTask();
+
+    /// <summary>Reads the episode store of the podcast feed.</summary>
+    /// <returns>The episodes in store order.</returns>
+    public async Task<IReadOnlyList<EpisodeRecord>> StoredEpisodesAsync() =>
+        await this.Services.GetRequiredService<EpisodeStore>().ReadAsync(EpisodeStoreSeed.FeedId, TestContext.Current.CancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The episode store is unreadable.");
 
     /// <summary>Stores items in the feed's item store.</summary>
     /// <param name="items">The items.</param>

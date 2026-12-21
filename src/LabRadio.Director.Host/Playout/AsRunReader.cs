@@ -38,6 +38,14 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
         Played(Scheduled(this.ReadAll()), EntryKind.NewsItem).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
+    /// Gets the aired episode ids: the ref ids of <c>ended</c> <c>episode</c> records with outcome <c>played</c> under scheduled
+    /// programmes; a development run's plays do not count.
+    /// </summary>
+    /// <returns>The episode ids.</returns>
+    public IReadOnlySet<string> AiredEpisodeIds() =>
+        Played(Scheduled(this.ReadAll()), EntryKind.Episode).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
     /// Gets the airings of each pair: the <c>ended</c> <c>pair_japanese</c> records with outcome <c>played</c>, per ref id. The English
     /// entry of a pair is not counted, so a pair aired with its Japanese clip alone counts as one airing too.
     /// </summary>

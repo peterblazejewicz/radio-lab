@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -196,6 +197,45 @@ internal sealed class FakeClipServer : IDisposable
         services.AddHttpClient(clientName).ConfigurePrimaryHttpMessageHandler((handler, _) =>
             ((SocketsHttpHandler)handler).SslOptions.RemoteCertificateValidationCallback = (_, certificate, _, _) =>
                 certificate is not null && string.Equals(certificate.GetCertHashString(HashAlgorithmName.SHA256), thumbprint, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Pins a named client to this server's certificate under any name and sends the connections of it to this server, whatever host
+    /// the URL names: port 80 to the plain HTTP listener, any other port to the HTTPS listener. So a URL on the default HTTPS port of
+    /// a routed host reaches this server with no DNS lookup, and the request keeps its <c>Host</c> header.
+    /// </summary>
+    /// <param name="services">The services that hold the client registration.</param>
+    /// <param name="clientName">The name of the client.</param>
+    /// <param name="hosts">The hosts whose connections go to this server; null for every host. Any other host is connected as usual.</param>
+    public void RouteClipClient(IServiceCollection services, string clientName, IReadOnlySet<string>? hosts = null)
+    {
+        const int HttpPort = 80;
+        this.PinClipClient(services, clientName);
+        int https = this.Origin.Port;
+        int http = this.HttpOrigin.Port;
+        services.AddHttpClient(clientName).ConfigurePrimaryHttpMessageHandler((handler, _) =>
+            ((SocketsHttpHandler)handler).ConnectCallback = async (context, cancellationToken) =>
+            {
+                Socket socket = new(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    if (hosts?.Contains(context.DnsEndPoint.Host) != false)
+                    {
+                        await socket.ConnectAsync(IPAddress.Loopback, context.DnsEndPoint.Port == HttpPort ? http : https, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await socket.ConnectAsync(context.DnsEndPoint, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            });
     }
 
     /// <summary>Queues answers for a path, one per request; an empty queue gives the default answer.</summary>

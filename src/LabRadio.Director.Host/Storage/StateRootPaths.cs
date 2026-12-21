@@ -16,9 +16,10 @@ internal sealed class StateRootPaths(string root)
 
     private const string JsonExtension = ".json";
 
-    private const string EpisodesFolder = "episodes";
+    /// <summary>The extension of a stored episode.</summary>
+    public const string Mp3Extension = ".mp3";
 
-    private const string Mp3Extension = ".mp3";
+    private const string EpisodesFolder = "episodes";
 
     /// <summary>Gets the state root.</summary>
     public string Root { get; } = root;

@@ -6,17 +6,19 @@ using System.Globalization;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
+using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Startup;
 using LabRadio.Director.Host.Writer;
 using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Startup;
 
-/// <summary>Tests for the start-up checks: the clock-sync wait.</summary>
+/// <summary>Tests for the start-up checks: the clock-sync wait and the episode meter probe.</summary>
 public sealed class StartupChecksTests : IDisposable
 {
     private const string SyncWaitKey = "LabRadio:Clock:SyncWait";
@@ -260,6 +262,32 @@ public sealed class StartupChecksTests : IDisposable
         Assert.Contains(errors, line => line.StartsWith("Start-up check failed", StringComparison.Ordinal) && line.Contains(SyncWaitKey, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// With an unavailable episode meter, start-up writes one log line that names the
+    /// meter as unavailable, and the host starts; an available meter gives one line that says so.
+    /// </summary>
+    /// <param name="available">Whether the meter is available.</param>
+    /// <param name="line">The expected log line.</param>
+    [Theory]
+    [InlineData(false, "Episode meter FakeEpisodeMeter (libsndfile.so.1) not available: the podcast is omitted, episode_unreadable, before any request.")]
+    [InlineData(true, "Episode meter FakeEpisodeMeter (libsndfile.so.1) available.")]
+    public async Task Start_EpisodeMeter_LogsOneLineAndHostStartsAsync(bool available, string line)
+    {
+        // Arrange
+        FakeEpisodeMeter meter = new(available);
+
+        // Act
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(s_speech, new FakeAudioPlayer(), this._time, configure: builder =>
+        {
+            builder.Services.RemoveAll<IEpisodeMeter>();
+            builder.Services.AddSingleton<IEpisodeMeter>(meter);
+        });
+
+        // Assert
+        Assert.Equal([line], host.Logs.Messages.Where(m => m.StartsWith("Episode meter", StringComparison.Ordinal)));
+        Assert.True(host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStarted.IsCancellationRequested);
+    }
+
     /// <summary>A writer prompt changed by one byte stops start-up with exit 78.</summary>
     [Fact]
     public async Task RunStartup_PromptChangedByOneByte_Exits78Async()
@@ -370,7 +398,7 @@ public sealed class StartupChecksTests : IDisposable
         values[SyncPollIntervalKey] = SyncPollInterval;
         ProgrammeSettings settings = new();
         Assert.Empty(settings.Populate(new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
-        return new StartupChecks(probe, Options.Create(settings), WriterPrompt.LoadEmbedded(), GateData.LoadEmbedded(), GateData.LoadWireCredits(), this._time, NullLogger<StartupChecks>.Instance);
+        return new StartupChecks(probe, Options.Create(settings), WriterPrompt.LoadEmbedded(), GateData.LoadEmbedded(), GateData.LoadWireCredits(), new FakeEpisodeMeter(), this._time, NullLogger<StartupChecks>.Instance);
     }
 
     /// <summary>A probe that never completes until its token is cancelled.</summary>

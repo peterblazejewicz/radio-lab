@@ -2,23 +2,47 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Programme;
 
 namespace LabRadio.Director.Host.Podcast;
 
 /// <summary>
-/// Chooses the episode of a programme from the episode store. An episode is eligible when its file is stored, or when its enclosure
-/// has never been requested, so no URL is requested twice. The newest eligible episode wins: by publication time, else by the time it
-/// was first read, then by episode id in ordinal order.
+/// Chooses the episode of a programme from the episode store. An episode is eligible when its age, by publication time, else by the
+/// time it was first read, is within the age limit; when it has not aired in a scheduled programme, a check that a development run
+/// skips; and when its file is stored, or its enclosure has never been requested, so no URL is requested twice. The newest eligible
+/// episode wins: by publication time, else by the time it was first read, then by episode id in ordinal order.
 /// </summary>
 internal static class EpisodeChoice
 {
-    /// <summary>Chooses the episode.</summary>
+    /// <summary>Chooses the episode of a programme.</summary>
     /// <param name="episodes">The episodes of the store.</param>
+    /// <param name="programmeId">The programme id; a development id skips the aired check.</param>
+    /// <param name="aired">The episode ids that scheduled programmes aired.</param>
+    /// <param name="now">The current time, from which the age is counted.</param>
+    /// <param name="maxItemAge">The age limit of the podcast feed; an episode exactly this old is still eligible.</param>
     /// <param name="isStored">Whether the episode file of a SHA-256 is present.</param>
     /// <returns>The chosen episode; null when none is eligible.</returns>
-    public static EpisodeRecord? Choose(IEnumerable<EpisodeRecord> episodes, Func<string, bool> isStored) =>
+    public static EpisodeRecord? Choose(
+        IEnumerable<EpisodeRecord> episodes,
+        string programmeId,
+        IReadOnlySet<string> aired,
+        DateTimeOffset now,
+        TimeSpan maxItemAge,
+        Func<string, bool> isStored)
+    {
+        bool development = ProgrammeIds.IsDevelopment(programmeId);
+        DateTimeOffset oldest = now - maxItemAge;
+        return Newest(episodes.Where(e =>
+            (e.PublishedAt ?? e.FetchedAt) >= oldest
+            && (development || !aired.Contains(e.EpisodeId))
+            && ((e.Sha256 is { } sha256 && isStored(sha256)) || e.RequestedAt is null)));
+    }
+
+    /// <summary>The newest episode: by publication time, else by the time it was first read, then by episode id in ordinal order.</summary>
+    /// <param name="episodes">The episodes.</param>
+    /// <returns>The newest episode; null when there is none.</returns>
+    public static EpisodeRecord? Newest(IEnumerable<EpisodeRecord> episodes) =>
         episodes
-            .Where(e => (e.Sha256 is { } sha256 && isStored(sha256)) || e.RequestedAt is null)
             .OrderByDescending(e => e.PublishedAt ?? e.FetchedAt)
             .ThenBy(e => e.EpisodeId, StringComparer.Ordinal)
             .FirstOrDefault();

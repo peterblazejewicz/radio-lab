@@ -14,7 +14,7 @@ namespace LabRadio.Director.Host.Podcast;
 internal sealed partial class SndfileEpisodeMeter(ILogger<SndfileEpisodeMeter> logger) : IEpisodeMeter
 {
     /// <summary>The file name of the system library, loaded at run time.</summary>
-    private const string LibraryName = "libsndfile.so.1";
+    public const string LibraryName = "libsndfile.so.1";
 
     /// <summary>The frames decoded by one read.</summary>
     private const int ChunkFrames = 8192;

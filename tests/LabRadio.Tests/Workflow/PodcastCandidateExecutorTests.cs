@@ -15,12 +15,12 @@ namespace LabRadio.Tests.Workflow;
 
 /// <summary>
 /// Tests for the podcast candidate executor: the ready path with a download from the fake enclosure server, the reuse of a stored
-/// file, the triggers, and one result on every failure; only a cancelled run token ends it without a result.
+/// file, the retention sweep and the aired check at the start, the triggers, and one result on every failure; only a cancelled run
+/// token ends it without a result.
 /// </summary>
 public sealed class PodcastCandidateExecutorTests
 {
     private const string PodcastExecutorId = "podcast";
-    private const string FeedId = "radio-podcast-en";
     private const string EnclosurePath = "/episodes/1.mp3";
     private const string ResultLinePrefix = "Podcast segment ";
 
@@ -58,7 +58,7 @@ public sealed class PodcastCandidateExecutorTests
         Assert.Equal(["https://podcast.example/episodes/1"], entry.RefIds);
         string file = Path.Combine(rig.Host.StateRoot, "episodes", sha256 + ".mp3");
         Assert.Equal(served, await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken));
-        EpisodeRecord stored = Assert.Single(await StoredAsync(rig));
+        EpisodeRecord stored = Assert.Single(await rig.StoredEpisodesAsync());
         Assert.Equal((sha256, 14.4), (stored.Sha256, stored.Seconds));
         Assert.Single(rig.Enclosures.RequestsTo(EnclosurePath));
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(rig.Host.StateRoot, "episodes"), "*.part"));
@@ -79,7 +79,7 @@ public sealed class PodcastCandidateExecutorTests
 
         // Act
         await rig.Enclosures.WaitForRequestsAsync(2);
-        EpisodeRecord atRequest = Assert.Single(await StoredAsync(rig));
+        EpisodeRecord atRequest = Assert.Single(await rig.StoredEpisodesAsync());
         reply.SetResult();
         SegmentResult result = await run.ConfigureAwait(true);
 
@@ -183,23 +183,28 @@ public sealed class PodcastCandidateExecutorTests
         Assert.Equal(["Podcast segment Omitted (ExecutorFailed)."], ResultLines(rig));
     }
 
-    /// <summary>An unreadable episode store gives <c>omitted</c>, <c>no_episode</c> with no request; one result line.</summary>
+    /// <summary>
+    /// At the start of a scheduled programme the file of the newest episode, which a scheduled programme aired, is deleted before the
+    /// store is read, and the aired episode is passed over: the older, unrequested episode is downloaded and ready.
+    /// </summary>
     [Fact]
-    public async Task HandleAsync_UnreadableStore_IsOmittedNoEpisodeAsync()
+    public async Task HandleAsync_NewestAiredInScheduledProgramme_DeletesItsFileAndChoosesTheOlderAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
-        string store = Path.Combine(rig.Host.StateRoot, "source", FeedId, "episodes.json");
-        Directory.CreateDirectory(Path.GetDirectoryName(store)!);
-        await File.WriteAllTextAsync(store, "{\"episodes\":[{", TestContext.Current.CancellationToken);
+        EpisodeRecord aired = rig.Episode(2, storedFrames: 25, tag: "aired") with { PublishedAt = ProgrammeRig.Now.AddMinutes(-30) };
+        await rig.SeedEpisodesAsync(aired, rig.Episode(1));
+        await EpisodeStoreSeed.AsRunAsync(rig.Host.StateRoot, "2026-12-14", ProgrammeRig.Now.AddDays(-1), aired.EpisodeId);
+        rig.Enclosures.Script(EnclosurePath, ClipAnswer.Bytes(GeneratedMp3.Build(25)));
 
         // Act
         SegmentResult result = await RunAsync(rig, s_newsOmitted);
 
         // Assert
-        Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.NoEpisode, 0), (result.Status, result.Reason, result.Entries.Count));
-        Assert.Empty(rig.Enclosures.Requests);
-        Assert.Equal(["Podcast segment Omitted (NoEpisode)."], ResultLines(rig));
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal(["https://podcast.example/episodes/1"], Assert.Single(result.Entries).RefIds);
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "episodes", aired.Sha256 + ".mp3")));
+        Assert.Single(rig.Enclosures.RequestsTo(EnclosurePath));
     }
 
     /// <summary>
@@ -276,15 +281,16 @@ public sealed class PodcastCandidateExecutorTests
         Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.DownloadFailed, 0), (result.Status, result.Reason, result.Entries.Count));
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(rig.Host.StateRoot, "episodes")));
         Assert.Empty(rig.Meter.Calls);
-        EpisodeRecord stored = Assert.Single(await StoredAsync(rig));
+        EpisodeRecord stored = Assert.Single(await rig.StoredEpisodesAsync());
         Assert.Equal(s_requestedAt, stored.RequestedAt);
         Assert.Null(stored.Sha256);
         Assert.Equal(["Podcast segment Omitted (DownloadFailed)."], ResultLines(rig));
     }
 
     /// <summary>
-    /// A downloaded file that the meter cannot read gives <c>omitted</c>, <c>episode_unreadable</c>: no stored file, no part file, and
-    /// the record has no SHA-256 and no seconds; one result line.
+    /// A downloaded file that the meter cannot read gives <c>omitted</c>, <c>episode_unreadable</c>: the URL was requested and the
+    /// record holds its request time, but there is no stored file and no part file, and the record has no SHA-256 and no seconds; one
+    /// result line.
     /// </summary>
     [Fact]
     public async Task HandleAsync_MeterCannotReadDownload_IsOmittedEpisodeUnreadableAsync()
@@ -302,8 +308,10 @@ public sealed class PodcastCandidateExecutorTests
         // Assert
         Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.EpisodeUnreadable, 0), (result.Status, result.Reason, result.Entries.Count));
         Assert.Single(rig.Meter.Calls);
+        Assert.Single(rig.Enclosures.RequestsTo(EnclosurePath));
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(rig.Host.StateRoot, "episodes")));
-        EpisodeRecord stored = Assert.Single(await StoredAsync(rig));
+        EpisodeRecord stored = Assert.Single(await rig.StoredEpisodesAsync());
+        Assert.Equal(s_requestedAt, stored.RequestedAt);
         Assert.Null(stored.Sha256);
         Assert.Null(stored.Seconds);
         Assert.Equal(["Podcast segment Omitted (EpisodeUnreadable)."], ResultLines(rig));
@@ -386,7 +394,7 @@ public sealed class PodcastCandidateExecutorTests
         // Assert
         Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.BudgetExhausted), (result.Status, result.Reason));
         Assert.True(File.Exists(Path.Combine(rig.Host.StateRoot, "episodes", sha256 + ".mp3")));
-        EpisodeRecord stored = Assert.Single(await StoredAsync(rig));
+        EpisodeRecord stored = Assert.Single(await rig.StoredEpisodesAsync());
         Assert.Equal((sha256, 60.0), (stored.Sha256, stored.Seconds));
     }
 
@@ -398,9 +406,6 @@ public sealed class PodcastCandidateExecutorTests
 
     private static Task<SegmentResult> RunAsync(ProgrammeRig rig, SegmentResult trigger) =>
         Create(rig).HandleAsync(trigger, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken).AsTask();
-
-    private static async Task<IReadOnlyList<EpisodeRecord>> StoredAsync(ProgrammeRig rig) =>
-        await rig.Services.GetRequiredService<EpisodeStore>().ReadAsync(FeedId, TestContext.Current.CancellationToken).ConfigureAwait(false) ?? throw new InvalidOperationException("The episode store is unreadable.");
 
     private static List<string> ResultLines(ProgrammeRig rig) => [.. rig.Host.Logs.Messages.Where(m => m.StartsWith(ResultLinePrefix, StringComparison.Ordinal))];
 
