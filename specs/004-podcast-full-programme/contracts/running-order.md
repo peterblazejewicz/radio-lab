@@ -27,7 +27,7 @@ Appended at the end of each enum. No new `AsRunReason`: `hard_out`, `player_fail
 {"kind":"podcast","status":"ready","reason":null,"entries":[
  {"kind":"episode","audio_key":"<64 lower hex>","seconds":659.3,
   "display_text":"<show title>: <episode title>","credit":"<credit line>",
-  "publisher_link":"https://podcast.example/","ref_ids":["https://podcast.example/episodes/0001"]}]}
+  "ref_ids":["https://podcast.example/episodes/0001"],"publisher_link":"https://podcast.example/"}]}
 {"kind":"podcast","status":"omitted","reason":"episode_too_long","entries":[]}
 ```
 
@@ -41,7 +41,7 @@ The pairs unit and the podcast unit after one news unit (here units 2 and 3), th
 ```json
 {"index":5,"unit":2,"kind":"link","audio_key":"<64 lower hex>","seconds":2.4,"gap_after":0.5,"gain_db":0.0,"display_text":"Now, five sentences in Japanese.","credit":null,"ref_ids":[]}
 {"index":16,"unit":3,"kind":"link","audio_key":"<64 lower hex>","seconds":3.6,"gap_after":0.5,"gain_db":0.0,"display_text":"And now, <show title>, from <publisher>.","credit":null,"ref_ids":[]}
-{"index":17,"unit":3,"kind":"episode","audio_key":"<64 lower hex>","seconds":659.3,"gap_after":0.5,"gain_db":-9.0,"display_text":"<show title>: <episode title>","credit":"<credit line>","publisher_link":"https://podcast.example/","ref_ids":["https://podcast.example/episodes/0001"]}
+{"index":17,"unit":3,"kind":"episode","audio_key":"<64 lower hex>","seconds":659.3,"gap_after":0.5,"gain_db":-9.0,"display_text":"<show title>: <episode title>","credit":"<credit line>","ref_ids":["https://podcast.example/episodes/0001"],"publisher_link":"https://podcast.example/"}
 {"index":18,"unit":4,"kind":"sign_off","audio_key":"<64 lower hex>","seconds":4.1,"gap_after":0.0,"gain_db":0.0,"display_text":"This is Lab Radio. That is the end of today's programme.","credit":null,"ref_ids":[]}
 ```
 

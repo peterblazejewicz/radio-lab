@@ -38,16 +38,19 @@ null. An unreadable store file stops the podcast (no merge, `no_episode`) and is
 - Episode files: the store is the only writer of `episodes/`: it gives the `.part` sink to the
   download, commits it by rename to `<sha256>.mp3`, discards a failed `.part`, deletes the files
   that retention names, and deletes leftover `.part` files at start-up.
-- Merge (source service, FR-009): an item with an HTTPS `audio/mpeg` enclosure on a configured
-  host is added; a known `episode_id` gets only `title` and `feed_seconds` refreshed; skips are
-  logged with the failed check (`no_enclosure`, `not_https`, `type_not_mpeg`,
-  `host_not_configured`) and the enclosure host.
+- Merge (source service, FR-009): the merge reads the item's first enclosure only; an item whose
+  first enclosure is HTTPS `audio/mpeg` on a configured host is added; a known `episode_id` gets
+  only `title` and `feed_seconds` refreshed; skips are logged with the failed check
+  (`no_enclosure`, `not_https`, `type_not_mpeg`, `host_not_configured`) and the enclosure host,
+  except `no_enclosure`, which has no host.
 - Candidate writes: `requested_at`, then `sha256` and `seconds`. No pruning in M3.
 
 Episode states: stored → requested (`requested_at` set) → stored file (`sha256`, `seconds`) |
-spent (requested, no file: a failed, unreadable or deleted download; never chosen again). A file
-leaves `episodes/` by the retention sweep (aired in a scheduled programme, or superseded and not
-aired).
+spent (requested, no file: a failed, unreadable or deleted download; never chosen again). The
+retention sweep (at each candidate start and at start-up, FR-016) keeps only the file of the
+newest episode, in choice order, whose file is stored and that has not aired in a scheduled
+programme (a development run's plays do not count); every other file leaves `episodes/`. The
+start-up sweep also deletes a file that no record names.
 
 ## Feed configuration (director, `Configuration/`, new)
 
@@ -75,7 +78,7 @@ field:
 
 | Field | Type | M3 rule |
 |---|---|---|
-| `backoff_until` | time? | new, optional (absent = null): the end of the current `Retry-After` or backoff hold, feed or enclosure; null when none |
+| `backoff_until` | time? | new, optional (absent = null): the end of the current `Retry-After` or backoff hold, feed or enclosure; null when none; a 200 or a 304 clears it |
 
 - Feed path: `next_fetch_at` stays the feed schedule and is never earlier than `backoff_until`.
   For the podcast feed it is the next programme day's fetch time after every outcome (research.md R11).
@@ -154,8 +157,9 @@ Unchanged fields; every row carries `feed_id` and `programme_id` (FR-029).
 
 ## Item store (director, M1; changed rule)
 
-`source/<feed-id>/items.json` keeps its form. A merge drops an item whose `fetched_at` is older
-than `Feed:JoinWindow` plus the feed's `max_item_age` (FR-030). The nippon.com store is
+`source/<feed-id>/items.json` keeps its form. A merge keeps a stored item that the fetched feed
+still lists, with its stored `fetched_at`; it drops every other stored item whose `fetched_at` is
+older than `Feed:JoinWindow` plus the feed's `max_item_age` (FR-030). The nippon.com store is
 `source/<nippon feed id>/items.json`.
 
 ## Programme lifecycle (M1, M2; changed transitions)

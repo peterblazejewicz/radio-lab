@@ -176,7 +176,7 @@ No file goes into the speech host or its tests.
 4. US2 (feed and store): RSS 2.0 reader (SC-005), episode store (SC-006), provider family for
    three feeds and the enclosure host (SC-012), the programme-day schedule (SC-017).
 5. US3 (choose and fetch): choice and fit (SC-007), enclosure guards (SC-008), libsndfile meter
-   and its start-up log (SC-019 case 9), retention (SC-019 cases 1–4).
+   and its start-up log (SC-019 case 9), retention (SC-019 cases 1–4 and 10).
 6. US4 part b: the segment fallback matrix and playout cases (SC-004, SC-010), the backstop and
    no-send forms.
 7. US5 (nippon.com): `Select` feed choice, attribution and gate per feed, nippon.com's `Enabled` (SC-011, the
@@ -225,11 +225,12 @@ Technical risks and accepted limits:
 - **Podcast level.** -9 dB is an assumption until the measure of §7; gain cannot rise above 0 dB,
   so a quieter file is matched only at the sink.
 - **Retention against a pending development running order.** The sweep at a candidate start can
-  delete an aired or superseded file that a prepared, not yet aired development running order
-  names; that entry then fails `player_failed` (accepted: development only).
+  delete a file that is not the newest stored, unaired one (an aired file or an older one) that a
+  prepared, not yet aired development running order names; that entry then fails `player_failed` (accepted: development only).
 - **Unreadable episode store.** The podcast stops until the file is repaired, by design (R12).
 - **First M3 deploy.** It fails if the board's untracked environment file still holds the two old
-  feed keys: a set old key stops start-up, also on a cold boot, and the unit restarts in a loop.
+  feed keys: a set old key stops start-up, also on a cold boot, with exit status 78, and the unit
+  stays stopped.
   The file is rewritten to the feed list before the first M3 start (quickstart §6, R9).
 - **Rollback to M2.** The M2 build needs the old keys, which stop M3 start-up, so one file cannot
   serve both builds; `deploy/README.md` keeps a copy of the M2 file, and a rollback restores it with

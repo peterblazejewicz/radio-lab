@@ -98,6 +98,18 @@ not in M3).
   omits the podcast, `episode_too_long`, with 0 requests; SC-007 is 13 of 13 (FR-011, FR-013,
   SC-007).
 
+### Session 2026-12-21 (catch-up)
+
+- Q: Which episode files does retention keep? → A: Only the file of the newest episode, in the
+  order of the episode choice, whose file is stored and that has not aired in a scheduled
+  programme; a development run's plays do not count as aired. Every other episode file that a
+  record names is deleted, at each preparation's podcast candidate start and at start-up; the
+  start-up sweep also deletes an episode file that no record names (FR-016, SC-019 cases 1–4 and
+  10).
+- Q: Which stored items does an item-store merge keep? → A: Every stored item that the fetched
+  feed still lists, with its stored `fetched_at`; it drops the other stored items whose
+  `fetched_at` is older than the join window plus the feed's item age limit (FR-030).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Roles: the **listener persona** (JLPT N5–N4 learner, at the room speaker) and the **operator**
@@ -306,9 +318,9 @@ speech, feeds and enclosure; then the board runs of SC-001.
   the check stays open, the flag stays off, and the exit record states the count so far (FR-033).
 - nippon.com items exist but every brief drops at the gate: the news executor takes the last good
   bulletin (M1); nippon.com is not chosen again for that run.
-- A development run (on-demand trigger): it may re-air an episode that has aired, using the stored
-  file if it is still there; if the file was deleted after air, the URL is not requested again and
-  the podcast is omitted, `no_episode`.
+- A development run (on-demand trigger) after a scheduled programme aired the episode: the sweep
+  at its own podcast step deletes the aired file before the choice, the URL is not requested again,
+  and the podcast is omitted, `no_episode`.
 - A scheduled programme follows a development run that aired the newest episode: the episode
   still counts as not aired (lab-radio §3.5 "As-run log") and is chosen.
 - The M3 build starts with an M2 `RunningOrder` file that is prepared and not yet aired: it is read
@@ -436,8 +448,12 @@ Podcast candidate:
   `budget_exhausted` or `executor_failed`.
 - **FR-016**: The candidate MUST be idempotent per `programme_id`: a restart run (M1 FR-035) or a
   second run of the same `programme_id` MUST choose the same episode and reuse its stored file with
-  no request. An episode file MUST be deleted after it ends `played` in a scheduled programme, or
-  when a newer `EpisodeRecord` supersedes it and it has not aired; else it is kept.
+  no request. An episode file MUST be kept only for the newest episode, in the order of the choice
+  (FR-010), whose file is stored and that has not ended `played` in a scheduled programme; a
+  development run's plays MUST NOT count as aired. Every other episode file that a record names
+  MUST be deleted, at each preparation's podcast candidate start and at start-up; the start-up
+  sweep MUST also delete an episode file that no record names, which a candidate start keeps
+  because a download may not have written its record yet.
 
 Continuity and the running order:
 
@@ -518,7 +534,9 @@ As-run join (K6):
 
 - **FR-030**: Each bulletin item entry MUST carry the `item_id` in `ref_ids`, and the item store
   MUST keep each `FeedItem` that aired for at least the configured join window (at least 7 days),
-  so an aired item joins to its source item.
+  so an aired item joins to its source item. A merge MUST keep each stored item that the fetched
+  feed still lists, with its stored `fetched_at`, and MUST drop every other stored item whose
+  `fetched_at` is older than the join window plus the feed's item age limit.
 
 Configuration and budgets:
 
@@ -651,12 +669,15 @@ Configuration and budgets:
   stop start-up with an error that names the setting: 19 of 19.
 - **SC-019**: pass: the records and logs cases pass, each with its own test: (1) an episode file is
   deleted after it ends `played` in a scheduled programme; (2) it is kept after a development run
-  plays it; (3) it is kept when it has not aired and no newer record supersedes it; (4) it is
-  deleted when a newer record supersedes it and it has not aired (FR-016); (5) every `GateResult`
+  plays it; (3) it is kept when it has not aired and no newer episode has a stored file that has
+  not aired; (4) it is deleted when it has not aired and a newer episode has a stored file that
+  has not aired (FR-016); (5) every `GateResult`
   row carries `feed_id` and `programme_id` (FR-029); (6) each branch is one span under the
   programme run, with `programme_id` on its logs; (7) the candidate logs the chosen `episode_id`,
   the fit numbers and the download outcome; (8) 0 log lines hold a full `Authorization` header
-  (FR-032); (9) a missing libsndfile is logged at start-up and start-up goes on (FR-013): 9 of 9.
+  (FR-032); (9) a missing libsndfile is logged at start-up and start-up goes on (FR-013); (10) an
+  episode file that no record names is deleted at start-up and kept at a candidate start
+  (FR-016): 10 of 10.
 
 ## Assumptions
 

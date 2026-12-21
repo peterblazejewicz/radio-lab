@@ -188,8 +188,8 @@ for the measured seconds (R15); the indexed feed list with no fallback to the M1
 - **Decision**: one reader, `FeedReader.Read`, dispatching on the root element: `rdf:RDF` goes
   to the M1 code unchanged; `rss` goes to a new RSS 2.0 branch; the content type is never read.
   RSS 2.0 rules: title and `description` (the lead) with white space collapsed as M1; `link`;
-  `guid`; `pubDate` through the M1 date helper after a leading `ddd,` weekday is removed (a
-  failure leaves it empty); the first `enclosure` (`url`, `type`, `length` as `long?`);
+  `guid`; `pubDate` through the M1 date helper, with no weekday removal: a weekday that does not
+  match the date makes the date unreadable (a failure leaves it empty); the first `enclosure` (`url`, `type`, `length` as `long?`);
   `itunes:duration` matched by local name and the iTunes namespace, digits only: `ss`, `mm:ss`
   (seconds 0–59), `hh:mm:ss` (minutes and seconds 0–59); zero, fraction, more than three parts or
   more than 24 h give empty. `item_id`: the trimmed `guid`, else the link; an absolute http(s)
@@ -236,7 +236,8 @@ for the measured seconds (R15); the indexed feed list with no fallback to the M1
   and `deploy/README.md` change in the same task (placeholders only, AGENTS.md 9.2).
 - **Deploy and rollback**: a set old key stops start-up, also on a cold boot, so the board's
   untracked environment file is rewritten to the feed list, with both old keys removed, before
-  the first M3 start; otherwise the systemd unit fails in a restart loop (quickstart §6). The M2
+  the first M3 start; otherwise start-up fails with exit status 78 and the systemd unit stays
+  stopped (quickstart §6). The M2
   build needs the old keys, and an M3 file stops M3 start-up when they are set, so the two files
   cannot be one: `deploy/README.md` keeps a copy of the M2 environment file, and a rollback to M2
   restores it with the M2 build. The spec edge case "rolled back to M2 … `running_order_unreadable`"
@@ -264,7 +265,7 @@ for the measured seconds (R15); the indexed feed list with no fallback to the M1
     backoff, stop on 403 or 451. No interval, floor, jitter, validators or gzip (a separate named
     client without automatic decompression, so `Content-Length` is the raw body).
 - State (FR-024): one new optional field `backoff_until` (absent = null), set by every
-  `Retry-After` or backoff, feed or enclosure. The feed path keeps reading `next_fetch_at` (never
+  `Retry-After` or backoff, feed or enclosure, and cleared by a 200 or a 304. The feed path keeps reading `next_fetch_at` (never
   earlier than `backoff_until`); the enclosure path reads `stop_reason`, `backoff_until`,
   `next_request_at` and the cap only, so a download within 30 minutes of a feed fetch on the same
   host is not delayed (SC-012 case 51). On an enclosure-only host `current_interval` starts at 30
@@ -297,8 +298,10 @@ for the measured seconds (R15); the indexed feed list with no fallback to the M1
 - **Decision**: the source service runs one loop per configured feed. News feeds keep the M1
   interval loop. The podcast feed's loop, per programme day: `prepStart` =
   `ProgrammeClock.Day(day).StartAt − Programme:PreparationLead` (the value
-  `PreparationScheduler` waits for); `fetchAt` = `prepStart − FetchLead + FetchLead × 0.1 ×
-  u`, `u` uniform in [−1, 1] from the injected `Random`. Wait on `TimeProvider` in steps of at
+  `PreparationScheduler` waits for); the loop waits for the stored `next_fetch_at` when it is
+  not before the day's earliest window start (`prepStart − FetchLead × 1.1`); otherwise it draws
+  `fetchAt` = `prepStart − FetchLead + FetchLead × 0.1 × u`, `u` uniform in [−1, 1] from the
+  injected `Random`. Wait on `TimeProvider` in steps of at
   most 24 h, then one `FetchFeedAsync(feed, endBy: prepStart)` call, whatever its outcome, then
   the next day. A start inside [`fetchAt`, `prepStart`) with no attempt that day fetches at once;
   after `prepStart` nothing that day (cold boot gives `no_episode`).
@@ -328,7 +331,7 @@ for the measured seconds (R15); the indexed feed list with no fallback to the M1
   title, credit, publisher link and `terms_checked_on` come from the feed configuration. A stored
   record is changed by a later read only in `feed_seconds` and `title`. A skipped item logs the
   failed check (`no_enclosure`, `not_https`, `type_not_mpeg`, `host_not_configured`) and the
-  enclosure host, never the query string. The candidate writes only `requested_at` (before the
+  enclosure host (none for `no_enclosure`), never the query string. The candidate writes only `requested_at` (before the
   GET, R14), `sha256` and `seconds` (after the measure), through the store's methods.
 - An unreadable `episodes.json` is not renamed aside (the `ItemStore` pattern): that would lose
   the requested marks and allow a second request for a URL. It stops the merge and the podcast
@@ -424,7 +427,7 @@ for the measured seconds (R15); the indexed feed list with no fallback to the M1
   frame-header scan (not a decode); `ffprobe` or `soxi` as a process (a board install, header
   length only); `itunes:duration` (forbidden by FR-013).
 
-## R16. Episode files and retention (FR-012, FR-013, FR-016, SC-019 cases 1–4)
+## R16. Episode files and retention (FR-012, FR-013, FR-016, SC-019 cases 1–4 and 10)
 
 - **Decision**: files in `episodes/<sha256>.mp3` in the director state root, apart from `audio/`
   (the phrase index and the RIFF check assume WAV); `StateRootPaths.EpisodeFile(sha256)`.
@@ -434,12 +437,14 @@ for the measured seconds (R15); the indexed feed list with no fallback to the M1
   `EpisodeFile`, every other kind through `AudioFile`.
 - Retention: `EpisodeRetention` decides from the as-run log (the contract between playout and
   the candidate, FR-025), at each candidate start and in a start-up step beside the temp-file
-  sweep, and asks `EpisodeStore` to delete the file of (a) every episode in `AiredEpisodeIds()`
-  (case 1) and (b) every not-aired record with a newer record (case 4); it keeps the rest (cases 2
-  and 3). One component, the source's `EpisodeStore`, owns `episodes/` as it owns
-  `episodes.json`; the candidate and the start-up sweep change files only through its API, and
+  sweep. It keeps only the file of the newest episode, in choice order, whose file is stored and
+  that is not in `AiredEpisodeIds()` (cases 2 and 3; a development run's plays do not count as
+  aired), and asks `EpisodeStore` to delete every other file: an aired one (case 1) and an older
+  not-aired one when a newer episode with a stored file has not aired (case 4). The start-up
+  sweep also deletes a file that no record names. One component, the source's `EpisodeStore`,
+  owns `episodes/` as it owns `episodes.json`; the candidate and the start-up sweep change files only through its API, and
   playout reads and deletes nothing there (constitution I). The file lives until the next preparation
-  or start-up after it aired, so a same-day development re-air finds it.
+  or start-up after it aired.
 - **Alternatives**: deletion by playout after the `played` record (playout would change the
   source's files); deletion by age (loses the aired meaning).
 
@@ -528,9 +533,10 @@ for the measured seconds (R15); the indexed feed list with no fallback to the M1
   its source and rendered entries; `ItemStore` never prunes and `GetItemAsync` reads the Mainichi
   store only.
 - **Decision**: FR-029 needs no contract change: a test on runs of both feeds asserts every row
-  carries both fields. `ItemStore.MergeAsync` prunes an item whose `fetched_at` is older than
-  `Feed:JoinWindow` + that feed's `MaxItemAge` (an item airs at most `MaxItemAge` after its fetch
-  and then stays a full window), inside the lock, before the atomic write. `GetItemAsync` takes
+  carries both fields. `ItemStore.MergeAsync` keeps a stored item that the fetched feed still
+  lists, with its stored `fetched_at`, and prunes every other stored item whose `fetched_at` is
+  older than `Feed:JoinWindow` + that feed's `MaxItemAge` (an item airs at most `MaxItemAge`
+  after its fetch and then stays a full window), inside the lock, before the atomic write. `GetItemAsync` takes
   the feed id. K6 (`tests/LabRadio.Tests/EndToEnd/AsRunJoinTests.cs`): 7 programme days on a fake
   clock with fakes for writer, speech, feeds and enclosure, at least one skipped day; per day one
   `ended` record per running-order entry, or one programme-level record; 10 sampled

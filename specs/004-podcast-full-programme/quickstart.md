@@ -39,15 +39,15 @@ dotnet test --project tests/LabRadio.Tests -c Release --filter-class "LabRadio.T
 
 | Story | Classes (`--filter-class`, wildcards allowed) | Counted |
 |---|---|---|
-| US1 full programme | `*.Workflow.ProgrammeWorkflowTests`, `*.Workflow.RunningOrderExecutorTests`, `*.Workflow.RunningOrderSlotsTests`, `*.Workflow.RunningOrderLinkTests` | SC-009 11 of 11; US1 scenario 3 order runs |
-| US2 feed and episode store | `*.Source.FeedReaderTests`, `*.Source.EpisodeStoreTests`, `*.Source.FeedListSettingsTests`, `*.Source.HostFetch*`, `*.Source.PodcastFetchScheduleTests` | SC-005 10, SC-006 6, SC-012 51, SC-017 4 |
-| US3 choose and fetch | `*.Podcast.EpisodeChoiceTests`, `*.Podcast.EnclosureDownloadTests`, `*.Podcast.EpisodeRetentionTests`, `*.Podcast.SndfileEpisodeMeterTests` | SC-007 13, SC-008 14, SC-019 cases 1–4 |
-| US4 always emit, fallback | `*.Programme.BranchFaultTests`, `*.Playout.PodcastPlayoutTests`, `*.Playout.HardOutTests` | SC-002 7, SC-004 3 + M1/M2 K5, SC-010 5 |
-| US5 nippon.com | `*.Workflow.SelectFeedChoiceTests`, `*.Workflow.NewsExecutorTests` | SC-011 7; SC-016 flag-off case |
-| US6 as-run join | `*.EndToEnd.AsRunJoinTests` | SC-003 |
-| Cross-cutting | `*.Contracts.*`, `*.Startup.*`, `*.Telemetry.ProgrammeTraceTests`, `*.Gate.*` | SC-013 4, SC-018 19, SC-019 cases 5–9 |
+| US1 full programme | `*.Workflow.ProgrammeWorkflowTests`, `*.Workflow.RunningOrderExecutorTests`, `*.Workflow.RunningOrderSlotsTests`, `*.Workflow.RunningOrderLinkTests`, `*.EndToEnd.FirstBulletinEndToEndTests`, `*.EndToEnd.ReplaySeedTests`, `*.Writer.ReplayChatClientTests` | SC-009 11 of 11; US1 scenario 3 order runs |
+| US2 feed and episode store | `*.Source.FeedReaderTests`, `*.Source.EpisodeStoreTests`, `*.Source.FeedListSettingsTests`, `*.Source.HostFetch*`, `*.Source.PodcastFetchScheduleTests`, `*.Source.FeedSourceServiceTests`, `*.Source.FetchEtiquetteTests`, `*.Source.FetchEtiquetteRobotsTests`, `*.Source.FetchLimitsTests`, `*.Source.FetchStateStoreTests`, `*.Source.ItemIdsTests`, `*.Shared.Fetch.EtiquetteSenderTests` | SC-005 10, SC-006 6, SC-012 51, SC-017 4 |
+| US3 choose and fetch | `*.Podcast.EpisodeChoiceTests`, `*.Podcast.EnclosureDownloadTests`, `*.Podcast.EpisodeRetentionTests`, `*.Podcast.SndfileEpisodeMeterTests`, `*.Workflow.PodcastCandidateExecutorTests`, `*.Storage.StateRootPathsTests`, `*.Storage.TempFileCleanupTests`, `*.Fakes.GeneratedMp3Tests` | SC-007 13, SC-008 14, SC-019 cases 1–4 and 10 |
+| US4 always emit, fallback | `*.Programme.BranchFaultTests`, `*.Playout.PodcastPlayoutTests`, `*.Playout.HardOutTests`, `*.Workflow.PairsExecutorTests`, `*.Playout.PlayoutRestartTests`, `*.Playout.AsRunLogTests`, `*.Playout.PairsPlayoutTests`, `*.Programme.PairsFailureCaseTests`, `*.Programme.PairsSpeechTextTests`, `*.Programme.PreparationRunnerTests` | SC-002 7, SC-004 3 + M1/M2 K5, SC-010 5 |
+| US5 nippon.com | `*.Workflow.SelectFeedChoiceTests`, `*.Workflow.NewsExecutorTests`, `*.Workflow.SelectExecutorTests`, `*.Workflow.SelectFilterTests`, `*.News.DateLineTests`, `*.News.LastGoodBulletinTests` | SC-011 7; SC-016 flag-off case |
+| US6 as-run join | `*.EndToEnd.AsRunJoinTests`, `*.Source.ItemStoreTests` | SC-003 |
+| Cross-cutting | `*.Contracts.*`, `*.Startup.*`, `*.Telemetry.ProgrammeTraceTests`, `*.Gate.*`, `*.Playout.M2RunningOrderTests`, `*.Director.PodcastSettingsTests`, `*.Director.FeedSettingsTests`, `*.Director.PlayoutSettingsTests`, `*.Director.ProgrammeSettingsTests`, `*.Director.SpeechClientTests`, `*.Conventions.WallClockDeadlineScanTests` | SC-013 4, SC-018 19, SC-019 cases 5–9 |
 
-Class names are those the tasks create; a class not yet written matches nothing.
+Class names are those the tasks create or change.
 
 ## 3. K4: fan-in barrier and always-emit (SC-002, M3 entry gate)
 
@@ -97,8 +97,8 @@ podcast part of this check then runs on the board (§6).
 Before the first M3 start, by `deploy/README.md`: keep a copy of the board's M2 environment file
 for a rollback; rewrite the board's untracked environment file to the feed list and remove
 `LabRadio__Feed__Url` and `LabRadio__Feed__MaxItemAge`. A set old key stops start-up, also on a
-cold boot, so the unit would fail in a restart loop. A rollback to M2 restores the M2 file with
-the M2 build.
+cold boot, with exit status 78, and the unit stays stopped. A rollback to M2 restores the M2 file
+with the M2 build.
 
 Deploy the M3 build to the director board with the feed list, `<enclosure-host>` set to the feed
 host, and libsndfile present (the `pw-play` dependency). The start-up log names the meter as
@@ -109,8 +109,11 @@ available. At the first podcast fetch (the fetch lead before the preparation sta
 2. Check 1: `source/<podcast feed id>/episodes.json` holds at least 1 `EpisodeRecord`.
 3. Check 2: its enclosure host is a configured enclosure host.
 4. Trigger a development run within the episode age limit of the fetch. Checks 3 and 4: the
-   download log shows content type `audio/mpeg`, bytes under `MaxEnclosureBytes`, and a
-   measured duration; the record has `sha256` and `seconds`.
+   download log line shows status 200 and bytes under `MaxEnclosureBytes`, the candidate log
+   shows a measured duration, and the record has `sha256` and `seconds`. The log line has no
+   media type: a stored file shows that the answer was `audio/mpeg`, because the download stores
+   a file only for a 200 answer of that type. As a second media-type check, read the MPEG audio
+   header of the stored file on the board.
 5. Record in the M3 exit record: the enclosure host class (same as the feed host or not, no
    name), the hop count, the bytes, `feed_seconds` and measured seconds, the sample rate and
    channels, the `SF_INFO.frames` cross-check and the decode time. 4 of 4 checks pass.
@@ -118,8 +121,8 @@ available. At the first podcast fetch (the fetch lead before the preparation sta
 ## 7. Gain measurement (FR-020, before the counted programmes)
 
 Copy the downloaded episode from the board's `<state-root>/episodes/` into
-`<workstation-state-root>` before its next retention sweep (it stays until the next preparation
-after it airs in a scheduled programme). Measure it:
+`<workstation-state-root>` before its next retention sweep (after it airs in a scheduled programme, the
+next retention sweep deletes it: the next preparation's podcast step or a director restart). Measure it:
 
 ```text
 ffmpeg -hide_banner -nostats -i <workstation-state-root>/<sha256>.mp3 -af ebur128=peak=true -f null -

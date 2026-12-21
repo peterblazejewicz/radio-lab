@@ -31,12 +31,14 @@ times are illustrative UTC values, not the lab's schedule.
   body streams into it; it is renamed to `<sha256>.mp3` only after the whole body is read, its
   size equals `Content-Length` when one was sent, and the meter reads it. Any failure deletes it;
   the start-up temp-file sweep deletes every `episodes/*.part`.
-- `episodes/<sha256>.mp3`: deleted by `EpisodeStore` at the request of the retention sweep (at each podcast candidate start and at
-  start-up) when its episode has an `ended`, `played`, `episode` as-run record under a scheduled
-  `programme_id`, or when a newer record exists and it has not aired; else kept. Playout reads it
-  and deletes nothing.
-- `items.json`: a merge drops an item whose `fetched_at` is older than `Feed:JoinWindow` plus the
-  feed's `MaxItemAge`.
+- `episodes/<sha256>.mp3`: the retention sweep (at each podcast candidate start and at start-up)
+  keeps only the file of the newest episode, in choice order, whose file is stored and that has no
+  `ended`, `played`, `episode` as-run record under a scheduled `programme_id` (a development run's
+  plays do not count); `EpisodeStore` deletes every other file at its request. The start-up sweep
+  also deletes a file that no record names. Playout reads it and deletes nothing.
+- `items.json`: a merge keeps a stored item that the fetched feed still lists, with its stored
+  `fetched_at`; it drops every other stored item whose `fetched_at` is older than
+  `Feed:JoinWindow` plus the feed's `MaxItemAge`.
 - Nothing under `episodes/` or `source/` is ever committed (AGENTS.md L.5, L.6, 5.8).
 
 ## `source/<feed-id>/episodes.json`
