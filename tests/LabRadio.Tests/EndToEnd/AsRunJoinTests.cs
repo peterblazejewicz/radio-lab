@@ -147,6 +147,52 @@ public sealed class AsRunJoinTests
         Assert.Equal((7, 1, 12, 10), (completeDays, skippedDays, newsItems.Count, joined));
     }
 
+    /// <summary>
+    /// A bulletin built on the first day airs again two days later, 48 h after its build, because that day has no new item. The feed
+    /// then stops listing its item; a merge 14 days after the re-air's preparation keeps it, so each <c>ref_ids</c> value of the
+    /// re-aired <c>news_item</c> record still joins to a stored item.
+    /// </summary>
+    [Fact]
+    public async Task ProgrammeDays_LastGoodBulletinReAired_JoinsItsItemsAJoinWindowLaterAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(
+            now: At(s_firstDay, s_preparedAt),
+            configure: builder => builder.Services.AddSingleton<IAudioPlayer>(sp => new ScriptedAudioPlayer(
+                (TrackingTimeProvider)sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Margin)));
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_pool);
+        PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
+        ProgrammeGate gate = rig.Services.GetRequiredService<ProgrammeGate>();
+        ItemStore store = rig.Services.GetRequiredService<ItemStore>();
+        AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
+        ProgrammeClock clock = rig.Services.GetRequiredService<ProgrammeClock>();
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        DateOnly reAirDay = s_firstDay.AddDays(2);
+        DateTimeOffset now = rig.Time.GetUtcNow();
+        await store.MergeAsync(DirectorTestHost.MainichiFeedId, [Item(DirectorTestHost.MainichiFeedId, 0, now.AddHours(-1), now.AddMinutes(-30))], ct);
+        rig.Model.Script(ModelStep.Reply(s_items[0].Brief));
+        await gate.TakeAsync(ct);
+        await runner.PrepareScheduledAsync(s_firstDay, ct);
+        await rig.Time.AdvanceTimersUntilAsync(gate.TakeAsync(ct), MaxTimersPerDay, ignore: Timeout.InfiniteTimeSpan);
+
+        // Act
+        rig.Time.SetUtcNow(At(reAirDay, s_preparedAt));
+        await runner.PrepareScheduledAsync(reAirDay, ct);
+        await rig.Time.AdvanceTimersUntilAsync(gate.TakeAsync(ct), MaxTimersPerDay, ignore: Timeout.InfiniteTimeSpan);
+        rig.Time.SetUtcNow(At(reAirDay.AddDays(14), s_preparedAt));
+        await store.MergeAsync(DirectorTestHost.MainichiFeedId, [], ct);
+
+        // Assert
+        AsRunEntry reAired = Assert.Single(reader.RecordsOf(clock.Day(reAirDay).ProgrammeId), r => r.Kind == EntryKind.NewsItem);
+        Assert.Equal(["https://feed.example/k6-0"], reAired.RefIds);
+        foreach (string itemId in reAired.RefIds)
+        {
+            FeedItem? item = await store.GetItemAsync(DirectorTestHost.MainichiFeedId, itemId, ct);
+            Assert.Equal(itemId, item?.ItemId);
+        }
+    }
+
     private static DateTimeOffset At(DateOnly day, TimeOnly time) => new(day.ToDateTime(time), TimeSpan.Zero);
 
     private static FeedItem Item(string feedId, int number, DateTimeOffset publishedAt, DateTimeOffset fetchedAt)

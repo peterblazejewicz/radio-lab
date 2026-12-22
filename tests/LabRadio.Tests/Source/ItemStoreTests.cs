@@ -25,9 +25,9 @@ public sealed class ItemStoreTests : IDisposable
     private const string NoItemsJson = "{}";
     private const string ItemWithoutTitleJson = """{"items":[{"item_id":"https://feed.example/a","feed_id":"mainichi-en","source_name":"The Mainichi","lead":"A lead.","published_at":null,"fetched_at":"2026-12-15T03:00:00+00:00","url":"https://feed.example/a"}]}""";
     private const string NullItemJson = """{"items":[null]}""";
-    private const string PastLimit = "2026-11-29T15:04:05.677+00:00";
+    private const string PastLimit = "2026-11-27T14:49:05.677+00:00";
     private const string WithinLimit = "2026-12-10T03:00:00+00:00";
-    private const string Published = "2026-11-29T12:00:00+00:00";
+    private const string Published = "2026-11-27T12:00:00+00:00";
     private static readonly DateTimeOffset s_fetched = new(2026, 12, 15, 3, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 3, 4, 5, 678, TimeSpan.Zero);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-items-").FullName;
@@ -210,15 +210,16 @@ public sealed class ItemStoreTests : IDisposable
 
     /// <summary>
     /// A merge drops a stored item fetched before now minus the join window (14 days) plus the feed's item age limit (36 h for the
-    /// first news feed, 7 days for the fallback feed), keeps one fetched exactly at that limit, and adds the merged item. The
-    /// fetch time decides: the dropped item was published after the limit and the kept one before it.
+    /// first news feed, 7 days for the fallback feed) plus the oldest age of a last good bulletin that may air (48 h) plus the
+    /// preparation lead (15 min), keeps one fetched exactly at that limit, and adds the merged item. The fetch time decides: the
+    /// dropped item was published after the limit and the kept one before it.
     /// </summary>
     /// <param name="feedId">The feed id.</param>
     /// <param name="atLimit">The fetch time exactly at the limit.</param>
     /// <param name="older">The fetch time 1 ms before the limit.</param>
     [Theory]
-    [InlineData(FeedId, "2026-11-29T15:04:05.678+00:00", "2026-11-29T15:04:05.677+00:00")]
-    [InlineData(NipponFeedId, "2026-11-24T03:04:05.678+00:00", "2026-11-24T03:04:05.677+00:00")]
+    [InlineData(FeedId, "2026-11-27T14:49:05.678+00:00", "2026-11-27T14:49:05.677+00:00")]
+    [InlineData(NipponFeedId, "2026-11-22T02:49:05.678+00:00", "2026-11-22T02:49:05.677+00:00")]
     public async Task MergeAsync_ItemsPastTheJoinWindow_DropsTheOlderAndKeepsTheOneAtTheLimitAsync(string feedId, string atLimit, string older)
     {
         // Arrange
@@ -239,8 +240,8 @@ public sealed class ItemStoreTests : IDisposable
     }
 
     /// <summary>
-    /// An undated stored item fetched 1 ms before the limit (14 days plus 36 h before now) that the fetched feed still lists is kept
-    /// once, with its stored fetch time; the new item is added after it.
+    /// An undated stored item fetched 1 ms before the limit (14 days plus 36 h plus 48 h plus 15 min before now) that the fetched
+    /// feed still lists is kept once, with its stored fetch time; the new item is added after it.
     /// </summary>
     [Fact]
     public async Task MergeAsync_UndatedItemStillListedPastTheLimit_KeepsItsStoredFetchTimeAsync()

@@ -64,7 +64,7 @@ with no board, audio device, model server, FFmpeg, libsndfile or network (III); 
 API, no `<NoWarn>`; no real feed item or episode committed (L.5, L.6).
 
 **Scale/Scope**: one programme a day; 3 feeds on 3 hosts plus the enclosure host; about one
-episode record and one 5.3 MB file a day; item stores kept 14 days plus the age limit; M3 budget
+episode record and one 5.3 MB file a day; item stores kept 14 days plus the age limit plus 48 h plus the preparation lead; M3 budget
 2 sessions (range 2–3, lab-radio §8).
 
 ## Constitution Check
@@ -198,7 +198,7 @@ Each is recorded in the M3 exit record (quickstart sections in brackets).
 | K6 | `AsRunJoinTests` (§4) | 7 of 7 days, 10 of 10 joins (SC-003) |
 | K5 M3 cases | test suite (§1) | 3 of 3, M1 and M2 cases still pass (SC-004) |
 | First real podcast read | board (§6) | 4 of 4 checks; host class, hops, bytes, both durations, rate, decode time recorded (SC-014) |
-| Podcast gain | workstation measure (§7) | integrated loudness and chosen gain recorded before the counted programmes |
+| Podcast gain | workstation measure (§7) | 1 of 1: integrated loudness and chosen gain recorded before the counted programmes |
 | Three full programmes | scheduled or triggered, listening (§8) | 3 of 3 with every unit and every entry before `hard_out_at` (SC-001) |
 | nippon.com wording check | gate procedure (§9) | ≥ 14 of 20 pass, ≤ 1 marked; or the count so far (SC-016; not blocking) |
 | Process table | count (§10) | 3 of 3 fields (SC-015) |

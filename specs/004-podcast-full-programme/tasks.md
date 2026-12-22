@@ -341,7 +341,7 @@ and measured seconds, and the request log.
 - [X] T118 [P] [US3] Aired episodes in `tests/LabRadio.Tests/Playout/AsRunLogTests.cs`: `AiredEpisodeIds` holds the `ref_ids` of `ended`, `played`, `episode` records under scheduled `programme_id`s only; a development `<day>.1` record, a `skipped` or `failed` record, a `link` record and a `news_item` record are not in it; ids as literals (FR-010, FR-025; data-model.md `AsRunEntry.kind`, `AsRunEntry.ref_ids`)
 - [X] T119 [P] [US3] SC-007 cases 1–5 (choice) in `tests/LabRadio.Tests/Podcast/EpisodeChoiceTests.cs`: (1) an aired episode is not chosen for a scheduled programme (US3 scenario 1); (2) a development airing does not count: a scheduled programme after a development run that aired the newest episode chooses it, and a development run ignores the aired check; (3) the newest fresh episode is chosen (by `published_at`, else `fetched_at`, then `episode_id` ordinal); (4) an episode older than the podcast feed's `MaxItemAge` is not chosen; (5) a requested URL with no stored file is not chosen, also in a development run (a file deleted after air gives `no_episode`) (FR-010, FR-016)
 - [X] T120 [US3] SC-007 cases 6–8 (fit) in `tests/LabRadio.Tests/Podcast/EpisodeChoiceTests.cs` with `ProgrammeRig`: (6) a `feed_seconds` with `start_at` + `Podcast:FitAllowance` + seconds over `hard_out_at` gives `omitted`, `episode_too_long` and 0 enclosure requests, and an equal sum fits (US3 scenario 2); (7) an empty `feed_seconds` downloads and checks the measured seconds; (8) the measured seconds replace a wrong `feed_seconds`: a fitting `feed_seconds` with unfitting measured seconds gives `episode_too_long` with the file kept and `sha256` and `seconds` stored, and a ready result carries the measured seconds (FR-011, FR-013)
-- [X] T121 [US3] SC-007 cases 9–13 in `tests/LabRadio.Tests/Podcast/EpisodeChoiceTests.cs`: (9) a restart run of the same `programme_id` reuses the stored file with 0 requests; (10) an empty store, a store of stale episodes and an unreadable store each give `no_episode`; (11) an exhausted podcast budget gives `budget_exhausted`; (12) an unavailable meter gives `episode_unreadable` with 0 requests and `requested_at` null; (13) a stored file whose measured `seconds` do not fit (`start_at` + `Podcast:FitAllowance` + `seconds` over `hard_out_at`) gives `omitted`, `episode_too_long` and 0 requests in the fake enclosure server's log, with a fitting `feed_seconds` on the same record so only the stored `seconds` decide; it fails before T132 (FR-011, FR-013, FR-015, FR-016; data-model.md `EpisodeRecord.seconds`)
+- [X] T121 [US3] SC-007 cases 9, 10, 12 and 13 in `tests/LabRadio.Tests/Podcast/EpisodeChoiceTests.cs`, case 11 in `tests/LabRadio.Tests/Workflow/PodcastCandidateExecutorTests.cs` (the budget test of T057): (9) a restart run of the same `programme_id` reuses the stored file with 0 requests; (10) an empty store, a store of stale episodes and an unreadable store each give `no_episode`; (11) an exhausted podcast budget gives `budget_exhausted`; (12) an unavailable meter gives `episode_unreadable` with 0 requests and `requested_at` null; (13) a stored file whose measured `seconds` do not fit (`start_at` + `Podcast:FitAllowance` + `seconds` over `hard_out_at`) gives `omitted`, `episode_too_long` and 0 requests in the fake enclosure server's log, with a fitting `feed_seconds` on the same record so only the stored `seconds` decide; it fails before T132 (FR-011, FR-013, FR-015, FR-016; data-model.md `EpisodeRecord.seconds`)
 - [X] T122 [P] [US3] SC-008 cases 1–3 (URL and redirects) in `tests/LabRadio.Tests/Podcast/EnclosureDownloadTests.cs` with `FakeClipServer` and its request log: (1) an `http` URL, a URL with user info, one with a non-default port and one on an unconfigured host each get 0 requests and `download_failed`; (2) a redirect to an unconfigured host is not followed; (3) a redirect chain longer than `Podcast:EnclosureRedirectLimit` is rejected; every hop counts against the host's cap (FR-012)
 - [X] T123 [US3] SC-008 cases 4–7 (body) in `tests/LabRadio.Tests/Podcast/EnclosureDownloadTests.cs`: (4) a `Content-Length` over `Podcast:MaxEnclosureBytes` is rejected before the body (0 bytes in the sink); (5) a body that grows past the cap with no `Content-Length` is cut at cap + 1 and rejected; (6) a content type other than `audio/mpeg` (`audio/mp4`, `text/html`) and a status other than 200 are rejected before the body; (7) a body shorter than its `Content-Length` is rejected; each gives `download_failed` and no file (FR-012; US3 scenario 3)
 - [X] T124 [US3] SC-008 cases 8–11 in `tests/LabRadio.Tests/Podcast/EnclosureDownloadTests.cs`: (8) a failed URL, a 404 and a 410 included, gets 0 requests on the next run, its `requested_at` set; (9) a stopped enclosure host gives `source_stopped` with 0 requests; (10) every request, robots.txt and each hop included, carries the radio's User-Agent; (11) no `.part` file is left after each failure of cases 1–8 and after a host restart (FR-012; spec edge cases "404 or 410", "host stops")
@@ -522,6 +522,7 @@ coverage of the new folders, the leak check and the process table (SC-015)
 - US6 part a (Phase 9) needs US1 to US5; T165 needs the network and the operator.
 - US6 part b (Phase 10) needs the commit T168 and a deploy.
 - Polish (Phase 11) needs Phase 10 for T183; the other Polish tasks need Phase 9.
+- Convergence (Phase 12) needs Phase 11 and the FR-030 amendment of Session 2026-12-22.
 
 ### Within each story
 
@@ -671,14 +672,14 @@ enclosure server of its tests are hand-written or generated.
 | FR-027 | T146, T147, T152, T153 |
 | FR-028 | T147, T148, T153, T154, T164 |
 | FR-029 | T149, T151, T154 |
-| FR-030 | T013, T158, T159, T162 |
+| FR-030 | T013, T158, T159, T162, T187 |
 | FR-031 | T002, T003, T005, T007, T009, T010, T011, T012, T013, T043, T164, T169 |
 | FR-032 | T160, T161, T163 |
 | FR-033 | T173 |
 | FR-034 | T093, T173, T180 |
 | SC-001 | T172, T174 |
 | SC-002 | T085, T086, T087, T088, T180 |
-| SC-003 | T159 |
+| SC-003 | T159, T187 (outside the counted cases) |
 | SC-004 | T137, T180 |
 | SC-005 | T095, T096, T097, T098, T180 |
 | SC-006 | T099, T180 |
@@ -716,3 +717,10 @@ Each counted case of an SC row has its own test, named in exactly one test task 
 - Board and workstation checks are not part of `dotnet test` (constitution III); their record
   follows AGENTS.md rules 3, 5.3 and 6.
 - Stop at any checkpoint to validate a story on its own.
+
+## Phase 12: Convergence
+
+- [X] T187 [US6] Widen the item-store drop rule in `src/LabRadio.Director.Host/Source/ItemStore.cs` to `JoinWindow` + the feed's `MaxItemAge` + `LastGoodBulletinStore.MaxAge` + `Programme:PreparationLead`, test first: in `tests/LabRadio.Tests/Source/ItemStoreTests.cs` an unlisted item is kept at that sum and dropped past it; in `tests/LabRadio.Tests/EndToEnd/AsRunJoinTests.cs` a run outside the counted 7 days and 10 joins re-airs a bulletin by the news fallback 48 h after its build and joins each of its `ref_ids` at the re-air's preparation + `JoinWindow` per FR-030 (contradicts)
+- [X] T188 Delivery gate of the Convergence phase: `scripts/verify.sh` passes (Release build with the format verify and 0 warnings, `dotnet test`, `reuse lint`; AGENTS.md A.4, A.7)
+- [X] T189 Review gate of the Convergence phase: the `phase-reviewer` agent reviews the Convergence phase diff once, against its tasks in `specs/004-podcast-full-programme/tasks.md`, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then T188 runs again (constitution "Review gate for a phase")
+- [X] T190 Commit of the Convergence phase: stage by explicit path (`git status --short` shows nothing unexpected), the spec, plan, research, data-model, state-root and tasks amendments of Session 2026-12-22 included; message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)

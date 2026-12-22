@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
 using Microsoft.Extensions.Options;
@@ -14,18 +15,20 @@ namespace LabRadio.Director.Host.Source;
 /// <summary>
 /// The item store <c>source/&lt;feed_id&gt;/items.json</c>: merged by <c>item_id</c>, first copy kept, written atomically. The source
 /// service is its one writer. A merge drops each stored item that the fetched feed no longer lists and that was fetched before now
-/// minus the join window and the feed's item age limit: an item airs at most that limit after its fetch and then stays a full window,
-/// so the as-run log joins to it. A stored item that the feed still lists keeps its first fetch time, so it does not look new again
-/// while it is listed. A store
+/// minus the join window, the feed's item age limit, the last good bulletin's maximum age and the preparation lead: a preparation
+/// chooses an item at most the age limit after its fetch and builds the bulletin within the lead, a later preparation can air that
+/// bulletin again up to its maximum age after the build, and the item then stays a full window, so the as-run log joins to it. A
+/// stored item that the feed still lists keeps its first fetch time, so it does not look new again while it is listed. A store
 /// that does not parse is renamed aside on any read, with the suffix <c>.bad-&lt;UTC time&gt;</c>, and counts as empty. One lock covers
 /// each read with its rename and each merge, so a reader never renames a store that a merge has just written.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
 /// <param name="feed">The feed settings: the join window.</param>
 /// <param name="feeds">The feed list: the item age limit of each feed.</param>
+/// <param name="programme">The programme settings: the preparation lead.</param>
 /// <param name="time">The clock of the merge and of the suffix of a store renamed aside.</param>
 /// <param name="logger">The logger of an unreadable store.</param>
-internal sealed class ItemStore(StateRootPaths paths, IOptions<FeedSettings> feed, IOptions<FeedListSettings> feeds, TimeProvider time, ILogger<ItemStore> logger) : IDisposable
+internal sealed class ItemStore(StateRootPaths paths, IOptions<FeedSettings> feed, IOptions<FeedListSettings> feeds, IOptions<ProgrammeSettings> programme, TimeProvider time, ILogger<ItemStore> logger) : IDisposable
 {
     private const string RenamedSuffix = ".bad-";
     private const string RenamedTimeFormat = "yyyyMMdd'T'HHmmssfff'Z'";
@@ -46,7 +49,8 @@ internal sealed class ItemStore(StateRootPaths paths, IOptions<FeedSettings> fee
         try
         {
             List<FeedItem> stored = [.. await this.ReadAsync(feedId, cancellationToken).ConfigureAwait(false)];
-            DateTimeOffset oldest = time.GetUtcNow() - feed.Value.JoinWindow - feeds.Value.Feeds.Single(f => f.Id == feedId).MaxItemAge;
+            TimeSpan maxItemAge = feeds.Value.Feeds.Single(f => f.Id == feedId).MaxItemAge;
+            DateTimeOffset oldest = time.GetUtcNow() - feed.Value.JoinWindow - maxItemAge - LastGoodBulletinStore.MaxAge - programme.Value.PreparationLead;
             HashSet<string> listed = [.. items.Select(i => i.ItemId)];
             stored.RemoveAll(i => i.FetchedAt < oldest && !listed.Contains(i.ItemId));
             HashSet<string> known = [.. stored.Select(i => i.ItemId)];

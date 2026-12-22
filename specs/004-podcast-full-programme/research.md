@@ -535,8 +535,14 @@ for the measured seconds (R15); the indexed feed list with no fallback to the M1
 - **Decision**: FR-029 needs no contract change: a test on runs of both feeds asserts every row
   carries both fields. `ItemStore.MergeAsync` keeps a stored item that the fetched feed still
   lists, with its stored `fetched_at`, and prunes every other stored item whose `fetched_at` is
-  older than `Feed:JoinWindow` + that feed's `MaxItemAge` (an item airs at most `MaxItemAge`
-  after its fetch and then stays a full window), inside the lock, before the atomic write. `GetItemAsync` takes
+  older than `Feed:JoinWindow` + that feed's `MaxItemAge` + the last good bulletin's maximum age
+  (48 h, M1) + `Programme:PreparationLead` (a preparation chooses an item at most `MaxItemAge`
+  after its fetch, builds the bulletin within the news budget, which is shorter than the
+  preparation lead (FR-031), a later preparation takes the last good bulletin at most 48 h after
+  its build, and the item then stays a full window after that preparation), inside the lock,
+  before the atomic write. The 48 h is `LastGoodBulletinStore.MaxAge` of the news fallback, the
+  one constant of that value, and the lead is read from the programme settings; `ItemStore`
+  reads both. `GetItemAsync` takes
   the feed id. K6 (`tests/LabRadio.Tests/EndToEnd/AsRunJoinTests.cs`): 7 programme days on a fake
   clock with fakes for writer, speech, feeds and enclosure, at least one skipped day; per day one
   `ended` record per running-order entry, or one programme-level record; 10 sampled

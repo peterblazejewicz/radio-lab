@@ -82,7 +82,7 @@ internal static class TestSettings
         return Options.Create(settings);
     }
 
-    /// <summary>An item store over a state root with the join window and the feed list of the valid test configuration.</summary>
+    /// <summary>An item store over a state root with the join window, the feed list and the preparation lead of the valid test configuration.</summary>
     /// <param name="stateRoot">The state root.</param>
     /// <param name="time">The clock of the merge and of the suffix of a store renamed aside.</param>
     /// <param name="logger">The logger of the store.</param>
@@ -90,6 +90,6 @@ internal static class TestSettings
     public static ItemStore CreateItemStore(string stateRoot, TimeProvider time, ILogger<ItemStore> logger)
     {
         IConfiguration configuration = Configuration(stateRoot);
-        return new ItemStore(new StateRootPaths(stateRoot), Feed(configuration), FeedList(configuration, time), time, logger);
+        return new ItemStore(new StateRootPaths(stateRoot), Feed(configuration), FeedList(configuration, time), Programme(configuration), time, logger);
     }
 }

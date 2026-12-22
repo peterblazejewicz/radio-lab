@@ -60,7 +60,7 @@ not in M3).
 - Q: Do the requirements without a test get counted cases? → A: Yes: a start-up criterion (each
   new setting missing, a positive podcast gain, a broken budget-sum invariant: 18 of 18, SC-018)
   and a records-and-logs criterion (episode file retention, `GateResult` fields, spans and log
-  fields: 8 of 8, SC-019) (FR-006, FR-016, FR-020, FR-029, FR-031, FR-032).
+  fields: 8 of 8, SC-019; both counts were raised later, to 19 of 19 and 10 of 10) (FR-006, FR-016, FR-020, FR-029, FR-031, FR-032).
 - Q: How are SC-012 and SC-015 counted? → A: SC-012 lists 14 feed rules for each of the 3 feeds,
   8 per-host rules for the enclosure host and 1 no-floor case: 51 of 51; SC-015 counts the 3
   process fields of the exit record, with no session limit: 3 of 3.
@@ -108,7 +108,23 @@ not in M3).
   10).
 - Q: Which stored items does an item-store merge keep? → A: Every stored item that the fetched
   feed still lists, with its stored `fetched_at`; it drops the other stored items whose
-  `fetched_at` is older than the join window plus the feed's item age limit (FR-030).
+  `fetched_at` is older than the join window plus the feed's item age limit plus the oldest age
+  at which the last good bulletin may air plus the preparation lead (FR-030; amended in Session
+  2026-12-22).
+
+### Session 2026-12-22
+
+- Q: How long does the item store keep an item that the news fallback re-airs in the last good
+  bulletin, after its fresh airing? → A: For the full join window after the preparation of that
+  re-air: the merge drops a stored item that the fetched feed no longer lists only when its
+  `fetched_at` is older than the join window plus the feed's item age limit plus the oldest age at
+  which the last good bulletin may air (48 h, M1) plus the preparation lead (FR-030).
+- Q: From which instant does the join window of an aired item count? → A: From the preparation
+  of the programme that airs it, where the item age and the last good bulletin age are checked;
+  the item airs later in that programme (FR-030).
+- Q: Which margin covers the news run between the age check and the last good bulletin's build
+  time? → A: The preparation lead, which is longer than the news budget (FR-031), is added to the
+  drop sum (FR-030).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -228,8 +244,8 @@ fallback matrix with fake branches.
 ### User Story 5 - nippon.com as the runtime news fallback (Priority: P5)
 
 When the Mainichi feed gives no usable own item or is stopped, `Select` chooses the nippon.com
-feed, fetched on its own interval (for a scheduled programme, once the nippon.com wording check has
-passed, FR-028); its items are written in the title-only form (T) and air with
+feed (for a scheduled programme, once the nippon.com wording check has passed, FR-028), which is
+fetched on its own interval; its items are written in the title-only form (T) and air with
 the attribution "From nippon.com."; the two feeds never air in one bulletin.
 
 **Why this priority**: it gives a fresh bulletin on days without Mainichi news, before the last
@@ -294,7 +310,7 @@ speech, feeds and enclosure; then the board runs of SC-001.
   size cap, measures it and checks the fit with the measured seconds (FR-013).
 - `itunes:duration` is wrong: the measured seconds govern the fit check and the `RunningOrder`
   (FR-013).
-- The enclosure answers 404 or 410 (the one-item feed has moved on): the URL is marked fetched,
+- The enclosure answers 404 or 410 (the one-item feed has moved on): the URL is marked requested,
   the podcast is omitted, `download_failed`; it is never requested again.
 - The enclosure host stops (403 or 451): the podcast source stops as any source does (M1 FR-002, FR-003);
   the candidate omits the podcast, `source_stopped`, with no request.
@@ -533,10 +549,12 @@ nippon.com:
 As-run join (K6):
 
 - **FR-030**: Each bulletin item entry MUST carry the `item_id` in `ref_ids`, and the item store
-  MUST keep each `FeedItem` that aired for at least the configured join window (at least 7 days),
-  so an aired item joins to its source item. A merge MUST keep each stored item that the fetched
-  feed still lists, with its stored `fetched_at`, and MUST drop every other stored item whose
-  `fetched_at` is older than the join window plus the feed's item age limit.
+  MUST keep each `FeedItem` that aired for at least the configured join window (at least 7 days)
+  after the preparation of its last airing, a re-air in the last good bulletin included, so an
+  aired item joins to its source item. A merge MUST keep each stored item that the fetched feed
+  still lists, with its stored `fetched_at`, and MUST drop every other stored item whose
+  `fetched_at` is older than the join window plus the feed's item age limit plus the oldest age
+  at which the last good bulletin may air (48 h, M1) plus the preparation lead.
 
 Configuration and budgets:
 

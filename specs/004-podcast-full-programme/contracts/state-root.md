@@ -38,7 +38,8 @@ times are illustrative UTC values, not the lab's schedule.
   also deletes a file that no record names. Playout reads it and deletes nothing.
 - `items.json`: a merge keeps a stored item that the fetched feed still lists, with its stored
   `fetched_at`; it drops every other stored item whose `fetched_at` is older than
-  `Feed:JoinWindow` plus the feed's `MaxItemAge`.
+  `Feed:JoinWindow` plus the feed's `MaxItemAge` plus the last good bulletin's maximum age (48 h)
+  plus `Programme:PreparationLead`.
 - Nothing under `episodes/` or `source/` is ever committed (AGENTS.md L.5, L.6, 5.8).
 
 ## `source/<feed-id>/episodes.json`

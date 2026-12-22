@@ -63,8 +63,8 @@ start-up sweep also deletes a file that no record names.
 | `url` | all | absolute `https`; its host unique among feeds |
 | `source_name` | all | the attribution "From <source_name>." and the gate's forbidden name |
 | `role` | all | `news` or `podcast`; at least one news feed, at most one podcast feed |
-| `max_item_age` | all | the item age limit; for the podcast feed the episode age limit |
-| `interval` | news | ≥ 30 min; absent on the podcast feed (a set value stops start-up), whose interval for the floors and the doubled backoff is the programme day, 24 h |
+| `max_item_age` | all | 01:00:00–7.00:00:00 (contracts/configuration.md); the item age limit; for the podcast feed the episode age limit |
+| `interval` | news | 00:30:00–1.00:00:00 (contracts/configuration.md); absent on the podcast feed (a set value stops start-up), whose interval for the floors and the doubled backoff is the programme day, 24 h |
 | `wire_drop`, `own_credit` | news | `own_credit` required when `wire_drop` is true |
 | `enabled` | nippon.com only (the news feed after the first) | false bars it from a scheduled programme's `Select`; fetching is unchanged; absent on Mainichi and the podcast feed |
 | `fetch_lead` | podcast | the programme-day fetch lead (FR-008) |
@@ -159,7 +159,8 @@ Unchanged fields; every row carries `feed_id` and `programme_id` (FR-029).
 
 `source/<feed-id>/items.json` keeps its form. A merge keeps a stored item that the fetched feed
 still lists, with its stored `fetched_at`; it drops every other stored item whose `fetched_at` is
-older than `Feed:JoinWindow` plus the feed's `max_item_age` (FR-030). The nippon.com store is
+older than `Feed:JoinWindow` plus the feed's `max_item_age` plus the last good bulletin's maximum
+age (48 h, M1) plus `Programme:PreparationLead` (FR-030). The nippon.com store is
 `source/<nippon feed id>/items.json`.
 
 ## Programme lifecycle (M1, M2; changed transitions)
