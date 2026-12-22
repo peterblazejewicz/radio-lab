@@ -36,7 +36,7 @@ hooks:
     command: cupid:review
     enabled: true
     optional: false
-    prompt: Review the implementation diff for over-engineering
+    prompt: 'Ask for /cupid:review with the range of this implement run (main...HEAD for a milestone branch, else <commit before the run>..HEAD); check each finding against the code, tests and spec (confirmed or refuted, file:line) before any recommendation'
     description: Over-engineering review (public cupid plugin)
   - extension: project
     command: agent-skills:code-review-and-quality
