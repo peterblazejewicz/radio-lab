@@ -47,7 +47,7 @@ public sealed class EpisodeChoiceTests : IDisposable
     public void Choose_AiredInScheduledProgramme_PassesItOver()
     {
         // Arrange
-        EpisodeRecord[] episodes = [Episode("aired", s_t0.AddHours(2), s_t0), Episode("older", s_t0.AddHours(1), s_t0)];
+        EpisodeRecord[] episodes = [Episode("aired", s_t0.AddHours(2), s_t0.AddHours(2)), Episode("older", s_t0.AddHours(1), s_t0.AddHours(2))];
         HashSet<string> aired = ["aired"];
 
         // Act
@@ -65,7 +65,7 @@ public sealed class EpisodeChoiceTests : IDisposable
     public async Task Choose_DevelopmentAiring_DoesNotCountAsync()
     {
         // Arrange
-        EpisodeRecord[] episodes = [Episode("newest", s_t0.AddHours(2), s_t0), Episode("older", s_t0.AddHours(1), s_t0)];
+        EpisodeRecord[] episodes = [Episode("newest", s_t0.AddHours(2), s_t0.AddHours(2)), Episode("older", s_t0.AddHours(1), s_t0.AddHours(2))];
         await EpisodeStoreSeed.AsRunAsync(this._stateRoot, "2026-12-15.1", s_t0, "newest");
         AsRunReader reader = new(new StateRootPaths(this._stateRoot), NullLogger<AsRunReader>.Instance);
         HashSet<string> airedInScheduled = ["newest"];
@@ -126,6 +126,46 @@ public sealed class EpisodeChoiceTests : IDisposable
     }
 
     /// <summary>
+    /// An episode published after its first read is aged from the first read: exactly 24 h after it the episode is chosen, one tick
+    /// later it is not.
+    /// </summary>
+    [Fact]
+    public void Choose_PublishedAfterFirstRead_IsAgedFromTheFirstRead()
+    {
+        // Arrange
+        DateTimeOffset atLimit = s_now - s_maxItemAge;
+        DateTimeOffset over = atLimit - TimeSpan.FromTicks(1);
+        EpisodeRecord edge = Episode("edge", atLimit.AddHours(12), atLimit);
+        EpisodeRecord stale = Episode("stale", over.AddHours(12), over);
+
+        // Act
+        EpisodeRecord? chosen = ChooseScheduled([edge]);
+        EpisodeRecord? passedOver = ChooseScheduled([stale]);
+
+        // Assert
+        Assert.Equal("edge", chosen?.EpisodeId);
+        Assert.Null(passedOver);
+    }
+
+    /// <summary>An episode published after its first read is ordered as of that read, so a newer episode beats it.</summary>
+    [Fact]
+    public void Choose_PublishedAfterFirstRead_DoesNotBeatANewerEpisode()
+    {
+        // Arrange
+        EpisodeRecord[] episodes =
+        [
+            Episode("future", s_t0.AddHours(24), s_t0),
+            Episode("newer", s_t0.AddHours(1), s_t0.AddHours(1)),
+        ];
+
+        // Act
+        EpisodeRecord? chosen = ChooseScheduled(episodes);
+
+        // Assert
+        Assert.Equal("newer", chosen?.EpisodeId);
+    }
+
+    /// <summary>
     /// An episode whose enclosure was requested and whose file was deleted after it aired is not
     /// chosen, in a scheduled programme and in a development run, so the programme has no episode.
     /// </summary>
@@ -183,7 +223,7 @@ public sealed class EpisodeChoiceTests : IDisposable
     public void Choose_RequestedNotStored_PassesItOver(bool withSha)
     {
         // Arrange
-        EpisodeRecord requested = Episode("requested", s_t0.AddHours(1), s_t0, requestedAt: s_t0, sha256: withSha ? s_missingSha : null);
+        EpisodeRecord requested = Episode("requested", s_t0.AddHours(1), s_t0.AddHours(1), requestedAt: s_t0, sha256: withSha ? s_missingSha : null);
         EpisodeRecord older = Episode("older", s_t0, s_t0);
 
         // Act
@@ -202,9 +242,9 @@ public sealed class EpisodeChoiceTests : IDisposable
         // Arrange
         EpisodeRecord[] episodes =
         [
-            Episode("middle", s_t0.AddHours(1), s_t0),
-            Episode("newest", s_t0.AddHours(2), s_t0),
-            Episode("oldest", s_t0, s_t0),
+            Episode("middle", s_t0.AddHours(1), s_t0.AddHours(2)),
+            Episode("newest", s_t0.AddHours(2), s_t0.AddHours(2)),
+            Episode("oldest", s_t0, s_t0.AddHours(2)),
         ];
 
         // Act

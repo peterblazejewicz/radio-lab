@@ -150,6 +150,40 @@ public sealed class SelectFilterTests : IDisposable
         Assert.Equal(["Fresh by fetch", "At the limit"], selected.Items.Select(i => i.Title));
     }
 
+    /// <summary>An item published after its fetch is aged from the fetch: at the age it is kept, one tick over it is dropped.</summary>
+    [Fact]
+    public async Task HandleAsync_PublishedAfterFetch_IsAgedFromTheFetchAsync()
+    {
+        // Arrange
+        DateTimeOffset atLimit = s_now - TimeSpan.FromHours(36);
+        DateTimeOffset over = atLimit - TimeSpan.FromTicks(1);
+        await this.StoreAsync(
+            Dated("at-limit", "At the limit", atLimit.AddHours(24), atLimit),
+            Dated("over", "Over the limit", over.AddHours(24), over));
+
+        // Act
+        SelectedItems selected = await this.SelectAsync();
+
+        // Assert
+        Assert.Equal(["At the limit"], selected.Items.Select(i => i.Title));
+    }
+
+    /// <summary>An item published after its fetch is ordered as of the fetch, behind an item published and fetched later.</summary>
+    [Fact]
+    public async Task HandleAsync_PublishedAfterFetch_IsOrderedAsOfTheFetchAsync()
+    {
+        // Arrange
+        await this.StoreAsync(
+            Dated("future", "Future dated", s_now.AddHours(22), s_now.AddHours(-2)),
+            Dated("later", "Published and fetched later", s_now.AddHours(-1), s_now.AddHours(-1)));
+
+        // Act
+        SelectedItems selected = await this.SelectAsync();
+
+        // Assert
+        Assert.Equal(["Published and fetched later", "Future dated"], selected.Items.Select(i => i.Title));
+    }
+
     /// <summary>An item with an <c>ended</c> <c>played</c> as-run record is dropped; a skipped one is kept.</summary>
     [Fact]
     public async Task HandleAsync_AiredItem_IsDroppedAsync()
@@ -314,7 +348,7 @@ public sealed class SelectFilterTests : IDisposable
     }
 
     private static FeedItem Item(string key, string title, string lead = "An invented lead.", DateTimeOffset? published = null) =>
-        new("https://news.example/" + key, FeedId, "The Mainichi", title, lead, published ?? s_now.AddHours(-1), s_now.AddMinutes(-30), "https://news.example/" + key);
+        new("https://news.example/" + key, FeedId, "The Mainichi", title, lead, published ?? s_now.AddHours(-1), s_now, "https://news.example/" + key);
 
     private static FeedItem Dated(string key, string title, DateTimeOffset? published, DateTimeOffset fetched) =>
         new("https://news.example/" + key, FeedId, "The Mainichi", title, "An invented lead.", published, fetched, "https://news.example/" + key);

@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Source;
 
 namespace LabRadio.Director.Host.Podcast;
 
@@ -10,7 +11,8 @@ namespace LabRadio.Director.Host.Podcast;
 /// Chooses the episode of a programme from the episode store. An episode is eligible when its age, by publication time, else by the
 /// time it was first read, is within the age limit; when it has not aired in a scheduled programme, a check that a development run
 /// skips; and when its file is stored, or its enclosure has never been requested, so no URL is requested twice. The newest eligible
-/// episode wins: by publication time, else by the time it was first read, then by episode id in ordinal order.
+/// episode wins: by publication time, else by the time it was first read, then by episode id in ordinal order. In both, a
+/// publication time later than the first read counts as the first read.
 /// </summary>
 internal static class EpisodeChoice
 {
@@ -33,17 +35,17 @@ internal static class EpisodeChoice
         bool development = ProgrammeIds.IsDevelopment(programmeId);
         DateTimeOffset oldest = now - maxItemAge;
         return Newest(episodes.Where(e =>
-            (e.PublishedAt ?? e.FetchedAt) >= oldest
+            EffectiveTime.Of(e.PublishedAt, e.FetchedAt) >= oldest
             && (development || !aired.Contains(e.EpisodeId))
             && ((e.Sha256 is { } sha256 && isStored(sha256)) || e.RequestedAt is null)));
     }
 
-    /// <summary>The newest episode: by publication time, else by the time it was first read, then by episode id in ordinal order.</summary>
+    /// <summary>The newest episode: by effective time (see <see cref="EffectiveTime"/>), then by episode id in ordinal order.</summary>
     /// <param name="episodes">The episodes.</param>
     /// <returns>The newest episode; null when there is none.</returns>
     public static EpisodeRecord? Newest(IEnumerable<EpisodeRecord> episodes) =>
         episodes
-            .OrderByDescending(e => e.PublishedAt ?? e.FetchedAt)
+            .OrderByDescending(e => EffectiveTime.Of(e.PublishedAt, e.FetchedAt))
             .ThenBy(e => e.EpisodeId, StringComparer.Ordinal)
             .FirstOrDefault();
 }
