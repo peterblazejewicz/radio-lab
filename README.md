@@ -2,7 +2,7 @@
 
 A small daily radio for the lab, planned as a hands-on way to learn **Microsoft Agent Framework (MAF) .NET**: agents, typed workflows, A2A and MCP across lab boards.
 
-![Then vs now: five 1940s radio newsroom roles and the radio-lab components that take their place](assets/then-vs-now-overview.png)
+![How The Newsroom Works](assets/how-the-newsroom-works.png)
 
 *Then vs now: the 1940s newsroom roles and the radio-lab components that take their place (preliminary rendering only, details tbu).*
 
