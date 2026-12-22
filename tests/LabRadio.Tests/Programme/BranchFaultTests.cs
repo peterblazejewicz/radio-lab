@@ -34,9 +34,12 @@ public sealed class BranchFaultTests
     /// <summary>Five pairs, 9000001 to 9000005, each as long in code points as its last digit: every one is chosen.</summary>
     private static readonly (long PairId, int JaLength)[] s_five = [.. Enumerable.Range(1, 5).Select(i => (9000000L + i, i))];
 
-    /// <summary>Pairs exception: the first English <c>speak</c> request throws in the speech client's pipeline; pairs <c>executor_failed</c>.</summary>
+    /// <summary>
+    /// Pairs exception: the first English <c>speak</c> request throws in the speech client's pipeline; the speech client reports the
+    /// call failed, so pairs <c>english_failed</c>.
+    /// </summary>
     [Fact]
-    public async Task Run_PairsSpeechThrows_PairsExecutorFailedAndTheBarrierReleasesAsync()
+    public async Task Run_PairsSpeechThrows_PairsEnglishFailedAndTheBarrierReleasesAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(speechFault: new InvalidOperationException("speech fault"));
@@ -46,7 +49,7 @@ public sealed class BranchFaultTests
         IReadOnlyList<WorkflowEvent> events = await WatchAsync(rig, _ => { });
 
         // Assert
-        AssertReleased(rig, events, SegmentKind.Pairs, SegmentStatus.Fallback, SegmentReason.ExecutorFailed);
+        AssertReleased(rig, events, SegmentKind.Pairs, SegmentStatus.Fallback, SegmentReason.EnglishFailed);
     }
 
     /// <summary>

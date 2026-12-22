@@ -58,8 +58,9 @@ public sealed class PairsFailureCaseTests
     }
 
     /// <summary>
-    /// Exception: the first English <c>speak</c> request throws in the speech client's pipeline; each of 3 runs ends with one pairs
-    /// result, a written running order of the ident, the 5 Japanese clips and the sign-off, and no error event.
+    /// Exception: the first English <c>speak</c> request throws in the speech client's pipeline; the speech client reports the call
+    /// failed. Each of 3 runs ends with one pairs result, <c>fallback</c>, <c>english_failed</c>, a written running order of the ident,
+    /// the 5 Japanese clips and the sign-off, and no error event.
     /// </summary>
     [Fact]
     public async Task RunAsync_ExceptionOnFirstEnglishSpeak_EndsWithOnePairsResultAndARunningOrderAsync()
@@ -71,7 +72,7 @@ public sealed class PairsFailureCaseTests
         IReadOnlyList<Observed> runs = await RunThreeAsync(fault);
 
         // Assert
-        AssertJapaneseOnlyRuns(runs, "Pairs segment Fallback (ExecutorFailed).");
+        AssertJapaneseOnlyRuns(runs, "Pairs segment Fallback (EnglishFailed).");
     }
 
     /// <summary>

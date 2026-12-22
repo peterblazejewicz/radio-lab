@@ -593,6 +593,134 @@ public sealed class RunningOrderExecutorTests
         Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
     }
 
+    /// <summary>A pairs link whose reply cannot be read is left out: the pairs unit starts with its first pair.</summary>
+    [Fact]
+    public async Task HandleAsync_PairsLinkSpeakThrows_WritesThePairsUnitWithoutTheLinkAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.NotJson);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(NewsOmitted, Pairs(SegmentStatus.Ready, 2), PodcastOmitted);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal([EntryKind.Ident, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
+        Assert.Equal([0, 1, 1, 1, 1, 2], order.Entries.Select(e => e.Unit));
+    }
+
+    /// <summary>A podcast link whose reply cannot be read is left out: the podcast unit holds the episode only.</summary>
+    [Fact]
+    public async Task HandleAsync_PodcastLinkSpeakThrows_WritesThePodcastUnitWithoutTheLinkAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.NotJson);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, Podcast());
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal([EntryKind.Ident, EntryKind.Episode, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
+        Assert.Equal([0, 1, 2], order.Entries.Select(e => e.Unit));
+    }
+
+    /// <summary>An ident whose reply cannot be read is taken from the phrase index.</summary>
+    [Fact]
+    public async Task HandleAsync_IdentSpeakThrowsWithPhrase_TakesIdentFromThePhraseIndexAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedPhraseAsync(rig, IdentText, s_keyA, 3);
+        rig.Speech.Script(SpeechStep.NotJson);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal((EntryKind.Ident, s_keyA, 3.0), (order.Entries[0].Kind, order.Entries[0].AudioKey, order.Entries[0].Seconds));
+    }
+
+    /// <summary>An ident whose reply cannot be read and that is not in the phrase index gives no running order and <c>ident_unavailable</c>.</summary>
+    [Fact]
+    public async Task HandleAsync_IdentSpeakThrowsWithoutPhrase_SkipsIdentUnavailableAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Speech.Script(SpeechStep.NotJson);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
+    }
+
+    /// <summary>A sign-off whose reply cannot be read and that is not in the phrase index is left out.</summary>
+    [Fact]
+    public async Task HandleAsync_SignOffSpeakThrows_WritesTheRunningOrderWithoutItAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.NotJson);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal([EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem], order.Entries.Select(e => e.Kind));
+    }
+
+    /// <summary>
+    /// A local copy of the rendered ident that the director cannot open makes the download throw; the ident is then taken from the
+    /// phrase index.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_IdentDownloadThrowsWithPhrase_TakesIdentFromThePhraseIndexAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedPhraseAsync(rig, IdentText, s_keyA, 3);
+        string rendered = Path.Combine(rig.Host.StateRoot, "audio", rig.Speech.Seed(IdentText) + ".wav");
+        using FileStream locked = new(rendered, FileMode.Create, FileAccess.Write, FileShare.None);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal((EntryKind.Ident, s_keyA, 3.0), (order.Entries[0].Kind, order.Entries[0].AudioKey, order.Entries[0].Seconds));
+    }
+
+    /// <summary>A phrase index that cannot be written after a good render keeps the rendered ident and sign-off in the running order.</summary>
+    [Fact]
+    public async Task HandleAsync_PhraseIndexUpdateFails_KeepsTheRenderedEntriesAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, "phrases", "index.json"));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal([EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
+        Assert.Equal((rig.Speech.Seed(IdentText), 0.5), (order.Entries[0].AudioKey, order.Entries[0].Seconds));
+        Assert.Equal((rig.Speech.Seed(SignOffText), 0.5), (order.Entries[^1].AudioKey, order.Entries[^1].Seconds));
+    }
+
     /// <summary>A hand-made ready podcast result of one episode of 659.5 s.</summary>
     internal static SegmentResult Podcast() =>
         new(

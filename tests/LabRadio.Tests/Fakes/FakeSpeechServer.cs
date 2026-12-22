@@ -38,6 +38,9 @@ internal enum SpeechStepKind
 
     /// <summary>Reply with a result whose seconds are written as given, without the range check of a success reply.</summary>
     RawSeconds,
+
+    /// <summary>Answer HTTP 200 with a body that is not JSON, so the A2A client cannot read the reply.</summary>
+    NotJson,
 }
 
 /// <summary>One scripted behaviour of the fake speech agent.</summary>
@@ -57,6 +60,8 @@ internal sealed record SpeechStep(SpeechStepKind Kind, SpeechErrorCode ErrorCode
     public static SpeechStep Hang { get; } = new(SpeechStepKind.Hang);
 
     public static SpeechStep SuccessWithRawSeconds(double seconds) => new(SpeechStepKind.RawSeconds, Seconds: seconds);
+
+    public static SpeechStep NotJson { get; } = new(SpeechStepKind.NotJson);
 }
 
 /// <summary>What the fake <c>/audio/{id}</c> route sends.</summary>
@@ -418,6 +423,14 @@ internal sealed class FakeSpeechServer : IDisposable
                 case SpeechStepKind.RawSeconds:
                     string rawId = server.Store(request.Payload.Text, samples: 12000);
                     return SpeechEnvelopeCodec.Serialize(new SpeechEnvelope(SpeechEnvelope.SpeakOp, SpeechEnvelope.CurrentVersion, request.IdempotencyKey, Result: new SpeakResult(rawId, step.Seconds)));
+                case SpeechStepKind.NotJson:
+                    // The response is complete before the A2A server writes its own reply, so the client reads only this body.
+                    HttpResponse response = accessor.HttpContext!.Response;
+                    response.StatusCode = StatusCodes.Status200OK;
+                    response.ContentType = "application/json";
+                    await response.WriteAsync("not json", cancellationToken).ConfigureAwait(false);
+                    await response.CompleteAsync().ConfigureAwait(false);
+                    break;
                 default:
                     break;
             }

@@ -161,9 +161,18 @@ internal sealed class RunningOrderExecutor(
 
     private async Task<PhraseEntry?> ContinuityAsync(string text, bool speechReady, CancellationToken cancellationToken)
     {
-        if (speechReady && await SpeechRendering.RenderAsync(speech, downloader, text, cancellationToken).ConfigureAwait(false) is { } rendered)
+        if (speechReady && await this.TryRenderAsync(text, cancellationToken).ConfigureAwait(false) is { } rendered)
         {
-            await phrases.UpdateAsync(text, rendered.Id, rendered.Seconds, cancellationToken).ConfigureAwait(false);
+            // The WAV is valid; the index is only the fallback store, so a failed update keeps the rendered entry.
+            try
+            {
+                await phrases.UpdateAsync(text, rendered.Id, rendered.Seconds, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning("Phrase index not updated ({Failure}); the rendered entry is kept.", ex.GetType().Name);
+            }
+
             return rendered;
         }
 
@@ -177,6 +186,20 @@ internal sealed class RunningOrderExecutor(
         }
 
         return stored;
+    }
+
+    /// <summary>Renders a text; a fault of the call or of the download, director-local I/O included, counts as not rendered.</summary>
+    private async Task<PhraseEntry?> TryRenderAsync(string text, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await SpeechRendering.RenderAsync(speech, downloader, text, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Rendering of \"{Text}\" failed ({Failure}); the phrase index is tried.", text, ex.GetType().Name);
+            return null;
+        }
     }
 
     private List<RunningOrderEntry> Entries(PhraseEntry ident, IReadOnlyList<SegmentEntry> news, IReadOnlyList<SegmentEntry> pairs, IReadOnlyList<SegmentEntry> podcast, PhraseEntry? signOff)

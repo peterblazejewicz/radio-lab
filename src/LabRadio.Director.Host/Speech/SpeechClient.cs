@@ -43,7 +43,7 @@ internal sealed class SpeechClient
     /// <summary>The failure detail of a reply whose seconds are above the segment limit.</summary>
     private const string InvalidSecondsDetail = "invalid_seconds";
 
-    /// <summary>The failure detail of a reply that fails validation or does not echo the idempotency key.</summary>
+    /// <summary>The failure detail of a reply that does not parse, is not a valid A2A reply, fails validation or does not echo the idempotency key.</summary>
     private const string InvalidReplyDetail = "invalid_reply";
 
     private readonly AIAgent _agent;
@@ -108,6 +108,14 @@ internal sealed class SpeechClient
                 }
 
                 this._logger.LogWarning("Speech call attempt {Attempt} failed ({Failure}); retrying once with the same key.", attempt, ex.GetType().Name);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // A reply that does not parse or is not a valid A2A reply is not retried; any other fault keeps its type name, so a
+                // director bug stays visible in the log and the segment reason.
+                string detail = ex is JsonException or NotSupportedException or InvalidOperationException ? InvalidReplyDetail : ex.GetType().Name;
+                this._logger.LogError("Speech call failed ({Failure}); counted as a failed speak.", ex.GetType().Name);
+                return new SpeechCallResult(SpeechCallStatus.Error, Detail: detail);
             }
         }
     }

@@ -222,6 +222,24 @@ public sealed class SpeechClientTests : IAsyncLifetime
         Assert.Single(this._server.Calls);
     }
 
+    /// <summary>An HTTP 200 reply whose body is not JSON is an error with detail <c>invalid_reply</c>, after one call and no retry.</summary>
+    [Fact]
+    public async Task SpeakAsync_ReplyNotJson_GivesErrorAfterOneCallAsync()
+    {
+        // Arrange
+        this._server.Script(SpeechStep.NotJson, SpeechStep.Success);
+        using HttpClient http = CreateHttp(this._server.BaseUrl);
+        SpeechClient client = CreateClient(http, this._server.BaseUrl, new FakeTimeProvider());
+
+        // Act
+        SpeechCallResult result = await client.SpeakAsync(Text, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SpeechCallStatus.Error, result.Status);
+        Assert.Equal("invalid_reply", result.Detail);
+        Assert.Single(this._server.Calls);
+    }
+
     /// <summary>A typed error is not retried and its code is reported.</summary>
     [Fact]
     public async Task SpeakAsync_TypedError_IsNotRetriedAndReportsCodeAsync()
