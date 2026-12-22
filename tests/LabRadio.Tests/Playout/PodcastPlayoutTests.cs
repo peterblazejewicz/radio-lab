@@ -168,7 +168,7 @@ public sealed class PodcastPlayoutTests
     }
 
     /// <summary>
-    /// A failed episode ends <c>failed</c>, <c>player_failed</c> after its link played and, like any failed entry but a link, makes
+    /// A failed episode ends <c>failed</c>, <c>player_failed</c> after its link played and, like any failed entry, makes
     /// the sink be probed again; the news unit played, so after the passing probe the sign-off fits and plays.
     /// </summary>
     [Fact]
@@ -263,6 +263,65 @@ public sealed class PodcastPlayoutTests
         Assert.Equal(TimeSpan.Zero, plays[3].LeadIn);
         Assert.Equal(plays[2].EndedAt + TimeSpan.FromMilliseconds(GapMilliseconds), plays[3].StartedAt);
         Assert.Equal([(AsRunOutcome.Failed, AsRunReason.PlayerFailed), (AsRunOutcome.Played, null), (AsRunOutcome.Skipped, AsRunReason.HardOut)], Outcomes(rig, 1, 2, 3));
+    }
+
+    /// <summary>
+    /// A failed link makes the sink be probed before the next unit, not inside its own unit: the episode starts one gap after the
+    /// link, the probe runs one gap after the episode, and the sign-off follows the passed probe.
+    /// </summary>
+    [Fact]
+    public async Task AirAsync_LinkFailsAndEpisodePlays_ProbesTheSinkBeforeTheSignOffAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        RunningOrder order = PlayoutRig.NewsAndPodcast(s_distantHardOut, 10, 60);
+        await rig.WriteAsync(order);
+
+        // The probe, the ident, the news unit, then the link fails.
+        rig.Scripted.Script([.. Enumerable.Repeat(ScriptedResult.Played, 5), ScriptedResult.Failed]);
+
+        // Act
+        await rig.AirAsync();
+
+        // Assert
+        AssertEndsByHardOut(rig, order);
+        IReadOnlyList<ScriptedPlay> plays = rig.Scripted.Plays;
+        Assert.Equal(9, plays.Count);
+        Assert.Equal(rig.Paths.EpisodeFile(order.Entries[5].AudioKey), plays[6].Path);
+        Assert.Equal(plays[5].EndedAt + TimeSpan.FromMilliseconds(GapMilliseconds), plays[6].StartedAt);
+        Assert.StartsWith(LeadInFilePrefix, Path.GetFileName(plays[7].Path), StringComparison.Ordinal);
+        Assert.Equal(plays[6].EndedAt + TimeSpan.FromMilliseconds(GapMilliseconds), plays[7].StartedAt);
+        Assert.Equal(rig.AudioOf(order.Entries[6]), plays[8].Path);
+        Assert.Equal([(AsRunOutcome.Played, null)], Outcomes(rig, 6));
+    }
+
+    /// <summary>
+    /// After a failed link and a played episode, the probes before the sign-off fail: they run at 81.4 and 111.4 s; at 141.4 s the
+    /// sign-off needs 8.7 s with the lead-in, past the hard out at 145 s, and is skipped <c>sink_unavailable</c>.
+    /// </summary>
+    [Fact]
+    public async Task AirAsync_LinkFailsAndProbesFail_SkipsTheSignOffWithSinkUnavailableAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        RunningOrder order = PlayoutRig.NewsAndPodcast(PlayoutRig.StartAt + TimeSpan.FromSeconds(145), 10, 60);
+        await rig.WriteAsync(order);
+
+        // The probe, the ident, the news unit, the failing link, the episode, then every probe fails.
+        rig.Scripted.Script(
+            [.. Enumerable.Repeat(ScriptedResult.Played, 5), ScriptedResult.Failed, ScriptedResult.Played, ScriptedResult.Failed, ScriptedResult.Failed]);
+
+        // Act
+        await rig.AirAsync();
+
+        // Assert
+        AssertEndsByHardOut(rig, order);
+        IReadOnlyList<ScriptedPlay> probes = [.. rig.Scripted.Plays.Skip(7)];
+        Assert.Equal(
+            [TimeSpan.FromMilliseconds(81400), TimeSpan.FromMilliseconds(111400)],
+            probes.Select(p => p.StartedAt - PlayoutRig.StartAt));
+        Assert.All(probes, p => Assert.StartsWith(LeadInFilePrefix, Path.GetFileName(p.Path), StringComparison.Ordinal));
+        Assert.Equal([(AsRunOutcome.Played, null), (AsRunOutcome.Skipped, AsRunReason.SinkUnavailable)], Outcomes(rig, 5, 6));
     }
 
     private static List<(AsRunOutcome Outcome, AsRunReason? Reason)> Outcomes(PlayoutRig rig, params int[] indexes) =>

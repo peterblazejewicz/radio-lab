@@ -460,7 +460,8 @@ internal sealed class PlayoutService : BackgroundService
 
         /// <summary>
         /// Plays a unit entry by entry; returns null when all played, or <c>unit_incomplete</c> after a failed entry. A failed link is
-        /// recorded and the unit goes on after its gap, on the timeline the fit check counted.
+        /// recorded and the unit goes on after its gap, on the timeline the fit check counted. Every failed entry, a link included,
+        /// makes the sink be probed before the next unit; no probe runs inside a unit.
         /// </summary>
         private async Task<AsRunReason?> PlayUnitAsync(RunningOrderEntry[] unit, CancellationToken stoppingToken)
         {
@@ -493,10 +494,10 @@ internal sealed class PlayoutService : BackgroundService
                 else
                 {
                     await this.RecordAsync([entry], AsRunOutcome.Failed, AsRunReason.PlayerFailed).ConfigureAwait(false);
+                    this._needProbe = true;
                     if (entry.Kind != EntryKind.Link)
                     {
                         await this.RecordAsync(unit[(i + 1)..], AsRunOutcome.Skipped, AsRunReason.UnitIncomplete).ConfigureAwait(false);
-                        this._needProbe = true;
                         this._sinkLost = true;
                         return AsRunReason.UnitIncomplete;
                     }
