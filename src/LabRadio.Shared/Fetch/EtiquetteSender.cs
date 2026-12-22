@@ -6,10 +6,11 @@ using System.Net;
 namespace LabRadio.Shared.Fetch;
 
 /// <summary>
-/// Sends one GET under the fetch etiquette and follows redirects by hand: a redirect over the limit, to another host or to a
-/// non-<c>https</c> URL is a failure; the body of any 2xx is read under the size cap. Each request, its headers and its body, ends at the
-/// request timeout on the time provider. A hook runs before every request, each redirect hop included; it may wait, count or refuse.
-/// A second hook runs after every request that was sent, with its URL and the status of its answer, or null when none arrived.
+/// Sends one GET under the fetch etiquette and follows redirects by hand: a redirect over the limit, to a non-<c>https</c> URL or to a
+/// host that the hop rule refuses (by default any other host) is a failure; the body of any 2xx is read under the size cap, into the
+/// exchange or into a sink, after an optional check of its headers. Each request, its headers and its body, ends at the request timeout
+/// on the time provider. A hook runs before every request with the URI about to be sent, each redirect hop included; it may wait, count
+/// or refuse. A second hook runs after every request that was sent, with its URL and the status of its answer, or null when none arrived.
 /// </summary>
 /// <param name="http">The client; it follows no redirect itself.</param>
 /// <param name="time">The clock of the request timeout and of a <c>Retry-After</c> date.</param>
@@ -24,26 +25,33 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
     private const string RedirectLimitFailure = "redirect_limit";
     private const string RedirectRefusedFailure = "redirect_refused";
     private const string BodyTooLargeFailure = "body_too_large";
+    private const string HeadersRefusedFailure = "headers_refused";
     private const int ReadBufferBytes = 81920;
 
     /// <summary>Sends one GET and follows its redirects.</summary>
-    /// <param name="url">The URL; a redirect must stay on its host.</param>
+    /// <param name="url">The URL.</param>
     /// <param name="headers">Further request headers, sent on every request.</param>
-    /// <param name="beforeRequest">Runs before every request; false refuses it and ends the exchange.</param>
+    /// <param name="beforeRequest">Runs before every request with the URI about to be sent; false refuses it and ends the exchange.</param>
     /// <param name="afterRequest">Runs after every request that was sent, also one that failed or was cancelled.</param>
     /// <param name="cancellationToken">The caller's token; its cancellation is thrown, not returned as a failure, also when the after-request hook fails.</param>
+    /// <param name="hopAllowed">Decides whether a redirect from the first URI to the second is followed; null keeps every hop on the host of the URI it leaves.</param>
+    /// <param name="sink">Receives the body bytes in place of the exchange; null keeps the body in the exchange. A sink write failure is reported as the transport failure, and the caller discards the sink on any failure.</param>
+    /// <param name="acceptHeaders">Runs on the headers of a 2xx answer before its body; false ends the exchange with no body read.</param>
     /// <returns>The exchange.</returns>
     public async Task<FetchExchange> SendAsync(
         Uri url,
         IEnumerable<KeyValuePair<string, string>> headers,
-        Func<CancellationToken, Task<bool>> beforeRequest,
+        Func<Uri, CancellationToken, Task<bool>> beforeRequest,
         Func<Uri, HttpStatusCode?, Task> afterRequest,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<Uri, Uri, bool>? hopAllowed = null,
+        Stream? sink = null,
+        Func<HttpResponseMessage, bool>? acceptHeaders = null)
     {
         Uri current = url;
         for (int hops = 0; ; hops++)
         {
-            if (!await beforeRequest(cancellationToken).ConfigureAwait(false))
+            if (!await beforeRequest(current, cancellationToken).ConfigureAwait(false))
             {
                 return FetchExchange.Refusal;
             }
@@ -72,7 +80,7 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
                     {
                         exchange = FetchExchange.Fail(RedirectLimitFailure);
                     }
-                    else if (next is null || next.Scheme != Uri.UriSchemeHttps || !string.Equals(next.Host, url.Host, StringComparison.OrdinalIgnoreCase))
+                    else if (next is null || next.Scheme != Uri.UriSchemeHttps || !(hopAllowed ?? SameHost)(current, next))
                     {
                         exchange = FetchExchange.Fail(RedirectRefusedFailure);
                     }
@@ -83,22 +91,28 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
                 }
                 else
                 {
-                    byte[]? body = null;
-                    bool success = (int)response.StatusCode is >= 200 and < 300;
-                    if (success)
+                    FetchExchange answer = new(
+                        response.StatusCode,
+                        null,
+                        response.Headers.ETag?.ToString(),
+                        response.Content.Headers.TryGetValues(LastModifiedHeader, out IEnumerable<string>? values) ? values.FirstOrDefault() : null,
+                        RetryAfter.Read(response.Headers.RetryAfter, time.GetUtcNow()),
+                        ContentType: response.Content.Headers.ContentType?.MediaType);
+                    if ((int)response.StatusCode is not (>= 200 and < 300))
                     {
-                        body = await this.ReadBodyAsync(response.Content, bounded.Token).ConfigureAwait(false);
+                        exchange = answer;
                     }
-
-                    exchange = success && body is null
-                        ? FetchExchange.Fail(BodyTooLargeFailure)
-                        : new FetchExchange(
-                            response.StatusCode,
-                            body,
-                            response.Headers.ETag?.ToString(),
-                            response.Content.Headers.TryGetValues(LastModifiedHeader, out IEnumerable<string>? values) ? values.FirstOrDefault() : null,
-                            RetryAfter.Read(response.Headers.RetryAfter, time.GetUtcNow()),
-                            ContentType: response.Content.Headers.ContentType?.MediaType);
+                    else if (acceptHeaders is not null && !acceptHeaders(response))
+                    {
+                        exchange = answer with { Failure = HeadersRefusedFailure };
+                    }
+                    else
+                    {
+                        using MemoryStream? copy = sink is null ? new MemoryStream() : null;
+                        exchange = !await this.CopyBodyAsync(response.Content, sink ?? copy!, bounded.Token).ConfigureAwait(false)
+                            ? FetchExchange.Fail(BodyTooLargeFailure)
+                            : copy is null ? answer : answer with { Body = copy.ToArray() };
+                    }
                 }
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or IOException)
@@ -131,31 +145,36 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
     private static bool IsRedirect(HttpStatusCode status) =>
         status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
 
-    /// <summary>Reads a body, counting decompressed bytes; null when it is over the size cap or its stated length is.</summary>
-    private async Task<byte[]?> ReadBodyAsync(HttpContent content, CancellationToken cancellationToken)
+    private static bool SameHost(Uri from, Uri to) => string.Equals(to.Host, from.Host, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Copies a body to the target, counting decompressed bytes; false when its stated length is over the size cap, with nothing read,
+    /// or at the first byte over the cap, with the bytes up to the cap written.
+    /// </summary>
+    private async Task<bool> CopyBodyAsync(HttpContent content, Stream target, CancellationToken cancellationToken)
     {
         if (content.Headers.ContentLength > maxBodyBytes)
         {
-            return null;
+            return false;
         }
 
         Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using (stream.ConfigureAwait(false))
         {
-            using MemoryStream copy = new();
             byte[] buffer = new byte[ReadBufferBytes];
+            long total = 0;
             int read;
             while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
             {
-                if (copy.Length + read > maxBodyBytes)
+                await target.WriteAsync(buffer.AsMemory(0, (int)Math.Min(read, maxBodyBytes - total)), cancellationToken).ConfigureAwait(false);
+                total += read;
+                if (total > maxBodyBytes)
                 {
-                    return null;
+                    return false;
                 }
-
-                copy.Write(buffer, 0, read);
             }
 
-            return copy.ToArray();
+            return true;
         }
     }
 }

@@ -31,7 +31,7 @@ SPDX-License-Identifier: Apache-2.0
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="Fixtures/feeds/feed.rdf" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/feeds/*.rdf;Fixtures/feeds/*.xml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/tatoeba/*.tsv;Fixtures/tatoeba/*.csv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

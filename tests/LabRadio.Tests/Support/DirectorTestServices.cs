@@ -1,10 +1,12 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Startup;
 using LabRadio.Tests.Fakes;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace LabRadio.Tests.Support;
 
@@ -12,8 +14,9 @@ namespace LabRadio.Tests.Support;
 internal static class DirectorTestServices
 {
     /// <summary>
-    /// Registers a clock-sync probe that reports synchronised, so start-up does not wait on the real clock, and leaves the feed
-    /// source service and the preparation scheduler out, so no host test fetches or prepares by itself unless it opts in with
+    /// Registers a clock-sync probe that reports synchronised, so start-up does not wait on the real clock, and an available
+    /// <see cref="FakeEpisodeMeter"/>, so no host test loads the system audio library. Leaves the feed source service and the
+    /// preparation scheduler out, so no host test fetches or prepares by itself unless it opts in with
     /// <see cref="AddFeedSourceService"/> or <see cref="AddPreparationScheduler"/>.
     /// </summary>
     /// <param name="services">The services of the director host.</param>
@@ -26,6 +29,8 @@ internal static class DirectorTestServices
             services.Remove(hosted);
         }
 
+        services.RemoveAll<IEpisodeMeter>();
+        services.AddSingleton<IEpisodeMeter>(new FakeEpisodeMeter());
         return services.AddSingleton<ITimeSyncProbe>(sp => new FakeTimeSyncProbe(sp.GetRequiredService<TimeProvider>()));
     }
 

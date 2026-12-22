@@ -25,6 +25,7 @@ internal sealed record FeedValidators(string? Etag, string? LastModified);
 /// <param name="RobotsGoodRead">The last good robots.txt read, whose rules apply; null before the first, and in a file without the field.</param>
 /// <param name="RobotsFailedAt">The first server error on robots.txt since the last good read; null when none, and in a file without the field.</param>
 /// <param name="NextRequestAt">The earliest start of the next request to the host under the rules' <c>Crawl-delay</c>; null in a file without the field.</param>
+/// <param name="BackoffUntil">The end of the current <c>Retry-After</c> or backoff hold; null when there is none, and in a file without the field.</param>
 internal sealed record FetchState(
     string Host,
     string? StopReason,
@@ -37,7 +38,8 @@ internal sealed record FetchState(
     IReadOnlyDictionary<string, FeedValidators> Validators,
     RobotsCache? RobotsGoodRead = null,
     DateTimeOffset? RobotsFailedAt = null,
-    DateTimeOffset? NextRequestAt = null);
+    DateTimeOffset? NextRequestAt = null,
+    DateTimeOffset? BackoffUntil = null);
 
 /// <summary>Reads and writes <c>source/hosts/&lt;feed-host&gt;.json</c> atomically.</summary>
 /// <param name="paths">The state-root layout.</param>

@@ -34,7 +34,7 @@ internal sealed class RestatementGate
     /// <summary>Initializes a new instance of the <see cref="RestatementGate"/> class.</summary>
     /// <param name="data">The stop list and the alias table.</param>
     /// <param name="sourceName">The feed's source name.</param>
-    /// <param name="feedHost">The feed host, from <c>Feed:Url</c>.</param>
+    /// <param name="feedHost">The feed host, from the feed URL.</param>
     public RestatementGate(GateData data, string sourceName, string feedHost)
     {
         this._names = new NameRule(data, sourceName, feedHost);

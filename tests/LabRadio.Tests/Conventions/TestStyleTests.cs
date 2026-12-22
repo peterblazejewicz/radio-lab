@@ -255,6 +255,7 @@ public sealed class TestStyleTests
     [InlineData("Subject_Condition_ExpectedAsync", "async Task<int>", "")]
     [InlineData("Subject_Condition_Expected", "async Task<IReadOnlyList<string>>", "Task or ValueTask method must end with Async")]
     [InlineData("Subject_Condition_ExpectedAsync", "async Task<IReadOnlyList<string>>", "")]
+    [InlineData("Fetch_Returns", "void", "name has two segments")]
     [InlineData("Subject_Condition_Expected", "void", "")]
     public void Scan_NameAndAsyncSuffix_ReportsOnlyBreaches(string method, string returnType, string expected)
     {

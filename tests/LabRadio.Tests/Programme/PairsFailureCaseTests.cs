@@ -143,7 +143,7 @@ public sealed class PairsFailureCaseTests
         SegmentResult pairs = await pairsRun.WaitAsync(TestContext.Current.CancellationToken);
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(news, pairs);
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(news, pairs, new SegmentResult(SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.NoEpisode, []));
 
         // Assert
         Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.BudgetExhausted), (pairs.Status, pairs.Reason));
@@ -162,7 +162,10 @@ public sealed class PairsFailureCaseTests
         Assert.Equal([EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
     }
 
-    /// <summary>Each run is written with one pairs line of the given text, no error event, and the ident, 5 Japanese clips and the sign-off.</summary>
+    /// <summary>
+    /// Each run is written with one pairs line of the given text, no error event, and the ident, the pairs link, 5 Japanese clips and
+    /// the sign-off.
+    /// </summary>
     private static void AssertJapaneseOnlyRuns(IReadOnlyList<Observed> runs, string pairsLine)
     {
         Assert.Equal(Runs, runs.Count);
@@ -171,7 +174,7 @@ public sealed class PairsFailureCaseTests
             Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), run.Outcome);
             Assert.Equal([pairsLine], run.PairsLines);
             Assert.Equal(0, run.ErrorEventLines);
-            Assert.Equal([EntryKind.Ident, .. Enumerable.Repeat(EntryKind.PairJapanese, 5), EntryKind.SignOff], run.Kinds);
+            Assert.Equal([EntryKind.Ident, EntryKind.Link, .. Enumerable.Repeat(EntryKind.PairJapanese, 5), EntryKind.SignOff], run.Kinds);
         });
     }
 

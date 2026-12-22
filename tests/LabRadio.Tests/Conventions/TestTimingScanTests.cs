@@ -218,6 +218,7 @@ public sealed class TestTimingScanTests
 {
     /// <summary>A wait with a time-span argument and every stopwatch use are reported, as many as the source holds.</summary>
     [Theory]
+    [InlineData("await episode.WaitAsync(TimeSpan.FromMinutes(2), ct);", 1)]
     [InlineData("await task.WaitAsync(TimeSpan.FromSeconds(30), ct);", 1)]
     [InlineData("await task.WaitAsync(System.TimeSpan.FromMilliseconds(500));", 1)]
     [InlineData("await task.WaitAsync(new TimeSpan(0, 0, 30), ct);", 1)]

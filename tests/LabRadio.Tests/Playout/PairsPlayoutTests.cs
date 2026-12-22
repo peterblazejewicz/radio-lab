@@ -62,6 +62,38 @@ public sealed class PairsPlayoutTests
             PairRecords(rig).Select(r => (r.Outcome, r.Reason)));
     }
 
+    /// <summary>
+    /// Failed link: the link that opens the pairs unit ends <c>failed</c>, <c>player_failed</c>; the unit goes on, so every pairs
+    /// entry plays and no entry is skipped <c>unit_incomplete</c>.
+    /// </summary>
+    [Fact]
+    public async Task AirAsync_LinkOfThePairsUnitFails_PlaysEveryPairsEntryAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        RunningOrder order = new(
+            PlayoutRig.ProgrammeId,
+            PlayoutRig.StartAt,
+            s_hardOut,
+            [PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5), PlayoutRig.Entry(1, 1, EntryKind.Link, 4, 0.5), .. Pair(2, 1, "9000001"), .. Pair(4, 1, "9000002"), PlayoutRig.Entry(6, 2, EntryKind.SignOff, 3, 0)]);
+        await rig.WriteAsync(order);
+
+        // The probe, the ident, then the link fails.
+        rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.Played, ScriptedResult.Failed);
+
+        // Act
+        await rig.AirAsync();
+
+        // Assert
+        AssertEndsByHardOut(rig, order);
+        AsRunEntry link = rig.Records().Single(r => r.EntryIndex == 1);
+        Assert.Equal((EntryKind.Link, AsRunOutcome.Failed, AsRunReason.PlayerFailed), (link.Kind, link.Outcome, link.Reason));
+        Assert.Equal(
+            [AsRunOutcome.Played, AsRunOutcome.Played, AsRunOutcome.Played, AsRunOutcome.Played],
+            PairRecords(rig).Select(r => r.Outcome));
+        Assert.DoesNotContain(rig.Records(), r => r.Reason == AsRunReason.UnitIncomplete);
+    }
+
     /// <summary>Broken first news unit: a failed date line skips the later news unit, and the pairs unit plays.</summary>
     [Fact]
     public async Task AirAsync_BrokenFirstNewsUnit_SkipsLaterNewsAndPlaysThePairsAsync()

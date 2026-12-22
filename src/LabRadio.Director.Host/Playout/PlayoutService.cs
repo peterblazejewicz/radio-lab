@@ -245,6 +245,7 @@ internal sealed class PlayoutService : BackgroundService
         private readonly List<RunningOrderEntry[]> _units;
         private readonly RunningOrderEntry[]? _firstNews;
         private readonly RunningOrderEntry[]? _pairs;
+        private readonly RunningOrderEntry[]? _podcast;
         private bool _anyRecord;
         private bool _identPlayed;
         private bool _contentPlayed;
@@ -265,6 +266,7 @@ internal sealed class PlayoutService : BackgroundService
             this._units = [.. order.Entries.OrderBy(e => e.Index).GroupBy(e => e.Unit).Select(g => g.ToArray())];
             this._firstNews = this._units.FirstOrDefault(IsNews);
             this._pairs = this._units.FirstOrDefault(IsPairs);
+            this._podcast = this._units.FirstOrDefault(IsPodcast);
             this._anyRecord = this._earlier.Count > 0;
         }
 
@@ -315,7 +317,10 @@ internal sealed class PlayoutService : BackgroundService
 
         private static bool IsPairs(RunningOrderEntry[] unit) => unit.Any(e => e.Kind is EntryKind.PairJapanese or EntryKind.PairEnglish);
 
-        private static bool IsNews(RunningOrderEntry[] unit) => IsContent(unit) && !IsPairs(unit);
+        private static bool IsPodcast(RunningOrderEntry[] unit) => unit.Any(e => e.Kind == EntryKind.Episode);
+
+        // A link opens a pairs or a podcast unit and never decides the kind of its unit.
+        private static bool IsNews(RunningOrderEntry[] unit) => IsContent(unit) && !IsPairs(unit) && !IsPodcast(unit);
 
         /// <summary>The skip a unit takes before any fit check, or null when it may play.</summary>
         private AsRunReason? SkipReason(RunningOrderEntry[] unit, RunningOrderEntry[] open)
@@ -330,7 +335,7 @@ internal sealed class PlayoutService : BackgroundService
                 return AsRunReason.UnitIncomplete;
             }
 
-            // A broken first news unit skips the later news units; the pairs unit does not follow it.
+            // A broken first news unit skips the later news units; the pairs and the podcast unit do not follow it.
             if (IsNews(unit) && unit != this._firstNews && this._firstNewsReason is { } firstReason)
             {
                 return firstReason;
@@ -344,10 +349,20 @@ internal sealed class PlayoutService : BackgroundService
             return null;
         }
 
-        /// <summary>The reason a unit recorded in an earlier session did not play whole, or null when it played.</summary>
+        /// <summary>
+        /// The reason a unit recorded in an earlier session did not play whole, or null when it played; a failed link does not count
+        /// when another entry of the unit played. The check that another entry played only matters for a unit made of a link
+        /// alone, which the running order never builds.
+        /// </summary>
         private AsRunReason? EarlierReason(RunningOrderEntry[] unit)
         {
             AsRunEntry[] records = [.. unit.Select(e => this._earlier[e.Index])];
+            AsRunEntry[] counted = [.. records.Where(r => r.Kind != EntryKind.Link || r.Outcome != AsRunOutcome.Failed)];
+            if (counted.Any(r => r.Outcome == AsRunOutcome.Played))
+            {
+                records = counted;
+            }
+
             if (records.All(r => r.Outcome == AsRunOutcome.Played))
             {
                 return null;
@@ -415,22 +430,24 @@ internal sealed class PlayoutService : BackgroundService
         }
 
         /// <summary>
-        /// Before the ident: whether the ident and the first news unit, or the ident and the pairs unit, fit. After it: whether some
-        /// remaining unit that may still play fits (a later news unit only once the first one played; the pairs unit; the sign-off only
-        /// after a content unit played).
+        /// Before the ident: whether the ident and the first news unit, the ident and the pairs unit, or the ident and the podcast unit
+        /// fit. After it: whether some remaining unit that may still play fits (a later news unit only once the first one played; the
+        /// pairs and the podcast unit; the sign-off only after a content unit played).
         /// </summary>
         private bool SomeUnitFits(int from)
         {
             if (IsIdent(this._units[from]))
             {
                 return (this._firstNews is not null && this.Fits([.. this._units[from], .. this._firstNews]))
-                    || (this._pairs is not null && this.Fits([.. this._units[from], .. this._pairs]));
+                    || (this._pairs is not null && this.Fits([.. this._units[from], .. this._pairs]))
+                    || (this._podcast is not null && this.Fits([.. this._units[from], .. this._podcast]));
             }
 
             return this._units.Skip(from).Any(unit =>
                 unit.All(e => !this._earlier.ContainsKey(e.Index))
                 && ((IsNews(unit) && (unit == this._firstNews || (this._firstNewsResolved && this._firstNewsReason is null)))
                     || IsPairs(unit)
+                    || IsPodcast(unit)
                     || (IsSignOff(unit) && this._contentPlayed))
                 && this.Fits(unit));
         }
@@ -441,13 +458,16 @@ internal sealed class PlayoutService : BackgroundService
         /// <summary>The lead-in is due before the session's first entry and after an idle gap of at least the limit.</summary>
         private bool LeadInDue() => this._lastEnded is not { } ended || this._playout._time.GetElapsedTime(ended) >= this._playout._playout.IdleGapLimit;
 
-        /// <summary>Plays a unit entry by entry; returns null when all played, or <c>unit_incomplete</c> after a failed entry.</summary>
+        /// <summary>
+        /// Plays a unit entry by entry; returns null when all played, or <c>unit_incomplete</c> after a failed entry. A failed link is
+        /// recorded and the unit goes on after its gap, on the timeline the fit check counted.
+        /// </summary>
         private async Task<AsRunReason?> PlayUnitAsync(RunningOrderEntry[] unit, CancellationToken stoppingToken)
         {
             for (int i = 0; i < unit.Length; i++)
             {
                 RunningOrderEntry entry = unit[i];
-                string path = this._playout._paths.AudioFile(entry.AudioKey);
+                string path = entry.Kind == EntryKind.Episode ? this._playout._paths.EpisodeFile(entry.AudioKey) : this._playout._paths.AudioFile(entry.AudioKey);
                 TimeSpan leadIn = this.LeadInDue() ? this.LeadIn : TimeSpan.Zero;
                 bool played;
                 try
@@ -466,16 +486,22 @@ internal sealed class PlayoutService : BackgroundService
                     stoppingToken.ThrowIfCancellationRequested();
                 }
 
-                if (!played)
+                if (played)
+                {
+                    await this.RecordAsync([entry], AsRunOutcome.Played, null).ConfigureAwait(false);
+                }
+                else
                 {
                     await this.RecordAsync([entry], AsRunOutcome.Failed, AsRunReason.PlayerFailed).ConfigureAwait(false);
-                    await this.RecordAsync(unit[(i + 1)..], AsRunOutcome.Skipped, AsRunReason.UnitIncomplete).ConfigureAwait(false);
-                    this._needProbe = true;
-                    this._sinkLost = true;
-                    return AsRunReason.UnitIncomplete;
+                    if (entry.Kind != EntryKind.Link)
+                    {
+                        await this.RecordAsync(unit[(i + 1)..], AsRunOutcome.Skipped, AsRunReason.UnitIncomplete).ConfigureAwait(false);
+                        this._needProbe = true;
+                        this._sinkLost = true;
+                        return AsRunReason.UnitIncomplete;
+                    }
                 }
 
-                await this.RecordAsync([entry], AsRunOutcome.Played, null).ConfigureAwait(false);
                 this._lastEnded = this._playout._time.GetTimestamp();
                 if (entry.GapAfter > 0)
                 {

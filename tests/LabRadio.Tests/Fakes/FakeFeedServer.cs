@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -25,6 +26,7 @@ namespace LabRadio.Tests.Fakes;
 /// <param name="Abort">Whether the connection is closed with no response.</param>
 /// <param name="Hold">A task the answer waits for before it is sent, or null.</param>
 /// <param name="HoldBody">A task the answer waits for after its headers are sent and before its body, or null.</param>
+/// <param name="ContentType">The <c>Content-Type</c> of a body.</param>
 internal sealed record FeedAnswer(
     int Code = 200,
     byte[]? Body = null,
@@ -35,7 +37,8 @@ internal sealed record FeedAnswer(
     string? Location = null,
     bool Abort = false,
     Task? Hold = null,
-    Task? HoldBody = null)
+    Task? HoldBody = null,
+    string ContentType = FakeFeedServer.HtmlContentType)
 {
     /// <summary>The fixture feed as text/html.</summary>
     /// <returns>The answer.</returns>
@@ -72,7 +75,8 @@ internal sealed record FeedRequest(string Scheme, string Host, string Path, IRea
 
 /// <summary>
 /// A feed server on loopback Kestrel over HTTPS with a self-signed certificate made in the test, plus one plain HTTP listener.
-/// It serves the fixture feed as <c>text/html</c> at <c>/rss</c> and an allow-all <c>robots.txt</c> by default;
+/// By default it serves the RSS 1.0 fixture as <c>text/html</c> at <c>/rss</c>, the two RSS 2.0 fixtures as <c>application/xml</c>
+/// at their own paths, and an allow-all <c>robots.txt</c>;
 /// scripted answers per path give statuses, <c>Retry-After</c>, validators, redirects, gzip, holds and aborts. It records every
 /// request with its headers and the most requests in flight at once.
 /// </summary>
@@ -81,13 +85,32 @@ internal sealed class FakeFeedServer : IDisposable
     /// <summary>The path of the feed.</summary>
     public const string FeedPath = "/rss";
 
+    /// <summary>The path of the nippon.com-shaped RSS 2.0 feed.</summary>
+    public const string NipponPath = "/nippon.xml";
+
+    /// <summary>The path of the podcast-shaped RSS 2.0 feed.</summary>
+    public const string PodcastPath = "/podcast.xml";
+
+    /// <summary>The file name of the RSS 1.0 fixture.</summary>
+    public const string RdfFixture = "feed.rdf";
+
+    /// <summary>The file name of the nippon.com-shaped RSS 2.0 fixture.</summary>
+    public const string NipponFixture = "nippon.xml";
+
+    /// <summary>The file name of the podcast-shaped RSS 2.0 fixture.</summary>
+    public const string PodcastFixture = "podcast.xml";
+
+    /// <summary>The <c>Content-Type</c> of an answer unless the answer names another.</summary>
+    public const string HtmlContentType = "text/html; charset=utf-8";
+
     /// <summary>The path of robots.txt.</summary>
     public const string RobotsPath = "/robots.txt";
 
     /// <summary>The default robots.txt: everything allowed.</summary>
     public const string AllowAll = "User-agent: *\nAllow: /\n";
 
-    private const string ContentType = "text/html; charset=utf-8";
+    /// <summary>The <c>Content-Type</c> of the default RSS 2.0 answers.</summary>
+    private const string XmlContentType = "application/xml";
 
     private readonly WebApplication _app;
     private readonly X509Certificate2 _certificate;
@@ -147,9 +170,14 @@ internal sealed class FakeFeedServer : IDisposable
         return server;
     }
 
-    /// <summary>The bytes of the fixture feed <c>Fixtures/feeds/feed.rdf</c>.</summary>
+    /// <summary>The bytes of the RSS 1.0 fixture feed <c>Fixtures/feeds/feed.rdf</c>.</summary>
     /// <returns>The bytes.</returns>
-    public static byte[] Fixture() => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "feeds", "feed.rdf"));
+    public static byte[] Fixture() => Fixture(RdfFixture);
+
+    /// <summary>The bytes of a fixture feed in <c>Fixtures/feeds/</c>.</summary>
+    /// <param name="fileName">The file name, for example <see cref="NipponFixture"/>.</param>
+    /// <returns>The bytes.</returns>
+    public static byte[] Fixture(string fileName) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "feeds", fileName));
 
     /// <summary>
     /// Pins the named feed client to this server's certificate: sets only <c>SslOptions.RemoteCertificateValidationCallback</c> of
@@ -162,6 +190,32 @@ internal sealed class FakeFeedServer : IDisposable
         services.AddHttpClient(FetchEtiquette.HttpClientName).ConfigurePrimaryHttpMessageHandler((handler, _) =>
             ((SocketsHttpHandler)handler).SslOptions.RemoteCertificateValidationCallback = (_, certificate, _, _) =>
                 certificate is not null && string.Equals(certificate.GetCertHashString(HashAlgorithmName.SHA256), thumbprint, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Sends every connection of the named feed client to this server's HTTPS listener, whatever host and port the URL names, so each
+    /// feed of a feed list keeps its own host name (its own provider and state file) and still reaches this server; the request keeps
+    /// its <c>Host</c> header. Use it with <see cref="PinFeedClient"/>, which accepts this server's certificate under any name.
+    /// </summary>
+    /// <param name="services">The services that hold the feed client registration.</param>
+    public void RouteFeedClient(IServiceCollection services)
+    {
+        int port = this.BaseUrl.Port;
+        services.AddHttpClient(FetchEtiquette.HttpClientName).ConfigurePrimaryHttpMessageHandler((handler, _) =>
+            ((SocketsHttpHandler)handler).ConnectCallback = async (_, cancellationToken) =>
+            {
+                Socket socket = new(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    await socket.ConnectAsync(IPAddress.Loopback, port, cancellationToken).ConfigureAwait(false);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            });
     }
 
     /// <summary>Queues answers for a path, one per request; an empty queue gives the default answer.</summary>
@@ -240,6 +294,8 @@ internal sealed class FakeFeedServer : IDisposable
         return path switch
         {
             FeedPath => FeedAnswer.Feed(),
+            NipponPath => new FeedAnswer(Body: Fixture(NipponFixture), ContentType: XmlContentType),
+            PodcastPath => new FeedAnswer(Body: Fixture(PodcastFixture), ContentType: XmlContentType),
             RobotsPath => FeedAnswer.Text(AllowAll),
             _ => FeedAnswer.Status((int)HttpStatusCode.NotFound),
         };
@@ -297,7 +353,7 @@ internal sealed class FakeFeedServer : IDisposable
             if (answer.Body is { } body)
             {
                 byte[] bytes = answer.Gzip ? Gzip(body) : body;
-                context.Response.ContentType = ContentType;
+                context.Response.ContentType = answer.ContentType;
                 if (answer.Gzip)
                 {
                     context.Response.Headers.ContentEncoding = "gzip";

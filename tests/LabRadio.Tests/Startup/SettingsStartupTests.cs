@@ -1,0 +1,150 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Support;
+using Microsoft.Extensions.Options;
+
+namespace LabRadio.Tests.Startup;
+
+/// <summary>Start-up fails on each missing podcast and programme setting, on a positive podcast gain, a broken budget sum and an interval on the podcast feed.</summary>
+public sealed class SettingsStartupTests : IDisposable
+{
+    private const string PreparationLeadKey = "LabRadio:Programme:PreparationLead";
+    private const string NewsBudgetKey = "LabRadio:Programme:NewsBudget";
+    private const string PairsBudgetKey = "LabRadio:Programme:PairsBudget";
+    private const string PodcastBudgetKey = "LabRadio:Programme:PodcastBudget";
+    private const string RunningOrderBudgetKey = "LabRadio:Programme:RunningOrderBudget";
+    private const string PodcastGainKey = "LabRadio:Playback:Gain:Podcast";
+    private const string PodcastIntervalKey = "LabRadio:Feeds:2:Interval";
+    private const int ConfigExitCode = 78;
+    private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
+    private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-settings-startup-").FullName;
+
+    /// <inheritdoc/>
+    public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
+
+    /// <summary>Each new setting missing stops start-up with exit 78 and one line that names it.</summary>
+    /// <param name="removed">The key removed, with every key below it.</param>
+    /// <param name="namedKey">The key the line must name.</param>
+    [Theory]
+    [InlineData("LabRadio:Feeds", "LabRadio:Feeds:0")]
+    [InlineData("LabRadio:Feeds:2:EnclosureHosts", "LabRadio:Feeds:2:EnclosureHosts")]
+    [InlineData("LabRadio:Podcast:MaxEnclosureBytes", "LabRadio:Podcast:MaxEnclosureBytes")]
+    [InlineData("LabRadio:Podcast:EnclosureRedirectLimit", "LabRadio:Podcast:EnclosureRedirectLimit")]
+    [InlineData(PodcastBudgetKey, PodcastBudgetKey)]
+    [InlineData(PodcastGainKey, PodcastGainKey)]
+    [InlineData("LabRadio:Feeds:2:MaxItemAge", "LabRadio:Feeds:2:MaxItemAge")]
+    [InlineData("LabRadio:Podcast:FitAllowance", "LabRadio:Podcast:FitAllowance")]
+    [InlineData("LabRadio:Feeds:2:FetchLead", "LabRadio:Feeds:2:FetchLead")]
+    [InlineData("LabRadio:Feeds:1:Enabled", "LabRadio:Feeds:1:Enabled")]
+    [InlineData("LabRadio:Feeds:2:ShowTitle", "LabRadio:Feeds:2:ShowTitle")]
+    [InlineData("LabRadio:Feeds:2:Publisher", "LabRadio:Feeds:2:Publisher")]
+    [InlineData("LabRadio:Feeds:2:Credit", "LabRadio:Feeds:2:Credit")]
+    [InlineData("LabRadio:Feeds:2:PublisherLink", "LabRadio:Feeds:2:PublisherLink")]
+    [InlineData("LabRadio:Feeds:2:TermsCheckedOn", "LabRadio:Feeds:2:TermsCheckedOn")]
+    [InlineData("LabRadio:Feed:JoinWindow", "LabRadio:Feed:JoinWindow")]
+    public async Task Start_EachNewSettingMissing_Exits78AndNamesKeyAsync(string removed, string namedKey)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        foreach (string key in values.Keys.Where(k => k == removed || k.StartsWith(removed + ":", StringComparison.Ordinal)).ToList())
+        {
+            values.Remove(key);
+        }
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(namedKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A positive podcast gain stops start-up and names the key.</summary>
+    [Fact]
+    public async Task Start_PositivePodcastGain_Exits78AndNamesKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[PodcastGainKey] = "1";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(PodcastGainKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A preparation lead below or equal to the news budget, the larger branch budget and the running-order budget together stops start-up.</summary>
+    /// <param name="pairsBudget">The pairs budget.</param>
+    /// <param name="preparationLead">The preparation lead.</param>
+    [Theory]
+    [InlineData("00:02:00", "00:15:00")]
+    [InlineData("00:02:00", "00:18:00")]
+    [InlineData("00:04:00", "00:19:00")]
+    public async Task Start_PreparationLeadNotAboveBudgetSum_Exits78AndNamesKeyAsync(string pairsBudget, string preparationLead)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        SetBudgets(values, pairsBudget, preparationLead);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(PreparationLeadKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A preparation lead one second above the news budget, the larger branch budget and the running-order budget together starts.</summary>
+    /// <param name="pairsBudget">The pairs budget.</param>
+    /// <param name="preparationLead">The preparation lead.</param>
+    /// <param name="expectedSeconds">The expected preparation lead in seconds.</param>
+    [Theory]
+    [InlineData("00:02:00", "00:18:01", (18 * 60) + 1)]
+    [InlineData("00:04:00", "00:19:01", (19 * 60) + 1)]
+    public async Task Start_PreparationLeadAboveBudgetSum_StartsAsync(string pairsBudget, string preparationLead, int expectedSeconds)
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v => SetBudgets(v, pairsBudget, preparationLead)).ConfigureAwait(true);
+
+        // Act
+        ProgrammeSettings settings = host.Services.GetRequiredService<IOptions<ProgrammeSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), settings.PreparationLead);
+    }
+
+    /// <summary>An interval set on the podcast feed stops start-up and names the key.</summary>
+    [Fact]
+    public async Task Start_IntervalOnPodcastFeed_Exits78AndNamesKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[PodcastIntervalKey] = "1.00:00:00";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(PodcastIntervalKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    private static void SetBudgets(IDictionary<string, string?> values, string pairsBudget, string preparationLead)
+    {
+        values[NewsBudgetKey] = "00:10:00";
+        values[PairsBudgetKey] = pairsBudget;
+        values[PodcastBudgetKey] = "00:03:00";
+        values[RunningOrderBudgetKey] = "00:05:00";
+        values[PreparationLeadKey] = preparationLead;
+    }
+
+    private Dictionary<string, string?> Valid() => DirectorTestHost.ValidConfig(this._stateRoot, s_speech);
+}

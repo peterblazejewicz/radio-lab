@@ -5,6 +5,9 @@ using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
+using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.Gate;
@@ -64,5 +67,37 @@ public sealed class GateResultLogTests : IDisposable
         Assert.Contains(other, rows);
         Assert.Contains(otherProgramme, rows);
         Assert.DoesNotContain(first, rows);
+    }
+
+    /// <summary>
+    /// Over a scheduled run of the first news feed and a development run of the fallback news feed, every gate row, passed or
+    /// dropped, carries the feed id and the programme id of its run.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_FirstFeedAndFallbackFeedRuns_EveryGateRowCarriesItsRunsFeedAndProgrammeAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("Kawa opened 9 docks."), ModelStep.Reply("The park opens."), ModelStep.Reply("Kawa opened 9 piers."));
+
+        // Act
+        await rig.Create<NewsExecutor>("news").HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Docks open")], DirectorTestHost.MainichiFeedId),
+            new FakeWorkflowContext(ProgrammeRig.Window(programmeId: "2026-12-15")),
+            TestContext.Current.CancellationToken);
+        await rig.Create<NewsExecutor>("news").HandleAsync(
+            new SelectedItems([ProgrammeRig.NipponItem("c", "Park opens"), ProgrammeRig.NipponItem("d", "Piers open")], DirectorTestHost.NipponFeedId),
+            new FakeWorkflowContext(ProgrammeRig.Window(programmeId: "2026-12-15.1")),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(
+            [
+                ("https://feed.example/a", GateVerdict.Pass, "mainichi-en", "2026-12-15"),
+                ("https://feed.example/b", GateVerdict.Drop, "mainichi-en", "2026-12-15"),
+                ("https://news.example/c", GateVerdict.Pass, "nippon-en", "2026-12-15.1"),
+                ("https://news.example/d", GateVerdict.Drop, "nippon-en", "2026-12-15.1"),
+            ],
+            rig.Services.GetRequiredService<GateResultLog>().ReadLatest().Select(r => (r.ItemId, r.Verdict, r.FeedId, r.ProgrammeId)));
     }
 }

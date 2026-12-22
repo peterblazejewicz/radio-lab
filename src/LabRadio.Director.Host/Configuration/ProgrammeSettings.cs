@@ -7,7 +7,7 @@ namespace LabRadio.Director.Host.Configuration;
 
 /// <summary>
 /// The programme and clock settings, with the cross-checks against
-/// the writer and speech settings and the budget-sum invariant. Failures name the key, never the value.
+/// the writer, speech and feed settings and the budget-sum invariant. Failures name the key, never the value.
 /// </summary>
 internal sealed class ProgrammeSettings
 {
@@ -35,6 +35,9 @@ internal sealed class ProgrammeSettings
     /// <summary>Configuration key of the budget of the pairs executor.</summary>
     public const string PairsBudgetKey = "LabRadio:Programme:PairsBudget";
 
+    /// <summary>Configuration key of the budget of the podcast executor, the only time bound of the enclosure download.</summary>
+    public const string PodcastBudgetKey = "LabRadio:Programme:PodcastBudget";
+
     /// <summary>Configuration key of the pause between the Japanese clip of a pair and its English sentence.</summary>
     public const string PairPauseKey = "LabRadio:Programme:PairPause";
 
@@ -60,6 +63,8 @@ internal sealed class ProgrammeSettings
     private static readonly TimeSpan s_maxRunningOrderBudget = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan s_minPairsBudget = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan s_maxPairsBudget = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan s_minPodcastBudget = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_maxPodcastBudget = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan s_minPairPause = TimeSpan.Zero;
     private static readonly TimeSpan s_maxPairPause = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan s_minMinimumLength = TimeSpan.FromSeconds(10);
@@ -83,7 +88,10 @@ internal sealed class ProgrammeSettings
     /// <summary>Gets the local start time of the daily programme.</summary>
     public TimeOnly SlotTime { get; private set; }
 
-    /// <summary>Gets the preparation lead (1 min to 2 h; greater than <see cref="NewsBudget"/> + <see cref="PairsBudget"/> + <see cref="RunningOrderBudget"/>).</summary>
+    /// <summary>
+    /// Gets the preparation lead (1 min to 2 h; greater than <see cref="NewsBudget"/> + the larger of <see cref="PairsBudget"/>
+    /// and <see cref="PodcastBudget"/> + <see cref="RunningOrderBudget"/>, because the pairs and podcast branches run side by side).
+    /// </summary>
     public TimeSpan PreparationLead { get; private set; }
 
     /// <summary>Gets the news budget (30 s to 1 h).</summary>
@@ -94,6 +102,9 @@ internal sealed class ProgrammeSettings
 
     /// <summary>Gets the pairs budget (30 s to 30 min; greater than the speech call budget).</summary>
     public TimeSpan PairsBudget { get; private set; }
+
+    /// <summary>Gets the podcast budget (30 s to 30 min; greater than the feed request timeout).</summary>
+    public TimeSpan PodcastBudget { get; private set; }
 
     /// <summary>Gets the pause between the Japanese clip of a pair and its English sentence (0 to 10 s).</summary>
     public TimeSpan PairPause { get; private set; }
@@ -133,6 +144,7 @@ internal sealed class ProgrammeSettings
         TimeSpan? lead = DirectorSettings.ReadDuration(configuration, PreparationLeadKey, s_minPreparationLead, s_maxPreparationLead, failures);
         TimeSpan? news = DirectorSettings.ReadDuration(configuration, NewsBudgetKey, s_minNewsBudget, s_maxNewsBudget, failures);
         TimeSpan? pairs = DirectorSettings.ReadDuration(configuration, PairsBudgetKey, s_minPairsBudget, s_maxPairsBudget, failures);
+        TimeSpan? podcast = DirectorSettings.ReadDuration(configuration, PodcastBudgetKey, s_minPodcastBudget, s_maxPodcastBudget, failures);
         TimeSpan? runningOrder = DirectorSettings.ReadDuration(configuration, RunningOrderBudgetKey, s_minRunningOrderBudget, s_maxRunningOrderBudget, failures);
         TimeSpan? minimum = DirectorSettings.ReadDuration(configuration, MinimumLengthKey, s_minMinimumLength, s_maxMinimumLength, failures);
         TimeSpan? syncWait = DirectorSettings.ReadDuration(configuration, SyncWaitKey, s_minSyncWait, s_maxSyncWait, failures);
@@ -150,9 +162,9 @@ internal sealed class ProgrammeSettings
             failures.Add($"{SlotTimeKey} must be at or after {OnAirStartKey}, and {SlotTimeKey} + {MinimumLengthKey} at or before {OnAirEndKey}.");
         }
 
-        if (lead is { } l && news is { } n && pairs is { } pb && runningOrder is { } r && l <= n + pb + r)
+        if (lead is { } l && news is { } n && pairs is { } pb && podcast is { } pc && runningOrder is { } r && l <= n + (pb > pc ? pb : pc) + r)
         {
-            failures.Add($"{PreparationLeadKey} must be greater than {NewsBudgetKey} + {PairsBudgetKey} + {RunningOrderBudgetKey}.");
+            failures.Add($"{PreparationLeadKey} must be greater than {NewsBudgetKey} + the larger of {PairsBudgetKey} and {PodcastBudgetKey} + {RunningOrderBudgetKey}.");
         }
 
         // The cross-checks read the other settings only when they are valid; their own validators report them otherwise.
@@ -174,6 +186,12 @@ internal sealed class ProgrammeSettings
             failures.Add($"{PairsBudgetKey} must be greater than {DirectorSettings.CallBudgetKey}.");
         }
 
+        FeedSettings feed = new();
+        if (podcast is { } pc2 && feed.Populate(configuration).Count == 0 && feed.RequestTimeout >= pc2)
+        {
+            failures.Add($"{PodcastBudgetKey} must be greater than {FeedSettings.RequestTimeoutKey}.");
+        }
+
         if (syncWait is { } w && syncPoll is { } p && p >= w)
         {
             failures.Add($"{SyncPollIntervalKey} must be less than {SyncWaitKey}.");
@@ -186,6 +204,7 @@ internal sealed class ProgrammeSettings
         this.NewsBudget = news ?? default;
         this.RunningOrderBudget = runningOrder ?? default;
         this.PairsBudget = pairs ?? default;
+        this.PodcastBudget = podcast ?? default;
         this.MinimumLength = minimum ?? default;
         this.SyncWait = syncWait ?? default;
         this.SyncPollInterval = syncPoll ?? default;

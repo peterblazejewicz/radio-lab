@@ -303,8 +303,8 @@ public sealed class SpeechClientTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// The speech, download, feed and writer clients of the host set no transport timeout of their own: each configured timeout
-    /// runs on the time provider.
+    /// The speech, download, feed, enclosure and writer clients of the host set no transport timeout of their own: each configured
+    /// timeout, and the podcast budget of an enclosure download, runs on the time provider.
     /// </summary>
     [Fact]
     public async Task HttpClient_HostClients_HaveNoTransportTimeoutAsync()
@@ -316,7 +316,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
         // Act
         TimeSpan[] timeouts =
         [
-            .. new[] { SpeechClient.HttpClientName, AudioDownloader.HttpClientName, FetchEtiquette.HttpClientName, WriterAgent.HttpClientName }
+            .. new[] { SpeechClient.HttpClientName, AudioDownloader.HttpClientName, FetchEtiquette.HttpClientName, FetchEtiquette.EnclosureHttpClientName, WriterAgent.HttpClientName }
                 .Select(name => factory.CreateClient(name).Timeout),
         ];
 

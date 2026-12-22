@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Source;
+using LabRadio.Director.Host.Storage;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Support;
@@ -59,6 +61,17 @@ internal static class TestSettings
         return Options.Create(settings);
     }
 
+    /// <summary>Reads the feed list and asserts that it is valid.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="time">The clock of the terms date check.</param>
+    /// <returns>The feed list.</returns>
+    public static IOptions<FeedListSettings> FeedList(IConfiguration configuration, TimeProvider time)
+    {
+        FeedListSettings settings = new();
+        Assert.Empty(settings.Populate(configuration, time));
+        return Options.Create(settings);
+    }
+
     /// <summary>Reads the feed settings; values out of range stay unset, as <c>Populate</c> leaves them.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The settings.</returns>
@@ -67,5 +80,16 @@ internal static class TestSettings
         FeedSettings settings = new();
         settings.Populate(configuration);
         return Options.Create(settings);
+    }
+
+    /// <summary>An item store over a state root with the join window, the feed list and the preparation lead of the valid test configuration.</summary>
+    /// <param name="stateRoot">The state root.</param>
+    /// <param name="time">The clock of the merge and of the suffix of a store renamed aside.</param>
+    /// <param name="logger">The logger of the store.</param>
+    /// <returns>The store.</returns>
+    public static ItemStore CreateItemStore(string stateRoot, TimeProvider time, ILogger<ItemStore> logger)
+    {
+        IConfiguration configuration = Configuration(stateRoot);
+        return new ItemStore(new StateRootPaths(stateRoot), Feed(configuration), FeedList(configuration, time), Programme(configuration), time, logger);
     }
 }

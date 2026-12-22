@@ -113,6 +113,7 @@ public sealed class CommentReferenceScanTests
     /// <summary>A comment that cites a planning or governance document is reported; behaviour text is clean.</summary>
     [Theory]
     [InlineData("/// Temp-file sweep (FR-015, FR-041, research.md R12).", 4)]
+    [InlineData("/// Picks the episode (FR-031, research.md R7).", 3)]
     [InlineData("/// Deletes leftover temp files under the state root at start-up, before any state writer starts.", 0)]
     [InlineData("/// The replay seed of the workstation replay run (quickstart.md §2).", 2)]
     [InlineData("var x = 1; // see SC-004", 1)]

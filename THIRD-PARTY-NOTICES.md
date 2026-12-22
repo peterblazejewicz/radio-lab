@@ -45,6 +45,8 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | Source | Licence or terms | Credit line |
 |---|---|---|
 | Tatoeba sentences and audio | CC BY 2.0 FR or CC0 (sentences); CC BY 4.0 or CC BY-NC 4.0 per recording (audio) | "Tatoeba", the contributor, the audio licence, the sentence-text licence and the public sentence URL; the audio is marked as loudness-normalised |
+| nippon.com English feed (`https://www.nippon.com/list/feed/rss_en`) | reproduction needs approval except as the law allows; restatement is not reproduction; no AI clause | source name and link; items are restated, never reproduced |
+| NHK WORLD RADIO JAPAN English podcast (`https://www3.nhk.or.jp/rj/podcast/rss/english.xml`) | played as-is, unmodified, for private playback (copyright-law private use); the AI clause does not apply; the enclosure is fetched, never re-hosted | show title, credit and the publisher's link on the LAN page |
 | Feed items and podcasts | publisher terms (see `docs/research/lab-radio-research.md` §8) | source name and link |
 
 ## 4. Tools outside the radio's processes
@@ -52,8 +54,9 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | Tool | Licence | Use |
 |---|---|---|
 | llama.cpp (`llama-server`) | MIT | serves the writer model on the GPU board; a separate process, not linked |
-| FFmpeg | LGPL-2.1+ or GPL (by build) | Tatoeba loudness normalisation on the workstation; a separate process; nothing ships |
-| PipeWire `pw-play`, libsndfile | MIT; LGPL-2.1+ | playback child process on the director board; not linked |
+| FFmpeg | LGPL-2.1+ or GPL (by build) | Tatoeba loudness normalisation and the podcast loudness measure, both on the workstation; a separate process; nothing ships |
+| PipeWire `pw-play` | MIT | playback child process on the director board; not shipped |
+| libsndfile (`libsndfile.so.1`) | LGPL-2.1+ | decodes the podcast episode to count its frames (its length); loaded at run time from the system by the director through P/Invoke; not linked at build time, not shipped |
 | Aspire dashboard container `mcr.microsoft.com/dotnet/aspire-dashboard` (dotnet/aspire) | MIT | OTLP trace and log viewer on the workstation (developer tool, `deploy/README.md`); not shipped |
 | reuse-tool 6.3.0 (fsfe/reuse-tool), with its `charset-normalizer` extra (MIT) | GPL-3.0-or-later | `reuse lint` licence check in `scripts/verify.sh`, run with `uvx` on the workstation (developer tool); not shipped |
 | uv and uvx (astral-sh/uv) | MIT OR Apache-2.0 | runs reuse-tool in `scripts/verify.sh` and installs the Spec Kit CLI on the workstation (developer tool); not shipped |

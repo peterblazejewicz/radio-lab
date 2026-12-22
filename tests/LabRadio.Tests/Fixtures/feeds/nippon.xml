@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: The radio-lab contributors
+SPDX-License-Identifier: Apache-2.0
+
+Invented RSS 2.0 news feed for the reader and Select tests; no real feed item. See README.md.
+-->
+<rss version="2.0">
+  <channel>
+    <title>Example Japan Features</title>
+    <link>https://news.example/en/</link>
+    <description>An invented feature feed for tests.</description>
+    <language>en</language>
+    <item>
+      <title>Mountain trains   return
+        to a winter timetable</title>
+      <description>Mountain railways moved to their winter timetable this week,   with fewer trains on the upper lines.</description>
+      <link>https://news.example/en/news/a201</link>
+      <guid>https://news.example/en/news/a201</guid>
+      <pubDate>Mon, 14 Dec 2026 10:00:00 +0900</pubDate>
+    </item>
+    <item>
+      <title>A short guide to winter festivals</title>
+      <description><![CDATA[<p>Lantern and snow festivals across the country, with the dates of each.</p>]]></description>
+      <link>https://news.example/en/guide/a202</link>
+      <guid>https://news.example/en/guide/a202</guid>
+      <pubDate>Sun, 13 Dec 2026 15:30:00 +0900</pubDate>
+    </item>
+    <item>
+      <title>Rice harvest figures for the year</title>
+      <description>The year's rice harvest was close to the ten-year average, figures show.</description>
+      <link>https://news.example/en/data/a203</link>
+      <guid>https://news.example/en/data/a203</guid>
+      <pubDate>Sat, 12 Dec 2026 09:00:00 +0900</pubDate>
+    </item>
+  </channel>
+</rss>

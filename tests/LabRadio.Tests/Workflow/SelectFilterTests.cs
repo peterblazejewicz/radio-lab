@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
@@ -53,6 +54,28 @@ public sealed class SelectFilterTests : IDisposable
         Assert.Equal(kept ? 1 : 0, selected.Items.Count);
     }
 
+    /// <summary>With the wire drop off on the feed, a wire-credited item is kept; with it on, the same item is dropped.</summary>
+    /// <param name="wireDrop">The wire drop setting of the news feed.</param>
+    /// <param name="kept">Whether the item is kept.</param>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task HandleAsync_WireDropSetting_DecidesWhetherWireCopyIsDroppedAsync(bool wireDrop, bool kept)
+    {
+        // Arrange
+        await this.StoreAsync(Item("a", "Ferry service to the islands resumes", "HARBORTON (Kyodo) -- Ferry service resumed on"));
+        SelectExecutor select = TestSelect.Create(
+            this._stateRoot,
+            new FakeTimeProvider(s_now),
+            v => v[FeedListSettings.Key(0, FeedListSettings.WireDropField)] = wireDrop ? "true" : "false");
+
+        // Act
+        SelectedItems selected = await select.HandleAsync(s_start, new FakeWorkflowContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(kept ? 1 : 0, selected.Items.Count);
+    }
+
     /// <summary>A bracketed or dateline credit in the title that names a wire service drops the item.</summary>
     [Theory]
     [InlineData("Port talks resume in the north (AP)", false)]
@@ -79,7 +102,7 @@ public sealed class SelectFilterTests : IDisposable
     {
         // Arrange
         using MemoryStream body = new(FakeFeedServer.Fixture());
-        await new ItemStore(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, FeedReader.Read(body, FeedId, "The Mainichi", s_now.AddHours(-1)).Items, TestContext.Current.CancellationToken);
+        await TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, FeedReader.Read(body, FeedId, "The Mainichi", s_now.AddHours(-1), NullLogger.Instance).Items, TestContext.Current.CancellationToken);
 
         // Act
         SelectedItems selected = await this.SelectAsync();
@@ -107,7 +130,7 @@ public sealed class SelectFilterTests : IDisposable
         Assert.Equal(["First title", "Third title"], selected.Items.Select(i => i.Title));
     }
 
-    /// <summary>Items over <c>Feed:MaxItemAge</c> (36 h) from <c>published_at</c>, else <c>fetched_at</c>, are dropped; at the age they are kept.</summary>
+    /// <summary>Items over the feed's <c>MaxItemAge</c> (36 h) from <c>published_at</c>, else <c>fetched_at</c>, are dropped; at the age they are kept.</summary>
     [Fact]
     public async Task HandleAsync_ItemAge_DropsItemsOverTheLimitAsync()
     {
@@ -300,7 +323,7 @@ public sealed class SelectFilterTests : IDisposable
         new(programmeId, 3, AsRunEvent.Ended, EntryKind.NewsItem, [itemId], s_now.AddDays(-1), s_now.AddDays(-1), outcome, reason);
 
     private Task StoreAsync(params FeedItem[] items) =>
-        new ItemStore(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, items, TestContext.Current.CancellationToken);
+        TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).MergeAsync(FeedId, items, TestContext.Current.CancellationToken);
 
     private Task<SelectedItems> SelectAsync() => this.SelectAsync(s_start);
 

@@ -38,7 +38,7 @@ public sealed class FetchLimitsTests
         rig.Server.Script(from, FeedAnswer.Feed());
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(expected, fetch.Kind.ToString());
@@ -54,7 +54,7 @@ public sealed class FetchLimitsTests
         rig.Server.Script(Feed, FeedAnswer.Redirect(RedirectHop));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Failed, fetch.Kind);
@@ -72,7 +72,7 @@ public sealed class FetchLimitsTests
         rig.Server.Script(Feed, new FeedAnswer(Body: FeedBodies.OfSize(bytes), Gzip: true));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(expected, fetch.Kind.ToString());
@@ -87,7 +87,7 @@ public sealed class FetchLimitsTests
         rig.Server.Script(Robots, FeedAnswer.Text(FakeFeedServer.AllowAll + "#" + new string('x', MaxBodyBytes)));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Disallowed, fetch.Kind);
@@ -105,7 +105,7 @@ public sealed class FetchLimitsTests
         using FeedRig rig = await FeedRig.StartAsync(values => values[RequestTimeoutKey] = "00:00:20");
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Server.Script(Feed, FeedAnswer.Feed() with { HoldBody = release.Task });
-        Task<FeedFetch> fetch = rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
+        Task<FeedFetch> fetch = rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Act
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
@@ -129,7 +129,7 @@ public sealed class FetchLimitsTests
         using FeedRig rig = await FeedRig.StartAsync(values => values[RequestTimeoutKey] = "00:00:20");
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Server.Script(Feed, FeedAnswer.Feed() with { Hold = release.Task });
-        Task<FeedFetch> fetch = rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
+        Task<FeedFetch> fetch = rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Act
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);

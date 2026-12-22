@@ -29,6 +29,7 @@ public sealed class SystemClockScanTests
     [InlineData("var now = DateTimeOffset.Now;", 1)]
     [InlineData("var now = DateTimeOffset.UtcNow;", 1)]
     [InlineData("var now = System.DateTimeOffset.UtcNow.AddDays(1);", 1)]
+    [InlineData("var airDay = DateTimeOffset.UtcNow.Date;", 1)]
     [InlineData("var now = this._time.GetUtcNow();", 0)]
     [InlineData("var now = time.GetLocalNow();", 0)]
     [InlineData("var nowish = DateTimeOffset.NowValue;", 0)]

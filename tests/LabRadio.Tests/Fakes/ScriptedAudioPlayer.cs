@@ -68,7 +68,7 @@ internal sealed class ScriptedAudioPlayer(FakeTimeProvider time, TimeSpan margin
     public Task WaitForBlockedAsync(CancellationToken cancellationToken) => this._blocked.Task.WaitAsync(cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<bool> PlayAsync(string wavPath, double seconds, double volume, TimeSpan leadIn, CancellationToken cancellationToken)
+    public async Task<bool> PlayAsync(string audioPath, double seconds, double volume, TimeSpan leadIn, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         DateTimeOffset started = time.GetUtcNow();
@@ -96,7 +96,7 @@ internal sealed class ScriptedAudioPlayer(FakeTimeProvider time, TimeSpan margin
                 break;
         }
 
-        this._plays.Enqueue(new ScriptedPlay(wavPath, seconds, volume, leadIn, started, time.GetUtcNow(), result));
+        this._plays.Enqueue(new ScriptedPlay(audioPath, seconds, volume, leadIn, started, time.GetUtcNow(), result));
         return result is ScriptedResult.Played or ScriptedResult.PlayedAtLimit;
     }
 }

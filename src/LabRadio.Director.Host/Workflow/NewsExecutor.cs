@@ -22,13 +22,14 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="writer">The writer agent.</param>
 /// <param name="prompt">The frozen prompt.</param>
 /// <param name="health">The model server health wait.</param>
-/// <param name="gate">The restatement gate.</param>
+/// <param name="gateData">The stop list and the alias table of the restatement gate, which is built for the chosen feed.</param>
 /// <param name="gateLog">The gate result log.</param>
 /// <param name="speech">The speech client.</param>
 /// <param name="downloader">The audio downloader.</param>
 /// <param name="phrases">The phrase index.</param>
 /// <param name="lastGood">The last-good-bulletin store and the one fallback function.</param>
 /// <param name="programme">The programme settings.</param>
+/// <param name="feeds">The feed list: the feed of the selected items gives the gate, the attribution and the stored source name.</param>
 /// <param name="writerSettings">The writer settings: the health wait runs in <c>live</c> mode only.</param>
 /// <param name="time">The clock of the news budget and the time stamps.</param>
 /// <param name="logger">The logger.</param>
@@ -37,13 +38,14 @@ internal sealed class NewsExecutor(
     WriterAgent writer,
     WriterPrompt prompt,
     ModelServerHealth health,
-    RestatementGate gate,
+    GateData gateData,
     GateResultLog gateLog,
     SpeechClient speech,
     AudioDownloader downloader,
     PhraseIndex phrases,
     LastGoodBulletinStore lastGood,
     IOptions<ProgrammeSettings> programme,
+    IOptions<FeedListSettings> feeds,
     IOptions<WriterSettings> writerSettings,
     TimeProvider time,
     ILogger<NewsExecutor> logger) : Executor<SelectedItems, SegmentResult>(id)
@@ -56,6 +58,7 @@ internal sealed class NewsExecutor(
 
     private readonly ProgrammeSettings _programme = programme.Value;
     private readonly WriterSettings _writer = writerSettings.Value;
+    private readonly IReadOnlyList<FeedDefinition> _feeds = feeds.Value.Feeds;
 
     /// <inheritdoc/>
     public override async ValueTask<SegmentResult> HandleAsync(SelectedItems message, IWorkflowContext context, CancellationToken cancellationToken = default)
@@ -70,7 +73,7 @@ internal sealed class NewsExecutor(
             {
                 bulletin.Window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
                     ?? throw new InvalidOperationException("No programme window in workflow state.");
-                reason = await this.BuildAsync(message.Items, bulletin, linked.Token).ConfigureAwait(false);
+                reason = await this.BuildAsync(message, bulletin, linked.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (budget.IsCancellationRequested)
             {
@@ -106,8 +109,9 @@ internal sealed class NewsExecutor(
         return result;
     }
 
-    private async Task<SegmentReason?> BuildAsync(IReadOnlyList<FeedItem> items, Bulletin bulletin, CancellationToken cancellationToken)
+    private async Task<SegmentReason?> BuildAsync(SelectedItems selected, Bulletin bulletin, CancellationToken cancellationToken)
     {
+        IReadOnlyList<FeedItem> items = selected.Items;
         PrepareProgramme window = bulletin.Window!;
         if (!window.SpeechReady)
         {
@@ -120,9 +124,18 @@ internal sealed class NewsExecutor(
             return SegmentReason.WriterUnavailable;
         }
 
+        if (items.Count == 0)
+        {
+            return SegmentReason.NoItems;
+        }
+
+        // The selected items come from one feed; its gate forbids that feed's own source name and host.
+        FeedDefinition feed = this._feeds.Single(f => f.Role == FeedRole.News && f.Id == selected.FeedId);
+        RestatementGate gate = new(gateData, feed.SourceName, feed.Url.Host);
+        bulletin.Feed = feed;
         foreach (FeedItem item in items)
         {
-            if (await this.WriteAsync(item, window.ProgrammeId, cancellationToken).ConfigureAwait(false) is not { } text)
+            if (await this.WriteAsync(item, gate, window.ProgrammeId, cancellationToken).ConfigureAwait(false) is not { } text)
             {
                 continue;
             }
@@ -157,10 +170,10 @@ internal sealed class NewsExecutor(
             }
         }
 
-        return bulletin.Items > 0 ? null : items.Count == 0 ? SegmentReason.NoItems : SegmentReason.AllItemsDropped;
+        return bulletin.Items > 0 ? null : SegmentReason.AllItemsDropped;
     }
 
-    private async Task<string?> WriteAsync(FeedItem item, string programmeId, CancellationToken cancellationToken)
+    private async Task<string?> WriteAsync(FeedItem item, RestatementGate gate, string programmeId, CancellationToken cancellationToken)
     {
         WriterReply reply;
         try
@@ -201,7 +214,7 @@ internal sealed class NewsExecutor(
         (EntryKind Kind, string Text)[] lines =
         [
             (EntryKind.DateLine, DateLine.For(bulletin.Window!.StartAt, this._programme.TimeZone)),
-            (EntryKind.Attribution, DateLine.Attribution),
+            (EntryKind.Attribution, DateLine.Attribution(bulletin.Feed!.SourceName)),
         ];
         foreach ((EntryKind kind, string text) in lines)
         {
@@ -237,7 +250,7 @@ internal sealed class NewsExecutor(
                     time.GetUtcNow(),
                     window.ProgrammeId,
                     bulletin.Entries[0].DisplayText,
-                    MainichiFeed.SourceName,
+                    bulletin.Feed!.SourceName,
                     [.. bulletin.Texts],
                     [.. bulletin.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds)],
                     [.. bulletin.Entries]),
@@ -258,6 +271,8 @@ internal sealed class NewsExecutor(
     private sealed class Bulletin
     {
         public PrepareProgramme? Window { get; set; }
+
+        public FeedDefinition? Feed { get; set; }
 
         public List<SegmentEntry> Entries { get; } = [];
 

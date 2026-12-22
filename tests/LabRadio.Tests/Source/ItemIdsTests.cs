@@ -77,4 +77,31 @@ public sealed class ItemIdsTests
         // Assert
         Assert.Equal(expected, id);
     }
+
+    /// <summary>
+    /// The RSS 2.0 id is the trimmed <c>guid</c>, else the link: an absolute http(s) value gets scheme and host in lower case and loses
+    /// its fragment, a <c>guid</c> that is not an http(s) URL stays as it is, and a link that is not an absolute http(s) URL gives no id.
+    /// </summary>
+    [Theory]
+    [InlineData("  HTTPS://News.Example/A/1?Page=2#x  ", "https://news.example/b", "https://news.example/A/1?Page=2")]
+    [InlineData("tag-0001", "https://news.example/b", "tag-0001")]
+    [InlineData("  tag-0001  ", null, "tag-0001")]
+    [InlineData("ftp://news.example/a", "https://news.example/b", "ftp://news.example/a")]
+    [InlineData(null, "https://News.Example/b#y", "https://news.example/b")]
+    [InlineData("   ", " https://news.example/b ", "https://news.example/b")]
+    [InlineData(null, "/b", null)]
+    [InlineData(null, "ftp://news.example/b", null)]
+    [InlineData("", "", null)]
+    [InlineData(null, null, null)]
+    public void Rss_GuidOrLink_GivesTheItemId(string? guidValue, string? link, string? expected)
+    {
+        // Arrange
+        string? source = guidValue;
+
+        // Act
+        string? id = ItemIds.Rss(source, link);
+
+        // Assert
+        Assert.Equal(expected, id);
+    }
 }

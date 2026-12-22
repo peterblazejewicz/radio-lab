@@ -5,7 +5,6 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
-using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Processes;
@@ -120,6 +119,30 @@ internal sealed class PlayoutRig : IDisposable
         return new RunningOrder(ProgrammeId, StartAt, hardOutAt, entries);
     }
 
+    /// <summary>
+    /// A running order with a podcast unit: the ident (unit 0, 3 s); the date line, the attribution and an item (unit 1: 2, 2 and
+    /// <paramref name="itemSeconds"/>); the link and the episode (unit 2: 4 s and <paramref name="episodeSeconds"/>); the sign-off
+    /// (unit 3, 3 s). Every gap 0.5 s except 0 on the last entry; the episode at -12 dB, every other entry at -6 dB.
+    /// </summary>
+    /// <param name="hardOutAt">The hard out.</param>
+    /// <param name="itemSeconds">The length of the news item.</param>
+    /// <param name="episodeSeconds">The length of the episode.</param>
+    /// <returns>The running order.</returns>
+    public static RunningOrder NewsAndPodcast(DateTimeOffset hardOutAt, double itemSeconds, double episodeSeconds) =>
+        new(
+            ProgrammeId,
+            StartAt,
+            hardOutAt,
+            [
+                Entry(0, 0, EntryKind.Ident, 3, 0.5, -6),
+                Entry(1, 1, EntryKind.DateLine, 2, 0.5, -6),
+                Entry(2, 1, EntryKind.Attribution, 2, 0.5, -6),
+                Entry(3, 1, EntryKind.NewsItem, itemSeconds, 0.5, -6),
+                Entry(4, 2, EntryKind.Link, 4, 0.5, -6),
+                Entry(5, 2, EntryKind.Episode, episodeSeconds, 0.5, -12),
+                Entry(6, 3, EntryKind.SignOff, 3, 0, -6),
+            ]);
+
     /// <summary>One running-order entry; its audio key is its index digit 64 times.</summary>
     /// <param name="index">The index.</param>
     /// <param name="unit">The unit.</param>
@@ -138,7 +161,7 @@ internal sealed class PlayoutRig : IDisposable
             gapAfter,
             gainDb,
             "Entry " + index + ".",
-            kind == EntryKind.NewsItem ? MainichiFeed.SourceName : null,
+            kind == EntryKind.NewsItem ? DirectorTestHost.MainichiSourceName : null,
             kind == EntryKind.NewsItem ? ["https://news.example/" + index] : []);
 
     /// <summary>Gets the audio file of an entry in the rig's state root.</summary>

@@ -91,6 +91,46 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
         }
     }
 
+    /// <summary>
+    /// Waits for the next created timer whose due time is not <paramref name="ignore"/>, in creation order, takes it and returns its due
+    /// time; timers with the ignored due time before it, such as request timeouts, are taken and dropped. Fails when
+    /// <paramref name="ending"/> completes first, as work that will create no more timers does.
+    /// </summary>
+    /// <param name="ignore">A due time whose timers are taken and dropped.</param>
+    /// <param name="ending">The task of the work under test.</param>
+    /// <returns>The due time of the timer.</returns>
+    public async Task<TimeSpan> NextTimerAsync(TimeSpan ignore, Task ending)
+    {
+        while (true)
+        {
+            TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
+            lock (this._created)
+            {
+                while (this._created.Count > 0)
+                {
+                    TimeSpan due = this._created[0];
+                    this._created.RemoveAt(0);
+                    if (due != ignore)
+                    {
+                        return due;
+                    }
+                }
+            }
+
+            Assert.False(ending.IsCompleted, "The work ended before its next timer.");
+
+            // A wait on the signal that the ending outran is cancelled, so it takes no release meant for a later wait.
+            using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            Task signalled = this._signal.WaitAsync(stop.Token);
+            if (await Task.WhenAny(signalled, ending).ConfigureAwait(false) != signalled)
+            {
+                await stop.CancelAsync().ConfigureAwait(false);
+            }
+
+            await signalled.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
     /// <summary>Takes the next timer with <paramref name="dueTime"/>, then advances the clock by it.</summary>
     /// <param name="dueTime">The due time.</param>
     /// <returns>A task that completes after the advance.</returns>

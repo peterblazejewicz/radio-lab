@@ -1,0 +1,385 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Source;
+using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Support;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+
+namespace LabRadio.Tests.Source;
+
+/// <summary>Tests for the indexed feed list: per-entry rules, per-role rules and the cross checks at start-up.</summary>
+public sealed class FeedListSettingsTests : IDisposable
+{
+    private const string FeedsKey = "LabRadio:Feeds";
+    private const string Feed0Prefix = "LabRadio:Feeds:0:";
+    private const string Feed1Prefix = "LabRadio:Feeds:1:";
+    private const string Feed2Prefix = "LabRadio:Feeds:2:";
+    private const string Feed0OwnCreditKey = "LabRadio:Feeds:0:OwnCredit";
+    private const string Feed0EnabledKey = "LabRadio:Feeds:0:Enabled";
+    private const string Feed0MaxItemAgeKey = "LabRadio:Feeds:0:MaxItemAge";
+    private const string Feed0IntervalKey = "LabRadio:Feeds:0:Interval";
+    private const string Feed1MaxItemAgeKey = "LabRadio:Feeds:1:MaxItemAge";
+    private const string Feed1IntervalKey = "LabRadio:Feeds:1:Interval";
+    private const string Feed2EnabledKey = "LabRadio:Feeds:2:Enabled";
+    private const string Feed2FetchLeadKey = "LabRadio:Feeds:2:FetchLead";
+    private const string Feed2EnclosureHost0Key = "LabRadio:Feeds:2:EnclosureHosts:0";
+    private const string Feed2TermsCheckedOnKey = "LabRadio:Feeds:2:TermsCheckedOn";
+    private const string RequestTimeoutKey = "LabRadio:Feed:RequestTimeout";
+    private const string PodcastBudgetKey = "LabRadio:Programme:PodcastBudget";
+    private const string PreparationLeadKey = "LabRadio:Programme:PreparationLead";
+    private const int ConfigExitCode = 78;
+    private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
+    private static readonly DateTimeOffset s_lastSecondOfDay = new(2026, 12, 20, 23, 59, 59, TimeSpan.Zero);
+    private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-feed-list-settings-").FullName;
+
+    /// <inheritdoc/>
+    public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
+
+    /// <summary>Each invalid value of a feed entry stops start-up with exit 78 and one line that names the key, never the value.</summary>
+    /// <param name="key">The changed key.</param>
+    /// <param name="value">The invalid value.</param>
+    [Theory]
+    [InlineData("LabRadio:Feeds:0:Id", "Mainichi_EN")]
+    [InlineData("LabRadio:Feeds:0:Id", "abcdefghijklmnopqrstuvwxyz0123456")]
+    [InlineData("LabRadio:Feeds:1:Id", "mainichi-en")]
+    [InlineData("LabRadio:Feeds:0:Url", "http://feed.example/rss")]
+    [InlineData("LabRadio:Feeds:0:Url", "/relative/feed")]
+    [InlineData("LabRadio:Feeds:1:Url", "https://feed.example/other")]
+    [InlineData("LabRadio:Feeds:0:Role", "radio")]
+    [InlineData(Feed0MaxItemAgeKey, "00:59:59")]
+    [InlineData(Feed0MaxItemAgeKey, "7.00:00:01")]
+    [InlineData(Feed0MaxItemAgeKey, "2")]
+    [InlineData(Feed0MaxItemAgeKey, "02:00")]
+    [InlineData(Feed0IntervalKey, "00:29:59")]
+    [InlineData(Feed0IntervalKey, "1.00:00:01")]
+    [InlineData("LabRadio:Feeds:0:WireDrop", "yes")]
+    [InlineData(Feed2FetchLeadKey, "00:04:59")]
+    [InlineData(Feed2FetchLeadKey, "02:00:01")]
+    [InlineData(Feed2EnclosureHost0Key, "https://media.example")]
+    [InlineData(Feed2EnclosureHost0Key, "media.example:443")]
+    [InlineData(Feed2EnclosureHost0Key, "media.example/audio")]
+    [InlineData(Feed2EnclosureHost0Key, "Media.Example")]
+    [InlineData(Feed2EnclosureHost0Key, "127.0.0.1")]
+    [InlineData("LabRadio:Feeds:2:PublisherLink", "http://publisher.example/show")]
+    [InlineData(Feed2TermsCheckedOnKey, "2026/12/13")]
+    public async Task Start_EachInvalidFeedValue_Exits78AndNamesOnlyKeyAsync(string key, string value)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[key] = value;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(key, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>An entry key that is not a whole-number list index in canonical form stops start-up with exit 78 and names the key.</summary>
+    /// <param name="entryKey">The key of the entry, after the list key.</param>
+    [Theory]
+    [InlineData("x")]
+    [InlineData("01")]
+    public async Task Start_EntryIndexNotAListIndex_Exits78AndNamesKeyAsync(string entryKey)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        string key = FeedsKey + ":" + entryKey + ":Url";
+        values[key] = "https://extra.example/rss";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(FeedsKey + ":" + entryKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A news feed with the wire drop on and no own credit stops start-up and names the own-credit key.</summary>
+    [Fact]
+    public async Task Start_WireDropWithoutOwnCredit_Exits78AndNamesKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values.Remove(Feed0OwnCreditKey);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(Feed0OwnCreditKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>The enabled flag set on the first news feed or on the podcast feed stops start-up and names the key, never the value.</summary>
+    /// <param name="key">The enabled key of a feed that must not carry it.</param>
+    [Theory]
+    [InlineData(Feed0EnabledKey)]
+    [InlineData(Feed2EnabledKey)]
+    public async Task Start_EnabledOnOtherFeed_Exits78AndNamesKeyAsync(string key)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[key] = "false";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(key, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("false", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>A podcast fetch lead equal to three request timeouts stops start-up and names the fetch-lead key.</summary>
+    [Fact]
+    public async Task Start_FetchLeadNotAboveThreeRequestTimeouts_Exits78AndNamesKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[RequestTimeoutKey] = "00:02:00";
+        values[PodcastBudgetKey] = "00:02:01";
+        values[PreparationLeadKey] = "00:20:00";
+        values[Feed2FetchLeadKey] = "00:06:00";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(Feed2FetchLeadKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A terms date after today (UTC) stops start-up and names the key, never the value.</summary>
+    [Fact]
+    public async Task Start_TermsCheckedOnAfterToday_Exits78AndNamesKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[Feed2TermsCheckedOnKey] = "2026-12-21";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(
+            values,
+            b => b.Services.AddSingleton<TimeProvider>(new FakeTimeProvider(s_lastSecondOfDay)));
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(Feed2TermsCheckedOnKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("2026-12-21", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>A list with only a podcast feed stops start-up with a line about the list itself, not about one entry.</summary>
+    [Fact]
+    public async Task Start_NoNewsFeed_Exits78AndNamesListAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        Dictionary<string, string?> podcast = Entry(values, Feed2Prefix);
+        RemoveEntry(values, Feed0Prefix);
+        RemoveEntry(values, Feed1Prefix);
+        RemoveEntry(values, Feed2Prefix);
+        AddEntry(values, Feed0Prefix, podcast);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(FeedsKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(FeedsKey + ":", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>A second podcast feed stops start-up and names its role key.</summary>
+    [Fact]
+    public async Task Start_TwoPodcastFeeds_Exits78AndNamesSecondRoleAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        Dictionary<string, string?> second = Entry(values, Feed2Prefix);
+        second["Id"] = "second-podcast";
+        second["Url"] = "https://second-podcast.example/feed.xml";
+        AddEntry(values, "LabRadio:Feeds:3:", second);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains("LabRadio:Feeds:3:Role", Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>Entries 0 and 2 with no entry 1 stop start-up and name the missing entry.</summary>
+    [Fact]
+    public async Task Start_GapInIndices_Exits78AndNamesMissingEntryAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        RemoveEntry(values, Feed1Prefix);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains("LabRadio:Feeds:1", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(Feed0Prefix, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(Feed2Prefix, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>The valid list is read in list order with every field of each role.</summary>
+    [Fact]
+    public async Task Start_ValidList_ReadsFeedsInListOrderAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(s_speech, new FakeAudioPlayer()).ConfigureAwait(true);
+
+        // Act
+        IReadOnlyList<FeedDefinition> feeds = host.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds;
+
+        // Assert
+        Assert.Equal(["mainichi-en", "nippon-en", "radio-podcast-en"], feeds.Select(f => f.Id));
+        FeedDefinition news = feeds[0];
+        Assert.Equal(new Uri("https://feed.example/rss"), news.Url);
+        Assert.Equal("The Mainichi", news.SourceName);
+        Assert.Equal(FeedRole.News, news.Role);
+        Assert.Equal(TimeSpan.FromHours(36), news.MaxItemAge);
+        Assert.Equal(TimeSpan.FromHours(3), news.Interval);
+        Assert.True(news.WireDrop);
+        Assert.Equal("Mainichi", news.OwnCredit);
+        Assert.Null(news.Enabled);
+        FeedDefinition fallback = feeds[1];
+        Assert.False(fallback.WireDrop);
+        Assert.Null(fallback.OwnCredit);
+        Assert.True(fallback.Enabled);
+        FeedDefinition podcast = feeds[2];
+        Assert.Equal(FeedRole.Podcast, podcast.Role);
+        Assert.Equal(new Uri("https://podcast.example/feed.xml"), podcast.Url);
+        Assert.Equal(TimeSpan.FromHours(6), podcast.MaxItemAge);
+        Assert.Null(podcast.Interval);
+        Assert.Null(podcast.Enabled);
+        Assert.Equal(TimeSpan.FromMinutes(30), podcast.FetchLead);
+        Assert.Equal(["media.example"], podcast.EnclosureHosts);
+        Assert.Equal("Example Show", podcast.ShowTitle);
+        Assert.Equal("Example Publisher", podcast.Publisher);
+        Assert.Equal("Example credit line", podcast.Credit);
+        Assert.Equal(new Uri("https://publisher.example/show"), podcast.PublisherLink);
+        Assert.Equal(new DateOnly(2000, 1, 1), podcast.TermsCheckedOn);
+    }
+
+    /// <summary>The podcast feed's interval for the floors and the doubled backoff is one programme day.</summary>
+    [Fact]
+    public void PodcastInterval_PodcastFeed_IsOneProgrammeDay()
+    {
+        // Arrange
+        TimeSpan oneDay = TimeSpan.FromHours(24);
+
+        // Act
+        TimeSpan interval = FeedDefinition.PodcastInterval;
+
+        // Assert
+        Assert.Equal(oneDay, interval);
+    }
+
+    /// <summary>The lower bounds of the feed ranges, a terms date of today (UTC) and an enclosure host equal to the podcast feed host are accepted.</summary>
+    [Fact]
+    public async Task Start_LowerBoundsAndSharedPodcastHost_AreAcceptedAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            new FakeTimeProvider(s_lastSecondOfDay),
+            adjust: v =>
+            {
+                v[Feed0MaxItemAgeKey] = "01:00:00";
+                v[Feed0IntervalKey] = "00:30:00";
+                v[Feed2FetchLeadKey] = "00:05:00";
+                v[Feed2EnclosureHost0Key] = "podcast.example";
+                v[Feed2TermsCheckedOnKey] = "2026-12-20";
+            }).ConfigureAwait(true);
+
+        // Act
+        IReadOnlyList<FeedDefinition> feeds = host.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromHours(1), feeds[0].MaxItemAge);
+        Assert.Equal(TimeSpan.FromMinutes(30), feeds[0].Interval);
+        Assert.Equal(TimeSpan.FromMinutes(5), feeds[2].FetchLead);
+        Assert.Equal(["podcast.example"], feeds[2].EnclosureHosts);
+        Assert.Equal(new DateOnly(2026, 12, 20), feeds[2].TermsCheckedOn);
+    }
+
+    /// <summary>An item age limit with days and hours in the documented form is read as written.</summary>
+    [Fact]
+    public async Task Start_DayAndHourMaxItemAge_IsAcceptedAndReadAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v => v[Feed0MaxItemAgeKey] = "1.02:00:00").ConfigureAwait(true);
+
+        // Act
+        IReadOnlyList<FeedDefinition> feeds = host.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromHours(26), feeds[0].MaxItemAge);
+    }
+
+    /// <summary>The upper bounds of the feed ranges are accepted.</summary>
+    [Fact]
+    public async Task Start_UpperBounds_AreAcceptedAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v =>
+            {
+                v[Feed1MaxItemAgeKey] = "7.00:00:00";
+                v[Feed1IntervalKey] = "1.00:00:00";
+                v[Feed2FetchLeadKey] = "02:00:00";
+            }).ConfigureAwait(true);
+
+        // Act
+        IReadOnlyList<FeedDefinition> feeds = host.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromDays(7), feeds[1].MaxItemAge);
+        Assert.Equal(TimeSpan.FromDays(1), feeds[1].Interval);
+        Assert.Equal(TimeSpan.FromHours(2), feeds[2].FetchLead);
+    }
+
+    /// <summary>Returns the fields of one entry, keyed by the part after the entry prefix.</summary>
+    private static Dictionary<string, string?> Entry(Dictionary<string, string?> values, string prefix) =>
+        values.Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal)).ToDictionary(p => p.Key[prefix.Length..], p => p.Value, StringComparer.Ordinal);
+
+    private static void RemoveEntry(Dictionary<string, string?> values, string prefix)
+    {
+        foreach (string key in values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+        {
+            values.Remove(key);
+        }
+    }
+
+    private static void AddEntry(Dictionary<string, string?> values, string prefix, Dictionary<string, string?> entry)
+    {
+        foreach ((string field, string? value) in entry)
+        {
+            values[prefix + field] = value;
+        }
+    }
+
+    private Dictionary<string, string?> Valid() => DirectorTestHost.ValidConfig(this._stateRoot, s_speech);
+}

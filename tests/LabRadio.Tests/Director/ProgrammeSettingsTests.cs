@@ -26,6 +26,8 @@ public sealed class ProgrammeSettingsTests : IDisposable
     private const string SyncPollIntervalKey = "LabRadio:Clock:SyncPollInterval";
     private const string HealthWaitKey = "LabRadio:Writer:HealthWait";
     private const string CallBudgetKey = "LabRadio:Speech:CallBudget";
+    private const string PodcastBudgetKey = "LabRadio:Programme:PodcastBudget";
+    private const string RequestTimeoutKey = "LabRadio:Feed:RequestTimeout";
     private const int ConfigExitCode = 78;
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-programme-settings-").FullName;
@@ -264,6 +266,49 @@ public sealed class ProgrammeSettingsTests : IDisposable
         // Assert
         Assert.Equal(TimeSpan.FromSeconds(pairsBudgetSeconds), settings.PairsBudget);
         Assert.Equal(TimeSpan.FromSeconds(pairPauseSeconds), settings.PairPause);
+    }
+
+    /// <summary>A podcast budget out of its range, or not above the feed request timeout, stops start-up and names the key, never the value.</summary>
+    /// <param name="value">The invalid podcast budget; the test host's request timeout is 30 s.</param>
+    [Theory]
+    [InlineData("00:00:29")]
+    [InlineData("00:30:01")]
+    [InlineData("00:00:30")]
+    public async Task Start_InvalidPodcastBudget_Exits78AndNamesOnlyKeyAsync(string value)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[PodcastBudgetKey] = value;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(PodcastBudgetKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>The range limits of the podcast budget are accepted and read.</summary>
+    /// <param name="changes">The changed values, <c>key=value</c> pairs separated by <c>;</c>.</param>
+    /// <param name="podcastBudgetSeconds">The expected podcast budget in seconds.</param>
+    [Theory]
+    [InlineData(PodcastBudgetKey + "=00:00:30;" + RequestTimeoutKey + "=00:00:29", 30)]
+    [InlineData(PodcastBudgetKey + "=00:30:00;" + PreparationLeadKey + "=01:00:00", 30 * 60)]
+    public async Task Start_PodcastBudgetLimits_AreAcceptedAndReadAsync(string changes, int podcastBudgetSeconds)
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v => Apply(v, changes)).ConfigureAwait(true);
+
+        // Act
+        ProgrammeSettings settings = host.Services.GetRequiredService<IOptions<ProgrammeSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds(podcastBudgetSeconds), settings.PodcastBudget);
     }
 
     /// <summary>The boundary values of every check are accepted and read.</summary>

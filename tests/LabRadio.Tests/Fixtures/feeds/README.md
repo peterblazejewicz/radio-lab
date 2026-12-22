@@ -1,10 +1,19 @@
 # Feed fixtures
 
-`feed.rdf` is an RSS 1.0 (RDF) feed written by hand for the reader and `Select` tests. Every
-title, lead, place and link is invented; no item comes from a real feed (AGENTS.md L.6, 10.5).
-Links use the reserved `example` domain.
+Every file in this folder is written by hand. Every title, lead, place, link, episode and
+enclosure is invented; no item or episode comes from a real feed (AGENTS.md L.6, 10.5). Links
+and enclosures use the reserved `example` domain. No audio file is committed: the tests generate
+their audio.
 
-Items and what they test:
+| File | Format | Shape it follows |
+|---|---|---|
+| `feed.rdf` | RSS 1.0 (RDF) | the Mainichi English feed |
+| `nippon.xml` | RSS 2.0 | the nippon.com English feed |
+| `podcast.xml` | RSS 2.0 with the iTunes namespace | the NHK podcast feed |
+
+## `feed.rdf`
+
+The reader and `Select` tests use it. Items and what they test:
 
 | Item | Case |
 |---|---|
@@ -21,3 +30,17 @@ Items and what they test:
 | 011 | `rdf:about` differs from `link`: `rdf:about` is the `item_id` |
 
 The channel has a `syn` period of 60 min (`hourly`, frequency 1) and no `ttl`.
+
+## `nippon.xml`
+
+Three items, each with a title, a description, a link, a `guid` equal to the link and a
+`pubDate` with a `+0900` offset. The first item has white space to collapse in the title and the
+description; the second has markup in a CDATA description, which the reader keeps as text. The
+channel has no `ttl` and no `syn` period.
+
+## `podcast.xml`
+
+One episode: a title and a description with white space to collapse, a `pubDate` with a `+0900`
+offset, an `audio/mpeg` enclosure on the enclosure host `media.example` with a `length`, a `guid`
+that is not the enclosure URL, and an `itunes:duration` of `12:34` (754 s). The channel has no
+`ttl` and no `syn` period.

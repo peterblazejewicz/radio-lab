@@ -1,6 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Serialization;
+
 namespace LabRadio.Contracts;
 
 /// <summary>The running order of one programme.</summary>
@@ -16,15 +18,16 @@ public sealed record RunningOrder(
 
 /// <summary>One entry of a running order.</summary>
 /// <param name="Index">0-based, unique.</param>
-/// <param name="Unit">0 ident; 1 date line, attribution and first item; 2.. each further item; last: sign-off.</param>
+/// <param name="Unit">0 ident; then the news units, the pairs unit and the podcast unit that are present, each in order; last: sign-off.</param>
 /// <param name="Kind">The entry kind.</param>
-/// <param name="AudioKey">64 lower-case hexadecimal characters; <c>audio/&lt;audio_key&gt;.wav</c> exists when written.</param>
+/// <param name="AudioKey">64 lower-case hexadecimal characters; <c>audio/&lt;audio_key&gt;.wav</c> exists when written, or <c>episodes/&lt;audio_key&gt;.mp3</c> for an <c>episode</c> entry.</param>
 /// <param name="Seconds">The audio length; greater than 0.</param>
 /// <param name="GapAfter">The entry gap; 0 on the last entry.</param>
 /// <param name="GainDb">The speech gain; at most 0.</param>
 /// <param name="DisplayText">The spoken text.</param>
-/// <param name="Credit">The source name on news entries; else null.</param>
-/// <param name="RefIds">The item ids of a news item; empty otherwise.</param>
+/// <param name="Credit">The source name on news entries, the credit line on pair and episode entries; else null.</param>
+/// <param name="RefIds">The item id of a news item, the pair id of a pair entry or the episode id of an episode; empty otherwise.</param>
+/// <param name="PublisherLink">The link to the publisher on an <c>episode</c> entry; else null and absent on the wire.</param>
 public sealed record RunningOrderEntry(
     int Index,
     int Unit,
@@ -35,7 +38,8 @@ public sealed record RunningOrderEntry(
     double GainDb,
     string DisplayText,
     string? Credit,
-    IReadOnlyList<string> RefIds);
+    IReadOnlyList<string> RefIds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublisherLink = null);
 
 /// <summary>The kind of a running-order entry, or <see cref="Programme"/> on a programme-level as-run record. On the wire each is its snake_case name.</summary>
 public enum EntryKind
@@ -63,4 +67,10 @@ public enum EntryKind
 
     /// <summary>The spoken English sentence of a sentence pair.</summary>
     PairEnglish,
+
+    /// <summary>A spoken link phrase that leads into a unit.</summary>
+    Link,
+
+    /// <summary>A podcast episode.</summary>
+    Episode,
 }

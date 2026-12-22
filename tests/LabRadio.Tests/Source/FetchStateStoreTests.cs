@@ -28,7 +28,7 @@ public sealed class FetchStateStoreTests
 
         // Act
         FetchState? state = await rig.Store.ReadAsync(rig.Host, TestContext.Current.CancellationToken);
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.NotNull(state);
@@ -91,6 +91,33 @@ public sealed class FetchStateStoreTests
         Assert.Equal(new RobotsCache(new DateTimeOffset(2026, 12, 19, 6, 0, 0, TimeSpan.Zero), RobotsStatus.Rules, RobotsBody), state.RobotsGoodRead);
         Assert.Equal(new DateTimeOffset(2026, 12, 20, 5, 0, 0, TimeSpan.Zero), state.RobotsFailedAt);
         Assert.Equal(new DateTimeOffset(2026, 12, 20, 6, 0, 1, TimeSpan.Zero), state.NextRequestAt);
+    }
+
+    /// <summary>A literal host state file with the backoff hold round-trips with it, and the same file without the field reads it as null.</summary>
+    [Fact]
+    public async Task ReadAsync_HostFileWithBackoffUntil_RoundTripsItAndReadsAbsenceAsNullAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        const string WithBackoff = """{"host":"HOST","stop_reason":null,"next_fetch_at":"2026-12-21T06:12:00+00:00","current_interval":1800,"feed_floor":0,"request_day":"2026-12-20","request_count":3,"robots":{"fetched_at":"2026-12-20T06:10:00+00:00","status":"rules","body":"User-agent: *\nAllow: /\n"},"robots_good_read":{"fetched_at":"2026-12-20T06:10:00+00:00","status":"rules","body":"User-agent: *\nAllow: /\n"},"robots_failed_at":null,"next_request_at":"2026-12-20T06:41:30+00:00","backoff_until":"2026-12-20T07:11:00+00:00","validators":{"https://feed.example/rss":{"etag":"\"abc\"","last_modified":null}}}""";
+        const string WithoutBackoff = """{"host":"HOST","stop_reason":null,"next_fetch_at":"2026-12-21T06:12:00+00:00","current_interval":1800,"feed_floor":0,"request_day":"2026-12-20","request_count":3,"robots":{"fetched_at":"2026-12-20T06:10:00+00:00","status":"rules","body":"User-agent: *\nAllow: /\n"},"validators":{}}""";
+        await WriteAsync(rig, WithBackoff.Replace("HOST", rig.Host, StringComparison.Ordinal));
+
+        // Act
+        FetchState? held = await rig.Store.ReadAsync(rig.Host, TestContext.Current.CancellationToken);
+        await rig.Store.WriteAsync(held!, TestContext.Current.CancellationToken);
+        string written = await File.ReadAllTextAsync(Path.Combine(rig.StateRoot, "source", "hosts", rig.Host + ".json"), TestContext.Current.CancellationToken);
+        FetchState? back = await rig.Store.ReadAsync(rig.Host, TestContext.Current.CancellationToken);
+        await WriteAsync(rig, WithoutBackoff.Replace("HOST", rig.Host, StringComparison.Ordinal));
+        FetchState? free = await rig.Store.ReadAsync(rig.Host, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.NotNull(held);
+        Assert.Equal(new DateTimeOffset(2026, 12, 20, 7, 11, 0, TimeSpan.Zero), held.BackoffUntil);
+        Assert.Contains("\"backoff_until\":\"2026-12-20T07:11:00+00:00\"", written, StringComparison.Ordinal);
+        Assert.Equal(held.BackoffUntil, back?.BackoffUntil);
+        Assert.NotNull(free);
+        Assert.Null(free.BackoffUntil);
     }
 
     private static async Task WriteAsync(FeedRig rig, string json)

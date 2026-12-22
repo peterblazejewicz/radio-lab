@@ -4,6 +4,7 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
@@ -11,8 +12,8 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
-/// <c>RunningOrderExecutor</c>: it keeps the news result and the pairs result in workflow state as they arrive, and when both are
-/// there it builds the ident, the news units, the pairs unit and the sign-off into the running order, under
+/// <c>RunningOrderExecutor</c>: it keeps the news, pairs and podcast results in workflow state as they arrive, and when all three
+/// are there it builds the ident, the news units, the pairs unit, the podcast unit and the sign-off into the running order, under
 /// <c>Programme:RunningOrderBudget</c>. Every failure of the build ends as a skipped <see cref="ProgrammeOutcome"/>.
 /// </summary>
 /// <param name="id">The executor id.</param>
@@ -23,6 +24,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="director">The director settings: the segment limit of a phrase-index entry.</param>
 /// <param name="programme">The programme settings.</param>
 /// <param name="playout">The playout settings.</param>
+/// <param name="feeds">The feed list: the show title and publisher of the podcast link.</param>
 /// <param name="time">The clock of the budget.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class RunningOrderExecutor(
@@ -34,6 +36,7 @@ internal sealed class RunningOrderExecutor(
     IOptions<DirectorSettings> director,
     IOptions<ProgrammeSettings> programme,
     IOptions<PlayoutSettings> playout,
+    IOptions<FeedListSettings> feeds,
     TimeProvider time,
     ILogger<RunningOrderExecutor> logger)
     : StatefulExecutor<Slots, SegmentResult>(id, () => Slots.Empty, new StatefulExecutorOptions { StateKey = SlotsKey }, outputTypes: [typeof(ProgrammeOutcome)])
@@ -47,9 +50,13 @@ internal sealed class RunningOrderExecutor(
     /// <summary>The key of the slots in the executor's private workflow state; fixed, so a rename of the class keeps saved state.</summary>
     public const string SlotsKey = "slots";
 
+    /// <summary>The number words of the pairs link, for one to five pairs (policy value).</summary>
+    private static readonly string[] s_numberWords = ["one", "two", "three", "four", "five"];
+
     private readonly DirectorSettings _director = director.Value;
     private readonly ProgrammeSettings _programme = programme.Value;
     private readonly PlayoutSettings _playout = playout.Value;
+    private readonly FeedListSettings _feeds = feeds.Value;
 
     /// <inheritdoc/>
     public override async ValueTask HandleAsync(SegmentResult message, IWorkflowContext context, CancellationToken cancellationToken = default)
@@ -57,19 +64,27 @@ internal sealed class RunningOrderExecutor(
         Slots slots = await this.ReadStateAsync(context, skipCache: false, cancellationToken).ConfigureAwait(false);
         if (slots.Fill(message) is not { } filled)
         {
-            logger.LogWarning("A second {Kind} result was ignored.", message.Kind);
+            if (Enum.IsDefined(message.Kind))
+            {
+                logger.LogWarning("A second {Kind} result was ignored.", message.Kind);
+            }
+            else
+            {
+                logger.LogWarning("A result of kind {Kind} has no slot; it was ignored.", message.Kind);
+            }
+
             return;
         }
 
         await this.QueueStateUpdateAsync(filled, context, cancellationToken).ConfigureAwait(false);
         if (filled.IsFull)
         {
-            ProgrammeOutcome outcome = await this.BuildAsync(filled.News!, filled.Pairs!, context, cancellationToken).ConfigureAwait(false);
+            ProgrammeOutcome outcome = await this.BuildAsync(filled.News!, filled.Pairs!, filled.Podcast!, context, cancellationToken).ConfigureAwait(false);
             await context.YieldOutputAsync(outcome, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private async Task<ProgrammeOutcome> BuildAsync(SegmentResult news, SegmentResult pairs, IWorkflowContext context, CancellationToken cancellationToken)
+    private async Task<ProgrammeOutcome> BuildAsync(SegmentResult news, SegmentResult pairs, SegmentResult podcast, IWorkflowContext context, CancellationToken cancellationToken)
     {
         using CancellationTokenSource budget = new(this._programme.RunningOrderBudget, time);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
@@ -80,7 +95,7 @@ internal sealed class RunningOrderExecutor(
                 ?? throw new InvalidOperationException("No programme window in workflow state.");
 
             // No content is decided before any ident work, so a missing ident cannot change the reason.
-            if (news.Status == SegmentStatus.Omitted && pairs.Status == SegmentStatus.Omitted)
+            if (news.Status == SegmentStatus.Omitted && pairs.Status == SegmentStatus.Omitted && podcast.Status == SegmentStatus.Omitted)
             {
                 return ProgrammeOutcome.Skipped(window.ProgrammeId, AsRunReason.ContentOmitted);
             }
@@ -92,13 +107,21 @@ internal sealed class RunningOrderExecutor(
                 return ProgrammeOutcome.Skipped(window.ProgrammeId, AsRunReason.IdentUnavailable);
             }
 
+            // A segment without entries has no unit, so its link is not rendered.
+            int pairCount = pairs.Entries.Count(e => e.Kind == EntryKind.PairJapanese);
+            IReadOnlyList<SegmentEntry> pairsUnit = pairCount > 0
+                ? await this.WithLinkAsync(PairsLink(pairCount), pairs.Entries, window.SpeechReady, linked.Token).ConfigureAwait(false)
+                : pairs.Entries;
+            IReadOnlyList<SegmentEntry> podcastUnit = podcast.Entries.Count > 0
+                ? await this.WithLinkAsync(this.PodcastLink(), podcast.Entries, window.SpeechReady, linked.Token).ConfigureAwait(false)
+                : podcast.Entries;
             PhraseEntry? signOff = await this.ContinuityAsync(SignOff, window.SpeechReady, linked.Token).ConfigureAwait(false);
             if (signOff is null)
             {
                 logger.LogWarning("No sign-off: it is left out of the running order.");
             }
 
-            RunningOrder order = new(window.ProgrammeId, window.StartAt, window.HardOutAt, this.Entries(ident, news.Entries, pairs.Entries, signOff));
+            RunningOrder order = new(window.ProgrammeId, window.StartAt, window.HardOutAt, this.Entries(ident, news.Entries, pairsUnit, podcastUnit, signOff));
             await store.WriteAsync(order, linked.Token).ConfigureAwait(false);
             return ProgrammeOutcome.Written(window.ProgrammeId);
         }
@@ -111,6 +134,29 @@ internal sealed class RunningOrderExecutor(
             logger.LogError("Running order failed ({Failure}).", ex.GetType().Name);
             return ProgrammeOutcome.Skipped(window?.ProgrammeId ?? string.Empty, AsRunReason.RunningOrderFailed);
         }
+    }
+
+    /// <summary>The pairs link: the count as an English word, the singular form for one pair.</summary>
+    private static string PairsLink(int count) =>
+        $"Now, {s_numberWords[count - 1]} {(count == 1 ? "sentence" : "sentences")} in Japanese.";
+
+    /// <summary>The podcast link from the podcast feed's show title and publisher.</summary>
+    private string PodcastLink()
+    {
+        FeedDefinition feed = this._feeds.Feeds.First(f => f.Role == FeedRole.Podcast);
+        return $"And now, {feed.ShowTitle}, from {feed.Publisher}.";
+    }
+
+    /// <summary>The unit's entries with the link first; a link neither rendered nor in the phrase index is left out.</summary>
+    private async Task<IReadOnlyList<SegmentEntry>> WithLinkAsync(string text, IReadOnlyList<SegmentEntry> entries, bool speechReady, CancellationToken cancellationToken)
+    {
+        if (await this.ContinuityAsync(text, speechReady, cancellationToken).ConfigureAwait(false) is not { } link)
+        {
+            logger.LogWarning("No link \"{Link}\": its unit starts with its content.", text);
+            return entries;
+        }
+
+        return [new SegmentEntry(EntryKind.Link, link.Id, link.Seconds, text, null, []), .. entries];
     }
 
     private async Task<PhraseEntry?> ContinuityAsync(string text, bool speechReady, CancellationToken cancellationToken)
@@ -133,12 +179,12 @@ internal sealed class RunningOrderExecutor(
         return stored;
     }
 
-    private List<RunningOrderEntry> Entries(PhraseEntry ident, IReadOnlyList<SegmentEntry> news, IReadOnlyList<SegmentEntry> pairs, PhraseEntry? signOff)
+    private List<RunningOrderEntry> Entries(PhraseEntry ident, IReadOnlyList<SegmentEntry> news, IReadOnlyList<SegmentEntry> pairs, IReadOnlyList<SegmentEntry> podcast, PhraseEntry? signOff)
     {
         // Unit 0 the ident; then the date line, the attribution and the first item; one unit per further item; one unit for all
-        // pairs; the sign-off last.
-        List<(int Unit, EntryKind Kind, string AudioKey, double Seconds, string Text, string? Credit, IReadOnlyList<string> RefIds)> rows =
-            [(0, EntryKind.Ident, ident.Id, ident.Seconds, Ident, null, [])];
+        // pairs; one unit for the podcast; the sign-off last.
+        List<(int Unit, EntryKind Kind, string AudioKey, double Seconds, string Text, string? Credit, IReadOnlyList<string> RefIds, string? PublisherLink)> rows =
+            [(0, EntryKind.Ident, ident.Id, ident.Seconds, Ident, null, [], null)];
         int unit = 0;
         bool sawItem = false;
         foreach (SegmentEntry entry in news)
@@ -149,18 +195,18 @@ internal sealed class RunningOrderExecutor(
             }
 
             sawItem |= entry.Kind == EntryKind.NewsItem;
-            rows.Add((unit, entry.Kind, entry.AudioKey, entry.Seconds, entry.DisplayText, entry.Credit, entry.RefIds));
+            rows.Add((unit, entry.Kind, entry.AudioKey, entry.Seconds, entry.DisplayText, entry.Credit, entry.RefIds, entry.PublisherLink));
         }
 
-        if (pairs.Count > 0)
+        foreach (IReadOnlyList<SegmentEntry> segment in new[] { pairs, podcast }.Where(s => s.Count > 0))
         {
             unit++;
-            rows.AddRange(pairs.Select(e => (unit, e.Kind, e.AudioKey, e.Seconds, e.DisplayText, e.Credit, e.RefIds)));
+            rows.AddRange(segment.Select(e => (unit, e.Kind, e.AudioKey, e.Seconds, e.DisplayText, e.Credit, e.RefIds, e.PublisherLink)));
         }
 
         if (signOff is not null)
         {
-            rows.Add((unit + 1, EntryKind.SignOff, signOff.Id, signOff.Seconds, SignOff, null, []));
+            rows.Add((unit + 1, EntryKind.SignOff, signOff.Id, signOff.Seconds, SignOff, null, [], null));
         }
 
         // The pair pause between a Japanese sentence and its English one, the entry gap after any other entry, none after the last.
@@ -176,10 +222,16 @@ internal sealed class RunningOrderExecutor(
                 r.Seconds,
                 index == rows.Count - 1 ? 0
                     : r.Kind == EntryKind.PairJapanese && rows[index + 1].Kind == EntryKind.PairEnglish ? pairPause : gap,
-                r.Kind == EntryKind.PairJapanese ? this._playout.TatoebaGainDb : this._playout.SpeechGainDb,
+                r.Kind switch
+                {
+                    EntryKind.PairJapanese => this._playout.TatoebaGainDb,
+                    EntryKind.Episode => this._playout.PodcastGainDb,
+                    _ => this._playout.SpeechGainDb,
+                },
                 r.Text,
                 r.Credit,
-                r.RefIds)),
+                r.RefIds,
+                r.PublisherLink)),
         ];
     }
 }

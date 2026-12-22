@@ -42,7 +42,7 @@ internal sealed class PwPlayPlayer : IAudioPlayer
     }
 
     /// <summary>Plays the lead-in and then the file, within <paramref name="leadIn"/> + <paramref name="seconds"/> + the margin.</summary>
-    /// <param name="wavPath">The audio file.</param>
+    /// <param name="audioPath">The audio file.</param>
     /// <param name="seconds">The length of the audio, from the speech reply.</param>
     /// <param name="volume">The linear volume passed to <c>pw-play --volume</c>.</param>
     /// <param name="leadIn">The length of the silent lead-in; zero plays the audio only.</param>
@@ -51,7 +51,7 @@ internal sealed class PwPlayPlayer : IAudioPlayer
     /// True when every start exited with 0; false when the player cannot start, exits non-zero or outlives the limit
     /// (the sink is unavailable).
     /// </returns>
-    public async Task<bool> PlayAsync(string wavPath, double seconds, double volume, TimeSpan leadIn, CancellationToken cancellationToken)
+    public async Task<bool> PlayAsync(string audioPath, double seconds, double volume, TimeSpan leadIn, CancellationToken cancellationToken)
     {
         using CancellationTokenSource limit = new(leadIn + TimeSpan.FromSeconds(seconds) + this._margin, this._time);
         using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
@@ -65,7 +65,7 @@ internal sealed class PwPlayPlayer : IAudioPlayer
                 return false;
             }
 
-            return await this.RunAsync(wavPath, volumeText, environment, bounded.Token).ConfigureAwait(false);
+            return await this.RunAsync(audioPath, volumeText, environment, bounded.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {

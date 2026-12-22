@@ -3,7 +3,6 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Gate;
-using LabRadio.Director.Host.Source;
 
 namespace LabRadio.Tests.Support;
 
@@ -20,7 +19,7 @@ internal static class TestGate
 
     /// <summary>Creates the gate.</summary>
     /// <returns>The gate.</returns>
-    public static RestatementGate Create() => new(Data, MainichiFeed.SourceName, FeedHost);
+    public static RestatementGate Create() => new(Data, DirectorTestHost.MainichiSourceName, FeedHost);
 
     /// <summary>Checks one brief against its title.</summary>
     /// <param name="text">The brief text.</param>

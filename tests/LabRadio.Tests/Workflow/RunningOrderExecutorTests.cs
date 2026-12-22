@@ -22,7 +22,13 @@ public sealed class RunningOrderExecutorTests
     private static readonly string s_keyC = new('c', 64);
     private static readonly string s_keyD = new('d', 64);
 
+    private static readonly string s_episodeKey = new('9', 64);
+
     private static SegmentResult PairsOmitted { get; } = new(SegmentKind.Pairs, SegmentStatus.Omitted, SegmentReason.NoCandidates, []);
+
+    private static SegmentResult PodcastOmitted { get; } = new(SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.NoEpisode, []);
+
+    private static SegmentResult NewsOmitted { get; } = new(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []);
 
     private static SegmentResult Ready { get; } = new(
         SegmentKind.News,
@@ -43,7 +49,7 @@ public sealed class RunningOrderExecutorTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(values => values["LabRadio:Playback:Gain:Speech"] = "-3");
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
@@ -79,7 +85,7 @@ public sealed class RunningOrderExecutorTests
         await SeedPhraseAsync(rig, SignOffText, s_keyB, 4);
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)));
 
         // Assert
         Assert.Equal(ProgrammeStatus.Written, outcome.Status);
@@ -105,7 +111,7 @@ public sealed class RunningOrderExecutorTests
         await SeedPhraseAsync(rig, SignOffText, s_keyB, 4);
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)));
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
@@ -125,7 +131,7 @@ public sealed class RunningOrderExecutorTests
         await SeedPhraseAsync(rig, SignOffText, s_keyB, 60.001);
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)));
 
         // Assert
         Assert.Equal(ProgrammeStatus.Written, outcome.Status);
@@ -146,7 +152,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.Script(SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady)));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady)));
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
@@ -162,7 +168,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.Script(SpeechStep.Success, SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
 
         // Assert
         Assert.Equal(ProgrammeStatus.Written, outcome.Status);
@@ -182,7 +188,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.Script(SpeechStep.SuccessWithRawSeconds(60.001));
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
 
         // Assert
         Assert.Equal(ProgrammeStatus.Written, outcome.Status);
@@ -200,7 +206,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.Script(SpeechStep.SuccessWithRawSeconds(60.001));
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
@@ -217,7 +223,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.Script(SpeechStep.Success, SpeechStep.SuccessWithRawSeconds(60.001));
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
 
         // Assert
         Assert.Equal(ProgrammeStatus.Written, outcome.Status);
@@ -234,7 +240,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.Script(SpeechStep.Success, SpeechStep.SuccessWithRawSeconds(60.001));
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
 
         // Assert
         Assert.Equal(ProgrammeStatus.Written, outcome.Status);
@@ -253,7 +259,7 @@ public sealed class RunningOrderExecutorTests
         Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile));
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.RunningOrderFailed), outcome);
@@ -276,7 +282,7 @@ public sealed class RunningOrderExecutorTests
         rig.Speech.ScriptAudio(AudioBehaviour.Stall, AudioBehaviour.Stall);
 
         // Act
-        Task<ProgrammeOutcome> run = rig.RunningOrderAsync(Ready, PairsOmitted);
+        Task<ProgrammeOutcome> run = rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted);
         await rig.Speech.WaitForStallAsync(TestContext.Current.CancellationToken);
         rig.Time.Advance(TimeSpan.FromSeconds(7));
         await rig.Speech.WaitForStallAsync(TestContext.Current.CancellationToken);
@@ -299,7 +305,7 @@ public sealed class RunningOrderExecutorTests
         SegmentResult omitted = new(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []);
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(omitted, PairsOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady)));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(omitted, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady)));
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.ContentOmitted), outcome);
@@ -322,7 +328,7 @@ public sealed class RunningOrderExecutorTests
         };
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, context);
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, context);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped(string.Empty, AsRunReason.RunningOrderFailed), outcome);
@@ -338,7 +344,7 @@ public sealed class RunningOrderExecutorTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, new FakeWorkflowContext());
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext());
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped(string.Empty, AsRunReason.RunningOrderFailed), outcome);
@@ -354,7 +360,7 @@ public sealed class RunningOrderExecutorTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         rig.Speech.ScriptAudio(AudioBehaviour.Stall);
         using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        Task<ProgrammeOutcome> run = rig.RunningOrderAsync(Ready, PairsOmitted, cancellationToken: runToken.Token);
+        Task<ProgrammeOutcome> run = rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, cancellationToken: runToken.Token);
         await rig.Speech.WaitForStallAsync(TestContext.Current.CancellationToken);
 
         // Act
@@ -366,9 +372,10 @@ public sealed class RunningOrderExecutorTests
     }
 
     /// <summary>
-    /// News ready and 5 pairs ready: the ident, the news units, one pairs unit with the 10 pair entries in order, then the sign-off;
-    /// the Tatoeba gain on each Japanese entry and the speech gain on every other; the pair pause after each Japanese entry, the entry
-    /// gap after every other, 0 on the last; the ident and sign-off are spoken after the 5 English sentences, one call at a time.
+    /// News ready and 5 pairs ready: the ident, the news units, one pairs unit of the pairs link and the 10 pair entries in order, then
+    /// the sign-off; the Tatoeba gain on each Japanese entry and the speech gain on every other; the pair pause after each Japanese
+    /// entry, the entry gap after every other, 0 on the last; the ident, the pairs link and the sign-off are spoken after the 5 English
+    /// sentences, one call at a time.
     /// </summary>
     [Fact]
     public async Task HandleAsync_NewsAndPairsReady_WritesThePairsUnitAfterTheNewsAsync()
@@ -379,24 +386,24 @@ public sealed class RunningOrderExecutorTests
         SegmentResult pairs = await rig.Create<PairsExecutor>(PairsExecutorId).HandleAsync(Ready, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, pairs);
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, pairs, PodcastOmitted);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
         RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
         EntryKind[] pairKinds = [.. Enumerable.Repeat(new[] { EntryKind.PairJapanese, EntryKind.PairEnglish }, 5).SelectMany(k => k)];
-        Assert.Equal([EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, .. pairKinds, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
-        Assert.Equal([0, 1, 1, 1, 2, .. Enumerable.Repeat(3, 10), 4], order.Entries.Select(e => e.Unit));
-        Assert.Equal([0.5, 0.5, 0.5, 0.5, 0.5, 3, 0.5, 3, 0.5, 3, 0.5, 3, 0.5, 3, 0.5, 0], order.Entries.Select(e => e.GapAfter));
+        Assert.Equal([EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.Link, .. pairKinds, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
+        Assert.Equal([0, 1, 1, 1, 2, .. Enumerable.Repeat(3, 11), 4], order.Entries.Select(e => e.Unit));
+        Assert.Equal([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 3, 0.5, 3, 0.5, 3, 0.5, 3, 0.5, 3, 0.5, 0], order.Entries.Select(e => e.GapAfter));
         Assert.Equal(order.Entries.Select(e => e.Kind == EntryKind.PairJapanese ? -9.0 : -3.0), order.Entries.Select(e => e.GainDb));
         Assert.Equal(["9000002", "9000002", "9000004", "9000004", "9000001", "9000001", "9000005", "9000005", "9000003", "9000003"], order.Entries.Where(e => e.Unit == 3).SelectMany(e => e.RefIds));
-        Assert.Equal(pairs.Entries.Select(e => (e.AudioKey, e.Seconds, e.DisplayText, e.Credit)), order.Entries.Where(e => e.Unit == 3).Select(e => (e.AudioKey, e.Seconds, e.DisplayText, e.Credit)));
+        Assert.Equal(pairs.Entries.Select(e => (e.AudioKey, e.Seconds, e.DisplayText, e.Credit)), order.Entries.Where(e => e.Unit == 3).Skip(1).Select(e => (e.AudioKey, e.Seconds, e.DisplayText, e.Credit)));
         Assert.Equal(
-            ["Placeholder sentence 9000002.", "Placeholder sentence 9000004.", "Placeholder sentence 9000001.", "Placeholder sentence 9000005.", "Placeholder sentence 9000003.", IdentText, SignOffText],
+            ["Placeholder sentence 9000002.", "Placeholder sentence 9000004.", "Placeholder sentence 9000001.", "Placeholder sentence 9000005.", "Placeholder sentence 9000003.", IdentText, "Now, five sentences in Japanese.", SignOffText],
             rig.Speech.Calls.Select(c => c.Text));
     }
 
-    /// <summary>No news, pairs ready or in fallback: the ident, the pairs unit and the sign-off are written, with no skip reason.</summary>
+    /// <summary>No news, pairs ready or in fallback: the ident, the pairs unit (link, pairs) and the sign-off are written, with no skip reason.</summary>
     /// <param name="status">The status of the pairs result.</param>
     [Theory]
     [InlineData(SegmentStatus.Ready)]
@@ -408,7 +415,7 @@ public sealed class RunningOrderExecutorTests
         SegmentResult news = new(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []);
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(news, Pairs(status, 2));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(news, Pairs(status, 2), PodcastOmitted);
 
         // Assert
         Assert.Equal((ProgrammeStatus.Written, null), (outcome.Status, outcome.Reason));
@@ -416,8 +423,8 @@ public sealed class RunningOrderExecutorTests
         EntryKind[] pairKinds = status == SegmentStatus.Ready
             ? [EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.PairJapanese, EntryKind.PairEnglish]
             : [EntryKind.PairJapanese, EntryKind.PairJapanese];
-        Assert.Equal([EntryKind.Ident, .. pairKinds, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
-        Assert.Equal([0, .. pairKinds.Select(_ => 1), 2], order.Entries.Select(e => e.Unit));
+        Assert.Equal([EntryKind.Ident, EntryKind.Link, .. pairKinds, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
+        Assert.Equal([0, 1, .. pairKinds.Select(_ => 1), 2], order.Entries.Select(e => e.Unit));
     }
 
     /// <summary>Both omitted: news and pairs omitted give no running order and <c>content_omitted</c>, with no <c>speak</c>.</summary>
@@ -429,7 +436,7 @@ public sealed class RunningOrderExecutorTests
         SegmentResult news = new(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []);
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(news, PairsOmitted);
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(news, PairsOmitted, PodcastOmitted);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.ContentOmitted), outcome);
@@ -447,7 +454,7 @@ public sealed class RunningOrderExecutorTests
         SegmentResult pairs = new(SegmentKind.Pairs, SegmentStatus.Omitted, SegmentReason.PoolUnavailable, []);
 
         // Act
-        ProgrammeOutcome outcome = await rig.RunningOrderAsync(news, pairs, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)));
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(news, pairs, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)));
 
         // Assert
         Assert.Null(await rig.Services.GetRequiredService<PhraseIndex>().LookupAsync(IdentText, TestContext.Current.CancellationToken));
@@ -462,7 +469,7 @@ public sealed class RunningOrderExecutorTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
 
         // Act
-        await rig.RunningOrderAsync(Ready, Pairs(SegmentStatus.Fallback, 3));
+        await rig.RunningOrderAsync(Ready, Pairs(SegmentStatus.Fallback, 3), PodcastOmitted);
 
         // Assert
         RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
@@ -472,8 +479,130 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal((EntryKind.SignOff, 0.0), (order.Entries[^1].Kind, order.Entries[^1].GapAfter));
     }
 
+    /// <summary>
+    /// Each combination of news, pairs and podcast with at least one not omitted gives its units in order: the ident as unit 0, the
+    /// news units, the pairs unit (link, pairs), the podcast unit (link, episode), the sign-off last; an omitted segment has no unit
+    /// and no link.
+    /// </summary>
+    /// <param name="news">Whether the news is ready; else omitted.</param>
+    /// <param name="pairs">Whether 2 pairs are ready; else omitted.</param>
+    /// <param name="podcast">Whether the podcast is ready; else omitted.</param>
+    /// <param name="kinds">The expected entry kinds.</param>
+    /// <param name="units">The expected unit numbers.</param>
+    [Theory]
+    [InlineData(true, true, true, new[] { EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.Link, EntryKind.Episode, EntryKind.SignOff }, new[] { 0, 1, 1, 1, 2, 3, 3, 3, 3, 3, 4, 4, 5 })]
+    [InlineData(true, true, false, new[] { EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.SignOff }, new[] { 0, 1, 1, 1, 2, 3, 3, 3, 3, 3, 4 })]
+    [InlineData(true, false, true, new[] { EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.Link, EntryKind.Episode, EntryKind.SignOff }, new[] { 0, 1, 1, 1, 2, 3, 3, 4 })]
+    [InlineData(false, true, true, new[] { EntryKind.Ident, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.Link, EntryKind.Episode, EntryKind.SignOff }, new[] { 0, 1, 1, 1, 1, 1, 2, 2, 3 })]
+    [InlineData(true, false, false, new[] { EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.SignOff }, new[] { 0, 1, 1, 1, 2, 3 })]
+    [InlineData(false, true, false, new[] { EntryKind.Ident, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.SignOff }, new[] { 0, 1, 1, 1, 1, 1, 2 })]
+    [InlineData(false, false, true, new[] { EntryKind.Ident, EntryKind.Link, EntryKind.Episode, EntryKind.SignOff }, new[] { 0, 1, 1, 2 })]
+    public async Task HandleAsync_SegmentCombination_WritesTheUnitsInOrderAsync(bool news, bool pairs, bool podcast, EntryKind[] kinds, int[] units)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(
+            news ? Ready : NewsOmitted,
+            pairs ? Pairs(SegmentStatus.Ready, 2) : PairsOmitted,
+            podcast ? Podcast() : PodcastOmitted);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal(kinds, order.Entries.Select(e => e.Kind));
+        Assert.Equal(units, order.Entries.Select(e => e.Unit));
+        Assert.Equal(Enumerable.Range(0, kinds.Length), order.Entries.Select(e => e.Index));
+        string[] links = [.. pairs ? new[] { "Now, two sentences in Japanese." } : [], .. podcast ? new[] { "And now, Example Show, from Example Publisher." } : []];
+        Assert.Equal(links, order.Entries.Where(e => e.Kind == EntryKind.Link).Select(e => e.DisplayText));
+        Assert.Equal([IdentText, .. links, SignOffText], rig.Speech.Calls.Select(c => c.Text));
+    }
+
+    /// <summary>
+    /// News, pairs and podcast all omitted: nothing is yielded after the first two results; the third gives no running order and
+    /// <c>content_omitted</c>, decided before any ident work, so no <c>speak</c> call is made.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_NewsPairsAndPodcastOmitted_SkipsContentOmittedBeforeAnyIdentWorkAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        FakeWorkflowContext context = new(ProgrammeRig.Window());
+        RunningOrderExecutor executor = rig.Create<RunningOrderExecutor>(ProgrammeWorkflow.RunningOrderId);
+        await executor.HandleAsync(NewsOmitted, context, TestContext.Current.CancellationToken);
+        await executor.HandleAsync(PairsOmitted, context, TestContext.Current.CancellationToken);
+        int afterTwo = context.Outputs.Count;
+
+        // Act
+        await executor.HandleAsync(PodcastOmitted, context, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(0, afterTwo);
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.ContentOmitted), Assert.Single(context.Outputs));
+        Assert.Empty(rig.Speech.Calls);
+        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
+    }
+
+    /// <summary>
+    /// The episode entry carries the kind <c>episode</c>, the SHA-256 as audio key, the measured seconds, the podcast gain, the
+    /// display text, the credit, the publisher link and the episode id; a link entry carries the kind <c>link</c>, the speech gain,
+    /// the entry gap, no reference and no credit; each link is the first entry of its unit, and the podcast unit holds one link and
+    /// one episode.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_PodcastReady_WritesTheLinkAndEpisodeEntriesAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
+        {
+            values["LabRadio:Playback:Gain:Speech"] = "-3";
+            values["LabRadio:Playback:Gain:Podcast"] = "-12";
+            values["LabRadio:Programme:EntryGap"] = "00:00:01";
+        });
+
+        // Act
+        await rig.RunningOrderAsync(Ready, Pairs(SegmentStatus.Ready, 1), Podcast());
+
+        // Assert
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        RunningOrderEntry episode = Assert.Single(order.Entries, e => e.Kind == EntryKind.Episode);
+        Assert.Equal((9, 4, s_episodeKey, 659.5, 1.0, -12.0), (episode.Index, episode.Unit, episode.AudioKey, episode.Seconds, episode.GapAfter, episode.GainDb));
+        Assert.Equal(("Example Show: Placeholder episode 1", "Example credit line", "https://publisher.example/show"), (episode.DisplayText, episode.Credit, episode.PublisherLink));
+        Assert.Equal(["https://podcast.example/episodes/1"], episode.RefIds);
+        RunningOrderEntry[] links = [.. order.Entries.Where(e => e.Kind == EntryKind.Link)];
+        Assert.Equal([5, 8], links.Select(e => e.Index));
+        Assert.Equal([3, 4], links.Select(e => e.Unit));
+        Assert.All(links, e => Assert.Equal((-3.0, 1.0, null, null, 0), (e.GainDb, e.GapAfter, e.Credit, e.PublisherLink, e.RefIds.Count)));
+        Assert.All(links, e => Assert.Equal(e.Index, order.Entries.First(o => o.Unit == e.Unit).Index));
+        Assert.Equal([EntryKind.Link, EntryKind.Episode], order.Entries.Where(e => e.Unit == 4).Select(e => e.Kind));
+    }
+
+    /// <summary>A ready podcast with no ident (speech down, not in the phrase index) gives no running order and <c>ident_unavailable</c>.</summary>
+    [Fact]
+    public async Task HandleAsync_PodcastReadyWithoutIdent_SkipsIdentUnavailableAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, Podcast(), new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)));
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
+        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
+    }
+
+    /// <summary>A hand-made ready podcast result of one episode of 659.5 s.</summary>
+    internal static SegmentResult Podcast() =>
+        new(
+            SegmentKind.Podcast,
+            SegmentStatus.Ready,
+            null,
+            [new SegmentEntry(EntryKind.Episode, s_episodeKey, 659.5, "Example Show: Placeholder episode 1", "Example credit line", ["https://podcast.example/episodes/1"], "https://publisher.example/show")]);
+
     /// <summary>A hand-made pairs result of pairs 9000001 up: a Japanese entry per pair, and its English entry when ready.</summary>
-    private static SegmentResult Pairs(SegmentStatus status, int count) =>
+    internal static SegmentResult Pairs(SegmentStatus status, int count) =>
         new(
             SegmentKind.Pairs,
             status,
@@ -488,7 +617,7 @@ public sealed class RunningOrderExecutorTests
                 }),
             ]);
 
-    private static async Task SeedPhraseAsync(ProgrammeRig rig, string text, string id, double seconds)
+    internal static async Task SeedPhraseAsync(ProgrammeRig rig, string text, string id, double seconds)
     {
         string audio = Path.Combine(rig.Host.StateRoot, "audio");
         Directory.CreateDirectory(audio);

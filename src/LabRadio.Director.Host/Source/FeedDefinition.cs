@@ -1,0 +1,75 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+namespace LabRadio.Director.Host.Source;
+
+/// <summary>The role of a configured feed.</summary>
+internal enum FeedRole
+{
+    /// <summary>A feed of news items that the writer restates.</summary>
+    News,
+
+    /// <summary>A feed of podcast episodes, fetched once per programme day.</summary>
+    Podcast,
+}
+
+/// <summary>
+/// One entry of the configured feed list. The fields of the other role are null (or false for the wire drop), so a news
+/// feed has no podcast fields and the podcast feed has no interval, wire drop, own credit or enabled flag.
+/// </summary>
+internal sealed record FeedDefinition
+{
+    /// <summary>
+    /// The interval of the podcast feed for the fetch floors and the doubled backoff: one programme day. The podcast feed
+    /// has no configured interval.
+    /// </summary>
+    public static readonly TimeSpan PodcastInterval = TimeSpan.FromHours(24);
+
+    /// <summary>Gets the feed id, also the folder name under <c>source/</c>.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>Gets the absolute <c>https</c> feed URL; its host is unique among the feeds.</summary>
+    public required Uri Url { get; init; }
+
+    /// <summary>Gets the source name of the attribution and of the gate's forbidden name.</summary>
+    public required string SourceName { get; init; }
+
+    /// <summary>Gets the role of the feed.</summary>
+    public required FeedRole Role { get; init; }
+
+    /// <summary>Gets the age above which an item is not selected; for the podcast feed the episode age limit.</summary>
+    public required TimeSpan MaxItemAge { get; init; }
+
+    /// <summary>Gets the fetch interval of a news feed; null on the podcast feed.</summary>
+    public TimeSpan? Interval { get; init; }
+
+    /// <summary>Gets a value indicating whether a news feed drops wire copy.</summary>
+    public bool WireDrop { get; init; }
+
+    /// <summary>Gets the feed's own credit in a bracketed lead credit; set when <see cref="WireDrop"/> is true.</summary>
+    public string? OwnCredit { get; init; }
+
+    /// <summary>Gets whether the runtime fallback news feed may be selected; null on every other feed.</summary>
+    public bool? Enabled { get; init; }
+
+    /// <summary>Gets the time before the programme day's fetch of the podcast feed; null on a news feed.</summary>
+    public TimeSpan? FetchLead { get; init; }
+
+    /// <summary>Gets the bare lower-case host names an enclosure may be fetched from; empty on a news feed.</summary>
+    public IReadOnlyList<string> EnclosureHosts { get; init; } = [];
+
+    /// <summary>Gets the show title of the podcast feed; null on a news feed.</summary>
+    public string? ShowTitle { get; init; }
+
+    /// <summary>Gets the publisher of the podcast feed; null on a news feed.</summary>
+    public string? Publisher { get; init; }
+
+    /// <summary>Gets the credit line of the podcast feed; null on a news feed.</summary>
+    public string? Credit { get; init; }
+
+    /// <summary>Gets the absolute <c>https</c> publisher link of the podcast feed; null on a news feed.</summary>
+    public Uri? PublisherLink { get; init; }
+
+    /// <summary>Gets the date the publisher's terms were last checked, not after today (UTC); null on a news feed.</summary>
+    public DateOnly? TermsCheckedOn { get; init; }
+}

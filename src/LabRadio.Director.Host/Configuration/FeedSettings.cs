@@ -5,12 +5,12 @@ using System.Globalization;
 
 namespace LabRadio.Director.Host.Configuration;
 
-/// <summary>The feed and fetch settings. Failures name the key, never the value.</summary>
+/// <summary>
+/// The fetch settings of every feed and robots.txt read. Failures name the key, never the value. The feed URL and the item age
+/// limit moved into the feed list: a present old key, whatever its value, stops start-up and names its feed list key.
+/// </summary>
 internal sealed class FeedSettings
 {
-    /// <summary>Configuration key of the feed URL.</summary>
-    public const string UrlKey = "LabRadio:Feed:Url";
-
     /// <summary>Configuration key of the optional info URL of the User-Agent comment.</summary>
     public const string InfoUrlKey = "LabRadio:Feed:InfoUrl";
 
@@ -23,8 +23,14 @@ internal sealed class FeedSettings
     /// <summary>Configuration key of the largest decompressed body of robots.txt and the feed.</summary>
     public const string MaxBodyBytesKey = "LabRadio:Feed:MaxBodyBytes";
 
-    /// <summary>Configuration key of the age above which an item is not selected.</summary>
-    public const string MaxItemAgeKey = "LabRadio:Feed:MaxItemAge";
+    /// <summary>Configuration key of the time an aired item is kept in the item store, so the as-run log joins to it.</summary>
+    public const string JoinWindowKey = "LabRadio:Feed:JoinWindow";
+
+    /// <summary>The removed key of the feed URL, now <c>LabRadio:Feeds:0:Url</c>.</summary>
+    private const string RemovedUrlKey = "LabRadio:Feed:Url";
+
+    /// <summary>The removed key of the item age limit, now <c>LabRadio:Feeds:&lt;n&gt;:MaxItemAge</c>.</summary>
+    private const string RemovedMaxItemAgeKey = "LabRadio:Feed:MaxItemAge";
 
     private const int MinRedirectLimit = 0;
     private const int MaxRedirectLimit = 10;
@@ -33,11 +39,8 @@ internal sealed class FeedSettings
 
     private static readonly TimeSpan s_minRequestTimeout = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan s_maxRequestTimeout = TimeSpan.FromSeconds(120);
-    private static readonly TimeSpan s_minItemAge = TimeSpan.FromHours(1);
-    private static readonly TimeSpan s_maxItemAge = TimeSpan.FromDays(7);
-
-    /// <summary>Gets the absolute <c>https</c> feed URL; set only from configuration.</summary>
-    public Uri Url { get; private set; } = null!;
+    private static readonly TimeSpan s_minJoinWindow = TimeSpan.FromDays(7);
+    private static readonly TimeSpan s_maxJoinWindow = TimeSpan.FromDays(60);
 
     /// <summary>Gets the absolute <c>https</c> info URL, or null when unset (the User-Agent then has no comment).</summary>
     public Uri? InfoUrl { get; private set; }
@@ -51,8 +54,8 @@ internal sealed class FeedSettings
     /// <summary>Gets the largest decompressed body in bytes (524288 to 16777216).</summary>
     public int MaxBodyBytes { get; private set; }
 
-    /// <summary>Gets the age above which an item is not selected (1 h to 7 days).</summary>
-    public TimeSpan MaxItemAge { get; private set; }
+    /// <summary>Gets the time an aired item is kept in the item store (7 to 60 days).</summary>
+    public TimeSpan JoinWindow { get; private set; }
 
     /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>
     /// <param name="configuration">The configuration.</param>
@@ -61,13 +64,14 @@ internal sealed class FeedSettings
     {
         List<string> failures = [];
 
-        if (TryHttps(configuration[UrlKey], out Uri? url))
+        if (configuration[RemovedUrlKey] is not null)
         {
-            this.Url = url;
+            failures.Add($"{RemovedUrlKey} is present, but it was removed; set {FeedListSettings.Key(0, FeedListSettings.UrlField)} instead.");
         }
-        else
+
+        if (configuration[RemovedMaxItemAgeKey] is not null)
         {
-            failures.Add($"{UrlKey} is missing or not an absolute https URL.");
+            failures.Add($"{RemovedMaxItemAgeKey} is present, but it was removed; set {FeedListSettings.FeedsKey}:<n>:{FeedListSettings.MaxItemAgeField} instead.");
         }
 
         string? info = configuration[InfoUrlKey];
@@ -84,7 +88,7 @@ internal sealed class FeedSettings
         }
 
         this.RequestTimeout = DirectorSettings.ReadDuration(configuration, RequestTimeoutKey, s_minRequestTimeout, s_maxRequestTimeout, failures) ?? default;
-        this.MaxItemAge = DirectorSettings.ReadDuration(configuration, MaxItemAgeKey, s_minItemAge, s_maxItemAge, failures) ?? default;
+        this.JoinWindow = DirectorSettings.ReadDuration(configuration, JoinWindowKey, s_minJoinWindow, s_maxJoinWindow, failures) ?? default;
 
         if (TryInt(configuration[RedirectLimitKey], out int redirects) && redirects is >= MinRedirectLimit and <= MaxRedirectLimit)
         {
@@ -107,7 +111,11 @@ internal sealed class FeedSettings
         return failures;
     }
 
-    private static bool TryHttps(string? text, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? url) =>
+    /// <summary>Parses an absolute <c>https</c> URL.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="url">The URL, or null when the text is not one.</param>
+    /// <returns>Whether the text is an absolute <c>https</c> URL.</returns>
+    internal static bool TryHttps(string? text, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? url) =>
         Uri.TryCreate(text, UriKind.Absolute, out url) && url.Scheme == Uri.UriSchemeHttps;
 
     private static bool TryInt(string? text, out int value) =>

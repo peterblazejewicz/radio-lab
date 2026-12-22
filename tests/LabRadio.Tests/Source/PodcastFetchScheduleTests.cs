@@ -1,0 +1,531 @@
+﻿// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Source;
+using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Fetch;
+using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace LabRadio.Tests.Source;
+
+/// <summary>
+/// Tests for the podcast feed's daily fetch in the source service: the fetch time before the preparation start, its jitter, a fetch
+/// that cannot end before the preparation start, and one fetch per programme day. The test programme day runs in UTC with the slot at
+/// 07:00, a preparation lead of 15 min, a fetch lead of 30 min and a request timeout of 30 s. The news feeds of the test feed list are
+/// stopped, so the podcast loop is the only one that waits.
+/// </summary>
+public sealed class PodcastFetchScheduleTests
+{
+    private const string FeedHost = "feed.example";
+    private const string NewsHost = "news.example";
+    private const string PodcastHost = "podcast.example";
+    private const string PodcastFeedId = "radio-podcast-en";
+
+    /// <summary>UTC midnight of the first programme day.</summary>
+    private static readonly DateTimeOffset s_day = new(2026, 12, 15, 0, 0, 0, TimeSpan.Zero);
+    private static readonly TimeSpan s_slot = TimeSpan.FromHours(7);
+    private static readonly TimeSpan s_preparationLead = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan s_fetchLead = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan s_requestTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_oneDay = TimeSpan.FromHours(24);
+
+    /// <summary>The clock-sync wait of the test configuration: the start-up checks bound their probe with a timer of this due time.</summary>
+    private static readonly TimeSpan s_syncWait = TimeSpan.FromMinutes(5);
+
+    /// <summary>The first day's preparation start: 06:45.</summary>
+    private static readonly DateTimeOffset s_prepStart = s_day + s_slot - s_preparationLead;
+
+    /// <summary>The first day's fetch time with the draw 0 (u = −1): 06:12.</summary>
+    private static readonly DateTimeOffset s_earliestFetch = s_prepStart - s_fetchLead - (s_fetchLead / 10);
+
+    private static readonly DateTimeOffset s_start = s_day + TimeSpan.FromHours(6);
+    private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
+
+    /// <summary>With the draw 0.5 (u = 0) and no fetch state, the fetch runs at the preparation start minus the fetch lead: 06:15.</summary>
+    [Fact]
+    public async Task Loop_NoJitter_FetchesAtThePreparationStartMinusTheFetchLeadAsync()
+    {
+        // Arrange
+        DateTimeOffset fetchAt = s_prepStart - s_fetchLead;
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0.5));
+        FeedSourceService service = Service(host);
+        TimeSpan firstWait = await NextWaitAsync(service, time);
+        int before = FeedRequests(server);
+
+        // Act
+        time.Advance(firstWait);
+        TimeSpan nextWait = await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(fetchAt - s_start, firstWait);
+        Assert.Equal(0, before);
+        Assert.Equal(1, FeedRequests(server));
+        Assert.Equal(fetchAt, (await EpisodesAsync(stateRoot)).Single().FetchedAt);
+        Assert.Equal(s_oneDay, nextWait);
+    }
+
+    /// <summary>
+    /// With the draw at its two ends, 0 (u = −1) and its upper limit 1 (u = 1), the fetch runs a tenth of the fetch lead before or after
+    /// the preparation start minus the fetch lead: 06:12 or 06:18.
+    /// </summary>
+    /// <param name="sample">The random draw.</param>
+    /// <param name="sign">The sign of the jitter.</param>
+    [Theory]
+    [InlineData(0.0, -1)]
+    [InlineData(1.0, 1)]
+    public async Task Loop_DrawAtItsEnds_FetchesATenthOfTheLeadAroundTheFetchTimeAsync(double sample, int sign)
+    {
+        // Arrange
+        DateTimeOffset fetchAt = s_prepStart - s_fetchLead + (sign * (s_fetchLead / 10));
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(sample));
+        FeedSourceService service = Service(host);
+        TimeSpan firstWait = await NextWaitAsync(service, time);
+
+        // Act
+        time.Advance(firstWait);
+        await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(fetchAt - s_start, firstWait);
+        Assert.Equal(1, FeedRequests(server));
+        Assert.Equal(fetchAt, (await EpisodesAsync(stateRoot)).Single().FetchedAt);
+    }
+
+    /// <summary>
+    /// A fetch held past the preparation start by a <c>Retry-After</c> hold (the hold ends at 06:50), and a send whose earliest time plus
+    /// the request timeout is not before the preparation start (the <c>Crawl-delay</c> spacing ends at 06:44:30), send 0 requests that
+    /// day; the next fetch is the next day's fetch time. The held attempt is not due and writes nothing, so the stored next fetch stays
+    /// the day's; the late send stores the next day's fetch time.
+    /// </summary>
+    /// <param name="heldByRetryAfter">True for the <c>Retry-After</c> hold, false for the spacing.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Loop_SendCannotEndBeforeThePreparationStart_SendsNoRequestThatDayAsync(bool heldByRetryAfter)
+    {
+        // Arrange
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await SeedAsync(
+            stateRoot,
+            PodcastHost,
+            stopReason: null,
+            nextFetchAt: s_earliestFetch,
+            nextRequestAt: heldByRetryAfter ? null : s_prepStart - s_requestTimeout,
+            backoffUntil: heldByRetryAfter ? s_prepStart + TimeSpan.FromMinutes(5) : null);
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0));
+        FeedSourceService service = Service(host);
+        TimeSpan firstWait = await NextWaitAsync(service, time);
+
+        // Act
+        time.Advance(firstWait);
+        TimeSpan nextWait = await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(s_earliestFetch - s_start, firstWait);
+        Assert.DoesNotContain(server.Requests, r => r.Host == PodcastHost);
+        Assert.Equal(s_oneDay, nextWait);
+        Assert.Equal(heldByRetryAfter ? s_earliestFetch : s_earliestFetch + s_oneDay, (await StateAsync(stateRoot, PodcastHost)).NextFetchAt);
+    }
+
+    /// <summary>
+    /// One fetch per programme day at the fetch time that the provider stored after the day before, also when the draws differ: the
+    /// first day's draw 0 gives 06:12; the provider's draw 0.75 for the second day gives 06:16:30 (u = 0.5), waited in a 24 h step to
+    /// 06:12, when no request is sent, and a 4.5 min step; its draw 0.25 gives 06:13:30 (u = −0.5) on the third day.
+    /// </summary>
+    [Fact]
+    public async Task Loop_TwoProgrammeDays_FetchesOnceADayAtTheStoredFetchTimeAsync()
+    {
+        // Arrange
+        DateTimeOffset secondFetch = s_prepStart + s_oneDay - s_fetchLead + (s_fetchLead / 20);
+        DateTimeOffset thirdFetch = s_prepStart + s_oneDay + s_oneDay - s_fetchLead - (s_fetchLead / 20);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new ScriptedRandom(0.0, 0.75, 0.25));
+        FeedSourceService service = Service(host);
+        time.Advance(await NextWaitAsync(service, time));
+        TimeSpan step = await NextWaitAsync(service, time);
+        int afterFirstDay = FeedRequests(server);
+        time.Advance(step);
+        TimeSpan rest = await NextWaitAsync(service, time);
+        int afterStep = FeedRequests(server);
+
+        // Act
+        time.Advance(rest);
+        TimeSpan thirdWait = await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(1, afterFirstDay);
+        Assert.Equal(s_oneDay, step);
+        Assert.Equal(1, afterStep);
+        Assert.Equal(secondFetch - s_earliestFetch - s_oneDay, rest);
+        Assert.Equal(2, FeedRequests(server));
+        Assert.Equal(thirdFetch - secondFetch, thirdWait);
+    }
+
+    /// <summary>
+    /// A new source service over the same state root, started at 06:20 after the day's fetch at 06:12, reads the stored next fetch as not
+    /// due that day: no request until the next day's fetch time.
+    /// </summary>
+    [Fact]
+    public async Task Loop_RestartAfterTheDaysFetch_FetchesOnlyTheNextDayAsync()
+    {
+        // Arrange
+        TimeSpan restartAfter = TimeSpan.FromMinutes(8);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0), hosted: false);
+        using FeedSourceService first = ActivatorUtilities.CreateInstance<FeedSourceService>(host.Services);
+        await first.StartAsync(TestContext.Current.CancellationToken);
+        time.Advance(await NextWaitAsync(first, time));
+        await NextWaitAsync(first, time);
+        await first.StopAsync(TestContext.Current.CancellationToken);
+        time.Advance(restartAfter);
+        using FeedSourceService second = ActivatorUtilities.CreateInstance<FeedSourceService>(host.Services);
+
+        // Act
+        await second.StartAsync(TestContext.Current.CancellationToken);
+        TimeSpan restartWait = await NextWaitAsync(second, time);
+        int beforeNextDay = FeedRequests(server);
+        time.Advance(restartWait);
+        await NextWaitAsync(second, time);
+        await second.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(s_oneDay - restartAfter, restartWait);
+        Assert.Equal(1, beforeNextDay);
+        Assert.Equal(2, FeedRequests(server));
+    }
+
+    /// <summary>A start at 06:30, inside [fetch time, preparation start) with no attempt that day, fetches at once.</summary>
+    [Fact]
+    public async Task Loop_StartInsideTheFetchWindow_FetchesAtOnceAsync()
+    {
+        // Arrange
+        DateTimeOffset start = s_day + TimeSpan.FromMinutes((6 * 60) + 30);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await SeedAsync(stateRoot, PodcastHost, stopReason: null, nextFetchAt: s_earliestFetch);
+
+        // Act
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0));
+        TimeSpan nextWait = await NextWaitAsync(Service(host), time);
+
+        // Assert
+        Assert.Equal(1, FeedRequests(server));
+        Assert.Equal(start, (await EpisodesAsync(stateRoot)).Single().FetchedAt);
+        Assert.Equal(s_earliestFetch + s_oneDay - start, nextWait);
+    }
+
+    /// <summary>A start at 06:50, after the preparation start, fetches nothing that day and waits for the next day's fetch time.</summary>
+    [Fact]
+    public async Task Loop_StartAfterThePreparationStart_FetchesNothingThatDayAsync()
+    {
+        // Arrange
+        DateTimeOffset start = s_prepStart + TimeSpan.FromMinutes(5);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await SeedAsync(stateRoot, PodcastHost, stopReason: null, nextFetchAt: s_earliestFetch);
+
+        // Act
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0));
+        TimeSpan nextWait = await NextWaitAsync(Service(host), time);
+
+        // Assert
+        Assert.DoesNotContain(server.Requests, r => r.Host == PodcastHost);
+        Assert.Equal(s_earliestFetch + s_oneDay - start, nextWait);
+    }
+
+    /// <summary>
+    /// Near midnight, with the slot at 00:10 and so the preparation start at 23:55 of the day before, a cold start at 23:40 makes no
+    /// attempt for its own local day, whose preparation start has passed, and fetches at once for the next day, whose fetch window it is
+    /// in; the next fetch is the following day's 23:25 (0.5 gives the preparation start minus the fetch lead).
+    /// </summary>
+    [Fact]
+    public async Task Loop_ColdStartInTheNextDaysWindowNearMidnight_FetchesAtOnceAsync()
+    {
+        // Arrange
+        DateTimeOffset start = s_day + TimeSpan.FromMinutes((23 * 60) + 40);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(start);
+        string stateRoot = await StoppedNewsRootAsync();
+
+        // Act
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0.5), change: values =>
+        {
+            values[ProgrammeSettings.OnAirStartKey] = "00:00";
+            values[ProgrammeSettings.SlotTimeKey] = "00:10";
+        });
+        TimeSpan nextWait = await NextWaitAsync(Service(host), time);
+
+        // Assert
+        Assert.Equal(1, FeedRequests(server));
+        Assert.Equal(start, (await EpisodesAsync(stateRoot)).Single().FetchedAt);
+        Assert.Equal(s_oneDay - TimeSpan.FromMinutes(15), nextWait);
+    }
+
+    /// <summary>
+    /// A stored next fetch older than the day's fetch window (written two days ago, before a downtime) is not the day's fetch time: a
+    /// start at 05:00 draws one (0.5 gives 06:15) and fetches then, not at once.
+    /// </summary>
+    [Fact]
+    public async Task Loop_StoredFetchTimeBeforeTheWindow_FetchesAtTheDrawnTimeAsync()
+    {
+        // Arrange
+        DateTimeOffset start = s_day + TimeSpan.FromHours(5);
+        DateTimeOffset fetchAt = s_prepStart - s_fetchLead;
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await SeedAsync(stateRoot, PodcastHost, stopReason: null, nextFetchAt: s_earliestFetch - s_oneDay - s_oneDay);
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0.5));
+        FeedSourceService service = Service(host);
+        TimeSpan firstWait = await NextWaitAsync(service, time);
+        int before = FeedRequests(server);
+
+        // Act
+        time.Advance(firstWait);
+        await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(fetchAt - start, firstWait);
+        Assert.Equal(0, before);
+        Assert.Equal(1, FeedRequests(server));
+        Assert.Equal(fetchAt, (await EpisodesAsync(stateRoot)).Single().FetchedAt);
+    }
+
+    /// <summary>
+    /// After an attempt that throws (an unreadable fetch state) the loop waits for the day's preparation start; when the next day
+    /// starts the state holds the day's old fetch time (06:12), as an attempt that failed before its write leaves it, and the next
+    /// day's fetch runs at its drawn time (0.5 gives 06:15), not at once about 24 h early.
+    /// </summary>
+    [Fact]
+    public async Task Loop_AttemptThrows_FetchesTheNextDayInsideItsWindowAsync()
+    {
+        // Arrange
+        DateTimeOffset nextDayFetch = s_prepStart + s_oneDay - s_fetchLead;
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        string statePath = new StateRootPaths(stateRoot).HostState(PodcastHost);
+        await File.WriteAllTextAsync(statePath, "{ not json", TestContext.Current.CancellationToken);
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0.5));
+        FeedSourceService service = Service(host);
+        TimeSpan toPreparation = await NextWaitAsync(service, time);
+        File.Delete(statePath);
+        await SeedAsync(stateRoot, PodcastHost, stopReason: null, nextFetchAt: s_earliestFetch);
+
+        // Act
+        time.Advance(toPreparation);
+        TimeSpan nextDayWait = await NextWaitAsync(service, time);
+        int beforeNextDay = FeedRequests(server);
+        time.Advance(nextDayWait);
+        await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(s_prepStart - s_start, toPreparation);
+        Assert.Equal(nextDayFetch - s_prepStart, nextDayWait);
+        Assert.Equal(0, beforeNextDay);
+        Assert.Equal(1, FeedRequests(server));
+        Assert.Equal(nextDayFetch, (await EpisodesAsync(stateRoot)).Single().FetchedAt);
+    }
+
+    /// <summary>
+    /// A <c>ttl</c> floor above one day (1500 min) stores the next fetch at the second day's 07:12, after its preparation start: the
+    /// second day is skipped, and the third day's fetch runs inside its window (0 gives 06:12), not at the stored 07:12 of the day
+    /// before.
+    /// </summary>
+    [Fact]
+    public async Task Loop_FloorPastTheNextPreparationStart_SkipsThatDayAndFetchesInsideTheNextWindowAsync()
+    {
+        // Arrange
+        DateTimeOffset thirdDayFetch = s_earliestFetch + s_oneDay + s_oneDay;
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(FakeFeedServer.PodcastPath, FeedAnswer.Text(FeedBodies.Rss(1500)));
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0));
+        FeedSourceService service = Service(host);
+        time.Advance(await NextWaitAsync(service, time));
+        TimeSpan firstStep = await NextWaitAsync(service, time);
+        DateTimeOffset stored = (await StateAsync(stateRoot, PodcastHost)).NextFetchAt;
+        time.Advance(firstStep);
+        TimeSpan secondStep = await NextWaitAsync(service, time);
+        int beforeThirdDay = FeedRequests(server);
+
+        // Act
+        time.Advance(secondStep);
+        await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(s_earliestFetch + TimeSpan.FromMinutes(1500), stored);
+        Assert.Equal(s_oneDay, firstStep);
+        Assert.Equal(thirdDayFetch - s_earliestFetch - s_oneDay, secondStep);
+        Assert.Equal(1, beforeThirdDay);
+        Assert.Equal(2, FeedRequests(server));
+    }
+
+    /// <summary>
+    /// An attempt that throws (a fetch state that does not parse) is logged, sends no request and waits for the day's preparation start
+    /// before the next day.
+    /// </summary>
+    [Fact]
+    public async Task Loop_UnreadableFetchState_LogsAndWaitsForThePreparationStartAsync()
+    {
+        // Arrange
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await File.WriteAllTextAsync(new StateRootPaths(stateRoot).HostState(PodcastHost), "{ not json", TestContext.Current.CancellationToken);
+
+        // Act
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0));
+        TimeSpan wait = await NextWaitAsync(Service(host), time);
+
+        // Assert
+        Assert.Equal(s_prepStart - s_start, wait);
+        Assert.Contains(host.Logs.Messages, m => m.StartsWith("Podcast feed attempt failed (JsonException)", StringComparison.Ordinal));
+        Assert.DoesNotContain(server.Requests, r => r.Host == PodcastHost);
+    }
+
+    /// <summary>
+    /// A 403 on the podcast feed stops the source and ends the podcast loop: the service ends, as its stopped news loops do, with no
+    /// wait for a next day.
+    /// </summary>
+    [Fact]
+    public async Task Loop_FeedStopped_EndsTheLoopAsync()
+    {
+        // Arrange
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(FakeFeedServer.PodcastPath, FeedAnswer.Status(403));
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0));
+        FeedSourceService service = Service(host);
+        time.Advance(await NextWaitAsync(service, time));
+
+        // Act
+        Task<TimeSpan> nextWait = NextWaitAsync(service, time);
+        await Task.WhenAny(service.ExecuteTask!, nextWait);
+
+        // Assert
+        Assert.True(service.ExecuteTask!.IsCompletedSuccessfully, "The podcast loop went on after the stop.");
+        Assert.Equal(1, FeedRequests(server));
+        Assert.Equal("http_403", (await StateAsync(stateRoot, PodcastHost)).StopReason);
+    }
+
+    /// <summary>The podcast feed requests sent so far.</summary>
+    private static int FeedRequests(FakeFeedServer server) =>
+        server.Requests.Count(r => r.Host == PodcastHost && r.Path == FakeFeedServer.PodcastPath);
+
+    private static FeedSourceService Service(DirectorTestHost host) =>
+        host.Services.GetServices<IHostedService>().OfType<FeedSourceService>().Single();
+
+    /// <summary>
+    /// The due time of the next wait of the service's loops, request timeouts skipped; fails when the service ends first, as a service
+    /// with no podcast loop does once its stopped news feeds end.
+    /// </summary>
+    private static Task<TimeSpan> NextWaitAsync(FeedSourceService service, TrackingTimeProvider time) =>
+        time.NextTimerAsync(s_requestTimeout, service.ExecuteTask!);
+
+    private static async Task<IReadOnlyList<EpisodeRecord>> EpisodesAsync(string stateRoot)
+    {
+        using EpisodeStore store = new(new StateRootPaths(stateRoot), NullLogger<EpisodeStore>.Instance);
+        return await store.ReadAsync(PodcastFeedId, TestContext.Current.CancellationToken).ConfigureAwait(false) ?? throw new InvalidOperationException("The episode store is unreadable.");
+    }
+
+    private static async Task<FetchState> StateAsync(string stateRoot, string host) =>
+        await new FetchStateStore(new StateRootPaths(stateRoot)).ReadAsync(host, TestContext.Current.CancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("No fetch state was written.");
+
+    /// <summary>A fresh state root whose two news feed hosts are stopped, so their loops end with no request.</summary>
+    private static async Task<string> StoppedNewsRootAsync()
+    {
+        string stateRoot = Directory.CreateTempSubdirectory("labradio-podcast-").FullName;
+        await SeedAsync(stateRoot, FeedHost, StopReasons.Http451, s_start).ConfigureAwait(false);
+        await SeedAsync(stateRoot, NewsHost, StopReasons.Http451, s_start).ConfigureAwait(false);
+        return stateRoot;
+    }
+
+    private static Task SeedAsync(string stateRoot, string host, string? stopReason, DateTimeOffset nextFetchAt, DateTimeOffset? nextRequestAt = null, DateTimeOffset? backoffUntil = null)
+    {
+        FetchState state = new(
+            host,
+            stopReason,
+            nextFetchAt,
+            CurrentInterval: FeedDefinition.PodcastInterval.TotalSeconds,
+            FeedFloor: 0,
+            RequestDay: DateOnly.FromDateTime(s_day.UtcDateTime),
+            RequestCount: 0,
+            Robots: null,
+            Validators: new Dictionary<string, FeedValidators>(StringComparer.Ordinal),
+            NextRequestAt: nextRequestAt,
+            BackoffUntil: backoffUntil);
+        return new FetchStateStore(new StateRootPaths(stateRoot)).WriteAsync(state, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Starts a director host with the source service and the test feed list, the podcast feed at its fixture path on its own host,
+    /// every feed host routed to the fake server, and the given source of the jitter; takes the start-up checks' clock-sync timer, so
+    /// the next timer is one of the source service. With <paramref name="hosted"/> false the host runs no source service, so a test
+    /// starts and stops its own instances; <paramref name="change"/> changes the configuration values.
+    /// </summary>
+    private static async Task<DirectorTestHost> StartAsync(FakeFeedServer server, TrackingTimeProvider time, string stateRoot, Random random, bool hosted = true, Action<Dictionary<string, string?>>? change = null)
+    {
+        Dictionary<string, string?> values = DirectorTestHost.ValidConfig(stateRoot, s_speech);
+        values[FeedListSettings.Key(2, FeedListSettings.UrlField)] = new UriBuilder(Uri.UriSchemeHttps, PodcastHost) { Path = FakeFeedServer.PodcastPath }.Uri.ToString();
+        change?.Invoke(values);
+        DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, builder =>
+        {
+            server.PinFeedClient(builder.Services);
+            server.RouteFeedClient(builder.Services);
+            if (hosted)
+            {
+                builder.Services.AddFeedSourceService();
+            }
+
+            builder.Services.AddSingleton(sp => new FetchEtiquetteRegistry(
+                sp.GetRequiredService<IOptions<FeedListSettings>>(),
+                sp.GetRequiredService<IHttpClientFactory>(),
+                sp.GetRequiredService<FetchStateStore>(),
+                sp.GetRequiredService<IOptions<FeedSettings>>(),
+                sp.GetRequiredService<IOptions<ProgrammeSettings>>(),
+                sp.GetRequiredService<ProgrammeClock>(),
+                sp.GetRequiredService<TimeProvider>(),
+                random,
+                sp.GetRequiredService<ILogger<FetchEtiquette>>()));
+        }).ConfigureAwait(false);
+        await time.WaitForTimerAsync(s_syncWait).ConfigureAwait(false);
+        return host;
+    }
+
+    /// <summary>A <see cref="Random"/> whose draws follow a script; after its end the last value repeats.</summary>
+    /// <param name="values">The draws in order, each in [0, 1).</param>
+    private sealed class ScriptedRandom(params double[] values) : Random
+    {
+        private int _next;
+
+        /// <inheritdoc/>
+        public override double NextDouble() => this.Sample();
+
+        /// <inheritdoc/>
+        protected override double Sample() => values[Math.Min(Interlocked.Increment(ref this._next), values.Length) - 1];
+    }
+}

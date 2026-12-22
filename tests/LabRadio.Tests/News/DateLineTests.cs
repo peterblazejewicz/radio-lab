@@ -36,9 +36,9 @@ public sealed class DateLineTests
     public void Attribution_Pinned_IsFromTheMainichi()
     {
         // Arrange & Act
-        const string Attribution = DateLine.Attribution;
+        string attribution = DateLine.Attribution("The Mainichi");
 
         // Assert
-        Assert.Equal("From The Mainichi.", Attribution);
+        Assert.Equal("From The Mainichi.", attribution);
     }
 }

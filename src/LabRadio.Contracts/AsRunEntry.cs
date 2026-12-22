@@ -89,6 +89,6 @@ public enum AsRunReason
     /// <summary>Entry level: the player failed.</summary>
     PlayerFailed,
 
-    /// <summary>Programme level: the news and the pairs segments were both omitted.</summary>
+    /// <summary>Programme level: the news, pairs and podcast segments were all omitted.</summary>
     ContentOmitted,
 }

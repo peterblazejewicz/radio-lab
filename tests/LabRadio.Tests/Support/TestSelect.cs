@@ -16,17 +16,18 @@ internal static class TestSelect
     /// <summary>Creates the executor.</summary>
     /// <param name="stateRoot">The state root.</param>
     /// <param name="time">The clock.</param>
+    /// <param name="change">Changes to the configuration values.</param>
     /// <returns>The executor.</returns>
-    public static SelectExecutor Create(string stateRoot, TimeProvider time)
+    public static SelectExecutor Create(string stateRoot, TimeProvider time, Action<Dictionary<string, string?>>? change = null)
     {
         StateRootPaths paths = new(stateRoot);
         return new SelectExecutor(
             "select",
-            new ItemStore(paths, time, NullLogger<ItemStore>.Instance),
+            TestSettings.CreateItemStore(stateRoot, time, NullLogger<ItemStore>.Instance),
             GateData.LoadWireCredits(),
             new AsRunReader(paths, NullLogger<AsRunReader>.Instance),
             new FetchStateStore(paths),
-            TestSettings.Feed(TestSettings.Configuration(stateRoot)),
+            TestSettings.FeedList(TestSettings.Configuration(stateRoot, change: change), time),
             time,
             NullLogger<SelectExecutor>.Instance);
     }

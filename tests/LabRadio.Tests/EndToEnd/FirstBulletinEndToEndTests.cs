@@ -5,7 +5,6 @@ using System.Net;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
-using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
@@ -40,7 +39,7 @@ public sealed class FirstBulletinEndToEndTests
             time,
             adjust: values =>
             {
-                values[FeedSettings.UrlKey] = feed.FeedUrl.ToString();
+                DirectorTestHost.ServeOnlyFirstFeed(values, feed.FeedUrl);
                 values[WriterSettings.BaseUrlKey] = model.BaseUrl.ToString();
             },
             configure: builder =>
@@ -50,7 +49,7 @@ public sealed class FirstBulletinEndToEndTests
                 builder.Services.AddSingleton<IAudioPlayer>(sp => new ScriptedAudioPlayer(time, TimeSpan.FromSeconds(5)));
             });
         StateRootPaths paths = new(host.StateRoot);
-        await Eventually.HoldsAsync(() => File.Exists(paths.Items(MainichiFeed.FeedId)));
+        await Eventually.HoldsAsync(() => File.Exists(paths.Items(DirectorTestHost.MainichiFeedId)));
         AsRunReader reader = host.Services.GetRequiredService<AsRunReader>();
         RunningOrderStore orders = host.Services.GetRequiredService<RunningOrderStore>();
 

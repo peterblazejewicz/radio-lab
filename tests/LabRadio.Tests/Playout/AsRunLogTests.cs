@@ -239,6 +239,30 @@ public sealed class AsRunLogTests : IDisposable
     }
 
     /// <summary>
+    /// The aired episodes are the ref ids of <c>ended</c> <c>played</c> <c>episode</c> records under scheduled programmes; a development
+    /// run's record, a <c>skipped</c> or <c>failed</c> record, a <c>link</c> record and a <c>news_item</c> record are not in it.
+    /// </summary>
+    [Fact]
+    public async Task AiredEpisodeIds_MixedRecords_HoldsScheduledPlayedEpisodesOnlyAsync()
+    {
+        // Arrange
+        await this.WriteLinesAsync(
+            Line("2026-12-15", "episode", "https://podcast.example/episodes/1", "played", null),
+            Line("2026-12-16", "episode", "https://podcast.example/episodes/2", "played", null),
+            Line("2026-12-16.1", "episode", "https://podcast.example/episodes/3", "played", null),
+            Line("2026-12-16", "episode", "https://podcast.example/episodes/4", "skipped", "hard_out"),
+            Line("2026-12-16", "episode", "https://podcast.example/episodes/5", "failed", "player_failed"),
+            Line("2026-12-16", "link", "https://podcast.example/episodes/6", "played", null),
+            Line("2026-12-16", "news_item", "https://podcast.example/episodes/7", "played", null));
+
+        // Act
+        IReadOnlySet<string> aired = this._reader.AiredEpisodeIds();
+
+        // Assert
+        Assert.Equal(["https://podcast.example/episodes/1", "https://podcast.example/episodes/2"], aired.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
     /// Pair airings count the <c>ended</c> <c>played</c> <c>pair_japanese</c> records per pair id: under scheduled programmes only, or
     /// under every run; a <c>pair_english</c> record of the same pair and a <c>skipped</c> or <c>failed</c> record are not counted.
     /// </summary>
