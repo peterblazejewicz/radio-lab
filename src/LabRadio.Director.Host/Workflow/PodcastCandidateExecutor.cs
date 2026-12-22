@@ -72,7 +72,7 @@ internal sealed class PodcastCandidateExecutor(
             logger.LogWarning("{Key} expired.", ProgrammeSettings.PodcastBudgetKey);
             result = Omitted(SegmentReason.BudgetExhausted);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError("Podcast candidate failed ({Failure}).", ex.GetType().Name);
             result = Omitted(SegmentReason.ExecutorFailed);

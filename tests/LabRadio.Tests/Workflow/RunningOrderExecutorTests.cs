@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -368,6 +369,44 @@ public sealed class RunningOrderExecutorTests
 
         // Assert
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
+    }
+
+    /// <summary>A failure that is not a cancellation, raised after the run token is cancelled, propagates; no outcome and no running order.</summary>
+    [Fact]
+    public async Task HandleAsync_RunTokenCancelledThenOtherFailure_ThrowsWithoutResultAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        FakeWorkflowContext context = new(ProgrammeRig.Window()) { ReadFailure = new IOException() };
+        using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        await runToken.CancelAsync();
+
+        // Act
+        Task<ProgrammeOutcome> run = rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, context, runToken.Token);
+
+        // Assert
+        await Assert.ThrowsAsync<IOException>(() => run);
+        Assert.Empty(context.Outputs);
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
+    }
+
+    /// <summary>A fault of a continuity render that arrives after the run token is cancelled propagates; the phrase index is not tried.</summary>
+    [Fact]
+    public async Task HandleAsync_RunTokenCancelledThenRenderFails_ThrowsWithoutResultAsync()
+    {
+        // Arrange
+        using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: builder =>
+            builder.Services.AddHttpClient(SpeechClient.HttpClientName).AddHttpMessageHandler(() => new CancelThenThrowHandler(runToken, new IOException())));
+        FakeWorkflowContext context = new(ProgrammeRig.Window());
+
+        // Act
+        Task<ProgrammeOutcome> run = rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, context, runToken.Token);
+
+        // Assert
+        await Assert.ThrowsAsync<IOException>(() => run);
+        Assert.Empty(context.Outputs);
         Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
     }
 
@@ -751,5 +790,15 @@ public sealed class RunningOrderExecutorTests
         Directory.CreateDirectory(audio);
         await File.WriteAllBytesAsync(Path.Combine(audio, id + ".wav"), FakeSpeechServer.BuildWav(12000), TestContext.Current.CancellationToken).ConfigureAwait(false);
         await rig.Services.GetRequiredService<PhraseIndex>().UpdateAsync(text, id, seconds, TestContext.Current.CancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Cancels a token source and then throws a given exception on every request, before sending: a fault that arrives after the cancellation.</summary>
+    private sealed class CancelThenThrowHandler(CancellationTokenSource source, Exception fault) : DelegatingHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await source.CancelAsync().ConfigureAwait(false);
+            throw fault;
+        }
     }
 }

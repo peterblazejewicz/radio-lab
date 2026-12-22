@@ -149,6 +149,24 @@ public sealed class PairsExecutorTests
         Assert.Empty(rig.Speech.Calls);
     }
 
+    /// <summary>A failure that is not a cancellation, raised after the run token is cancelled, propagates; no result and no result line.</summary>
+    [Fact]
+    public async Task HandleAsync_RunTokenCancelledThenOtherFailure_ThrowsWithoutResultAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        FakeWorkflowContext context = new(ProgrammeRig.Window()) { ReadFailure = new IOException() };
+        using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        await runToken.CancelAsync();
+
+        // Act
+        Task<SegmentResult> run = rig.Create<PairsExecutor>(PairsExecutorId).HandleAsync(s_newsOmitted, context, runToken.Token).AsTask();
+
+        // Assert
+        await Assert.ThrowsAsync<IOException>(() => run);
+        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith("Pairs segment ", StringComparison.Ordinal));
+    }
+
     /// <summary>
     /// The pairs budget ends while the programme window is still being read, before any pair is chosen: <c>omitted</c>,
     /// <c>budget_exhausted</c>, no entries and no <c>speak</c>.

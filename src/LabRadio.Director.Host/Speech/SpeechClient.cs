@@ -70,7 +70,7 @@ internal sealed class SpeechClient
     /// <summary>Asks the speech agent to render a text.</summary>
     /// <param name="text">The text to read.</param>
     /// <param name="cancellationToken">The caller's token; its cancellation is not retried.</param>
-    /// <returns>The outcome; transport faults and agent failures are results, not exceptions.</returns>
+    /// <returns>The outcome; while the caller's token is not cancelled, transport faults and agent failures are results, not exceptions.</returns>
     public async Task<SpeechCallResult> SpeakAsync(string text, CancellationToken cancellationToken)
     {
         string key = BuildKey(text);
@@ -100,7 +100,7 @@ internal sealed class SpeechClient
             {
                 return new SpeechCallResult(SpeechCallStatus.Error, Detail: "a2a_" + ex.ErrorCode);
             }
-            catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException)
             {
                 if (attempt == 2 || budget.IsCancellationRequested)
                 {

@@ -14,7 +14,8 @@ namespace LabRadio.Director.Host.Workflow;
 /// <summary>
 /// <c>RunningOrderExecutor</c>: it keeps the news, pairs and podcast results in workflow state as they arrive, and when all three
 /// are there it builds the ident, the news units, the pairs unit, the podcast unit and the sign-off into the running order, under
-/// <c>Programme:RunningOrderBudget</c>. Every failure of the build ends as a skipped <see cref="ProgrammeOutcome"/>.
+/// <c>Programme:RunningOrderBudget</c>. Every failure of the build ends as a skipped <see cref="ProgrammeOutcome"/>; once the run
+/// token is cancelled, a failure propagates and no outcome is yielded.
 /// </summary>
 /// <param name="id">The executor id.</param>
 /// <param name="speech">The speech client.</param>
@@ -125,11 +126,7 @@ internal sealed class RunningOrderExecutor(
             await store.WriteAsync(order, linked.Token).ConfigureAwait(false);
             return ProgrammeOutcome.Written(window.ProgrammeId);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !budget.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError("Running order failed ({Failure}).", ex.GetType().Name);
             return ProgrammeOutcome.Skipped(window?.ProgrammeId ?? string.Empty, AsRunReason.RunningOrderFailed);
@@ -195,7 +192,7 @@ internal sealed class RunningOrderExecutor(
         {
             return await SpeechRendering.RenderAsync(speech, downloader, text, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning("Rendering of \"{Text}\" failed ({Failure}); the phrase index is tried.", text, ex.GetType().Name);
             return null;
