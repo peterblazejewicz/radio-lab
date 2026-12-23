@@ -7,7 +7,7 @@ One origin, the director host (FR-017). Routes, their credential and their repli
 |---|---|---|
 | `GET /page/sign-in` | none | 200 sign-in form (no secret) |
 | `POST /page/sign-in` | none; body `application/x-www-form-urlencoded`, field `token` | 303 to `/page` with `Set-Cookie`; 401 form "Sign-in failed." (wrong or missing token, a token in the query only); 429 the same form over the rate limit |
-| `GET /page` | sign-in cookie | 200 page; 302 to `/page/sign-in` without a valid cookie |
+| `GET /page` | sign-in cookie | 200 page; 302 to `/page/sign-in` without a valid cookie (the framework's `?ReturnUrl=%2Fpage` query is kept; sign-in always answers 303 to `/page`) |
 | `GET /page/audio/{key}` | sign-in cookie | 200 `audio/wav` (range requests allowed); 401 without a valid cookie; 404 for any key that is not a speech or Tatoeba entry of the current programme, or whose file is missing |
 
 ## Cookie (FR-018, FR-020)

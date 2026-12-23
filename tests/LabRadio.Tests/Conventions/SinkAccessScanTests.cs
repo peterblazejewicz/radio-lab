@@ -56,6 +56,9 @@ public sealed class SinkAccessScanTests
     [InlineData("src/LabRadio.Pairs.Import/Audio/FfmpegLoudness.cs", "IProcessRunner runner", false)]
     [InlineData("src/LabRadio.Pairs.Import/ImportApp.cs", "IProcessRunner, ProcessRunner", false)]
     [InlineData("src/LabRadio.Pairs.Import/Exports/PairJoin.cs", "IProcessRunner runner", true)]
+    [InlineData("src/LabRadio.Director.Host/Mcp/StationTools.cs", "IProcessRunner runner", true)]
+    [InlineData("src/LabRadio.Director.Host/Station/StationStatus.cs", "IAudioPlayer player", true)]
+    [InlineData("src/LabRadio.Director.Host/LanPage/LanPageRoutes.cs", "IAudioPlayer player", true)]
     public void IsViolation_PlantedText_ReportsExpected(string relativePath, string source, bool expected)
     {
         // Arrange

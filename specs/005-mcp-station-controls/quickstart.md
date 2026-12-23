@@ -47,7 +47,7 @@ dotnet test --project tests/LabRadio.Tests -c Release --filter-class "LabRadio.T
 | US2 watch | `LabRadio.Tests.Mcp.*`, `LabRadio.Tests.Station.*` | SC-005, SC-006; SC-004 cases 1–3, 18, 19 |
 | US3 page | `LabRadio.Tests.LanPage.SignIn*`, `LabRadio.Tests.LanPage.Page*` | SC-004 cases 4, 6, 8, 10–16; SC-007; SC-008; SC-003 case 24 (page part) |
 | US4 audio | `LabRadio.Tests.LanPage.Audio*` | SC-009; SC-004 cases 5, 7, 9; SC-003 case 24 (audio part, in `LabRadio.Tests.LanPage.PageMuteTests`) |
-| Foundational | `LabRadio.Tests.Startup.*`, `LabRadio.Tests.Programme.DevelopmentTriggerTests`, `LabRadio.Tests.Source.*`, `LabRadio.Tests.Podcast.EpisodeChoiceTests`, `LabRadio.Tests.Workflow.SelectFilterTests` | SC-010; SC-004 case 17; SC-011; SC-013 |
+| Foundational | `LabRadio.Tests.Startup.*`, `LabRadio.Tests.Director.LanPageSettingsTests`, `LabRadio.Tests.Director.McpSettingsTests`, `LabRadio.Tests.Programme.DevelopmentTriggerTests`, `LabRadio.Tests.Source.*`, `LabRadio.Tests.Podcast.EpisodeChoiceTests`, `LabRadio.Tests.Workflow.SelectFilterTests` | SC-010; SC-004 case 17; SC-011; SC-013 |
 
 ## 3. Workstation run (optional, replays only)
 

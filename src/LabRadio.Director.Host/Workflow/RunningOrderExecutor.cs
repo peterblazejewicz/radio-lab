@@ -56,7 +56,10 @@ internal sealed class RunningOrderExecutor(
     /// <summary>The key of the slots in the executor's private workflow state; fixed, so a rename of the class keeps saved state.</summary>
     public const string SlotsKey = "slots";
 
-    /// <summary>The number words of the pairs link, for one to five pairs (policy value).</summary>
+    /// <summary>
+    /// The number words of the pairs link, for one to five pairs (policy value). The table has one word for each pair count that the
+    /// pairs executor can choose, up to <see cref="Pairs.PairSelection.MaxPairs"/>; a larger maximum needs more words here.
+    /// </summary>
     private static readonly string[] s_numberWords = ["one", "two", "three", "four", "five"];
 
     private readonly DirectorSettings _director = director.Value;

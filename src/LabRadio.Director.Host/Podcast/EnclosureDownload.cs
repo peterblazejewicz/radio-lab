@@ -91,7 +91,7 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
             await using (part.ConfigureAwait(false))
             {
                 using HashingSink sink = new(part);
-                FetchExchange exchange = await providers.For(url.Host).DownloadEnclosureAsync(
+                FetchExchange exchange = await providers.DownloadEnclosureAsync(
                     url,
                     sink,
                     MarkRequestedAsync,
@@ -103,15 +103,7 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
                     (_, next) => Sendable(next),
                     podcast.EnclosureRedirectLimit,
                     podcast.MaxEnclosureBytes,
-                    providers,
                     cancellationToken).ConfigureAwait(false);
-
-                // The sender reports an exception of the transport as a failure; a cancellation there came from no token of this
-                // download (its request has no timeout of its own), so it is not a download outcome.
-                if (exchange.Failure is nameof(OperationCanceledException) or nameof(TaskCanceledException))
-                {
-                    throw new OperationCanceledException("The enclosure request was cancelled by no token of the download.");
-                }
 
                 if (exchange.Failure == FetchEtiquette.HostStoppedFailure)
                 {

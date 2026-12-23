@@ -205,9 +205,9 @@ Decided 2026-12-23 (lab-radio 2.9.17, §3.5 "Mute"): mute is a speaker-output co
 - **Start-up** (FR-014): `PlayoutService.StartAsync`, before playout goes on, loads the file and
   applies it: on for a programme that has not ended (no programme-level record, not every entry
   recorded) → mute stays on and the sink is muted (a failure gives one error log line; the
-  re-apply before the next entry tries again; case 20); no file, a file that does not parse (one
-  error log line, case 23), or a file of an ended programme (removed) → off and the sink is
-  unmuted (case 21), a failure setting the pending unmute. An entry with a record does not play
+  re-apply before the next entry tries again; case 20); no file, a file with `on` false, a file
+  that does not parse (one error log line, case 23), or a file of an ended programme → off, a
+  file removed, and the sink is unmuted (case 21), a failure setting the pending unmute. An entry with a record does not play
   again (M1 FR-031). `changed_at` comes from the file, or null.
 - **Aired** (FR-031, case 11): readers count only `played` records under scheduled ids
   (`AsRunReader`), so a muted item, pair or episode stays selectable with no change.
@@ -354,7 +354,8 @@ Decided 2026-12-23 (lab-radio 2.9.17, §3.5 "Mute"): mute is a speaker-output co
 - **Rate limit** (FR-019): **Stated**: `FixedWindowRateLimiterOptions` has no time-provider
   option, and the limiter reads the system clock, which the constitution forbids (IV) and which a
   fake clock cannot drive (constitution "Test timing"). **Decision**: a small
-  `LanPage/SignInLimiter` keyed by the remote address (IPv4-mapped addresses unmapped): a fixed
+  `LanPage/SignInLimiter` keyed by the remote address (IPv4-mapped addresses unmapped, an IPv6
+  address by its /64 prefix, decided 2026-12-23 in the phase review): a fixed
   window from the first attempt, measured with `TimeProvider.GetTimestamp`; every attempt counts,
   also a correct one; past `SignInAttempts` in `SignInWindow` every attempt is refused until the
   window ends. Entries whose window has ended are dropped on each attempt, so memory stays bounded

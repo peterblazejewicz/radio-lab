@@ -18,7 +18,8 @@ namespace LabRadio.Director.Host.Source;
 /// day's fetch window, else (no state, or a stored time left from an earlier day by a downtime, a failed attempt or a floor) a fetch
 /// time drawn for the day, which the provider refuses as not due only inside a hold of the host, because the stored time is earlier;
 /// a fetch time at or after the day's preparation start skips the day; else the loop waits for it in steps of at most
-/// <see cref="MaxWait"/> and makes one attempt that must end before the preparation start, whatever its outcome, and stores a read in
+/// <see cref="MaxWait"/> and makes one attempt that must end before the preparation start, with the next programme day's preparation
+/// start for the provider's next fetch time, whatever its outcome, and stores a read in
 /// <see cref="EpisodeStore"/>. An exception of a podcast attempt is logged and the loop waits for the day's preparation start before
 /// the next day. A stopped source ends its loop; cancellation of the host ends every loop.
 /// </summary>
@@ -89,9 +90,10 @@ internal sealed class FeedSourceService(
     {
         FetchEtiquette etiquette = providers.For(feed.Url.Host);
         DateOnly day = clock.LocalDay(time.GetUtcNow());
+        TimeSpan preparationLead = programme.Value.PreparationLead;
         while (true)
         {
-            DateTimeOffset preparationStart = clock.Day(day).StartAt - programme.Value.PreparationLead;
+            DateTimeOffset preparationStart = clock.Day(day).StartAt - preparationLead;
 
             // A day whose preparation start has passed gets no attempt: its write would move the next fetch past the next day's window.
             if (time.GetUtcNow() >= preparationStart)
@@ -109,7 +111,9 @@ internal sealed class FeedSourceService(
                 if (fetchAt < preparationStart)
                 {
                     await this.WaitUntilAsync(fetchAt, stoppingToken).ConfigureAwait(false);
-                    FeedFetch fetch = await etiquette.FetchFeedAsync(feed, preparationStart, stoppingToken).ConfigureAwait(false);
+                    // The next programme day by the programme clock, so a daylight-saving change moves its preparation start.
+                    DateTimeOffset nextPreparationStart = clock.Day(day.AddDays(1)).StartAt - preparationLead;
+                    FeedFetch fetch = await etiquette.FetchFeedAsync(feed, preparationStart, nextPreparationStart, stoppingToken).ConfigureAwait(false);
                     if (fetch.Kind == FeedFetchKind.Stopped)
                     {
                         return;

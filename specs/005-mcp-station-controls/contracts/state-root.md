@@ -16,8 +16,9 @@ programme remove it (a failed removal is retried at each entry boundary and afte
 release), so the file exists only while mute is on. Missing = off with no change time. A file that
 does not parse, or a record with `on` true and no `programme_id`, = off and one error log line. At
 start-up, before playout goes on, the director applies it to the sink: on for a programme that has
-not ended mutes the sink; otherwise the sink is unmuted and a file of an ended programme is
-removed.
+not ended mutes the sink; otherwise the sink is unmuted and the file is removed: a file of an
+ended programme, a file with `on` false, a record with `on` true and no `programme_id`, and a
+file that does not parse.
 
 ## `programmes/<programme_id>.segments.json` (new; decided 2026-12-23)
 

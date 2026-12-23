@@ -3,7 +3,6 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Fetch;
@@ -383,6 +382,34 @@ public sealed class PodcastFetchScheduleTests
     }
 
     /// <summary>
+    /// Across the spring-forward day of the programme zone (America/New_York, 2027-03-14) the next fetch after the day's fetch is 23 h
+    /// later: the 07:00 slot moves from 12:00 to 11:00 UTC, so with the draw 0.5 the fetch moves from 11:15 to 10:15 UTC.
+    /// </summary>
+    [Fact]
+    public async Task Loop_AcrossSpringForward_NextFetchIs23HoursLaterAsync()
+    {
+        // Arrange
+        DateTimeOffset start = new(2027, 3, 13, 6, 0, 0, TimeSpan.Zero);
+        DateTimeOffset fetchAt = new(2027, 3, 13, 11, 15, 0, TimeSpan.Zero);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(start);
+        string stateRoot = await StoppedNewsRootAsync();
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0.5), change: values => values[ProgrammeSettings.TimeZoneKey] = "America/New_York");
+        FeedSourceService service = Service(host);
+        TimeSpan firstWait = await NextWaitAsync(service, time);
+
+        // Act
+        time.Advance(firstWait);
+        TimeSpan nextWait = await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(fetchAt - start, firstWait);
+        Assert.Equal(1, FeedRequests(server));
+        Assert.Equal(fetchAt + TimeSpan.FromHours(23), (await StateAsync(stateRoot, PodcastHost)).NextFetchAt);
+        Assert.Equal(TimeSpan.FromHours(23), nextWait);
+    }
+
+    /// <summary>
     /// An attempt that throws (a fetch state that does not parse) is logged, sends no request and waits for the day's preparation start
     /// before the next day.
     /// </summary>
@@ -506,8 +533,6 @@ public sealed class PodcastFetchScheduleTests
                 sp.GetRequiredService<IHttpClientFactory>(),
                 sp.GetRequiredService<FetchStateStore>(),
                 sp.GetRequiredService<IOptions<FeedSettings>>(),
-                sp.GetRequiredService<IOptions<ProgrammeSettings>>(),
-                sp.GetRequiredService<ProgrammeClock>(),
                 sp.GetRequiredService<TimeProvider>(),
                 random,
                 sp.GetRequiredService<ILogger<FetchEtiquette>>()));

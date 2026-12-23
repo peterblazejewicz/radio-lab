@@ -222,8 +222,6 @@ internal static class DirectorApp
             sp.GetRequiredService<IHttpClientFactory>(),
             sp.GetRequiredService<FetchStateStore>(),
             sp.GetRequiredService<IOptions<FeedSettings>>(),
-            sp.GetRequiredService<IOptions<ProgrammeSettings>>(),
-            sp.GetRequiredService<ProgrammeClock>(),
             sp.GetRequiredService<TimeProvider>(),
             Random.Shared,
             sp.GetRequiredService<ILogger<FetchEtiquette>>()));

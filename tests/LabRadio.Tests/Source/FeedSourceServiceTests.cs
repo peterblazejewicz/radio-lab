@@ -4,7 +4,6 @@
 using System.Text.Json.Nodes;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Fetch;
@@ -415,8 +414,6 @@ public sealed class FeedSourceServiceTests
             sp.GetRequiredService<IHttpClientFactory>(),
             sp.GetRequiredService<FetchStateStore>(),
             sp.GetRequiredService<IOptions<FeedSettings>>(),
-            sp.GetRequiredService<IOptions<ProgrammeSettings>>(),
-            sp.GetRequiredService<ProgrammeClock>(),
             sp.GetRequiredService<TimeProvider>(),
             new FixedRandom(0),
             sp.GetRequiredService<ILogger<FetchEtiquette>>()));

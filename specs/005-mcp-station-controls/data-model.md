@@ -36,7 +36,7 @@ research.md R5; a failed command changes nothing except where the row says so.
 | off, pending unmute or removal | entry boundary | off | unmute when pending | file removed when pending |
 | on (P) | restart, P not ended | on (P) | mute | nothing |
 | on (P) | restart, P ended | off | unmute | file removed |
-| no file, or file unparsable | restart | off | unmute | one error log line when unparsable |
+| no file, a file with `on` false, or a file that does not parse | restart | off | unmute | a file removed; one error log line when it does not parse |
 
 Entry outcome (FR-012): an entry whose player returned true is `muted` when mute was on at its
 start (the mark of `BeforeEntryAsync`) and the counter did not move until it ended, else `played`;
@@ -98,7 +98,7 @@ A page size of 1 to `HistoryMaxPageSize`; filters per FR-009.
 
 ## SignInAttempts (new; `LanPage/`, memory only)
 
-Per remote address: the monotonic timestamp of the window's first attempt and the attempt count.
+Per remote address (an IPv6 address by its /64 prefix, an IPv4-mapped address unmapped): the monotonic timestamp of the window's first attempt and the attempt count.
 An attempt past `SignInAttempts` within `SignInWindow` is refused; an entry whose window has
 ended is dropped at the next attempt.
 

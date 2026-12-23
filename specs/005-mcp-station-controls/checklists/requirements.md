@@ -71,3 +71,5 @@
   timeline model; SC-003 has 26 cases and SC-005 26. All items still pass.
 - Iteration 9 (2026-12-23): the phase of an unheld running order with unrecorded entries is
   waiting to air (FR-005, R8). All items still pass.
+- Iteration 10 (2026-12-23): the sign-in limit groups IPv6 addresses by their /64 prefix
+  (FR-019). All items still pass.

@@ -75,6 +75,9 @@ through the bug extension.
 
 ### Session 2026-12-23
 
+- Q: How is the sign-in limit keyed for IPv6 clients? → A: by the /64 prefix; the IPv6 clients of
+  one /64 share one window (FR-019).
+
 - Q: Which phase does `status` give a running order that no one holds and that still has entries
   with no record (after a restart, before playout adopts it, also past its hard out)? → A:
   waiting to air; ended needs every entry recorded and skipped a programme-level record, which
@@ -384,9 +387,12 @@ LAN page sign-in:
   SameSite=Strict, no `Secure` flag (plain HTTP in v1), with the configured long lifetime. The
   cookie MUST NOT hold the token in readable form. There is no sign-out, no signed URL and no
   token in any URL (lab-radio §3.5 "LAN page sign-in", §10).
-- **FR-019**: Sign-in MUST be rate limited per remote address: past the configured number of
-  attempts in the configured window, every attempt MUST be refused until the window ends, the
-  correct token included. A failed attempt MUST get no cookie and a reply that does not say why.
+- **FR-019**: Sign-in MUST be rate limited per remote address, IPv6 addresses grouped by their /64
+  prefix (a client can change its IPv6 address within its /64 on every attempt; the cost: the IPv6
+  clients of one /64 share one window, so one of them can lock the others out until it ends):
+  past the configured number of attempts in the configured window, every attempt MUST be refused
+  until the window ends, the correct token included. A failed attempt MUST get no cookie and a
+  reply that does not say why.
 - **FR-020**: A cookie MUST stay valid across a restart of the director host for its lifetime, and
   a change of the configured LAN page token MUST make every cookie issued before invalid (the one
   way to revoke cookies in v1).
