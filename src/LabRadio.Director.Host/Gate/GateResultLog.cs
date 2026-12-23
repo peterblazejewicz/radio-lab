@@ -21,11 +21,20 @@ internal sealed class GateResultLog(StateRootPaths paths, ILogger<GateResultLog>
 
     /// <summary>Reads the rows, one per (<c>programme_id</c>, <c>item_id</c>); the last row wins.</summary>
     /// <returns>The rows in the order of their last write.</returns>
-    public IReadOnlyList<GateResult> ReadLatest() =>
-        [.. JsonLines.Read<GateResult>(paths.GateResults, logger)
-            .Select((row, index) => (row, index))
-            .GroupBy(x => (x.row.ProgrammeId, x.row.ItemId))
-            .Select(g => g.Last())
-            .OrderBy(x => x.index)
-            .Select(x => x.row)];
+    public IReadOnlyList<GateResult> ReadLatest() => this.ReadLatestCounted().Rows;
+
+    /// <summary>Reads the rows as <see cref="ReadLatest"/> does, and also returns the number of lines that do not parse.</summary>
+    /// <returns>The rows in the order of their last write, and the skipped lines.</returns>
+    public (IReadOnlyList<GateResult> Rows, int Skipped) ReadLatestCounted()
+    {
+        (IReadOnlyList<GateResult> rows, int skipped) = JsonLines.ReadCounted<GateResult>(paths.GateResults, logger);
+        return (
+            [.. rows
+                .Select((row, index) => (row, index))
+                .GroupBy(x => (x.row.ProgrammeId, x.row.ItemId))
+                .Select(g => g.Last())
+                .OrderBy(x => x.index)
+                .Select(x => x.row)],
+            skipped);
+    }
 }

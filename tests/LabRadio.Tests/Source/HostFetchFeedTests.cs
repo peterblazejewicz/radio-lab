@@ -1,7 +1,6 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Source;
 using LabRadio.Shared.Fetch;
 using LabRadio.Tests.Fakes;
@@ -492,8 +491,9 @@ public sealed class HostFetchFeedTests
     }
 
     /// <summary>
-    /// Across the spring-forward day of the programme zone (America/New_York, 2027-03-14) the podcast feed's next fetch is 23 h after
-    /// the fetch: the 07:00 slot moves from 12:00 to 11:00 UTC, so with the draw 0.5 the fetch moves from 11:15 to 10:15 UTC.
+    /// With the next programme day's preparation start as input, 2027-03-14 10:45 UTC after a spring-forward night (the day's own
+    /// preparation start is 11:45 UTC), the podcast feed's next fetch is that start minus the 30 min fetch lead with the draw 0.5:
+    /// 10:15 UTC, 23 h after the fetch at 11:15 UTC.
     /// </summary>
     [Fact]
     public async Task FetchFeedAsync_PodcastAcrossSpringForward_NextFetchIs23HoursLaterAsync()
@@ -501,21 +501,53 @@ public sealed class HostFetchFeedTests
         // Arrange
         DateTimeOffset fetchAt = new(2027, 3, 13, 11, 15, 0, TimeSpan.Zero);
         DateTimeOffset preparationStart = new(2027, 3, 13, 11, 45, 0, TimeSpan.Zero);
-        using FeedRig rig = await FeedRig.StartAsync(values => values[ProgrammeSettings.TimeZoneKey] = "America/New_York", feed: FeedRig.Podcast);
+        DateTimeOffset nextPreparationStart = new(2027, 3, 14, 10, 45, 0, TimeSpan.Zero);
+        using FeedRig rig = await FeedRig.StartAsync(feed: FeedRig.Podcast);
         rig.Server.Script(rig.Feed.Url.AbsolutePath, Body(FeedRig.Podcast));
         rig.Time.SetUtcNow(fetchAt);
 
         // Act
-        FeedFetch fetch = await rig.Etiquette(new FixedRandom(0.5)).FetchFeedAsync(rig.Feed, preparationStart, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette(new FixedRandom(0.5)).FetchFeedAsync(rig.Feed, preparationStart, nextPreparationStart, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Fetched, fetch.Kind);
         Assert.Equal(fetchAt + TimeSpan.FromHours(23), fetch.NextFetchAt);
     }
 
-    /// <summary>One attempt of the rig's feed, bounded as its caller bounds it: none for a news feed, the day's preparation start for the podcast feed.</summary>
+    /// <summary>The news-feed call refuses the podcast feed, which needs the next programme day's preparation start; no request is sent.</summary>
+    [Fact]
+    public async Task FetchFeedAsync_PodcastWithoutTheNextPreparationStart_ThrowsAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync(feed: FeedRig.Podcast);
+        FetchEtiquette etiquette = rig.Etiquette();
+
+        // Act & Assert
+        await Assert.ThrowsAsync<ArgumentException>(() => etiquette.FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken));
+        Assert.Empty(rig.Server.Requests);
+    }
+
+    /// <summary>The podcast-feed call refuses a news feed, which has its own interval and no programme day; no request is sent.</summary>
+    [Fact]
+    public async Task FetchFeedAsync_NewsFeedWithANextPreparationStart_ThrowsAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        FetchEtiquette etiquette = rig.Etiquette();
+
+        // Act & Assert
+        await Assert.ThrowsAsync<ArgumentException>(() => etiquette.FetchFeedAsync(rig.Feed, FeedRig.Start, FeedRig.Start.AddDays(1), TestContext.Current.CancellationToken));
+        Assert.Empty(rig.Server.Requests);
+    }
+
+    /// <summary>
+    /// One attempt of the rig's feed, bounded as its caller bounds it: none for a news feed; for the podcast feed the day's preparation
+    /// start, with the next day's preparation start one day later in the UTC programme zone of the rig.
+    /// </summary>
     private static Task<FeedFetch> FetchAsync(FeedRig rig, FetchEtiquette etiquette) =>
-        etiquette.FetchFeedAsync(rig.Feed, EndBy(rig), TestContext.Current.CancellationToken);
+        rig.Feed.Role == FeedRole.Podcast
+            ? etiquette.FetchFeedAsync(rig.Feed, EndBy(rig), EndBy(rig).AddDays(1), TestContext.Current.CancellationToken)
+            : etiquette.FetchFeedAsync(rig.Feed, EndBy(rig), TestContext.Current.CancellationToken);
 
     /// <summary>No bound for a news feed; for the podcast feed the next preparation start (the UTC slot minus the preparation lead).</summary>
     private static DateTimeOffset EndBy(FeedRig rig)

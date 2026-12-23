@@ -10,10 +10,25 @@ namespace LabRadio.Director.Host.Playout;
 /// <summary>
 /// Plays a WAV on the named sink with <c>pw-play --volume</c>: the silent lead-in passed with the
 /// play first, then the audio. A player that does not exit by lead-in + audio length + the
-/// configured margin is killed, and the play fails.
+/// configured margin is killed, and the play fails. It mutes and unmutes the default audio sink with <c>wpctl set-mute</c>.
 /// </summary>
 internal sealed class PwPlayPlayer : IAudioPlayer
 {
+    /// <summary>The program of the sink-mute command.</summary>
+    internal const string SinkControlProgram = "wpctl";
+
+    /// <summary>The command of the sink-control program that sets the mute of a sink.</summary>
+    private const string SetMuteCommand = "set-mute";
+
+    /// <summary>The name that the sink-control program resolves to the default audio sink at run time.</summary>
+    private const string DefaultSink = "@DEFAULT_AUDIO_SINK@";
+
+    /// <summary>The value that mutes the sink.</summary>
+    private const string MuteValue = "1";
+
+    /// <summary>The value that unmutes the sink.</summary>
+    private const string UnmuteValue = "0";
+
     private const string Program = "pw-play";
     private const string RuntimeDirKey = "XDG_RUNTIME_DIR";
     private const string PipeWireRuntimeDirKey = "PIPEWIRE_RUNTIME_DIR";
@@ -21,6 +36,7 @@ internal sealed class PwPlayPlayer : IAudioPlayer
     private readonly string _leadInDirectory;
     private readonly string _sink;
     private readonly TimeSpan _margin;
+    private readonly TimeSpan _sinkControlTimeout;
     private readonly TimeProvider _time;
     private readonly ILogger<PwPlayPlayer> _logger;
 
@@ -29,10 +45,12 @@ internal sealed class PwPlayPlayer : IAudioPlayer
     /// <param name="leadInDirectory">The folder where the lead-in file is written.</param>
     /// <param name="sink">The PipeWire node name of the output sink.</param>
     /// <param name="margin">The time a play may take beyond the lead-in and the audio (player start-up and sink latency).</param>
-    /// <param name="time">The clock of the playback limit.</param>
+    /// <param name="sinkControlTimeout">The time one sink-mute command may take.</param>
+    /// <param name="time">The clock of the playback limit and of the sink-command timeout.</param>
     /// <param name="logger">The logger.</param>
-    public PwPlayPlayer(IProcessRunner runner, string leadInDirectory, string sink, TimeSpan margin, TimeProvider time, ILogger<PwPlayPlayer> logger)
+    public PwPlayPlayer(IProcessRunner runner, string leadInDirectory, string sink, TimeSpan margin, TimeSpan sinkControlTimeout, TimeProvider time, ILogger<PwPlayPlayer> logger)
     {
+        this._sinkControlTimeout = sinkControlTimeout;
         this._runner = runner;
         this._leadInDirectory = leadInDirectory;
         this._sink = sink;
@@ -70,6 +88,32 @@ internal sealed class PwPlayPlayer : IAudioPlayer
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             this._logger.LogWarning("{Program} did not exit within the playback limit and was killed.", Program);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Runs <c>wpctl set-mute @DEFAULT_AUDIO_SINK@ 1|0</c> with the child environment of <c>pw-play</c>, within the sink-control
+    /// timeout; a command still running then is killed and waited for. The player writes no log line for it: the caller logs a failure.
+    /// </summary>
+    /// <param name="muted">True to mute, false to unmute.</param>
+    /// <param name="cancellationToken">The caller's token; cancelling it kills the command.</param>
+    /// <returns>True only when the command exited with 0.</returns>
+    public async Task<bool> SetSinkMuteAsync(bool muted, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource limit = new(this._sinkControlTimeout, this._time);
+        using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+        string[] arguments = [SetMuteCommand, DefaultSink, muted ? MuteValue : UnmuteValue];
+        try
+        {
+            return await this._runner.RunAsync(SinkControlProgram, arguments, ChildEnvironment(), bounded.Token).ConfigureAwait(false) == 0;
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
+        {
             return false;
         }
     }

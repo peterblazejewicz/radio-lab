@@ -183,6 +183,24 @@ public sealed class PodcastCandidateExecutorTests
         Assert.Equal(["Podcast segment Omitted (ExecutorFailed)."], ResultLines(rig));
     }
 
+    /// <summary>A failure that is not a cancellation, raised after the run token is cancelled, propagates; no result and no result line.</summary>
+    [Fact]
+    public async Task HandleAsync_RunTokenCancelledThenOtherFailure_ThrowsWithoutResultAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        FakeWorkflowContext context = new(ProgrammeRig.Window()) { ReadFailure = new IOException() };
+        using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        await runToken.CancelAsync();
+
+        // Act
+        Task<SegmentResult> run = Create(rig).HandleAsync(s_newsOmitted, context, runToken.Token).AsTask();
+
+        // Assert
+        await Assert.ThrowsAsync<IOException>(() => run);
+        Assert.Empty(ResultLines(rig));
+    }
+
     /// <summary>
     /// At the start of a scheduled programme the file of the newest episode, which a scheduled programme aired, is deleted before the
     /// store is read, and the aired episode is passed over: the older, unrequested episode is downloaded and ready.

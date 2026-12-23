@@ -17,4 +17,10 @@ internal interface IAudioPlayer
     /// <param name="cancellationToken">The caller's token; cancelling it ends the player.</param>
     /// <returns>True when the audio played; false when the sink is unavailable or the play did not end by its limit.</returns>
     Task<bool> PlayAsync(string audioPath, double seconds, double volume, TimeSpan leadIn, CancellationToken cancellationToken);
+
+    /// <summary>Mutes or unmutes the default audio sink; the call returns when the command has ended.</summary>
+    /// <param name="muted">True to mute, false to unmute.</param>
+    /// <param name="cancellationToken">The caller's token; cancelling it ends the command.</param>
+    /// <returns>True when the command succeeded; false when it could not start, failed or did not end within its timeout.</returns>
+    Task<bool> SetSinkMuteAsync(bool muted, CancellationToken cancellationToken);
 }

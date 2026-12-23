@@ -4,8 +4,11 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
+using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
+using LabRadio.Director.Host.LanPage;
+using LabRadio.Director.Host.Mcp;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
@@ -14,6 +17,7 @@ using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Startup;
+using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Director.Host.Writer;
@@ -21,8 +25,10 @@ using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Telemetry;
 using LabRadio.Shared.Processes;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol.AspNetCore;
 
 namespace LabRadio.Director.Host;
 
@@ -38,6 +44,9 @@ internal static class DirectorApp
     /// <summary>The activity source of the MAF workflow runtime, the default of <c>WithOpenTelemetry</c>.</summary>
     private const string WorkflowsSourceName = "Microsoft.Agents.AI.Workflows";
 
+    /// <summary>The log category of the ASP.NET Core request start and end lines.</summary>
+    private const string HostingDiagnosticsCategory = "Microsoft.AspNetCore.Hosting.Diagnostics";
+
     /// <summary>The activity source of the director host.</summary>
     internal static readonly ActivitySource Source = new(ActivitySourceName);
 
@@ -49,6 +58,9 @@ internal static class DirectorApp
     {
         builder.AddLabRadioHostSettings();
         builder.AddLabRadioTelemetry(ServiceName, ActivitySourceName, WorkflowsSourceName);
+
+        // The request start and end lines hold the full URL with its query, where a client may have put a token.
+        builder.Logging.AddFilter(HostingDiagnosticsCategory, LogLevel.Warning);
         IServiceCollection services = builder.Services;
         AddSettings<DirectorSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<ProgrammeSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
@@ -57,7 +69,31 @@ internal static class DirectorApp
         AddSettings<PodcastSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<WriterSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<PlayoutSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<LanPageSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<McpSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+
+        // Loopback is bound by the shared host settings; the director also listens on each listed address, on the same port.
+        services.AddOptions<KestrelServerOptions>()
+            .Configure<IOptions<DirectorSettings>, IOptions<HostSettings>>((kestrel, director, host) =>
+            {
+                foreach (IPAddress address in director.Value.BindAddresses)
+                {
+                    kestrel.Listen(address, host.Value.Port);
+                }
+            });
         services.AddControlTokenAuthentication();
+        services.AddLanPageAuthentication();
+        services.AddSingleton(sp =>
+        {
+            LanPageSettings settings = sp.GetRequiredService<IOptions<LanPageSettings>>().Value;
+            return new SignInLimiter(settings.SignInAttempts, settings.SignInWindow, sp.GetRequiredService<TimeProvider>());
+        });
+
+        // Stateless Streamable HTTP: no session is kept between requests; the transport's own timer runs on the injected clock.
+        services.AddMcpServer()
+            .WithHttpTransport(transport => transport.SessionMode = HttpServerSessionMode.Stateless)
+            .WithTools<StationTools>(RecordJson.Options);
+        services.AddOptions<HttpServerTransportOptions>().Configure<TimeProvider>((transport, time) => transport.TimeProvider = time);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         services.AddSingleton(sp => new StateRootPaths(sp.GetRequiredService<IOptions<HostSettings>>().Value.StateRoot));
@@ -110,6 +146,7 @@ internal static class DirectorApp
                     sp.GetRequiredService<StateRootPaths>().Audio,
                     settings.Sink,
                     margin: settings.Margin,
+                    settings.SinkControlTimeout,
                     sp.GetRequiredService<TimeProvider>(),
                     sp.GetRequiredService<ILogger<PwPlayPlayer>>());
             });
@@ -121,20 +158,33 @@ internal static class DirectorApp
 
         services.AddSingleton<AsRunReader>();
         services.AddSingleton<AsRunLog>();
+        services.AddSingleton<MuteStore>();
+        services.AddSingleton<MuteControl>();
         services.AddSingleton<PlayoutService>();
         services.AddHostedService(sp => sp.GetRequiredService<PlayoutService>());
+
+        // The model-server probe of the status is a typed HTTP client, which is built per use, so the status is too.
+        services.AddSingleton<CurrentProgrammeResolver>();
+        services.AddSingleton<FetchHealth>();
+        services.AddSingleton<GateDropRates>();
+        services.AddTransient<StationStatus>();
         AddPreparation(services);
         return builder;
     }
 
-    /// <summary>Adds authentication, every route needing the control token, and the control routes.</summary>
+    /// <summary>Adds the page headers, authentication, the control and MCP routes under the control token, and the LAN page routes.</summary>
     /// <param name="app">The application.</param>
     /// <returns>The application.</returns>
     public static WebApplication MapDirector(this WebApplication app)
     {
+        app.UseLanPageHeaders();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapDevelopmentTrigger();
+        app.MapLanPage();
+
+        // The default policy names the control-token scheme only, so no other sign-in authenticates an MCP request.
+        app.MapMcp(StationTools.Route).RequireAuthorization();
         return app;
     }
 
@@ -172,8 +222,6 @@ internal static class DirectorApp
             sp.GetRequiredService<IHttpClientFactory>(),
             sp.GetRequiredService<FetchStateStore>(),
             sp.GetRequiredService<IOptions<FeedSettings>>(),
-            sp.GetRequiredService<IOptions<ProgrammeSettings>>(),
-            sp.GetRequiredService<ProgrammeClock>(),
             sp.GetRequiredService<TimeProvider>(),
             Random.Shared,
             sp.GetRequiredService<ILogger<FetchEtiquette>>()));
@@ -198,6 +246,7 @@ internal static class DirectorApp
         services.AddSingleton<PhraseIndex>();
         services.AddSingleton<LastGoodBulletinStore>();
         services.AddSingleton<RunningOrderStore>();
+        services.AddSingleton<SegmentSummaryStore>();
         services.AddSingleton<PairPool>();
         services.AddSingleton(ProgrammeWorkflow.Build);
         services.AddSingleton<ProgrammeGate>();

@@ -17,7 +17,9 @@ namespace LabRadio.Director.Host.Playout;
 /// Playout: the only component that opens the sink. It airs each programme whose id
 /// arrives on its channel, and at start each running order whose programme is not terminal; every unit plays whole or is skipped,
 /// never past <c>hard_out_at</c>, and every record goes through <see cref="AsRunLog"/>. It releases the programme gate when its start-up
-/// scan adopts nothing (before its start returns) or has ended the adopted programmes, and when it ends each programme of its channel.
+/// scan adopts nothing (before its start returns) or has ended the adopted programmes, and when it ends each programme of its channel,
+/// and waits for the mute work of each release. Mute changes no player call and no record: before each entry and each readiness probe
+/// the mute control mutes the sink again while mute is on, and each entry is recorded as without mute.
 /// </summary>
 internal sealed class PlayoutService : BackgroundService
 {
@@ -37,8 +39,10 @@ internal sealed class PlayoutService : BackgroundService
     private readonly PlayoutSettings _playout;
     private readonly TimeProvider _time;
     private readonly ProgrammeGate _gate;
+    private readonly MuteControl _mute;
     private readonly ILogger<PlayoutService> _logger;
     private IReadOnlyList<string> _adopted = [];
+    private PlayoutState _state = PlayoutState.Idle;
 
     /// <summary>Initializes a new instance of the <see cref="PlayoutService"/> class.</summary>
     /// <param name="player">The audio player.</param>
@@ -50,6 +54,7 @@ internal sealed class PlayoutService : BackgroundService
     /// <param name="playout">The playout settings: probe interval and idle-gap limit.</param>
     /// <param name="time">The clock.</param>
     /// <param name="gate">The programme gate, held at start until the start-up scan ends.</param>
+    /// <param name="mute">The mute control of the room-speaker output.</param>
     /// <param name="logger">The logger.</param>
     public PlayoutService(
         IAudioPlayer player,
@@ -61,6 +66,7 @@ internal sealed class PlayoutService : BackgroundService
         IOptions<PlayoutSettings> playout,
         TimeProvider time,
         ProgrammeGate gate,
+        MuteControl mute,
         ILogger<PlayoutService> logger)
     {
         this._player = player;
@@ -72,8 +78,12 @@ internal sealed class PlayoutService : BackgroundService
         this._playout = playout.Value;
         this._time = time;
         this._gate = gate;
+        this._mute = mute;
         this._logger = logger;
     }
+
+    /// <summary>Gets what playout does with the sink now.</summary>
+    public PlayoutState State => Volatile.Read(ref this._state);
 
     /// <summary>Puts a programme with a written running order on the playout channel.</summary>
     /// <param name="programmeId">The programme id.</param>
@@ -92,6 +102,7 @@ internal sealed class PlayoutService : BackgroundService
         using Activity? activity = DirectorApp.Source.StartActivity(ActivityName);
         activity?.SetTag(PreparationRunner.ProgrammeIdKey, programmeId);
         using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [PreparationRunner.ProgrammeIdKey] = programmeId });
+        this._gate.Hold(programmeId, ProgrammePhase.WaitingToAir);
 
         RunningOrder? order = null;
         try
@@ -138,18 +149,21 @@ internal sealed class PlayoutService : BackgroundService
             await Task.Delay(wait, this._time, stoppingToken).ConfigureAwait(false);
         }
 
+        this._gate.Hold(programmeId, ProgrammePhase.Airing);
+
         await new ProgrammeAir(this, order, records).RunAsync(stoppingToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Runs the start-up scan before the background air starts: it adopts each running order whose programme is not terminal. The gate
-    /// starts held, so no preparation starts before those programmes are aired or ended; with none adopted, or when the scan fails, the
-    /// gate is released here, before this call returns.
+    /// Applies the saved mute state to the sink, then runs the start-up scan before the background air starts: it adopts each running
+    /// order whose programme is not terminal. The gate starts held, so no preparation starts before those programmes are aired or
+    /// ended; with none adopted, or when the scan fails, the gate is released here, before this call returns.
     /// </summary>
     /// <param name="cancellationToken">The host's start token.</param>
     /// <returns>A task that completes when the background air has started.</returns>
-    public override Task StartAsync(CancellationToken cancellationToken)
+    public override async Task StartAsync(CancellationToken cancellationToken)
     {
+        await this._mute.StartUpAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             IReadOnlySet<string> terminal = this._reader.TerminalProgrammes();
@@ -163,7 +177,7 @@ internal sealed class PlayoutService : BackgroundService
             }
         }
 
-        return base.StartAsync(cancellationToken);
+        await base.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -182,7 +196,7 @@ internal sealed class PlayoutService : BackgroundService
                 }
                 finally
                 {
-                    this._gate.Release();
+                    await this.ReleaseGateAsync().ConfigureAwait(false);
                 }
             }
 
@@ -194,7 +208,7 @@ internal sealed class PlayoutService : BackgroundService
                 }
                 finally
                 {
-                    this._gate.Release();
+                    await this.ReleaseGateAsync().ConfigureAwait(false);
                 }
             }
         }
@@ -203,6 +217,16 @@ internal sealed class PlayoutService : BackgroundService
             // The host stops: the entry on air, if any, is already recorded shutdown.
         }
     }
+
+    /// <summary>Releases the programme gate and waits for the mute work of the release: the end of mute's programme unmutes the sink at once.</summary>
+    private async Task ReleaseGateAsync()
+    {
+        this._gate.Release();
+        await this._mute.WaitForGateWorkAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Publishes what playout does with the sink: one value replaced at each change.</summary>
+    private void Publish(PlayoutState state) => Volatile.Write(ref this._state, state);
 
     /// <summary>Airs one programme; a failure ends that programme only, so playout keeps serving the channel.</summary>
     private async Task AirContainedAsync(string programmeId, CancellationToken stoppingToken)
@@ -420,7 +444,17 @@ internal sealed class PlayoutService : BackgroundService
                 }
 
                 string silence = SilenceWav.Ensure(this._playout._paths.Audio, this.LeadIn);
-                passed = await this._playout._player.PlayAsync(silence, this.LeadIn.TotalSeconds, ProbeVolume, TimeSpan.Zero, stoppingToken).ConfigureAwait(false);
+                await this._playout._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
+                this._playout.Publish(PlayoutState.Probing);
+                try
+                {
+                    passed = await this._playout._player.PlayAsync(silence, this.LeadIn.TotalSeconds, ProbeVolume, TimeSpan.Zero, stoppingToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    this._playout.Publish(PlayoutState.Idle);
+                }
+
                 lastFailed = !passed;
                 if (!passed)
                 {
@@ -460,7 +494,8 @@ internal sealed class PlayoutService : BackgroundService
 
         /// <summary>
         /// Plays a unit entry by entry; returns null when all played, or <c>unit_incomplete</c> after a failed entry. A failed link is
-        /// recorded and the unit goes on after its gap, on the timeline the fit check counted.
+        /// recorded and the unit goes on after its gap, on the timeline the fit check counted. Every failed entry, a link included,
+        /// makes the sink be probed before the next unit; no probe runs inside a unit.
         /// </summary>
         private async Task<AsRunReason?> PlayUnitAsync(RunningOrderEntry[] unit, CancellationToken stoppingToken)
         {
@@ -468,8 +503,10 @@ internal sealed class PlayoutService : BackgroundService
             {
                 RunningOrderEntry entry = unit[i];
                 string path = entry.Kind == EntryKind.Episode ? this._playout._paths.EpisodeFile(entry.AudioKey) : this._playout._paths.AudioFile(entry.AudioKey);
+                await this._playout._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
                 TimeSpan leadIn = this.LeadInDue() ? this.LeadIn : TimeSpan.Zero;
                 bool played;
+                this._playout.Publish(PlayoutState.Airing(entry));
                 try
                 {
                     played = await this._playout._player.PlayAsync(path, entry.Seconds, Math.Pow(10, entry.GainDb / 20), leadIn, stoppingToken).ConfigureAwait(false);
@@ -478,6 +515,10 @@ internal sealed class PlayoutService : BackgroundService
                 {
                     await this.RecordAsync([entry], AsRunOutcome.Failed, AsRunReason.Shutdown).ConfigureAwait(false);
                     throw;
+                }
+                finally
+                {
+                    this._playout.Publish(PlayoutState.Idle);
                 }
 
                 if (!played && stoppingToken.IsCancellationRequested)
@@ -493,10 +534,10 @@ internal sealed class PlayoutService : BackgroundService
                 else
                 {
                     await this.RecordAsync([entry], AsRunOutcome.Failed, AsRunReason.PlayerFailed).ConfigureAwait(false);
+                    this._needProbe = true;
                     if (entry.Kind != EntryKind.Link)
                     {
                         await this.RecordAsync(unit[(i + 1)..], AsRunOutcome.Skipped, AsRunReason.UnitIncomplete).ConfigureAwait(false);
-                        this._needProbe = true;
                         this._sinkLost = true;
                         return AsRunReason.UnitIncomplete;
                     }

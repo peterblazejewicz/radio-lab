@@ -86,7 +86,7 @@ internal sealed class PairsExecutor(
             logger.LogWarning("{Key} expired.", ProgrammeSettings.PairsBudgetKey);
             result = chosen is null ? Omitted(SegmentReason.BudgetExhausted) : JapaneseOnly(chosen, SegmentReason.BudgetExhausted);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError("Pairs executor failed ({Failure}).", ex.GetType().Name);
             result = chosen is null ? Omitted(SegmentReason.ExecutorFailed) : JapaneseOnly(chosen, SegmentReason.ExecutorFailed);

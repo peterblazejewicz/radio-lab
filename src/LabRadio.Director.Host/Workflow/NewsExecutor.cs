@@ -86,11 +86,7 @@ internal sealed class NewsExecutor(
                 ? await this.FallbackAsync(failed, cancellationToken).ConfigureAwait(false)
                 : await this.ReadyAsync(bulletin, cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError("News executor failed ({Failure}).", ex.GetType().Name);
             return await this.FallbackAsync(SegmentReason.ExecutorFailed, cancellationToken).ConfigureAwait(false);

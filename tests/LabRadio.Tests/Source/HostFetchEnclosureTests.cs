@@ -6,7 +6,6 @@ using System.Reflection;
 using System.Text;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Fetch;
@@ -490,6 +489,33 @@ public sealed class HostFetchEnclosureTests
 
 
     /// <summary>
+    /// The host state after a download holds the time of its last request and its outcome: <c>200</c> for an enclosure answered
+    /// whole, <c>redirect_refused</c> for a redirect to <c>http</c>; never an exception type name.
+    /// </summary>
+    /// <param name="refusedRedirect">True for an enclosure that redirects to <c>http</c>.</param>
+    /// <param name="expected">The stored outcome.</param>
+    [Theory]
+    [InlineData(false, "200")]
+    [InlineData(true, "redirect_refused")]
+    public async Task DownloadEnclosureAsync_Outcome_StoresLastRequestAndOutcomeAsync(bool refusedRedirect, string expected)
+    {
+        // Arrange
+        using EnclosureRig rig = await EnclosureRig.StartAsync();
+        if (refusedRedirect)
+        {
+            rig.Server.Script(Episode, ClipAnswer.Redirect(new Uri(rig.Server.HttpOrigin, Third).ToString()));
+        }
+
+        // Act
+        await rig.DownloadAsync(new Uri(rig.Server.Origin, Episode));
+
+        // Assert
+        FetchState state = await rig.StateAsync(rig.FeedHost);
+        Assert.Equal(rig.Time.GetUtcNow(), state.LastRequestAt);
+        Assert.Equal(expected, state.LastOutcome);
+    }
+
+    /// <summary>
     /// A <c>Retry-After</c> hold that an enclosure answer sets on a host shared with a feed holds the feed too: an attempt after the
     /// feed's next fetch time and inside the hold sends no request and is not due until the end of the hold.
     /// </summary>
@@ -516,7 +542,8 @@ public sealed class HostFetchEnclosureTests
 
     /// <summary>
     /// A cancellation that the transport of the enclosure request reports while no token of the caller is cancelled, the form of an
-    /// HTTP client timeout, is no answer of the host: the request is counted and the backoff stays as it was.
+    /// HTTP client timeout, is no answer of the host: the download raises it as a cancellation, the request is counted and the backoff
+    /// stays as it was.
     /// </summary>
     /// <param name="failure">The name of the exception that the enclosure client throws.</param>
     [Theory]
@@ -528,11 +555,8 @@ public sealed class HostFetchEnclosureTests
         Exception fault = failure == "TaskCanceledException" ? new TaskCanceledException() : new OperationCanceledException();
         using EnclosureRig rig = await EnclosureRig.StartAsync(fault);
 
-        // Act
-        FetchExchange exchange = await rig.DownloadAsync(rig.Server.EnclosureUrl(EpisodeName));
-
-        // Assert
-        Assert.Equal(failure, exchange.Failure);
+        // Act & Assert
+        await Assert.ThrowsAsync<OperationCanceledException>(() => rig.DownloadAsync(rig.Server.EnclosureUrl(EpisodeName)));
         FetchState state = await rig.StateAsync(EnclosureOnlyHost);
         Assert.Equal(2, state.RequestCount);
         Assert.Null(state.BackoffUntil);
@@ -623,14 +647,11 @@ public sealed class HostFetchEnclosureTests
             server.PinClipClient(services, FetchEtiquette.EnclosureHttpClientName);
             ServiceProvider provider = services.BuildServiceProvider();
             IOptions<FeedListSettings> feeds = TestSettings.FeedList(configuration, time);
-            IOptions<ProgrammeSettings> programme = TestSettings.Programme(configuration);
             FetchEtiquetteRegistry registry = new(
                 feeds,
                 provider.GetRequiredService<IHttpClientFactory>(),
                 new FetchStateStore(new StateRootPaths(stateRoot)),
                 TestSettings.Feed(configuration),
-                programme,
-                new ProgrammeClock(programme),
                 time,
                 new FixedRandom(0),
                 provider.GetRequiredService<ILogger<FetchEtiquette>>());
@@ -646,7 +667,7 @@ public sealed class HostFetchEnclosureTests
         public async Task<FetchExchange> DownloadAsync(Uri url)
         {
             using MemoryStream sink = new();
-            return await this.Registry.For(url.Host).DownloadEnclosureAsync(
+            return await this.Registry.DownloadEnclosureAsync(
                 url,
                 sink,
                 this.MarkAsync,
@@ -654,7 +675,6 @@ public sealed class HostFetchEnclosureTests
                 (_, _) => true,
                 RedirectLimit,
                 MaxBodyBytes,
-                this.Registry,
                 TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
 

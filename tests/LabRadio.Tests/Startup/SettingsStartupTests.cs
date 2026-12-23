@@ -8,7 +8,10 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Startup;
 
-/// <summary>Start-up fails on each missing podcast and programme setting, on a positive podcast gain, a broken budget sum and an interval on the podcast feed.</summary>
+/// <summary>
+/// Start-up fails on each missing podcast, programme, LAN page and MCP setting, on a positive podcast gain, a broken budget sum and an
+/// interval on the podcast feed.
+/// </summary>
 public sealed class SettingsStartupTests : IDisposable
 {
     private const string PreparationLeadKey = "LabRadio:Programme:PreparationLead";
@@ -60,6 +63,32 @@ public sealed class SettingsStartupTests : IDisposable
         // Assert
         Assert.Equal(ConfigExitCode, exitCode);
         Assert.Contains(namedKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Each required key of the LAN page, the MCP tools and the sink control missing stops start-up with exit 78 and one line that
+    /// names it.
+    /// </summary>
+    /// <param name="removed">The key removed.</param>
+    [Theory]
+    [InlineData("LabRadio:LanPage:Token")]
+    [InlineData("LabRadio:LanPage:CookieLifetime")]
+    [InlineData("LabRadio:LanPage:SignInAttempts")]
+    [InlineData("LabRadio:LanPage:SignInWindow")]
+    [InlineData("LabRadio:Mcp:HistoryMaxPageSize")]
+    [InlineData("LabRadio:Playback:SinkControlTimeout")]
+    public async Task Start_EachLanPageMcpOrSinkControlSettingMissing_Exits78AndNamesKeyAsync(string removed)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values.Remove(removed);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(removed, Assert.Single(errors), StringComparison.Ordinal);
     }
 
     /// <summary>A positive podcast gain stops start-up and names the key.</summary>

@@ -210,3 +210,55 @@ both builds.
   then restart before the counted programmes.
 - The second news feed's `LabRadio__Feeds__1__Enabled` stays `false` in the environment file. It changes
   to `true` only as a deploy value, after the nippon.com wording check passes (M3 quickstart §9).
+
+## 10. M4: MCP controls and LAN page
+
+### Where real fetches run
+
+Real fetches of the radio's feeds and enclosures run on the director board only, so its per-host
+fetch state is the one record of the fetch etiquette. Workstation runs of the director use replays
+and hand-written fixtures and point no feed key at a real feed. The Tatoeba import stays a
+workstation tool (section 8).
+
+### M4 settings
+
+Add the M4 keys of `deploy/labradio.env.example` to the director board's untracked environment
+file: `LabRadio__LanPage__Token`, `LabRadio__LanPage__CookieLifetime`,
+`LabRadio__LanPage__SignInAttempts`, `LabRadio__LanPage__SignInWindow`,
+`LabRadio__Mcp__HistoryMaxPageSize` and `LabRadio__Playback__SinkControlTimeout`. A missing or invalid
+value ends start-up with exit 78 and one log line that names the key.
+
+- The LAN page token is a new secret of at least 32 characters, never the control token: a LAN page
+  token equal to `LabRadio__ControlToken` ends start-up with exit 78. The control token stays the MCP
+  credential; the page token only signs a browser in.
+- `keys/` under the state root holds the keys of the sign-in cookies. It stays in the state root, is not
+  encrypted, and anyone who can read the state root can make a valid cookie for the page. Deleting
+  `keys/` ends every sign-in cookie; each browser signs in again.
+
+### Bind list
+
+Without `LabRadio__Director__BindAddresses__<n>` the director listens on loopback only. On the board,
+set entry 0 to the board's LAN address (an IP literal, not loopback, not `0.0.0.0` or `::`, not multicast,
+not repeated; more entries `__1`, `__2`, ... with no gap). An invalid value ends start-up with exit 78 and names the key. A valid
+address that the machine does not have makes start-up fail with an exception, not exit 78; the unit then
+restarts by its restart policy, so a wrong address shows as repeated restarts in the journal.
+
+Bind-address check after start: list the listening TCP sockets on the board (`ss -ltn`). The director's
+`LabRadio__Port` is on loopback and on each listed address, and on no other address; the speech host's
+port is on loopback only. From the workstation, `POST /mcp` with no `Authorization` header to the
+director's LAN address gets 401.
+
+### Mute and the default audio sink
+
+`pw-play` plays to the sink named by `LabRadio__Playback__Sink`, but `mute` and `unmute` act on the
+default audio sink. The configured sink must therefore be the default audio sink: check that the
+`node.name` of `wpctl inspect @DEFAULT_AUDIO_SINK@` equals `LabRadio__Playback__Sink` after each deploy and
+after each reconnect of the USB speakerphone. If another sink becomes the default, `mute` replies `muted`
+while the room speaker keeps playing.
+
+Replug check (M4 board check, outside the counted calls): unplug the USB speakerphone and plug it back,
+then check whether the configured sink is still the default audio sink. Do not correct the default first:
+a default that changed after the replug is itself a finding. Record the result, then call `mute` and
+`unmute` once each during an entry, in that state, and listen. If the default changed or the room speaker
+keeps playing after `mute`, record it as a finding for the milestone review: mute must then act on the
+configured sink, not on the default one. Only after the record, set the default back for the other checks.

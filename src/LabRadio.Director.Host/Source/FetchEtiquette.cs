@@ -5,7 +5,6 @@ using System.Globalization;
 using System.Net;
 using System.Xml;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Shared.Fetch;
 using Microsoft.Extensions.Options;
 
@@ -95,11 +94,21 @@ internal sealed class FetchEtiquette : IDisposable
     private const string IfModifiedSince = "If-Modified-Since";
     private const string UnreadableFailure = "unreadable_body";
 
+    /// <summary>The stored outcome of a request that ended in a transport failure, whatever the exception.</summary>
+    private const string TransportErrorOutcome = "transport_error";
+
+    /// <summary>The sender's own failure codes, stored as the outcome of the request that ended in one.</summary>
+    private static readonly string[] s_senderFailures =
+    [
+        EtiquetteSender.RedirectLimitFailure,
+        EtiquetteSender.RedirectRefusedFailure,
+        EtiquetteSender.BodyTooLargeFailure,
+        EtiquetteSender.HeadersRefusedFailure,
+    ];
+
     private readonly IHttpClientFactory _httpFactory;
     private readonly FetchStateStore _store;
     private readonly IOptions<FeedSettings> _settings;
-    private readonly IOptions<ProgrammeSettings> _programme;
-    private readonly ProgrammeClock _clock;
     private readonly TimeProvider _time;
     private readonly Random _random;
     private readonly ILogger<FetchEtiquette> _logger;
@@ -110,151 +119,78 @@ internal sealed class FetchEtiquette : IDisposable
     /// <param name="httpFactory">The factory of the named feed client.</param>
     /// <param name="store">The per-host fetch state.</param>
     /// <param name="settings">The feed settings.</param>
-    /// <param name="programme">The programme settings: the preparation lead of the podcast feed's schedule.</param>
-    /// <param name="clock">The programme clock of the podcast feed's schedule.</param>
     /// <param name="time">The clock of every rule.</param>
     /// <param name="random">The source of the jitter.</param>
     /// <param name="logger">The logger.</param>
-    public FetchEtiquette(IHttpClientFactory httpFactory, FetchStateStore store, IOptions<FeedSettings> settings, IOptions<ProgrammeSettings> programme, ProgrammeClock clock, TimeProvider time, Random random, ILogger<FetchEtiquette> logger)
+    public FetchEtiquette(IHttpClientFactory httpFactory, FetchStateStore store, IOptions<FeedSettings> settings, TimeProvider time, Random random, ILogger<FetchEtiquette> logger)
     {
         this._httpFactory = httpFactory;
         this._store = store;
         this._settings = settings;
-        this._programme = programme;
-        this._clock = clock;
         this._time = time;
         this._random = random;
         this._logger = logger;
         this._userAgent = UserAgent.Format(typeof(FetchEtiquette).Assembly.GetName().Version ?? new Version(0, 0, 0), settings.Value.InfoUrl);
     }
 
-    /// <summary>Makes one fetch attempt of a feed on this provider's host under the etiquette; one attempt at a time.</summary>
-    /// <param name="feed">The feed: its URL, interval or fetch lead, role, id and source name.</param>
+    /// <summary>Makes one fetch attempt of a news feed on this provider's host under the etiquette; one attempt at a time.</summary>
+    /// <param name="feed">The news feed: its URL, interval, role, id and source name.</param>
     /// <param name="endBy">
     /// The time by which every request of the attempt must end: a request, the robots.txt read included, is sent only when its earliest
     /// send time plus <c>Feed:RequestTimeout</c> is before it, else the attempt sends nothing more and is not due. A news feed passes
-    /// <see cref="DateTimeOffset.MaxValue"/> (no bound); the podcast feed passes the day's preparation start.
+    /// <see cref="DateTimeOffset.MaxValue"/> for no bound.
     /// </param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>What the attempt did and when the next may run.</returns>
-    public async Task<FeedFetch> FetchFeedAsync(FeedDefinition feed, DateTimeOffset endBy, CancellationToken cancellationToken)
+    /// <exception cref="ArgumentException">The feed is the podcast feed, which needs the next programme day's preparation start.</exception>
+    public Task<FeedFetch> FetchFeedAsync(FeedDefinition feed, DateTimeOffset endBy, CancellationToken cancellationToken)
     {
-        await this._gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        if (feed.Role == FeedRole.Podcast)
         {
-            return await this.AttemptAsync(feed, endBy, cancellationToken).ConfigureAwait(false);
+            throw new ArgumentException("The podcast feed is fetched with the next programme day's preparation start.", nameof(feed));
         }
-        finally
-        {
-            this._gate.Release();
-        }
+
+        return this.FetchAsync(feed, endBy, nextPreparationStart: null, cancellationToken);
     }
 
     /// <summary>
-    /// Downloads one enclosure on this provider's host under the host rules only, on the enclosure client with the radio's User-Agent,
-    /// no conditional headers and no decompression; the feed schedule, its validators and its next fetch time are not used. Before the
-    /// first request, in this order: a stopped host or a <c>Retry-After</c> or backoff hold that has not ended refuses the download;
-    /// robots.txt is read when due; a robots.txt answer that allows no request, or disallows the path, refuses it; the daily cap refuses
-    /// it; the request waits for the host's <c>Crawl-delay</c> spacing on the time provider under the caller's token; the caller's mark
-    /// runs; the request is sent and counted. A redirect hop to another host goes through that host's provider: its request gate, stop,
-    /// hold, robots.txt, cap and spacing. The answer applies to the host that sent it: a 403 or 451 stops it, a <c>Retry-After</c> holds
-    /// it, any other failure but a cancellation that the transport reports doubles its backoff, and a 200 resets the backoff. The
-    /// request has no time limit of its own: the caller's token bounds its headers and body.
+    /// Makes one fetch attempt of the podcast feed on this provider's host under the etiquette; one attempt at a time. After every
+    /// outcome its next fetch is the fetch time of the next programme day, drawn from <paramref name="nextPreparationStart"/>.
     /// </summary>
-    /// <param name="url">The enclosure URL.</param>
-    /// <param name="sink">Receives the body.</param>
-    /// <param name="markRequested">Records the request before it is sent.</param>
-    /// <param name="acceptHeaders">Decides on the headers of a 2xx answer whether its body is read.</param>
-    /// <param name="hopAllowed">Decides whether a redirect from the first URI to the second is followed.</param>
-    /// <param name="redirectLimit">The most redirects followed.</param>
-    /// <param name="maxBodyBytes">The most bytes of the body.</param>
-    /// <param name="hosts">The providers of the configured hosts, for the backoff start of each host and for each redirect hop.</param>
+    /// <param name="feed">The podcast feed: its URL, fetch lead, role, id and source name.</param>
+    /// <param name="preparationStart">
+    /// The day's preparation start: every request of the attempt, the robots.txt read included, is sent only when its earliest send time
+    /// plus <c>Feed:RequestTimeout</c> is before it, else the attempt sends nothing more and is not due.
+    /// </param>
+    /// <param name="nextPreparationStart">The preparation start of the next programme day.</param>
     /// <param name="cancellationToken">The caller's token.</param>
-    /// <returns>
-    /// The exchange; before any enclosure request a refusal of the cap, or a failure of <see cref="HostStoppedFailure"/>,
-    /// <see cref="HostHeldFailure"/> or <see cref="RobotsDisallowedFailure"/>.
-    /// </returns>
-    public async Task<FetchExchange> DownloadEnclosureAsync(
-        Uri url,
-        Stream sink,
-        Func<CancellationToken, Task> markRequested,
-        Func<HttpResponseMessage, bool> acceptHeaders,
-        Func<Uri, Uri, bool> hopAllowed,
-        int redirectLimit,
-        int maxBodyBytes,
-        FetchEtiquetteRegistry hosts,
-        CancellationToken cancellationToken)
+    /// <returns>What the attempt did and when the next may run.</returns>
+    /// <exception cref="ArgumentException">The feed is a news feed, which has its own interval and no programme day.</exception>
+    public Task<FeedFetch> FetchFeedAsync(FeedDefinition feed, DateTimeOffset preparationStart, DateTimeOffset nextPreparationStart, CancellationToken cancellationToken)
     {
-        Dictionary<string, EnclosureHost> open = new(StringComparer.Ordinal);
-        try
+        if (feed.Role != FeedRole.Podcast)
         {
-            (EnclosureHost? first, FetchExchange? refusal) = await this.OpenEnclosureHostAsync(url, hosts.BackoffStart(url.Host), cancellationToken).ConfigureAwait(false);
-            if (first is null)
-            {
-                return refusal!;
-            }
-
-            open[url.Host] = first;
-            EnclosureHost last = first;
-            Func<CancellationToken, Task>? mark = markRequested;
-            EtiquetteSender sender = new(this._httpFactory.CreateClient(EnclosureHttpClientName), this._time, this._userAgent, redirectLimit, maxBodyBytes, Timeout.InfiniteTimeSpan);
-            FetchExchange exchange = await sender.SendAsync(
-                url,
-                [],
-                BeforeAsync,
-                (sent, _) => open[sent.Host].Turn.SpacedAsync(cancellationToken),
-                cancellationToken,
-                hopAllowed,
-                sink,
-                acceptHeaders).ConfigureAwait(false);
-            if (refusal is not null)
-            {
-                return refusal;
-            }
-
-            // A cancellation that the transport reports came from no token of the caller, which rethrows it: it is no answer of the host.
-            if (!exchange.Refused && exchange.Failure is not (nameof(OperationCanceledException) or nameof(TaskCanceledException)))
-            {
-                await this.EnclosureOutcomeAsync(last, exchange, cancellationToken).ConfigureAwait(false);
-            }
-
-            return exchange;
-
-            async Task<bool> BeforeAsync(Uri next, CancellationToken token)
-            {
-                if (!open.TryGetValue(next.Host, out EnclosureHost? host))
-                {
-                    (host, refusal) = await hosts.For(next.Host).OpenEnclosureHostAsync(next, hosts.BackoffStart(next.Host), token).ConfigureAwait(false);
-                    if (host is null)
-                    {
-                        return false;
-                    }
-
-                    open[next.Host] = host;
-                }
-                else if (host.Rules?.IsAllowed(UserAgent.ProductToken, next.PathAndQuery) == false)
-                {
-                    refusal = FetchExchange.Fail(RobotsDisallowedFailure);
-                    return false;
-                }
-
-                last = host;
-                bool counted = await host.Turn.CountAsync(mark, token).ConfigureAwait(false);
-                mark = null;
-                return counted;
-            }
+            throw new ArgumentException("A news feed is fetched with its end bound only.", nameof(feed));
         }
-        finally
-        {
-            foreach (EnclosureHost host in open.Values)
-            {
-                host.Turn.Provider._gate.Release();
-            }
-        }
+
+        return this.FetchAsync(feed, preparationStart, nextPreparationStart, cancellationToken);
     }
 
     /// <inheritdoc/>
     public void Dispose() => this._gate.Dispose();
+
+    /// <summary>
+    /// The sender of an enclosure download: the enclosure client with the radio's User-Agent, no time limit of its own, so the caller's
+    /// token bounds the headers and the body.
+    /// </summary>
+    /// <param name="redirectLimit">The most redirects followed.</param>
+    /// <param name="maxBodyBytes">The most bytes of the body.</param>
+    /// <returns>The sender.</returns>
+    internal EtiquetteSender EnclosureSender(int redirectLimit, int maxBodyBytes) =>
+        new(this._httpFactory.CreateClient(EnclosureHttpClientName), this._time, this._userAgent, redirectLimit, maxBodyBytes, Timeout.InfiniteTimeSpan);
+
+    /// <summary>Releases this host's request gate that <see cref="OpenEnclosureHostAsync"/> took for an enclosure download.</summary>
+    internal void ReleaseEnclosureHost() => this._gate.Release();
 
     private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
 
@@ -269,7 +205,20 @@ internal sealed class FetchEtiquette : IDisposable
     private static TimeSpan CrawlDelay(RobotsTxt? rules) =>
         rules?.CrawlDelay(UserAgent.ProductToken) is { } delay ? Min(delay, RobotsPolicy.CrawlDelayCap) : TimeSpan.Zero;
 
-    private async Task<FeedFetch> AttemptAsync(FeedDefinition feed, DateTimeOffset endBy, CancellationToken cancellationToken)
+    private async Task<FeedFetch> FetchAsync(FeedDefinition feed, DateTimeOffset endBy, DateTimeOffset? nextPreparationStart, CancellationToken cancellationToken)
+    {
+        await this._gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await this.AttemptAsync(feed, endBy, nextPreparationStart, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this._gate.Release();
+        }
+    }
+
+    private async Task<FeedFetch> AttemptAsync(FeedDefinition feed, DateTimeOffset endBy, DateTimeOffset? nextPreparationStart, CancellationToken cancellationToken)
     {
         Uri url = feed.Url;
         TimeSpan interval = feed.Interval ?? FeedDefinition.PodcastInterval;
@@ -290,7 +239,7 @@ internal sealed class FetchEtiquette : IDisposable
             return new FeedFetch(FeedFetchKind.NotDue, due);
         }
 
-        DateTimeOffset? nextDay = feed.Role == FeedRole.Podcast ? this.NextDayFetchAt(feed, endBy) : null;
+        DateTimeOffset? nextDay = nextPreparationStart is { } start ? this.FetchAt(feed, start) : null;
         if (state.RequestDay != today)
         {
             state = state with { RequestDay = today, RequestCount = 0 };
@@ -485,17 +434,6 @@ internal sealed class FetchEtiquette : IDisposable
         return preparationStart - fetchLead + (fetchLead * Jitter * u);
     }
 
-    /// <summary>
-    /// The fetch time of the programme day after the one whose preparation starts at <paramref name="endBy"/>. A podcast attempt must
-    /// pass a real preparation start: <see cref="DateTimeOffset.MaxValue"/> overflows here.
-    /// </summary>
-    private DateTimeOffset NextDayFetchAt(FeedDefinition feed, DateTimeOffset endBy)
-    {
-        TimeSpan preparationLead = this._programme.Value.PreparationLead;
-        DateOnly day = this._clock.LocalDay(endBy + preparationLead).AddDays(1);
-        return this.FetchAt(feed, this._clock.Day(day).StartAt - preparationLead);
-    }
-
     /// <summary>The base interval × uniform(1 − jitter, 1 + jitter), before the floors.</summary>
     private TimeSpan Jittered(TimeSpan interval) => interval * (1 - Jitter + (2 * Jitter * this._random.NextDouble()));
 
@@ -521,9 +459,18 @@ internal sealed class FetchEtiquette : IDisposable
         }
 
         HostTurn turn = new(this, state, crawlDelay, endBy);
-        FetchExchange exchange = await sender.SendAsync(url, headers, (_, token) => turn.CountAsync(mark: null, token), (_, _) => turn.SpacedAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
-        return (turn.State, exchange, turn.Late);
+        FetchExchange exchange = await sender.SendAsync(new FetchRequest(url, headers), (_, token) => turn.CountAsync(mark: null, token), (_, answered) => turn.SpacedAsync(answered, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return (turn.State with { LastOutcome = LastOutcome(exchange, turn.State.LastOutcome) }, exchange, turn.Late);
     }
+
+    /// <summary>
+    /// The stored outcome of the last request of an exchange: the sender's failure code, <c>transport_error</c> for any other failure,
+    /// else the status the after-request hook stored. A refused exchange sent no request and keeps the stored outcome.
+    /// </summary>
+    private static string? LastOutcome(FetchExchange exchange, string? stored) =>
+        exchange.Refused || exchange.Failure is null ? stored
+        : s_senderFailures.Contains(exchange.Failure) ? exchange.Failure
+        : TransportErrorOutcome;
 
     /// <summary>The stop reason of a 403 or a 451.</summary>
     private static string StopReasonOf(HttpStatusCode status) => status == HttpStatusCode.Forbidden ? StopReasons.Http403 : StopReasons.Http451;
@@ -568,9 +515,10 @@ internal sealed class FetchEtiquette : IDisposable
     /// <summary>
     /// Takes this host's request gate for an enclosure download and applies the host rules that come before its first request to the
     /// host: a stop or an open hold refuses it; robots.txt is read when due, and an answer that stops the host, holds it or allows no
-    /// request refuses it; a path that the rules disallow refuses it. On a refusal the gate is released; else the caller releases it.
+    /// request refuses it; a path that the rules disallow refuses it. On a refusal the gate is released; else the caller
+    /// releases it with <see cref="ReleaseEnclosureHost"/>.
     /// </summary>
-    private async Task<(EnclosureHost? Host, FetchExchange? Refusal)> OpenEnclosureHostAsync(Uri url, TimeSpan backoffStart, CancellationToken cancellationToken)
+    internal async Task<(EnclosureHost? Host, FetchExchange? Refusal)> OpenEnclosureHostAsync(Uri url, TimeSpan backoffStart, CancellationToken cancellationToken)
     {
         await this._gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         EnclosureHost? host = null;
@@ -650,10 +598,10 @@ internal sealed class FetchEtiquette : IDisposable
     /// Applies the answer of an enclosure download to the host that sent the last request: a 200 resets the backoff to its start; a
     /// 403 or 451 stops the host; a <c>Retry-After</c>, capped, holds it; any other status or failure doubles its backoff.
     /// </summary>
-    private async Task EnclosureOutcomeAsync(EnclosureHost host, FetchExchange exchange, CancellationToken cancellationToken)
+    internal async Task EnclosureOutcomeAsync(EnclosureHost host, FetchExchange exchange, CancellationToken cancellationToken)
     {
         DateTimeOffset now = this._time.GetUtcNow();
-        FetchState state = host.Turn.State;
+        FetchState state = host.Turn.State with { LastOutcome = LastOutcome(exchange, host.Turn.State.LastOutcome) };
         if (exchange.Failure is null && exchange.Status == HttpStatusCode.OK)
         {
             state = state with { CurrentInterval = host.BackoffStart.TotalSeconds, BackoffUntil = null };
@@ -682,7 +630,7 @@ internal sealed class FetchEtiquette : IDisposable
     /// <param name="Turn">The request turn of the host.</param>
     /// <param name="Rules">The robots.txt rules in use, or null when none restrict.</param>
     /// <param name="BackoffStart">The start and reset value of the host's doubled backoff.</param>
-    private sealed record EnclosureHost(HostTurn Turn, RobotsTxt? Rules, TimeSpan BackoffStart);
+    internal sealed record EnclosureHost(HostTurn Turn, RobotsTxt? Rules, TimeSpan BackoffStart);
 
     /// <summary>
     /// The per-host rules of each request of one send, redirect hops included: the daily cap is checked; a request whose earliest send
@@ -695,7 +643,7 @@ internal sealed class FetchEtiquette : IDisposable
     /// <param name="state">The host's state before the send.</param>
     /// <param name="crawlDelay">The crawl delay of the rules in use.</param>
     /// <param name="endBy">The time by which each request must end; <see cref="DateTimeOffset.MaxValue"/> for none.</param>
-    private sealed class HostTurn(FetchEtiquette provider, FetchState state, TimeSpan crawlDelay, DateTimeOffset endBy)
+    internal sealed class HostTurn(FetchEtiquette provider, FetchState state, TimeSpan crawlDelay, DateTimeOffset endBy)
     {
         /// <summary>Gets the provider of the host.</summary>
         public FetchEtiquette Provider => provider;
@@ -735,17 +683,20 @@ internal sealed class FetchEtiquette : IDisposable
                 await mark(cancellationToken).ConfigureAwait(false);
             }
 
-            this.State = this.State with { RequestCount = this.State.RequestCount + 1, NextRequestAt = provider._time.GetUtcNow() + crawlDelay };
+            DateTimeOffset sentAt = provider._time.GetUtcNow();
+            this.State = this.State with { RequestCount = this.State.RequestCount + 1, NextRequestAt = sentAt + crawlDelay, LastRequestAt = sentAt };
             await provider._store.WriteAsync(this.State, cancellationToken).ConfigureAwait(false);
             return true;
         }
 
-        /// <summary>Writes the spacing after a request ended.</summary>
+        /// <summary>Writes the spacing and the outcome after a request ended.</summary>
+        /// <param name="answered">The status of the answer, or null when none arrived (a transport failure).</param>
         /// <param name="cancellationToken">The caller's token.</param>
         /// <returns>A task that completes when the state is written.</returns>
-        public Task SpacedAsync(CancellationToken cancellationToken)
+        public Task SpacedAsync(HttpStatusCode? answered, CancellationToken cancellationToken)
         {
-            this.State = this.State with { NextRequestAt = provider._time.GetUtcNow() + crawlDelay };
+            string outcome = answered is { } status ? ((int)status).ToString("D3", CultureInfo.InvariantCulture) : TransportErrorOutcome;
+            this.State = this.State with { NextRequestAt = provider._time.GetUtcNow() + crawlDelay, LastOutcome = outcome };
             return provider._store.WriteAsync(this.State, cancellationToken);
         }
     }

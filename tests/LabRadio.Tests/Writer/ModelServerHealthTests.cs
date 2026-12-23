@@ -177,6 +177,62 @@ public sealed class ModelServerHealthTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(2), this._time.GetUtcNow() - s_start);
     }
 
+    /// <summary>One probe sends one request: 200 is ready, 500 is unreachable.</summary>
+    /// <param name="status">The health answer.</param>
+    /// <param name="expected">Whether the probe gives ready.</param>
+    [Theory]
+    [InlineData(200, true)]
+    [InlineData(500, false)]
+    public async Task ProbeOnceAsync_HealthAnswer_GivesReadyOnlyOn200Async(int status, bool expected)
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.ScriptHealth(status, 200);
+        ModelServerHealth health = this.Create(server.BaseUrl);
+
+        // Act
+        bool ready = await health.ProbeOnceAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(expected, ready);
+        Assert.Single(server.HealthRequests);
+    }
+
+    /// <summary>A refused connection gives unreachable, not an exception.</summary>
+    [Fact]
+    public async Task ProbeOnceAsync_RefusedConnection_GivesUnreachableAsync()
+    {
+        // Arrange
+        ModelServerHealth health = this.Create(FakeSpeechServer.ClosedPortUrl());
+
+        // Act
+        bool ready = await health.ProbeOnceAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.False(ready);
+    }
+
+    /// <summary>A probe with no answer ends at <c>Writer:CallTimeout</c> (8 s) on the time provider: unreachable after one request.</summary>
+    [Fact]
+    public async Task ProbeOnceAsync_NoAnswer_GivesUnreachableAtTheCallTimeoutAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.HealthHangs = true;
+        ModelServerHealth health = this.Create(server.BaseUrl);
+
+        // Act
+        Task<bool> probe = health.ProbeOnceAsync(TestContext.Current.CancellationToken);
+        await Eventually.HoldsAsync(() => server.HealthRequests.Count == 1);
+        await this._time.AdvanceTimerAsync(s_callTimeout);
+        bool ready = await probe.ConfigureAwait(true);
+
+        // Assert
+        Assert.False(ready);
+        Assert.Single(server.HealthRequests);
+        Assert.Equal(s_callTimeout, this._time.GetUtcNow() - s_start);
+    }
+
     private ModelServerHealth Create(Uri baseUrl, Action<Dictionary<string, string?>>? change = null)
     {
         var settings = TestSettings.Writer(TestSettings.Configuration(this._stateRoot, baseUrl, change));

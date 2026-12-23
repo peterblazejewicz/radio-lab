@@ -80,4 +80,18 @@ public sealed class StateRootPathsTests
         // Assert
         Assert.Equal("source/podcast-a/episodes.json", relative);
     }
+
+    /// <summary>The mute file, the segment summary of a programme and the key folder lie at their contract paths.</summary>
+    [Fact]
+    public void MuteSegmentsAndKeys_Root_AreTheContractRelativePaths()
+    {
+        // Arrange
+        StateRootPaths paths = new(Path.Combine(Path.GetTempPath(), "labradio-state-root"));
+
+        // Act
+        (string Mute, string Segments, string Keys) relative = (paths.Relative(paths.Mute), paths.Relative(paths.Segments("2026-12-15")), paths.Relative(paths.Keys));
+
+        // Assert
+        Assert.Equal(("playout/mute.json", "programmes/2026-12-15.segments.json", "keys"), relative);
+    }
 }

@@ -194,6 +194,30 @@ public sealed class HostSettingsTests : IDisposable
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>
+    /// A host that reads only the shared settings, as the speech host does, stays on loopback when the director's bind list is
+    /// configured: the list is a director setting.
+    /// </summary>
+    [Fact]
+    public async Task Start_DirectorBindListPresent_SharedHostStaysOnLoopbackAsync()
+    {
+        // Arrange
+        int port = FreePort();
+        Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot, port);
+        values["LabRadio:Director:BindAddresses:0"] = "192.0.2.10";
+        WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values, useTestServer: false);
+        builder.AddLabRadioHostSettings();
+        using WebApplication app = builder.Build();
+
+        // Act
+        await app.StartAsync(TestContext.Current.CancellationToken);
+        ICollection<string> addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses;
+
+        // Assert
+        Assert.Equal([$"http://127.0.0.1:{port}"], addresses);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+    }
+
     /// <summary>A duration in one of the documented forms, <c>[d.]hh:mm:ss[.fff]</c>, is read as written.</summary>
     [Theory]
     [InlineData("00:00:05", 0, 0, 0, 5, 0)]

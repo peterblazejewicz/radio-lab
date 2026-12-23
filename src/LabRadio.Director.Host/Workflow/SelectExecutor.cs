@@ -104,13 +104,13 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
                 HashSet<string> seen = new(StringComparer.Ordinal);
                 List<FeedItem> kept = [.. items.Where(i =>
                     seen.Add(i.ItemId)
-                    && (i.PublishedAt ?? i.FetchedAt) >= oldest
+                    && EffectiveTime.Of(i.PublishedAt, i.FetchedAt) >= oldest
                     && (development || !playedBefore.Contains(i.ItemId))
                     && !(feed.WireDrop && this.IsWireCopy(i, ownCredit)))];
                 outcomes.Add(string.Create(CultureInfo.InvariantCulture, $"{feed.Id}: {items.Count} stored, {kept.Count} usable"));
                 if (kept.Count > 0)
                 {
-                    selected = new([.. kept.OrderBy(i => playedBefore.Contains(i.ItemId)).ThenByDescending(i => i.PublishedAt ?? i.FetchedAt).Take(MaxItems)], feed.Id);
+                    selected = new([.. kept.OrderBy(i => playedBefore.Contains(i.ItemId)).ThenByDescending(i => EffectiveTime.Of(i.PublishedAt, i.FetchedAt)).Take(MaxItems)], feed.Id);
                     break;
                 }
             }

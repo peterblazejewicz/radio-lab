@@ -14,7 +14,7 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 | `System.ClientModel` | 1.16.0 (transitive, through `OpenAI`) | MIT | director host (in its publish folder) |
 | `System.Memory.Data` | 10.0.10 (transitive, through `System.ClientModel`) | MIT | director host (in its publish folder) |
 | `A2A`, `A2A.AspNetCore` | 1.0.0-preview4 | Apache-2.0 | all agents |
-| `ModelContextProtocol`, `.Core`, `.AspNetCore` | 2.4.0 (the version MAF pins) | Apache-2.0 (parts MIT) | director host (MCP server tools, from M4) |
+| `ModelContextProtocol`, `ModelContextProtocol.Core`, `ModelContextProtocol.AspNetCore` | 2.4.0 (the version MAF pins) | Apache-2.0 | director host (MCP server) |
 | `org.k2fsa.sherpa.onnx` | 2.0.4 | Apache-2.0 | speech host |
 | ONNX Runtime native library (`libonnxruntime`, inside the `org.k2fsa.sherpa.onnx.runtime.*` packages) | as bundled by sherpa-onnx 2.0.4 | MIT | speech host (published with it) |
 | **`com.github.csukuangfj.piper.phonemize`** | 1.6.1 | **GPL-3.0-or-later** | **speech host only** |

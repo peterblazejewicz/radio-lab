@@ -120,6 +120,46 @@ public sealed class FetchStateStoreTests
         Assert.Null(free.BackoffUntil);
     }
 
+    /// <summary>A literal host state file with the last request time and outcome round-trips byte for byte.</summary>
+    [Fact]
+    public async Task WriteAsync_HostFileWithLastRequest_RoundTripsItAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        const string WithLastRequest = """{"host":"HOST","stop_reason":null,"next_fetch_at":"2026-12-21T06:12:00+00:00","current_interval":1800,"feed_floor":0,"request_day":"2026-12-20","request_count":3,"robots":null,"validators":{},"robots_good_read":null,"robots_failed_at":null,"next_request_at":null,"backoff_until":null,"last_request_at":"2026-12-20T06:41:30+00:00","last_outcome":"503"}""";
+        string json = WithLastRequest.Replace("HOST", rig.Host, StringComparison.Ordinal);
+        await WriteAsync(rig, json);
+
+        // Act
+        FetchState? state = await rig.Store.ReadAsync(rig.Host, TestContext.Current.CancellationToken);
+        await rig.Store.WriteAsync(state!, TestContext.Current.CancellationToken);
+        string written = await File.ReadAllTextAsync(Path.Combine(rig.StateRoot, "source", "hosts", rig.Host + ".json"), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.NotNull(state);
+        Assert.Equal(new DateTimeOffset(2026, 12, 20, 6, 41, 30, TimeSpan.Zero), state.LastRequestAt);
+        Assert.Equal("503", state.LastOutcome);
+        Assert.Equal(json, written);
+    }
+
+    /// <summary>A literal M3 host state file without the last request time and outcome reads both as null.</summary>
+    [Fact]
+    public async Task ReadAsync_M3HostFile_ReadsLastRequestFieldsAsNullAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        const string M3File = """{"host":"HOST","stop_reason":null,"next_fetch_at":"2026-12-21T06:12:00+00:00","current_interval":1800,"feed_floor":0,"request_day":"2026-12-20","request_count":3,"robots":{"fetched_at":"2026-12-20T06:10:00+00:00","status":"rules","body":"User-agent: *\nAllow: /\n"},"validators":{}}""";
+        await WriteAsync(rig, M3File.Replace("HOST", rig.Host, StringComparison.Ordinal));
+
+        // Act
+        FetchState? state = await rig.Store.ReadAsync(rig.Host, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.NotNull(state);
+        Assert.Null(state.LastRequestAt);
+        Assert.Null(state.LastOutcome);
+    }
+
     private static async Task WriteAsync(FeedRig rig, string json)
     {
         string folder = Path.Combine(rig.StateRoot, "source", "hosts");

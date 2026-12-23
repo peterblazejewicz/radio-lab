@@ -313,6 +313,30 @@ public sealed class AsRunLogTests : IDisposable
         Assert.Equal(0, Assert.Single(this._reader.RecordsOf(ProgrammeId)).EntryIndex);
     }
 
+    /// <summary>
+    /// All records come back in file order across programmes, an unparsable line is skipped, and the records of one programme equal
+    /// <see cref="AsRunReader.RecordsOf"/>.
+    /// </summary>
+    [Fact]
+    public async Task Records_TwoProgrammesAndABadLine_ReturnsEveryRecordInFileOrderAsync()
+    {
+        // Arrange
+        await this.WriteLinesAsync(
+            Line(ProgrammeId, "news_item", ItemA, "played", null),
+            "{not json",
+            Line("2026-12-16", "news_item", ItemB, "played", null),
+            Line(ProgrammeId, "news_item", ItemC, "skipped", "hard_out"));
+
+        // Act
+        IReadOnlyList<AsRunEntry> records = this._reader.Records();
+
+        // Assert
+        Assert.Equal([ItemA, ItemB, ItemC], records.Select(r => r.RefIds.Single()));
+        Assert.Equal(
+            this._reader.RecordsOf(ProgrammeId).Select(r => (r.RefIds.Single(), r.Outcome)),
+            records.Where(r => r.ProgrammeId == ProgrammeId).Select(r => (r.RefIds.Single(), r.Outcome)));
+    }
+
     private static RunningOrder Order() => new(
         ProgrammeId,
         s_start,

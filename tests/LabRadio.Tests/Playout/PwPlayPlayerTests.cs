@@ -6,6 +6,7 @@ using LabRadio.Director.Host.Playout;
 using LabRadio.Shared.Processes;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.ServiceDefaults;
+using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -305,6 +306,107 @@ public sealed class PwPlayPlayerTests : IDisposable
         Assert.Single(runner.Starts);
     }
 
+    /// <summary>A sink-mute call starts <c>wpctl set-mute</c> on the default sink with 1 or 0 and the child environment of <c>pw-play</c>.</summary>
+    /// <param name="muted">The value of the call.</param>
+    /// <param name="expected">The expected last argument.</param>
+    [Theory]
+    [InlineData(true, "1")]
+    [InlineData(false, "0")]
+    public async Task SetSinkMuteAsync_EachValue_StartsWpctlOnTheDefaultSinkAsync(bool muted, string expected)
+    {
+        // Arrange
+        Environment.SetEnvironmentVariable(XdgKey, "xdg-placeholder");
+        Environment.SetEnvironmentVariable(PipeWireKey, null);
+        FakeAudioPlayer runner = new();
+        PwPlayPlayer player = this.Create(runner);
+
+        // Act
+        bool done = await player.SetSinkMuteAsync(muted, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(done);
+        PlayerStart start = Assert.Single(runner.SinkStarts);
+        Assert.Equal("wpctl", start.FileName);
+        Assert.Equal(["set-mute", "@DEFAULT_AUDIO_SINK@", expected], start.Arguments);
+        Assert.Equal([XdgKey], start.Environment.Keys);
+        Assert.Equal("xdg-placeholder", start.Environment[XdgKey]);
+        Assert.Empty(runner.Starts);
+    }
+
+    /// <summary>A sink command that exits non-zero or cannot start fails, and the player writes no log line for it.</summary>
+    /// <param name="exitCode">The exit code; -1 for a start failure.</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(-1)]
+    public async Task SetSinkMuteAsync_CommandFails_ReturnsFalseWithNoLogLineAsync(int exitCode)
+    {
+        // Arrange
+        FakeAudioPlayer runner = new();
+        if (exitCode < 0)
+        {
+            runner.SinkFailToStart();
+        }
+        else
+        {
+            runner.SinkExitWith(exitCode);
+        }
+
+        using ListLoggerProvider logs = new();
+        PwPlayPlayer player = this.Create(runner, logs: logs);
+
+        // Act
+        bool done = await player.SetSinkMuteAsync(true, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.False(done);
+        Assert.Single(runner.SinkStarts);
+        Assert.Empty(logs.Messages);
+    }
+
+    /// <summary>A sink command that does not exit within its timeout is killed there, waited for, and fails with no log line.</summary>
+    [Fact]
+    public async Task SetSinkMuteAsync_CommandHangs_IsKilledAtTheTimeoutAndFailsAsync()
+    {
+        // Arrange
+        FakeAudioPlayer runner = new();
+        runner.SinkHang();
+        FakeTimeProvider time = new();
+        using ListLoggerProvider logs = new();
+        PwPlayPlayer player = this.Create(runner, time, logs: logs);
+
+        // Act
+        Task<bool> call = player.SetSinkMuteAsync(false, TestContext.Current.CancellationToken);
+        await Eventually.HoldsAsync(() => runner.SinkStarts.Count == 1);
+        time.Advance(TimeSpan.FromSeconds(5) - TimeSpan.FromTicks(1));
+        bool killedEarly = runner.SinkStarts[0].Token.IsCancellationRequested;
+        time.Advance(TimeSpan.FromTicks(1));
+        bool done = await call.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.False(killedEarly);
+        Assert.True(runner.SinkStarts[0].Token.IsCancellationRequested);
+        Assert.False(done);
+        Assert.Empty(logs.Messages);
+    }
+
+    /// <summary>The player of an OS without a provider controls no sink: the call starts nothing and succeeds.</summary>
+    [Fact]
+    public async Task SetSinkMuteAsync_NoAudioPlayer_SucceedsWithNoProcessAsync()
+    {
+        // Arrange
+        using ListLoggerProvider logs = new();
+        using LoggerFactory factory = new([logs]);
+        NoAudioPlayer player = new(factory.CreateLogger<NoAudioPlayer>());
+
+        // Act
+        bool done = await player.SetSinkMuteAsync(true, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(done);
+        Assert.Empty(logs.Messages);
+    }
+
     private string Ident()
     {
         string path = Path.Combine(this._dir, "ident.wav");
@@ -314,6 +416,13 @@ public sealed class PwPlayPlayerTests : IDisposable
 
     private static string[] SinkArguments(string volume, string path) => ["--target", Sink, "-P", "{ node.dont-reconnect = true }", "--volume", volume, path];
 
-    private PwPlayPlayer Create(IProcessRunner runner, TimeProvider? time = null, TimeSpan? margin = null) =>
-        new(runner, this._dir, Sink, margin ?? TimeSpan.FromSeconds(5), time ?? new FakeTimeProvider(), NullLogger<PwPlayPlayer>.Instance);
+    private PwPlayPlayer Create(IProcessRunner runner, TimeProvider? time = null, TimeSpan? margin = null, ListLoggerProvider? logs = null) =>
+        new(
+            runner,
+            this._dir,
+            Sink,
+            margin ?? TimeSpan.FromSeconds(5),
+            TimeSpan.FromSeconds(5),
+            time ?? new FakeTimeProvider(),
+            logs is null ? NullLogger<PwPlayPlayer>.Instance : new Logger<PwPlayPlayer>(new LoggerFactory([logs])));
 }

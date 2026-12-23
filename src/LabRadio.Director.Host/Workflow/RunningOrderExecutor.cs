@@ -14,13 +14,17 @@ namespace LabRadio.Director.Host.Workflow;
 /// <summary>
 /// <c>RunningOrderExecutor</c>: it keeps the news, pairs and podcast results in workflow state as they arrive, and when all three
 /// are there it builds the ident, the news units, the pairs unit, the podcast unit and the sign-off into the running order, under
-/// <c>Programme:RunningOrderBudget</c>. Every failure of the build ends as a skipped <see cref="ProgrammeOutcome"/>.
+/// <c>Programme:RunningOrderBudget</c>. A segment summary that cannot be written is logged and the build goes on; every other
+/// failure of the build ends as a skipped <see cref="ProgrammeOutcome"/>. Once the run token is cancelled, a failure propagates
+/// and no outcome is yielded.
 /// </summary>
 /// <param name="id">The executor id.</param>
 /// <param name="speech">The speech client.</param>
 /// <param name="downloader">The audio downloader.</param>
 /// <param name="phrases">The phrase index.</param>
 /// <param name="store">The running-order store.</param>
+/// <param name="summaries">The segment summary store.</param>
+/// <param name="bulletins">The last good bulletin store: the build time of a news fallback.</param>
 /// <param name="director">The director settings: the segment limit of a phrase-index entry.</param>
 /// <param name="programme">The programme settings.</param>
 /// <param name="playout">The playout settings.</param>
@@ -33,6 +37,8 @@ internal sealed class RunningOrderExecutor(
     AudioDownloader downloader,
     PhraseIndex phrases,
     RunningOrderStore store,
+    SegmentSummaryStore summaries,
+    LastGoodBulletinStore bulletins,
     IOptions<DirectorSettings> director,
     IOptions<ProgrammeSettings> programme,
     IOptions<PlayoutSettings> playout,
@@ -50,7 +56,10 @@ internal sealed class RunningOrderExecutor(
     /// <summary>The key of the slots in the executor's private workflow state; fixed, so a rename of the class keeps saved state.</summary>
     public const string SlotsKey = "slots";
 
-    /// <summary>The number words of the pairs link, for one to five pairs (policy value).</summary>
+    /// <summary>
+    /// The number words of the pairs link, for one to five pairs (policy value). The table has one word for each pair count that the
+    /// pairs executor can choose, up to <see cref="Pairs.PairSelection.MaxPairs"/>; a larger maximum needs more words here.
+    /// </summary>
     private static readonly string[] s_numberWords = ["one", "two", "three", "four", "five"];
 
     private readonly DirectorSettings _director = director.Value;
@@ -93,6 +102,16 @@ internal sealed class RunningOrderExecutor(
         {
             window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("No programme window in workflow state.");
+            // The summary only reports the build, so its fault does not cost the programme; an older one must not stand in for it.
+            try
+            {
+                await this.WriteSummaryAsync(window.ProgrammeId, news, pairs, podcast, linked.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogError("Segment summary not written ({Failure}).", ex.GetType().Name);
+                this.RemoveSummary(window.ProgrammeId);
+            }
 
             // No content is decided before any ident work, so a missing ident cannot change the reason.
             if (news.Status == SegmentStatus.Omitted && pairs.Status == SegmentStatus.Omitted && podcast.Status == SegmentStatus.Omitted)
@@ -125,14 +144,37 @@ internal sealed class RunningOrderExecutor(
             await store.WriteAsync(order, linked.Token).ConfigureAwait(false);
             return ProgrammeOutcome.Written(window.ProgrammeId);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !budget.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError("Running order failed ({Failure}).", ex.GetType().Name);
             return ProgrammeOutcome.Skipped(window?.ProgrammeId ?? string.Empty, AsRunReason.RunningOrderFailed);
+        }
+    }
+
+    /// <summary>Writes the segment results of the build; a news fallback carries the build time of the last good bulletin it airs.</summary>
+    private async Task WriteSummaryAsync(string programmeId, SegmentResult news, SegmentResult pairs, SegmentResult podcast, CancellationToken cancellationToken)
+    {
+        DateTimeOffset? builtAt = news.Status == SegmentStatus.Fallback
+            ? (await bulletins.ReadAsync(cancellationToken).ConfigureAwait(false))?.BuildTime
+            : null;
+        SegmentSummaryEntry[] segments =
+        [
+            new(news.Kind, news.Status, news.Reason, builtAt),
+            new(pairs.Kind, pairs.Status, pairs.Reason, null),
+            new(podcast.Kind, podcast.Status, podcast.Reason, null),
+        ];
+        await summaries.WriteAsync(new SegmentSummary(programmeId, segments), cancellationToken).ConfigureAwait(false);
+    }
+
+    private void RemoveSummary(string programmeId)
+    {
+        try
+        {
+            summaries.Remove(programmeId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Old segment summary not removed ({Failure}).", ex.GetType().Name);
         }
     }
 
@@ -161,9 +203,18 @@ internal sealed class RunningOrderExecutor(
 
     private async Task<PhraseEntry?> ContinuityAsync(string text, bool speechReady, CancellationToken cancellationToken)
     {
-        if (speechReady && await SpeechRendering.RenderAsync(speech, downloader, text, cancellationToken).ConfigureAwait(false) is { } rendered)
+        if (speechReady && await this.TryRenderAsync(text, cancellationToken).ConfigureAwait(false) is { } rendered)
         {
-            await phrases.UpdateAsync(text, rendered.Id, rendered.Seconds, cancellationToken).ConfigureAwait(false);
+            // The WAV is valid; the index is only the fallback store, so a failed update keeps the rendered entry.
+            try
+            {
+                await phrases.UpdateAsync(text, rendered.Id, rendered.Seconds, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning("Phrase index not updated ({Failure}); the rendered entry is kept.", ex.GetType().Name);
+            }
+
             return rendered;
         }
 
@@ -177,6 +228,20 @@ internal sealed class RunningOrderExecutor(
         }
 
         return stored;
+    }
+
+    /// <summary>Renders a text; a fault of the call or of the download, director-local I/O included, counts as not rendered.</summary>
+    private async Task<PhraseEntry?> TryRenderAsync(string text, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await SpeechRendering.RenderAsync(speech, downloader, text, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Rendering of \"{Text}\" failed ({Failure}); the phrase index is tried.", text, ex.GetType().Name);
+            return null;
+        }
     }
 
     private List<RunningOrderEntry> Entries(PhraseEntry ident, IReadOnlyList<SegmentEntry> news, IReadOnlyList<SegmentEntry> pairs, IReadOnlyList<SegmentEntry> podcast, PhraseEntry? signOff)

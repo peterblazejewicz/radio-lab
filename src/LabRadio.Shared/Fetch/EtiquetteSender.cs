@@ -5,6 +5,19 @@ using System.Net;
 
 namespace LabRadio.Shared.Fetch;
 
+/// <summary>One GET of <see cref="EtiquetteSender"/>: its URL and headers, and how its redirects and its body are handled.</summary>
+/// <param name="Url">The URL.</param>
+/// <param name="Headers">Further request headers, sent on every request.</param>
+/// <param name="HopAllowed">Decides whether a redirect from the first URI to the second is followed; null keeps every hop on the host of the URI it leaves.</param>
+/// <param name="Sink">Receives the body bytes in place of the exchange; null keeps the body in the exchange. A sink write failure is reported as the transport failure, and the caller discards the sink on any failure.</param>
+/// <param name="AcceptHeaders">Runs on the headers of a 2xx answer before its body; false ends the exchange with no body read.</param>
+public sealed record FetchRequest(
+    Uri Url,
+    IEnumerable<KeyValuePair<string, string>> Headers,
+    Func<Uri, Uri, bool>? HopAllowed = null,
+    Stream? Sink = null,
+    Func<HttpResponseMessage, bool>? AcceptHeaders = null);
+
 /// <summary>
 /// Sends one GET under the fetch etiquette and follows redirects by hand: a redirect over the limit, to a non-<c>https</c> URL or to a
 /// host that the hop rule refuses (by default any other host) is a failure; the body of any 2xx is read under the size cap, into the
@@ -20,35 +33,35 @@ namespace LabRadio.Shared.Fetch;
 /// <param name="requestTimeout">The time limit of each request.</param>
 public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string userAgent, int redirectLimit, int maxBodyBytes, TimeSpan requestTimeout)
 {
+    /// <summary>The failure of a redirect over the redirect limit.</summary>
+    public const string RedirectLimitFailure = "redirect_limit";
+
+    /// <summary>The failure of a redirect that is not followed: no location, not <c>https</c>, or a hop the rule refuses.</summary>
+    public const string RedirectRefusedFailure = "redirect_refused";
+
+    /// <summary>The failure of a body over the size cap.</summary>
+    public const string BodyTooLargeFailure = "body_too_large";
+
+    /// <summary>The failure of a 2xx answer whose headers the caller refused.</summary>
+    public const string HeadersRefusedFailure = "headers_refused";
+
     private const string UserAgentHeader = "User-Agent";
     private const string LastModifiedHeader = "Last-Modified";
-    private const string RedirectLimitFailure = "redirect_limit";
-    private const string RedirectRefusedFailure = "redirect_refused";
-    private const string BodyTooLargeFailure = "body_too_large";
-    private const string HeadersRefusedFailure = "headers_refused";
     private const int ReadBufferBytes = 81920;
 
     /// <summary>Sends one GET and follows its redirects.</summary>
-    /// <param name="url">The URL.</param>
-    /// <param name="headers">Further request headers, sent on every request.</param>
+    /// <param name="fetch">The URL, the headers, the hop rule, the sink and the header check.</param>
     /// <param name="beforeRequest">Runs before every request with the URI about to be sent; false refuses it and ends the exchange.</param>
     /// <param name="afterRequest">Runs after every request that was sent, also one that failed or was cancelled.</param>
     /// <param name="cancellationToken">The caller's token; its cancellation is thrown, not returned as a failure, also when the after-request hook fails.</param>
-    /// <param name="hopAllowed">Decides whether a redirect from the first URI to the second is followed; null keeps every hop on the host of the URI it leaves.</param>
-    /// <param name="sink">Receives the body bytes in place of the exchange; null keeps the body in the exchange. A sink write failure is reported as the transport failure, and the caller discards the sink on any failure.</param>
-    /// <param name="acceptHeaders">Runs on the headers of a 2xx answer before its body; false ends the exchange with no body read.</param>
     /// <returns>The exchange.</returns>
     public async Task<FetchExchange> SendAsync(
-        Uri url,
-        IEnumerable<KeyValuePair<string, string>> headers,
+        FetchRequest fetch,
         Func<Uri, CancellationToken, Task<bool>> beforeRequest,
         Func<Uri, HttpStatusCode?, Task> afterRequest,
-        CancellationToken cancellationToken,
-        Func<Uri, Uri, bool>? hopAllowed = null,
-        Stream? sink = null,
-        Func<HttpResponseMessage, bool>? acceptHeaders = null)
+        CancellationToken cancellationToken)
     {
-        Uri current = url;
+        (Uri current, IEnumerable<KeyValuePair<string, string>> headers, Func<Uri, Uri, bool>? hopAllowed, Stream? sink, Func<HttpResponseMessage, bool>? acceptHeaders) = fetch;
         for (int hops = 0; ; hops++)
         {
             if (!await beforeRequest(current, cancellationToken).ConfigureAwait(false))

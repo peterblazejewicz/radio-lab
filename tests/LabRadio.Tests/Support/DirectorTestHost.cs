@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Director.Host;
@@ -55,6 +56,9 @@ internal sealed class DirectorTestHost : IDisposable
     /// <summary>The placeholder node name of the speaker sink in the test configuration.</summary>
     public const string SinkName = "test.speaker-sink:0";
 
+    /// <summary>The LAN page sign-in token of the test configuration: 32 characters or more, unlike the control token.</summary>
+    public const string LanPageToken = "unit-test-lan-page-token-0123456789-abcdef";
+
     /// <summary>The feed id of entry 0 of the test feed list, the first news feed.</summary>
     public const string MainichiFeedId = "mainichi-en";
 
@@ -69,6 +73,13 @@ internal sealed class DirectorTestHost : IDisposable
 
     /// <summary>The source name of entry 1 of the test feed list.</summary>
     public const string NipponSourceName = "nippon.com";
+
+    /// <summary>
+    /// The sink-control timeout of the test configuration: a due time that no other timer
+    /// of the host has, so a test of timers takes the timeout timer of the start-up sink
+    /// command by it.
+    /// </summary>
+    public static readonly TimeSpan SinkControlTimeout = TimeSpan.FromSeconds(7);
 
     /// <summary>A complete, valid configuration of the director host.</summary>
     /// <param name="stateRoot">The state root folder.</param>
@@ -85,6 +96,7 @@ internal sealed class DirectorTestHost : IDisposable
         values[DirectorSettings.LeadInKey] = "00:00:00.7";
         values[DirectorSettings.MarginKey] = "00:00:05";
         values[DirectorSettings.SinkKey] = SinkName;
+        values[DirectorSettings.SinkControlTimeoutKey] = SinkControlTimeout.ToString("c", CultureInfo.InvariantCulture);
         values[ProgrammeSettings.TimeZoneKey] = "Etc/UTC";
         values[ProgrammeSettings.OnAirStartKey] = "06:00";
         values[ProgrammeSettings.OnAirEndKey] = "22:00";
@@ -122,6 +134,11 @@ internal sealed class DirectorTestHost : IDisposable
         values[PlayoutSettings.SpeechGainKey] = "0";
         values[PlayoutSettings.TatoebaGainKey] = "-9";
         values[PlayoutSettings.PodcastGainKey] = "-9";
+        values[LanPageSettings.TokenKey] = LanPageToken;
+        values[LanPageSettings.CookieLifetimeKey] = "90.00:00:00";
+        values[LanPageSettings.SignInAttemptsKey] = "5";
+        values[LanPageSettings.SignInWindowKey] = "00:15:00";
+        values[McpSettings.HistoryMaxPageSizeKey] = "100";
         return values;
     }
 
@@ -296,7 +313,12 @@ internal sealed class DirectorTestHost : IDisposable
         }
 
         this._app.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        Directory.Delete(this.StateRoot, recursive: true);
+
+        // Two hosts of a restart test share one state root; the first one disposed deletes it.
+        if (Directory.Exists(this.StateRoot))
+        {
+            Directory.Delete(this.StateRoot, recursive: true);
+        }
     }
 
     /// <summary>Sets the remote address of every request before any other middleware runs.</summary>

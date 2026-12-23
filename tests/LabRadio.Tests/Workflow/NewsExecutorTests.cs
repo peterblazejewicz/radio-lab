@@ -366,6 +366,28 @@ public sealed class NewsExecutorTests
     }
 
     /// <summary>
+    /// A failure that is not a cancellation, raised after the run token is cancelled, propagates; with no stored bulletin no result
+    /// and no result line.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_RunTokenCancelledThenOtherFailure_ThrowsWithoutResultAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        FakeWorkflowContext context = new(ProgrammeRig.Window()) { ReadFailure = new IOException() };
+        using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        await runToken.CancelAsync();
+
+        // Act
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), context, runToken.Token).AsTask();
+
+        // Assert
+        await Assert.ThrowsAsync<IOException>(() => run);
+        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith("Fresh news failed ", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// News-budget expiry with no item ends as <c>budget_exhausted</c>; the <see cref="OperationCanceledException"/> that the writer call
     /// throws after the budget expired is budget expiry, not <c>executor_failed</c>.
     /// </summary>

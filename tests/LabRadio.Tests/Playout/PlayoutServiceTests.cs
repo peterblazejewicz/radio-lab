@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Text.Json.Nodes;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 
@@ -450,6 +451,49 @@ public sealed class PlayoutServiceTests
         Assert.Equal(TimeSpan.FromMinutes(15), waits[0]);
         Assert.Equal(PlayoutRig.StartAt, rig.Scripted.Plays[0].StartedAt);
         Assert.Equal(PlayoutRig.StartAt + TimeSpan.FromMilliseconds(700), rig.Scripted.Plays[1].StartedAt);
+    }
+
+    /// <summary>
+    /// Air holds the gate as <c>waiting_to_air</c> from its start until <c>start_at</c>, then as <c>airing</c>, which it keeps
+    /// to the end of the programme (playout's loop releases the gate after air).
+    /// </summary>
+    [Fact]
+    public async Task AirAsync_BeforeStartAt_HoldsWaitingToAirThenAiringAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - TimeSpan.FromMinutes(15));
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
+        Task air = rig.Service.AirAsync(PlayoutRig.ProgrammeId, TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
+        ProgrammeGateHolder? waiting = rig.Gate.Current;
+        rig.Time.Advance(TimeSpan.FromMinutes(15));
+        await rig.Time.AdvanceTimersUntilAsync(air);
+        ProgrammeGateHolder? airing = rig.Gate.Current;
+
+        // Assert
+        Assert.Equal(new ProgrammeGateHolder(PlayoutRig.ProgrammeId, ProgrammePhase.WaitingToAir), waiting);
+        Assert.Equal(new ProgrammeGateHolder(PlayoutRig.ProgrammeId, ProgrammePhase.Airing), airing);
+        Assert.Equal(PlayoutRig.StartAt, rig.Scripted.Plays[0].StartedAt);
+    }
+
+    /// <summary>A programme adopted at start-up holds the gate as <c>waiting_to_air</c> while playout waits for its <c>start_at</c>.</summary>
+    [Fact]
+    public async Task StartAsync_AdoptedRunningOrderBeforeStartAt_HoldsWaitingToAirAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - TimeSpan.FromMinutes(15));
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
+
+        // Act
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
+        ProgrammeGateHolder? holder = rig.Gate.Current;
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new ProgrammeGateHolder(PlayoutRig.ProgrammeId, ProgrammePhase.WaitingToAir), holder);
     }
 
     /// <summary>Air starts at the later of <c>start_at</c> and ready: a probe that fails at the start and passes 30 s later starts the ident at 30.7 s.</summary>

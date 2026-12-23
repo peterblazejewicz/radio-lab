@@ -17,6 +17,7 @@ public sealed class DirectorSettingsTests : IDisposable
     private const string LeadInKey = "LabRadio:Playback:LeadIn";
     private const string MarginKey = "LabRadio:Playback:Margin";
     private const string SinkKey = "LabRadio:Playback:Sink";
+    private const string SinkControlTimeoutKey = "LabRadio:Playback:SinkControlTimeout";
     private const string SpeechBaseUrlKey = "LabRadio:Speech:BaseUrl";
     private const string CallBudgetKey = "LabRadio:Speech:CallBudget";
     private const string CallTimeoutKey = "LabRadio:Speech:CallTimeout";
@@ -41,6 +42,7 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData(LeadInKey)]
     [InlineData(MarginKey)]
     [InlineData(SinkKey)]
+    [InlineData(SinkControlTimeoutKey)]
     public async Task Start_EachRequiredKeyMissing_StopsStartUpAndNamesKeyAsync(string key)
     {
         // Arrange
@@ -74,6 +76,8 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData(MarginKey, "00:00:30.001")]
     [InlineData(MarginKey, "-00:00:05")]
     [InlineData(MarginKey, "not-a-duration")]
+    [InlineData(SinkControlTimeoutKey, "00:00:00.999")]
+    [InlineData(SinkControlTimeoutKey, "00:00:30.001")]
     [InlineData(SinkKey, "")]
     [InlineData(SinkKey, "   ")]
     [InlineData(SinkKey, "speaker sink name")]
@@ -161,6 +165,29 @@ public sealed class DirectorSettingsTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(60), settings.DownloadTimeout);
         Assert.Equal(TimeSpan.FromSeconds(3), settings.LeadIn);
         Assert.Equal(TimeSpan.FromSeconds(30), settings.Margin);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
+    /// <summary>The bounds of the sink-control timeout are accepted and read.</summary>
+    /// <param name="value">The configured value.</param>
+    /// <param name="seconds">The expected timeout in seconds.</param>
+    [Theory]
+    [InlineData("00:00:01", 1)]
+    [InlineData("00:00:30", 30)]
+    public async Task Start_SinkControlTimeoutBounds_AreAcceptedAndReadAsync(string value, int seconds)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[SinkControlTimeoutKey] = value;
+        WebApplication app = Build(values);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds(seconds), settings.SinkControlTimeout);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }
@@ -332,6 +359,136 @@ public sealed class DirectorSettingsTests : IDisposable
 
         // Assert
         Assert.Equal(TimeSpan.FromSeconds(seconds), settings.SegmentLimit);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
+    /// <summary>
+    /// Each refused bind-list entry stops start-up and names the key of the entry, never the value: a loopback, an unspecified or a
+    /// multicast address (IPv4, IPv6, or IPv4 mapped to IPv6), an IPv4 address not in dotted form, a host name, a repeat, or a gap in
+    /// the indices.
+    /// </summary>
+    /// <param name="first">Entry 0, or null for none.</param>
+    /// <param name="second">Entry 1, or null for none.</param>
+    /// <param name="third">Entry 2, or null for none.</param>
+    /// <param name="namedKey">The key the failure names.</param>
+    [Theory]
+    [InlineData("127.0.0.1", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("::", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("224.0.0.1", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("radio.example", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("239.255.255.255", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("ff02::1", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("::ffff:127.0.0.1", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("::ffff:0.0.0.0", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("::ffff:224.0.0.1", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("3221225994", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("192.0.2.10", "192.0.2.10", null, "LabRadio:Director:BindAddresses:1")]
+    [InlineData("192.0.2.10", null, "192.0.2.11", "LabRadio:Director:BindAddresses:1")]
+    public async Task Start_EachRefusedBindEntry_StopsStartUpAndNamesEntryKeyAsync(string? first, string? second, string? third, string namedKey)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        string?[] entries = [first, second, third];
+        for (int index = 0; index < entries.Length; index++)
+        {
+            if (entries[index] is not null)
+            {
+                values["LabRadio:Director:BindAddresses:" + index] = entries[index];
+            }
+        }
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(namedKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(first!, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>An IPv4 address and the same address mapped to IPv6 are one repeated entry.</summary>
+    [Fact]
+    public async Task Start_BindAddressRepeatedAsIPv4MappedIPv6_IsRefusedAsARepeatAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values["LabRadio:Director:BindAddresses:0"] = "192.0.2.10";
+        values["LabRadio:Director:BindAddresses:1"] = "::ffff:192.0.2.10";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains("LabRadio:Director:BindAddresses:1 repeats an earlier entry of LabRadio:Director:BindAddresses.", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2.10", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A bind list that is not a list of indices stops start-up and names the key, never the value: one value at the list key itself,
+    /// or an entry whose key is not an index.
+    /// </summary>
+    /// <param name="key">The key that is set.</param>
+    [Theory]
+    [InlineData("LabRadio:Director:BindAddresses")]
+    [InlineData("LabRadio:Director:BindAddresses:x")]
+    public async Task Start_BindListNotIndexed_StopsStartUpAndNamesKeyAsync(string key)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[key] = "192.0.2.10";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(key, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2.10", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>A documentation-range address is accepted and read as the one bind-list entry.</summary>
+    [Fact]
+    public async Task Start_OneBindAddress_IsAcceptedAndReadAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values["LabRadio:Director:BindAddresses:0"] = "192.0.2.10";
+        WebApplication app = Build(values);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal([IPAddress.Parse("192.0.2.10")], settings.BindAddresses);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
+    /// <summary>Different addresses that end in the same 32 bits are separate entries, read in order.</summary>
+    [Fact]
+    public async Task Start_BindAddressesWithTheSameLast32Bits_AreAcceptedAndReadAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values["LabRadio:Director:BindAddresses:0"] = "192.0.2.10";
+        values["LabRadio:Director:BindAddresses:1"] = "2001:db8::c000:20a";
+        values["LabRadio:Director:BindAddresses:2"] = "2001:db8:1::c000:20a";
+        WebApplication app = Build(values);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal(
+            [IPAddress.Parse("192.0.2.10"), IPAddress.Parse("2001:db8::c000:20a"), IPAddress.Parse("2001:db8:1::c000:20a")],
+            settings.BindAddresses);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }

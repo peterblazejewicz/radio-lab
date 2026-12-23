@@ -45,6 +45,32 @@ public sealed class FetchLimitsTests
         Assert.Equal(feedRequests, rig.Server.Requests.Count(r => r.Path != Robots));
     }
 
+    /// <summary>
+    /// A feed request that ends at a limit stores the sender's code as the host's last outcome: <c>redirect_limit</c> for a redirect
+    /// over the limit, <c>body_too_large</c> for a body over the cap.
+    /// </summary>
+    /// <param name="overCap">True for a body over the cap; false for a redirect over a limit of 0.</param>
+    /// <param name="expected">The stored outcome.</param>
+    [Theory]
+    [InlineData(false, "redirect_limit")]
+    [InlineData(true, "body_too_large")]
+    public async Task FetchFeedAsync_OverALimit_StoresTheSenderCodeAsync(bool overCap, string expected)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync(values =>
+        {
+            values[RedirectLimitKey] = "0";
+            values[MaxBodyBytesKey] = "524288";
+        });
+        rig.Server.Script(Feed, overCap ? new FeedAnswer(Body: FeedBodies.OfSize(MaxBodyBytes + 1), Gzip: true) : FeedAnswer.Redirect(RedirectHop));
+
+        // Act
+        await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(expected, (await rig.StateAsync()).LastOutcome);
+    }
+
     /// <summary>A limit of 0 refuses the first redirect.</summary>
     [Fact]
     public async Task FetchFeedAsync_RedirectWithLimitZero_IsRefusedAsync()

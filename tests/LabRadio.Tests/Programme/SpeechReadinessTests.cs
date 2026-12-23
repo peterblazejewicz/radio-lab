@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Speech;
@@ -107,5 +108,65 @@ public sealed class SpeechReadinessTests
             AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
             Assert.Equal(AsRunReason.ContentOmitted, record.Reason);
         }
+    }
+
+    /// <summary>The card route answering 200 gives ready, 503 gives not ready; one card request each.</summary>
+    /// <param name="cardFails">Whether the card route answers 503.</param>
+    /// <param name="expected">The expected health.</param>
+    [Theory]
+    [InlineData(false, "Ready")]
+    [InlineData(true, "NotReady")]
+    public async Task CheckAsync_CardAnswer_GivesHealthAsync(bool cardFails, string expected)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Speech.CardFails = cardFails;
+        SpeechReadiness readiness = rig.Services.GetRequiredService<SpeechReadiness>();
+
+        // Act
+        SpeechHealth health = await readiness.CheckAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(Enum.Parse<SpeechHealth>(expected), health);
+        Assert.Equal(1, rig.Speech.CardRequests);
+    }
+
+    /// <summary>A speech host that does not listen gives unreachable, not an exception.</summary>
+    [Fact]
+    public async Task CheckAsync_SpeechHostDown_GivesUnreachableAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(FakeSpeechServer.ClosedPortUrl(), new FakeAudioPlayer());
+        SpeechReadiness readiness = host.Services.GetRequiredService<SpeechReadiness>();
+
+        // Act
+        SpeechHealth health = await readiness.CheckAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SpeechHealth.Unreachable, health);
+    }
+
+    /// <summary>A card request that never answers ends at the download timeout (60 s here) on the fake clock: unreachable.</summary>
+    [Fact]
+    public async Task CheckAsync_CardHangsPastDownloadTimeout_GivesUnreachableAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(adjust: v =>
+        {
+            v[DirectorSettings.CallBudgetKey] = "00:01:30";
+            v[DirectorSettings.DownloadTimeoutKey] = "00:01:00";
+            v[ProgrammeSettings.PairsBudgetKey] = "00:01:31";
+        });
+        rig.Speech.CardHangs = true;
+        SpeechReadiness readiness = rig.Services.GetRequiredService<SpeechReadiness>();
+        Task<SpeechHealth> check = readiness.CheckAsync(TestContext.Current.CancellationToken);
+        await Eventually.HoldsAsync(() => rig.Speech.CardRequests == 1);
+
+        // Act
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(1));
+        SpeechHealth health = await check.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SpeechHealth.Unreachable, health);
     }
 }
