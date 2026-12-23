@@ -26,14 +26,8 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
     /// <summary>The check logged when an item has no enclosure with a URL.</summary>
     private const string NoEnclosureCheck = "no_enclosure";
 
-    /// <summary>The check logged when an enclosure URL is not an absolute <c>https</c> URL.</summary>
-    private const string NotHttpsCheck = "not_https";
-
     /// <summary>The check logged when an enclosure type is not <c>audio/mpeg</c>.</summary>
     private const string TypeNotMpegCheck = "type_not_mpeg";
-
-    /// <summary>The check logged when an enclosure host is not one of the feed's enclosure hosts.</summary>
-    private const string HostNotConfiguredCheck = "host_not_configured";
 
     /// <summary>The host logged for a skipped enclosure whose URL has none.</summary>
     private const string UnknownHost = "unknown";
@@ -62,10 +56,11 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
     }
 
     /// <summary>
-    /// Merges a read of the podcast feed into the store. An item whose first enclosure is an <c>https</c> URL on one of the feed's enclosure
-    /// hosts and of type <c>audio/mpeg</c> (parameters ignored, case ignored) is added with the show, credit, publisher link and terms date
-    /// of the feed definition; a known episode id keeps everything but its title and feed seconds, which are refreshed. Any other item is
-    /// skipped and logged with the failed check and the enclosure host, never the query string. The file is written only when it changes.
+    /// Merges a read of the podcast feed into the store. An item whose first enclosure has a URL that may be requested, by the check of the
+    /// feed definition, and is of type <c>audio/mpeg</c> (parameters ignored, case ignored) is added with the show, credit, publisher link
+    /// and terms date of the feed definition; a known episode id keeps everything but its title and feed seconds, which are refreshed. Any
+    /// other item is skipped and logged with the failed check and the enclosure host, never the user info or the query string. The file is
+    /// written only when it changes.
     /// </summary>
     /// <param name="feed">The podcast feed definition.</param>
     /// <param name="document">The parsed feed body.</param>
@@ -242,20 +237,14 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
     /// <summary>The first failed check of an enclosure, or null when it passes; <paramref name="host"/> is the URL's host for the log.</summary>
     private static string? FailedCheck(FeedDefinition feed, FeedEnclosure enclosure, out string host)
     {
-        bool parsed = Uri.TryCreate(enclosure.Url, UriKind.Absolute, out Uri? url);
-        host = parsed ? url!.Host : UnknownHost;
-        if (!parsed || url!.Scheme != Uri.UriSchemeHttps)
+        host = Uri.TryCreate(enclosure.Url, UriKind.Absolute, out Uri? url) ? url.Host : UnknownHost;
+        if (feed.FailedEnclosureCheck(url) is { } check)
         {
-            return NotHttpsCheck;
+            return check;
         }
 
         string? mediaType = enclosure.Type?.Split(';')[0].Trim();
-        if (!string.Equals(mediaType, MediaType, StringComparison.OrdinalIgnoreCase))
-        {
-            return TypeNotMpegCheck;
-        }
-
-        return feed.EnclosureHosts.Contains(url.Host, StringComparer.Ordinal) ? null : HostNotConfiguredCheck;
+        return string.Equals(mediaType, MediaType, StringComparison.OrdinalIgnoreCase) ? null : TypeNotMpegCheck;
     }
 
     private string PartPath(string enclosureUrl) =>

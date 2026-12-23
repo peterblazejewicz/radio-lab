@@ -6,6 +6,7 @@ using System.Text;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
+using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
@@ -16,7 +17,7 @@ namespace LabRadio.Tests.Podcast;
 
 /// <summary>
 /// Tests for the episode choice: an episode is eligible when its age is within the age limit, it has not aired in a scheduled
-/// programme (a development run skips this check), and its file is stored or its enclosure was never requested; the newest eligible
+/// programme (a development run skips this check), and its file is stored or its enclosure was never requested and may be; the newest eligible
 /// episode wins, by publication time, else by the time of the first read, then by episode id in ordinal order. With the podcast
 /// candidate on <see cref="ProgrammeRig"/>: the fit of the episode seconds between the programme start and its hard out, before a
 /// request on the feed's or the stored seconds and after the download on the measured seconds, the reuse of a stored file, the
@@ -27,6 +28,7 @@ public sealed class EpisodeChoiceTests : IDisposable
     private const string ScheduledId = "2026-12-16";
     private const string DevelopmentId = "2026-12-16.1";
     private const string EnclosurePath = "/episodes/1.mp3";
+    private const string UserInfo = "guest";
     private const string ResultLinePrefix = "Podcast segment ";
     private static readonly DateTimeOffset s_t0 = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 9, 0, 0, TimeSpan.Zero);
@@ -34,6 +36,15 @@ public sealed class EpisodeChoiceTests : IDisposable
     private static readonly string s_storedSha = new('a', 64);
     private static readonly string s_missingSha = new('b', 64);
     private static readonly HashSet<string> s_noneAired = [];
+    private static readonly FeedDefinition s_feed = new()
+    {
+        Id = "podcast",
+        Url = new Uri("https://podcast.example/feed.xml"),
+        SourceName = "Example Radio",
+        Role = FeedRole.Podcast,
+        MaxItemAge = s_maxItemAge,
+        EnclosureHosts = ["podcast.example"],
+    };
 
     /// <summary>A window of 10 min: with the fit allowance of 180 s it holds an episode of at most 420 s.</summary>
     private static readonly PrepareProgramme s_shortWindow = ProgrammeRig.Window() with { HardOutAt = new DateTimeOffset(2026, 12, 15, 7, 10, 0, TimeSpan.Zero) };
@@ -51,7 +62,7 @@ public sealed class EpisodeChoiceTests : IDisposable
         HashSet<string> aired = ["aired"];
 
         // Act
-        EpisodeRecord? chosen = EpisodeChoice.Choose(episodes, ScheduledId, aired, s_now, s_maxItemAge, IsStored);
+        EpisodeRecord? chosen = EpisodeChoice.Choose(episodes, ScheduledId, aired, s_now, s_feed, IsStored);
 
         // Assert
         Assert.Equal("older", chosen?.EpisodeId);
@@ -71,8 +82,8 @@ public sealed class EpisodeChoiceTests : IDisposable
         HashSet<string> airedInScheduled = ["newest"];
 
         // Act
-        EpisodeRecord? scheduled = EpisodeChoice.Choose(episodes, ScheduledId, reader.AiredEpisodeIds(), s_now, s_maxItemAge, IsStored);
-        EpisodeRecord? development = EpisodeChoice.Choose(episodes, DevelopmentId, airedInScheduled, s_now, s_maxItemAge, IsStored);
+        EpisodeRecord? scheduled = EpisodeChoice.Choose(episodes, ScheduledId, reader.AiredEpisodeIds(), s_now, s_feed, IsStored);
+        EpisodeRecord? development = EpisodeChoice.Choose(episodes, DevelopmentId, airedInScheduled, s_now, s_feed, IsStored);
 
         // Assert
         Assert.Equal("newest", scheduled?.EpisodeId);
@@ -96,7 +107,7 @@ public sealed class EpisodeChoiceTests : IDisposable
         ];
 
         // Act
-        EpisodeRecord? chosen = EpisodeChoice.Choose(episodes, ScheduledId, s_noneAired, s_now, s_maxItemAge, IsStored);
+        EpisodeRecord? chosen = EpisodeChoice.Choose(episodes, ScheduledId, s_noneAired, s_now, s_feed, IsStored);
 
         // Assert
         Assert.Equal("B", chosen?.EpisodeId);
@@ -115,9 +126,9 @@ public sealed class EpisodeChoiceTests : IDisposable
         EpisodeRecord edge = Episode("edge", s_now.AddHours(-24), s_now);
 
         // Act
-        EpisodeRecord? published = EpisodeChoice.Choose([stalePublished], ScheduledId, s_noneAired, s_now, s_maxItemAge, IsStored);
-        EpisodeRecord? read = EpisodeChoice.Choose([staleRead], DevelopmentId, s_noneAired, s_now, s_maxItemAge, IsStored);
-        EpisodeRecord? atLimit = EpisodeChoice.Choose([edge], ScheduledId, s_noneAired, s_now, s_maxItemAge, IsStored);
+        EpisodeRecord? published = EpisodeChoice.Choose([stalePublished], ScheduledId, s_noneAired, s_now, s_feed, IsStored);
+        EpisodeRecord? read = EpisodeChoice.Choose([staleRead], DevelopmentId, s_noneAired, s_now, s_feed, IsStored);
+        EpisodeRecord? atLimit = EpisodeChoice.Choose([edge], ScheduledId, s_noneAired, s_now, s_feed, IsStored);
 
         // Assert
         Assert.Null(published);
@@ -176,8 +187,8 @@ public sealed class EpisodeChoiceTests : IDisposable
         EpisodeRecord[] episodes = [Episode("deleted", s_t0.AddHours(2), s_t0, requestedAt: s_t0, sha256: s_missingSha)];
 
         // Act
-        EpisodeRecord? scheduled = EpisodeChoice.Choose(episodes, ScheduledId, s_noneAired, s_now, s_maxItemAge, IsStored);
-        EpisodeRecord? development = EpisodeChoice.Choose(episodes, DevelopmentId, s_noneAired, s_now, s_maxItemAge, IsStored);
+        EpisodeRecord? scheduled = EpisodeChoice.Choose(episodes, ScheduledId, s_noneAired, s_now, s_feed, IsStored);
+        EpisodeRecord? development = EpisodeChoice.Choose(episodes, DevelopmentId, s_noneAired, s_now, s_feed, IsStored);
 
         // Assert
         Assert.Null(scheduled);
@@ -233,6 +244,71 @@ public sealed class EpisodeChoiceTests : IDisposable
         // Assert
         Assert.Equal("older", chosen?.EpisodeId);
         Assert.Null(alone);
+    }
+
+    /// <summary>
+    /// A newer, never requested episode whose enclosure URL is not an absolute <c>https</c> URL, carries user info, names a port other
+    /// than the default or is on a host that is not an enclosure host of the feed is passed over for an older eligible one; alone it
+    /// gives no choice.
+    /// </summary>
+    /// <param name="url">The enclosure URL of the newer episode.</param>
+    [Theory]
+    [InlineData("/newer.mp3")]
+    [InlineData("http://podcast.example/newer.mp3")]
+    [InlineData("https://" + UserInfo + "@podcast.example/newer.mp3")]
+    [InlineData("https://podcast.example:8443/newer.mp3")]
+    [InlineData("https://other.example/newer.mp3")]
+    public void Choose_UrlMayNotBeRequested_PassesItOver(string url)
+    {
+        // Arrange
+        EpisodeRecord newer = Episode("newer", s_t0.AddHours(1), s_t0.AddHours(1)) with { EnclosureUrl = url };
+        EpisodeRecord older = Episode("older", s_t0, s_t0);
+
+        // Act
+        EpisodeRecord? chosen = ChooseScheduled([newer, older]);
+        EpisodeRecord? alone = ChooseScheduled([newer]);
+
+        // Assert
+        Assert.Equal("older", chosen?.EpisodeId);
+        Assert.Null(alone);
+    }
+
+    /// <summary>An episode whose file is stored is chosen although its host is no longer an enclosure host: it needs no request.</summary>
+    [Fact]
+    public void Choose_StoredFromAHostNoLongerConfigured_ChoosesIt()
+    {
+        // Arrange
+        EpisodeRecord stored = Episode("stored", s_t0.AddHours(1), s_t0.AddHours(1), requestedAt: s_t0, sha256: s_storedSha) with { EnclosureUrl = "https://other.example/stored.mp3" };
+
+        // Act
+        EpisodeRecord? chosen = ChooseScheduled([stored, Episode("older", s_t0, s_t0)]);
+
+        // Assert
+        Assert.Equal("stored", chosen?.EpisodeId);
+    }
+
+    /// <summary>
+    /// With the enclosure host of the newest stored episode no longer configured, the candidate downloads the older episode and is ready;
+    /// the newest one gets no request and no request time.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_NewestOnAHostNoLongerConfigured_AirsTheOlderAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        EpisodeRecord older = rig.Episode(1) with { PublishedAt = ProgrammeRig.Now.AddHours(-2) };
+        EpisodeRecord newest = rig.Episode(2) with { EnclosureUrl = "https://other.example/episodes/2.mp3" };
+        await rig.SeedEpisodesAsync(older, newest);
+        rig.Enclosures.Script(EnclosurePath, ClipAnswer.Bytes(GeneratedMp3.Build(25)));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(ProgrammeRig.Window());
+
+        // Assert
+        Assert.Equal((SegmentStatus.Ready, null), (result.Status, result.Reason));
+        Assert.Equal([older.EpisodeId], Assert.Single(result.Entries).RefIds);
+        Assert.Null((await rig.StoredEpisodesAsync()).Single(e => e.EpisodeId == newest.EpisodeId).RequestedAt);
+        Assert.Single(rig.Enclosures.RequestsTo(EnclosurePath));
     }
 
     /// <summary>The episode with the latest publication time is chosen, whatever the order of the store.</summary>
@@ -509,7 +585,7 @@ public sealed class EpisodeChoiceTests : IDisposable
     private static bool IsStored(string sha256) => sha256 == s_storedSha;
 
     private static EpisodeRecord? ChooseScheduled(IEnumerable<EpisodeRecord> episodes) =>
-        EpisodeChoice.Choose(episodes, ScheduledId, s_noneAired, s_now, s_maxItemAge, IsStored);
+        EpisodeChoice.Choose(episodes, ScheduledId, s_noneAired, s_now, s_feed, IsStored);
 
     /// <summary>The part file name of an enclosure: the lower-case hexadecimal SHA-256 of its URL with <c>.part</c>.</summary>
     private static string PartName(string enclosureUrl) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(enclosureUrl))) + ".part";

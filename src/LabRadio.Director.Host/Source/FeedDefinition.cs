@@ -25,6 +25,18 @@ internal sealed record FeedDefinition
     /// </summary>
     public static readonly TimeSpan PodcastInterval = TimeSpan.FromHours(24);
 
+    /// <summary>The failed check of an enclosure URL that is not an absolute <c>https</c> URL.</summary>
+    private const string NotHttpsCheck = "not_https";
+
+    /// <summary>The failed check of an enclosure URL that carries user info.</summary>
+    private const string HasUserInfoCheck = "has_user_info";
+
+    /// <summary>The failed check of an enclosure URL that names a port other than the default.</summary>
+    private const string PortNotDefaultCheck = "port_not_default";
+
+    /// <summary>The failed check of an enclosure URL whose host is not one of the feed's enclosure hosts.</summary>
+    private const string HostNotConfiguredCheck = "host_not_configured";
+
     /// <summary>Gets the feed id, also the folder name under <c>source/</c>.</summary>
     public required string Id { get; init; }
 
@@ -72,4 +84,17 @@ internal sealed record FeedDefinition
 
     /// <summary>Gets the date the publisher's terms were last checked, not after today (UTC); null on a news feed.</summary>
     public DateOnly? TermsCheckedOn { get; init; }
+
+    /// <summary>
+    /// Checks whether an enclosure URL may be requested: <c>https</c>, no user info, the default port, and a host that is one of the
+    /// enclosure hosts.
+    /// </summary>
+    /// <param name="url">The absolute URL; null for a text that is not one.</param>
+    /// <returns>The name of the first failed check; null when the URL may be requested.</returns>
+    public string? FailedEnclosureCheck(Uri? url) =>
+        url is null || url.Scheme != Uri.UriSchemeHttps ? NotHttpsCheck
+        : url.UserInfo.Length > 0 ? HasUserInfoCheck
+        : !url.IsDefaultPort ? PortNotDefaultCheck
+        : this.EnclosureHosts.Contains(url.Host, StringComparer.Ordinal) ? null
+        : HostNotConfiguredCheck;
 }

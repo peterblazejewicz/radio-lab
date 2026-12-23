@@ -138,8 +138,7 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
 
         Task MarkRequestedAsync(CancellationToken token) => store.MarkRequestedAsync(feed.Id, episode.EpisodeId, time.GetUtcNow(), token);
 
-        bool Sendable(Uri target) =>
-            target.Scheme == Uri.UriSchemeHttps && target.UserInfo.Length == 0 && target.IsDefaultPort && feed.EnclosureHosts.Contains(target.Host, StringComparer.Ordinal);
+        bool Sendable(Uri target) => feed.FailedEnclosureCheck(target) is null;
     }
 
     /// <summary>

@@ -106,7 +106,7 @@ internal sealed class PodcastCandidateExecutor(
         IReadOnlySet<string> aired = asRun.AiredEpisodeIds();
         await EpisodeRetention.SweepAsync(store, feed.Id, aired, cancellationToken).ConfigureAwait(false);
         if (await store.ReadAsync(feed.Id, cancellationToken).ConfigureAwait(false) is not { } episodes
-            || EpisodeChoice.Choose(episodes, window.ProgrammeId, aired, time.GetUtcNow(), feed.MaxItemAge, store.IsStored) is not { } episode)
+            || EpisodeChoice.Choose(episodes, window.ProgrammeId, aired, time.GetUtcNow(), feed, store.IsStored) is not { } episode)
         {
             return Omitted(SegmentReason.NoEpisode);
         }

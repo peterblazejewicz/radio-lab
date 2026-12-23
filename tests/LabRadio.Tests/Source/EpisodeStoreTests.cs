@@ -38,9 +38,12 @@ public sealed class EpisodeStoreTests : IDisposable
     private const string NotHttpsCheck = "not_https";
     private const string TypeNotMpegCheck = "type_not_mpeg";
     private const string HostNotConfiguredCheck = "host_not_configured";
+    private const string HasUserInfoCheck = "has_user_info";
+    private const string PortNotDefaultCheck = "port_not_default";
     private const string NoEnclosureCheck = "no_enclosure";
     private const string EnclosureHost = "media.example";
     private const string OtherHost = "other.example";
+    private const string UserInfo = "guest";
     private const string NewTitle = "<new title>";
     private const int FeedSecondsOfFirst = 659;
     private const int NewFeedSeconds = 700;
@@ -405,8 +408,9 @@ public sealed class EpisodeStoreTests : IDisposable
     }
 
     /// <summary>
-    /// An enclosure that is not HTTPS, not <c>audio/mpeg</c> or on a host that is not configured is skipped and logged with its check
-    /// and its host, never its query string; the other item of the read is still stored.
+    /// An enclosure that is not HTTPS, not <c>audio/mpeg</c>, with user info, on a port other than the HTTPS default or on a host that is
+    /// not configured is skipped and logged with its check and its host, never its user info or query string; the other item of the read
+    /// is still stored.
     /// </summary>
     /// <param name="url">The enclosure URL.</param>
     /// <param name="type">The enclosure type.</param>
@@ -418,6 +422,8 @@ public sealed class EpisodeStoreTests : IDisposable
     [InlineData("https://media.example/audio/0001.mp3?" + Query, null, TypeNotMpegCheck, EnclosureHost)]
     [InlineData("https://other.example/audio/0001.mp3?" + Query, MpegType, HostNotConfiguredCheck, OtherHost)]
     [InlineData("https://media.example.other.example/audio/0001.mp3?" + Query, MpegType, HostNotConfiguredCheck, "media.example.other.example")]
+    [InlineData("https://" + UserInfo + "@media.example/audio/0001.mp3?" + Query, MpegType, HasUserInfoCheck, EnclosureHost)]
+    [InlineData("https://media.example:8443/audio/0001.mp3?" + Query, MpegType, PortNotDefaultCheck, EnclosureHost)]
     public async Task MergeAsync_FailedCheck_SkipsAndLogsTheCheckAndHostAsync(string url, string? type, string check, string host)
     {
         // Arrange
@@ -434,6 +440,23 @@ public sealed class EpisodeStoreTests : IDisposable
         Assert.Contains(check, line, StringComparison.Ordinal);
         Assert.Contains(host, line, StringComparison.Ordinal);
         Assert.DoesNotContain(Query, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(UserInfo, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>An item that was skipped for its URL is stored when a later read of the feed gives a URL that passes the checks.</summary>
+    [Fact]
+    public async Task MergeAsync_UrlCorrectedByALaterRead_StoresTheEpisodeAsync()
+    {
+        // Arrange
+        using EpisodeStore store = this.CreateStore();
+        await store.MergeAsync(Feed(), Document((FirstId, "https://media.example:8443/audio/0001.mp3", MpegType, null)), s_fetched, TestContext.Current.CancellationToken);
+
+        // Act
+        await store.MergeAsync(Feed(), Document((FirstId, FirstUrl, MpegType, null)), s_laterFetch, TestContext.Current.CancellationToken);
+
+        // Assert
+        EpisodeRecord record = Assert.Single(await store.ReadAsync(FeedId, TestContext.Current.CancellationToken) ?? []);
+        Assert.Equal((FirstUrl, s_laterFetch), (record.EnclosureUrl, record.FetchedAt));
     }
 
     /// <summary>An item with no enclosure is skipped and logged as <c>no_enclosure</c>.</summary>
