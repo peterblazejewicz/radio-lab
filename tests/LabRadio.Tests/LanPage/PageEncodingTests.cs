@@ -55,6 +55,26 @@ public sealed class PageEncodingTests
         Assert.Contains(Markup, page.Root!.Value, StringComparison.Ordinal);
     }
 
+    /// <summary>The page source holds Japanese and English text as written and markup characters as character references.</summary>
+    [Fact]
+    public async Task Page_JapaneseWithMarkupCharacters_EncodesTheMarkupOnlyAsync()
+    {
+        // Arrange
+        RunningOrder order = LanPageRig.Programme();
+        order = order with { Entries = [.. order.Entries.Select(e => e.Index == 3 ? e with { DisplayText = "猫が好きです。ネコ！Cat<b>&\"'" } : e)] };
+        using DirectorTestHost host = await LanPageRig.StartAsync();
+        await LanPageRig.WriteAsync(host, order);
+        string cookie = await LanPageRig.CookieAsync(host);
+
+        // Act
+        using HttpResponseMessage response = await LanPageRig.SendAsync(host, LanPageRig.PageRoute, cookie);
+        string html = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("<p data-entry=\"3\">猫が好きです。ネコ！Cat&lt;b&gt;&amp;&quot;&#x27;</p>", html, StringComparison.Ordinal);
+    }
+
     /// <summary>A publisher link with the <c>http</c> scheme shows as text, not as a link.</summary>
     [Fact]
     public async Task Page_HttpPublisherLink_ShowsAsTextAsync()

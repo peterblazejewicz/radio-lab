@@ -82,6 +82,27 @@ public sealed class PageContentTests
         Assert.Equal(["雨です。"], pairs[1].Elements("p").Where(p => p.Attribute("data-credit") is null).Select(p => p.Value));
     }
 
+    /// <summary>A pair sentence with no pair id is left out of the page; the other entries still show.</summary>
+    [Fact]
+    public async Task Page_PairEntryWithoutPairId_IsLeftOutAsync()
+    {
+        // Arrange
+        RunningOrder order = LanPageRig.Programme();
+        order = order with { Entries = [.. order.Entries.Select(e => e.Index == 7 ? e with { RefIds = [] } : e)] };
+        using DirectorTestHost host = await LanPageRig.StartAsync();
+        await LanPageRig.WriteAsync(host, order);
+
+        // Act
+        XDocument page = await LanPageRig.PageAsync(host);
+
+        // Assert
+        IReadOnlyList<XElement> pairs = LanPageRig.With(page, "data-pair");
+        Assert.Equal(["1001", "1002"], pairs.Select(p => p.Attribute("data-pair")!.Value));
+        Assert.Equal(["It is raining."], pairs[1].Elements("p").Where(p => p.Attribute("data-credit") is null).Select(p => p.Value));
+        Assert.DoesNotContain("雨です。", page.Root!.Value, StringComparison.Ordinal);
+        Assert.Equal(["0", "1", "2", "3", "4", "9", "11"], LanPageRig.With(page, "data-entry").Select(e => e.Attribute("data-entry")!.Value));
+    }
+
     /// <summary>The podcast unit shows the show and episode title, the credit and the https publisher link, marked room speaker only.</summary>
     [Fact]
     public async Task Page_Podcast_IsMarkedRoomSpeakerOnlyWithItsCreditAndLinkAsync()

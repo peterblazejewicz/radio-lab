@@ -174,6 +174,21 @@ public sealed class PairPoolTests : IDisposable
         Assert.Equal((PoolStatus.ReadError, 0), (read.Status, read.Candidates.Count));
     }
 
+    /// <summary>A pool file that cannot be opened gives no English sentence and does not throw.</summary>
+    [Fact]
+    public async Task EnglishOf_FileLocked_GivesNoEntryAsync()
+    {
+        // Arrange
+        await PairPoolSeed.WriteAsync(this._stateRoot, [(9000001, 5)]);
+        using FileStream locked = new(new StateRootPaths(this._stateRoot).PairPool, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        // Act
+        IReadOnlyDictionary<long, string> english = this._pool.EnglishOf(new HashSet<long> { 9000001 });
+
+        // Assert
+        Assert.Empty(english);
+    }
+
     /// <summary>A pool file of which no line is readable, or an empty one, gives <c>NoReadableLine</c>.</summary>
     /// <param name="lines">The lines of the pool file.</param>
     [Theory]

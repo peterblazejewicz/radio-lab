@@ -515,7 +515,8 @@ internal sealed class FetchEtiquette : IDisposable
     /// <summary>
     /// Takes this host's request gate for an enclosure download and applies the host rules that come before its first request to the
     /// host: a stop or an open hold refuses it; robots.txt is read when due, and an answer that stops the host, holds it or allows no
-    /// request refuses it; a path that the rules disallow refuses it. On a refusal the gate is released; else the caller releases it.
+    /// request refuses it; a path that the rules disallow refuses it. On a refusal the gate is released; else the caller
+    /// releases it with <see cref="ReleaseEnclosureHost"/>.
     /// </summary>
     internal async Task<(EnclosureHost? Host, FetchExchange? Refusal)> OpenEnclosureHostAsync(Uri url, TimeSpan backoffStart, CancellationToken cancellationToken)
     {

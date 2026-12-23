@@ -124,7 +124,7 @@ internal static class PageRenderer
             {
                 if (entry.Kind is EntryKind.PairJapanese or EntryKind.PairEnglish)
                 {
-                    if (pairsShown.Add(entry.RefIds[0]))
+                    if (entry.RefIds.Count > 0 && pairsShown.Add(entry.RefIds[0]))
                     {
                         Pair(html, entry.RefIds[0], unit, poolEnglish, playlist);
                     }

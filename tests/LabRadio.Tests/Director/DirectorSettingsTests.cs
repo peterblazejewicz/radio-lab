@@ -408,6 +408,25 @@ public sealed class DirectorSettingsTests : IDisposable
         Assert.DoesNotContain(first!, line, StringComparison.Ordinal);
     }
 
+    /// <summary>An IPv4 address and the same address mapped to IPv6 are one repeated entry.</summary>
+    [Fact]
+    public async Task Start_BindAddressRepeatedAsIPv4MappedIPv6_IsRefusedAsARepeatAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values["LabRadio:Director:BindAddresses:0"] = "192.0.2.10";
+        values["LabRadio:Director:BindAddresses:1"] = "::ffff:192.0.2.10";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains("LabRadio:Director:BindAddresses:1 repeats an earlier entry of LabRadio:Director:BindAddresses.", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2.10", line, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// A bind list that is not a list of indices stops start-up and names the key, never the value: one value at the list key itself,
     /// or an entry whose key is not an index.
@@ -447,6 +466,29 @@ public sealed class DirectorSettingsTests : IDisposable
 
         // Assert
         Assert.Equal([IPAddress.Parse("192.0.2.10")], settings.BindAddresses);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
+    /// <summary>Different addresses that end in the same 32 bits are separate entries, read in order.</summary>
+    [Fact]
+    public async Task Start_BindAddressesWithTheSameLast32Bits_AreAcceptedAndReadAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values["LabRadio:Director:BindAddresses:0"] = "192.0.2.10";
+        values["LabRadio:Director:BindAddresses:1"] = "2001:db8::c000:20a";
+        values["LabRadio:Director:BindAddresses:2"] = "2001:db8:1::c000:20a";
+        WebApplication app = Build(values);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal(
+            [IPAddress.Parse("192.0.2.10"), IPAddress.Parse("2001:db8::c000:20a"), IPAddress.Parse("2001:db8:1::c000:20a")],
+            settings.BindAddresses);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }

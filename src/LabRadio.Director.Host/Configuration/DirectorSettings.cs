@@ -189,6 +189,9 @@ internal sealed class DirectorSettings
 
         List<IPAddress> addresses = [];
 
+        // An IPv4 address and the same address mapped to IPv6 name one interface.
+        HashSet<IPAddress> seen = [];
+
         // With every index from 0 to the count less one present, no other index can be: the indices have no gap.
         for (int index = 0; index < entries.Count; index++)
         {
@@ -201,7 +204,7 @@ internal sealed class DirectorSettings
             {
                 failures.Add($"{key} is not an IP address that is not loopback, unspecified or multicast.");
             }
-            else if (addresses.Contains(address))
+            else if (!seen.Add(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address))
             {
                 failures.Add($"{key} repeats an earlier entry of {BindAddressesKey}.");
             }
