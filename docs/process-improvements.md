@@ -4,7 +4,7 @@
 |---|---|
 | Status | Future work. Decided 2026-12-20; nothing in this document is built yet. |
 | Done so far | The changes of branch `chore/process-after-m2` (git hooks, `scripts/verify.sh`, agent roles, tasks template, constitution 1.6.0); see its commit messages, AGENTS.md and the constitution. |
-| Next decision | At the M3 exit (sections 1 and 2), and the recount at the M4 exit (section 3). |
+| Next decision | At the M3 exit (sections 1 and 2). The section 3 recount of M0 to M3 was done at the M4 exit (2026-12-23). |
 
 ## 1. Future work
 
@@ -53,15 +53,17 @@ is built: both tools change often.
 ## 3. Metric
 
 At each milestone exit, add a "Process" table at the end of the exit record in
-`docs/experiments/`. Recount M0 to M3 at the M4 exit with these definitions; until then the
-values are lower bounds or open. The numbers show a trend, not a pass or fail. M0 built the
-scaffold and is not comparable.
+`docs/experiments/`. M0 to M3 were recounted at the M4 exit (2026-12-23) with these
+definitions; the table below replaces the figures of the earlier exit records. Task counts are
+the task lines of `tasks.md` in its first commit and at the milestone tag (M4: at its exit
+commit). The numbers show a trend, not a pass or fail. M0 built the scaffold and is not
+comparable.
 
 | Measure | Definition | M0 | M1 | M2 | M3 | M4 |
 |---|---|---|---|---|---|---|
-| Late-task share | (final tasks − tasks in the first committed `tasks.md`) ÷ final tasks | recount | recount (at least 51/307) | recount (at least 22/218) | 2/186 | 1/128 |
-| Escaped defects | Defects in committed code first found by an exit check, on a board or in a later milestone; counted on the milestone that built them, with the milestone that found them in brackets | at least 4 | at least 2: clock sync (M2), playout idle gap (M2, by the scan test); board findings to recount | recount | 0 in code; 1 spec gap found by the workstation check | 0 in M4 code found by an exit check |
-| Sessions against plan | From the exit record | recount | 4 | 3 (plan 2) | 4 (plan 2) | 2 (plan 3) |
+| Late-task share | (final tasks − tasks in the first committed `tasks.md`) ÷ final tasks | 61/128 | 54/307 | 22/218 | 6/190 | 1/128 |
+| Escaped defects | Defects in committed code first found by an exit check, on a board or in a later milestone; counted on the milestone that built them, with the milestone that found them in brackets | 5: speaker fallback, restart loop, build paths in traces, units not enabled, written forms (all M0) | 5: clock sync (M2), playout idle gap (M2, by the scan test); speech fault, late failure after cancel, future publication time (M4) | 0 | 1 in code: link failure without sink probe (M4); 1 spec gap found by the workstation check | 0 in M4 code found by an exit check |
+| Sessions against plan | From the exit record | not recorded | 4 | 3 (plan 2) | 4 (plan 2) | 2 (plan 3) |
 
 - A count of blocked commits or pushes is not used: it rises when a gate is added, so it
   measures the gate, not the process.
