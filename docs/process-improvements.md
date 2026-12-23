@@ -57,11 +57,11 @@ At each milestone exit, add a "Process" table at the end of the exit record in
 values are lower bounds or open. The numbers show a trend, not a pass or fail. M0 built the
 scaffold and is not comparable.
 
-| Measure | Definition | M0 | M1 | M2 | M3 |
-|---|---|---|---|---|---|
-| Late-task share | (final tasks − tasks in the first committed `tasks.md`) ÷ final tasks | recount | recount (at least 51/307) | recount (at least 22/218) | 2/186 |
-| Escaped defects | Defects in committed code first found by an exit check, on a board or in a later milestone; counted on the milestone that built them, with the milestone that found them in brackets | at least 4 | at least 2: clock sync (M2), playout idle gap (M2, by the scan test); board findings to recount | recount | 0 in code; 1 spec gap found by the workstation check |
-| Sessions against plan | From the exit record | recount | 4 | 3 (plan 2) | 4 (plan 2) |
+| Measure | Definition | M0 | M1 | M2 | M3 | M4 |
+|---|---|---|---|---|---|---|
+| Late-task share | (final tasks − tasks in the first committed `tasks.md`) ÷ final tasks | recount | recount (at least 51/307) | recount (at least 22/218) | 2/186 | 1/128 |
+| Escaped defects | Defects in committed code first found by an exit check, on a board or in a later milestone; counted on the milestone that built them, with the milestone that found them in brackets | at least 4 | at least 2: clock sync (M2), playout idle gap (M2, by the scan test); board findings to recount | recount | 0 in code; 1 spec gap found by the workstation check | 0 in M4 code found by an exit check |
+| Sessions against plan | From the exit record | recount | 4 | 3 (plan 2) | 4 (plan 2) | 2 (plan 3) |
 
 - A count of blocked commits or pushes is not used: it rises when a gate is added, so it
   measures the gate, not the process.
