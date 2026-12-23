@@ -313,7 +313,12 @@ internal sealed class DirectorTestHost : IDisposable
         }
 
         this._app.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        Directory.Delete(this.StateRoot, recursive: true);
+
+        // Two hosts of a restart test share one state root; the first one disposed deletes it.
+        if (Directory.Exists(this.StateRoot))
+        {
+            Directory.Delete(this.StateRoot, recursive: true);
+        }
     }
 
     /// <summary>Sets the remote address of every request before any other middleware runs.</summary>

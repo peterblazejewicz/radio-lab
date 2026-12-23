@@ -5,6 +5,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Director.Host.Pairs;
 
@@ -80,6 +81,27 @@ internal sealed class PairPool(StateRootPaths paths, ILogger<PairPool> logger)
         }
 
         return new PoolRead(PoolStatus.Readable, candidates);
+    }
+
+    /// <summary>
+    /// Reads the English sentence of each of the given pairs from the pool file, with no clip check and no log line: the page needs
+    /// only the text of pairs that already aired. A missing or unreadable pool, or a pair that is not in it, gives no entry.
+    /// </summary>
+    /// <param name="pairIds">The pair ids.</param>
+    /// <returns>The English sentence by pair id.</returns>
+    public IReadOnlyDictionary<long, string> EnglishOf(IReadOnlySet<long> pairIds)
+    {
+        try
+        {
+            return JsonLines.Read<PairRecord>(paths.PairPool, NullLogger.Instance)
+                .Where(r => pairIds.Contains(r.PairId) && r.En.Length > 0)
+                .GroupBy(r => r.PairId)
+                .ToDictionary(g => g.Key, g => g.First().En);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new Dictionary<long, string>();
+        }
     }
 
     private static bool IsReadable(PairRecord record) =>

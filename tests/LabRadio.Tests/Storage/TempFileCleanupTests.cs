@@ -77,6 +77,28 @@ public sealed class TempFileCleanupTests : IDisposable
         Assert.All(kept, file => Assert.True(File.Exists(file), file));
     }
 
+    /// <summary>At start-up the files of the data-protection key ring stay: the sweep deletes only temp and part files.</summary>
+    [Fact]
+    public async Task StartAsync_KeyRingFiles_StayAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._folder);
+        string keys = Path.Combine(this._folder, "keys");
+        Directory.CreateDirectory(keys);
+        string key = Path.Combine(keys, "key-0f8fad5b-d9cb-469f-a165-70867728950e.xml");
+        await File.WriteAllTextAsync(key, "<key />", TestContext.Current.CancellationToken);
+        using HttpClient http = new();
+        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
+        using EpisodeStore episodes = new(paths, NullLogger<EpisodeStore>.Instance);
+        TempFileCleanup cleanup = this.Cleanup(paths, downloader, episodes);
+
+        // Act
+        await cleanup.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(File.Exists(key));
+    }
+
     /// <summary>
     /// At start-up every <c>*.part</c> file of the episodes folder is deleted through the episode store; the file of the newest episode,
     /// which has not aired, stays.

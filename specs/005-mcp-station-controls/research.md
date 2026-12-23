@@ -335,6 +335,9 @@ Decided 2026-12-23 (lab-radio 2.9.17, §3.5 "Mute"): mute is a speaker-output co
   of at least 32 characters inside an encrypted ticket reveals nothing usable.
 - **Survives restart** (FR-020, SC-004 case 15; **Stated**, "Key storage providers", "Key
   management", "Configure ASP.NET Core Data Protection"): `AddDataProtection().PersistKeysToFileSystem(<state-root>/keys).SetApplicationName("labradio.director")`.
+  In implement the repository is set as `KeyManagementOptions.XmlRepository = new
+  FileSystemXmlRepository(...)`, what that extension method does inside, because the state root
+  comes from options at run time; no key encryptor either way (changed 2026-12-23).
   Without persistence the key ring is in memory and every cookie dies with the process; without a
   fixed application name a deploy to another folder changes the isolation and the keys. Keys roll
   every 90 days and expired keys still decrypt, so any cookie lifetime works. An explicit store
@@ -373,8 +376,10 @@ Decided 2026-12-23 (lab-radio 2.9.17, §3.5 "Mute"): mute is a speaker-output co
   value is text. The Tatoeba credit line is shown as text (it is one string).
 - **Headers on every page reply** (sign-in GET and POST, page, 302, 401, 429):
   `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
-  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`; set by one endpoint filter
-  on the page group. The audio replies carry `nosniff` too.
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`; set by one small middleware
+  for every path under `/page`, placed before authentication, because the 302 to sign-in and the
+  refusals come from middleware that runs before any endpoint filter (changed in implement,
+  2026-12-23). The audio replies carry `nosniff` too.
 - **States** (FR-023): R8 step 3; each with its UTC slot time where it has one; the page shows the
   state at load time only.
 

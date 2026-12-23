@@ -47,6 +47,73 @@ public sealed class McpTrustTests
         Assert.DoesNotContain(host.Logs.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal));
     }
 
+    /// <summary>A request with the sign-in cookie of a real sign-in and no bearer gets 401 and no tool runs.</summary>
+    [Fact]
+    public async Task PostMcp_SignInCookieOnly_Gives401AndRunsNoToolAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await LanPageRig.StartAsync();
+        string cookie = await LanPageRig.CookieAsync(host);
+        using HttpRequestMessage request = new(HttpMethod.Post, Route)
+        {
+            Content = new StringContent(CallBody, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Headers.Accept.ParseAdd("text/event-stream");
+        request.Headers.Add("Cookie", cookie);
+
+        // Act
+        using HttpResponseMessage response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.DoesNotContain(host.Logs.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Over the trust cases run in one host (MCP and page requests with no, wrong, forged and correct credentials, and the sign-in
+    /// replies), no log line holds the control token, the LAN page token, a cookie value or a bearer header value.
+    /// </summary>
+    [Fact]
+    public async Task TrustCases_InOneHost_LogNoSecretAsync()
+    {
+        // Arrange
+        const string Wrong = "wrong-token-wrong-token-wrong-token-0";
+        using DirectorTestHost host = await LanPageRig.StartAsync();
+
+        // Act
+        foreach (string? credential in new[] { null, Wrong, HostTestConfig.ControlToken })
+        {
+            using HttpRequestMessage request = new(HttpMethod.Post, Route) { Content = new StringContent(CallBody, Encoding.UTF8, "application/json") };
+            request.Headers.Accept.ParseAdd("application/json");
+            request.Headers.Accept.ParseAdd("text/event-stream");
+            if (credential is not null)
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+            }
+
+            (await host.Client.SendAsync(request, TestContext.Current.CancellationToken)).Dispose();
+        }
+
+        (await LanPageRig.SignInAsync(host, Wrong)).Dispose();
+        string query = LanPageRig.SignInRoute + "?" + LanPageRig.CredentialField + "=" + Uri.EscapeDataString(DirectorTestHost.LanPageToken);
+        (await host.Client.PostAsync(query, new FormUrlEncodedContent([]), TestContext.Current.CancellationToken)).Dispose();
+        string cookie = await LanPageRig.CookieAsync(host);
+        foreach ((string? sent, string? bearer) in new (string?, string?)[] { (null, null), (cookie + "x", null), (null, HostTestConfig.ControlToken), (cookie, null) })
+        {
+            (await LanPageRig.SendAsync(host, LanPageRig.PageRoute, sent, bearer)).Dispose();
+        }
+
+        (await LanPageRig.SendAsync(host, Route, cookie, method: HttpMethod.Post)).Dispose();
+
+        // Assert
+        Assert.NotEmpty(host.Logs.Messages);
+        foreach (string secret in new[] { HostTestConfig.ControlToken, DirectorTestHost.LanPageToken, Wrong, "Bearer ", cookie[(cookie.IndexOf('=', StringComparison.Ordinal) + 1)..] })
+        {
+            Assert.DoesNotContain(host.Logs.Messages, m => m.Contains(secret, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     /// <summary>
     /// A stateless call at the contract route with the control token and no initialize runs the tool: 200 and one tool log line.
     /// </summary>
