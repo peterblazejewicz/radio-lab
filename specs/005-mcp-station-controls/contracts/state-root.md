@@ -12,10 +12,12 @@ change; mute writes only the existing entry outcome `muted`.
 ```
 
 Written by playout's mute control only, when mute turns on; `unmute` and the end of mute's
-programme remove it (a failed removal is retried at each entry boundary and at the gate release).
-Missing = off with no change time. A file that does not
-parse, or a record with `on` true and no `programme_id`, = off and one error log line. At start-up
-a file that is on for an ended programme is removed.
+programme remove it (a failed removal is retried at each entry boundary and after the gate
+release), so the file exists only while mute is on. Missing = off with no change time. A file that
+does not parse, or a record with `on` true and no `programme_id`, = off and one error log line. At
+start-up, before playout goes on, the director applies it to the sink: on for a programme that has
+not ended mutes the sink; otherwise the sink is unmuted and a file of an ended programme is
+removed.
 
 ## `programmes/<programme_id>.segments.json` (new; decided 2026-12-23)
 

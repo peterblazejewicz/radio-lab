@@ -67,3 +67,5 @@
   2026-12-23, FR-010 to FR-014, FR-031, SC-001); SC-003 has 22 cases. All items still pass.
 - Iteration 7 (2026-12-23): `unmute` removes the mute file and retries a failed removal (FR-014);
   SC-003 has 23 cases.
+- Iteration 8 (2026-12-23): mute is a speaker-output control (lab-radio 2.9.17), replacing the
+  timeline model; SC-003 has 26 cases and SC-005 26. All items still pass.

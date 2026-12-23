@@ -17,7 +17,7 @@ history, mute and unmute on the director host, the LAN page with sign-in for the
 programme, the refactors carried from M3 and its open design questions"
 
 Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio")
-2.9.16, §2 ("Human role"), §3.1 ("Listener", "Learner"), §3.2 ("Podcasts"), §3.3 ("Station",
+2.9.17, §2 ("Human role"), §3.1 ("Listener", "Learner"), §3.2 ("Podcasts"), §3.3 ("Station",
 "Cadence", "Segment fallback"), §3.4 ("Minimum items"), §3.5 ("Shape", "Playout", "Mute", "LAN
 trust rule", "LAN page sign-in", "As-run log"), §4.2, §4.3, §5.1, §5.2 ("Playout", "LAN page"),
 §5.4 (`RunningOrder`, `AsRunEntry`, `PairRecord`, `EpisodeRecord`, `GateResult`), §7.1
@@ -80,18 +80,23 @@ through the bug extension.
   Entities, FR-030; a missing file gives segments unknown, FR-005, FR-021).
 - Q: Is a segment summary written when no `RunningOrder` is written (every segment omitted,
   `content_omitted`)? → A: yes, so `status` gives each segment's reason; the page's skipped-day
-  state is unchanged (FR-030, SC-005 case 26).
-- Q: How does mute behave? → A: as an everyday mute, which replaces the cut-and-skip model: the
-  sound stops at once and the programme goes on to its schedule with no audio; each entry that
-  passes with mute on is recorded `muted`; `unmute` brings the sound back at the next entry; a
-  muted entry counts as played for the M1 playout rules, so a muted ident loses nothing
-  (FR-010 to FR-013, FR-031).
-- Q: After `unmute`, the due probe fails inside a unit: what happens? → A: the rest of the unit is
-  skipped `unit_incomplete` as after a failed entry, and the M1 retry runs before the next unit
-  (FR-013).
+  state is unchanged (FR-030, SC-005 case 25).
+- Q: How does mute behave? → A: as a speaker-output control (decided 2026-12-23), which replaces
+  the timeline model of lab-radio 2.9.16: `mute` and `unmute` act at once on the default audio
+  sink through the PipeWire session manager's sink-mute control; playout is not changed, so
+  `unmute` brings the sound back mid-entry; an entry played whole with mute on is recorded
+  `muted`, one heard in part `played`; a `muted` entry counts as played for playout's rules and
+  never as aired (FR-010 to FR-016, FR-031).
 - Q: The file write of `unmute` fails: what keeps a restart from turning mute on again? → A:
   `unmute` removes the mute file; a failed removal replies `state_not_saved` and is tried again at
-  each entry boundary and when the programme ends (FR-014, SC-003 case 23).
+  each entry boundary and at the release of the programme gate (FR-014, SC-003 case 22).
+- Q: A sink-control command fails: what happens? → A: a failed unmute at start-up or at the
+  programme's end is tried again at each entry boundary until it succeeds; a failed re-apply of
+  mute before an entry logs one error line, the entry plays and is recorded by the mute state
+  (FR-013, FR-014, SC-003 cases 25, 26).
+- Q: Which sink does mute act on, and is its command timeout a required setting? → A: the default
+  audio sink; the configured playback sink must be the default sink (deploy rule and board
+  check); the sink-control timeout is the sixth required setting of FR-027 (SC-010 case 9).
 - Q: The segment summary cannot be built or written: does the programme still air? → A: yes: one
   error log line, any older summary of that programme is removed, and the build goes on; `status`
   shows segments unknown (FR-030).
@@ -104,29 +109,30 @@ the LAN and at the room speaker).
 
 ### User Story 1 - Mute and unmute the room speaker over MCP (Priority: P1)
 
-The operator calls the MCP tool `mute`: the running player process ends at once and the room
-speaker is silent, while the programme goes on to its schedule; each entry that passes with mute
-on is recorded `muted`. The tool `unmute` brings the sound back at the next entry. No code path
-mutes on its own.
+The operator calls the MCP tool `mute`: the room speaker is silent at once, and the programme
+plays on as usual. The tool `unmute` brings the sound back at once, also in the middle of an
+entry. An entry played whole with mute on is recorded `muted`. No code path mutes on its own.
 
 **Why this priority**: mute is the station control of M4 and its exit check (lab-radio §8: "Mute
 works").
 
 **Independent Test**: on the workstation, an MCP test client with the control token against the
-director host, with a fake player, a fake `TimeProvider` and a hand-written `RunningOrder`; check
-the player calls, the as-run log and the tool replies. No board and no audio device.
+director host, with a fake sink-control command, a fake player, a fake `TimeProvider` and a
+hand-written `RunningOrder`; check the sink-control calls, the player calls, the as-run log and
+the tool replies. No board and no audio device.
 
 **Acceptance Scenarios**:
 
-1. **Given** an entry is playing, **When** the operator calls `mute`, **Then** the player process
-   of that entry has ended when the tool replies, and the entry's as-run record has the outcome
-   `muted`.
-2. **Given** mute is on, **When** the next entry is due, **Then** no player process starts, the
-   entry takes its planned time with no audio, and it is recorded `muted`.
-3. **Given** mute is on in the middle of an entry's planned time, **When** the operator calls
-   `unmute`, **Then** that entry stays silent and is recorded `muted`, and the next entry plays.
-4. **Given** mute cut the ident, **When** the operator calls `unmute`, **Then** the next entry
-   plays and the programme goes on as if the ident had played.
+1. **Given** an entry is playing, **When** the operator calls `mute`, **Then** the sink-mute
+   command has ended when the tool replies, the entry's player keeps running, and the entry is
+   recorded `played`.
+2. **Given** mute is on, **When** the next entry is due, **Then** the sink mute is applied again,
+   the entry plays as without mute, and it is recorded `muted`.
+3. **Given** mute is on during the podcast episode, **When** the operator calls `unmute`, **Then**
+   the sink-unmute command has ended when the tool replies, the episode plays on with sound to its
+   end, and it is recorded `played`.
+4. **Given** the sink-control command fails, **When** the operator calls `mute`, **Then** mute
+   stays off and the reply carries a fixed error code.
 
 ---
 
@@ -204,34 +210,32 @@ a hand-written running order and WAV files; check the playlist and the audio rep
 
 ### Edge Cases
 
-- `mute` during preparation or while the programme waits to air: mute goes on for that programme
-  and no record is written; air starts with no readiness probe (FR-012), and each entry passes
-  with no audio and is recorded `muted` while mute lasts.
+- `mute` during preparation or while the programme waits to air: the sink is muted at once; air
+  starts as usual, readiness probe and lead-in included, and each entry played whole with mute on
+  is recorded `muted`.
 - `mute` with no programme in progress (between programmes, before the slot's preparation): mute
-  stays off, no record is written, and the reply says there is nothing to mute.
-- A programme ends while mute is on: mute ends with it, and the following programme plays unmuted
-  with no call.
+  stays off, no control command runs, and the reply says there is nothing to mute.
+- A programme ends while mute is on: mute ends with it, the sink is unmuted, and the following
+  programme plays unmuted with no call.
 - The director host restarts while mute is on: mute is still on after the restart for the same
-  programme; if that programme ended during the restart, mute is off. Playout goes on with no
-  audio from the first entry that has no record, from the restart time; no entry is recorded
-  `muted` for the time the host was down, and a `RunningOrder` found after `hard_out_at` follows
-  M1 FR-028, a `muted` entry counting as played (FR-031).
-- `mute` during the lead-in or the readiness probe: its player ends and no record is written; the
-  probe or the lead-in is due again before the first entry that plays after `unmute`.
-- `mute` twice, or `unmute` while not muted: the state does not change and no record is written;
-  the reply gives the state.
-- Mute lasts to the programme's end: every entry is recorded `muted`, or `skipped` by the M1 fit
-  check (`hard_out`) as without mute, also when mute was on from the preparation; mute writes no
-  programme-level record (M1 FR-032, per-entry form), so the page still shows the programme.
-- `unmute` in a `gap_after`, before the first entry or between units: the next entry plays with
-  sound, the lead-in first when it is due (FR-013).
-- `unmute` after mute cut the ident: the ident counts as played, so the next entry plays and
-  nothing of the programme is lost (FR-031).
-- A unit that does not fit before `hard_out_at`, mute on or off: the M1 and M3 hard-out rules
-  apply unchanged.
-- A muted entry is never played again after unmute (idempotency by (`programme_id`,
-  `entry_index`), M1 FR-031), and a muted entry is not aired: the item, pair and episode it carries
-  stay selectable (lab-radio §3.5 "As-run log").
+  programme, and start-up mutes the sink before playout goes on; if that programme ended during
+  the restart, mute is off and start-up unmutes the sink. The M1 restart rules apply unchanged.
+- `mute` or `unmute` during the lead-in, the readiness probe or an entry: the player goes on; the
+  sound goes off or comes back at once. An entry heard in part is recorded `played`.
+- `unmute` during the podcast episode: the episode plays on with sound to its end.
+- `mute` twice, or `unmute` while not muted: the state does not change, no control command runs
+  and no record is written; the reply gives the state.
+- The sink-control command fails: the mute state does not change, and the reply carries a fixed
+  error code.
+- The sink returns after a replug while mute is on: playout mutes it again before the next entry.
+- Mute lasts to the programme's end: mute writes no programme-level record (M1 FR-032, per-entry
+  form), so the page still shows the programme.
+- A mute during the ident: the ident plays on and counts as played, so nothing of the programme is
+  lost (FR-031).
+- A unit that does not fit before `hard_out_at`, or an entry that fails, mute on or off: the M1 and
+  M3 rules apply unchanged.
+- A `muted` entry is not aired: the item, pair and episode it carries stay selectable (lab-radio
+  §3.5 "As-run log").
 - The development trigger (M1 FR-037) while mute is on: a programme holds the programme gate, so
   the trigger is refused as busy, as in M1. A development run in progress is the
   programme that a `mute` call belongs to.
@@ -284,10 +288,10 @@ MCP server and trust:
   programme (`programme_id`, scheduled or development, `start_at`, `hard_out_at`, its phase: not
   prepared, preparing, waiting to air, airing, ended or skipped with its reason, and the status and
   reason of each segment, from the segment summary, FR-030, or "unknown" when the programme has
-  none); the playout state (idle, probing the sink, airing with the entry index, kind and unit,
-  or muted with the same fields of the entry that passes with no audio); the mute state (on or
-  off, and the UTC time it last changed); dependency health (FR-006); and the gate drop rates
-  (FR-007).
+  none); the playout state (idle, probing the sink, or airing with the entry index, kind and
+  unit); the mute state (on or off, the `programme_id` it belongs to, and the UTC time it last
+  changed, null when it has not changed since the start of the director host and no mute file
+  exists); dependency health (FR-006); and the gate drop rates (FR-007).
 - **FR-006**: Dependency health MUST give the speech host as ready, not ready or unreachable, from
   the same readiness check as preparation (M1 FR-047) with its configured timeout; the writer's
   model server as ready or unreachable, from the same health check as the news executor (M1 FR-012)
@@ -313,52 +317,47 @@ MCP server and trust:
 
 `mute` and `unmute`:
 
-- **FR-010**: `mute` MUST turn mute on and end the running player process at once; the tool MUST
-  reply only after that process has ended. The entry it cut MUST be recorded `ended` with the
-  outcome `muted` through the as-run log service (M1 FR-032), and keeps its planned time (FR-012)
-  counted from its start. Ending the lead-in or the probe writes no record.
+- **FR-010**: `mute` MUST mute the room-speaker output: the default audio sink of the director
+  board, through the PipeWire session manager's standard sink-mute control (expected:
+  `wpctl set-mute` on the default sink; the plan verifies it). `unmute` MUST unmute it. Both MUST
+  act at once and reply only after the control command has ended. A control command that fails
+  (a non-zero exit, or no exit within its configured timeout) MUST change nothing, the mute state
+  and the mute file included, and the tool MUST reply with a fixed error code.
 - **FR-011**: Mute MUST belong to one programme: the programme (scheduled or development) in
   progress when `mute` is called, that is from the start of its preparation to its end, the span in
   which it holds the programme gate (preparing, waiting to air and airing in FR-005). With no
-  programme in progress, `mute` MUST leave mute off, write no record and reply that there is
-  nothing to mute. Mute MUST end at `unmute` or when its programme ends (every entry has a record,
-  or the programme has a programme-level record), whichever comes first; the following programme
-  then plays unmuted. While mute lasts, playout MUST start no player process: no entry, no lead-in,
-  no readiness probe.
-- **FR-012**: While mute lasts, the programme MUST go on to its schedule with no audio: each
-  entry takes its planned time, its `seconds` (the duration that the M1 fit check counts), then
-  its `gap_after`, and is recorded `muted`; the next entry starts at the end of that time, or at
-  once when that time has passed. The M1 fit check (M1 FR-029) applies unchanged: a unit that
-  does not fit is `skipped`, `hard_out`, as without mute. With mute on before air, air MUST start
-  at the later of `start_at` and the written `RunningOrder`, with no readiness probe. After a
-  restart (FR-014) the schedule goes on from the first entry that has no record, from the restart
-  time; an entry is recorded `muted` only when the schedule passed it with mute on. Mute MUST NOT
-  write a programme-level record (M1 FR-032, per-entry form), so a muted programme stays the
-  current programme of the page (FR-016, FR-021).
-- **FR-013**: `unmute` MUST bring the sound back at the next entry boundary: the entry whose
-  planned time is running stays silent and is recorded `muted`, and the next entry plays; at
-  `unmute` in a `gap_after` or before the first entry, the next entry plays. A muted entry MUST
-  NOT play again. A probe that is due (the readiness probe that mute left out, or a probe after a
-  failed entry, M1 FR-029) MUST run before the first entry that plays; when that probe fails
-  inside a unit, the rest of the unit is skipped `unit_incomplete` as after a failed entry (M1
-  FR-029), and the M1 retry rule runs before the next unit.
-  The lead-in (M1 FR-030) is due before the first entry of the programme that plays with sound,
-  and when the time since the last entry that played with sound is at least the idle limit:
-  muted entries count as silence.
+  programme in progress, `mute` MUST leave mute off, run no control command, write no record and
+  reply that there is nothing to mute. Mute MUST end at `unmute` or when its programme ends (every
+  entry has a record, or the programme has a programme-level record), whichever comes first; the
+  end of the programme MUST unmute the sink, so the following programme plays unmuted.
+- **FR-012**: Mute MUST NOT change playout: every entry plays as without mute (player, readiness
+  probe, lead-in, unit fit, hard out, and the M1 rules with their M2 and M3 forms). An entry whose
+  player ran from its start to its end with mute on MUST be recorded `muted`; an entry heard even
+  in part MUST be recorded `played`; an entry that fails or is skipped keeps its M1 outcome. Mute
+  MUST NOT write a programme-level record (M1 FR-032, per-entry form), so a muted programme stays
+  the current programme of the page (FR-016, FR-021).
+- **FR-013**: `unmute` MUST bring the sound back at once, also in the middle of an entry such as
+  the podcast episode, which plays on to its end. While mute is on, playout MUST apply the sink
+  mute again before each entry, so a sink that returned after a replug is muted too; a failed
+  re-apply MUST give one error log line, and the entry plays.
 - **FR-014**: The mute state MUST be kept in the state root (atomic write) with the
-  `programme_id` it belongs to, and a restart of the director host MUST keep it: after a restart
-  mute stays on until `unmute` or until its programme ends (FR-011), and the schedule goes on as
-  FR-012 states. `unmute`, and the end of mute's programme, MUST remove the mute file (a missing
-  file counts as off); when the removal fails, the reply carries `state_not_saved` and playout
-  MUST try the removal again at each entry boundary and when the programme ends, with one error
-  log line per failure, so a restart does not turn mute on again. A mute file that does not parse
-  MUST count as mute off, with one error log line (lab-radio §3.5 "Mute": no automatic muting;
-  FR-015).
-- **FR-015**: `mute` while mute is on and `unmute` while mute is off MUST change nothing and write
-  no record; both tools MUST reply with the mute state and, for `mute`, the (`programme_id`,
-  `entry_index`) of the entry it cut, if any. No code path other than `mute` MUST turn mute on.
-- **FR-016**: Mute MUST act on the room speaker only; the LAN page and its audio are not changed by
-  it.
+  `programme_id` it belongs to, written when mute turns on. A restart of the director host MUST
+  keep it: after a restart mute stays on until `unmute` or until its programme ends (FR-011). At
+  start-up, before playout goes on, the director MUST apply the saved state to the sink: mute it
+  when mute is on for a programme still in progress, otherwise unmute it, so a crash or an earlier
+  run cannot leave the speaker muted. A sink unmute that fails at start-up or at the programme's
+  end MUST be tried again at each entry boundary, before the next programme's readiness probe
+  included, until it succeeds, with one error log line per failure. `unmute`, and the end of mute's
+  programme, MUST remove the mute file (a missing file counts as off); when the removal fails, the
+  reply carries `state_not_saved` and playout MUST try the removal again at each entry boundary
+  and at the release of the programme gate, with one error log line per failure, so a restart
+  does not turn mute on again. A mute file that does not parse MUST count as mute off, with one
+  error log line (lab-radio §3.5 "Mute": no automatic muting; FR-015).
+- **FR-015**: `mute` while mute is on and `unmute` while mute is off MUST change nothing, run no
+  control command and write no record; both tools MUST reply with the mute state. No code path
+  other than `mute` MUST turn mute on.
+- **FR-016**: Mute MUST act on the room-speaker output only; the LAN page and its audio are not
+  changed by it.
 
 LAN page sign-in:
 
@@ -421,8 +420,8 @@ Configuration:
 
 - **FR-027**: Start-up MUST fail, with exit 78 and a log line that names the key and never the
   value (M0 contract), on a missing or invalid value of the new required settings: the LAN page
-  token, the cookie lifetime, the sign-in rate limit (attempts and window) and the `history`
-  maximum page size (5 settings); and on an invalid director bind address (optional, FR-003). A
+  token, the cookie lifetime, the sign-in rate limit (attempts and window), the `history`
+  maximum page size and the sink-control timeout (6 settings); and on an invalid director bind address (optional, FR-003). A
   LAN page token equal to the control token MUST stop start-up. Tokens come from user-secrets or
   the environment only (AGENTS.md 7.2, 9.1).
 
@@ -457,15 +456,13 @@ Changes to earlier requirements:
   forms, that ask whether an entry or a unit played, a `muted` entry MUST count as played: a muted
   ident meets the ident rule (no `ident_unavailable` from mute), a muted content
   unit counts for the sign-off, and a unit whose entries are each played or muted counts as
-  played whole for the rules on later units. With mute on before air, air starts without the
-  readiness probe (FR-012), and the idle gap of the lead-in rule counts from the last entry that
-  played with sound (FR-013). A `muted` entry is still not aired in the sense of lab-radio §3.5
-  "As-run log": its item, pair and episode stay selectable.
+  played whole for the rules on later units. A `muted` entry is still not aired in the sense of
+  lab-radio §3.5 "As-run log": its item, pair and episode stay selectable.
 
 ### Key Entities
 
 - **Mute state** (new): on or off, the `programme_id` it belongs to, and the UTC time it last
-  changed; kept in the state root (FR-011, FR-014).
+  changed; kept in the state root while on, a missing file being off (FR-011, FR-014).
 - **Status reply** (new): the one versioned schema of FR-005 to FR-007.
 - **Segment summary** (new): the status and reason of each segment of one programme (for a news
   fallback the build time of its bulletin), a state-root file written by the running-order build
@@ -477,8 +474,8 @@ Changes to earlier requirements:
   revocation by FR-018 and FR-020.
 - **Playlist** (new): the speech and Tatoeba entries of the current programme by unit, each with
   its audio key and display text.
-- **AsRunEntry** (M1): unchanged fields; mute produces the entry outcome `muted` only, never a
-  programme-level record.
+- **AsRunEntry** (M1): unchanged fields; mute produces the entry outcome `muted` only, for an
+  entry played whole with mute on, never a programme-level record.
 - **RunningOrder** (M1), **PairRecord** (M2), **EpisodeRecord** (M3), **GateResult** (M1, with
   `feed_id` and `programme_id` from M3): read, not changed.
 
@@ -486,37 +483,42 @@ Changes to earlier requirements:
 
 ### Measurable Outcomes
 
-- **SC-001**: pass (M4 exit, director board): 3 of 3 `mute` calls during an entry end its player
-  process before the tool replies, record the entry `muted`, and give no room-speaker audio after
-  the reply (listening check per call); 3 of 3 `unmute` calls bring the sound back at the next
-  entry (listening check per call), with no entry of the programme recorded `skipped` by mute (a
-  sink fault after `unmute` may still skip, FR-013).
+- **SC-001**: pass (M4 exit, director board): 3 of 3 `mute` calls during an entry silence the room
+  speaker at once (listening check per call); 3 of 3 `unmute` calls during an entry bring the
+  sound back at once, mid-entry, one of them during the podcast episode (listening check per
+  call); and the as-run records of those entries follow FR-012 (each entry heard in part
+  `played`, each entry played whole with mute on `muted`).
 - **SC-002**: pass (M4 exit, director board): from a second LAN machine, after sign-in, the page
   shows the current programme's `programme_id`, every unit of its running order, and the Japanese
   and English text of every pair equal to the running order: 1 of 1 programme; and its playlist
   plays 1 speech entry and 1 Tatoeba clip (dropped under the contingency cut).
-- **SC-003**: pass: the mute cases pass on a fake `TimeProvider` with a fake player, each with its
-  own test: (1) `mute` during an entry ends the player before the reply and records `muted`; (2)
-  no player starts while mute lasts, the lead-in and the probe included; (3) each entry that
-  passes with mute on is recorded `muted` and takes its `seconds` and `gap_after` on the clock;
-  (4) `unmute` during an entry's planned time leaves it `muted` and the next entry plays; (5)
-  `unmute` in a `gap_after` lets the next entry play; (6) a muted entry does not play again; (7) a
-  second `mute` writes no record; (8) `unmute` while off changes nothing; (9) `mute` with no
-  programme in progress leaves mute off and writes no record; (10) a muted ident gives no
-  `ident_unavailable`, and the entry after `unmute` plays; (11) a muted content unit lets the
-  sign-off play; (12) a muted first news unit lets the later news units play; (13) a programme
-  muted from its preparation starts at `start_at` with no probe and gets a `muted` record per
-  entry and no programme-level record; (14) with mute on, a unit that does not fit is `skipped`,
-  `hard_out`; (15) a muted item, pair and episode stay selectable as not aired; (16) mute ends
-  when its programme ends and the next programme plays unmuted; (17) mute set before a restart is
-  still on after it for the same programme, and off when that programme ended; (18) after a
-  restart with mute on, the schedule goes on from the first entry with no record, and no entry is
-  recorded `muted` for the time the host was down; (19) after `unmute`, a due probe runs before
-  the next entry; (20) after `unmute`, the lead-in plays when the time since the last entry with
-  sound is at least the idle limit; (21) the page and audio replies are the same with mute on and
-  off; (22) a mute file that does not parse counts as mute off with one error log line; (23) an
+- **SC-003**: pass: the mute cases pass on a fake `TimeProvider` with a fake sink-control command
+  and a fake player, each with its own test: (1) `mute` during an entry runs the sink-mute command
+  before the reply and leaves the player running; (2) `unmute` during an entry runs the
+  sink-unmute command before the reply, and the entry plays on to its end; (3) with mute on, the
+  player, lead-in and probe calls and their times on the clock equal those with mute off, the
+  hard-out skips included; (4) an entry played whole with mute on is recorded `muted`; (5) an
+  entry during which mute turned on is recorded `played`; (6) an entry during which `unmute` came
+  is recorded `played`; (7) a failed entry with mute on keeps its M1 outcome; (8) a muted ident
+  gives no `ident_unavailable`; (9) a muted content unit lets the sign-off play; (10) a muted
+  first news unit lets the later news units play; (11) a muted item, pair and episode stay
+  selectable as not aired; (12) a programme muted from its preparation gets a `muted` record per
+  entry and no programme-level record; (13) a second `mute` runs no command and writes no record;
+  (14) `unmute` while off changes nothing; (15) `mute` with no programme in progress leaves mute
+  off and runs no command; (16) a failed sink-mute command leaves mute off, writes no file and
+  replies its error code; (17) a failed sink-unmute command leaves mute on and replies its error
+  code; (18) while mute is on, the sink mute is applied again before each entry; (19) the
+  programme's end unmutes the sink and removes the file, and the next programme's entries are
+  recorded `played`; (20) mute set before a restart is still on after it for the same programme,
+  start-up mutes the sink, and an entry with a record does not play again; (21) start-up with no
+  mute file, or with the file of an ended programme, unmutes the sink and leaves mute off; (22) an
   `unmute` whose file removal fails replies `state_not_saved`, and the removal succeeds at a later
-  entry boundary: 23 of 23.
+  entry boundary; (23) a mute file that does not parse counts as mute off with one error log line,
+  and start-up unmutes the sink; (24) the page and audio replies are the same with mute on and
+  off; (25) a sink unmute that fails at the programme's end is tried again at the next entry
+  boundary and succeeds there, with one error log line for the failure; (26) a re-apply of mute
+  that fails before an entry gives one error log line, the entry plays, and it is recorded
+  `muted` when it played wholly with mute on: 26 of 26.
 - **SC-004**: pass: the trust cases pass, each with its own test: an MCP request with (1) no token,
   (2) a wrong token, (3) the cookie only gets 401 and runs no tool; the page and the audio route
   each with (4, 5) no cookie, (6, 7) a forged cookie, (8, 9) the control token only are refused;
@@ -531,16 +533,17 @@ Changes to earlier requirements:
 - **SC-005**: pass: the MCP surface cases pass, each with its own test: (1) the tool list is
   exactly `status`, `history`, `mute`, `unmute`; (2) `status` and `history` are marked read-only;
   (3) the `status` reply matches the schema, field names pinned by a contract test; (4–9) the six
-  programme phases of FR-005; (10–13) the four playout states of FR-005; (14) the mute state with
-  its UTC change time; (15) the speech host ready, (16) not ready and (17) unreachable; (18) the
-  writer's model server ready and (19) unreachable; (20) a stopped feed with its reason; (21) the
-  drop rate counts only the last 7 days, per feed and rule; (22) a repeat `GateResult` row counts
-  once; (23) an unparsable line is skipped and counted; (24) the running-order build writes the
-  segment summary before the `RunningOrder`, and `status` shows each segment's status and reason
-  from it; (25) a programme without a segment summary shows its segments as unknown; (26) a
-  programme skipped `content_omitted` has a segment summary, and `status` shows each segment
-  omitted with its reason; (27) 0 replies and 0 tool errors hold an address, host name, path, token
-  or exception text, over every case of this criterion and SC-006: 27 of 27.
+  programme phases of FR-005; (10–12) the three playout states of FR-005; (13) the mute state with
+  its `programme_id` and UTC change time; (14) the speech host ready, (15) not ready and (16)
+  unreachable; (17) the writer's model server ready and (18) unreachable; (19) a stopped feed with
+  its reason; (20) the drop rate counts only the last 7 days, per feed and rule; (21) a repeat
+  `GateResult` row counts once; (22) an unparsable line is skipped and counted; (23) the
+  running-order build writes the segment summary before the `RunningOrder`, and `status` shows
+  each segment's status and reason from it; (24) a programme without a segment summary shows its
+  segments as unknown; (25) a programme skipped `content_omitted` has a segment summary, and
+  `status` shows each segment omitted with its reason; (26) 0 replies and 0 tool errors hold an
+  address, host name, path, token or exception text, over every case of this criterion and
+  SC-006: 26 of 26.
 - **SC-006**: pass: the `history` cases pass, each with its own test: (1) a `programme_id` filter;
   (2) a UTC date range, start included and end excluded; (3) no filter; (4) records in log order as
   stored; (5) development records marked; (6) a page capped at the page size with a continuation
@@ -568,7 +571,8 @@ Changes to earlier requirements:
 - **SC-010**: pass: the start-up cases pass, each with its own test: each new setting of FR-027
   missing (5 cases), an invalid bind address, and a LAN page token equal to the control token stop
   start-up with exit 78 and a log line that names the key; and with no bind address set the
-  director listens on loopback only: 8 of 8.
+  director listens on loopback only; (9) the sink-control timeout missing stops start-up in the
+  same way: 9 of 9.
 - **SC-011**: pass: after the refactors of FR-028, the counted tests of M0–M3 pass with 0 changed
   expectations except the one M3 SC-012 enclosure-host case for a transport cancellation, and
   `scripts/verify.sh` passes: 5 of 5 refactors done, 1 of 1 gate run.
@@ -587,8 +591,11 @@ Changes to earlier requirements:
   package (AGENTS.md A.3). Each MCP client (a coding agent, a desktop client) sends the control
   token as a bearer header; not yet verified for a real client, checked at the M4 exit by the MCP
   calls of SC-001.
-- Ending the player process stops the room-speaker audio with no audible buffered tail; not yet
-  verified on the director board, checked at the M4 exit by the listening checks of SC-001.
+- The sink-mute control is `wpctl set-mute` with `@DEFAULT_AUDIO_SINK@` and `1` or `0`, as the
+  WirePlumber `wpctl` manual gives it; its exit status on a failure is not yet verified, checked
+  by the plan (FR-010). The control silences an already running player at once and
+  restores its sound at once; not yet verified on the director board, checked at the M4 exit by
+  the listening checks of SC-001.
 - MCP is reachable from the LAN because the director binds its LAN address (lab-radio §3.5 "LAN
   trust rule"); the control token is the only guard, as for every other control endpoint.
 - The page shows the state at load time; no live update and no per-entry cue in M4 (the cue is
@@ -598,12 +605,12 @@ Changes to earlier requirements:
   announce a show that the page never plays (lab-radio §3.3 "Cadence").
 - The page names the Tatoeba contributor at run time, as lab-radio §11.3 requires; tests and
   fixtures use hand-written pair data with no real contributor (AGENTS.md 6.4, L.6).
-- Numbers set in the plan: the cookie lifetime, the sign-in rate limit and the `history` maximum
-  page size.
+- Numbers set in the plan: the cookie lifetime, the sign-in rate limit, the `history` maximum
+  page size and the sink-control timeout.
 - Contingency cut (lab-radio §8 "Budget"): if the budget re-estimate needs it after the earlier
   cuts (`AddSwitch`, M7), the page scope shrinks to sign-in and text only. Then User Story 4,
   FR-025, FR-026, SC-009, the audio-route cases of SC-004 (5, 7, 9) and the audio part of FR-017
-  and of SC-003 (21) fall away, and SC-002 keeps its text part; the M4 exit record states the
+  and of SC-003 (24) fall away, and SC-002 keeps its text part; the M4 exit record states the
   decision.
 - Design questions carried from M3, decided (Clarifications, session 2026-12-22): the M3 rules stay
   for a 200 answer with a short episode body (the download fails; any 200 resets the enclosure

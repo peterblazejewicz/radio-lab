@@ -25,6 +25,7 @@ host name, port, path, URL of a lab host, token, cookie or exception text.
 | `invalid_range` | `history` | one bound alone, a bound that does not parse, or `to` ≤ `from` |
 | `invalid_page_size` | `history` | `page_size` below 1 or above `LabRadio:Mcp:HistoryMaxPageSize` |
 | `invalid_continuation` | `history` | a continuation that does not decode, has another version, a negative offset or another filter |
+| `sink_control_failed` | `mute`, `unmute` | the sink-mute command exited non-zero, did not start, or did not exit within `LabRadio:Playback:SinkControlTimeout`; nothing changed (FR-010) |
 | `state_not_saved` | `mute`, `unmute` | the state changed in memory, the mute file write (`mute`) or removal (`unmute`, retried by playout) failed (the reply fields are present too) |
 | `internal_error` | all | any other failure |
 
@@ -58,9 +59,9 @@ host name, port, path, URL of a lab host, token, cookie or exception text.
   `airing`, `ended`, `skipped`; `skip_reason` the programme-level reason when `skipped`, else
   null. `segments`: null when unknown (no segment file, or not yet built).
 - `playout.state`: `idle`, `probing`, `airing` (with `entry_index`, `kind`, `unit` of the entry on
-  air), `muted` (with the same fields of the entry that passes with no audio); the three fields
-  are null for `idle` and `probing`.
-- `mute.changed_at`: null when no mute file exists.
+  air); the three fields are null for `idle` and `probing`. Mute does not change it.
+- `mute.changed_at`: null when mute has not changed since the start of the director host and no
+  mute file exists.
 - `health.speech`: `ready`, `not_ready`, `unreachable`; `health.model_server`: `ready`,
   `unreachable`. `last_outcome`: the HTTP status as three digits or a fixed failure code (see
   [state-root.md](state-root.md)); null before the first request recorded by M4.
@@ -90,14 +91,12 @@ filter).
 
 ```json
 {"schema_version":1,"outcome":"muted",
- "mute":{"on":true,"programme_id":"2026-12-23","changed_at":"2026-12-23T07:12:40+00:00"},
- "cut":{"programme_id":"2026-12-23","entry_index":7}}
+ "mute":{"on":true,"programme_id":"2026-12-23","changed_at":"2026-12-23T07:12:40+00:00"}}
 ```
 
-- `outcome` of `mute`: `muted` (state changed; `cut` names the entry whose audio was playing:
-  its player ended and its `muted` record was written before the reply; null when no entry audio
-  played: a `gap_after`, the lead-in, the probe, or before air), `already_muted`,
-  `nothing_to_mute` (no programme in progress; mute stays off). `outcome` of `unmute`: `unmuted`
-  (the sound returns at the next entry; the entry whose planned time runs stays `muted`),
-  `not_muted`. `cut` is always null for `unmute` and for every outcome that changed nothing.
-- A reply that changed nothing wrote no file and no as-run record (FR-015).
+- `outcome` of `mute`: `muted` (the sink-mute command has ended with success; the entry on air
+  plays on), `already_muted`, `nothing_to_mute` (no programme in progress; mute stays off).
+  `outcome` of `unmute`: `unmuted` (the sink-unmute command has ended with success; the sound is
+  back at once, also mid-entry), `not_muted`.
+- A reply that changed nothing ran no sink command and wrote no file and no as-run record
+  (FR-015). A failed sink command gives the error `sink_control_failed` and changes nothing.

@@ -13,25 +13,35 @@ Every value of a closed list below is one constant in the type that owns it.
 |---|---|---|
 | `on` | bool | only `mute` sets it true (FR-015) |
 | `programme_id` | string? | the programme in progress at the `mute` call; null when off |
-| `changed_at` | time? | UTC time of the last change; null before the first change |
+| `changed_at` | time? | UTC time of the last change; null when it has not changed since start-up and no file exists |
 
-State transitions (FR-011, FR-013 to FR-015):
+In memory only (not in the file): a change counter, moved at each change of `on`; a pending
+unmute and a pending file removal, set by a failed sink unmute or a failed removal and cleared
+when a retry succeeds (FR-014).
 
-| From | Event | To | Writes |
-|---|---|---|---|
-| off | `mute` with a programme P in progress | on (P) | file; the cut entry `muted` |
-| off | `mute` with no programme in progress | off | nothing (`nothing_to_mute`) |
-| on (P) | `mute` | on (P) | nothing (`already_muted`) |
-| on (P) | `unmute` | off | file |
-| off | `unmute` | off | nothing (`not_muted`) |
-| on (P) | P ends (gate released for P) or another programme holds the gate | off | file |
-| on (P) | restart, P not ended | on (P) | nothing |
-| on (P) | restart, P ended | off | file |
-| any | restart, file unparsable | off | one error log line |
+State transitions (FR-010, FR-011, FR-013 to FR-015). "Sink" is the sink-mute command of
+research.md R5; a failed command changes nothing except where the row says so.
 
-While on, each entry that passes with no audio gets one `AsRunEntry` (M1, fields unchanged) with
-outcome `muted` and reason null; it counts as played for the playout rules (FR-031) and never as
-aired. Mute writes no programme-level record (FR-012).
+| From | Event | To | Sink | Writes |
+|---|---|---|---|---|
+| off | `mute` with a programme P in progress | on (P) | mute | file |
+| off | `mute`, sink command fails | off | mute (fails) | nothing (`sink_control_failed`) |
+| off | `mute` with no programme in progress | off | none | nothing (`nothing_to_mute`) |
+| on (P) | `mute` | on (P) | none | nothing (`already_muted`) |
+| on (P) | `unmute` | off | unmute | file removed |
+| on (P) | `unmute`, sink command fails | on (P) | unmute (fails) | nothing (`sink_control_failed`) |
+| off | `unmute` | off | none | nothing (`not_muted`) |
+| on (P) | entry boundary | on (P) | mute again; a failure logs one error line | nothing |
+| on (P) | P ends (every entry recorded or a programme-level record, at a gate release) or another programme holds the gate; a release at a host stop is not an end | off | unmute; a failure sets the pending unmute | file removed |
+| off, pending unmute or removal | entry boundary | off | unmute when pending | file removed when pending |
+| on (P) | restart, P not ended | on (P) | mute | nothing |
+| on (P) | restart, P ended | off | unmute | file removed |
+| no file, or file unparsable | restart | off | unmute | one error log line when unparsable |
+
+Entry outcome (FR-012): an entry whose player returned true is `muted` when mute was on at its
+start (the mark of `BeforeEntryAsync`) and the counter did not move until it ended, else `played`;
+failed and skipped entries keep their M1 outcome. A `muted` entry counts as played for the
+playout rules (FR-031) and never as aired. Mute writes no programme-level record (FR-012).
 
 ## ProgrammeGate holder (changed; `Programme/`)
 
@@ -46,8 +56,8 @@ aired. Mute writes no programme-level record (FR-012).
 
 | Field | Type | Rules |
 |---|---|---|
-| `state` | enum | `idle`, `probing`, `airing`, `muted` |
-| `entry_index`, `kind`, `unit` | int?, `EntryKind`?, int? | set for `airing` (the entry on air) and `muted` (the entry that passes with no audio); else null |
+| `state` | enum | `idle`, `probing`, `airing`; mute does not change it |
+| `entry_index`, `kind`, `unit` | int?, `EntryKind`?, int? | set for `airing` (the entry on air); else null |
 
 One immutable value replaced at each change; read by `status` only.
 
@@ -109,7 +119,7 @@ its `audio_key` and display text (FR-025). The audio route accepts exactly these
 |---|---|
 | `LanPageSettings` (new) | `Token`, `CookieLifetime`, `SignInAttempts`, `SignInWindow` |
 | `McpSettings` (new) | `HistoryMaxPageSize` |
-| `DirectorSettings` (changed) | + `BindAddresses` (optional list) |
+| `DirectorSettings` (changed) | + `BindAddresses` (optional list), + `SinkControlTimeout` (required) |
 
 ## Changed readers and probes
 
@@ -121,3 +131,4 @@ its `audio_key` and display text (FR-025). The audio route accepts exactly these
 | `ModelServerHealth` | + `ProbeOnceAsync` (one poll, `CallTimeout`) |
 | `FetchState` | + `LastRequestAt`, `LastOutcome` (optional) |
 | `ProcessRunner` | waits for the exit after the kill of a cancelled run |
+| `IAudioPlayer` | + `SetSinkMuteAsync(bool muted, CancellationToken)`: true when the sink command exited 0 (`PwPlayPlayer`: `wpctl`; `NoAudioPlayer`: no process, true) |

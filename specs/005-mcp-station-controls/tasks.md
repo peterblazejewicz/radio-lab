@@ -43,8 +43,8 @@ tracked file (AGENTS.md 3, 4, 9); fixtures hand-written, no real contributor, fe
 "CurrentProgramme", "StatusReply", "SignInAttempts", "Sign-in cookie", "Playlist" and "Changed
 readers and probes" are cited by their quoted names.
 
-**Counted cases**: each counted case of SC-003 (23), SC-004 (19), SC-005 (27), SC-006 (11),
-SC-007 (13), SC-008 (7), SC-009 (7) and SC-010 (8) has its own test (a test method or a Theory
+**Counted cases**: each counted case of SC-003 (26), SC-004 (19), SC-005 (26), SC-006 (11),
+SC-007 (13), SC-008 (7), SC-009 (7) and SC-010 (9) has its own test (a test method or a Theory
 row) and is named in exactly one test task as "SC-0nn case n (label)"; one task may hold several
 cases of one criterion. A counted case that pins behaviour built in an earlier phase or milestone
 passes when written; its behaviour had its own failing test there. SC-013 (4) is built (T003).
@@ -139,50 +139,60 @@ kill, and the MCP endpoint with four tool shells behind the control token (plan.
 - [X] T035 Review gate of Setup and Foundational: the `phase-reviewer` agent reviews the Setup and Foundational diff once, against its tasks in `specs/005-mcp-station-controls/tasks.md`, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then T034 runs again (constitution "Review gate for a phase")
 - [X] T036 Commit of Setup and Foundational: `THIRD-PARTY-NOTICES.md` holds the row of T002 (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
-**Checkpoint**: start-up checks SC-010 8 of 8; the MCP endpoint lists four tools behind the control
+**Checkpoint**: start-up checks SC-010 8 of 8 (case 9 follows in US1); the MCP endpoint lists four tools behind the control
 token; the gate knows its holder and phase
 
 ---
 
 ## Phase 3: User Story 1 - Mute and unmute the room speaker over MCP (Priority: P1) 🎯 MVP
 
-**Goal**: `mute` ends the running player at once and records `muted`; the programme in progress
-goes on to its schedule with no audio, each entry that passes recorded `muted` and counted as
-played; `unmute` brings the sound back at the next entry; mute survives a restart (FR-010 to
-FR-015, FR-031; plan.md step 2; research.md R5).
+**Goal**: `mute` and `unmute` run the sink-mute command on the default audio sink and reply after
+it has ended; playout does not change; an entry played whole with mute on is recorded `muted` and
+counts as played; mute is applied again before each entry, ends with its programme and survives a
+restart (FR-010 to FR-016, FR-031; plan.md step 2; research.md R5).
 
-**Independent Test**: an MCP test client with the control token against `DirectorTestHost`, the
-scripted player, a fake `TimeProvider` and a hand-written `RunningOrder`; `PlayoutRig` for the
-playout cases. Check the player calls, the as-run log, the mute file and the tool replies.
+**Independent Test**: an MCP test client with the control token against `DirectorTestHost`
+(`PwPlayPlayer` over the fake process runner, so the `wpctl` arguments are checked), and
+`PlayoutRig` with the scripted player (its sink-mute calls scripted), a fake `TimeProvider` and a
+hand-written `RunningOrder`. Check the sink-mute calls, the player calls, the as-run log, the mute
+file and the tool replies.
+
+**Working tree**: it holds uncommitted partial US1 files of a superseded design
+(`src/LabRadio.Director.Host/Playout/MuteControl.cs`, `src/LabRadio.Director.Host/Playout/MuteStore.cs`,
+edits to `PlayoutService.cs`, `ProgrammeGate.cs`, `DirectorApp.cs`, `tests/LabRadio.Tests/Fakes/ScriptedAudioPlayer.cs`,
+`tests/LabRadio.Tests/Support/PlayoutRig.cs`, `tests/LabRadio.Tests/Support/StateSeed.cs`,
+`tests/LabRadio.Tests/Programme/ProgrammeGateTests.cs` and a new `tests/LabRadio.Tests/Support/ErrorLines.cs`).
+The implementer starts from the committed code (T036) and keeps only what fits the model of
+research.md R5: no cut token, no silent entry, no `cut` reply field, no `muted` playout state.
 
 ### Fakes and support (first) ⚠️
 
-- [ ] T037 [P] [US1] In `tests/LabRadio.Tests/Fakes/ScriptedAudioPlayer.cs`: a play that runs until its token is cancelled, with a started signal and an ended signal (completed after the call returns), and the record of each cancelled call
-- [ ] T038 [US1] In `tests/LabRadio.Tests/Support/PlayoutRig.cs` and `tests/LabRadio.Tests/Support/DirectorTestHost.cs`: the mute control of the service reachable from a test, a hand-written running order airing on the fake clock through `tests/LabRadio.Tests/Support/StateSeed.cs`, and a way to restart over the same state root (depends on T037)
+- [ ] T037 [P] [US1] Fakes: in `tests/LabRadio.Tests/Fakes/ScriptedAudioPlayer.cs` a held play (it starts, sets a started signal, waits for the test's release, then advances the fake clock by the rest of its lead-in and seconds and returns true, so a test can call `mute` or `unmute` mid-entry) and the sink-mute member of `IAudioPlayer`: each call recorded with its value and fake time, a queued result (succeeds, fails); in `tests/LabRadio.Tests/Fakes/FakeAudioPlayer.cs` the starts of `wpctl` recorded and scripted apart from the `pw-play` starts (exit code, a start failure, a hang until killed), so the starts and scripts of existing tests do not change
+- [ ] T038 [US1] Support in `tests/LabRadio.Tests/Support/PlayoutRig.cs`, `tests/LabRadio.Tests/Support/DirectorTestHost.cs` and `tests/LabRadio.Tests/Support/StateSeed.cs`: the mute control of the service reachable from a test; `LabRadio:Playback:SinkControlTimeout` in `ValidConfig` through the production constant (start value `00:00:05`); a hand-written running order airing on the fake clock; a restart over the same state root (depends on T037)
 
 ### Tests for User Story 1 (write first, must fail) ⚠️
 
-- [ ] T039 [P] [US1] Mute state outside the count in a new `tests/LabRadio.Tests/Playout/MuteStateTests.cs`: the rows of data-model.md `MuteState` "State transitions" not counted below; the literal file of contracts/state-root.md "`playout/mute.json`" round-trips; a missing file is off with `changed_at` null; `on` true with no `programme_id` is off with one error log line; a failed file write leaves mute on in memory and the reply carries `state_not_saved` (FR-014, FR-015)
-- [ ] T040 [US1] SC-003 case 1 (mute during an entry), case 7 (second mute), case 8 (unmute while off) and case 9 (no programme in progress) in a new `tests/LabRadio.Tests/Playout/MuteToolTests.cs` through T004: (1) the fake player's ended signal is set when the `mute` call returns, the entry has one `ended` record with outcome `muted`, and the reply has `outcome` `muted` and `cut` (`programme_id`, `entry_index`); (7) a second `mute` gives `already_muted`, no record and an unchanged mute file; (8) `unmute` while off gives `not_muted`, no file, no record; (9) with the gate free `mute` gives `nothing_to_mute`, mute off, no file, no record; outcomes as literals (contracts/mcp-tools.md) (depends on T038) (FR-010, FR-011, FR-015)
-- [ ] T041 [P] [US1] SC-003 case 2 (no player while muted), case 3 (silent entries on the schedule), case 4 (unmute during an entry's planned time), case 5 (unmute in a `gap_after`) and case 6 (no replay of a muted entry) in a new `tests/LabRadio.Tests/Playout/MuteTests.cs` on `PlayoutRig`: (2) with mute on over two units, advancing the fake clock past each entry start, the idle gap and the probe point starts no player call, lead-in and probe included; (3) each entry that passes with mute on gets one `muted` record (reason null) when its `seconds` end, and the next entry starts after its `seconds` plus `gap_after` (exact instants); (4) `unmute` while a muted entry's planned time runs leaves it `muted`, and the next entry's player call starts at that entry's planned start; (5) `mute` and then `unmute` in the `gap_after` of a played entry: the next entry plays; (6) after `unmute` a muted entry gets no second record and no player call (depends on T038) (FR-011, FR-012, FR-013)
-- [ ] T042 [P] [US1] SC-003 case 10 (muted ident), case 11 (muted content unit and the sign-off), case 12 (muted first news unit), case 19 (due probe after unmute) and case 20 (lead-in after unmute) in a new `tests/LabRadio.Tests/Playout/MutePlayoutRulesTests.cs` on `PlayoutRig`: (10) `mute` cuts the ident; after `unmute` the next entry plays and no record has `ident_unavailable`; (11) with every content unit muted, `unmute` before the sign-off lets the sign-off play; (12) with the first news unit muted, `unmute` lets the later news units play; (19) mute on before air and `unmute` inside the first unit: a probe player call runs before the next entry; (20) after `unmute` the next entry's player call carries the lead-in when the time since the last entry with sound is at least `IdleGapLimit`, and none below it (exact durations) (depends on T038) (FR-013, FR-031)
-- [ ] T043 [P] [US1] SC-003 case 15 (muted content stays selectable) in a new `tests/LabRadio.Tests/Playout/MuteAiredTests.cs`: `muted` records of a news item, a pair and an episode under a scheduled id are not in `AiredItemIds`, `PairAirings` and `AiredEpisodeIds`; ids as literals (lab-radio §3.5 "As-run log") (FR-031)
-- [ ] T044 [P] [US1] SC-003 case 17 (mute across a restart), case 18 (schedule after a restart) case 22 (unparsable mute file) and case 23 (failed removal at `unmute`) in a new `tests/LabRadio.Tests/Playout/MuteRestartTests.cs`: (17) mute on, restart: on for the same programme and no player starts; when the programme ended during the restart (a programme-level record, or every entry recorded) the file is removed; (18) a restart with mute on at a later fake time: the first entry with no record passes silent from the restart time, also inside a unit with earlier `muted` records, and the entries planned while the host was down get no `muted` record for that time (exact record count and instants); (22) a file that does not parse counts as off with exactly one error log line; (23) with a removal that fails once, `unmute` replies `state_not_saved`, one error log line, and the file is gone after the next entry boundary; outside the count: a stop during a silent entry leaves it with no record; a `RunningOrder` found after `hard_out_at` with mute on follows M1 FR-028 with earlier `muted` records counted as played (FR-012, FR-014, FR-031)
-- [ ] T045 [US1] SC-003 case 13 (muted from the preparation), case 14 (fit check with mute on) and case 16 (mute ends with its programme), and edge tests outside the count, in `tests/LabRadio.Tests/Playout/MuteTests.cs`: (13) `mute` during `preparing` writes no record; air starts at `start_at` with no probe player call; one `muted` record per entry and no programme-level record; (14) with mute on, a unit that does not fit before `hard_out_at` is `skipped`, `hard_out`, as with mute off; (16) the next programme plays unmuted with no call and the mute file reads off; outside the count: `mute` during `waiting_to_air` writes no record; `mute` during the readiness probe ends its player, records nothing and gives `cut` null; `mute` during the lead-in ends its player, gives `cut` null, and the entry is recorded `muted` when its `seconds` end; `mute` during `gap_after` cuts nothing (`cut` null); a probe after `unmute` inside a unit that does not pass skips the rest of that unit `unit_incomplete`; the development trigger while muted gives `busy`; the gate held by another programme ends mute; the M1 and M3 K5 theories of `tests/LabRadio.Tests/Playout/HardOutTests.cs` stay green (spec Edge Cases) (depends on T041) (FR-011, FR-012, FR-013)
+- [ ] T039 [P] [US1] SC-010 case 9 (sink-control timeout missing) as a row in `tests/LabRadio.Tests/Startup/SettingsStartupTests.cs`; outside the count: in a new `tests/LabRadio.Tests/Playout/MuteStateTests.cs` the rows of data-model.md `MuteState` "State transitions" not counted below; the literal file of contracts/state-root.md "`playout/mute.json`" round-trips; a missing file is off with `changed_at` null; `on` true with no `programme_id` is off with one error log line; a failed file write at `mute` keeps mute on and the sink muted and replies `state_not_saved`; in `tests/LabRadio.Tests/Playout/PwPlayPlayerTests.cs` the sink-mute call over the fake process runner starts `wpctl` with `set-mute`, `@DEFAULT_AUDIO_SINK@`, `1` or `0` (literals) and the cleared child environment of `pw-play`; exit 0 is true; a non-zero exit, a start failure and no exit within the timeout on the fake clock are false, the timed-out command killed and waited for, no log line from the player (the mute control logs the one error line); `NoAudioPlayer` starts no process and returns true; in `tests/LabRadio.Tests/Director/DirectorSettingsTests.cs` `LabRadio:Playback:SinkControlTimeout` missing, `00:00:00.999` and `00:00:30.001` stop start-up and name the key, the bounds pass (research.md R5, R13) (FR-010, FR-014, FR-015)
+- [ ] T040 [US1] SC-003 case 1 (mute during an entry), case 2 (unmute during an entry), case 13 (second mute), case 14 (unmute while off), case 15 (no programme in progress), case 16 (failed sink mute) and case 17 (failed sink unmute) in a new `tests/LabRadio.Tests/Playout/MuteToolTests.cs` through T004, with the entry's `pw-play` start hanging: (1) the `wpctl` start with `1` has ended when `mute` returns, the `pw-play` token is not cancelled, the reply has `outcome` `muted`; (2) the `wpctl` start with `0` has ended when `unmute` returns, and the entry ends normally with no new `pw-play` start; (13) a second `mute` gives `already_muted`, no `wpctl` start, no record and an unchanged file; (14) `unmute` while off gives `not_muted`, no start, no file; (15) with the gate free `mute` gives `nothing_to_mute`, no start, mute off, no file; (16) a `wpctl` exit 1 gives the error `sink_control_failed`, mute off, no file; (17) an `unmute` whose `wpctl` exits 1 gives `sink_control_failed`, mute on, the file kept; outcomes and codes as literals (contracts/mcp-tools.md) (depends on T038) (FR-010, FR-011, FR-013, FR-015)
+- [ ] T041 [P] [US1] SC-003 case 3 (playout unchanged), case 4 (whole entry muted), case 5 (mute during an entry), case 6 (unmute during an entry), case 7 (failed entry), case 18 (re-apply before each entry) and case 26 (failed re-apply) in a new `tests/LabRadio.Tests/Playout/MuteTests.cs` on `PlayoutRig`: (3) one programme run with mute on from before air and one with mute off give equal player calls (paths, lead-ins, volumes, probe calls) at equal fake times and equal hard-out skips; (4) an entry that starts and ends with mute on gets one `ended` record `muted`, reason null; (5) a held entry during which `mute` comes is `played`; (6) a held entry during which `unmute` comes is `played`; (7) a failed play with mute on is `failed`, `player_failed`; (18) with mute on, one sink-mute call precedes each entry's player call; (26) a sink-mute call that fails before an entry gives exactly one error log line, the entry plays, and it is `muted` (depends on T038) (FR-012, FR-013)
+- [ ] T042 [P] [US1] SC-003 case 8 (muted ident), case 9 (muted content unit and the sign-off) and case 10 (muted first news unit) in a new `tests/LabRadio.Tests/Playout/MutePlayoutRulesTests.cs` on `PlayoutRig`: (8) with mute on through the ident, the ident is `muted` and no record has `ident_unavailable`; (9) with every content unit `muted`, the sign-off plays; (10) with the first news unit `muted`, the later news units play (depends on T038) (FR-031)
+- [ ] T043 [P] [US1] SC-003 case 11 (muted content stays selectable) in a new `tests/LabRadio.Tests/Playout/MuteAiredTests.cs`: `muted` records of a news item, a pair and an episode under a scheduled id are not in `AiredItemIds`, `PairAirings` and `AiredEpisodeIds`; ids as literals (lab-radio §3.5 "As-run log") (FR-031)
+- [ ] T044 [P] [US1] SC-003 case 20 (mute across a restart), case 21 (start-up off), case 22 (failed removal at `unmute`) and case 23 (unparsable mute file) in a new `tests/LabRadio.Tests/Playout/MuteRestartTests.cs`: (20) mute on, host stop while the programme holds the gate (its release in the `finally` sends no end), restart: the mute file is still there, mute on for the same programme, the first sink call of start-up is a mute before any player call, and an entry with a record gets no player call; (21) start-up with no file, and with the file of a programme that has a programme-level record or every entry recorded, makes one sink unmute call, mute off, no file; (22) with a removal that fails once, `unmute` replies `state_not_saved` with one error log line, and the file is gone after the next entry boundary; (23) a file that does not parse is off with exactly one error log line, and start-up unmutes the sink; outside the count: a failed sink mute at start-up gives one error log line and the next entry's re-apply mutes the sink; a restart inside a unit with earlier `muted` records follows the M1 restart rules with `muted` counted as played (FR-012, FR-014, FR-031)
+- [ ] T045 [US1] SC-003 case 12 (muted from the preparation), case 19 (mute ends with its programme) and case 25 (failed unmute at the programme's end) in `tests/LabRadio.Tests/Playout/MuteTests.cs`: (12) `mute` during `preparing` runs the sink mute and writes no record; air starts at `start_at` with its probe and lead-in; one `muted` record per entry and no programme-level record; (19) the programme's end makes one sink unmute call and removes the file, and the next programme's entries are `played`; (25) a sink unmute that fails at the programme's end gives one error log line and is called again at the next entry boundary, where it succeeds; outside the count: `mute` during `waiting_to_air`, the readiness probe and the lead-in runs the sink mute and leaves the player call running; a programme that the runner ends in preparation turns mute off at once and unmutes the sink before the next readiness probe; the gate held by another programme (an adopted programme after another) ends mute; a failed file removal at the programme's end is retried at the next entry boundary; the development trigger while muted gives `busy`; the M1 and M3 K5 theories of `tests/LabRadio.Tests/Playout/HardOutTests.cs` stay green (spec Edge Cases) (depends on T041) (FR-011, FR-012, FR-014)
 
 ### Implementation for User Story 1
 
-- [ ] T046 [P] [US1] `src/LabRadio.Director.Host/Playout/MuteStore.cs`: reads and writes `playout/mute.json` through `AtomicFile`; the parse rules of contracts/state-root.md (data-model.md `MuteState.on`, `MuteState.programme_id`, `MuteState.changed_at`) so the file rows of T039 pass (FR-014)
-- [ ] T047 [US1] `src/LabRadio.Director.Host/Playout/MuteControl.cs`: state under one lock, the registered player call with its cut token and end task, `MuteAsync` (writes the file) and `UnmuteAsync` (removes it; a failed removal sets a pending flag that the entry boundary and the gate release retry) with the outcomes of contracts/mcp-tools.md, the reply only after the end task completes, `cut` only for an entry whose audio was playing; the only code that turns mute on (data-model.md `MuteState.on`, `MuteState.programme_id`, `MuteState.changed_at`; research.md R5 "`mute`") (depends on T046) (FR-010, FR-011, FR-015)
-- [ ] T048 [US1] Mute notices in `src/LabRadio.Director.Host/Programme/ProgrammeGate.cs`: on each holder change and on `Release()` the gate tells `MuteControl` which programme starts or ends, so mute ends with its programme or when another programme holds the gate (research.md R4, R5 "End of mute") (depends on T047) (FR-011)
-- [ ] T049 [US1] `ProgrammeAir` in `src/LabRadio.Director.Host/Playout/PlayoutService.cs`: reads `MuteControl` at each entry boundary; registers each player call (an entry with its lead-in, a probe) with a cut token linked to the stopping token, `gap_after` not cut; with mute on starts no player call, records each entry `muted` when its `seconds` end and runs its `gap_after` on `TimeProvider`; a cut entry is recorded `muted` at once and its planned time runs on from its start; a cut in the lead-in or the probe writes no record and a due probe stays due; a due probe runs before the first entry that plays after `unmute`, also inside a unit; muted entries do not update the last entry with sound; `muted` counts as played in `Resolve`, `EarlierReason` and `SkipUnrecordedAsync`; with mute on the open entries of a unit with earlier records pass silent; `StartAsync` loads the mute file and rewrites it off for an ended programme (research.md R5 "Playout loop") so T040 to T045 pass (depends on T025, T032, T048) (FR-011, FR-012, FR-013, FR-014, FR-031)
-- [ ] T050 [US1] `mute` and `unmute` bodies in `src/LabRadio.Director.Host/Mcp/StationTools.cs`: the reply of contracts/mcp-tools.md with `schema_version` 1, `state_not_saved` on a failed write, one `ToolLog` line with `programme_id`; `MuteControl` and `MuteStore` registered in `src/LabRadio.Director.Host/DirectorApp.cs` (depends on T049) (FR-010, FR-015)
+- [ ] T046 [P] [US1] `src/LabRadio.Director.Host/Playout/MuteStore.cs`: reads, writes and removes `playout/mute.json` through `AtomicFile`; the parse rules of contracts/state-root.md (data-model.md `MuteState.on`, `MuteState.programme_id`, `MuteState.changed_at`) so the file rows of T039 pass (FR-014)
+- [ ] T047 [US1] Sink command: `SinkControlTimeout` (key `LabRadio:Playback:SinkControlTimeout`, `00:00:01`–`00:00:30`, a failure names the key) in `src/LabRadio.Director.Host/Configuration/DirectorSettings.cs`; `SetSinkMuteAsync` in `src/LabRadio.Director.Host/Playout/IAudioPlayer.cs`; in `src/LabRadio.Director.Host/Playout/PwPlayPlayer.cs` `wpctl set-mute @DEFAULT_AUDIO_SINK@ 1|0` (program and arguments one constant each) through its `IProcessRunner` with the `pw-play` child environment, bounded by the timeout on `TimeProvider`, true only on exit 0; `NoAudioPlayer` true with no process; the timeout passed in `src/LabRadio.Director.Host/DirectorApp.cs` ("Changed readers and probes"; research.md R5 "Sink command") so the player and settings rows of T039 pass (FR-010)
+- [ ] T048 [US1] `src/LabRadio.Director.Host/Playout/MuteControl.cs` and the end notice in `src/LabRadio.Director.Host/Programme/ProgrammeGate.cs` (`MuteControl` takes the gate and registers the notice; the notice acts only on an ended programme, never on the release of a host stop): state, change counter and the two retry flags under one `SemaphoreSlim` that also serialises every sink command; `MuteAsync` (the gate holder read under it; the command, then the file) and `UnmuteAsync` (the command, then the removal) with the outcomes and codes of contracts/mcp-tools.md, a failed command changing nothing; `BeforeEntryAsync` (re-apply while on, the pending retries, one error log line per failure) returning the entry's mark; the muted-throughout check by the counter; the start-up apply; the pending work after a gate release; the gate calls the notice that `MuteControl` registers when its holder is released or replaced, outside its own lock; the only code that turns mute on (data-model.md `MuteState.on`, `MuteState.programme_id`, `MuteState.changed_at`; research.md R4, R5) (depends on T046, T047) (FR-010, FR-011, FR-013, FR-014, FR-015)
+- [ ] T049 [US1] Playout in `src/LabRadio.Director.Host/Playout/PlayoutService.cs`: `StartAsync` runs the start-up apply before playout goes on; `ProgrammeAir` awaits `BeforeEntryAsync` before each entry and each readiness probe and records a play that returned true `muted` when the mark held to its end, else `played`; failed and skipped entries keep their outcomes; the pending mute work (sink unmute, file removal) runs right after each gate release, playout's and the preparation runner's alike, as queued work under the mute lock that the runner's release does not wait for (research.md R5 "End of mute's programme"); `muted` counts as played in `Resolve`, `EarlierReason` and `SkipUnrecordedAsync`; the player calls, the probe, the lead-in, the fit check and the hard out do not read the mute state (research.md R5) so T040 to T045 pass (depends on T025, T048) (FR-011, FR-012, FR-013, FR-014, FR-031)
+- [ ] T050 [US1] `mute` and `unmute` bodies in `src/LabRadio.Director.Host/Mcp/StationTools.cs`: the reply of contracts/mcp-tools.md with `schema_version` 1, `sink_control_failed` and `state_not_saved` as tool errors, one `ToolLog` line with `programme_id`; `MuteControl` and `MuteStore` registered in `src/LabRadio.Director.Host/DirectorApp.cs` (depends on T049) (FR-010, FR-015)
 - [ ] T051 [US1] Delivery gate of User Story 1: `scripts/verify.sh` passes (Release build with the format verify and 0 warnings, `dotnet test`, `reuse lint`; AGENTS.md A.4, A.7)
 - [ ] T052 [US1] Review gate of User Story 1: the `phase-reviewer` agent reviews the User Story 1 diff once, against its tasks in `specs/005-mcp-station-controls/tasks.md`, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then T051 runs again (constitution "Review gate for a phase")
-- [ ] T053 [US1] Commit of User Story 1: `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
+- [ ] T053 [US1] Commit of User Story 1: `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected, no file of the superseded design that T046 to T050 did not keep); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
-**Checkpoint**: SC-003 cases 1–20, 22 and 23 (22 of 23) in `dotnet test`; case 21 follows in US3 (page
-part) and US4 (audio part)
+**Checkpoint**: SC-003 cases 1–23, 25 and 26 (25 of 26) in `dotnet test`; case 24 follows in US3
+(page part) and US4 (audio part)
 
 ---
 
@@ -201,18 +211,18 @@ model servers; check the replies against contracts/mcp-tools.md and the stored r
 - [ ] T054 [P] [US2] SC-005 case 3 (status schema) in a new `tests/LabRadio.Tests/Mcp/StatusContractTests.cs`: every field name and nesting of the `status` example of contracts/mcp-tools.md pinned by literals, `schema_version` 1, string enums in snake_case, UTC times with `+00:00`; the error shape `{"schema_version":1,"error":"<code>"}` (FR-005)
 - [ ] T055 [P] [US2] Resolver outside the count in a new `tests/LabRadio.Tests/Station/CurrentProgrammeTests.cs`: the order of research.md R8: the gate holder with a running order is current, also past 00:00 UTC; else the running order of `D` or `D.<n>` with no programme-level record and the latest `start_at`; else `before_first_programme`, `skipped_day` with its reason, `in_preparation`, `next_programme`, with the slot from `ProgrammeClock` (FR-005, FR-021, FR-023)
 - [ ] T056 [US2] SC-005 cases 4–9 (programme phases) in a new `tests/LabRadio.Tests/Mcp/StatusProgrammeTests.cs`: one test each for `not_prepared`, `preparing`, `waiting_to_air`, `airing`, `ended` and `skipped` with `skip_reason`, with `programme_id`, `development`, `start_at` and `hard_out_at` (literals) (FR-005)
-- [ ] T057 [P] [US2] SC-005 cases 10–13 (playout states) and case 14 (mute state) in a new `tests/LabRadio.Tests/Mcp/StatusPlayoutTests.cs`: `idle`, `probing`, `airing` with `entry_index`, `kind` and `unit`, `muted` with the same fields of the entry that passes with no audio; mute `on`, `programme_id` and its UTC `changed_at`, `changed_at` null with no file (FR-005)
-- [ ] T058 [P] [US2] SC-005 cases 15–17 (speech ready, not ready, unreachable), cases 18–19 (model server ready, unreachable) and case 20 (stopped feed) in a new `tests/LabRadio.Tests/Mcp/StatusHealthTests.cs`: the two probes with their configured timeouts on the fake clock; a feed host file with `stop_reason` `http_403` gives `stopped` true and the reason (FR-006)
+- [ ] T057 [P] [US2] SC-005 cases 10–12 (the three playout states) and case 13 (mute state) in a new `tests/LabRadio.Tests/Mcp/StatusPlayoutTests.cs`: `idle`, `probing`, `airing` with `entry_index`, `kind` and `unit`, and `airing` unchanged with mute on; mute `on`, `programme_id` and its UTC `changed_at`, `changed_at` null with no change since start-up and no file (FR-005)
+- [ ] T058 [P] [US2] SC-005 cases 14–16 (speech ready, not ready, unreachable), cases 17–18 (model server ready, unreachable) and case 19 (stopped feed) in a new `tests/LabRadio.Tests/Mcp/StatusHealthTests.cs`: the two probes with their configured timeouts on the fake clock; a feed host file with `stop_reason` `http_403` gives `stopped` true and the reason (FR-006)
 - [ ] T059 [P] [US2] Fetch health outside the count in a new `tests/LabRadio.Tests/Station/FetchHealthTests.cs`: per feed `feed_id`, role, `enabled`, `last_request_at`, `last_outcome`, `backoff_until`, `requests_today` (0 when `request_day` is another UTC day) against `daily_cap` 20; enclosure hosts by `feed_id` and index; no host name in the result (research.md R6) (FR-004, FR-006)
-- [ ] T060 [P] [US2] SC-005 case 21 (7-day window per feed and rule), case 22 (repeat row once) and case 23 (unparsable line counted) in a new `tests/LabRadio.Tests/Station/GateDropRatesTests.cs`: rows over 9 days give drops and `items_checked` of the last 7 only, a row at exactly 7 days included; a repeat (`programme_id`, `item_id`) counts once; one bad line gives `unparsable_lines` 1; exact counts (FR-007)
-- [ ] T061 [P] [US2] SC-005 case 24 (segment summary read), case 25 (no summary) and case 26 (`content_omitted` summary) in a new `tests/LabRadio.Tests/Mcp/StatusSegmentsTests.cs`: (24) a running-order build through `ProgrammeRig` writes the summary before the `RunningOrder`, and `status` shows each segment's status and reason from it; (25) a programme with no summary file has `segments` null; (26) a build where every segment is omitted writes no `RunningOrder` but a summary, and `status` of that skipped programme shows each segment `omitted` with its reason (FR-005, FR-030)
-- [ ] T062 [US2] SC-005 case 27 (no leak in replies) in a new `tests/LabRadio.Tests/Mcp/ToolReplyLeakTests.cs`: a reader that throws (the message holds a path and a host name) gives `internal_error` and none of that text; one run of every reply form of SC-005 and SC-006 (each phase, each history error code) passes the leak check of T004, which every other SC-005 and SC-006 test also applies (FR-004)
+- [ ] T060 [P] [US2] SC-005 case 20 (7-day window per feed and rule), case 21 (repeat row once) and case 22 (unparsable line counted) in a new `tests/LabRadio.Tests/Station/GateDropRatesTests.cs`: rows over 9 days give drops and `items_checked` of the last 7 only, a row at exactly 7 days included; a repeat (`programme_id`, `item_id`) counts once; one bad line gives `unparsable_lines` 1; exact counts (FR-007)
+- [ ] T061 [P] [US2] SC-005 case 23 (segment summary read), case 24 (no summary) and case 25 (`content_omitted` summary) in a new `tests/LabRadio.Tests/Mcp/StatusSegmentsTests.cs`: (23) a running-order build through `ProgrammeRig` writes the summary before the `RunningOrder`, and `status` shows each segment's status and reason from it; (24) a programme with no summary file has `segments` null; (25) a build where every segment is omitted writes no `RunningOrder` but a summary, and `status` of that skipped programme shows each segment `omitted` with its reason (FR-005, FR-030)
+- [ ] T062 [US2] SC-005 case 26 (no leak in replies) in a new `tests/LabRadio.Tests/Mcp/ToolReplyLeakTests.cs`: a reader that throws (the message holds a path and a host name) gives `internal_error` and none of that text; one run of every reply form of SC-005 and SC-006 (each phase, each history error code) passes the leak check of T004, which every other SC-005 and SC-006 test also applies (FR-004)
 - [ ] T063 [P] [US2] SC-006 cases 1–6 and 11 in a new `tests/LabRadio.Tests/Mcp/HistoryTests.cs`: (1) a `programme_id` filter; (2) a UTC range, `from` included and `to` excluded; (3) no filter; (4) log order as stored; (5) `development` true for a `<day>.<n>` id; (6) `page_size` 2 over 5 records gives 2 and a continuation that returns the next 2, then 1 with `continuation` null; (11) each reply equals `AsRunReader.Records()` with the same filter (FR-008, FR-009)
 - [ ] T064 [P] [US2] SC-006 cases 7–10 (fixed error codes) in a new `tests/LabRadio.Tests/Mcp/HistoryErrorTests.cs`: (7) `programme_id` with `from` gives `invalid_filter`; (8) `to` before `from` gives `invalid_range` (one bound alone and an unparsable bound too, outside the count); (9) `page_size` over the maximum gives `invalid_page_size` (0 too); (10) a continuation that does not decode gives `invalid_continuation` (another version, a negative offset and another filter's fingerprint too); no records in any error (FR-009)
 
 ### Implementation for User Story 2
 
-- [ ] T065 [P] [US2] `src/LabRadio.Director.Host/Playout/PlayoutState.cs` and its publication in `src/LabRadio.Director.Host/Playout/PlayoutService.cs`: one immutable value replaced at each change, `muted` with the fields of the entry that `ProgrammeAir` passes with mute on (data-model.md `PlayoutState.state`, `PlayoutState.entry_index`, `PlayoutState.kind`, `PlayoutState.unit`) (FR-005)
+- [ ] T065 [P] [US2] `src/LabRadio.Director.Host/Playout/PlayoutState.cs` and its publication in `src/LabRadio.Director.Host/Playout/PlayoutService.cs`: one immutable value replaced at each change, `idle`, `probing` or `airing`, not changed by mute (data-model.md `PlayoutState.state`, `PlayoutState.entry_index`, `PlayoutState.kind`, `PlayoutState.unit`) (FR-005)
 - [ ] T066 [US2] `src/LabRadio.Director.Host/Station/CurrentProgramme.cs`: the resolver of research.md R8 for `status` and the page (data-model.md "CurrentProgramme") so T055 passes (depends on T025, T031) (FR-005, FR-021, FR-023)
 - [ ] T067 [P] [US2] `src/LabRadio.Director.Host/Station/GateDropRates.cs` and a counted `ReadLatest` in `src/LabRadio.Director.Host/Gate/GateResultLog.cs`: dedupe over the whole file, then the window `now - 7 days <= at <= now` (policy constant), per `feed_id` and rule; the one subtraction listed in the allow-list of `tests/LabRadio.Tests/Conventions/WallClockDeadlineScanTests.cs` (constitution IV; research.md R7) so T060 passes (depends on T028) (FR-007)
 - [ ] T068 [P] [US2] `src/LabRadio.Director.Host/Station/FetchHealth.cs`: per feed of the feed list and per enclosure host from `FetchStateStore` (research.md R6) so T059 passes (depends on T029) (FR-006)
@@ -222,7 +232,7 @@ model servers; check the replies against contracts/mcp-tools.md and the stored r
 - [ ] T072 [US2] Review gate of User Story 2: the `phase-reviewer` agent reviews the User Story 2 diff once, against its tasks in `specs/005-mcp-station-controls/tasks.md`, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then T071 runs again (constitution "Review gate for a phase")
 - [ ] T073 [US2] Commit of User Story 2: `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
-**Checkpoint**: SC-005 27 of 27 and SC-006 11 of 11 in `dotnet test`
+**Checkpoint**: SC-005 26 of 26 and SC-006 11 of 11 in `dotnet test`
 
 ---
 
@@ -248,7 +258,7 @@ headers.
 - [ ] T080 [US3] SC-007 cases 7–9 and 13 in `tests/LabRadio.Tests/LanPage/PageContentTests.cs`: (7) a news fallback from the segment summary shows `data-fallback`; (8) an omitted segment shows `data-omitted` with its kind; (9) a development run shows "development run" in the `data-programme-id` heading; (13) a programme with no summary file shows neither mark (FR-021)
 - [ ] T081 [P] [US3] SC-007 cases 10–12 in a new `tests/LabRadio.Tests/LanPage/PageEncodingTests.cs`: (10) markup in each external text field (feed text, writer text, Tatoeba text, podcast configuration) shows as text; (11) an `http` publisher link shows as text, not `<a>`; (12) every reply of `/page` and `/page/sign-in` (200, 302, 401, 429) carries the CSP, `X-Content-Type-Options` and `Referrer-Policy` of contracts/lan-page.md (literals) (FR-024)
 - [ ] T082 [P] [US3] SC-008 cases 1–7 in a new `tests/LabRadio.Tests/LanPage/PageStateTests.cs`: (1) `before_first_programme`; (2) `skipped_day` with its reason; (3) a skipped programme that has a written running order shows `skipped_day`; (4) `next_programme` with its UTC `data-slot`; (5) `in_preparation` with its UTC slot while the gate holds `preparing`; (6) a programme with omitted segments is current; (7) a programme still on air after 00:00 UTC is current (FR-021, FR-023)
-- [ ] T083 [P] [US3] SC-003 case 21 (page part: replies equal with mute on and off) in a new `tests/LabRadio.Tests/LanPage/PageMuteTests.cs`: the `/page` body and headers are equal with mute off and on for the same programme; a Theory with one row per route, the audio row added in T097 (FR-016)
+- [ ] T083 [P] [US3] SC-003 case 24 (page part: replies equal with mute on and off) in a new `tests/LabRadio.Tests/LanPage/PageMuteTests.cs`: the `/page` body and headers are equal with mute off and on for the same programme; a Theory with one row per route, the audio row added in T097 (FR-016)
 - [ ] T084 [P] [US3] Key ring sweep row in `tests/LabRadio.Tests/Storage/TempFileCleanupTests.cs`: the start-up sweep leaves `keys/key-*.xml` in place (research.md R10) (FR-020)
 
 ### Implementation for User Story 3
@@ -263,7 +273,7 @@ headers.
 - [ ] T092 [US3] Commit of User Story 3: `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected; nothing from `keys/` or another state root); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
 **Checkpoint**: SC-004 cases 3, 4, 6, 8, 10–16 and 19; SC-007 13 of 13; SC-008 7 of 7; SC-003
-case 21 (page part)
+case 24 (page part)
 
 ---
 
@@ -284,7 +294,7 @@ replies.
 - [ ] T094 [P] [US4] (cut) SC-009 case 1 (playlist by unit in order) and case 2 (no podcast) in a new `tests/LabRadio.Tests/LanPage/AudioPlaylistTests.cs`: one `<audio controls preload="none" src="/page/audio/<audio_key>">` per speech and Tatoeba entry, grouped by unit in running-order order; the podcast unit has no `<audio>` and the playlist no link or episode; with speech down the pairs give the Japanese clips only (FR-025)
 - [ ] T095 [P] [US4] (cut) SC-009 cases 3–7 in a new `tests/LabRadio.Tests/LanPage/AudioRouteTests.cs` with the cookie: (3) the episode key, (4) a key of an earlier programme, (5) an unknown 64-hex key and (6) a key that is not `^[0-9a-f]{64}$` get 404 and no file read; (7) a key of the current programme gets its WAV as `audio/wav` with range support and `nosniff`; outside the count: a missing WAV gets 404 and the other keys still serve (FR-026)
 - [ ] T096 [P] [US4] (cut) SC-004 cases 5, 7 and 9 (audio refusals) in a new `tests/LabRadio.Tests/LanPage/AudioTrustTests.cs`: `GET /page/audio/<key>` with (5) no cookie, (7) a forged cookie and (9) the control token only gets 401 and no audio (FR-017)
-- [ ] T097 [US4] (cut) The audio row of SC-003 case 21 in `tests/LabRadio.Tests/LanPage/PageMuteTests.cs`: the audio reply of a current key is equal with mute off and on (depends on T083) (FR-016)
+- [ ] T097 [US4] (cut) The audio row of SC-003 case 24 in `tests/LabRadio.Tests/LanPage/PageMuteTests.cs`: the audio reply of a current key is equal with mute off and on (depends on T083) (FR-016)
 
 ### Implementation for User Story 4
 
@@ -294,7 +304,7 @@ replies.
 - [ ] T101 [US4] (cut) Review gate of User Story 4: the `phase-reviewer` agent reviews the User Story 4 diff once, against its tasks in `specs/005-mcp-station-controls/tasks.md`, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then T100 runs again (constitution "Review gate for a phase")
 - [ ] T102 [US4] (cut) Commit of User Story 4: `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected; no WAV file); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
-**Checkpoint**: SC-009 7 of 7; SC-004 19 of 19; SC-003 23 of 23
+**Checkpoint**: SC-009 7 of 7; SC-004 19 of 19; SC-003 26 of 26
 
 ---
 
@@ -315,12 +325,12 @@ board checks need this committed build (Phase 8).
 
 ### Deploy and documents
 
-- [ ] T109 [P] `deploy/labradio.env.example`: the five new keys and the commented bind list of contracts/configuration.md "Environment sample lines", placeholders only (`<token>`, `<duration>`, `<count>`, `192.0.2.10`), one-line range comments (AGENTS.md 9.2) (FR-027)
-- [ ] T110 [P] `deploy/README.md`, an M4 section: real fetches of the radio's feeds and enclosures run on the director board only; workstation runs use replays and hand-written fixtures and point no feed key at a real feed; the Tatoeba import stays a workstation tool (spec Assumptions; research.md R16); the bind list with the board's LAN address and the bind-address check after start (the director listens on loopback and each listed address, the speech host on loopback only; an address not on the machine fails start-up with an exception, not exit 78, and the unit restarts by its policy); the LAN page token is a new secret, never the control token; `keys/` stays in the state root, is not encrypted, and deleting it ends every sign-in cookie (plan.md "Risks") (FR-003, FR-020, FR-027)
+- [ ] T109 [P] `deploy/labradio.env.example`: the six keys of FR-027 (with `LabRadio__Playback__SinkControlTimeout`) and the commented bind list of contracts/configuration.md "Environment sample lines", placeholders only (`<token>`, `<duration>`, `<count>`, `192.0.2.10`), one-line range comments (AGENTS.md 9.2) (FR-010, FR-027)
+- [ ] T110 [P] `deploy/README.md`, an M4 section: real fetches of the radio's feeds and enclosures run on the director board only; workstation runs use replays and hand-written fixtures and point no feed key at a real feed; the Tatoeba import stays a workstation tool (spec Assumptions; research.md R16); the bind list with the board's LAN address and the bind-address check after start (the director listens on loopback and each listed address, the speech host on loopback only; an address not on the machine fails start-up with an exception, not exit 78, and the unit restarts by its policy); the configured sink of `LabRadio:Playback:Sink` must be the default audio sink, because mute acts on the default sink (plan.md "Risks"); the LAN page token is a new secret, never the control token; `keys/` stays in the state root, is not encrypted, and deleting it ends every sign-in cookie (plan.md "Risks") (FR-003, FR-010, FR-020, FR-027)
 - [ ] T111 [P] Compare `specs/005-mcp-station-controls/contracts/*.md` and `specs/005-mcp-station-controls/data-model.md` with the code constants (keys, tool names, codes, outcomes, routes, file layout, `data-` attributes) and the test class names with the filters of quickstart.md §2; list any drift in the implement report for a Spec Kit amendment (AGENTS.md A.1); edit no specification file
 - [ ] T112 [P] Licences: `THIRD-PARTY-NOTICES.md` lists every package M4 adds (the row of T002 only; AGENTS.md L.7); `REUSE.toml` covers every new file; no WAV, key file or state-root file is tracked (`git ls-files | grep -E "\.wav$|key-.*\.xml$|mute\.json$"` prints nothing)
 - [ ] T113 [P] Scan coverage: one planted-violation Theory row per source scan in `tests/LabRadio.Tests/Conventions/` (test style, test timing, literals, comment references, system clock, wall-clock deadline, sink access) with a path under `src/LabRadio.Director.Host/Mcp/`, `Station/` and `LanPage/` (or `tests/LabRadio.Tests/Mcp/`, `Station/`, `LanPage/` for the test scans) is reported
-- [ ] T114 Full validation, quickstart.md §1: `bash scripts/verify.sh` passes with no board, audio device, model server, network or real MCP client, and the counted totals hold: SC-003 23, SC-004 19, SC-005 27, SC-006 11, SC-007 13, SC-008 7, SC-009 7, SC-010 8, SC-013 4 (SC-009 and SC-004 cases 5, 7, 9 absent under the cut)
+- [ ] T114 Full validation, quickstart.md §1: `bash scripts/verify.sh` passes with no board, audio device, model server, network or real MCP client, and the counted totals hold: SC-003 26, SC-004 19, SC-005 26, SC-006 11, SC-007 13, SC-008 7, SC-009 7, SC-010 9, SC-013 4 (SC-009 and SC-004 cases 5, 7, 9 absent under the cut)
 - [ ] T115 Workstation check (stop), optional by quickstart.md §3: the director against `<workstation-state-root>` with replays only and no bind list; an MCP client lists exactly four tools and `status` returns `schema_version` 1; `POST /mcp` with no header gets 401; when not run, the implement report says so
 - [ ] T116 Run the leak check of `.githooks/pre-commit` on the staged diff and the pre-commit checklist of AGENTS.md rule 11; stage by explicit path only
 - [ ] T117 Delivery gate of the Polish phase: `scripts/verify.sh` passes (Release build with the format verify and 0 warnings, `dotnet test`, `reuse lint`; AGENTS.md A.4, A.7)
@@ -341,10 +351,10 @@ marks each measured value "Internal lab measurement" (5.3), writes times in UTC 
 address, hostname, port, account, path, token, feed item text or private project name (rules 3, 4,
 5, 6, 7).
 
-- [ ] T120 Board check (stop): redeploy by `deploy/README.md` §3 and §4: publish the director self-contained for linux-arm64 from the commit of T119; add the five new keys and the bind list with the board's LAN address to the director board's untracked environment file (`git check-ignore` confirms the workstation copy is ignored, AGENTS.md 9.3); deploy; pass: start-up with no error, the bind-address check of T110 passes, and `POST /mcp` with no header from the workstation gets 401; record in `docs/experiments/<date>-m4-exit.md` (FR-003, FR-027)
-- [ ] T121 Board check (stop): SC-001, quickstart.md §4: from the workstation's MCP client with the control token, during a programme on the director board, 3 `mute` calls during an entry (any entry, the ident included), each with `outcome` `muted` and a `cut` entry, `history` showing that entry `muted`, and no room-speaker audio after the reply (listening check); 3 `unmute` calls, each with the sound back at the next entry (its `played` record and listening check); at the programme's end no entry of it recorded `skipped` by mute (every `skipped` record has a cause that applies without mute); pass: 3 of 3 and 3 of 3; record the UTC call times, the cut entries, the entry that played after each `unmute`, any audible tail and the MCP client class (spec Assumptions) (FR-010, FR-012, FR-013, FR-031)
+- [ ] T120 Board check (stop): redeploy by `deploy/README.md` §3 and §4: publish the director self-contained for linux-arm64 from the commit of T119; add the six keys of FR-027 and the bind list with the board's LAN address to the director board's untracked environment file (`git check-ignore` confirms the workstation copy is ignored, AGENTS.md 9.3); deploy; pass: start-up with no error, the bind-address check of T110 passes, and `POST /mcp` with no header from the workstation gets 401; the configured sink is the default audio sink (`wpctl inspect @DEFAULT_AUDIO_SINK@`, its `node.name`); the exit status of `wpctl set-mute @DEFAULT_AUDIO_SINK@ 1` and `0` with the USB speakerphone present (0) and unplugged (recorded; research.md R5 assumption), the sink left unmuted; record in `docs/experiments/<date>-m4-exit.md` (FR-003, FR-010, FR-027)
+- [ ] T121 Board check (stop): SC-001, quickstart.md §4: from the workstation's MCP client with the control token, during a programme with a podcast unit on the director board, 3 `mute` calls during an entry, each replying `muted` with the room speaker silent when the reply arrives (listening check); 3 `unmute` calls during an entry with mute on, one of them during the podcast episode, each replying `unmuted` with the sound back mid-entry when the reply arrives (listening check); at the programme's end `history` follows FR-012 (each entry during which a call came `played`, each entry played whole with mute on `muted`); pass: 3 of 3 and 3 of 3; record the UTC call times, the entry of each call and its record, any delay heard between the reply and the change of sound, and the MCP client class (spec Assumptions) (FR-010, FR-012, FR-013, FR-031)
 - [ ] T122 Board check (stop): SC-002, quickstart.md §5: from a second LAN machine, the page sends the browser to sign-in with no programme text; after sign-in it shows the current `programme_id`, every unit, and the Japanese and English of every pair equal to the board's `running-orders/<programme_id>.json`: 1 of 1 programme; the cookie shows HttpOnly, SameSite Strict, not Secure, and the page reply the CSP; (cut) 1 speech entry and 1 Tatoeba clip play from the page: 2 of 2 (FR-017, FR-018, FR-021, FR-024, FR-025)
-- [ ] T123 M4 exit record `docs/experiments/<date>-m4-exit.md` (redacted, AGENTS.md 5.8): the counted totals of T114, SC-011 (T108), SC-013 (T003), the redeploy (T120), SC-001 (T121: the cut entries, the entry that played after each `unmute`, no entry `skipped` by mute), SC-002 (T122), and the contingency-cut decision of T093, each with its pass threshold (plan.md "Exit checks of M4")
+- [ ] T123 M4 exit record `docs/experiments/<date>-m4-exit.md` (redacted, AGENTS.md 5.8): the counted totals of T114, SC-011 (T108), SC-013 (T003), the redeploy (T120), SC-001 (T121: the entry of each call and its record, the listening checks), SC-002 (T122), and the contingency-cut decision of T093, each with its pass threshold (plan.md "Exit checks of M4")
 - [ ] T124 SC-012: the M4 row of the process table in `docs/process-improvements.md`: the sessions used against the plan of 3 (range 3–4), the late-task share and the escaped defects; pass: 3 of 3 fields; the session count sets no pass limit (quickstart.md §6) (depends on T123)
 - [ ] T125 Delivery gate of the Exit phase: `scripts/verify.sh` passes (Release build with the format verify and 0 warnings, `dotnet test`, `reuse lint`; AGENTS.md A.4, A.7)
 - [ ] T126 Review gate of the Exit phase: the `phase-reviewer` agent reviews the Exit phase diff once, against its tasks in `specs/005-mcp-station-controls/tasks.md`, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then T125 runs again (constitution "Review gate for a phase")
@@ -360,9 +370,9 @@ of 3
 ### Phase dependencies
 
 - Setup (Phase 1) → Foundational (Phase 2): one commit (T036). Phase 2 blocks every story.
-- US1 (Phase 3) needs Phase 2 (the gate holder T025, the exit wait T032, the MCP endpoint T033).
-- US2 (Phase 4) needs Phase 2 and US1 (the `muted` playout state and the mute state of SC-005 cases 13–14).
-- US3 (Phase 5) needs US2 (the resolver T066) and US1 (`MuteControl` for SC-003 case 21).
+- US1 (Phase 3) needs Phase 2 (the gate holder T025, the exit wait T032 for the killed sink command, the MCP endpoint T033).
+- US2 (Phase 4) needs Phase 2 and US1 (the mute state of SC-005 case 13).
+- US3 (Phase 5) needs US2 (the resolver T066) and US1 (`MuteControl` for SC-003 case 24).
 - US4 (Phase 6) needs US3 (the cookie scheme, renderer and routes); T093 decides whether it runs.
 - Polish (Phase 7) needs the stories that run; the refactors (T103 to T108) need only Phase 2.
 - Exit (Phase 8) needs the commit T119 and a redeploy (T120) before T121 and T122.
@@ -370,15 +380,16 @@ of 3
 ### Within each phase
 
 - Fakes and support before the tests that use them; tests first and red, the red run logged.
-- Settings before registration; stores before controls; controls before playout; playout before
-  the tools; the resolver before `status` and the page.
+- Settings before registration; the store and the sink command before the control; the control
+  before playout; playout before the tools; the resolver before `status` and the page.
 - Delivery gate → review gate → delivery gate again → commit, once per phase.
 
 ### Parallel opportunities
 
 - Phase 2: T004 to T016 and T019, T020 together (different files); then T021, T022, T026, T027,
   T028, T030 and T032 together.
-- US1: T039, T041 to T044 together after T038; T045 after T041; T046 alone before T047.
+- US1: T039, T041 to T044 together after T038; T040 after T038; T045 after T041; T046 and T047
+  together before T048.
 - US2: T054, T055, T057 to T061, T063 and T064 together; then T065, T067, T068 and T070.
 - US3: T074 to T077, T079 and T081 to T084 together; then T085 and T086.
 - US4: T094, T095 and T096 together.
@@ -389,19 +400,19 @@ of 3
 ## Parallel Example: User Story 1
 
 ```text
-Task: "Mute state rows in tests/LabRadio.Tests/Playout/MuteStateTests.cs"
-Task: "SC-003 cases 2-6 in tests/LabRadio.Tests/Playout/MuteTests.cs"
-Task: "SC-003 cases 10-12, 19, 20 in tests/LabRadio.Tests/Playout/MutePlayoutRulesTests.cs"
-Task: "SC-003 case 15 in tests/LabRadio.Tests/Playout/MuteAiredTests.cs"
-Task: "SC-003 cases 17, 18, 22, 23 in tests/LabRadio.Tests/Playout/MuteRestartTests.cs"
+Task: "Mute state, sink command and timeout rows in tests/LabRadio.Tests/Playout/MuteStateTests.cs"
+Task: "SC-003 cases 3-7, 18, 26 in tests/LabRadio.Tests/Playout/MuteTests.cs"
+Task: "SC-003 cases 8-10 in tests/LabRadio.Tests/Playout/MutePlayoutRulesTests.cs"
+Task: "SC-003 case 11 in tests/LabRadio.Tests/Playout/MuteAiredTests.cs"
+Task: "SC-003 cases 20-23 in tests/LabRadio.Tests/Playout/MuteRestartTests.cs"
 ```
 
 ## Parallel Example: User Story 2
 
 ```text
 Task: "SC-005 case 3 in tests/LabRadio.Tests/Mcp/StatusContractTests.cs"
-Task: "SC-005 cases 15-20 in tests/LabRadio.Tests/Mcp/StatusHealthTests.cs"
-Task: "SC-005 cases 21-23 in tests/LabRadio.Tests/Station/GateDropRatesTests.cs"
+Task: "SC-005 cases 14-19 in tests/LabRadio.Tests/Mcp/StatusHealthTests.cs"
+Task: "SC-005 cases 20-22 in tests/LabRadio.Tests/Station/GateDropRatesTests.cs"
 Task: "SC-006 cases 7-10 in tests/LabRadio.Tests/Mcp/HistoryErrorTests.cs"
 ```
 
@@ -433,7 +444,7 @@ in front of playout, a hosted service that stays a hosted service.
 
 1. Phases 1 and 2 → settings, bind list, gate holder, probes, readers, segment file, MCP endpoint.
 2. US1 → `mute` and `unmute` over MCP on the fake player and clock.
-3. **Stop and validate**: SC-003 21 of 22 in `dotnet test`.
+3. **Stop and validate**: SC-003 25 of 26 in `dotnet test`.
 
 ### Incremental delivery
 
@@ -464,12 +475,12 @@ Exit (T127). Never pushed.
 | FR-007 | T012, T028, T060, T067 |
 | FR-008 | T012, T028, T063, T070 |
 | FR-009 | T063, T064, T070 |
-| FR-010 | T016, T032, T040, T045, T047, T049, T050, T121 |
-| FR-011 | T008, T009, T025, T040, T041, T045, T047, T048, T049 |
+| FR-010 | T016, T032, T039, T040, T047, T048, T050, T109, T110, T120, T121 |
+| FR-011 | T008, T009, T025, T040, T045, T048, T049 |
 | FR-012 | T041, T044, T045, T049, T121 |
-| FR-013 | T041, T042, T045, T049, T121 |
-| FR-014 | T014, T030, T039, T044, T046, T049 |
-| FR-015 | T039, T040, T047, T050 |
+| FR-013 | T040, T041, T048, T049, T121 |
+| FR-014 | T014, T030, T039, T044, T045, T046, T048, T049 |
+| FR-015 | T039, T040, T048, T050 |
 | FR-016 | T083, T089, T097 |
 | FR-017 | T077, T078, T087, T089, T096, T099, T122 |
 | FR-018 | T074, T087, T089, T122 |
@@ -490,16 +501,16 @@ Exit (T127). Never pushed.
 
 | Counted case | Task |
 |---|---|
-| SC-001 (3 mute, 3 unmute, no entry `skipped` by mute) | T121 |
+| SC-001 (3 mute, 3 unmute mid-entry, one in the episode, records by FR-012) | T121 |
 | SC-002 (1 programme; 2 clips, cut) | T122 |
-| SC-003 cases 1, 7, 8, 9 | T040 |
-| SC-003 cases 2–6 | T041 |
-| SC-003 cases 10, 11, 12, 19, 20 | T042 |
-| SC-003 case 15 | T043 |
-| SC-003 cases 17, 18, 22, 23 | T044 |
-| SC-003 cases 13, 14, 16 | T045 |
-| SC-003 case 21 | T083 (audio row T097, cut) |
-| SC-003 total | 4 + 5 + 5 + 1 + 4 + 3 + 1 = 23 |
+| SC-003 cases 1, 2, 13–17 | T040 |
+| SC-003 cases 3–7, 18, 26 | T041 |
+| SC-003 cases 8–10 | T042 |
+| SC-003 case 11 | T043 |
+| SC-003 cases 20–23 | T044 |
+| SC-003 cases 12, 19, 25 | T045 |
+| SC-003 case 24 | T083 (audio row T097, cut) |
+| SC-003 total | 7 + 7 + 3 + 1 + 4 + 3 + 1 = 26 |
 | SC-004 cases 1, 2 | T017 |
 | SC-004 case 3 | T078 |
 | SC-004 cases 4, 6, 8 | T077 |
@@ -513,12 +524,12 @@ Exit (T127). Never pushed.
 | SC-005 cases 1, 2 | T019 |
 | SC-005 case 3 | T054 |
 | SC-005 cases 4–9 | T056 |
-| SC-005 cases 10–14 | T057 |
-| SC-005 cases 15–20 | T058 |
-| SC-005 cases 21–23 | T060 |
-| SC-005 cases 24–26 | T061 |
-| SC-005 case 27 | T062 |
-| SC-005 total | 2 + 1 + 6 + 5 + 6 + 3 + 3 + 1 = 27 |
+| SC-005 cases 10–13 | T057 |
+| SC-005 cases 14–19 | T058 |
+| SC-005 cases 20–22 | T060 |
+| SC-005 cases 23–25 | T061 |
+| SC-005 case 26 | T062 |
+| SC-005 total | 2 + 1 + 6 + 4 + 6 + 3 + 3 + 1 = 26 |
 | SC-006 cases 1–6, 11 | T063 |
 | SC-006 cases 7–10 | T064 |
 | SC-006 total | 7 + 4 = 11 |
@@ -532,7 +543,8 @@ Exit (T127). Never pushed.
 | SC-009 total | 2 + 5 = 7 |
 | SC-010 cases 1–5 | T005 |
 | SC-010 cases 6–8 | T006 |
-| SC-010 total | 5 + 3 = 8 |
+| SC-010 case 9 | T039 |
+| SC-010 total | 5 + 3 + 1 = 9 |
 | SC-011 (5 refactors, 1 gate run) | T104 (1, 2), T105 (4), T106 (3), T107 (5), T108 (gate) |
 | SC-012 (3 fields) | T124 |
 | SC-013 cases 1–4 | T003 (verify only, built before M4) |
