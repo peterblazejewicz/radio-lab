@@ -107,9 +107,10 @@ internal static class PageRenderer
     {
         Heading(html, order.ProgrammeId);
         bool fallback = summary?.Segments.Any(s => s.Kind == SegmentKind.News && s.Status == SegmentStatus.Fallback) == true;
-        foreach (IGrouping<int, RunningOrderEntry> unit in order.Entries.OrderBy(e => e.Index).GroupBy(e => e.Unit))
+        HashSet<int> playlist = [.. Playlist(order).Select(e => e.Index)];
+        foreach (IGrouping<int, RunningOrderEntry> unit in Units(order))
         {
-            string kind = KindOf(unit.FirstOrDefault(e => e.Kind != EntryKind.Link) ?? unit.First());
+            string kind = KindOf(unit);
             html.Append("<section data-unit=\"").Append(unit.Key.ToString(CultureInfo.InvariantCulture)).Append("\" data-kind=\"").Append(kind).Append("\">");
             if (fallback && kind == NewsKind)
             {
@@ -125,7 +126,7 @@ internal static class PageRenderer
                 {
                     if (pairsShown.Add(entry.RefIds[0]))
                     {
-                        Pair(html, entry.RefIds[0], unit, poolEnglish);
+                        Pair(html, entry.RefIds[0], unit, poolEnglish, playlist);
                     }
                 }
                 else if (entry.Kind == EntryKind.Episode)
@@ -147,6 +148,7 @@ internal static class PageRenderer
                 else
                 {
                     html.Append("<p data-entry=\"").Append(entry.Index.ToString(CultureInfo.InvariantCulture)).Append("\">").Append(Encode(entry.DisplayText)).Append("</p>");
+                    Audio(html, entry, playlist);
                 }
             }
 
@@ -163,22 +165,38 @@ internal static class PageRenderer
     }
 
     /// <summary>
-    /// One pair: its Japanese sentence, its English sentence from the running order or else from the pool, and its credit line; a pair
-    /// with neither shows its Japanese only.
+    /// The entries whose audio the page offers: every entry of every unit, a unit's link included, by unit in index order; the podcast
+    /// unit and its link are left out. The audio route serves the keys of these entries only.
     /// </summary>
-    private static void Pair(StringBuilder html, string pairId, IEnumerable<RunningOrderEntry> unit, IReadOnlyDictionary<string, string> poolEnglish)
+    /// <param name="order">The running order.</param>
+    /// <returns>The entries.</returns>
+    public static IEnumerable<RunningOrderEntry> Playlist(RunningOrder order) =>
+        Units(order).Where(u => KindOf(u) != PodcastKind).SelectMany(u => u);
+
+    /// <summary>
+    /// One pair: its Japanese sentence, its English sentence from the running order or else from the pool, and its credit line; a pair
+    /// with neither shows its Japanese only. Each sentence from the running order is followed by its audio.
+    /// </summary>
+    private static void Pair(StringBuilder html, string pairId, IEnumerable<RunningOrderEntry> unit, IReadOnlyDictionary<string, string> poolEnglish, HashSet<int> playlist)
     {
         RunningOrderEntry[] entries = [.. unit.Where(e => e.RefIds.Count > 0 && e.RefIds[0] == pairId)];
         html.Append("<div data-pair=\"").Append(Encode(pairId)).Append("\">");
         foreach (RunningOrderEntry japanese in entries.Where(e => e.Kind == EntryKind.PairJapanese))
         {
             html.Append("<p lang=\"ja\">").Append(Encode(japanese.DisplayText)).Append("</p>");
+            Audio(html, japanese, playlist);
         }
 
-        string? english = entries.FirstOrDefault(e => e.Kind == EntryKind.PairEnglish)?.DisplayText ?? poolEnglish.GetValueOrDefault(pairId);
+        RunningOrderEntry? spoken = entries.FirstOrDefault(e => e.Kind == EntryKind.PairEnglish);
+        string? english = spoken?.DisplayText ?? poolEnglish.GetValueOrDefault(pairId);
         if (english is not null)
         {
             html.Append("<p>").Append(Encode(english)).Append("</p>");
+        }
+
+        if (spoken is not null)
+        {
+            Audio(html, spoken, playlist);
         }
 
         if (entries.Select(e => e.Credit).FirstOrDefault(c => c is not null) is { } credit)
@@ -235,7 +253,22 @@ internal static class PageRenderer
         }
     }
 
+    /// <summary>The audio element of an entry of the playlist, which loads nothing before it is played; nothing for another entry.</summary>
+    private static void Audio(StringBuilder html, RunningOrderEntry entry, HashSet<int> playlist)
+    {
+        if (playlist.Contains(entry.Index))
+        {
+            html.Append("<audio controls=\"\" preload=\"none\" src=\"").Append(LanPageRoutes.AudioRoute).Append('/').Append(Encode(entry.AudioKey)).Append("\"></audio>");
+        }
+    }
+
+    /// <summary>The units of a running order in order, each with its entries in index order.</summary>
+    private static IEnumerable<IGrouping<int, RunningOrderEntry>> Units(RunningOrder order) => order.Entries.OrderBy(e => e.Index).GroupBy(e => e.Unit);
+
     /// <summary>The kind of a unit, from its first entry that is not a link.</summary>
+    private static string KindOf(IGrouping<int, RunningOrderEntry> unit) => KindOf(unit.FirstOrDefault(e => e.Kind != EntryKind.Link) ?? unit.First());
+
+    /// <summary>The kind of the unit that an entry starts.</summary>
     private static string KindOf(RunningOrderEntry entry) => entry.Kind switch
     {
         EntryKind.Ident => IdentKind,

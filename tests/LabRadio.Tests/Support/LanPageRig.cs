@@ -7,6 +7,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.LanPage;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Tests.Fakes;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Support;
@@ -137,6 +138,29 @@ internal static class LanPageRig
         Assert.Equal(HttpStatusCode.SeeOther, response.StatusCode);
         string setCookie = Assert.Single(response.Headers.GetValues("Set-Cookie"));
         return setCookie[..setCookie.IndexOf(';', StringComparison.Ordinal)];
+    }
+
+    /// <summary>A real cookie with one character in the middle of its value changed, so the ticket no longer decrypts.</summary>
+    /// <param name="real">The <c>name=value</c> pair of a real sign-in cookie.</param>
+    /// <returns>The forged <c>name=value</c> pair.</returns>
+    public static string Forged(string real)
+    {
+        int equals = real.IndexOf('=', StringComparison.Ordinal);
+        int middle = equals + ((real.Length - equals) / 2);
+        return real[..middle] + (real[middle] == 'A' ? 'B' : 'A') + real[(middle + 1)..];
+    }
+
+    /// <summary>Writes a generated silent WAV as the audio file of one key in a state root.</summary>
+    /// <param name="stateRoot">The state root.</param>
+    /// <param name="key">The audio key.</param>
+    /// <returns>The file bytes.</returns>
+    public static byte[] Wav(string stateRoot, string key)
+    {
+        byte[] wav = TestClips.Build(1, 24000, 480);
+        string path = new StateRootPaths(stateRoot).AudioFile(key);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, wav);
+        return wav;
     }
 
     /// <summary>Requests a route with a cookie, a bearer credential, both or neither.</summary>

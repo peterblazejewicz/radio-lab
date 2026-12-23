@@ -28,9 +28,7 @@ public sealed class PageTrustTests
         string? controlCredential = null;
         if (credential == "forged_cookie")
         {
-            string real = await LanPageRig.CookieAsync(host);
-            int middle = real.IndexOf('=', StringComparison.Ordinal) + ((real.Length - real.IndexOf('=', StringComparison.Ordinal)) / 2);
-            cookie = real[..middle] + (real[middle] == 'A' ? 'B' : 'A') + real[(middle + 1)..];
+            cookie = LanPageRig.Forged(await LanPageRig.CookieAsync(host));
         }
         else if (credential == "control_token")
         {

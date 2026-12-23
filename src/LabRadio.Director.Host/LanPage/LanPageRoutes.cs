@@ -9,16 +9,19 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Station;
+using LabRadio.Director.Host.Storage;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.LanPage;
 
 /// <summary>
-/// The routes of the LAN page: the sign-in form and its POST, open without a credential, and the page under the cookie policy. The
-/// POST reads the token from the form body only: the rate limit first, then a fixed-time compare, then the cookie and 303 to the
-/// page. A refused attempt gets the form again with 401, or 429 over the limit, and no reply says why. The page reads the current
-/// programme, and the pair pool only when a pair of it has no English entry; it does not read mute, so mute does not change it.
+/// The routes of the LAN page: the sign-in form and its POST, open without a credential, and the page and its audio under the cookie
+/// policy. The POST reads the token from the form body only: the rate limit first, then a fixed-time compare, then the cookie and 303
+/// to the page. A refused attempt gets the form again with 401, or 429 over the limit, and no reply says why. The page reads the
+/// current programme, and the pair pool only when a pair of it has no English entry. The audio route serves the WAV of an entry of
+/// the current programme's playlist only, and answers a request without a valid cookie with 401, not a redirect. Neither reads
+/// mute, so mute does not change them.
 /// </summary>
 internal static class LanPageRoutes
 {
@@ -28,10 +31,15 @@ internal static class LanPageRoutes
     /// <summary>The sign-in route.</summary>
     public const string SignInRoute = "/page/sign-in";
 
+    /// <summary>The audio route; an audio key follows it as the last path segment.</summary>
+    public const string AudioRoute = "/page/audio";
+
     /// <summary>The form field of the sign-in credential.</summary>
     public const string CredentialField = "token";
 
     private const string HtmlType = "text/html; charset=utf-8";
+
+    private const string WavType = "audio/wav";
 
     /// <summary>Maps the sign-in and page routes.</summary>
     /// <param name="app">The application.</param>
@@ -41,6 +49,7 @@ internal static class LanPageRoutes
         app.MapGet(SignInRoute, () => Html(PageRenderer.SignIn(failed: false), StatusCodes.Status200OK)).AllowAnonymous();
         app.MapPost(SignInRoute, SignInAsync).AllowAnonymous();
         app.MapGet(PageRoute, PageAsync).RequireAuthorization(LanPageAuthentication.PolicyName);
+        app.MapGet(AudioRoute + "/{key}", AudioAsync).RequireAuthorization(LanPageAuthentication.PolicyName).DisableCookieRedirect();
         return app;
     }
 
@@ -74,6 +83,27 @@ internal static class LanPageRoutes
             ? []
             : pool.EnglishOf(missing).ToDictionary(p => p.Key.ToString(CultureInfo.InvariantCulture), p => p.Value, StringComparer.Ordinal);
         return Html(PageRenderer.Page(current, english), StatusCodes.Status200OK);
+    }
+
+    /// <summary>
+    /// The WAV of one playlist entry of the current programme, with range requests. A key that is not of the key form gets 404 before
+    /// any lookup, so no request value reaches a path; a key of no playlist entry and a missing file get 404 too.
+    /// </summary>
+    private static async Task<IResult> AudioAsync(string key, CurrentProgrammeResolver resolver, StateRootPaths paths, CancellationToken cancellationToken)
+    {
+        if (!SpeechEnvelopeCodec.IsValidId(key))
+        {
+            return Results.NotFound();
+        }
+
+        CurrentProgramme current = await resolver.ResolveAsync(cancellationToken).ConfigureAwait(false);
+        if (current.Order is null || !PageRenderer.Playlist(current.Order).Any(e => e.AudioKey == key))
+        {
+            return Results.NotFound();
+        }
+
+        string path = paths.AudioFile(key);
+        return File.Exists(path) ? Results.File(path, WavType, enableRangeProcessing: true) : Results.NotFound();
     }
 
     /// <summary>The pair ids of the Japanese sentences with no English entry in the running order, as when speech was down at the build.</summary>
