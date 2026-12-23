@@ -122,7 +122,7 @@ text is given here.
   (FR-011). The gate is already the one place that every start and end passes; the scheduler,
   the trigger and playout do not change their take and release calls. `status` reads the same
   state for the phases preparing, waiting to air and airing; not prepared, ended and skipped come
-  from the files (R8).
+  from the files, and an unheld running order with an unrecorded entry is waiting to air (R8).
 - **Alternatives**: a separate tracker type (rejected: a second object that must follow the
   gate's take and release exactly); deriving "in progress" from files (rejected: preparation
   writes no file before its running order).
@@ -271,7 +271,10 @@ Decided 2026-12-23 (lab-radio 2.9.17, §3.5 "Mute"): mute is a speaker-output co
      `ProgrammeClock`: the local day whose `Day(...).ProgrammeId` equals `D`, among the local
      days of now minus one, now and plus one.
 - **Phases** in `status`: `not_prepared`, `preparing`, `waiting_to_air`, `airing`, `ended` (every
-  entry has a record) and `skipped` with its reason (a programme-level record). Playout state:
+  entry has a record) and `skipped` with its reason (a programme-level record). A running order
+  that no one holds, with an unrecorded entry and no programme-level record, is `waiting_to_air`,
+  also past its hard out: the state lasts until playout adopts the order and writes its records
+  (decided 2026-12-23). Playout state:
   `idle`, `probing`, `airing` (entry index, kind, unit), published by playout as one immutable
   value it replaces at each change. Mute does not change it (FR-012).
 - **Segment results**: the running order does not carry segment statuses and reasons, which

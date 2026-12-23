@@ -4,10 +4,10 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
-using System.Text.Json;
 using LabRadio.Director.Host.Mcp;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Mcp;
 
@@ -71,14 +71,15 @@ public sealed class McpTrustTests
         Assert.Equal("MCP tool mute ended: nothing_to_mute", Assert.Single(host.Logs.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal)));
     }
 
-    /// <summary>A call of each of the four tools writes one tool log line whose outcome is the reply's error code.</summary>
+    /// <summary>A call of each of the four tools writes one tool log line with its outcome, <c>ok</c> for a read reply.</summary>
     /// <param name="tool">The tool.</param>
+    /// <param name="outcome">The outcome of the call with nothing on air.</param>
     [Theory]
-    [InlineData("status")]
-    [InlineData("history")]
-    [InlineData("mute")]
-    [InlineData("unmute")]
-    public async Task CallTool_EachTool_WritesOneLogLineWithTheReplyOutcomeAsync(string tool)
+    [InlineData("status", "ok")]
+    [InlineData("history", "ok")]
+    [InlineData("mute", "nothing_to_mute")]
+    [InlineData("unmute", "not_muted")]
+    public async Task CallTool_EachTool_WritesOneLogLineWithTheReplyOutcomeAsync(string tool, string outcome)
     {
         // Arrange
         using DirectorTestHost host = await DirectorTestHost.StartAsync(s_speech, new FakeAudioPlayer());
@@ -88,10 +89,7 @@ public sealed class McpTrustTests
         McpReply reply = await client.CallAsync(tool);
 
         // Assert
-        JsonElement structured = Assert.NotNull(reply.Structured);
-        string outcome = structured.TryGetProperty("error", out JsonElement error)
-            ? error.GetString()!
-            : structured.GetProperty("outcome").GetString()!;
+        Assert.False(reply.IsError);
         string line = Assert.Single(host.Logs.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal));
         Assert.Equal($"MCP tool {tool} ended: {outcome}", line);
     }
@@ -107,13 +105,15 @@ public sealed class McpTrustTests
         using DirectorTestHost host = await DirectorTestHost.StartAsync(s_speech, new FakeAudioPlayer());
         using McpTestClient client = await McpTestClient.ConnectAsync(host);
 
+        Dictionary<string, object?> arguments = new(StringComparer.Ordinal) { ["programme_id"] = "2026-12-15", ["from"] = "2026-12-15T00:00:00+00:00" };
+
         // Act
-        McpReply reply = await client.CallAsync("status");
+        McpReply reply = await client.CallAsync("history", arguments);
 
         // Assert
         Assert.True(reply.IsError);
-        Assert.Equal("""{"schema_version":1,"error":"internal_error"}""", Assert.NotNull(reply.Structured).GetRawText());
-        Assert.Equal("""{"schema_version":1,"error":"internal_error"}""", reply.Text);
+        Assert.Equal("""{"schema_version":1,"error":"invalid_filter"}""", Assert.NotNull(reply.Structured).GetRawText());
+        Assert.Equal("""{"schema_version":1,"error":"invalid_filter"}""", reply.Text);
     }
 
     /// <summary>The tool log line carries the programme id in its log scope when one applies, and no scope when none does.</summary>
@@ -139,6 +139,48 @@ public sealed class McpTrustTests
         else
         {
             Assert.Equal(programmeId, scope!["programme_id"]);
+        }
+    }
+
+    /// <summary>
+    /// The <c>history</c> log line carries the requested <c>programme_id</c> in its log scope only when it has the form of a programme
+    /// id; any other text stays out of the log.
+    /// </summary>
+    /// <param name="programmeId">The requested programme id.</param>
+    /// <param name="inScope">Whether it is in the log scope.</param>
+    [Theory]
+    [InlineData("2026-12-15", true)]
+    [InlineData("2026-12-15.2", true)]
+    [InlineData("2026-12-15.0", false)]
+    [InlineData("2026-13-01", false)]
+    [InlineData("2026-12-15 extra", false)]
+    public async Task History_ProgrammeIdArgument_IsInTheLogScopeOnlyAsAProgrammeIdAsync(string programmeId, bool inScope)
+    {
+        // Arrange
+        ScopeLogger logger = new();
+        using DirectorTestHost host = await StationRig.StartAsync(
+            new FakeTimeProvider(PlayoutRig.StartAt),
+            configure: builder => builder.Logging.AddProvider(new ToolLoggerProvider(logger)));
+        using McpTestClient client = await McpTestClient.ConnectAsync(host);
+
+        // Act
+        McpReply reply = await client.CallAsync("history", new Dictionary<string, object?>(StringComparer.Ordinal) { ["programme_id"] = programmeId });
+
+        // Assert
+        Assert.False(reply.IsError);
+        (string message, IReadOnlyDictionary<string, object>? scope) = Assert.Single(logger.Lines, l => l.Message.StartsWith(ToolLogPrefix, StringComparison.Ordinal));
+        Assert.Equal("MCP tool history ended: ok", message);
+        Assert.Equal(inScope ? programmeId : null, scope?["programme_id"]);
+    }
+
+    /// <summary>Gives the tool logger to the category of the station tools only.</summary>
+    private sealed class ToolLoggerProvider(ScopeLogger logger) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) =>
+            categoryName == typeof(StationTools).FullName ? logger : Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+
+        public void Dispose()
+        {
         }
     }
 

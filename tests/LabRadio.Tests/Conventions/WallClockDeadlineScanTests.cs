@@ -52,6 +52,9 @@ public sealed class WallClockDeadlineScanTests
         // The slot fit compares the wall clock plus the preparation lead with the scheduled hard out.
         ["src/LabRadio.Director.Host/Programme/PreparationRunner.cs"] = 1,
 
+        // The window of the gate drop rates starts on the scale of the row times kept in the gate result log.
+        ["src/LabRadio.Director.Host/Station/GateDropRates.cs"] = 1,
+
         // After a failed attempt the next fetch is an instant on the same scale as the next fetch time in the fetch state.
         ["src/LabRadio.Director.Host/Source/FeedSourceService.cs"] = 1,
 

@@ -146,6 +146,30 @@ public sealed class MuteToolTests
         Assert.False(File.Exists(new StateRootPaths(host.StateRoot).Mute));
     }
 
+    /// <summary>
+    /// While <c>status</c> shows a running order that no one holds as waiting to air, <c>mute</c> replies <c>nothing_to_mute</c> and
+    /// runs no command.
+    /// </summary>
+    [Fact]
+    public async Task Mute_UnheldRunningOrderWaitingToAir_RepliesNothingToMuteAsync()
+    {
+        // Arrange
+        FakeAudioPlayer runner = new();
+        using DirectorTestHost host = await StationRig.StartUnheldPastHardOutAsync(runner);
+        using McpTestClient client = await McpTestClient.ConnectAsync(host);
+        McpReply status = await client.CallAsync("status");
+        Assert.Equal("waiting_to_air", status.Structured!.Value.GetProperty("programme").GetProperty("phase").GetString());
+        int sinkStartsBefore = runner.SinkStarts.Count;
+
+        // Act
+        McpReply reply = await client.CallAsync(MuteTool);
+
+        // Assert
+        Assert.False(reply.IsError);
+        Assert.Equal("""{"schema_version":1,"outcome":"nothing_to_mute","mute":{"on":false,"programme_id":null,"changed_at":null}}""", reply.Text);
+        Assert.Equal(sinkStartsBefore, runner.SinkStarts.Count);
+    }
+
     /// <summary>A sink mute that exits 1 gives the error <c>sink_control_failed</c>; mute stays off and no file is written.</summary>
     [Fact]
     public async Task Mute_SinkCommandFails_RepliesSinkControlFailedAndStaysOffAsync()

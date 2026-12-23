@@ -42,6 +42,7 @@ internal sealed class PlayoutService : BackgroundService
     private readonly MuteControl _mute;
     private readonly ILogger<PlayoutService> _logger;
     private IReadOnlyList<string> _adopted = [];
+    private PlayoutState _state = PlayoutState.Idle;
 
     /// <summary>Initializes a new instance of the <see cref="PlayoutService"/> class.</summary>
     /// <param name="player">The audio player.</param>
@@ -80,6 +81,9 @@ internal sealed class PlayoutService : BackgroundService
         this._mute = mute;
         this._logger = logger;
     }
+
+    /// <summary>Gets what playout does with the sink now.</summary>
+    public PlayoutState State => Volatile.Read(ref this._state);
 
     /// <summary>Puts a programme with a written running order on the playout channel.</summary>
     /// <param name="programmeId">The programme id.</param>
@@ -220,6 +224,9 @@ internal sealed class PlayoutService : BackgroundService
         this._gate.Release();
         await this._mute.WaitForGateWorkAsync().ConfigureAwait(false);
     }
+
+    /// <summary>Publishes what playout does with the sink: one value replaced at each change.</summary>
+    private void Publish(PlayoutState state) => Volatile.Write(ref this._state, state);
 
     /// <summary>A muted entry counts as played for the playout rules, though not as aired.</summary>
     private static bool CountsAsPlayed(AsRunOutcome outcome) => outcome is AsRunOutcome.Played or AsRunOutcome.Muted;
@@ -441,7 +448,16 @@ internal sealed class PlayoutService : BackgroundService
 
                 string silence = SilenceWav.Ensure(this._playout._paths.Audio, this.LeadIn);
                 await this._playout._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
-                passed = await this._playout._player.PlayAsync(silence, this.LeadIn.TotalSeconds, ProbeVolume, TimeSpan.Zero, stoppingToken).ConfigureAwait(false);
+                this._playout.Publish(PlayoutState.Probing);
+                try
+                {
+                    passed = await this._playout._player.PlayAsync(silence, this.LeadIn.TotalSeconds, ProbeVolume, TimeSpan.Zero, stoppingToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    this._playout.Publish(PlayoutState.Idle);
+                }
+
                 lastFailed = !passed;
                 if (!passed)
                 {
@@ -493,6 +509,7 @@ internal sealed class PlayoutService : BackgroundService
                 MuteMark mute = await this._playout._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
                 TimeSpan leadIn = this.LeadInDue() ? this.LeadIn : TimeSpan.Zero;
                 bool played;
+                this._playout.Publish(PlayoutState.Airing(entry));
                 try
                 {
                     played = await this._playout._player.PlayAsync(path, entry.Seconds, Math.Pow(10, entry.GainDb / 20), leadIn, stoppingToken).ConfigureAwait(false);
@@ -501,6 +518,10 @@ internal sealed class PlayoutService : BackgroundService
                 {
                     await this.RecordAsync([entry], AsRunOutcome.Failed, AsRunReason.Shutdown).ConfigureAwait(false);
                     throw;
+                }
+                finally
+                {
+                    this._playout.Publish(PlayoutState.Idle);
                 }
 
                 if (!played && stoppingToken.IsCancellationRequested)

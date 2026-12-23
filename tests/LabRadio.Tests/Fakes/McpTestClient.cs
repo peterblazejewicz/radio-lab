@@ -107,7 +107,11 @@ internal sealed class McpTestClient : IDisposable
         }
     }
 
-    /// <summary>The values of the test configuration that a reply must not hold: the tokens and keys, the state root, and every host name.</summary>
+    /// <summary>
+    /// The values of the test configuration that a reply must not hold: the tokens and keys, the state root, and the name of every
+    /// lab host. A feed is a public source, not a lab host: a history record holds its item ids as stored, which can be URLs on the
+    /// feed's host.
+    /// </summary>
     private static List<string> Secrets(DirectorTestHost host)
     {
         IConfiguration configuration = host.Services.GetRequiredService<IConfiguration>();
@@ -120,9 +124,9 @@ internal sealed class McpTestClient : IDisposable
             }
         }
 
-        foreach ((_, string? value) in configuration.AsEnumerable())
+        foreach ((string key, string? value) in configuration.AsEnumerable())
         {
-            if (string.IsNullOrEmpty(value))
+            if (string.IsNullOrEmpty(value) || key.StartsWith(FeedListSettings.FeedsKey + ConfigurationPath.KeyDelimiter, StringComparison.Ordinal))
             {
                 continue;
             }

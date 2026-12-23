@@ -16,6 +16,7 @@ using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Startup;
+using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Director.Host.Writer;
@@ -148,6 +149,12 @@ internal static class DirectorApp
         services.AddSingleton<MuteControl>();
         services.AddSingleton<PlayoutService>();
         services.AddHostedService(sp => sp.GetRequiredService<PlayoutService>());
+
+        // The model-server probe of the status is a typed HTTP client, which is built per use, so the status is too.
+        services.AddSingleton<CurrentProgrammeResolver>();
+        services.AddSingleton<FetchHealth>();
+        services.AddSingleton<GateDropRates>();
+        services.AddTransient<StationStatus>();
         AddPreparation(services);
         return builder;
     }

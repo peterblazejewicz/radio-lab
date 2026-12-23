@@ -26,6 +26,14 @@ internal static class ProgrammeIds
     public static string Development(string dayId, int sequence) =>
         dayId + SequenceSeparator + sequence.ToString(CultureInfo.InvariantCulture);
 
+    /// <summary>Whether a text has the form of a programme id: a date, or a date, a dot and a sequence number from 1.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>True for either form.</returns>
+    public static bool IsProgrammeId(string text) =>
+        text.Length >= DayFormat.Length
+        && DateOnly.TryParseExact(text.AsSpan(0, DayFormat.Length), DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+        && (text.Length == DayFormat.Length || SequenceOf(text, text[..DayFormat.Length]) >= 1);
+
     /// <summary>Whether an id is the id of a development run.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>True for the <c>yyyy-MM-dd.&lt;n&gt;</c> form.</returns>

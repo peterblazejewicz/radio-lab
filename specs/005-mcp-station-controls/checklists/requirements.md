@@ -69,3 +69,5 @@
   SC-003 has 23 cases.
 - Iteration 8 (2026-12-23): mute is a speaker-output control (lab-radio 2.9.17), replacing the
   timeline model; SC-003 has 26 cases and SC-005 26. All items still pass.
+- Iteration 9 (2026-12-23): the phase of an unheld running order with unrecorded entries is
+  waiting to air (FR-005, R8). All items still pass.

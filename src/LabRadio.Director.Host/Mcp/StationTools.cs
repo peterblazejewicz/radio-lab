@@ -1,20 +1,33 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Station;
+using Microsoft.Extensions.Options;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace LabRadio.Director.Host.Mcp;
 
 /// <summary>
-/// The four station tools of the MCP route. The SDK builds one instance per call. Until a tool's reply is built, the tool answers
-/// <c>internal_error</c>.
+/// The four station tools of the MCP route. The SDK builds one instance per call. A failure that no reply form covers answers
+/// <c>internal_error</c>, with the failure's type in the log and nothing of it in the reply.
 /// </summary>
 /// <param name="logger">The logger of the tool log line.</param>
 /// <param name="mute">The mute control.</param>
+/// <param name="status">The station status.</param>
+/// <param name="reader">The as-run reader.</param>
+/// <param name="settings">The MCP settings.</param>
 [McpServerToolType]
-internal sealed class StationTools(ILogger<StationTools> logger, MuteControl mute)
+internal sealed class StationTools(
+    ILogger<StationTools> logger,
+    MuteControl mute,
+    StationStatus status,
+    AsRunReader reader,
+    IOptions<McpSettings> settings)
 {
     /// <summary>The route of the MCP endpoint.</summary>
     public const string Route = "/mcp";
@@ -27,15 +40,65 @@ internal sealed class StationTools(ILogger<StationTools> logger, MuteControl mut
     private const string MuteTool = "mute";
     private const string UnmuteTool = "unmute";
 
-    /// <summary>Reports the station status.</summary>
-    /// <returns>The reply.</returns>
-    [McpServerTool(Name = StatusTool, ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    public CallToolResult Status() => this.Failed(StatusTool);
+    /// <summary>The log outcome of a read tool that replied.</summary>
+    private const string ReadOutcome = "ok";
 
-    /// <summary>Reports the as-run history.</summary>
+    /// <summary>Reports the station status.</summary>
+    /// <param name="cancellationToken">The request token.</param>
     /// <returns>The reply.</returns>
-    [McpServerTool(Name = HistoryTool, ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    public CallToolResult History() => this.Failed(HistoryTool);
+    [McpServerTool(Name = StatusTool, ReadOnly = true, Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(StatusReply))]
+    public async Task<CallToolResult> StatusAsync(CancellationToken cancellationToken)
+    {
+        StatusReply reply;
+        try
+        {
+            reply = await status.ReadAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return this.Failed(StatusTool, ex);
+        }
+
+        ToolLog.Ended(logger, StatusTool, ReadOutcome, reply.Programme?.ProgrammeId);
+        return ToolErrors.Result(reply, isError: false);
+    }
+
+    /// <summary>Reports the as-run history, one page at a time.</summary>
+    /// <param name="programme_id">Only the records of this programme.</param>
+    /// <param name="from">Only the records from this time on, ISO 8601 with an offset; needs <c>to</c>.</param>
+    /// <param name="to">Only the records before this time, ISO 8601 with an offset; needs <c>from</c>.</param>
+    /// <param name="page_size">The records per page, a whole number; the largest page when absent.</param>
+    /// <param name="continuation">The continuation of the previous page.</param>
+    /// <returns>The reply.</returns>
+    [McpServerTool(Name = HistoryTool, ReadOnly = true, Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(HistoryPage))]
+    public CallToolResult History(
+        string? programme_id = null,
+        string? from = null,
+        string? to = null,
+        JsonElement? page_size = null,
+        string? continuation = null)
+    {
+        (HistoryPage? Page, string? Error) result;
+        try
+        {
+            result = HistoryPage.Read(reader.Records(), programme_id, from, to, page_size, continuation, settings.Value.HistoryMaxPageSize);
+        }
+        catch (Exception ex)
+        {
+            return this.Failed(HistoryTool, ex);
+        }
+
+        // The argument enters the log scope only in the form of a programme id.
+        string? logged = programme_id is not null && ProgrammeIds.IsProgrammeId(programme_id) ? programme_id : null;
+        if (result.Page is not { } page)
+        {
+            ToolLog.Ended(logger, HistoryTool, result.Error!, logged);
+            return ToolErrors.Reply(result.Error!);
+        }
+
+        ToolLog.Ended(logger, HistoryTool, ReadOutcome, logged);
+        return ToolErrors.Result(page, isError: false);
+    }
 
     /// <summary>Mutes the room speaker for the programme in progress; the programme plays on.</summary>
     /// <param name="cancellationToken">The request token.</param>
@@ -63,8 +126,7 @@ internal sealed class StationTools(ILogger<StationTools> logger, MuteControl mut
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogError("MCP tool {Tool} failed ({Failure}).", tool, ex.GetType().Name);
-            return this.Failed(tool);
+            return this.Failed(tool, ex);
         }
 
         string? programmeId = result.State.ProgrammeId ?? before;
@@ -84,9 +146,10 @@ internal sealed class StationTools(ILogger<StationTools> logger, MuteControl mut
         return ToolErrors.Result(new MuteReply(SchemaVersion, outcome, result.State), isError: false);
     }
 
-    /// <summary>Logs the end of a call and gives the <c>internal_error</c> reply.</summary>
-    private CallToolResult Failed(string tool)
+    /// <summary>Logs the failure's type and the end of the call, and gives the <c>internal_error</c> reply.</summary>
+    private CallToolResult Failed(string tool, Exception failure)
     {
+        logger.LogError("MCP tool {Tool} failed ({Failure}).", tool, failure.GetType().Name);
         ToolLog.Ended(logger, tool, ToolErrors.InternalError, programmeId: null);
         return ToolErrors.Reply(ToolErrors.InternalError);
     }
