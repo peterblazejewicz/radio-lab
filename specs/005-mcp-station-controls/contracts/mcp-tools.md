@@ -25,7 +25,7 @@ host name, port, path, URL of a lab host, token, cookie or exception text.
 | `invalid_range` | `history` | one bound alone, a bound that does not parse, or `to` ≤ `from` |
 | `invalid_page_size` | `history` | `page_size` below 1 or above `LabRadio:Mcp:HistoryMaxPageSize` |
 | `invalid_continuation` | `history` | a continuation that does not decode, has another version, a negative offset or another filter |
-| `state_not_saved` | `mute`, `unmute` | the state changed in memory, the mute file write failed (the reply fields are present too) |
+| `state_not_saved` | `mute`, `unmute` | the state changed in memory, the mute file write (`mute`) or removal (`unmute`, retried by playout) failed (the reply fields are present too) |
 | `internal_error` | all | any other failure |
 
 ## `status` (FR-005 to FR-007)
@@ -57,8 +57,9 @@ host name, port, path, URL of a lab host, token, cookie or exception text.
   only before the first programme. `phase`: `not_prepared`, `preparing`, `waiting_to_air`,
   `airing`, `ended`, `skipped`; `skip_reason` the programme-level reason when `skipped`, else
   null. `segments`: null when unknown (no segment file, or not yet built).
-- `playout.state`: `idle`, `probing`, `airing` (with `entry_index`, `kind`, `unit`; else null),
-  `held_by_mute`.
+- `playout.state`: `idle`, `probing`, `airing` (with `entry_index`, `kind`, `unit` of the entry on
+  air), `muted` (with the same fields of the entry that passes with no audio); the three fields
+  are null for `idle` and `probing`.
 - `mute.changed_at`: null when no mute file exists.
 - `health.speech`: `ready`, `not_ready`, `unreachable`; `health.model_server`: `ready`,
   `unreachable`. `last_outcome`: the HTTP status as three digits or a fixed failure code (see
@@ -93,8 +94,10 @@ filter).
  "cut":{"programme_id":"2026-12-23","entry_index":7}}
 ```
 
-- `outcome` of `mute`: `muted` (state changed; `cut` names the entry whose player ended before
-  the reply, or null when no player ran), `already_muted`, `nothing_to_mute` (no programme in
-  progress; mute stays off). `outcome` of `unmute`: `unmuted`, `not_muted`. `cut` is always null
-  for `unmute` and for every outcome that changed nothing.
+- `outcome` of `mute`: `muted` (state changed; `cut` names the entry whose audio was playing:
+  its player ended and its `muted` record was written before the reply; null when no entry audio
+  played: a `gap_after`, the lead-in, the probe, or before air), `already_muted`,
+  `nothing_to_mute` (no programme in progress; mute stays off). `outcome` of `unmute`: `unmuted`
+  (the sound returns at the next entry; the entry whose planned time runs stays `muted`),
+  `not_muted`. `cut` is always null for `unmute` and for every outcome that changed nothing.
 - A reply that changed nothing wrote no file and no as-run record (FR-015).

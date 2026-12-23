@@ -12,7 +12,9 @@ C# SDK (`ModelContextProtocol.AspNetCore` 2.4.0, the version MAF 1.29.0 pins) se
 Streamable HTTP at `/mcp` behind the existing control-token check (research.md R1, R2). Mute lives
 in playout: a mute control bound to the programme that holds the programme gate, kept in
 `playout/mute.json`, that cuts the running player through a cut token and replies only after the
-child process has exited and the entry is recorded `muted` (R4, R5). `status` reads one resolver of
+child process has exited and the entry is recorded `muted`; the programme goes on to its schedule
+with no audio, each entry that passes recorded `muted`, and `unmute` brings the sound back at the
+next entry (R4, R5). `status` reads one resolver of
 the current programme, the gate's holder and phase, playout's published state, the speech and
 model-server probes of M1, the per-host fetch state and the 7-day gate drop rates (R6–R8);
 `history` pages the in-process as-run reader with an opaque, validated continuation (R9). The LAN
@@ -57,7 +59,7 @@ small local files.
 
 **Constraints**: the control token on every MCP and control route, the cookie on the page and its
 audio only, constant-time compares (I); no exception text, address, host name, path or token in a
-reply or log (FR-004, AGENTS.md 7, 10); `TimeProvider` for mute waits, the sign-in window and the
+reply or log (FR-004, AGENTS.md 7, 10); `TimeProvider` for the silent entry times, the sign-in window and the
 cookie ticket (IV); playout stays the only sink opener and as-run writer (I); no programme-level
 record from mute (FR-012); `dotnet test` with no board, audio device, network or real MCP client
 (III); no change in the GPL speech host.
@@ -79,8 +81,8 @@ ends (the unused `muted` value, which M4 now writes); three carried rows stay.
 | Purpose | pass | pass | M4 teaches MCP server tools with the pinned SDK (R1, R2), checked against its 2.4.0 source; the result seen and heard is mute on the room speaker and the programme text on the LAN page (SC-001, SC-002) |
 | I. Boundaries, GPL isolation, endpoint trust | pass | pass | MCP behind the control-token policy only, the page and audio behind the cookie policy only, sign-in open (R2, R10); constant-time compares; no token in a URL; the director binds loopback plus the configured list, the speech host stays loopback, the trigger keeps its loopback check (R3); mute is a playout component that cuts its own player and records through `AsRunLog` (R5); status reads other components' state only through their readers (`FetchStateStore`, `GateResultLog`, `AsRunReader`, `RunningOrderStore`, the segment file through its writer's type) (R6–R8); nothing references the speech host |
 | II. Code first, fail closed | pass | pass with one carried exception (Complexity Tracking) | no LLM in any tool; every tool catches into a fixed code (R2); the two status probes reuse their configured timeouts, no literal timeout (R6); a mute file that does not parse is off (no automatic muting) |
-| III. Test-first | pass | pass | contract tests first for the tool list, annotations, reply fields and error codes (SC-005, SC-006); mute cases on a fake clock and fake player (SC-003, 16 cases); trust cases (SC-004, 19); page, state and audio cases on hand-written state roots (SC-007 to SC-009); start-up cases (SC-010); board checks named (SC-001, SC-002) |
-| IV. Determinism, clocks, runtime safety | pass | pass with one new and one carried exception | mute waits for `unmute` or `hard_out_at` on `TimeProvider`; the sign-in window on `GetTimestamp` (R10, not the framework limiter, which reads the system clock); the cookie handler and the MCP transport take the injected `TimeProvider`; the 7-day window is one listed wall-clock subtraction on persisted instants (R7); every new value is a required key with no code default, the bind list optional as lab-radio allows (R13) |
+| III. Test-first | pass | pass | contract tests first for the tool list, annotations, reply fields and error codes (SC-005, SC-006); mute cases on a fake clock and fake player (SC-003, 23 cases); trust cases (SC-004, 19); page, state and audio cases on hand-written state roots (SC-007 to SC-009); start-up cases (SC-010); board checks named (SC-001, SC-002) |
+| IV. Determinism, clocks, runtime safety | pass | pass with one new and one carried exception | a muted entry's planned time (`seconds`, then `gap_after`) runs on `TimeProvider`; the sign-in window on `GetTimestamp` (R10, not the framework limiter, which reads the system clock); the cookie handler and the MCP transport take the injected `TimeProvider`; the 7-day window is one listed wall-clock subtraction on persisted instants (R7); every new value is a required key with no code default, the bind list optional as lab-radio allows (R13) |
 | V. Simplicity, milestone discipline | pass | pass | one package; no new project; the gate records its holder instead of a second tracker (R4); one resolver for status and page (R8); no page script; no CSS; no `started` records, checkpoints, display button or replay (spec "Not in M4"); Q1 adds one file only because the spec needs data that no record holds |
 | VI. Content compliance, licence hygiene | pass | pass | the page shows the Tatoeba line with both licences, the feed source, the podcast credit and link and the Kokoro credit (FR-022); the enclosure is never served (FR-025); fixtures are hand-written with no real contributor (AGENTS.md 6.4); the MCP packages are Apache-2.0 with a notices row (L.7); fetch etiquette code changes by refactor only (R14) |
 
@@ -111,7 +113,7 @@ src/LabRadio.Director.Host/          # csproj: + ModelContextProtocol.AspNetCore
 ├── LanPage/                         # new: LanPageRoutes, LanPageAuthentication (scheme, policy, claim check),
 │                                    # SignInLimiter, PageRenderer, SecurityHeaders
 ├── Playout/                         # MuteControl, MuteStore, PlayoutState (new); PlayoutService (cut tokens,
-│                                    # mute holds, muted records); AsRunReader (+ Records)
+│                                    # silent entries, muted records); AsRunReader (+ Records)
 ├── Programme/                       # ProgrammeGate (+ Hold, Current, mute notice); PreparationRunner (Hold calls)
 ├── Workflow/                        # RunningOrderExecutor (+ segment file; number-words comment); SegmentSummaryStore
 ├── Source/                          # FetchEtiquetteRegistry (download loop), FetchEtiquette (no registry, no clock),
@@ -157,13 +159,14 @@ Apache-2.0 test project; no file goes into the speech host or its tests.
    shells and the trust cases 1, 2 and 18 (SC-004; cases 3 and 19 need the page cookie and run in
    US3); FR-029 trace check. The five carried refactors run in Polish under the M0–M3 tests, with
    the one changed expectation in the commit of refactor 2 (SC-011).
-2. US1 (mute, P1): `MuteControl` and its file; playout cut tokens, holds and records; the mute and
-   unmute tools; SC-003 cases 1–13, 15 and 16 (case 14 with US3).
+2. US1 (mute, P1): `MuteControl` and its file; playout cut tokens, silent entries on the schedule,
+   `muted` records, `muted` counted as played (FR-031); the mute and unmute tools; SC-003 cases
+   1–20, 22 and 23 (case 21 with US3 and US4).
 3. US2 (watch, P2): the resolver, `status` (SC-005) and `history` (SC-006).
 4. US3 (page, P3): cookie scheme, sign-in, rate limit, data protection, headers, renderer, states
-   (SC-004 cases 4, 6, 8, 10–16; SC-007; SC-008; SC-003 case 14 page part).
+   (SC-004 cases 4, 6, 8, 10–16; SC-007; SC-008; SC-003 case 21 page part).
 5. US4 (audio, P4; contingency cut): playlist and audio route (SC-009; SC-004 cases 5, 7, 9;
-   SC-003 case 14 audio part).
+   SC-003 case 21 audio part).
 6. Polish: `deploy/` changes, quickstart §1–§3; then the board phase: deploy, SC-001 and SC-002
    (quickstart §4–§5), the M4 exit record with the process table (SC-012). As in M3 the board
    checks need a committed build, so they are their own phase with its own gate.
@@ -172,9 +175,9 @@ Apache-2.0 test project; no file goes into the speech host or its tests.
 
 | Check | How | Pass |
 |---|---|---|
-| Delivery gate | `scripts/verify.sh` (quickstart §1) | build, every test, `reuse lint`; SC-003 16, SC-004 19, SC-005 27, SC-006 11, SC-007 13, SC-008 7, SC-009 7, SC-010 8, SC-013 4 |
+| Delivery gate | `scripts/verify.sh` (quickstart §1) | build, every test, `reuse lint`; SC-003 23, SC-004 19, SC-005 27, SC-006 11, SC-007 13, SC-008 7, SC-009 7, SC-010 8, SC-013 4 |
 | Refactors | quickstart §1 and the diff of the M0–M3 tests | 5 of 5, 1 changed expectation (SC-011) |
-| Mute on the board | MCP client with the control token (§4) | 3 of 3 mute, 3 of 3 unmute (SC-001) |
+| Mute on the board | MCP client with the control token (§4) | 3 of 3 mute, 3 of 3 unmute, no entry `skipped` by mute (SC-001) |
 | Page from the LAN | second LAN machine (§5) | 1 of 1 programme, text equal; 1 speech and 1 Tatoeba clip play (SC-002) |
 | Process table | count (§6) | 3 of 3 fields (SC-012) |
 
@@ -193,10 +196,12 @@ Apache-2.0 test project; no file goes into the speech host or its tests.
   reads the state root can forge a cookie for the page (read-only text and audio). Accepted for v1
   (TLS and stronger page trust are after v1).
 - **Mute file write failure**: mute acts at once but does not survive a restart; the tool says so
-  with `state_not_saved`.
-- **Muted ident**: by the M1 rules no content airs after a muted ident (it carries the voice
-  statement); an `unmute` then airs nothing more of that programme and records the rest
-  `skipped`, `ident_unavailable` at once (spec FR-013, Clarifications 2026-12-23).
+  with `state_not_saved`. A failed removal at `unmute` is retried at each entry boundary and at the
+  gate release; a restart before a retry succeeds turns mute on again for the rest of the same
+  programme only (FR-011).
+- **Muted ident counts as played**: a muted ident meets the ident rule (FR-031), so after
+  `unmute` a listener can hear the programme without its voice statement. Decided in lab-radio
+  2.9.16 (everyday mute: a mute loses nothing); the ident is not aired again.
 
 ## Complexity Tracking
 

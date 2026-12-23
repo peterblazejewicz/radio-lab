@@ -19,16 +19,19 @@ State transitions (FR-011, FR-013 to FR-015):
 
 | From | Event | To | Writes |
 |---|---|---|---|
-| off | `mute` with a programme P in progress | on (P) | file; the cut entry and the rest of its unit `muted` |
+| off | `mute` with a programme P in progress | on (P) | file; the cut entry `muted` |
 | off | `mute` with no programme in progress | off | nothing (`nothing_to_mute`) |
 | on (P) | `mute` | on (P) | nothing (`already_muted`) |
 | on (P) | `unmute` | off | file |
 | off | `unmute` | off | nothing (`not_muted`) |
-| on (P) | P reaches `hard_out_at` | off | each entry with no record `muted`; then file (the gate release of P) |
 | on (P) | P ends (gate released for P) or another programme holds the gate | off | file |
 | on (P) | restart, P not ended | on (P) | nothing |
 | on (P) | restart, P ended | off | file |
 | any | restart, file unparsable | off | one error log line |
+
+While on, each entry that passes with no audio gets one `AsRunEntry` (M1, fields unchanged) with
+outcome `muted` and reason null; it counts as played for the playout rules (FR-031) and never as
+aired. Mute writes no programme-level record (FR-012).
 
 ## ProgrammeGate holder (changed; `Programme/`)
 
@@ -43,8 +46,8 @@ State transitions (FR-011, FR-013 to FR-015):
 
 | Field | Type | Rules |
 |---|---|---|
-| `state` | enum | `idle`, `probing`, `airing`, `held_by_mute` |
-| `entry_index`, `kind`, `unit` | int?, `EntryKind`?, int? | set only for `airing` |
+| `state` | enum | `idle`, `probing`, `airing`, `muted` |
+| `entry_index`, `kind`, `unit` | int?, `EntryKind`?, int? | set for `airing` (the entry on air) and `muted` (the entry that passes with no audio); else null |
 
 One immutable value replaced at each change; read by `status` only.
 

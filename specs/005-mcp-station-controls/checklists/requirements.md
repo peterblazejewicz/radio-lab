@@ -63,3 +63,7 @@
   ident is not re-aired after a mute; segment results come from a segment summary file (FR-030);
   `muted` takes precedence over the M1 late-start reasons while mute is on (FR-012). SC-003 has
   16 cases, SC-005 27, SC-007 13. All items still pass.
+- Iteration 6 (2026-12-23): everyday mute replaces the cut-and-skip model (Clarifications
+  2026-12-23, FR-010 to FR-014, FR-031, SC-001); SC-003 has 22 cases. All items still pass.
+- Iteration 7 (2026-12-23): `unmute` removes the mute file and retries a failed removal (FR-014);
+  SC-003 has 23 cases.

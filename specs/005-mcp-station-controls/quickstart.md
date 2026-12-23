@@ -27,7 +27,7 @@ bash scripts/verify.sh
 
 Expected: the Release build with 0 warnings (format verify included), every test passing with no
 board, audio device, model server, network or real MCP client, and `reuse lint` clean. Counted:
-SC-003 16, SC-004 19, SC-005 27, SC-006 11, SC-007 13, SC-008 7, SC-009 7, SC-010 8, SC-013 4.
+SC-003 23, SC-004 19, SC-005 27, SC-006 11, SC-007 13, SC-008 7, SC-009 7, SC-010 8, SC-013 4.
 SC-011: the diff of the M0–M3 test files since the M4 specification commit changes one
 expectation only, in `HostFetchEnclosureTests.DownloadEnclosureAsync_TransportCancelledByNoToken_LeavesTheBackoffAsync`:
 
@@ -43,10 +43,10 @@ dotnet test --project tests/LabRadio.Tests -c Release --filter-class "LabRadio.T
 
 | Story | Classes (`--filter-class`, wildcards allowed) | Counted |
 |---|---|---|
-| US1 mute | `LabRadio.Tests.Playout.Mute*` | SC-003 cases 1–13, 15, 16 |
+| US1 mute | `LabRadio.Tests.Playout.Mute*` | SC-003 cases 1–20, 22, 23 |
 | US2 watch | `LabRadio.Tests.Mcp.*`, `LabRadio.Tests.Station.*` | SC-005, SC-006; SC-004 cases 1–3, 18, 19 |
-| US3 page | `LabRadio.Tests.LanPage.SignIn*`, `LabRadio.Tests.LanPage.Page*` | SC-004 cases 4, 6, 8, 10–16; SC-007; SC-008; SC-003 case 14 |
-| US4 audio | `LabRadio.Tests.LanPage.Audio*` | SC-009; SC-004 cases 5, 7, 9 |
+| US3 page | `LabRadio.Tests.LanPage.SignIn*`, `LabRadio.Tests.LanPage.Page*` | SC-004 cases 4, 6, 8, 10–16; SC-007; SC-008; SC-003 case 21 (page part) |
+| US4 audio | `LabRadio.Tests.LanPage.Audio*` | SC-009; SC-004 cases 5, 7, 9; SC-003 case 21 (audio part, in `LabRadio.Tests.LanPage.PageMuteTests`) |
 | Foundational | `LabRadio.Tests.Startup.*`, `LabRadio.Tests.Programme.DevelopmentTriggerTests`, `LabRadio.Tests.Source.*`, `LabRadio.Tests.Podcast.EpisodeChoiceTests`, `LabRadio.Tests.Workflow.SelectFilterTests` | SC-010; SC-004 case 17; SC-011; SC-013 |
 
 ## 3. Workstation run (optional, replays only)
@@ -71,13 +71,17 @@ After deploy (`deploy/README.md`), with the bind list set to the board's LAN add
 workstation's MCP client at `http://director.example:PORT/mcp` with the control token, during a
 programme (scheduled, or a development run started on the board through the loopback trigger):
 
-1. While an entry after the ident plays, call `mute`. Pass per call: the reply has `outcome` `muted` and a `cut`
-   entry; `history` for the programme shows that entry and the rest of its unit with outcome
-   `muted`; no room-speaker audio after the reply (listening check). 3 of 3 calls.
-2. Call `unmute`. Pass per call: the next unit that fits before `hard_out_at` plays (listening
-   check and `played` records). 3 of 3 calls.
-3. Record in the M4 exit record: the three call times in UTC, the cut entries, any audible tail
-   after the reply (spec Assumptions), and the MCP client class used.
+1. While an entry plays (any entry, the ident included), call `mute`. Pass per call: the reply
+   has `outcome` `muted` and a `cut` entry; `history` for the programme shows that entry with
+   outcome `muted`; no room-speaker audio after the reply (listening check). 3 of 3 calls.
+2. Call `unmute`. Pass per call: the sound comes back at the next entry (listening check and its
+   `played` record); the entries between the `mute` and that entry are `muted`. 3 of 3 calls.
+3. At the programme's end, `history` for the programme holds no entry recorded `skipped` by mute:
+   each `skipped` record has a cause that applies without mute, such as the fit check's
+   `hard_out`.
+4. Record in the M4 exit record: the call times in UTC, the cut entries, the entry that played
+   after each `unmute`, any audible tail after the reply (spec Assumptions), and the MCP client
+   class used.
 
 ## 5. LAN page from a second LAN machine (SC-002, M4 exit)
 

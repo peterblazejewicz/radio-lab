@@ -9,12 +9,13 @@ change; mute writes only the existing entry outcome `muted`.
 
 ```json
 {"on":true,"programme_id":"2026-12-23","changed_at":"2026-12-23T07:12:40+00:00"}
-{"on":false,"programme_id":null,"changed_at":"2026-12-23T07:20:02+00:00"}
 ```
 
-Written by playout's mute control only. Missing = off with no change time. A file that does not
+Written by playout's mute control only, when mute turns on; `unmute` and the end of mute's
+programme remove it (a failed removal is retried at each entry boundary and at the gate release).
+Missing = off with no change time. A file that does not
 parse, or a record with `on` true and no `programme_id`, = off and one error log line. At start-up
-a file that is on for an ended programme is rewritten off.
+a file that is on for an ended programme is removed.
 
 ## `programmes/<programme_id>.segments.json` (new; decided 2026-12-23)
 

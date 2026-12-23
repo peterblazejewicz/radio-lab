@@ -113,8 +113,8 @@ text is given here.
 
 - **Decision**: `ProgrammeGate` records its holder: `Hold(programmeId, phase)` and a read-only
   `Current` (`programme_id`, phase), cleared by `Release()`. Phases: `preparing` (set by
-  `PreparationRunner.RunAsync` at its start), `waiting_to_air` (set by the runner after
-  `Enqueue`, and by playout at the start of `AirAsync`, which covers programmes adopted at
+  `PreparationRunner.RunAsync` at its start), `waiting_to_air` (set by the runner just before
+  `Enqueue`, so playout never sees an older phase, and by playout at the start of `AirAsync`, which covers programmes adopted at
   start-up), `airing` (set by playout at `start_at`). The gate takes a `MuteControl` (R5) and, on
   each holder change and on `Release()`, tells it which programme starts or ends.
 - **Rationale**: the spec defines "in progress" as the span in which a programme holds the gate
@@ -126,57 +126,89 @@ text is given here.
   gate's take and release exactly); deriving "in progress" from files (rejected: preparation
   writes no file before its running order).
 
-## R5. Mute (FR-010 to FR-016, SC-003, SC-001)
+## R5. Mute (FR-010 to FR-016, FR-031, SC-003, SC-001)
+
+Decided 2026-12-23 (lab-radio 2.9.16, §3.5 "Mute"): an everyday mute. The sound stops at once and
+the programme goes on to its schedule with no audio.
 
 - **State** (FR-011, FR-014): `Playout/MuteControl.cs`, owned by playout, holds `on`,
   `programme_id` and `changed_at` under one lock, and writes `playout/mute.json` with
-  `AtomicFile.WriteJsonAsync` on each change (on: the programme; off: `programme_id` null, so the
-  change time survives). At start-up `PlayoutService.StartAsync` loads it: a missing file is off;
-  a file that does not parse is off with one error log line (FR-014, SC-003 case 15); a file that
+  `AtomicFile.WriteJsonAsync` when mute turns on (the programme); `unmute` and the end of mute's
+  programme remove the file (off needs no write, so it works on a full disk); a failed removal
+  sets a pending flag that playout clears by removing the file at the next entry boundary or at
+  the gate release, one error log line per failure (SC-003 case 23). Off has no change time on
+  disk, so after a restart `changed_at` is null until the next change. At start-up
+  `PlayoutService.StartAsync` loads it: a missing file is off;
+  a file that does not parse is off with one error log line (FR-014, SC-003 case 22); a file that
   is on for a programme that has ended (a programme-level record, or a running order whose every
-  entry has a record) is rewritten off; else mute stays on (SC-003 case 13).
+  entry has a record) is removed; else mute stays on (SC-003 case 17).
 - **`mute`** (FR-010, FR-011, FR-015): the tool passes `ProgrammeGate.Current`. No programme →
-  reply `nothing_to_mute`, no write, no record (SC-003 case 8). Already on → reply with the
-  state, no write (case 6). Else, under the lock: mute on in memory; the registered play, if any,
-  is cancelled through its cut token; the lock is released; the file is written; the tool awaits
-  the play's end task, which playout completes after the player call has returned and the cut
-  entry's `muted` record is on disk; the reply names (`programme_id`, `entry_index`) of the cut
-  entry, or none. A failed file write leaves mute on in memory and returns the reply with the
-  error code `state_not_saved` (mute acts at once; only the restart survival is lost).
+  reply `nothing_to_mute`, no write, no record (SC-003 case 9). Already on → reply with the
+  state, no write (case 7). Else, under the lock: mute on in memory; the registered player call,
+  if any, is cancelled through its cut token; the lock is released; the file is written; the tool
+  awaits the call's end task, which playout completes after the player call has returned and,
+  for a cut entry, its `muted` record is on disk; the reply's `cut` names (`programme_id`,
+  `entry_index`) of the entry whose audio was playing, else null (the lead-in, the probe, a
+  `gap_after`, before air). A failed file write leaves mute on in memory and returns the reply
+  with the error code `state_not_saved` (mute acts at once; only the restart survival is lost); a
+  failed removal at `unmute` also replies `state_not_saved` and is retried (see State).
 - **Player end before the reply** (FR-010, SC-001): `PwPlayPlayer` passes the caller token to
   `ProcessRunner`, which kills the process tree on cancellation and rethrows at once (**Read**,
   `ProcessRunner.RunCoreAsync`). The implement step adds a wait for the exit after the kill, with
   no time bound (a killed process ends; the kill is `SIGKILL` on Linux), so the cancelled call
   returns only after the child has ended. The shutdown path keeps its outcome.
-- **Playout loop** (FR-011 to FR-013): `ProgrammeAir` asks `MuteControl` under its lock before
-  the probe, before each unit and before each entry, and registers each player call and each
-  `gap_after` delay with a cut token linked to the stopping token. While mute holds the programme:
-  no probe, no lead-in, no entry (SC-003 case 3); playout waits for `unmute` or for
-  `hard_out_at` (a `Task.Delay` on `TimeProvider` to a schedule instant). A cut entry is recorded
-  `muted` (reason null) and the rest of its unit `muted` (case 2); a cut during `gap_after` cuts
-  no entry and records the rest of the unit `muted`; a cut probe records nothing and leaves the
-  probe due (spec edge case). For the later-unit rules a muted unit counts as not played whole
-  with `unit_incomplete`, so the M1 rules stay: content after a muted ident is skipped
-  `ident_unavailable` (decided 2026-12-23: the ident is not re-aired; on `unmute` playout records
-  every remaining entry `skipped`, `ident_unavailable` at once, so `status` shows the programme
-  ended), later news units after a muted first news unit follow it, and the sign-off
-  needs a played content unit. At `hard_out_at` with mute on, every entry with no record is
-  recorded `muted`, also when no entry started, and also on a late start after a restart with mute
-  on (`muted` before the M1 late-start reasons, spec FR-012); mute never writes a programme-level record
-  (cases 9, 10; the `SkipRestAsync` programme-level branch is not taken while muted). After
-  `unmute` the loop goes on with the next unit with no record, under the fit check and the
-  idle-gap lead-in rule (case 4); a muted entry has a record and never plays again (case 5).
-- **End of mute** (FR-011, case 12): `unmute`; the gate's release of the muted programme (its
+- **Playout loop** (FR-011 to FR-013): the unit loop of `ProgrammeAir`, its skip reasons and the
+  fit check stay as in M1 to M3 (SC-003 case 14). `ProgrammeAir` reads `MuteControl` at each
+  entry boundary and registers each player call (an entry with its lead-in, a probe) with a cut
+  token linked to the stopping token; `gap_after` delays are not cut.
+  - Mute on at an entry boundary: no player call; the entry is recorded `muted` (reason null)
+    when its `seconds` end, as a played entry is recorded when its player returns, then its
+    `gap_after` runs; both delays on `TimeProvider` (case 3). No probe and no lead-in run; a due
+    probe stays due (case 2).
+  - A cut while the entry's audio plays: the entry is recorded `muted` at once (before the reply,
+    case 1), and the rest of its planned time runs silent, counted from its start (the play start
+    plus the lead-in), then its `gap_after`. A cut in the lead-in writes no record; the entry
+    passes silent from its planned start and is recorded `muted` when its `seconds` end. A cut
+    probe writes no record and stays due.
+  - `unmute` takes effect at the next entry boundary: the silent entry keeps its time and its
+    `muted` record (case 4); after a `gap_after`, before the first entry or between units, the
+    next entry plays (case 5). A muted entry has a record and never plays again (case 6, M1
+    FR-031).
+  - Before the first entry that plays after `unmute`, a due probe runs (the readiness probe that
+    mute left out, or the probe after a failed entry), also inside a unit (case 19). A probe that
+    does not pass there ends the unit as a failed entry does (the rest `skipped`,
+    `unit_incomplete`), and the M1 retry rule runs before the next unit.
+  - The lead-in rule reads the last entry that played with sound; muted entries do not update it,
+    so the lead-in is due before the programme's first entry with sound and after an idle gap of
+    at least the limit (case 20).
+  - Played-entry rules (FR-031): where M1 to M3 ask whether an entry or a unit played
+    (`Resolve`, `EarlierReason`, `SkipUnrecordedAsync`), `muted` counts as played: a muted ident
+    meets the ident rule (case 10), a muted content unit lets the sign-off play (case 11), and a
+    muted first news unit lets the later news units play (case 12).
+  - Mute before air: `AirAsync` waits for `start_at` as in M1, and the first unit runs with no
+    probe. With mute on to the end, every entry is `muted` or `skipped` `hard_out` by the fit
+    check (cases 13, 14). The programme-level branch of `SkipRestAsync` is reached only through
+    the probe, which does not run while muted, so mute writes no programme-level record.
+  - Restart (FR-012, FR-014, case 18): the loop goes on from the first entry that has no record,
+    from the restart time, with no catch-up, so no entry is recorded `muted` for the time the host
+    was down. A silent entry that the stop ended has no record and passes again. With mute on,
+    the open entries of a unit whose earlier records are all `played` or `muted` pass silent; with
+    mute off, or when the unit holds a `failed` or `skipped` record, the M1 `unit_incomplete` skip
+    of such a unit stays (decided 2026-12-23). A `RunningOrder` found after `hard_out_at`
+    follows M1 FR-028, `muted` counting as played.
+- **End of mute** (FR-011, case 16): `unmute`; the gate's release of the muted programme (its
   end, by playout or by the runner); or the gate held by another programme (the muted one can no
   longer be in progress, because one programme holds the gate at a time). Each writes the file
   off. A development trigger while muted gets `busy` (the gate is held), unchanged.
-- **Aired** (case 11): readers count only `played` records under scheduled ids
+- **Aired** (FR-031, case 15): readers count only `played` records under scheduled ids
   (`AsRunReader`), so a muted item, pair or episode stays selectable with no change.
-- **Page** (FR-016, case 14): the page and audio routes do not read `MuteControl`.
+- **Page** (FR-016, case 21): the page and audio routes do not read `MuteControl`.
 - **Alternatives**: mute as a sink volume (rejected: it would need a second sink opener and
   leaves the process running); a programme-level `muted` record (rejected by FR-012); waiting for
   the end of the player through a poll (rejected: the end task is a signal, constitution "Test
-  timing").
+  timing"); the earlier cut-and-skip model, in which mute held playout until `unmute` and a muted
+  ident lost the rest of the programme (replaced by lab-radio 2.9.16); airing the ident again
+  after `unmute` (rejected: a muted ident counts as played, FR-031).
 
 ## R6. Dependency health (FR-006, SC-005 cases 15–20)
 
@@ -230,7 +262,8 @@ text is given here.
      days of now minus one, now and plus one.
 - **Phases** in `status`: `not_prepared`, `preparing`, `waiting_to_air`, `airing`, `ended` (every
   entry has a record) and `skipped` with its reason (a programme-level record). Playout state:
-  `idle`, `probing`, `airing` (entry index, kind, unit) and `held_by_mute`, published by playout
+  `idle`, `probing`, `airing` (entry index, kind, unit) and `muted` (the same fields of the entry
+  that passes with no audio), published by playout
   as one immutable value it replaces at each change.
 - **Segment results**: the running order does not carry segment statuses and reasons, which
   `status` (FR-005) and the page (FR-021: news fallback, omitted segments) need. **Decision
