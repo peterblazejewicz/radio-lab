@@ -6,6 +6,7 @@ using System.Text;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -52,6 +53,13 @@ internal static class StateSeed
         await new PhraseIndex(paths, NullLogger<PhraseIndex>.Instance).UpdateAsync(text, id, 2.5, TestContext.Current.CancellationToken).ConfigureAwait(false);
         return id;
     }
+
+    /// <summary>Writes a hand-written running order, as a preparation would have, so a director that starts adopts and airs it.</summary>
+    /// <param name="stateRoot">The state root.</param>
+    /// <param name="order">The running order.</param>
+    /// <returns>A task that completes when the file is written.</returns>
+    public static Task RunningOrderAsync(string stateRoot, RunningOrder order) =>
+        new RunningOrderStore(new StateRootPaths(stateRoot)).WriteAsync(order, TestContext.Current.CancellationToken);
 
     private static async Task WavAsync(StateRootPaths paths, string id)
     {

@@ -483,7 +483,7 @@ public sealed class PodcastFetchScheduleTests
 
     /// <summary>
     /// Starts a director host with the source service and the test feed list, the podcast feed at its fixture path on its own host,
-    /// every feed host routed to the fake server, and the given source of the jitter; takes the start-up checks' clock-sync timer, so
+    /// every feed host routed to the fake server, and the given source of the jitter; takes the start-up checks' clock-sync timer and the timeout timer of the start-up sink command, so
     /// the next timer is one of the source service. With <paramref name="hosted"/> false the host runs no source service, so a test
     /// starts and stops its own instances; <paramref name="change"/> changes the configuration values.
     /// </summary>
@@ -513,6 +513,7 @@ public sealed class PodcastFetchScheduleTests
                 sp.GetRequiredService<ILogger<FetchEtiquette>>()));
         }).ConfigureAwait(false);
         await time.WaitForTimerAsync(s_syncWait).ConfigureAwait(false);
+        await time.WaitForTimerAsync(DirectorTestHost.SinkControlTimeout).ConfigureAwait(false);
         return host;
     }
 

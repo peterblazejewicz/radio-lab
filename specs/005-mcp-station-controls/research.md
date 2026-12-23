@@ -117,7 +117,7 @@ text is given here.
   `Enqueue`, so playout never sees an older phase, and by playout at the start of `AirAsync`, which covers programmes adopted at
   start-up), `airing` (set by playout at `start_at`). The gate tells `MuteControl` (R5), through a notice
   that `MuteControl` registers, when its holder is released or replaced by another programme;
-  a release during a host stop sends no notice (R5).
+  on a release the notice acts only on a programme that has ended (R5), so a host stop keeps mute.
 - **Rationale**: the spec defines "in progress" as the span in which a programme holds the gate
   (FR-011). The gate is already the one place that every start and end passes; the scheduler,
   the trigger and playout do not change their take and release calls. `status` reads the same
@@ -150,8 +150,10 @@ Decided 2026-12-23 (lab-radio 2.9.17, §3.5 "Mute"): mute is a speaker-output co
   under a `CancellationTokenSource` of the timeout on `TimeProvider`, as its play limit does; a
   timed-out command is killed and waited for (the exit wait of `ProcessRunner`, built in
   Foundational), so the tool replies only after the command has ended. The player logs nothing
-  for a sink command; `MuteControl` logs the one error line per failure (with the exit code,
-  never standard error) that FR-013 and FR-014 count. `NoAudioPlayer` (no player on this OS) starts no
+  for a sink command and returns only success or failure; `MuteControl` logs the one error line
+  per failure (no exit code, never standard error) that FR-013 and FR-014 count. The sink command
+  runs with no request cancellation, so a client that disconnects cannot stop it half-way; the
+  sink-control timeout bounds it. `NoAudioPlayer` (no player on this OS) starts no
   process and succeeds: with no sink there is no sound to control. **Rationale**: the player
   already owns the runner, the environment, the clock and the OS choice; the tests already fake it
   twice (`ScriptedAudioPlayer`, and `PwPlayPlayer` over `FakeAudioPlayer`), so no new interface

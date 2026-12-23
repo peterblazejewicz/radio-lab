@@ -396,6 +396,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
             [DirectorSettings.SegmentLimitKey] = "00:01:00",
             [DirectorSettings.LeadInKey] = "00:00:00.7",
             [DirectorSettings.MarginKey] = "00:00:05",
+            [DirectorSettings.SinkControlTimeoutKey] = "00:00:05",
             [DirectorSettings.SinkKey] = "test.speaker-sink",
         }).Build();
         DirectorSettings settings = new();

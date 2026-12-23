@@ -36,6 +36,9 @@ internal sealed class DirectorSettings
     /// <summary>Configuration key of the output device name of the configured player (for the PipeWire player, the sink <c>node.name</c>).</summary>
     public const string SinkKey = "LabRadio:Playback:Sink";
 
+    /// <summary>Configuration key of the time one sink-mute command of the default audio sink may take.</summary>
+    public const string SinkControlTimeoutKey = "LabRadio:Playback:SinkControlTimeout";
+
     /// <summary>Configuration key of the optional list of further addresses the director listens on, besides loopback.</summary>
     public const string BindAddressesKey = "LabRadio:Director:BindAddresses";
 
@@ -55,6 +58,8 @@ internal sealed class DirectorSettings
     private static readonly TimeSpan s_maxLeadIn = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan s_minMargin = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan s_maxMargin = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_minSinkControlTimeout = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_maxSinkControlTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>Gets the speech host base URL, with a trailing slash; set only from configuration.</summary>
     public Uri SpeechBaseUrl { get; private set; } = null!;
@@ -84,6 +89,9 @@ internal sealed class DirectorSettings
 
     /// <summary>Gets the output device name of the configured player; for the PipeWire player, the sink node name.</summary>
     public string Sink { get; private set; } = null!;
+
+    /// <summary>Gets the time one sink-mute command may take (1 to 30 s); a command still running then is killed and fails.</summary>
+    public TimeSpan SinkControlTimeout { get; private set; }
 
     /// <summary>Gets the further addresses the director listens on, besides loopback; empty when the list is unset.</summary>
     public IReadOnlyList<IPAddress> BindAddresses { get; private set; } = [];
@@ -135,6 +143,7 @@ internal sealed class DirectorSettings
 
         this.LeadIn = ReadDuration(configuration, LeadInKey, s_minLeadIn, s_maxLeadIn, failures) ?? default;
         this.Margin = ReadDuration(configuration, MarginKey, s_minMargin, s_maxMargin, failures) ?? default;
+        this.SinkControlTimeout = ReadDuration(configuration, SinkControlTimeoutKey, s_minSinkControlTimeout, s_maxSinkControlTimeout, failures) ?? default;
 
         if (IsNodeName(configuration[SinkKey]))
         {

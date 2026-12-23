@@ -386,7 +386,7 @@ public sealed class FeedSourceServiceTests
 
     /// <summary>
     /// Starts a director host whose feed source service runs every feed of the test feed list, each on its own host and at its fixture
-    /// path, every host routed to the fake feed server, with the jitter factor 0.9; takes the start-up checks' clock-sync timer, so the
+    /// path, every host routed to the fake feed server, with the jitter factor 0.9; takes the start-up checks' clock-sync timer and the timeout timer of the start-up sink command, so the
     /// next timer is one of the source service.
     /// </summary>
     private static async Task<DirectorTestHost> StartAllFeedsAsync(FakeFeedServer server, TrackingTimeProvider time, string stateRoot, Action<Dictionary<string, string?>>? adjust = null)
@@ -401,6 +401,7 @@ public sealed class FeedSourceServiceTests
             AddSource(builder, server);
         }).ConfigureAwait(false);
         await time.WaitForTimerAsync(s_syncWait).ConfigureAwait(false);
+        await time.WaitForTimerAsync(DirectorTestHost.SinkControlTimeout).ConfigureAwait(false);
         return host;
     }
 

@@ -132,6 +132,7 @@ internal static class DirectorApp
                     sp.GetRequiredService<StateRootPaths>().Audio,
                     settings.Sink,
                     margin: settings.Margin,
+                    settings.SinkControlTimeout,
                     sp.GetRequiredService<TimeProvider>(),
                     sp.GetRequiredService<ILogger<PwPlayPlayer>>());
             });
@@ -143,6 +144,8 @@ internal static class DirectorApp
 
         services.AddSingleton<AsRunReader>();
         services.AddSingleton<AsRunLog>();
+        services.AddSingleton<MuteStore>();
+        services.AddSingleton<MuteControl>();
         services.AddSingleton<PlayoutService>();
         services.AddHostedService(sp => sp.GetRequiredService<PlayoutService>());
         AddPreparation(services);

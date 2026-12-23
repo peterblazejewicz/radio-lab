@@ -25,6 +25,9 @@ internal static class ToolErrors
     /// <summary>A history continuation that does not decode or does not match the request.</summary>
     public const string InvalidContinuation = "invalid_continuation";
 
+    /// <summary>A sink-mute command that exited non-zero, did not start or did not exit within its timeout; nothing changed.</summary>
+    public const string SinkControlFailed = "sink_control_failed";
+
     /// <summary>A mute change made in memory whose state file could not be written or removed.</summary>
     public const string StateNotSaved = "state_not_saved";
 
@@ -34,12 +37,19 @@ internal static class ToolErrors
     /// <summary>Builds the error reply of a code.</summary>
     /// <param name="code">One of the codes of this class.</param>
     /// <returns>The reply.</returns>
-    public static CallToolResult Reply(string code)
+    public static CallToolResult Reply(string code) => Result(new ErrorReply(StationTools.SchemaVersion, code), isError: true);
+
+    /// <summary>Builds a reply: the structured content and one text block with the same JSON.</summary>
+    /// <typeparam name="T">The type of the structured content.</typeparam>
+    /// <param name="content">The structured content.</param>
+    /// <param name="isError">Whether the reply is a tool error.</param>
+    /// <returns>The reply.</returns>
+    public static CallToolResult Result<T>(T content, bool isError)
     {
-        JsonElement structured = JsonSerializer.SerializeToElement(new ErrorReply(StationTools.SchemaVersion, code), RecordJson.Options);
+        JsonElement structured = JsonSerializer.SerializeToElement(content, RecordJson.Options);
         return new CallToolResult
         {
-            IsError = true,
+            IsError = isError,
             StructuredContent = structured,
             Content = [new TextContentBlock { Text = structured.GetRawText() }],
         };

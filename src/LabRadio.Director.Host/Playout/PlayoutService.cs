@@ -17,7 +17,9 @@ namespace LabRadio.Director.Host.Playout;
 /// Playout: the only component that opens the sink. It airs each programme whose id
 /// arrives on its channel, and at start each running order whose programme is not terminal; every unit plays whole or is skipped,
 /// never past <c>hard_out_at</c>, and every record goes through <see cref="AsRunLog"/>. It releases the programme gate when its start-up
-/// scan adopts nothing (before its start returns) or has ended the adopted programmes, and when it ends each programme of its channel.
+/// scan adopts nothing (before its start returns) or has ended the adopted programmes, and when it ends each programme of its channel,
+/// and waits for the mute work of each release. Mute never changes a player call: before each entry and each readiness probe the mute
+/// control mutes the sink again while mute is on, and an entry played whole with mute on is recorded <c>muted</c>.
 /// </summary>
 internal sealed class PlayoutService : BackgroundService
 {
@@ -37,6 +39,7 @@ internal sealed class PlayoutService : BackgroundService
     private readonly PlayoutSettings _playout;
     private readonly TimeProvider _time;
     private readonly ProgrammeGate _gate;
+    private readonly MuteControl _mute;
     private readonly ILogger<PlayoutService> _logger;
     private IReadOnlyList<string> _adopted = [];
 
@@ -50,6 +53,7 @@ internal sealed class PlayoutService : BackgroundService
     /// <param name="playout">The playout settings: probe interval and idle-gap limit.</param>
     /// <param name="time">The clock.</param>
     /// <param name="gate">The programme gate, held at start until the start-up scan ends.</param>
+    /// <param name="mute">The mute control of the room-speaker output.</param>
     /// <param name="logger">The logger.</param>
     public PlayoutService(
         IAudioPlayer player,
@@ -61,6 +65,7 @@ internal sealed class PlayoutService : BackgroundService
         IOptions<PlayoutSettings> playout,
         TimeProvider time,
         ProgrammeGate gate,
+        MuteControl mute,
         ILogger<PlayoutService> logger)
     {
         this._player = player;
@@ -72,6 +77,7 @@ internal sealed class PlayoutService : BackgroundService
         this._playout = playout.Value;
         this._time = time;
         this._gate = gate;
+        this._mute = mute;
         this._logger = logger;
     }
 
@@ -145,14 +151,15 @@ internal sealed class PlayoutService : BackgroundService
     }
 
     /// <summary>
-    /// Runs the start-up scan before the background air starts: it adopts each running order whose programme is not terminal. The gate
-    /// starts held, so no preparation starts before those programmes are aired or ended; with none adopted, or when the scan fails, the
-    /// gate is released here, before this call returns.
+    /// Applies the saved mute state to the sink, then runs the start-up scan before the background air starts: it adopts each running
+    /// order whose programme is not terminal. The gate starts held, so no preparation starts before those programmes are aired or
+    /// ended; with none adopted, or when the scan fails, the gate is released here, before this call returns.
     /// </summary>
     /// <param name="cancellationToken">The host's start token.</param>
     /// <returns>A task that completes when the background air has started.</returns>
-    public override Task StartAsync(CancellationToken cancellationToken)
+    public override async Task StartAsync(CancellationToken cancellationToken)
     {
+        await this._mute.StartUpAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             IReadOnlySet<string> terminal = this._reader.TerminalProgrammes();
@@ -166,7 +173,7 @@ internal sealed class PlayoutService : BackgroundService
             }
         }
 
-        return base.StartAsync(cancellationToken);
+        await base.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -185,7 +192,7 @@ internal sealed class PlayoutService : BackgroundService
                 }
                 finally
                 {
-                    this._gate.Release();
+                    await this.ReleaseGateAsync().ConfigureAwait(false);
                 }
             }
 
@@ -197,7 +204,7 @@ internal sealed class PlayoutService : BackgroundService
                 }
                 finally
                 {
-                    this._gate.Release();
+                    await this.ReleaseGateAsync().ConfigureAwait(false);
                 }
             }
         }
@@ -206,6 +213,16 @@ internal sealed class PlayoutService : BackgroundService
             // The host stops: the entry on air, if any, is already recorded shutdown.
         }
     }
+
+    /// <summary>Releases the programme gate and waits for the mute work of the release: the end of mute's programme unmutes the sink at once.</summary>
+    private async Task ReleaseGateAsync()
+    {
+        this._gate.Release();
+        await this._mute.WaitForGateWorkAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>A muted entry counts as played for the playout rules, though not as aired.</summary>
+    private static bool CountsAsPlayed(AsRunOutcome outcome) => outcome is AsRunOutcome.Played or AsRunOutcome.Muted;
 
     /// <summary>Airs one programme; a failure ends that programme only, so playout keeps serving the channel.</summary>
     private async Task AirContainedAsync(string programmeId, CancellationToken stoppingToken)
@@ -228,7 +245,7 @@ internal sealed class PlayoutService : BackgroundService
     private async Task SkipUnrecordedAsync(RunningOrder order, IReadOnlyList<AsRunEntry> records)
     {
         HashSet<int> recorded = [.. records.Select(r => r.EntryIndex!.Value)];
-        bool identPlayed = order.Entries.Any(e => e.Kind == EntryKind.Ident && records.Any(r => r.EntryIndex == e.Index && r.Outcome == AsRunOutcome.Played));
+        bool identPlayed = order.Entries.Any(e => e.Kind == EntryKind.Ident && records.Any(r => r.EntryIndex == e.Index && CountsAsPlayed(r.Outcome)));
         HashSet<int> recordedUnits = [.. order.Entries.Where(e => recorded.Contains(e.Index)).Select(e => e.Unit)];
         foreach (RunningOrderEntry entry in order.Entries.Where(e => !recorded.Contains(e.Index)).OrderBy(e => e.Index))
         {
@@ -361,19 +378,19 @@ internal sealed class PlayoutService : BackgroundService
         {
             AsRunEntry[] records = [.. unit.Select(e => this._earlier[e.Index])];
             AsRunEntry[] counted = [.. records.Where(r => r.Kind != EntryKind.Link || r.Outcome != AsRunOutcome.Failed)];
-            if (counted.Any(r => r.Outcome == AsRunOutcome.Played))
+            if (counted.Any(r => CountsAsPlayed(r.Outcome)))
             {
                 records = counted;
             }
 
-            if (records.All(r => r.Outcome == AsRunOutcome.Played))
+            if (records.All(r => CountsAsPlayed(r.Outcome)))
             {
                 return null;
             }
 
             return records.Any(r => r.Outcome == AsRunOutcome.Failed)
                 ? AsRunReason.UnitIncomplete
-                : records.First(r => r.Outcome != AsRunOutcome.Played).Reason ?? AsRunReason.UnitIncomplete;
+                : records.First(r => !CountsAsPlayed(r.Outcome)).Reason ?? AsRunReason.UnitIncomplete;
         }
 
         /// <summary>Records how a unit ended: null when every entry played, else the reason that later units follow.</summary>
@@ -423,6 +440,7 @@ internal sealed class PlayoutService : BackgroundService
                 }
 
                 string silence = SilenceWav.Ensure(this._playout._paths.Audio, this.LeadIn);
+                await this._playout._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
                 passed = await this._playout._player.PlayAsync(silence, this.LeadIn.TotalSeconds, ProbeVolume, TimeSpan.Zero, stoppingToken).ConfigureAwait(false);
                 lastFailed = !passed;
                 if (!passed)
@@ -472,6 +490,7 @@ internal sealed class PlayoutService : BackgroundService
             {
                 RunningOrderEntry entry = unit[i];
                 string path = entry.Kind == EntryKind.Episode ? this._playout._paths.EpisodeFile(entry.AudioKey) : this._playout._paths.AudioFile(entry.AudioKey);
+                MuteMark mute = await this._playout._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
                 TimeSpan leadIn = this.LeadInDue() ? this.LeadIn : TimeSpan.Zero;
                 bool played;
                 try
@@ -492,7 +511,8 @@ internal sealed class PlayoutService : BackgroundService
 
                 if (played)
                 {
-                    await this.RecordAsync([entry], AsRunOutcome.Played, null).ConfigureAwait(false);
+                    AsRunOutcome outcome = this._playout._mute.MutedThroughout(mute) ? AsRunOutcome.Muted : AsRunOutcome.Played;
+                    await this.RecordAsync([entry], outcome, null).ConfigureAwait(false);
                 }
                 else
                 {

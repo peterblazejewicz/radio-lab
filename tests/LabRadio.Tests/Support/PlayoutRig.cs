@@ -29,17 +29,34 @@ internal sealed class PlayoutRig : IDisposable
 
     private static readonly Uri s_speechPlaceholder = new("http://127.0.0.1:18081/");
 
-    private PlayoutRig(string stateRoot, TrackingTimeProvider time, DirectorSettings director, PlayoutSettings playout, IProcessRunner? runner)
+    private readonly DirectorSettings _director;
+    private readonly PlayoutSettings _playout;
+    private readonly bool _ownsStateRoot;
+    private readonly LoggerFactory _loggers;
+
+    private PlayoutRig(string stateRoot, TrackingTimeProvider time, DirectorSettings director, PlayoutSettings playout, IProcessRunner? runner, bool ownsStateRoot)
     {
         this.StateRoot = stateRoot;
         this.Time = time;
+        this._director = director;
+        this._loggers = new LoggerFactory([this.Errors]);
+        this._playout = playout;
+        this._ownsStateRoot = ownsStateRoot;
         this.Paths = new StateRootPaths(stateRoot);
         this.Reader = new AsRunReader(this.Paths, NullLogger<AsRunReader>.Instance);
         this.Log = new AsRunLog(this.Paths, this.Reader, time);
         this.Scripted = new ScriptedAudioPlayer(time, director.Margin);
         IAudioPlayer player = runner is null
             ? this.Scripted
-            : new PwPlayPlayer(runner, this.Paths.Audio, director.Sink, director.Margin, time, NullLogger<PwPlayPlayer>.Instance);
+            : new PwPlayPlayer(runner, this.Paths.Audio, director.Sink, director.Margin, director.SinkControlTimeout, time, NullLogger<PwPlayPlayer>.Instance);
+        this.Mute = new MuteControl(
+            this.Gate,
+            player,
+            new MuteStore(this.Paths, this._loggers.CreateLogger<MuteStore>()),
+            this.Reader,
+            new RunningOrderStore(this.Paths),
+            time,
+            this._loggers.CreateLogger<MuteControl>());
         this.Service = new PlayoutService(
             player,
             new RunningOrderStore(this.Paths),
@@ -50,11 +67,18 @@ internal sealed class PlayoutRig : IDisposable
             Options.Create(playout),
             time,
             this.Gate,
+            this.Mute,
             NullLogger<PlayoutService>.Instance);
     }
 
     /// <summary>Gets the programme gate of the service.</summary>
     public ProgrammeGate Gate { get; } = new();
+
+    /// <summary>Gets the mute control of the service.</summary>
+    public MuteControl Mute { get; }
+
+    /// <summary>Gets the error lines of the mute control and of its file.</summary>
+    public ListLoggerProvider Errors { get; } = new(LogLevel.Error);
 
     /// <summary>Gets the state root folder (deleted on dispose).</summary>
     public string StateRoot { get; }
@@ -92,8 +116,17 @@ internal sealed class PlayoutRig : IDisposable
         Assert.Empty(director.Populate(configuration));
         PlayoutSettings playout = new();
         Assert.Empty(playout.Populate(configuration));
-        return new PlayoutRig(stateRoot, new TrackingTimeProvider(now), director, playout, runner);
+        return new PlayoutRig(stateRoot, new TrackingTimeProvider(now), director, playout, runner, ownsStateRoot: true);
     }
+
+    /// <summary>
+    /// Creates a rig over the same state root and settings, as a restart of the director host finds them, with a new clock, player and
+    /// service; the state root stays owned by this rig.
+    /// </summary>
+    /// <param name="now">The fake time of the restart.</param>
+    /// <returns>The rig after the restart.</returns>
+    public PlayoutRig Restart(DateTimeOffset now) =>
+        new(this.StateRoot, new TrackingTimeProvider(now), this._director, this._playout, runner: null, ownsStateRoot: false);
 
     /// <summary>
     /// The standard running order: the ident (unit 0); the date line, the attribution and the first item (unit 1); two further
@@ -189,9 +222,13 @@ internal sealed class PlayoutRig : IDisposable
     public void Dispose()
     {
         this.Service.Dispose();
+        this._loggers.Dispose();
         this.Gate.Dispose();
         this.Log.Dispose();
         this.Time.Dispose();
-        Directory.Delete(this.StateRoot, recursive: true);
+        if (this._ownsStateRoot)
+        {
+            Directory.Delete(this.StateRoot, recursive: true);
+        }
     }
 }

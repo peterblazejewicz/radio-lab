@@ -17,6 +17,7 @@ public sealed class DirectorSettingsTests : IDisposable
     private const string LeadInKey = "LabRadio:Playback:LeadIn";
     private const string MarginKey = "LabRadio:Playback:Margin";
     private const string SinkKey = "LabRadio:Playback:Sink";
+    private const string SinkControlTimeoutKey = "LabRadio:Playback:SinkControlTimeout";
     private const string SpeechBaseUrlKey = "LabRadio:Speech:BaseUrl";
     private const string CallBudgetKey = "LabRadio:Speech:CallBudget";
     private const string CallTimeoutKey = "LabRadio:Speech:CallTimeout";
@@ -41,6 +42,7 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData(LeadInKey)]
     [InlineData(MarginKey)]
     [InlineData(SinkKey)]
+    [InlineData(SinkControlTimeoutKey)]
     public async Task Start_EachRequiredKeyMissing_StopsStartUpAndNamesKeyAsync(string key)
     {
         // Arrange
@@ -74,6 +76,8 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData(MarginKey, "00:00:30.001")]
     [InlineData(MarginKey, "-00:00:05")]
     [InlineData(MarginKey, "not-a-duration")]
+    [InlineData(SinkControlTimeoutKey, "00:00:00.999")]
+    [InlineData(SinkControlTimeoutKey, "00:00:30.001")]
     [InlineData(SinkKey, "")]
     [InlineData(SinkKey, "   ")]
     [InlineData(SinkKey, "speaker sink name")]
@@ -161,6 +165,29 @@ public sealed class DirectorSettingsTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(60), settings.DownloadTimeout);
         Assert.Equal(TimeSpan.FromSeconds(3), settings.LeadIn);
         Assert.Equal(TimeSpan.FromSeconds(30), settings.Margin);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
+    /// <summary>The bounds of the sink-control timeout are accepted and read.</summary>
+    /// <param name="value">The configured value.</param>
+    /// <param name="seconds">The expected timeout in seconds.</param>
+    [Theory]
+    [InlineData("00:00:01", 1)]
+    [InlineData("00:00:30", 30)]
+    public async Task Start_SinkControlTimeoutBounds_AreAcceptedAndReadAsync(string value, int seconds)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[SinkControlTimeoutKey] = value;
+        WebApplication app = Build(values);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds(seconds), settings.SinkControlTimeout);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }

@@ -68,7 +68,7 @@ public sealed class McpTrustTests
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("MCP tool mute ended: internal_error", Assert.Single(host.Logs.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal)));
+        Assert.Equal("MCP tool mute ended: nothing_to_mute", Assert.Single(host.Logs.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal)));
     }
 
     /// <summary>A call of each of the four tools writes one tool log line whose outcome is the reply's error code.</summary>

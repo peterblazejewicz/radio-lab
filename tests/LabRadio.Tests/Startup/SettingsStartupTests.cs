@@ -65,7 +65,10 @@ public sealed class SettingsStartupTests : IDisposable
         Assert.Contains(namedKey, Assert.Single(errors), StringComparison.Ordinal);
     }
 
-    /// <summary>Each required key of the LAN page and the MCP tools missing stops start-up with exit 78 and one line that names it.</summary>
+    /// <summary>
+    /// Each required key of the LAN page, the MCP tools and the sink control missing stops start-up with exit 78 and one line that
+    /// names it.
+    /// </summary>
     /// <param name="removed">The key removed.</param>
     [Theory]
     [InlineData("LabRadio:LanPage:Token")]
@@ -73,7 +76,8 @@ public sealed class SettingsStartupTests : IDisposable
     [InlineData("LabRadio:LanPage:SignInAttempts")]
     [InlineData("LabRadio:LanPage:SignInWindow")]
     [InlineData("LabRadio:Mcp:HistoryMaxPageSize")]
-    public async Task Start_EachLanPageOrMcpSettingMissing_Exits78AndNamesKeyAsync(string removed)
+    [InlineData("LabRadio:Playback:SinkControlTimeout")]
+    public async Task Start_EachLanPageMcpOrSinkControlSettingMissing_Exits78AndNamesKeyAsync(string removed)
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
