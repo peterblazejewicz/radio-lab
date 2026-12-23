@@ -17,11 +17,11 @@ namespace LabRadio.Director.Host.LanPage;
 
 /// <summary>
 /// The routes of the LAN page: the sign-in form and its POST, open without a credential, and the page and its audio under the cookie
-/// policy. The POST reads the token from the form body only: the rate limit first, then a fixed-time compare, then the cookie and 303
-/// to the page. A refused attempt gets the form again with 401, or 429 over the limit, and no reply says why. The page reads the
-/// current programme, and the pair pool only when a pair of it has no English entry. The audio route serves the WAV of an entry of
-/// the current programme's playlist only, and answers a request without a valid cookie with 401, not a redirect. Neither reads
-/// mute, so mute does not change them.
+/// policy. The POST reads the token from the form body only: a fixed-time compare, then the rate limit, which counts only a failed
+/// compare, then the cookie and 303 to the page. A refused attempt gets the form again with 401, or 429 over the limit, and no reply
+/// says why. The page reads the current programme, and the pair pool only when a pair of it has no English entry. The audio route
+/// serves the WAV of an entry of the current programme's playlist only, and answers a request without a valid cookie with 401, not
+/// a redirect. Neither reads mute, so mute does not change them.
 /// </summary>
 internal static class LanPageRoutes
 {
@@ -55,17 +55,19 @@ internal static class LanPageRoutes
 
     private static async Task<IResult> SignInAsync(HttpContext context, SignInLimiter limiter, IOptions<LanPageSettings> settings)
     {
-        // A connection with no remote address, such as one over a local socket, shares one window.
-        if (!limiter.TryAttempt(context.Connection.RemoteIpAddress ?? IPAddress.None))
-        {
-            return Html(PageRenderer.SignIn(failed: true), StatusCodes.Status429TooManyRequests);
-        }
-
         string presented = context.Request.HasFormContentType
             ? (await context.Request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false))[CredentialField].ToString()
             : string.Empty;
         string expected = settings.Value.Token;
-        if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(presented)), SHA256.HashData(Encoding.UTF8.GetBytes(expected))))
+        bool correct = CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(presented)), SHA256.HashData(Encoding.UTF8.GetBytes(expected)));
+
+        // A connection with no remote address, such as one over a local socket, shares one window.
+        if (!limiter.TryAttempt(context.Connection.RemoteIpAddress ?? IPAddress.None, correct))
+        {
+            return Html(PageRenderer.SignIn(failed: true), StatusCodes.Status429TooManyRequests);
+        }
+
+        if (!correct)
         {
             return Html(PageRenderer.SignIn(failed: true), StatusCodes.Status401Unauthorized);
         }

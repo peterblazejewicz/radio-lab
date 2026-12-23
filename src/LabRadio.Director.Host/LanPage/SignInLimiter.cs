@@ -6,12 +6,13 @@ using System.Net;
 namespace LabRadio.Director.Host.LanPage;
 
 /// <summary>
-/// Counts the sign-in attempts per remote address in a fixed window that starts at the address's first attempt, on the monotonic
-/// clock. Every attempt counts, a correct one too; past the limit every attempt is refused until the window ends. An IPv4-mapped
-/// address counts as its IPv4 form, and an IPv6 address by its /64 prefix, so a client that changes its address inside one /64
-/// network shares one window. Each attempt drops the windows that have ended, so only the addresses of one window are kept.
+/// Counts the failed sign-in attempts per remote address in a fixed window that starts at the address's first failed attempt, on
+/// the monotonic clock. A correct attempt does not count and leaves the window as it is; past the limit of failed attempts every
+/// attempt is refused until the window ends, a correct one too. An IPv4-mapped address counts as its IPv4 form, and an IPv6 address
+/// by its /64 prefix, so a client that changes its address inside one /64 network shares one window. Each attempt drops the windows
+/// that have ended, so only the addresses of one window are kept.
 /// </summary>
-/// <param name="attempts">The attempts allowed per window.</param>
+/// <param name="attempts">The failed attempts allowed per window.</param>
 /// <param name="window">The window.</param>
 /// <param name="time">The clock.</param>
 internal sealed class SignInLimiter(int attempts, TimeSpan window, TimeProvider time)
@@ -34,10 +35,11 @@ internal sealed class SignInLimiter(int attempts, TimeSpan window, TimeProvider 
         }
     }
 
-    /// <summary>Counts one attempt of a remote address.</summary>
+    /// <summary>Checks one attempt of a remote address against the limit and counts it if it failed, in one step.</summary>
     /// <param name="address">The remote address.</param>
+    /// <param name="correct">Whether the attempt carried the correct credential.</param>
     /// <returns>Whether the attempt is within the limit.</returns>
-    public bool TryAttempt(IPAddress address)
+    public bool TryAttempt(IPAddress address, bool correct)
     {
         IPAddress key = Key(address);
         lock (this._lock)
@@ -48,8 +50,17 @@ internal sealed class SignInLimiter(int attempts, TimeSpan window, TimeProvider 
             }
 
             (long start, int count) = this._windows.GetValueOrDefault(key, (time.GetTimestamp(), 0));
-            this._windows[key] = (start, count + 1);
-            return count < attempts;
+            if (count >= attempts)
+            {
+                return false;
+            }
+
+            if (!correct)
+            {
+                this._windows[key] = (start, count + 1);
+            }
+
+            return true;
         }
     }
 

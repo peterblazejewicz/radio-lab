@@ -17,7 +17,7 @@ internal sealed class LanPageSettings
     /// <summary>Configuration key of the lifetime of the sign-in cookie.</summary>
     public const string CookieLifetimeKey = "LabRadio:LanPage:CookieLifetime";
 
-    /// <summary>Configuration key of the sign-in attempts allowed per window.</summary>
+    /// <summary>Configuration key of the failed sign-in attempts allowed per window.</summary>
     public const string SignInAttemptsKey = "LabRadio:LanPage:SignInAttempts";
 
     /// <summary>Configuration key of the window of the sign-in attempts.</summary>
@@ -38,7 +38,7 @@ internal sealed class LanPageSettings
     /// <summary>Gets the lifetime of the sign-in cookie (1 to 400 days).</summary>
     public TimeSpan CookieLifetime { get; private set; }
 
-    /// <summary>Gets the sign-in attempts allowed per window (1 to 100).</summary>
+    /// <summary>Gets the failed sign-in attempts allowed per window (1 to 100).</summary>
     public int SignInAttempts { get; private set; }
 
     /// <summary>Gets the window of the sign-in attempts (1 min to 1 day).</summary>

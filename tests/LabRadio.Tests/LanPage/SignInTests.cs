@@ -104,9 +104,33 @@ public sealed class SignInTests
         Assert.False(response.Headers.Contains("Set-Cookie"));
     }
 
+    /// <summary>A correct sign-in between failed ones does not count: the fifth failure still gets 401, and the next attempt 429.</summary>
+    [Fact]
+    public async Task SignIn_CorrectTokenBetweenFailures_IsNotCountedAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await LanPageRig.StartAsync();
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            using HttpResponseMessage failed = await LanPageRig.SignInAsync(host, "wrong-lan-page-token-wrong-lan-page-token");
+            Assert.Equal(HttpStatusCode.Unauthorized, failed.StatusCode);
+        }
+
+        using HttpResponseMessage signedIn = await LanPageRig.SignInAsync(host);
+
+        // Act
+        using HttpResponseMessage fifth = await LanPageRig.SignInAsync(host, "wrong-lan-page-token-wrong-lan-page-token");
+        using HttpResponseMessage limited = await LanPageRig.SignInAsync(host);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.SeeOther, signedIn.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, fifth.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+    }
+
     /// <summary>
-    /// Past five attempts in the 15-minute window every attempt gets 429, the correct token included, until the clock passes the window
-    /// counted from the first attempt.
+    /// Past five failed attempts in the 15-minute window every attempt gets 429, the correct token included, until the clock passes the
+    /// window counted from the first failed attempt; then the correct token is accepted.
     /// </summary>
     [Fact]
     public async Task SignIn_PastTheLimit_Gives429UntilTheWindowEndsAsync()
@@ -133,5 +157,31 @@ public sealed class SignInTests
         Assert.False(limited.Headers.Contains("Set-Cookie"));
         Assert.Equal(HttpStatusCode.TooManyRequests, stillLimited.StatusCode);
         Assert.Equal(HttpStatusCode.SeeOther, after.StatusCode);
+    }
+
+    /// <summary>Past the limit a wrong token gets the same reply as the correct one: 429, the same body and no cookie.</summary>
+    [Fact]
+    public async Task SignIn_WrongTokenPastTheLimit_Gives429AsTheCorrectTokenAsync()
+    {
+        // Arrange
+        FakeTimeProvider time = new(new DateTimeOffset(2026, 12, 15, 6, 0, 0, TimeSpan.Zero));
+        using DirectorTestHost host = await LanPageRig.StartAsync(time);
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            using HttpResponseMessage failed = await LanPageRig.SignInAsync(host, "wrong-lan-page-token-wrong-lan-page-token");
+            Assert.Equal(HttpStatusCode.Unauthorized, failed.StatusCode);
+        }
+
+        // Act
+        using HttpResponseMessage wrong = await LanPageRig.SignInAsync(host, "wrong-lan-page-token-wrong-lan-page-token");
+        using HttpResponseMessage correct = await LanPageRig.SignInAsync(host);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.TooManyRequests, wrong.StatusCode);
+        Assert.False(wrong.Headers.Contains("Set-Cookie"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, correct.StatusCode);
+        Assert.Equal(
+            await correct.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
+            await wrong.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 }

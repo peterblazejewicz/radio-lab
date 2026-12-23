@@ -109,7 +109,7 @@ public sealed class PageEncodingTests
         {
             for (int attempt = 0; attempt < 5; attempt++)
             {
-                (await LanPageRig.SignInAsync(host)).Dispose();
+                (await LanPageRig.SignInAsync(host, "wrong-lan-page-token-wrong-lan-page-token")).Dispose();
             }
         }
 
