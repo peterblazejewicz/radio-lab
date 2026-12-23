@@ -169,23 +169,26 @@ Rationale: the radio exists only within the terms of its sources.
   `CancelAfter`, on a `CancellationTokenSource` with a time and no `TimeProvider`, on
   `Task.WhenAny` with a `Task.Delay`, on a finite `Timeout =`, and on any `Stopwatch`.
 - **Literals and constants.** In production code a contract value (configuration key, error
-  code, reason, wire field name) is declared once, as a constant in the type that owns it.
-  Before such a literal is written, the repository is searched for it and the constant is
-  reused; a literal's second use promotes it to a constant. Distinct contract values with equal
-  text (for example a service name and an activity source name) stay separate constants. This
-  bullet covers this project's own contract values, in production code and in tests; a name
-  that belongs to a library (for example an upstream telemetry source name) is outside it. A
-  test that pins a contract (key name, error code, limit, wire format) never takes its expected
-  value from production code, so a changed constant fails it: it writes the value as a literal,
-  declared once per test class as a test-local constant when it is used more than once. Test
-  support code that only feeds configuration or input (test hosts, factories, configuration
-  builders) uses the production constant. Expected numbers are exact: integer arithmetic from
-  named whole parts (for example `44 + (7 * 4800)`), never a cast of a floating-point
-  expression. The source-scan test fails on a cast of an expression with a decimal literal in a
-  test (the form of an inexact expected value); a cast that computes test input from named
-  values, such as a sample count for a fake, is allowed. It also fails on a configuration key
-  literal in test support code, and on a configuration key literal declared more than once in
-  production code.
+  code, reason, wire field name, text format, validation check) is declared once, in the type
+  that owns it: a value as a constant, a check as a method. Before one is written, in production
+  or test support code, the repository is searched for its meaning, not only its text, and the
+  existing one is used, also when a plan or a task spells the value out. A literal's second use
+  promotes it to a constant. Example: `SpeechEnvelopeCodec.IsValidId(key)`. Counter-example: a
+  second `^[0-9a-f]{64}$` in a route. Formats and checks are enforced by review only. Distinct
+  contract values with equal text (for example a service name and an activity source name) stay
+  separate constants. This bullet covers this project's own contract values, in production code
+  and in tests; a name that belongs to a library (for example an upstream telemetry source name)
+  is outside it. A test that pins a contract (key name, error code, limit, wire format) never
+  takes its expected value from production code, so a changed constant fails it: it writes the
+  value as a literal, declared once per test class as a test-local constant when it is used more
+  than once. Test support code that only feeds configuration or input (test hosts, factories,
+  configuration builders) uses the production constant. Expected numbers are exact: integer
+  arithmetic from named whole parts (for example `44 + (7 * 4800)`), never a cast of a
+  floating-point expression. The source-scan test fails on a cast of an expression with a
+  decimal literal in a test (the form of an inexact expected value); a cast that computes test
+  input from named values, such as a sample count for a fake, is allowed. It also fails on a
+  configuration key literal in test support code, and on a configuration key literal declared
+  more than once in production code.
 - **Comments.** A code comment (line or XML doc comment) states behaviour, a reason or a
   constraint in its own words. It cites no planning or governance document: no identifier or
   file name of a spec, plan, research, data model, contract, quickstart or task list
@@ -291,4 +294,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.6.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-20
+**Version**: 1.7.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-23

@@ -261,6 +261,7 @@ With multiple developers:
 - [Story] label maps task to specific user story for traceability
 - Each user story should be independently completable and testable
 - Verify tests fail before implementing
+- Each contract value, format or check that a task names is marked `new` or `exists: Type.Member`, after a search of `src/`
 - One commit per phase that stands alone, made by its commit task (AGENTS.md A.1, rule 8): staged by explicit path, never pushed; no commit when the plan, the tasks or the implement input says so
 - A shared file (solution, central packages, notices) goes into the first phase commit that needs it
 - Stop at any checkpoint to validate story independently

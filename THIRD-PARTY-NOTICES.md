@@ -19,7 +19,7 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 | ONNX Runtime native library (`libonnxruntime`, inside the `org.k2fsa.sherpa.onnx.runtime.*` packages) | as bundled by sherpa-onnx 2.0.4 | MIT | speech host (published with it) |
 | **`com.github.csukuangfj.piper.phonemize`** | 1.6.1 | **GPL-3.0-or-later** | **speech host only** |
 | `Microsoft.Agents.AI.Abstractions` | 1.29.0 | MIT | all agents |
-| `OpenTelemetry`, `.Extensions.Hosting`, `.Exporter.OpenTelemetryProtocol` | 1.21.0 | Apache-2.0 | both hosts (shared service defaults) |
+| `OpenTelemetry`, `.Extensions.Hosting`, `.Exporter.OpenTelemetryProtocol` | 1.21.0 | Apache-2.0 | both hosts and the pairs import tool (shared service defaults) |
 | `System.Text.Json` | 11.0.1 (transitive pin, the version MAF needs) | MIT | all projects |
 | `Roslynator.Analyzers` | 5.0.1 | Apache-2.0 | build (analyser, not shipped) |
 | `xunit.v3.mtp-v2` | 4.0.4 | Apache-2.0 | test projects |

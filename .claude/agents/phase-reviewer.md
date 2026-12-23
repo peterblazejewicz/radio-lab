@@ -17,6 +17,8 @@ You review one phase diff, once, with the `agent-skills:code-review-and-quality`
 - Review the diff against the phase's tasks, the spec and contract sections they cite, and the
   constitution, "Review gate for a phase". Ask for each changed argument, constant and branch
   whether a test fails when it changes.
+- For each new constant, format or check, in production or test support code, search the
+  repository for one with the same meaning.
 - You do not edit files. Use Bash only for read-only git commands (`git diff`, `git log`,
   `git show`, `git status`), and run tests only when the brief asks.
 - Report each finding on one line: file, line, severity and the fix. Correctness, contract or

@@ -13,6 +13,7 @@ SPDX-License-Identifier: Apache-2.0
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\LabRadio.Contracts\LabRadio.Contracts.csproj" />
+    <ProjectReference Include="..\LabRadio.ServiceDefaults\LabRadio.ServiceDefaults.csproj" />
     <ProjectReference Include="..\LabRadio.Shared\LabRadio.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>

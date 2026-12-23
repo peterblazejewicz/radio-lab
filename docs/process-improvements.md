@@ -19,6 +19,7 @@
 | Pull requests as decision gates | With the headless workflows | One account cannot approve its own pull request; a merged pull request is the approval signal. |
 | Scan and licence classes for `.specify/workflows/**` | In the commit that first tracks a file there | Add it to `REUSE.toml` and `.githooks/leak-scan.sh`, as was done for `.specify/bugs/**`. |
 | Wall-clock scan blind spots (`x - y.Value`, `.Subtract(`, an instant from another file or a parameter) | When such a pattern appears in production code | No instance exists today. |
+| Scan for repeated regex and format strings in `src/` | If a re-declared format or check reaches a phase review again after constitution 1.7.0 | It cannot find the same check written another way. |
 
 ## 2. Basis: tool behaviour
 

@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using LabRadio.ServiceDefaults.Configuration;
 using Microsoft.Extensions.Configuration;
 
 namespace LabRadio.Pairs.Import.Configuration;
@@ -42,7 +43,6 @@ internal sealed class ImportSettings
     private const double MaxLoudnessFloor = -16;
     private static readonly TimeSpan s_minRequestTimeout = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan s_maxRequestTimeout = TimeSpan.FromSeconds(120);
-    private static readonly string[] s_durationForms = [@"hh\:mm\:ss", @"d\.hh\:mm\:ss", @"hh\:mm\:ss\.FFFFFFF", @"d\.hh\:mm\:ss\.FFFFFFF"];
 
     /// <summary>Gets the origin of the audio route and of robots.txt: <c>https</c>, no path, query or fragment.</summary>
     public Uri ClipHost { get; private set; } = null!;
@@ -111,7 +111,7 @@ internal sealed class ImportSettings
             failures.Add($"{LoudnessFloorKey} is missing or not a loudness from {MinLoudnessFloor} to {MaxLoudnessFloor} LUFS.");
         }
 
-        if (TimeSpan.TryParseExact(configuration[RequestTimeoutKey], s_durationForms, CultureInfo.InvariantCulture, out TimeSpan timeout)
+        if (HostSettings.TryParseDuration(configuration[RequestTimeoutKey], out TimeSpan timeout)
             && timeout >= s_minRequestTimeout && timeout <= s_maxRequestTimeout)
         {
             this.RequestTimeout = timeout;

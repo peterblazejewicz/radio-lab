@@ -46,7 +46,8 @@ Checks by mode:
   assumption that it changes, and no older text contradicts it.
 - `plan` (`plan.md`, `research.md`, `data-model.md`, `contracts/`, `quickstart.md`):
   1. Each configuration key, error code, route, timeout, path, record field and package version
-     has the same value in every file that states it, and matches `spec.md`.
+     has the same value in every file that states it, and matches `spec.md`. A value, format or
+     check that `src/` already defines is cited as `Type.Member`; a missing citation is reported.
   2. Each MAF, A2A and .NET API and package version is checked against the version pinned in
      `Directory.Packages.props` or lab-radio (AGENTS.md A.3).
   3. The Constitution Check is honest: a literal timeout, a boundary shortcut or a deferred
