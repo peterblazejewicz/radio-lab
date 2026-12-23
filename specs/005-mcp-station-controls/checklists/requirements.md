@@ -73,3 +73,7 @@
   waiting to air (FR-005, R8). All items still pass.
 - Iteration 10 (2026-12-23): the sign-in limit groups IPv6 addresses by their /64 prefix
   (FR-019). All items still pass.
+- Iteration 11 (2026-12-23): only failed sign-in attempts count toward the limit (FR-019). All
+  items still pass.
+- Iteration 12 (2026-12-23): mute leaves the as-run log alone (FR-012, FR-031, SC-003). All items
+  still pass.

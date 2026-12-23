@@ -3,7 +3,7 @@
 Adds to the M1 to M3 forms ([../../004-podcast-full-programme/contracts/state-root.md](../../004-podcast-full-programme/contracts/state-root.md)
 and the earlier ones). Every JSON file is written atomically (temp file and rename, M1). Values are
 invented. `RunningOrder`, `AsRunEntry`, `PairRecord`, `EpisodeRecord` and `GateResult` do not
-change; mute writes only the existing entry outcome `muted`.
+change; mute writes no as-run record (the entry outcome `muted` stays unwritten).
 
 ## `playout/mute.json` (new, FR-014)
 

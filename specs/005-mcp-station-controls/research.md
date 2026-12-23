@@ -129,8 +129,9 @@ text is given here.
 
 ## R5. Mute (FR-010 to FR-016, FR-031, SC-003, SC-001)
 
-Decided 2026-12-23 (lab-radio 2.9.17, §3.5 "Mute"): mute is a speaker-output control. `mute` and
-`unmute` act at once on the default audio sink; playout does not change.
+Decided 2026-12-23 (lab-radio 2.9.17 and 2.9.18, §3.5 "Mute"): mute is a speaker-output control.
+`mute` and `unmute` act at once on the default audio sink; playout and the as-run log do not
+change.
 
 - **Sink command** (FR-010): `wpctl set-mute @DEFAULT_AUDIO_SINK@ 1` mutes, `... 0` unmutes.
   **Stated** (WirePlumber `wpctl` manual, `pipewire/wireplumber` `docs/rst/man/wpctl.rst`, read
@@ -159,42 +160,42 @@ Decided 2026-12-23 (lab-radio 2.9.17, §3.5 "Mute"): mute is a speaker-output co
   twice (`ScriptedAudioPlayer`, and `PwPlayPlayer` over `FakeAudioPlayer`), so no new interface
   or class is needed. The sink access scan already allows `Playout/`.
 - **State** (FR-011, FR-014, FR-015): `Playout/MuteControl.cs`, owned by playout, holds `on`,
-  `programme_id`, `changed_at`, a change counter and two retry flags (pending unmute, pending file
-  removal). One `SemaphoreSlim` guards the state and serialises every sink command, so a re-apply
-  cannot overtake an `unmute`. `Playout/MuteStore.cs` writes `playout/mute.json` with
+  `programme_id`, `changed_at` and two retry flags (pending unmute, pending file removal). One
+  `SemaphoreSlim` guards the state and serialises every sink command, so a re-apply cannot
+  overtake an `unmute`. `Playout/MuteStore.cs` writes `playout/mute.json` with
   `AtomicFile.WriteJsonAsync` when mute turns on and removes it when mute turns off (off needs no
   write, so it works on a full disk); the file exists only while mute is on.
 - **`mute`**: the holder of `ProgrammeGate.Current`, read under the semaphore. No holder → reply
   `nothing_to_mute`, no command, no write, no record (SC-003 case 15). Already on → reply with the
   state, no command (case 13). Else the sink-mute command; a failure changes nothing and replies
-  `sink_control_failed` (case 16); on success: mute on for the holder, the counter moves, the file
-  is written; a failed write keeps mute on and replies `state_not_saved` (only the restart
-  survival is lost). The player keeps running (case 1).
+  `sink_control_failed` (case 16); on success: mute on for the holder, the file is written; a
+  failed write keeps mute on and replies `state_not_saved` (only the restart survival is
+  lost). The player keeps running (case 1).
 - **`unmute`**: off → `not_muted`, no command (case 14). Else the sink-unmute command; a failure
-  leaves mute on and replies `sink_control_failed` (case 17); on success: off, the counter moves,
-  the file is removed; a failed removal replies `state_not_saved` and sets the pending removal
+  leaves mute on and replies `sink_control_failed` (case 17); on success: off, the file is
+  removed; a failed removal replies `state_not_saved` and sets the pending removal
   (case 22). The entry on air plays on with sound to its end (case 2).
 - **Entry boundary** (FR-013, FR-014): before each entry and each readiness probe, `ProgrammeAir`
   awaits `MuteControl.BeforeEntryAsync`: while on, it runs the sink-mute command again (a sink
   that returned after a replug is muted too; case 18; a failure gives one error log line and the
   entry plays, case 26); a pending unmute or removal is tried again, one error log line per
-  failure (case 25). It returns the entry's mark (on, counter), read under the semaphore.
-- **Outcome** (FR-012): after a play that returned true, the entry is `muted` when the mark was on
-  and the counter has not moved, else `played` (cases 4 to 6). A counter, not a time comparison:
-  on the fake clock a change and an entry start can share one instant, and a counter has no tie.
-  A change after the mark counts as during the entry. A failed or skipped entry keeps its M1
-  outcome (case 7). The player, the probe, the lead-in, the fit check and the hard out do not
-  read the mute state (case 3).
-- **Played-entry rules** (FR-031): where M1 to M3 ask whether an entry or a unit played
-  (`Resolve`, `EarlierReason`, `SkipUnrecordedAsync`), `muted` counts as played: a muted ident
-  meets the ident rule (case 8), a muted content unit lets the sign-off play (case 9), a muted
-  first news unit lets the later news units play (case 10). The M1 restart rules apply with that
-  reading and no other change.
+  failure (case 25). It returns nothing that playout reads.
+- **Outcome** (FR-012, decided 2026-12-23): each entry is recorded by its M1 outcome, mute on or
+  off: `played` after a play that returned true (cases 4 to 6, 12, 26), failed and skipped as in
+  M1 (case 7). Mute writes no `muted` outcome, so playout keeps no per-entry mark and no change
+  counter. The player, the probe, the lead-in, the fit check, the hard out and the as-run writer
+  do not read the mute state (case 3).
+- **Played-entry rules** (FR-031): the M1 to M3 rules that ask whether an entry or a unit played
+  (`Resolve`, `EarlierReason`, `SkipUnrecordedAsync`) do not change: an entry played with mute on
+  is `played`, so an ident played with mute on meets the ident rule (case 8), content units let
+  the sign-off play (case 9) and a first news unit lets the later news units play (case 10). The
+  M1 restart rules apply unchanged. `AsRunOutcome.Muted` stays in the M1 contract, written by no
+  path.
 - **End of mute's programme** (FR-011): the gate tells `MuteControl` when its holder is released
   or replaced by another programme (adopted programmes follow each other without a release). The
   notice acts only when the programme has ended by the FR-011 test that start-up also uses (every
   entry recorded or a programme-level record); a release in the `finally` of a host stop leaves
-  mute on and the file in place, so a restart keeps it (FR-014, case 20). The notice sets mute off (counter, `changed_at`) and both retry flags. `MuteControl` takes the gate
+  mute on and the file in place, so a restart keeps it (FR-014, case 20). The notice sets mute off (`changed_at`) and both retry flags. `MuteControl` takes the gate
   and registers the notice on it at construction, and the gate calls it outside its own lock, so
   the constructors have no cycle and the gate lock is never held during a sink command. Playout
   runs the pending work right after each of its gate releases, so a programme that playout ends
@@ -210,15 +211,17 @@ Decided 2026-12-23 (lab-radio 2.9.17, §3.5 "Mute"): mute is a speaker-output co
   file removed, and the sink is unmuted (case 21), a failure setting the pending unmute. An entry with a record does not play
   again (M1 FR-031). `changed_at` comes from the file, or null.
 - **Aired** (FR-031, case 11): readers count only `played` records under scheduled ids
-  (`AsRunReader`), so a muted item, pair or episode stays selectable with no change.
+  (`AsRunReader`), so an item, pair or episode played with mute on counts as aired for
+  `Select`, the pairs cooldown and podcast freshness, with no change to the readers.
 - **Page** (FR-016, case 24): the page and audio routes do not read `MuteControl`.
 - **Alternatives**: a new sink-control interface or class over `IProcessRunner` (rejected: the
   player already has the runner, the environment, the clock and the OS seam); the sink volume
-  (rejected: `wpctl` volume is a separate control and needs a restore value); a time-of-change
-  comparison for `muted` (rejected: ties on the fake clock); muting the configured `--target` sink
-  by name (rejected: `set-mute` takes an id or a special name, not a node name, and the spec names
-  the default sink); the cut-and-skip and the timeline models (replaced by lab-radio 2.9.16 and
-  2.9.17).
+  (rejected: `wpctl` volume is a separate control and needs a restore value); a `muted` outcome
+  for an entry played whole with mute on, with a change counter (rejected 2026-12-23: mute
+  controls the room speaker, not the content, and muted content would air again; lab-radio
+  2.9.18); muting the configured `--target` sink by name (rejected: `set-mute` takes an id or a
+  special name, not a node name, and the spec names the default sink); the cut-and-skip and the
+  timeline models (replaced by lab-radio 2.9.16 and 2.9.17).
 
 ## R6. Dependency health (FR-006, SC-005 cases 14–19)
 
@@ -347,8 +350,9 @@ Decided 2026-12-23 (lab-radio 2.9.17, §3.5 "Mute"): mute is a speaker-output co
 - **POST** (FR-018, FR-019; SC-004 cases 12–14): the handler reads `Request.ReadFormAsync()` itself
   (no form parameter binding, so no antiforgery metadata is added to the endpoint), takes only
   the body field `token`, and ignores the query string, so a token in the query gets no cookie.
-  Order: the rate limiter first, then the fixed-time compare (SHA-256 of both, then
-  `FixedTimeEquals`), then `SignInAsync` and a 303 to the page. A wrong or missing token gets 401
+  Order: the fixed-time compare (SHA-256 of both, then `FixedTimeEquals`), then the rate limiter
+  in one atomic step with the compare's result (a failure is counted, a refusal wins over a
+  correct token, so parallel wrong attempts cannot pass the limit), then `SignInAsync` and a 303 to the page. A wrong or missing token gets 401
   and the sign-in form with the text "Sign-in failed."; over the limit gets 429 with the same
   text; no reply says why. There is no sign-out.
 - **Rate limit** (FR-019): **Stated**: `FixedWindowRateLimiterOptions` has no time-provider
@@ -356,8 +360,9 @@ Decided 2026-12-23 (lab-radio 2.9.17, §3.5 "Mute"): mute is a speaker-output co
   fake clock cannot drive (constitution "Test timing"). **Decision**: a small
   `LanPage/SignInLimiter` keyed by the remote address (IPv4-mapped addresses unmapped, an IPv6
   address by its /64 prefix, decided 2026-12-23 in the phase review): a fixed
-  window from the first attempt, measured with `TimeProvider.GetTimestamp`; every attempt counts,
-  also a correct one; past `SignInAttempts` in `SignInWindow` every attempt is refused until the
+  window from the first failed attempt, measured with `TimeProvider.GetTimestamp`; only a failed
+  attempt counts (decided 2026-12-23), a correct one does not; past `SignInAttempts` failed
+  attempts in `SignInWindow` every attempt is refused until the
   window ends. Entries whose window has ended are dropped on each attempt, so memory stays bounded
   by the addresses of one window.
 

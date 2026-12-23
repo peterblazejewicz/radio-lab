@@ -2,48 +2,47 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Playout;
 
-/// <summary>A <c>muted</c> entry is not aired: its item, pair and episode stay selectable.</summary>
+/// <summary>Content played with mute on counts as aired: its item, pair and episode are aired, as with mute off.</summary>
 public sealed class MuteAiredTests
 {
     /// <summary>
-    /// <c>muted</c> records of a news item, a pair and an episode under a scheduled programme are not aired; <c>played</c> records of
-    /// the same kinds in the same programme are.
+    /// A news item, a pair and an episode of a scheduled programme played with mute on are recorded <c>played</c> and are in the
+    /// aired items, the pair airings and the aired episodes.
     /// </summary>
     [Fact]
-    public async Task AiredReaders_MutedEntriesOfAScheduledProgramme_AreNotAiredAsync()
+    public async Task AirAsync_ContentPlayedWithMuteOn_CountsAsAiredAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
         RunningOrder order = new(
             "2026-12-15",
             PlayoutRig.StartAt,
-            PlayoutRig.StartAt + TimeSpan.FromHours(1),
+            PlayoutRig.StartAt + TimeSpan.FromHours(15),
             [
-                PlayoutRig.Entry(0, 0, EntryKind.NewsItem, 10, 0.5) with { RefIds = ["item-muted"] },
-                PlayoutRig.Entry(1, 0, EntryKind.PairJapanese, 3, 0.5) with { RefIds = ["pair-muted"] },
-                PlayoutRig.Entry(2, 0, EntryKind.Episode, 30, 0.5) with { RefIds = ["episode-muted"] },
-                PlayoutRig.Entry(3, 1, EntryKind.NewsItem, 10, 0.5) with { RefIds = ["item-played"] },
-                PlayoutRig.Entry(4, 1, EntryKind.PairJapanese, 3, 0.5) with { RefIds = ["pair-played"] },
-                PlayoutRig.Entry(5, 1, EntryKind.Episode, 30, 0) with { RefIds = ["episode-played"] },
+                PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5),
+                PlayoutRig.Entry(1, 1, EntryKind.NewsItem, 10, 0.5) with { RefIds = ["item-1"] },
+                PlayoutRig.Entry(2, 2, EntryKind.PairJapanese, 3, 0.5) with { RefIds = ["pair-1"] },
+                PlayoutRig.Entry(3, 3, EntryKind.Episode, 30, 0.5) with { RefIds = ["episode-1"] },
+                PlayoutRig.Entry(4, 4, EntryKind.SignOff, 3, 0),
             ]);
-        foreach (RunningOrderEntry entry in order.Entries)
-        {
-            AsRunOutcome outcome = entry.Unit == 0 ? AsRunOutcome.Muted : AsRunOutcome.Played;
-            await rig.Log.RecordEntryAsync(order, entry, outcome, null, TestContext.Current.CancellationToken);
-        }
+        await rig.WriteAsync(order);
+        rig.Gate.Hold("2026-12-15", ProgrammePhase.WaitingToAir);
+        MuteChange change = await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("muted", change.Outcome);
 
         // Act
-        IReadOnlySet<string> items = rig.Reader.AiredItemIds();
-        IReadOnlyDictionary<string, int> pairs = rig.Reader.PairAirings(scheduledOnly: true);
-        IReadOnlySet<string> episodes = rig.Reader.AiredEpisodeIds();
+        await rig.AirAsync();
 
         // Assert
-        Assert.Equal(["item-played"], items);
-        Assert.Equal(["pair-played"], pairs.Keys);
-        Assert.Equal(["episode-played"], episodes);
+        Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+        Assert.Equal(["item-1"], rig.Reader.AiredItemIds());
+        Assert.Equal(["pair-1"], rig.Reader.PairAirings(scheduledOnly: true).Keys);
+        Assert.Equal(["episode-1"], rig.Reader.AiredEpisodeIds());
     }
 }

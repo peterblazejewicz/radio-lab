@@ -17,7 +17,7 @@ history, mute and unmute on the director host, the LAN page with sign-in for the
 programme, the refactors carried from M3 and its open design questions"
 
 Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio")
-2.9.17, §2 ("Human role"), §3.1 ("Listener", "Learner"), §3.2 ("Podcasts"), §3.3 ("Station",
+2.9.18, §2 ("Human role"), §3.1 ("Listener", "Learner"), §3.2 ("Podcasts"), §3.3 ("Station",
 "Cadence", "Segment fallback"), §3.4 ("Minimum items"), §3.5 ("Shape", "Playout", "Mute", "LAN
 trust rule", "LAN page sign-in", "As-run log"), §4.2, §4.3, §5.1, §5.2 ("Playout", "LAN page"),
 §5.4 (`RunningOrder`, `AsRunEntry`, `PairRecord`, `EpisodeRecord`, `GateResult`), §7.1
@@ -45,8 +45,8 @@ through the bug extension.
 - Q: What does `mute` do with no programme in progress? → A: nothing: mute stays off
   and the reply says there is nothing to mute (FR-011).
 - Q: A mute file that does not parse at start-up? → A: mute off, one error log line (FR-014).
-- Q: How does mute record a programme muted before its first entry? → A: a `muted` record per
-  entry, never a programme-level record, so the page keeps the programme (FR-012).
+- Q: How does mute record a programme muted before its first entry? → A: per entry, as without
+  mute, never a programme-level record, so the page keeps the programme (FR-012).
 - Q: Does `status` report the writer's model server? → A: yes, ready or unreachable (FR-006).
 - Q: When the newest podcast episode is too long, does an older stored episode that fits air
   instead? → A: no: the M3 rule stays (newest only; the podcast is omitted, `episode_too_long`).
@@ -76,7 +76,8 @@ through the bug extension.
 ### Session 2026-12-23
 
 - Q: How is the sign-in limit keyed for IPv6 clients? → A: by the /64 prefix; the IPv6 clients of
-  one /64 share one window (FR-019).
+  one /64 share one window, and only failed attempts count, so normal sign-ins from several
+  devices never lock the page (FR-019).
 
 - Q: Which phase does `status` give a running order that no one holds and that still has entries
   with no record (after a restart, before playout adopts it, also past its hard out)? → A:
@@ -94,15 +95,14 @@ through the bug extension.
 - Q: How does mute behave? → A: as a speaker-output control (decided 2026-12-23), which replaces
   the timeline model of lab-radio 2.9.16: `mute` and `unmute` act at once on the default audio
   sink through the PipeWire session manager's sink-mute control; playout is not changed, so
-  `unmute` brings the sound back mid-entry; an entry played whole with mute on is recorded
-  `muted`, one heard in part `played`; a `muted` entry counts as played for playout's rules and
-  never as aired (FR-010 to FR-016, FR-031).
+  `unmute` brings the sound back mid-entry; the as-run log records each entry as without mute
+  (FR-010 to FR-016, FR-031).
 - Q: The file write of `unmute` fails: what keeps a restart from turning mute on again? → A:
   `unmute` removes the mute file; a failed removal replies `state_not_saved` and is tried again at
   each entry boundary and at the release of the programme gate (FR-014, SC-003 case 22).
 - Q: A sink-control command fails: what happens? → A: a failed unmute at start-up or at the
   programme's end is tried again at each entry boundary until it succeeds; a failed re-apply of
-  mute before an entry logs one error line, the entry plays and is recorded by the mute state
+  mute before an entry logs one error line, the entry plays and is recorded by its M1 outcome
   (FR-013, FR-014, SC-003 cases 25, 26).
 - Q: Which sink does mute act on, and is its command timeout a required setting? → A: the default
   audio sink; the configured playback sink must be the default sink (deploy rule and board
@@ -110,6 +110,9 @@ through the bug extension.
 - Q: The segment summary cannot be built or written: does the programme still air? → A: yes: one
   error log line, any older summary of that programme is removed, and the build goes on; `status`
   shows segments unknown (FR-030).
+- Q: How does the as-run log record an entry played while mute was on? → A: by its M1 outcome,
+  as without mute; mute never writes `muted`, so the content counts as aired (mute controls the
+  room speaker only, like a later volume control) (FR-012, FR-031).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -121,7 +124,8 @@ the LAN and at the room speaker).
 
 The operator calls the MCP tool `mute`: the room speaker is silent at once, and the programme
 plays on as usual. The tool `unmute` brings the sound back at once, also in the middle of an
-entry. An entry played whole with mute on is recorded `muted`. No code path mutes on its own.
+entry. Mute leaves the as-run log alone: each entry is recorded as without mute. No code path
+mutes on its own.
 
 **Why this priority**: mute is the station control of M4 and its exit check (lab-radio §8: "Mute
 works").
@@ -137,7 +141,7 @@ the tool replies. No board and no audio device.
    command has ended when the tool replies, the entry's player keeps running, and the entry is
    recorded `played`.
 2. **Given** mute is on, **When** the next entry is due, **Then** the sink mute is applied again,
-   the entry plays as without mute, and it is recorded `muted`.
+   the entry plays as without mute, and it is recorded `played`.
 3. **Given** mute is on during the podcast episode, **When** the operator calls `unmute`, **Then**
    the sink-unmute command has ended when the tool replies, the episode plays on with sound to its
    end, and it is recorded `played`.
@@ -221,8 +225,8 @@ a hand-written running order and WAV files; check the playlist and the audio rep
 ### Edge Cases
 
 - `mute` during preparation or while the programme waits to air: the sink is muted at once; air
-  starts as usual, readiness probe and lead-in included, and each entry played whole with mute on
-  is recorded `muted`.
+  starts as usual, readiness probe and lead-in included, and each entry is recorded as without
+  mute.
 - `mute` with no programme in progress (between programmes, before the slot's preparation): mute
   stays off, no control command runs, and the reply says there is nothing to mute.
 - A programme ends while mute is on: mute ends with it, the sink is unmuted, and the following
@@ -232,7 +236,7 @@ a hand-written running order and WAV files; check the playlist and the audio rep
   (every entry recorded or a programme-level record), mute is off and start-up unmutes the sink.
   The M1 restart rules apply unchanged.
 - `mute` or `unmute` during the lead-in, the readiness probe or an entry: the player goes on; the
-  sound goes off or comes back at once. An entry heard in part is recorded `played`.
+  sound goes off or comes back at once. The entry is recorded as without mute.
 - `unmute` during the podcast episode: the episode plays on with sound to its end.
 - `mute` twice, or `unmute` while not muted: the state does not change, no control command runs
   and no record is written; the reply gives the state.
@@ -241,12 +245,12 @@ a hand-written running order and WAV files; check the playlist and the audio rep
 - The sink returns after a replug while mute is on: playout mutes it again before the next entry.
 - Mute lasts to the programme's end: mute writes no programme-level record (M1 FR-032, per-entry
   form), so the page still shows the programme.
-- A mute during the ident: the ident plays on and counts as played, so nothing of the programme is
-  lost (FR-031).
+- A mute during the ident: the ident plays on and is recorded `played`, so nothing of the
+  programme is lost (FR-012, FR-031).
 - A unit that does not fit before `hard_out_at`, or an entry that fails, mute on or off: the M1 and
   M3 rules apply unchanged.
-- A `muted` entry is not aired: the item, pair and episode it carries stay selectable (lab-radio
-  §3.5 "As-run log").
+- Content played while mute is on counts as aired: `Select`, the pairs cooldown and podcast
+  freshness read the item, pair and episode it carries as aired (lab-radio §3.5 "As-run log").
 - The development trigger (M1 FR-037) while mute is on: a programme holds the programme gate, so
   the trigger is refused as busy, as in M1. A development run in progress is the
   programme that a `mute` call belongs to.
@@ -347,11 +351,11 @@ MCP server and trust:
   a record, or the programme has a programme-level record), whichever comes first; the end of the
   programme MUST unmute the sink, so the following programme plays unmuted.
 - **FR-012**: Mute MUST NOT change playout: every entry plays as without mute (player, readiness
-  probe, lead-in, unit fit, hard out, and the M1 rules with their M2 and M3 forms). An entry whose
-  player ran from its start to its end with mute on MUST be recorded `muted`; an entry heard even
-  in part MUST be recorded `played`; an entry that fails or is skipped keeps its M1 outcome. Mute
-  MUST NOT write a programme-level record (M1 FR-032, per-entry form), so a muted programme stays
-  the current programme of the page (FR-016, FR-021).
+  probe, lead-in, unit fit, hard out, and the M1 rules with their M2 and M3 forms). Every entry
+  MUST be recorded by its M1 outcome, mute on or off: `played` when its player returned true,
+  failed and skipped as in M1. Mute MUST NOT write the `muted` outcome, so content played while
+  mute was on counts as aired. Mute MUST NOT write a programme-level record (M1 FR-032, per-entry
+  form), so a muted programme stays the current programme of the page (FR-016, FR-021).
 - **FR-013**: `unmute` MUST bring the sound back at once, also in the middle of an entry such as
   the podcast episode, which plays on to its end. While mute is on, playout MUST apply the sink
   mute again before each entry, so a sink that returned after a replug is muted too; a failed
@@ -390,7 +394,8 @@ LAN page sign-in:
 - **FR-019**: Sign-in MUST be rate limited per remote address, IPv6 addresses grouped by their /64
   prefix (a client can change its IPv6 address within its /64 on every attempt; the cost: the IPv6
   clients of one /64 share one window, so one of them can lock the others out until it ends):
-  past the configured number of attempts in the configured window, every attempt MUST be refused
+  only failed attempts count, so sign-ins with the correct token never fill the window; past the
+  configured number of failed attempts in the configured window, every attempt MUST be refused
   until the window ends, the correct token included. A failed attempt MUST get no cookie and a
   reply that does not say why.
 - **FR-020**: A cookie MUST stay valid across a restart of the director host for its lifetime, and
@@ -471,12 +476,12 @@ Changes to earlier requirements:
   the skip reason only (FR-023). A summary that cannot be built or written MUST NOT stop the
   build: one error log line, the summary file of that `programme_id` is removed (so no summary of
   an earlier build stays), and the build goes on.
-- **FR-031**: For the playout rules of M1 FR-028 to FR-030 and FR-032, and their M2 and M3
-  forms, that ask whether an entry or a unit played, a `muted` entry MUST count as played: a muted
-  ident meets the ident rule (no `ident_unavailable` from mute), a muted content
-  unit counts for the sign-off, and a unit whose entries are each played or muted counts as
-  played whole for the rules on later units. A `muted` entry is still not aired in the sense of
-  lab-radio §3.5 "As-run log": its item, pair and episode stay selectable.
+- **FR-031**: Mute MUST NOT change any as-run record or any playout rule: the rules of M1
+  FR-028 to FR-030 and FR-032, with their M2 and M3 forms, and the meaning of "aired" (lab-radio
+  §3.5 "As-run log") see an entry played with mute on as played, so an ident played with mute on
+  meets the ident rule, and its item, pair and episode count as aired for `Select`, the pairs
+  cooldown and podcast freshness. The M1 outcome `muted` stays in the contract, written by no
+  path.
 
 ### Key Entities
 
@@ -493,8 +498,8 @@ Changes to earlier requirements:
   revocation by FR-018 and FR-020.
 - **Playlist** (new): the speech and Tatoeba entries of the current programme by unit, each with
   its audio key and display text.
-- **AsRunEntry** (M1): unchanged fields; mute produces the entry outcome `muted` only, for an
-  entry played whole with mute on, never a programme-level record.
+- **AsRunEntry** (M1): unchanged fields and outcomes; mute writes no record of its own: no
+  `muted` outcome (the M1 value stays unwritten) and no programme-level record.
 - **RunningOrder** (M1), **PairRecord** (M2), **EpisodeRecord** (M3), **GateResult** (M1, with
   `feed_id` and `programme_id` from M3): read, not changed.
 
@@ -505,8 +510,8 @@ Changes to earlier requirements:
 - **SC-001**: pass (M4 exit, director board): 3 of 3 `mute` calls during an entry silence the room
   speaker at once (listening check per call); 3 of 3 `unmute` calls during an entry bring the
   sound back at once, mid-entry, one of them during the podcast episode (listening check per
-  call); and the as-run records of those entries follow FR-012 (each entry heard in part
-  `played`, each entry played whole with mute on `muted`).
+  call); and the as-run records of those entries follow FR-012 (each entry `played`, as without
+  mute).
 - **SC-002**: pass (M4 exit, director board): from a second LAN machine, after sign-in, the page
   shows the current programme's `programme_id`, every unit of its running order, and the Japanese
   and English text of every pair equal to the running order: 1 of 1 programme; and its playlist
@@ -516,13 +521,14 @@ Changes to earlier requirements:
   before the reply and leaves the player running; (2) `unmute` during an entry runs the
   sink-unmute command before the reply, and the entry plays on to its end; (3) with mute on, the
   player, lead-in and probe calls and their times on the clock equal those with mute off, the
-  hard-out skips included; (4) an entry played whole with mute on is recorded `muted`; (5) an
+  hard-out skips included; (4) an entry played whole with mute on is recorded `played`; (5) an
   entry during which mute turned on is recorded `played`; (6) an entry during which `unmute` came
-  is recorded `played`; (7) a failed entry with mute on keeps its M1 outcome; (8) a muted ident
-  gives no `ident_unavailable`; (9) a muted content unit lets the sign-off play; (10) a muted
-  first news unit lets the later news units play; (11) a muted item, pair and episode stay
-  selectable as not aired; (12) a programme muted from its preparation gets a `muted` record per
-  entry and no programme-level record; (13) a second `mute` runs no command and writes no record;
+  is recorded `played`; (7) a failed entry with mute on keeps its M1 outcome; (8) an ident played
+  with mute on is recorded `played` and gives no `ident_unavailable`; (9) content units played
+  with mute on let the sign-off play; (10) a first news unit played with mute on lets the later
+  news units play; (11) an item, pair and episode played with mute on count as aired for
+  `Select`, the pairs cooldown and podcast freshness; (12) a programme muted from its preparation
+  gets the records it gets without mute and no programme-level record; (13) a second `mute` runs no command and writes no record;
   (14) `unmute` while off changes nothing; (15) `mute` with no programme in progress leaves mute
   off and runs no command; (16) a failed sink-mute command leaves mute off, writes no file and
   replies its error code; (17) a failed sink-unmute command leaves mute on and replies its error
@@ -537,7 +543,7 @@ Changes to earlier requirements:
   off; (25) a sink unmute that fails at the programme's end is tried again at the next entry
   boundary and succeeds there, with one error log line for the failure; (26) a re-apply of mute
   that fails before an entry gives one error log line, the entry plays, and it is recorded
-  `muted` when it played wholly with mute on: 26 of 26.
+  `played`: 26 of 26.
 - **SC-004**: pass: the trust cases pass, each with its own test: an MCP request with (1) no token,
   (2) a wrong token, (3) the cookie only gets 401 and runs no tool; the page and the audio route
   each with (4, 5) no cookie, (6, 7) a forged cookie, (8, 9) the control token only are refused;

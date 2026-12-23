@@ -18,8 +18,8 @@ namespace LabRadio.Director.Host.Playout;
 /// arrives on its channel, and at start each running order whose programme is not terminal; every unit plays whole or is skipped,
 /// never past <c>hard_out_at</c>, and every record goes through <see cref="AsRunLog"/>. It releases the programme gate when its start-up
 /// scan adopts nothing (before its start returns) or has ended the adopted programmes, and when it ends each programme of its channel,
-/// and waits for the mute work of each release. Mute never changes a player call: before each entry and each readiness probe the mute
-/// control mutes the sink again while mute is on, and an entry played whole with mute on is recorded <c>muted</c>.
+/// and waits for the mute work of each release. Mute changes no player call and no record: before each entry and each readiness probe
+/// the mute control mutes the sink again while mute is on, and each entry is recorded as without mute.
 /// </summary>
 internal sealed class PlayoutService : BackgroundService
 {
@@ -228,9 +228,6 @@ internal sealed class PlayoutService : BackgroundService
     /// <summary>Publishes what playout does with the sink: one value replaced at each change.</summary>
     private void Publish(PlayoutState state) => Volatile.Write(ref this._state, state);
 
-    /// <summary>A muted entry counts as played for the playout rules, though not as aired.</summary>
-    private static bool CountsAsPlayed(AsRunOutcome outcome) => outcome is AsRunOutcome.Played or AsRunOutcome.Muted;
-
     /// <summary>Airs one programme; a failure ends that programme only, so playout keeps serving the channel.</summary>
     private async Task AirContainedAsync(string programmeId, CancellationToken stoppingToken)
     {
@@ -252,7 +249,7 @@ internal sealed class PlayoutService : BackgroundService
     private async Task SkipUnrecordedAsync(RunningOrder order, IReadOnlyList<AsRunEntry> records)
     {
         HashSet<int> recorded = [.. records.Select(r => r.EntryIndex!.Value)];
-        bool identPlayed = order.Entries.Any(e => e.Kind == EntryKind.Ident && records.Any(r => r.EntryIndex == e.Index && CountsAsPlayed(r.Outcome)));
+        bool identPlayed = order.Entries.Any(e => e.Kind == EntryKind.Ident && records.Any(r => r.EntryIndex == e.Index && r.Outcome == AsRunOutcome.Played));
         HashSet<int> recordedUnits = [.. order.Entries.Where(e => recorded.Contains(e.Index)).Select(e => e.Unit)];
         foreach (RunningOrderEntry entry in order.Entries.Where(e => !recorded.Contains(e.Index)).OrderBy(e => e.Index))
         {
@@ -385,19 +382,19 @@ internal sealed class PlayoutService : BackgroundService
         {
             AsRunEntry[] records = [.. unit.Select(e => this._earlier[e.Index])];
             AsRunEntry[] counted = [.. records.Where(r => r.Kind != EntryKind.Link || r.Outcome != AsRunOutcome.Failed)];
-            if (counted.Any(r => CountsAsPlayed(r.Outcome)))
+            if (counted.Any(r => r.Outcome == AsRunOutcome.Played))
             {
                 records = counted;
             }
 
-            if (records.All(r => CountsAsPlayed(r.Outcome)))
+            if (records.All(r => r.Outcome == AsRunOutcome.Played))
             {
                 return null;
             }
 
             return records.Any(r => r.Outcome == AsRunOutcome.Failed)
                 ? AsRunReason.UnitIncomplete
-                : records.First(r => !CountsAsPlayed(r.Outcome)).Reason ?? AsRunReason.UnitIncomplete;
+                : records.First(r => r.Outcome != AsRunOutcome.Played).Reason ?? AsRunReason.UnitIncomplete;
         }
 
         /// <summary>Records how a unit ended: null when every entry played, else the reason that later units follow.</summary>
@@ -506,7 +503,7 @@ internal sealed class PlayoutService : BackgroundService
             {
                 RunningOrderEntry entry = unit[i];
                 string path = entry.Kind == EntryKind.Episode ? this._playout._paths.EpisodeFile(entry.AudioKey) : this._playout._paths.AudioFile(entry.AudioKey);
-                MuteMark mute = await this._playout._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
+                await this._playout._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
                 TimeSpan leadIn = this.LeadInDue() ? this.LeadIn : TimeSpan.Zero;
                 bool played;
                 this._playout.Publish(PlayoutState.Airing(entry));
@@ -532,8 +529,7 @@ internal sealed class PlayoutService : BackgroundService
 
                 if (played)
                 {
-                    AsRunOutcome outcome = this._playout._mute.MutedThroughout(mute) ? AsRunOutcome.Muted : AsRunOutcome.Played;
-                    await this.RecordAsync([entry], outcome, null).ConfigureAwait(false);
+                    await this.RecordAsync([entry], AsRunOutcome.Played, null).ConfigureAwait(false);
                 }
                 else
                 {

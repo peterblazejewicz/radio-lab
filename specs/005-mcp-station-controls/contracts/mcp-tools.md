@@ -79,7 +79,7 @@ filter).
 {"schema_version":1,
  "records":[{"programme_id":"2026-12-22.1","entry_index":0,"event":"ended","kind":"ident","ref_ids":[],
              "scheduled_at":"2026-12-22T10:00:00+00:00","at":"2026-12-22T10:00:05+00:00",
-             "outcome":"muted","reason":null,"development":true}],
+             "outcome":"played","reason":null,"development":true}],
  "continuation":"MS4xMDAuOWYzYzBhMWI3ZDJlNDQ1Ng"}
 ```
 
@@ -95,7 +95,8 @@ filter).
 ```
 
 - `outcome` of `mute`: `muted` (the sink-mute command has ended with success; the entry on air
-  plays on), `already_muted`, `nothing_to_mute` (no programme in progress; mute stays off).
+  plays on and is recorded as without mute), `already_muted`, `nothing_to_mute` (no programme in
+  progress; mute stays off).
   `outcome` of `unmute`: `unmuted` (the sink-unmute command has ended with success; the sound is
   back at once, also mid-entry), `not_muted`.
 - A reply that changed nothing ran no sink command and wrote no file and no as-run record

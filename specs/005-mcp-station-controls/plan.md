@@ -13,8 +13,8 @@ Streamable HTTP at `/mcp` behind the existing control-token check (research.md R
 speaker-output control in playout: a mute control bound to the programme that holds the programme
 gate, kept in `playout/mute.json` while on, that runs `wpctl set-mute @DEFAULT_AUDIO_SINK@ 1|0`
 through the player seam and replies after the command has ended; playout does not change, the
-control mutes the sink again before each entry, and an entry played whole with mute on is
-recorded `muted` (R4, R5). `status` reads one resolver of
+control mutes the sink again before each entry, and mute leaves the as-run log alone: each entry
+is recorded by its M1 outcome, as without mute (R4, R5). `status` reads one resolver of
 the current programme, the gate's holder and phase, playout's published state, the speech and
 model-server probes of M1, the per-host fetch state and the 7-day gate drop rates (R6–R8);
 `history` pages the in-process as-run reader with an opaque, validated continuation (R9). The LAN
@@ -75,16 +75,16 @@ four page routes; M4 budget 3 sessions (range 3–4, lab-radio §8). Contingency
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
 Re-checked 2026-12-23 after Phase 1 design (data model and contracts): every row passes; one new
-Complexity Tracking row (IV: data-protection key rolling on the framework clock); one carried row
-ends (the unused `muted` value, which M4 now writes); three carried rows stay.
+Complexity Tracking row (IV: data-protection key rolling on the framework clock); four carried rows
+stay (the unused `muted` value among them: mute does not write it, decided 2026-12-23).
 
 | Principle | Pre-research | Post-design | Evidence |
 |---|---|---|---|
 | Purpose | pass | pass | M4 teaches MCP server tools with the pinned SDK (R1, R2), checked against its 2.4.0 source; the result seen and heard is mute on the room speaker and the programme text on the LAN page (SC-001, SC-002) |
-| I. Boundaries, GPL isolation, endpoint trust | pass | pass | MCP behind the control-token policy only, the page and audio behind the cookie policy only, sign-in open (R2, R10); constant-time compares; no token in a URL; the director binds loopback plus the configured list, the speech host stays loopback, the trigger keeps its loopback check (R3); mute is a playout component that runs the sink command through the player seam and records through `AsRunLog` (R5); status reads other components' state only through their readers (`FetchStateStore`, `GateResultLog`, `AsRunReader`, `RunningOrderStore`, the segment file through its writer's type) (R6–R8); nothing references the speech host |
+| I. Boundaries, GPL isolation, endpoint trust | pass | pass | MCP behind the control-token policy only, the page and audio behind the cookie policy only, sign-in open (R2, R10); constant-time compares; no token in a URL; the director binds loopback plus the configured list, the speech host stays loopback, the trigger keeps its loopback check (R3); mute is a playout component that runs the sink command through the player seam and writes no as-run record (R5); status reads other components' state only through their readers (`FetchStateStore`, `GateResultLog`, `AsRunReader`, `RunningOrderStore`, the segment file through its writer's type) (R6–R8); nothing references the speech host |
 | II. Code first, fail closed | pass | pass with one carried exception (Complexity Tracking) | no LLM in any tool; every tool catches into a fixed code (R2); the two status probes reuse their configured timeouts, no literal timeout (R6); a mute file that does not parse is off (no automatic muting) |
 | III. Test-first | pass | pass | contract tests first for the tool list, annotations, reply fields and error codes (SC-005, SC-006); mute cases on a fake clock, a fake sink command and a fake player (SC-003, 26 cases); trust cases (SC-004, 19); page, state and audio cases on hand-written state roots (SC-007 to SC-009); start-up cases (SC-010); board checks named (SC-001, SC-002) |
-| IV. Determinism, clocks, runtime safety | pass | pass with one new and one carried exception | the sink-command timeout runs on `TimeProvider`; the `muted` outcome uses a change counter, not a time comparison (R5); the sign-in window on `GetTimestamp` (R10, not the framework limiter, which reads the system clock); the cookie handler and the MCP transport take the injected `TimeProvider`; the 7-day window is one listed wall-clock subtraction on persisted instants (R7); every new value is a required key with no code default, the bind list optional as lab-radio allows (R13) |
+| IV. Determinism, clocks, runtime safety | pass | pass with one new and one carried exception | the sink-command timeout runs on `TimeProvider`; mute changes no as-run outcome, so no time comparison or change counter decides one (R5); the sign-in window on `GetTimestamp` (R10, not the framework limiter, which reads the system clock); the cookie handler and the MCP transport take the injected `TimeProvider`; the 7-day window is one listed wall-clock subtraction on persisted instants (R7); every new value is a required key with no code default, the bind list optional as lab-radio allows (R13) |
 | V. Simplicity, milestone discipline | pass | pass | one package; no new project; the gate records its holder instead of a second tracker (R4); one resolver for status and page (R8); no page script; no CSS; no `started` records, checkpoints, display button or replay (spec "Not in M4"); Q1 adds one file only because the spec needs data that no record holds |
 | VI. Content compliance, licence hygiene | pass | pass | the page shows the Tatoeba line with both licences, the feed source, the podcast credit and link and the Kokoro credit (FR-022); the enclosure is never served (FR-025); fixtures are hand-written with no real contributor (AGENTS.md 6.4); the MCP packages are Apache-2.0 with a notices row (L.7); fetch etiquette code changes by refactor only (R14) |
 
@@ -115,8 +115,8 @@ src/LabRadio.Director.Host/          # csproj: + ModelContextProtocol.AspNetCore
 │                                    # GateDropRates, FetchHealth
 ├── LanPage/                         # new: LanPageRoutes, LanPageAuthentication (scheme, policy, claim check),
 │                                    # SignInLimiter, PageRenderer, SecurityHeaders
-├── Playout/                         # MuteControl, MuteStore, PlayoutState (new); PlayoutService (mark and
-│                                    # re-apply per entry, muted records); IAudioPlayer, PwPlayPlayer,
+├── Playout/                         # MuteControl, MuteStore, PlayoutState (new); PlayoutService
+│                                    # (re-apply per entry); IAudioPlayer, PwPlayPlayer,
 │                                    # NoAudioPlayer (+ SetSinkMuteAsync); AsRunReader (+ Records)
 ├── Programme/                       # ProgrammeGate (+ Hold, Current, end notice); PreparationRunner (Hold calls)
 ├── Workflow/                        # RunningOrderExecutor (+ segment file; number-words comment); SegmentSummaryStore
@@ -164,8 +164,8 @@ Apache-2.0 test project; no file goes into the speech host or its tests.
    US3); FR-029 trace check. The five carried refactors run in Polish under the M0–M3 tests, with
    the one changed expectation in the commit of refactor 2 (SC-011).
 2. US1 (mute, P1): the sink command on the player seam and its timeout key; `MuteStore`,
-   `MuteControl` and the gate's end notice; playout's re-apply and mark per entry, `muted`
-   records, `muted` counted as played (FR-031), start-up apply; the mute and unmute tools;
+   `MuteControl` and the gate's end notice; playout's re-apply per entry, the M1 outcomes
+   unchanged by mute (FR-012, FR-031), start-up apply; the mute and unmute tools;
    SC-003 cases 1–23, 25 and 26 (case 24 with US3 and US4).
 3. US2 (watch, P2): the resolver, `status` (SC-005) and `history` (SC-006).
 4. US3 (page, P3): cookie scheme, sign-in, rate limit, data protection, headers, renderer, states
@@ -212,10 +212,11 @@ Apache-2.0 test project; no file goes into the speech host or its tests.
   with `state_not_saved`. A failed removal at `unmute` is retried at each entry boundary and after
   the gate release; a restart before a retry succeeds turns mute on again for the rest of the same
   programme only (FR-011).
-- **Muted ident counts as played**: a muted ident meets the ident rule (FR-031), so after
-  `unmute` a listener can hear the programme without its voice statement. Decided in lab-radio
-  2.9.17 (a muted entry counts as played for playout's rules, the ident included); the ident is
-  not aired again.
+- **Content played while muted counts as aired**: an entry played with mute on is recorded
+  `played` (FR-012, FR-031), so its ident meets the ident rule and its item, pair or episode
+  counts as aired for `Select`, the pairs cooldown and podcast freshness, also when no one heard
+  it. Decided in lab-radio 2.9.18 (mute controls the
+  room speaker only, not the content).
 
 ## Complexity Tracking
 
@@ -223,8 +224,6 @@ Apache-2.0 test project; no file goes into the speech host or its tests.
 |-----------|------------|-------------------------------------|
 | IV/II: the clock-sync check runs only on Linux; other operating systems log "not checked" and continue (carried from M1; M4 adds nothing to it) | Workstation runs of the director need a host that starts on Windows; the rule protects board deploys (lab-radio §3.6). Scope: the start-up check only | Failing start-up off Linux blocks workstation runs; a Windows time-service probe adds code for a platform that never airs |
 | V: `AsRunReason` keeps `news_omitted`, which no M4 path writes (carried from M2) | Older as-run records carry it and must stay readable; a programme-level record makes its day terminal. Scope: one enum value | Removing it makes older lines unreadable, so those days lose their terminal state |
+| V: `AsRunEntry.outcome` has the value `muted`, which no path writes (carried from M1; M4 adds nothing to it: mute leaves the as-run log alone, decided 2026-12-23) | M1 FR-032 and the M1 spec assumptions define it in the M1 record. Scope: one enum value | Removing it changes the M1 contract for a value that no record holds |
 | II: the enclosure GET has no explicit timeout shorter than its branch budget; the podcast budget token is its only time bound (carried from M3; the refactor of R14 keeps it) | A shorter timeout cuts a normal download or adds nothing. Scope: the one enclosure GET | A separate download timeout setting adds a setting and no failure mode the budget does not end |
 | IV: the data-protection key ring rolls its keys on the framework's own clock, not the injected `TimeProvider` (new in M4; R10) | Cookies must survive restarts (FR-020), which needs the framework key ring; it has no time-provider option. Scope: key creation and expiry dates only; the cookie ticket's expiry uses the injected `TimeProvider` | A custom key manager or ticket format adds security code that the framework already provides; keys roll every 90 days and expired keys still decrypt, so a clock step cannot end a cookie early |
-
-The M3 row "V: `AsRunEntry.outcome` has the value `muted`, which no path writes before M4" ends:
-mute writes it.

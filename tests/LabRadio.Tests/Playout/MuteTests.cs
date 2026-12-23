@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -9,8 +10,8 @@ using LabRadio.Tests.Support;
 namespace LabRadio.Tests.Playout;
 
 /// <summary>
-/// Mute and playout on the scripted player: mute changes no player call, an entry played whole with mute on is <c>muted</c>, the
-/// sink mute is applied again before each entry, and the end of mute's programme unmutes the sink.
+/// Mute and playout on the scripted player: mute changes no player call and no record, so an entry played with mute on is
+/// <c>played</c>; the sink mute is applied again before each entry, and the end of mute's programme unmutes the sink.
 /// </summary>
 public sealed class MuteTests
 {
@@ -45,9 +46,9 @@ public sealed class MuteTests
         Assert.Equal(Skips(off), Skips(on));
     }
 
-    /// <summary>An entry that starts and ends with mute on gets one <c>ended</c> record <c>muted</c> with no reason.</summary>
+    /// <summary>An entry that starts and ends with mute on gets one <c>ended</c> record <c>played</c> with no reason.</summary>
     [Fact]
-    public async Task AirAsync_EntryPlayedWholeWithMuteOn_IsRecordedMutedAsync()
+    public async Task AirAsync_EntryPlayedWholeWithMuteOn_IsRecordedPlayedAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
@@ -59,10 +60,10 @@ public sealed class MuteTests
 
         // Assert
         AsRunEntry ident = Assert.Single(rig.Records(), r => r.EntryIndex == 0);
-        Assert.Equal((AsRunEvent.Ended, AsRunOutcome.Muted, null), (ident.Event, ident.Outcome, ident.Reason));
+        Assert.Equal((AsRunEvent.Ended, AsRunOutcome.Played, null), (ident.Event, ident.Outcome, ident.Reason));
     }
 
-    /// <summary>An entry during which mute comes is <c>played</c>; the next entry, played whole with mute on, is <c>muted</c>.</summary>
+    /// <summary>An entry during which mute comes is <c>played</c>, and so is the next entry, played whole with mute on.</summary>
     [Fact]
     public async Task AirAsync_MuteDuringAnEntry_RecordsThatEntryPlayedAsync()
     {
@@ -80,7 +81,7 @@ public sealed class MuteTests
 
         // Assert
         Assert.Equal(AsRunOutcome.Played, rig.Records()[0].Outcome);
-        Assert.Equal(AsRunOutcome.Muted, rig.Records()[1].Outcome);
+        Assert.Equal(AsRunOutcome.Played, rig.Records()[1].Outcome);
     }
 
     /// <summary>An entry during which <c>unmute</c> comes is <c>played</c>, and so are the entries after it.</summary>
@@ -103,32 +104,6 @@ public sealed class MuteTests
         // Assert
         Assert.Equal(AsRunOutcome.Played, rig.Records()[0].Outcome);
         Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
-    }
-
-    /// <summary>
-    /// An entry that starts with mute on, during which <c>unmute</c> and then <c>mute</c> come, is <c>played</c>: mute was not on
-    /// throughout, though it is on at the entry's end.
-    /// </summary>
-    [Fact]
-    public async Task AirAsync_UnmuteThenMuteDuringAnEntry_RecordsThatEntryPlayedAsync()
-    {
-        // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
-        await MuteBeforeAirAsync(rig);
-        rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.Held);
-        Task air = rig.AirAsync();
-        await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
-
-        // Act
-        await rig.Mute.UnmuteAsync(TestContext.Current.CancellationToken);
-        await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
-        rig.Scripted.ReleaseHeld();
-        await air.ConfigureAwait(true);
-
-        // Assert
-        Assert.Equal(AsRunOutcome.Played, rig.Records()[0].Outcome);
-        Assert.Equal(AsRunOutcome.Muted, rig.Records()[1].Outcome);
     }
 
     /// <summary>A failed play with mute on keeps its outcome: <c>failed</c>, <c>player_failed</c>.</summary>
@@ -167,9 +142,9 @@ public sealed class MuteTests
             rig.Scripted.SinkCalls.Skip(1).Select(c => (c.Muted, c.PlaysStarted)));
     }
 
-    /// <summary>A sink mute that fails before an entry gives exactly one error line; the entry plays and is <c>muted</c>.</summary>
+    /// <summary>A sink mute that fails before an entry gives exactly one error line; the entry plays and is <c>played</c>.</summary>
     [Fact]
-    public async Task AirAsync_SinkMuteFailsBeforeAnEntry_LogsOneErrorAndRecordsTheEntryMutedAsync()
+    public async Task AirAsync_SinkMuteFailsBeforeAnEntry_LogsOneErrorAndRecordsTheEntryPlayedAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
@@ -186,15 +161,15 @@ public sealed class MuteTests
         // Assert
         Assert.Single(rig.Errors.Messages);
         Assert.Equal(rig.AudioOf(order.Entries[0]), rig.Scripted.Plays[1].Path);
-        Assert.Equal(AsRunOutcome.Muted, rig.Records()[0].Outcome);
+        Assert.Equal(AsRunOutcome.Played, rig.Records()[0].Outcome);
     }
 
     /// <summary>
     /// <c>mute</c> during the preparation mutes the sink and writes no record; air starts at <c>start_at</c> with its probe and
-    /// lead-in, and every entry gets one <c>muted</c> record with no programme-level record.
+    /// lead-in, and every entry gets the record it gets without mute, <c>played</c>, with no programme-level record.
     /// </summary>
     [Fact]
-    public async Task AirAsync_MutedFromThePreparation_RecordsEachEntryMutedAsync()
+    public async Task AirAsync_MuteOnFromThePreparation_RecordsEachEntryPlayedAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - TimeSpan.FromMinutes(15));
@@ -213,7 +188,7 @@ public sealed class MuteTests
         Assert.Equal(PlayoutRig.StartAt, rig.Scripted.Plays[0].StartedAt);
         Assert.Equal(TimeSpan.FromMilliseconds(700), rig.Scripted.Plays[1].LeadIn);
         Assert.Equal([0, 1, 2, 3, 4, 5, 6], rig.Records().Select(r => r.EntryIndex ?? -1));
-        Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Muted, r.Outcome));
+        Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
     }
 
     /// <summary>
@@ -288,7 +263,7 @@ public sealed class MuteTests
         // Assert
         Assert.Equal(ScriptedResult.Held, rig.Scripted.Plays[0].Result);
         Assert.Equal((true, 1), (rig.Scripted.SinkCalls[0].Muted, rig.Scripted.SinkCalls[0].PlaysStarted));
-        Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Muted, r.Outcome));
+        Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
     }
 
     /// <summary>
@@ -394,7 +369,8 @@ public sealed class MuteTests
     private static async Task MuteBeforeAirAsync(PlayoutRig rig)
     {
         rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.WaitingToAir);
-        await rig.Mute.MuteAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        MuteChange change = await rig.Mute.MuteAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        Assert.Equal("muted", change.Outcome);
     }
 
     /// <summary>

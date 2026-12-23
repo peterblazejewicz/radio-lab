@@ -78,7 +78,7 @@ loopback trigger):
    episode. Pass per call: the reply has `outcome` `unmuted`, and the sound is back when the reply
    arrives, in the middle of the entry (listening check). 3 of 3 calls.
 3. At the programme's end, `history` for the programme follows FR-012: each entry during which
-   `mute` or `unmute` came is `played`; each entry played whole with mute on is `muted`.
+   `mute` or `unmute` came, and each entry played whole with mute on, is `played`.
 4. Record in the M4 exit record: the call times in UTC, the entry of each call and its record, any
    delay heard between the reply and the change of sound, and the MCP client class used.
 

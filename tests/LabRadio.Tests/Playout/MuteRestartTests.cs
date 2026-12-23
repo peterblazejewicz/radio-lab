@@ -11,7 +11,7 @@ namespace LabRadio.Tests.Playout;
 
 /// <summary>
 /// Mute across a restart of the director host: start-up applies the mute file to the sink before playout goes on, and the M1 restart
-/// rules count a <c>muted</c> entry as played.
+/// rules apply unchanged to entries played with mute on.
 /// </summary>
 public sealed class MuteRestartTests
 {
@@ -76,7 +76,7 @@ public sealed class MuteRestartTests
             await rig.WriteAsync(order);
             foreach (RunningOrderEntry entry in order.Entries)
             {
-                await rig.Log.RecordEntryAsync(order, entry, AsRunOutcome.Muted, null, TestContext.Current.CancellationToken);
+                await rig.Log.RecordEntryAsync(order, entry, AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
             }
         }
 
@@ -172,45 +172,7 @@ public sealed class MuteRestartTests
         Assert.Equal(
             [(true, false, 0), (true, true, 0)],
             rig.Scripted.SinkCalls.Take(2).Select(c => (c.Muted, c.Succeeded, c.PlaysStarted)));
-        Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Muted, r.Outcome));
-    }
-
-    /// <summary>After a restart following 5 <c>muted</c> entries, none of them plays again and the rest play, as for played entries.</summary>
-    [Fact]
-    public async Task AirAsync_RestartAfterFiveMutedEntries_PlaysTheRestAsync()
-    {
-        // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
-        RunningOrder order = PlayoutRig.Order(s_lateHardOut);
-        await rig.WriteAsync(order);
-        foreach (RunningOrderEntry entry in order.Entries.Take(5))
-        {
-            await rig.Log.RecordEntryAsync(order, entry, AsRunOutcome.Muted, null, TestContext.Current.CancellationToken);
-        }
-
-        // Act
-        await rig.AirAsync();
-
-        // Assert
-        Assert.Equal([rig.AudioOf(order.Entries[5]), rig.AudioOf(order.Entries[6])], rig.Scripted.Plays.Skip(1).Select(p => p.Path));
-        Assert.Equal([AsRunOutcome.Played, AsRunOutcome.Played], rig.Records().Skip(5).Select(r => r.Outcome));
-    }
-
-    /// <summary>A running order found after its hard out with a <c>muted</c> ident skips the rest with <c>hard_out</c>, not <c>ident_unavailable</c>.</summary>
-    [Fact]
-    public async Task AirAsync_MutedIdentFoundAfterHardOut_SkipsTheRestWithHardOutAsync()
-    {
-        // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromHours(2));
-        RunningOrder order = PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(1));
-        await rig.WriteAsync(order);
-        await rig.Log.RecordEntryAsync(order, order.Entries[0], AsRunOutcome.Muted, null, TestContext.Current.CancellationToken);
-
-        // Act
-        await rig.AirAsync();
-
-        // Assert
-        Assert.All(rig.Records().Skip(1), r => Assert.Equal((AsRunOutcome.Skipped, AsRunReason.HardOut), (r.Outcome, r.Reason!.Value)));
+        Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
     }
 
     /// <summary>A sink unmute that fails at start-up gives one error line and is called again at the next entry boundary.</summary>
@@ -252,7 +214,7 @@ public sealed class MuteRestartTests
 
         // Assert
         Assert.Equal([false, false], rig.Scripted.SinkCalls.Where(c => !c.Muted).Select(c => c.Succeeded));
-        Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Muted, r.Outcome));
+        Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
     }
 
     /// <summary>

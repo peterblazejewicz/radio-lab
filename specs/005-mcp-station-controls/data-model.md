@@ -15,9 +15,8 @@ Every value of a closed list below is one constant in the type that owns it.
 | `programme_id` | string? | the programme in progress at the `mute` call; null when off |
 | `changed_at` | time? | UTC time of the last change; null when it has not changed since start-up and no file exists |
 
-In memory only (not in the file): a change counter, moved at each change of `on`; a pending
-unmute and a pending file removal, set by a failed sink unmute or a failed removal and cleared
-when a retry succeeds (FR-014).
+In memory only (not in the file): a pending unmute and a pending file removal, set by a failed
+sink unmute or a failed removal and cleared when a retry succeeds (FR-014).
 
 State transitions (FR-010, FR-011, FR-013 to FR-015). "Sink" is the sink-mute command of
 research.md R5; a failed command changes nothing except where the row says so.
@@ -38,10 +37,10 @@ research.md R5; a failed command changes nothing except where the row says so.
 | on (P) | restart, P ended | off | unmute | file removed |
 | no file, a file with `on` false, or a file that does not parse | restart | off | unmute | a file removed; one error log line when it does not parse |
 
-Entry outcome (FR-012): an entry whose player returned true is `muted` when mute was on at its
-start (the mark of `BeforeEntryAsync`) and the counter did not move until it ended, else `played`;
-failed and skipped entries keep their M1 outcome. A `muted` entry counts as played for the
-playout rules (FR-031) and never as aired. Mute writes no programme-level record (FR-012).
+Entry outcome (FR-012, FR-031; decided 2026-12-23): mute leaves the as-run log alone. Every entry
+is recorded by its M1 outcome, mute on or off: `played` when its player returned true, failed and
+skipped as in M1; content played while mute was on counts as aired. Mute writes no `muted`
+outcome (`AsRunOutcome.Muted` stays in the M1 contract, unwritten) and no programme-level record.
 
 ## ProgrammeGate holder (changed; `Programme/`)
 
@@ -98,7 +97,7 @@ A page size of 1 to `HistoryMaxPageSize`; filters per FR-009.
 
 ## SignInAttempts (new; `LanPage/`, memory only)
 
-Per remote address (an IPv6 address by its /64 prefix, an IPv4-mapped address unmapped): the monotonic timestamp of the window's first attempt and the attempt count.
+Per remote address (an IPv6 address by its /64 prefix, an IPv4-mapped address unmapped): the monotonic timestamp of the window's first failed attempt and the failed-attempt count (a correct token does not count).
 An attempt past `SignInAttempts` within `SignInWindow` is refused; an entry whose window has
 ended is dropped at the next attempt.
 

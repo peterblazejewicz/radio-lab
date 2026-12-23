@@ -43,7 +43,7 @@ public enum AsRunOutcome
     /// <summary>The entry failed.</summary>
     Failed,
 
-    /// <summary>The entry was muted; no M1 path writes it.</summary>
+    /// <summary>The entry was muted; no path writes it.</summary>
     Muted,
 }
 

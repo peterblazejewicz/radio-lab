@@ -15,11 +15,6 @@ namespace LabRadio.Director.Host.Playout;
 /// <param name="Saved">False when the state changed but the mute file could not be written or removed.</param>
 internal sealed record MuteChange(string? Outcome, MuteState State, bool Saved);
 
-/// <summary>The mute state at the start of one entry.</summary>
-/// <param name="On">Whether mute was on.</param>
-/// <param name="Changes">The count of mute changes at that time.</param>
-internal readonly record struct MuteMark(bool On, long Changes);
-
 /// <summary>
 /// The mute control of the room-speaker output: it mutes and unmutes the default audio sink and never changes playout. Mute belongs
 /// to the programme that holds the programme gate at the <c>mute</c> call and ends at <c>unmute</c>, when that programme has ended at
@@ -55,7 +50,6 @@ internal sealed class MuteControl
     private readonly TimeProvider _time;
     private readonly ILogger<MuteControl> _logger;
     private MuteState _state = new(On: false, ProgrammeId: null, ChangedAt: null);
-    private long _changes;
     private bool _pendingUnmute;
     private bool _pendingRemoval;
     private Task _gateWork = Task.CompletedTask;
@@ -113,7 +107,7 @@ internal sealed class MuteControl
             }
 
             MuteState on = new(On: true, holder.ProgrammeId, this._time.GetUtcNow());
-            this.Change(on);
+            Volatile.Write(ref this._state, on);
             this._pendingUnmute = false;
             bool saved = await this.TryWriteAsync(on).ConfigureAwait(false);
             this._pendingRemoval &= !saved;
@@ -150,7 +144,7 @@ internal sealed class MuteControl
             }
 
             MuteState off = new(On: false, ProgrammeId: null, this._time.GetUtcNow());
-            this.Change(off);
+            Volatile.Write(ref this._state, off);
             this._pendingRemoval = !this.TryRemove();
             return new MuteChange(Unmuted, off, !this._pendingRemoval);
         }
@@ -165,8 +159,8 @@ internal sealed class MuteControl
     /// again (a failure gives one error line and the entry plays), and it tries a pending unmute or file removal again.
     /// </summary>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>The mark of the entry, for <see cref="MutedThroughout"/>.</returns>
-    public async Task<MuteMark> BeforeEntryAsync(CancellationToken cancellationToken)
+    /// <returns>A task that completes when the sink commands have run.</returns>
+    public async Task BeforeEntryAsync(CancellationToken cancellationToken)
     {
         await this.WaitForGateWorkAsync().ConfigureAwait(false);
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -178,21 +172,12 @@ internal sealed class MuteControl
             }
 
             await this.RunPendingAsync(cancellationToken).ConfigureAwait(false);
-            return new MuteMark(this._state.On, Interlocked.Read(ref this._changes));
         }
         finally
         {
             this._lock.Release();
         }
     }
-
-    /// <summary>
-    /// Whether mute was on at the mark and has not changed since: a change counter, not a time, so a change and an entry start at the
-    /// same instant cannot tie.
-    /// </summary>
-    /// <param name="mark">The mark from <see cref="BeforeEntryAsync"/>.</param>
-    /// <returns>True when mute was on throughout.</returns>
-    public bool MutedThroughout(MuteMark mark) => mark.On && Interlocked.Read(ref this._changes) == mark.Changes;
 
     /// <summary>
     /// Applies the mute file at start-up, before playout goes on: on for a programme that has not ended keeps mute on and mutes the
@@ -256,7 +241,7 @@ internal sealed class MuteControl
             if (state is { On: true, ProgrammeId: { } programmeId }
                 && (holder is null ? await this.HasEndedAsync(programmeId, CancellationToken.None).ConfigureAwait(false) : holder != programmeId))
             {
-                this.Change(new MuteState(On: false, ProgrammeId: null, this._time.GetUtcNow()));
+                Volatile.Write(ref this._state, new MuteState(On: false, ProgrammeId: null, this._time.GetUtcNow()));
                 this._pendingUnmute = true;
                 this._pendingRemoval = true;
             }
@@ -294,12 +279,6 @@ internal sealed class MuteControl
         }
 
         return order?.Entries.All(e => records.Any(r => r.EntryIndex == e.Index)) == true;
-    }
-
-    private void Change(MuteState state)
-    {
-        Volatile.Write(ref this._state, state);
-        Interlocked.Increment(ref this._changes);
     }
 
     /// <summary>Tries the pending sink unmute and file removal again; the caller holds the lock.</summary>
