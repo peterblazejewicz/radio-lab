@@ -20,12 +20,20 @@ namespace LabRadio.Shared.Fetch;
 /// <param name="requestTimeout">The time limit of each request.</param>
 public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string userAgent, int redirectLimit, int maxBodyBytes, TimeSpan requestTimeout)
 {
+    /// <summary>The failure of a redirect over the redirect limit.</summary>
+    public const string RedirectLimitFailure = "redirect_limit";
+
+    /// <summary>The failure of a redirect that is not followed: no location, not <c>https</c>, or a hop the rule refuses.</summary>
+    public const string RedirectRefusedFailure = "redirect_refused";
+
+    /// <summary>The failure of a body over the size cap.</summary>
+    public const string BodyTooLargeFailure = "body_too_large";
+
+    /// <summary>The failure of a 2xx answer whose headers the caller refused.</summary>
+    public const string HeadersRefusedFailure = "headers_refused";
+
     private const string UserAgentHeader = "User-Agent";
     private const string LastModifiedHeader = "Last-Modified";
-    private const string RedirectLimitFailure = "redirect_limit";
-    private const string RedirectRefusedFailure = "redirect_refused";
-    private const string BodyTooLargeFailure = "body_too_large";
-    private const string HeadersRefusedFailure = "headers_refused";
     private const int ReadBufferBytes = 81920;
 
     /// <summary>Sends one GET and follows its redirects.</summary>

@@ -92,6 +92,9 @@ through the bug extension.
 - Q: The file write of `unmute` fails: what keeps a restart from turning mute on again? → A:
   `unmute` removes the mute file; a failed removal replies `state_not_saved` and is tried again at
   each entry boundary and when the programme ends (FR-014, SC-003 case 23).
+- Q: The segment summary cannot be built or written: does the programme still air? → A: yes: one
+  error log line, any older summary of that programme is removed, and the build goes on; `status`
+  shows segments unknown (FR-030).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -447,7 +450,9 @@ Changes to earlier requirements:
   Entities) to the state root (atomic write) before it writes the `RunningOrder`, and also when it
   writes none because every segment was omitted (`content_omitted`), so `status` gives each
   segment's reason; the `RunningOrder` itself stays unchanged. The page's skipped-day state keeps
-  the skip reason only (FR-023).
+  the skip reason only (FR-023). A summary that cannot be built or written MUST NOT stop the
+  build: one error log line, the summary file of that `programme_id` is removed (so no summary of
+  an earlier build stays), and the build goes on.
 - **FR-031**: For the playout rules of M1 FR-028 to FR-030 and FR-032, and their M2 and M3
   forms, that ask whether an entry or a unit played, a `muted` entry MUST count as played: a muted
   ident meets the ident rule (no `ident_unavailable` from mute), a muted content

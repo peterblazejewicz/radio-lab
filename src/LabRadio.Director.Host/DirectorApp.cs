@@ -4,8 +4,10 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
+using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
+using LabRadio.Director.Host.Mcp;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
@@ -21,8 +23,10 @@ using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Telemetry;
 using LabRadio.Shared.Processes;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol.AspNetCore;
 
 namespace LabRadio.Director.Host;
 
@@ -57,7 +61,25 @@ internal static class DirectorApp
         AddSettings<PodcastSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<WriterSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<PlayoutSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<LanPageSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<McpSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+
+        // Loopback is bound by the shared host settings; the director also listens on each listed address, on the same port.
+        services.AddOptions<KestrelServerOptions>()
+            .Configure<IOptions<DirectorSettings>, IOptions<HostSettings>>((kestrel, director, host) =>
+            {
+                foreach (IPAddress address in director.Value.BindAddresses)
+                {
+                    kestrel.Listen(address, host.Value.Port);
+                }
+            });
         services.AddControlTokenAuthentication();
+
+        // Stateless Streamable HTTP: no session is kept between requests; the transport's own timer runs on the injected clock.
+        services.AddMcpServer()
+            .WithHttpTransport(transport => transport.SessionMode = HttpServerSessionMode.Stateless)
+            .WithTools<StationTools>(RecordJson.Options);
+        services.AddOptions<HttpServerTransportOptions>().Configure<TimeProvider>((transport, time) => transport.TimeProvider = time);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         services.AddSingleton(sp => new StateRootPaths(sp.GetRequiredService<IOptions<HostSettings>>().Value.StateRoot));
@@ -135,6 +157,9 @@ internal static class DirectorApp
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapDevelopmentTrigger();
+
+        // The default policy names the control-token scheme only, so no other sign-in authenticates an MCP request.
+        app.MapMcp(StationTools.Route).RequireAuthorization();
         return app;
     }
 
@@ -198,6 +223,7 @@ internal static class DirectorApp
         services.AddSingleton<PhraseIndex>();
         services.AddSingleton<LastGoodBulletinStore>();
         services.AddSingleton<RunningOrderStore>();
+        services.AddSingleton<SegmentSummaryStore>();
         services.AddSingleton<PairPool>();
         services.AddSingleton(ProgrammeWorkflow.Build);
         services.AddSingleton<ProgrammeGate>();

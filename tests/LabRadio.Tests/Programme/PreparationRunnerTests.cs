@@ -74,6 +74,45 @@ public sealed class PreparationRunnerTests
         Assert.All(records, r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
     }
 
+    /// <summary>The runner holds the gate as <c>preparing</c> from its start, here while the writer call hangs.</summary>
+    [Fact]
+    public async Task RunAsync_WhilePreparing_HoldsPreparingAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        rig.Model.Script(ModelStep.Hang);
+        ProgrammeGate gate = rig.Services.GetRequiredService<ProgrammeGate>();
+        Task<ProgrammeOutcome> run = rig.RunAsync(cancellationToken: CancellationToken.None);
+
+        // Act
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+        ProgrammeGateHolder? holder = gate.Current;
+        await rig.Host.StopAsync();
+
+        // Assert
+        Assert.Equal(new ProgrammeGateHolder("2026-12-15", ProgrammePhase.Preparing), holder);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A written run hands the programme to playout and leaves the gate held as <c>waiting_to_air</c> before <c>start_at</c>.</summary>
+    [Fact]
+    public async Task RunAsync_Written_HoldsWaitingToAirAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+        ProgrammeGate gate = rig.Services.GetRequiredService<ProgrammeGate>();
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunAsync();
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        Assert.Equal(new ProgrammeGateHolder("2026-12-15", ProgrammePhase.WaitingToAir), gate.Current);
+    }
+
     /// <summary>A skipped outcome records its reason as one programme-level record.</summary>
     [Fact]
     public async Task RunAsync_Skipped_RecordsOneProgrammeLevelRecordAsync()

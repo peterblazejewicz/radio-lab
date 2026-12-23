@@ -4,6 +4,7 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Speech;
+using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -760,6 +761,148 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal((rig.Speech.Seed(SignOffText), 0.5), (order.Entries[^1].AudioKey, order.Entries[^1].Seconds));
     }
 
+    /// <summary>The literal segment file of the state-root contract round-trips byte for byte through the store.</summary>
+    [Fact]
+    public async Task SegmentSummaryStore_LiteralFile_RoundTripsAsync()
+    {
+        // Arrange
+        const string Literal = """{"programme_id":"2026-12-23","segments":[{"kind":"news","status":"fallback","reason":"no_items","bulletin_built_at":"2026-12-22T06:41:09+00:00"},{"kind":"pairs","status":"ready","reason":null,"bulletin_built_at":null},{"kind":"podcast","status":"omitted","reason":"episode_too_long","bulletin_built_at":null}]}""";
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        string path = Path.Combine(rig.Host.StateRoot, "programmes", "2026-12-23.segments.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, Literal, TestContext.Current.CancellationToken);
+        SegmentSummaryStore store = rig.Services.GetRequiredService<SegmentSummaryStore>();
+
+        // Act
+        SegmentSummary? summary = await store.ReadAsync("2026-12-23", TestContext.Current.CancellationToken);
+        await store.WriteAsync(summary!, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.NotNull(summary);
+        Assert.Equal(new DateTimeOffset(2026, 12, 22, 6, 41, 9, TimeSpan.Zero), summary.Segments[0].BulletinBuiltAt);
+        Assert.Equal(Literal, await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A programme with no segment file reads as null.</summary>
+    [Fact]
+    public async Task SegmentSummaryStore_MissingFile_ReadsNullAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        SegmentSummaryStore store = rig.Services.GetRequiredService<SegmentSummaryStore>();
+
+        // Act
+        SegmentSummary? summary = await store.ReadAsync("2026-12-15", TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Null(summary);
+    }
+
+    /// <summary>
+    /// A build writes the segment file of the programme: the news fallback with the build time of the last good bulletin, the pairs
+    /// ready, the omitted podcast with its reason; the running order beside it has no segment field.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_NewsFallback_WritesSegmentFileWithBulletinBuildTimeAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
+        SegmentResult news = Ready with { Status = SegmentStatus.Fallback, Reason = SegmentReason.NoItems };
+        SegmentResult podcast = new(SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.EpisodeTooLong, []);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(news, Pairs(SegmentStatus.Ready, 1), podcast);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        Assert.Equal(
+            """{"programme_id":"2026-12-15","segments":[{"kind":"news","status":"fallback","reason":"no_items","bulletin_built_at":"2026-12-15T05:45:00+00:00"},{"kind":"pairs","status":"ready","reason":null,"bulletin_built_at":null},{"kind":"podcast","status":"omitted","reason":"episode_too_long","bulletin_built_at":null}]}""",
+            await File.ReadAllTextAsync(Path.Combine(rig.Host.StateRoot, "programmes", "2026-12-15.segments.json"), TestContext.Current.CancellationToken));
+        Assert.DoesNotContain("segments", await File.ReadAllTextAsync(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile), TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    /// <summary>The segment file is written before the running order: when the running-order write fails, the segment file exists.</summary>
+    [Fact]
+    public async Task HandleAsync_RunningOrderWriteFails_SegmentFileIsAlreadyWrittenAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted);
+
+        // Assert
+        Assert.NotEqual(ProgrammeStatus.Written, outcome.Status);
+        Assert.True(File.Exists(Path.Combine(rig.Host.StateRoot, "programmes", "2026-12-15.segments.json")));
+    }
+
+    /// <summary>A build in which every segment is omitted writes the segment file and no running order.</summary>
+    [Fact]
+    public async Task HandleAsync_AllOmitted_WritesSegmentFileAndNoRunningOrderAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, PodcastOmitted);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.ContentOmitted), outcome);
+        Assert.Equal(
+            """{"programme_id":"2026-12-15","segments":[{"kind":"news","status":"omitted","reason":"no_items","bulletin_built_at":null},{"kind":"pairs","status":"omitted","reason":"no_candidates","bulletin_built_at":null},{"kind":"podcast","status":"omitted","reason":"no_episode","bulletin_built_at":null}]}""",
+            await File.ReadAllTextAsync(Path.Combine(rig.Host.StateRoot, "programmes", "2026-12-15.segments.json"), TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
+    }
+
+    /// <summary>
+    /// A news fallback whose last good bulletin cannot be read still writes the running order, logs one error line and removes the
+    /// segment file that an earlier build of the programme left.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_BulletinUnreadableForSummary_WritesTheRunningOrderAndRemovesTheSegmentFileAsync()
+    {
+        // Arrange
+        ErrorLineLogger errors = new();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: builder => builder.Services.AddSingleton<ILogger<RunningOrderExecutor>>(errors));
+        StateRootPaths paths = new(rig.Host.StateRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.LastGoodBulletin)!);
+        await File.WriteAllTextAsync(paths.LastGoodBulletin, "{", TestContext.Current.CancellationToken);
+        string segments = paths.Segments("2026-12-15");
+        Directory.CreateDirectory(Path.GetDirectoryName(segments)!);
+        await File.WriteAllTextAsync(segments, """{"programme_id":"2026-12-15","segments":[]}""", TestContext.Current.CancellationToken);
+        SegmentResult news = Ready with { Status = SegmentStatus.Fallback, Reason = SegmentReason.NoItems };
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(news, PairsOmitted, PodcastOmitted);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        Assert.True(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
+        Assert.Equal("Segment summary not written (JsonException).", Assert.Single(errors.Lines));
+        Assert.False(File.Exists(segments));
+    }
+
+    /// <summary>A segment file that cannot be written still writes the running order and logs one error line.</summary>
+    [Fact]
+    public async Task HandleAsync_SummaryWriteFails_WritesTheRunningOrderAsync()
+    {
+        // Arrange
+        ErrorLineLogger errors = new();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: builder => builder.Services.AddSingleton<ILogger<RunningOrderExecutor>>(errors));
+        Directory.CreateDirectory(new StateRootPaths(rig.Host.StateRoot).Segments("2026-12-15"));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        Assert.True(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
+        string line = Assert.Single(errors.Lines);
+        Assert.StartsWith("Segment summary not written (", line, StringComparison.Ordinal);
+    }
+
     /// <summary>A hand-made ready podcast result of one episode of 659.5 s.</summary>
     internal static SegmentResult Podcast() =>
         new(
@@ -790,6 +933,25 @@ public sealed class RunningOrderExecutorTests
         Directory.CreateDirectory(audio);
         await File.WriteAllBytesAsync(Path.Combine(audio, id + ".wav"), FakeSpeechServer.BuildWav(12000), TestContext.Current.CancellationToken).ConfigureAwait(false);
         await rig.Services.GetRequiredService<PhraseIndex>().UpdateAsync(text, id, seconds, TestContext.Current.CancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Keeps the lines that the running-order executor logs as errors.</summary>
+    private sealed class ErrorLineLogger : ILogger<RunningOrderExecutor>
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error)
+            {
+                this.Lines.Add(formatter(state, exception));
+            }
+        }
     }
 
     /// <summary>Cancels a token source and then throws a given exception on every request, before sending: a fault that arrives after the cancellation.</summary>

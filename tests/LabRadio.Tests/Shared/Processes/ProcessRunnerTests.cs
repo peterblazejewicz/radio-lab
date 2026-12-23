@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.ComponentModel;
+using System.Diagnostics;
 using LabRadio.Shared.Processes;
+using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Shared.Processes;
 
@@ -95,6 +97,32 @@ public sealed class ProcessRunnerTests
 
         // Assert
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// A cancelled run of a long-running child throws only after the child has exited: the child is gone when the call ends.
+    /// The child is found as the one new process of its program name.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_Cancelled_EndsOnlyAfterTheChildHasExitedAsync()
+    {
+        // Arrange
+        ProcessRunner runner = new();
+        (string file, string[] arguments) = LongRunning();
+        string name = Path.GetFileNameWithoutExtension(file);
+        HashSet<int> before = [.. Process.GetProcessesByName(name).Select(p => p.Id)];
+        using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        Task<int> run = runner.RunAsync(file, arguments, NoEnvironment, cts.Token);
+        Process? child = null;
+        await Eventually.HoldsAsync(() => (child = Process.GetProcessesByName(name).FirstOrDefault(p => !before.Contains(p.Id))) is not null);
+        using Process started = child!;
+
+        // Act
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run).ConfigureAwait(true);
+
+        // Assert
+        Assert.True(started.HasExited);
     }
 
     /// <summary>A program that does not exist makes the start fail with a <see cref="Win32Exception"/>.</summary>

@@ -95,6 +95,18 @@ internal sealed class FetchEtiquette : IDisposable
     private const string IfModifiedSince = "If-Modified-Since";
     private const string UnreadableFailure = "unreadable_body";
 
+    /// <summary>The stored outcome of a request that ended in a transport failure, whatever the exception.</summary>
+    private const string TransportErrorOutcome = "transport_error";
+
+    /// <summary>The sender's own failure codes, stored as the outcome of the request that ended in one.</summary>
+    private static readonly string[] s_senderFailures =
+    [
+        EtiquetteSender.RedirectLimitFailure,
+        EtiquetteSender.RedirectRefusedFailure,
+        EtiquetteSender.BodyTooLargeFailure,
+        EtiquetteSender.HeadersRefusedFailure,
+    ];
+
     private readonly IHttpClientFactory _httpFactory;
     private readonly FetchStateStore _store;
     private readonly IOptions<FeedSettings> _settings;
@@ -202,7 +214,7 @@ internal sealed class FetchEtiquette : IDisposable
                 url,
                 [],
                 BeforeAsync,
-                (sent, _) => open[sent.Host].Turn.SpacedAsync(cancellationToken),
+                (sent, answered) => open[sent.Host].Turn.SpacedAsync(answered, cancellationToken),
                 cancellationToken,
                 hopAllowed,
                 sink,
@@ -521,9 +533,18 @@ internal sealed class FetchEtiquette : IDisposable
         }
 
         HostTurn turn = new(this, state, crawlDelay, endBy);
-        FetchExchange exchange = await sender.SendAsync(url, headers, (_, token) => turn.CountAsync(mark: null, token), (_, _) => turn.SpacedAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
-        return (turn.State, exchange, turn.Late);
+        FetchExchange exchange = await sender.SendAsync(url, headers, (_, token) => turn.CountAsync(mark: null, token), (_, answered) => turn.SpacedAsync(answered, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return (turn.State with { LastOutcome = LastOutcome(exchange, turn.State.LastOutcome) }, exchange, turn.Late);
     }
+
+    /// <summary>
+    /// The stored outcome of the last request of an exchange: the sender's failure code, <c>transport_error</c> for any other failure,
+    /// else the status the after-request hook stored. A refused exchange sent no request and keeps the stored outcome.
+    /// </summary>
+    private static string? LastOutcome(FetchExchange exchange, string? stored) =>
+        exchange.Refused || exchange.Failure is null ? stored
+        : s_senderFailures.Contains(exchange.Failure) ? exchange.Failure
+        : TransportErrorOutcome;
 
     /// <summary>The stop reason of a 403 or a 451.</summary>
     private static string StopReasonOf(HttpStatusCode status) => status == HttpStatusCode.Forbidden ? StopReasons.Http403 : StopReasons.Http451;
@@ -653,7 +674,7 @@ internal sealed class FetchEtiquette : IDisposable
     private async Task EnclosureOutcomeAsync(EnclosureHost host, FetchExchange exchange, CancellationToken cancellationToken)
     {
         DateTimeOffset now = this._time.GetUtcNow();
-        FetchState state = host.Turn.State;
+        FetchState state = host.Turn.State with { LastOutcome = LastOutcome(exchange, host.Turn.State.LastOutcome) };
         if (exchange.Failure is null && exchange.Status == HttpStatusCode.OK)
         {
             state = state with { CurrentInterval = host.BackoffStart.TotalSeconds, BackoffUntil = null };
@@ -735,17 +756,20 @@ internal sealed class FetchEtiquette : IDisposable
                 await mark(cancellationToken).ConfigureAwait(false);
             }
 
-            this.State = this.State with { RequestCount = this.State.RequestCount + 1, NextRequestAt = provider._time.GetUtcNow() + crawlDelay };
+            DateTimeOffset sentAt = provider._time.GetUtcNow();
+            this.State = this.State with { RequestCount = this.State.RequestCount + 1, NextRequestAt = sentAt + crawlDelay, LastRequestAt = sentAt };
             await provider._store.WriteAsync(this.State, cancellationToken).ConfigureAwait(false);
             return true;
         }
 
-        /// <summary>Writes the spacing after a request ended.</summary>
+        /// <summary>Writes the spacing and the outcome after a request ended.</summary>
+        /// <param name="answered">The status of the answer, or null when none arrived (a transport failure).</param>
         /// <param name="cancellationToken">The caller's token.</param>
         /// <returns>A task that completes when the state is written.</returns>
-        public Task SpacedAsync(CancellationToken cancellationToken)
+        public Task SpacedAsync(HttpStatusCode? answered, CancellationToken cancellationToken)
         {
-            this.State = this.State with { NextRequestAt = provider._time.GetUtcNow() + crawlDelay };
+            string outcome = answered is { } status ? ((int)status).ToString("D3", CultureInfo.InvariantCulture) : TransportErrorOutcome;
+            this.State = this.State with { NextRequestAt = provider._time.GetUtcNow() + crawlDelay, LastOutcome = outcome };
             return provider._store.WriteAsync(this.State, cancellationToken);
         }
     }

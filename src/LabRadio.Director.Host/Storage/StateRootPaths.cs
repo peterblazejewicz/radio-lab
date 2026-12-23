@@ -20,6 +20,11 @@ internal sealed class StateRootPaths(string root)
     public const string Mp3Extension = ".mp3";
 
     private const string EpisodesFolder = "episodes";
+    private const string ProgrammesFolder = "programmes";
+    private const string PlayoutFolder = "playout";
+    private const string MuteFile = "mute.json";
+    private const string SegmentsExtension = ".segments.json";
+    private const string KeysFolder = "keys";
 
     /// <summary>Gets the state root.</summary>
     public string Root { get; } = root;
@@ -89,7 +94,18 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the preparation counter of one programme.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>The path.</returns>
-    public string Preparation(string programmeId) => Path.Combine(this.Root, "programmes", programmeId + ".preparation.json");
+    public string Preparation(string programmeId) => Path.Combine(this.Root, ProgrammesFolder, programmeId + ".preparation.json");
+
+    /// <summary>Gets the mute state of playout.</summary>
+    public string Mute => Path.Combine(this.Root, PlayoutFolder, MuteFile);
+
+    /// <summary>Gets the segment summary of one programme.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The path.</returns>
+    public string Segments(string programmeId) => Path.Combine(this.Root, ProgrammesFolder, programmeId + SegmentsExtension);
+
+    /// <summary>Gets the folder of the data-protection key ring.</summary>
+    public string Keys => Path.Combine(this.Root, KeysFolder);
 
     /// <summary>Gives a path under the state root relative to the root, with forward slashes, so a log line holds no absolute path.</summary>
     /// <param name="path">A path under the state root.</param>

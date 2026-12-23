@@ -3,6 +3,24 @@
 
 namespace LabRadio.Director.Host.Programme;
 
+/// <summary>The phase of the programme that holds the gate.</summary>
+internal enum ProgrammePhase
+{
+    /// <summary>The preparation runs.</summary>
+    Preparing,
+
+    /// <summary>The running order is written; playout waits for <c>start_at</c>.</summary>
+    WaitingToAir,
+
+    /// <summary>Playout airs the programme.</summary>
+    Airing,
+}
+
+/// <summary>The programme that holds the gate and its phase.</summary>
+/// <param name="ProgrammeId">The programme.</param>
+/// <param name="Phase">Its phase.</param>
+internal sealed record ProgrammeGateHolder(string ProgrammeId, ProgrammePhase Phase);
+
 /// <summary>
 /// The programme gate: one programme at a time, from the start of its preparation to its end in playout. The
 /// scheduler and the development trigger take it; the preparation runner releases it when a run ends without a running order, and
@@ -23,11 +41,37 @@ internal sealed class ProgrammeGate : IDisposable
     /// <returns>A task that completes when the gate is taken.</returns>
     public Task TakeAsync(CancellationToken cancellationToken) => this._gate.WaitAsync(cancellationToken);
 
-    /// <summary>Releases the gate; a release of a free gate does nothing.</summary>
+    /// <summary>Gets the programme that holds the gate and its phase; null when no programme holds it.</summary>
+    public ProgrammeGateHolder? Current
+    {
+        get
+        {
+            lock (this._release)
+            {
+                return field;
+            }
+        }
+
+        private set;
+    }
+
+    /// <summary>Records the programme that holds the gate and its phase.</summary>
+    /// <param name="programmeId">The programme.</param>
+    /// <param name="phase">Its phase.</param>
+    public void Hold(string programmeId, ProgrammePhase phase)
+    {
+        lock (this._release)
+        {
+            this.Current = new ProgrammeGateHolder(programmeId, phase);
+        }
+    }
+
+    /// <summary>Releases the gate and clears its holder; a release of a free gate does nothing.</summary>
     public void Release()
     {
         lock (this._release)
         {
+            this.Current = null;
             if (this._gate.CurrentCount == 0)
             {
                 this._gate.Release();

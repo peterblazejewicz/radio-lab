@@ -12,30 +12,34 @@ namespace LabRadio.Director.Host.Playout;
 /// <param name="logger">The logger of skipped lines.</param>
 internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> logger)
 {
+    /// <summary>Gets every record, in file order.</summary>
+    /// <returns>The records.</returns>
+    public IReadOnlyList<AsRunEntry> Records() => JsonLines.Read<AsRunEntry>(paths.AsRun, logger);
+
     /// <summary>Gets the records of one programme, in file order.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>The records.</returns>
     public IReadOnlyList<AsRunEntry> RecordsOf(string programmeId) =>
-        [.. this.ReadAll().Where(r => r.ProgrammeId == programmeId)];
+        [.. this.Records().Where(r => r.ProgrammeId == programmeId)];
 
     /// <summary>Gets the programmes made terminal by a programme-level record.</summary>
     /// <returns>The programme ids.</returns>
     public IReadOnlySet<string> TerminalProgrammes() =>
-        this.ReadAll().Where(r => r.EntryIndex is null).Select(r => r.ProgrammeId).ToHashSet(StringComparer.Ordinal);
+        this.Records().Where(r => r.EntryIndex is null).Select(r => r.ProgrammeId).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Gets the ids of every programme with a record.</summary>
     /// <returns>The programme ids.</returns>
     public IReadOnlySet<string> ProgrammeIds() =>
-        this.ReadAll().Select(r => r.ProgrammeId).ToHashSet(StringComparer.Ordinal);
+        this.Records().Select(r => r.ProgrammeId).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Gets the item ids that any run played: the ref ids of <c>ended</c> <c>news_item</c> records with outcome <c>played</c>.</summary>
     /// <returns>The item ids.</returns>
-    public IReadOnlySet<string> PlayedItemIds() => Played(this.ReadAll(), EntryKind.NewsItem).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
+    public IReadOnlySet<string> PlayedItemIds() => Played(this.Records(), EntryKind.NewsItem).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Gets the aired item ids: the item ids that a scheduled programme played; a development run's plays do not count.</summary>
     /// <returns>The item ids.</returns>
     public IReadOnlySet<string> AiredItemIds() =>
-        Played(Scheduled(this.ReadAll()), EntryKind.NewsItem).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
+        Played(Scheduled(this.Records()), EntryKind.NewsItem).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Gets the aired episode ids: the ref ids of <c>ended</c> <c>episode</c> records with outcome <c>played</c> under scheduled
@@ -43,7 +47,7 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
     /// </summary>
     /// <returns>The episode ids.</returns>
     public IReadOnlySet<string> AiredEpisodeIds() =>
-        Played(Scheduled(this.ReadAll()), EntryKind.Episode).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
+        Played(Scheduled(this.Records()), EntryKind.Episode).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Gets the airings of each pair: the <c>ended</c> <c>pair_japanese</c> records with outcome <c>played</c>, per ref id. The English
@@ -53,7 +57,7 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
     /// <returns>The count per pair id; a pair with no airing is absent.</returns>
     public IReadOnlyDictionary<string, int> PairAirings(bool scheduledOnly)
     {
-        IEnumerable<AsRunEntry> records = this.ReadAll();
+        IEnumerable<AsRunEntry> records = this.Records();
         return Played(scheduledOnly ? Scheduled(records) : records, EntryKind.PairJapanese)
             .SelectMany(r => r.RefIds)
             .CountBy(id => id, StringComparer.Ordinal)
@@ -65,6 +69,4 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
 
     private static IEnumerable<AsRunEntry> Played(IEnumerable<AsRunEntry> records, EntryKind kind) =>
         records.Where(r => r.Event == AsRunEvent.Ended && r.Outcome == AsRunOutcome.Played && r.Kind == kind);
-
-    private IReadOnlyList<AsRunEntry> ReadAll() => JsonLines.Read<AsRunEntry>(paths.AsRun, logger);
 }

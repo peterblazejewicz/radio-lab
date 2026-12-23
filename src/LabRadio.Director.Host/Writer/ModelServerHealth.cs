@@ -55,6 +55,15 @@ internal sealed class ModelServerHealth(HttpClient http, IOptions<WriterSettings
         }
     }
 
+    /// <summary>Sends one health poll, which ends at <c>Writer:CallTimeout</c>.</summary>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>True when the server answered 200.</returns>
+    public Task<bool> ProbeOnceAsync(CancellationToken cancellationToken)
+    {
+        WriterSettings writer = settings.Value;
+        return this.ProbeAsync(new Uri(writer.BaseUrl, HealthPath), writer.ApiKey, writer.CallTimeout, cancellationToken);
+    }
+
     private async Task<bool> ProbeAsync(Uri health, string apiKey, TimeSpan timeout, CancellationToken cancellationToken)
     {
         using HttpRequestMessage request = new(HttpMethod.Get, health);

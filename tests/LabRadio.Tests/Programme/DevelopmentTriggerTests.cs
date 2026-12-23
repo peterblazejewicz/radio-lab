@@ -260,6 +260,7 @@ public sealed class DevelopmentTriggerTests
     /// <param name="address">The remote address, or null for none.</param>
     [Theory]
     [InlineData("192.0.2.10")]
+    [InlineData("192.0.2.1")]
     [InlineData(null)]
     public async Task PostPrepare_RemoteAddressNotLoopback_Gives403Async(string? address)
     {

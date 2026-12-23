@@ -157,6 +157,37 @@ public sealed class JsonLinesTests : IDisposable
         Assert.Empty(records);
     }
 
+    /// <summary>The counted read returns the records and the number of skipped lines: two for a file with two bad lines.</summary>
+    [Fact]
+    public void ReadCounted_TwoBadLines_ReturnsRecordsAndTwoSkipped()
+    {
+        // Arrange
+        string path = Path.Combine(this._folder, "records.jsonl");
+        File.WriteAllText(path, """{"item_id":"a","text":"b"}""" + "\nnot json\n" + """{"item_id":"c"}""" + "\n" + """{"item_id":"d","text":"e"}""" + "\n");
+
+        // Act
+        (IReadOnlyList<Brief> records, int skipped) = JsonLines.ReadCounted<Brief>(path, this.Logger());
+
+        // Assert
+        Assert.Equal([new Brief("a", "b"), new Brief("d", "e")], records);
+        Assert.Equal(2, skipped);
+    }
+
+    /// <summary>A missing file reads as no records and no skipped line.</summary>
+    [Fact]
+    public void ReadCounted_MissingFile_GivesNoRecordsAndZeroSkipped()
+    {
+        // Arrange
+        string path = Path.Combine(this._folder, "absent.jsonl");
+
+        // Act
+        (IReadOnlyList<Brief> records, int skipped) = JsonLines.ReadCounted<Brief>(path, this.Logger());
+
+        // Assert
+        Assert.Empty(records);
+        Assert.Equal(0, skipped);
+    }
+
     /// <summary>A whole-file write gives one JSON object and <c>\n</c> per record, in order, and leaves no temporary file.</summary>
     [Fact]
     public async Task WriteAllAsync_TwoRecords_WritesOneObjectAndNewLineEachAsync()

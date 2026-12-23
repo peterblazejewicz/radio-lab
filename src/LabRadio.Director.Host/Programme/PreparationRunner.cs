@@ -195,6 +195,7 @@ internal sealed class PreparationRunner : IHostedService
         using Activity? activity = DirectorApp.Source.StartActivity(ActivityName);
         activity?.SetTag(ProgrammeIdKey, programmeId);
         using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [ProgrammeIdKey] = programmeId });
+        this._gate.Hold(programmeId, ProgrammePhase.Preparing);
 
         // The backstop is set on every start; the stop token joins the caller's token and the host stop.
         using CancellationTokenSource backstop = new(this._settings.PreparationLead, this._time);
@@ -254,6 +255,8 @@ internal sealed class PreparationRunner : IHostedService
         }
         else if (outcome.Status == ProgrammeStatus.Written)
         {
+            // Set before the hand-over, so playout's own phases come after it.
+            this._gate.Hold(programmeId, ProgrammePhase.WaitingToAir);
             this._playout.Enqueue(programmeId);
         }
 

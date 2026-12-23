@@ -336,6 +336,94 @@ public sealed class DirectorSettingsTests : IDisposable
         await app.DisposeAsync();
     }
 
+    /// <summary>
+    /// Each refused bind-list entry stops start-up and names the key of the entry, never the value: a loopback, an unspecified or a
+    /// multicast address (IPv4, IPv6, or IPv4 mapped to IPv6), an IPv4 address not in dotted form, a host name, a repeat, or a gap in
+    /// the indices.
+    /// </summary>
+    /// <param name="first">Entry 0, or null for none.</param>
+    /// <param name="second">Entry 1, or null for none.</param>
+    /// <param name="third">Entry 2, or null for none.</param>
+    /// <param name="namedKey">The key the failure names.</param>
+    [Theory]
+    [InlineData("127.0.0.1", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("::", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("224.0.0.1", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("radio.example", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("239.255.255.255", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("ff02::1", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("::ffff:127.0.0.1", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("::ffff:0.0.0.0", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("::ffff:224.0.0.1", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("3221225994", null, null, "LabRadio:Director:BindAddresses:0")]
+    [InlineData("192.0.2.10", "192.0.2.10", null, "LabRadio:Director:BindAddresses:1")]
+    [InlineData("192.0.2.10", null, "192.0.2.11", "LabRadio:Director:BindAddresses:1")]
+    public async Task Start_EachRefusedBindEntry_StopsStartUpAndNamesEntryKeyAsync(string? first, string? second, string? third, string namedKey)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        string?[] entries = [first, second, third];
+        for (int index = 0; index < entries.Length; index++)
+        {
+            if (entries[index] is not null)
+            {
+                values["LabRadio:Director:BindAddresses:" + index] = entries[index];
+            }
+        }
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(namedKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(first!, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A bind list that is not a list of indices stops start-up and names the key, never the value: one value at the list key itself,
+    /// or an entry whose key is not an index.
+    /// </summary>
+    /// <param name="key">The key that is set.</param>
+    [Theory]
+    [InlineData("LabRadio:Director:BindAddresses")]
+    [InlineData("LabRadio:Director:BindAddresses:x")]
+    public async Task Start_BindListNotIndexed_StopsStartUpAndNamesKeyAsync(string key)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[key] = "192.0.2.10";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(key, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2.10", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>A documentation-range address is accepted and read as the one bind-list entry.</summary>
+    [Fact]
+    public async Task Start_OneBindAddress_IsAcceptedAndReadAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values["LabRadio:Director:BindAddresses:0"] = "192.0.2.10";
+        WebApplication app = Build(values);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal([IPAddress.Parse("192.0.2.10")], settings.BindAddresses);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
     /// <summary>A non-loopback bind address stops the real host builder before it serves.</summary>
     [Fact]
     public async Task Start_NonLoopbackBindAddress_StopsRealHostBuilderBeforeItServesAsync()

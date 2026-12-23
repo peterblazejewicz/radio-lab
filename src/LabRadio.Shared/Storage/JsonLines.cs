@@ -70,11 +70,19 @@ public static class JsonLines
     /// <param name="logger">The logger of the skipped-line count.</param>
     /// <returns>The records in file order; empty when the file does not exist.</returns>
     public static IReadOnlyList<T> Read<T>(string path, ILogger logger)
+        where T : class => ReadCounted<T>(path, logger).Records;
+
+    /// <summary>Reads every record as <see cref="Read{T}"/> does, and also returns the number of skipped lines.</summary>
+    /// <typeparam name="T">The record type.</typeparam>
+    /// <param name="path">The file path.</param>
+    /// <param name="logger">The logger of the skipped-line count.</param>
+    /// <returns>The records in file order and the skipped lines; empty and 0 when the file does not exist.</returns>
+    public static (IReadOnlyList<T> Records, int Skipped) ReadCounted<T>(string path, ILogger logger)
         where T : class
     {
         if (!File.Exists(path))
         {
-            return [];
+            return ([], 0);
         }
 
         List<T> records = [];
@@ -120,6 +128,6 @@ public static class JsonLines
             logger.LogWarning("{File}: skipped {Count} line(s) that do not parse.", Path.GetFileName(path), skipped);
         }
 
-        return records;
+        return (records, skipped);
     }
 }

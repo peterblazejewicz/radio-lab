@@ -92,6 +92,7 @@ internal sealed class PlayoutService : BackgroundService
         using Activity? activity = DirectorApp.Source.StartActivity(ActivityName);
         activity?.SetTag(PreparationRunner.ProgrammeIdKey, programmeId);
         using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [PreparationRunner.ProgrammeIdKey] = programmeId });
+        this._gate.Hold(programmeId, ProgrammePhase.WaitingToAir);
 
         RunningOrder? order = null;
         try
@@ -137,6 +138,8 @@ internal sealed class PlayoutService : BackgroundService
         {
             await Task.Delay(wait, this._time, stoppingToken).ConfigureAwait(false);
         }
+
+        this._gate.Hold(programmeId, ProgrammePhase.Airing);
 
         await new ProgrammeAir(this, order, records).RunAsync(stoppingToken).ConfigureAwait(false);
     }

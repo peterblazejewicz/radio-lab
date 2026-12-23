@@ -55,6 +55,9 @@ internal sealed class DirectorTestHost : IDisposable
     /// <summary>The placeholder node name of the speaker sink in the test configuration.</summary>
     public const string SinkName = "test.speaker-sink:0";
 
+    /// <summary>The LAN page sign-in token of the test configuration: 32 characters or more, unlike the control token.</summary>
+    public const string LanPageToken = "unit-test-lan-page-token-0123456789-abcdef";
+
     /// <summary>The feed id of entry 0 of the test feed list, the first news feed.</summary>
     public const string MainichiFeedId = "mainichi-en";
 
@@ -122,6 +125,11 @@ internal sealed class DirectorTestHost : IDisposable
         values[PlayoutSettings.SpeechGainKey] = "0";
         values[PlayoutSettings.TatoebaGainKey] = "-9";
         values[PlayoutSettings.PodcastGainKey] = "-9";
+        values[LanPageSettings.TokenKey] = LanPageToken;
+        values[LanPageSettings.CookieLifetimeKey] = "90.00:00:00";
+        values[LanPageSettings.SignInAttemptsKey] = "5";
+        values[LanPageSettings.SignInWindowKey] = "00:15:00";
+        values[McpSettings.HistoryMaxPageSizeKey] = "100";
         return values;
     }
 

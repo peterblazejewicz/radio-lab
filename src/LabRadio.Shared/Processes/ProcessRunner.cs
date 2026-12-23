@@ -100,6 +100,9 @@ public sealed class ProcessRunner : IProcessRunner
                 // The process exited between the cancellation and the kill.
             }
 
+            // The kill only starts the end of the process: the caller learns of the cancellation once the child has exited, so a
+            // stop that waits for this call leaves no player running. The wait has no time bound: the kill ends the process.
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
 

@@ -446,6 +446,53 @@ public sealed class FetchEtiquetteTests
         Assert.Equal([Robots, Feed, RedirectTarget], rig.Server.Requests.Select(r => r.Path));
     }
 
+    /// <summary>
+    /// After robots.txt and the feed, the host state holds the time of the last request (the fake clock's instant) and its outcome:
+    /// the feed status as three digits, or <c>transport_error</c> for a closed connection, never an exception type name.
+    /// </summary>
+    /// <param name="status">The feed status; ignored when <paramref name="abort"/>.</param>
+    /// <param name="abort">Whether the feed connection is closed with no response.</param>
+    /// <param name="expected">The stored outcome.</param>
+    [Theory]
+    [InlineData(200, false, "200")]
+    [InlineData(304, false, "304")]
+    [InlineData(503, false, "503")]
+    [InlineData(200, true, "transport_error")]
+    public async Task FetchFeedAsync_FeedAnswer_StoresLastRequestAndOutcomeAsync(int status, bool abort, string expected)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        FeedAnswer answer = abort ? new FeedAnswer(Abort: true) : status == 200 ? FeedAnswer.Feed() : FeedAnswer.Status(status);
+        rig.Server.Script(Feed, answer);
+
+        // Act
+        await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+
+        // Assert
+        FetchState state = await rig.StateAsync();
+        Assert.Equal(2, rig.Server.Requests.Count);
+        Assert.Equal(rig.Time.GetUtcNow(), state.LastRequestAt);
+        Assert.Equal(expected, state.LastOutcome);
+    }
+
+    /// <summary>A robots.txt request that ends the fetch stores its own time and outcome: 503, with no feed request.</summary>
+    [Fact]
+    public async Task FetchFeedAsync_RobotsServerError_StoresRobotsOutcomeAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        rig.Server.Script(Robots, FeedAnswer.Status(503));
+
+        // Act
+        await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+
+        // Assert
+        FetchState state = await rig.StateAsync();
+        Assert.Single(rig.Server.Requests);
+        Assert.Equal(rig.Time.GetUtcNow(), state.LastRequestAt);
+        Assert.Equal("503", state.LastOutcome);
+    }
+
     private static async Task SeedAsync(FeedRig rig, int requestCount, bool robotsFresh, DateOnly? requestDay = null, double feedFloor = 0)
     {
         RobotsCache? robots = robotsFresh ? new RobotsCache(s_start.AddHours(-1), RobotsStatus.Rules, FakeFeedServer.AllowAll) : null;

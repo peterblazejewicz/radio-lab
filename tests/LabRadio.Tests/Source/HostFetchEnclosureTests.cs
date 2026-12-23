@@ -490,6 +490,33 @@ public sealed class HostFetchEnclosureTests
 
 
     /// <summary>
+    /// The host state after a download holds the time of its last request and its outcome: <c>200</c> for an enclosure answered
+    /// whole, <c>redirect_refused</c> for a redirect to <c>http</c>; never an exception type name.
+    /// </summary>
+    /// <param name="refusedRedirect">True for an enclosure that redirects to <c>http</c>.</param>
+    /// <param name="expected">The stored outcome.</param>
+    [Theory]
+    [InlineData(false, "200")]
+    [InlineData(true, "redirect_refused")]
+    public async Task DownloadEnclosureAsync_Outcome_StoresLastRequestAndOutcomeAsync(bool refusedRedirect, string expected)
+    {
+        // Arrange
+        using EnclosureRig rig = await EnclosureRig.StartAsync();
+        if (refusedRedirect)
+        {
+            rig.Server.Script(Episode, ClipAnswer.Redirect(new Uri(rig.Server.HttpOrigin, Third).ToString()));
+        }
+
+        // Act
+        await rig.DownloadAsync(new Uri(rig.Server.Origin, Episode));
+
+        // Assert
+        FetchState state = await rig.StateAsync(rig.FeedHost);
+        Assert.Equal(rig.Time.GetUtcNow(), state.LastRequestAt);
+        Assert.Equal(expected, state.LastOutcome);
+    }
+
+    /// <summary>
     /// A <c>Retry-After</c> hold that an enclosure answer sets on a host shared with a feed holds the feed too: an attempt after the
     /// feed's next fetch time and inside the hold sends no request and is not due until the end of the hold.
     /// </summary>
