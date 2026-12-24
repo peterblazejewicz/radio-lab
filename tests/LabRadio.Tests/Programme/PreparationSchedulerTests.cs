@@ -36,7 +36,7 @@ public sealed class PreparationSchedulerTests
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."));
         await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(45), TestContext.Current.CancellationToken);
-        bool earlyCounter = File.Exists(CounterPath(rig));
+        bool earlyCounter = File.Exists(rig.CounterPath);
 
         // Act
         rig.Time.Advance(TimeSpan.FromMinutes(45));
@@ -47,7 +47,7 @@ public sealed class PreparationSchedulerTests
         RunningOrder? order = await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync(ProgrammeId, TestContext.Current.CancellationToken);
         Assert.NotNull(order);
         Assert.Equal((s_slot, s_hardOut), (order.StartAt, order.HardOutAt));
-        Assert.Equal("""{"programme_id":"2026-12-15","starts":1}""", await File.ReadAllTextAsync(CounterPath(rig), TestContext.Current.CancellationToken));
+        Assert.Equal("""{"programme_id":"2026-12-15","starts":1}""", await File.ReadAllTextAsync(rig.CounterPath, TestContext.Current.CancellationToken));
         Assert.Single(rig.Model.Requests);
     }
 
@@ -73,7 +73,7 @@ public sealed class PreparationSchedulerTests
         // Assert
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
         Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.MissedSlot, s_slot), (record.Kind, record.Outcome, record.Reason, record.ScheduledAt));
-        Assert.False(File.Exists(CounterPath(rig)));
+        Assert.False(File.Exists(rig.CounterPath));
         Assert.Equal(0, rig.Speech.CardRequests);
         Assert.Empty(rig.Model.Requests);
     }
@@ -103,7 +103,7 @@ public sealed class PreparationSchedulerTests
 
         // Act
         using ProgrammeRig rig = await StartAsync(start);
-        await Eventually.HoldsAsync(() => File.Exists(CounterPath(rig)));
+        await Eventually.HoldsAsync(() => File.Exists(rig.CounterPath));
 
         // Assert
         Assert.DoesNotContain(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId), r => r.Reason == AsRunReason.MissedSlot);
@@ -128,7 +128,7 @@ public sealed class PreparationSchedulerTests
         // Assert
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
         Assert.Equal(AsRunReason.PreparationTimeout, record.Reason);
-        Assert.False(File.Exists(CounterPath(rig)));
+        Assert.False(File.Exists(rig.CounterPath));
         Assert.Equal(0, rig.Speech.CardRequests);
         Assert.Empty(rig.Model.Requests);
     }
@@ -156,11 +156,11 @@ public sealed class PreparationSchedulerTests
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500));
         await rig.Time.WaitForTimerAsync(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
         await Eventually.HoldsAsync(() => rig.Host.Logs.Messages.Contains(WaitsForGate));
-        bool counterWhileAiring = File.Exists(CounterPath(rig));
+        bool counterWhileAiring = File.Exists(rig.CounterPath);
         int recordsWhileAiring = reader.RecordsOf("2026-12-15.1").Count;
         rig.Time.Advance(TimeSpan.FromMilliseconds(500));
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500));
-        await Eventually.HoldsAsync(() => File.Exists(CounterPath(rig)));
+        await Eventually.HoldsAsync(() => File.Exists(rig.CounterPath));
 
         // Assert
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
@@ -212,8 +212,6 @@ public sealed class PreparationSchedulerTests
                 configure?.Invoke(b);
             },
             now: now);
-
-    private static string CounterPath(ProgrammeRig rig) => Path.Combine(rig.Host.StateRoot, "programmes", ProgrammeId + ".preparation.json");
 
     /// <summary>
     /// Registered after the scheduler, so it stops first: waits for the scheduler's loop to end, which only the host stopping token

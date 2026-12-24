@@ -18,7 +18,7 @@ checkpoint and resume of the preparation), and a day with no fresh news airs the
 through a workflow switch; the restated podcast episode wording and the refactors carried from M4"
 
 Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio")
-2.9.20, §3.3 ("Ident and continuity", "Segment fallback"), §3.5 ("Playout", "Clocks", "Workflow
+2.9.21, §3.3 ("Ident and continuity", "Segment fallback"), §3.5 ("Playout", "Clocks", "Workflow
 shape", "Item routing", "Handoff records", "As-run log"), §5.2 (contract rules), §5.4
 (`SegmentResult`, `RunningOrder`, `AsRunEntry`, `EpisodeRecord`), §7.1 (`AddSwitch`, checkpoints),
 §8 (M5 row, "Budget"), §9.2 (K4, K5) and §12 ("Specification topics"). M5 builds on the M1
@@ -62,7 +62,7 @@ suspected defects, which go through the bug extension.
 - Q: Is speech readiness checked again on a resume? → A: no; the resumed run keeps the answer of its
   checkpoint (FR-010).
 - Q: What does the host do with a damaged checkpoint or one of another build? → A: it starts the run
-  from the beginning, as the one resume; the build is stored with the checkpoints (FR-011).
+  from the beginning, which counts as a start; the build is stored with the checkpoints (FR-011).
 - Q: What if a checkpoint cannot be written? → A: one log line; the preparation goes on (FR-007).
 - Q: When are checkpoints deleted? → A: when the programme has a `RunningOrder` or a programme-level
   record, and leftovers at start-up (FR-014).
@@ -79,7 +79,11 @@ suspected defects, which go through the bug extension.
   those of FR-009; the finished run is found only when a resume would start (FR-009).
 - Q: What is a duplicate record? → A: one that a reader sees twice; a repeated `GateResult` line
   with the same key is not one (FR-013).
-- Q: Does a stop for a deploy during the preparation use the one resume? → A: yes (FR-008).
+- Q: How often may an interrupted preparation start again? → A: four times: at most five starts per
+  `programme_id`, then `preparation_failed`. This replaces one resume (M1 FR-035) (FR-008, FR-009).
+- Q: Does a stop for a deploy during the preparation use a start? → A: yes (FR-008).
+- Q: What does a start count that cannot be read or parsed give? → A: four, so one more start
+  (FR-009).
 - Q: Is a speech host base URL with a path kept in every request or refused? → A: refused at
   start-up; the speech host is loopback only in v1 (FR-022).
 - Q: Which rule replaces the checks whose copies differ? → A: the rules of FR-022, and the settings
@@ -156,7 +160,7 @@ with those of an uninterrupted run.
    again, **Then** the news step does not run again and the running order holds its result.
 2. **Given** the host is killed inside a step, **When** the run resumes, **Then** that step runs
    again and no text is rendered twice, no episode is requested twice and the pairs are the same.
-3. **Given** the one resume of the programme is used, **When** the host starts again without a
+3. **Given** the five starts of the programme are used, **When** the host starts again without a
    running order, **Then** no run starts and the programme is skipped, reason `preparation_failed`.
 4. **Given** the restart comes too late for the lead and the shortest programme, **When** the host
    starts, **Then** no run starts and the programme is skipped, reason `missed_slot`.
@@ -223,15 +227,16 @@ As-run log and playout:
 
 Preparation:
 
-- Crash before the first checkpoint: the run starts from the beginning; it is the one resume.
-- Crash during the resumed run: the next start records `preparation_failed`.
+- Crash before the first checkpoint: the run starts from the beginning; this counts as a start.
+- Crash during a resumed run: the next start resumes again. A crash that always comes in the same step
+  ends the day after the fifth start, `preparation_failed`.
 - Crash after the running order is written: it exists, so nothing resumes and playout takes it.
 - Crash after the run has ended with nothing to air and before the programme-level record: the next
   start records `workflow_failed` (FR-008).
 - An exception that no step catches ends the preparation while the host runs on: the programme is
   skipped, `workflow_failed`, and a mute that belongs to it ends (FR-023).
 - The host is stopped for a deploy of a changed build during the preparation: the next start finds a
-  checkpoint of another build and starts from the beginning, as the one resume.
+  checkpoint of another build and starts from the beginning; this counts as a start.
 - Crash during the episode download: the enclosure URL counts as requested (M3 FR-010), so the
   resumed run takes the next eligible episode or omits the podcast.
 - Crash after the news step stored today's last good bulletin and before its checkpoint: the step
@@ -302,31 +307,32 @@ Checkpoint and resume of the preparation:
   checkpoint that cannot be written MUST be logged and MUST NOT stop or fail the preparation.
 - **FR-008**: When the host starts and finds the preparation of the day's programme unfinished, it
   MUST resume the run from its last checkpoint: completed steps MUST NOT run again. There MUST be at
-  most one resume per `programme_id`, counted in the state root before the resume; a restart after a
-  graceful stop counts too. When the last step was complete and no `RunningOrder` and no
-  programme-level record exist, the host MUST record the programme as skipped, `workflow_failed`,
-  without waiting for the backstop. This replaces the restart run of M1 FR-035. So that the
-  running-order step can resume, one edge from each of the two branches to `RunningOrderExecutor`
-  MUST replace the fan-in barrier of M3 FR-001; the step still builds once, when it holds the news,
-  the pairs and the podcast result.
+  most five starts per `programme_id`, the first one and four resumes, counted in the state root
+  before each start; a restart after a graceful stop counts too. When the last step was complete and
+  no `RunningOrder` and no programme-level record exist, the host MUST record the programme as
+  skipped, `workflow_failed`, without waiting for the backstop. This replaces the restart run of M1
+  FR-035. So that the running-order step can resume, one edge from each of the two branches to
+  `RunningOrderExecutor` MUST replace the fan-in barrier of M3 FR-001; the step still builds once,
+  when it holds the news, the pairs and the podcast result.
 - **FR-009**: Before a resume the host MUST check, in this order: a `RunningOrder` or a
   programme-level record exists → no resume and no new record; the backstop would fall later than M1
-  FR-033 allows → skipped, `missed_slot`; the resume is used → skipped, `preparation_failed`. The
+  FR-033 allows → skipped, `missed_slot`; the five starts are used → skipped, `preparation_failed`. A
+  start count that cannot be read or parsed MUST count as four, so one start is left. The
   check for a finished run (FR-008) comes after these.
 - **FR-010**: A resume MUST set the backstop again to now plus the preparation lead and MUST NOT
   move `start_at` or `hard_out_at`; a branch that runs again starts its budget again (lab-radio §3.5
   "Clocks"). The resumed run MUST use the speech readiness that its checkpoint holds (M1 FR-047).
 - **FR-011**: A start that finds no usable checkpoint of an unfinished run MUST run the preparation
-  from the beginning as the one resume. A checkpoint is not usable when it is damaged (it cannot be
+  from the beginning, which counts as a start. A checkpoint is not usable when it is damaged (it cannot be
   read, or the run cannot be restored from it) or when another build wrote it; the build MUST be
   stored with the checkpoints.
-- **FR-012**: Every step MUST be safe to run twice for one `programme_id` (lab-radio §5.2): (1) on a
-  resume, a writer request that the replay corpus answers MUST be answered from it, with no writer
-  call to the model server (the wait for the server's health before the first item does not change);
-  (2) `speak` and its download MUST reuse stored audio of the same text; (3) the pair choice MUST
-  give the same pairs in the same order (M2 FR-011); (4) an enclosure URL MUST be requested at most
-  once (M3 FR-010, FR-012); (5) the segment summary and the `RunningOrder` MUST be replaced as whole
-  files.
+- **FR-012**: Every step MUST be safe to run more than once for one `programme_id` (lab-radio §5.2):
+  (1) on a resume, a writer request that the replay corpus answers MUST be answered from it, with no
+  writer call to the model server (the wait for the server's health before the first item does not
+  change); (2) `speak` and its download MUST reuse stored audio of the same text; (3) the pair
+  choice MUST give the same pairs in the same order (M2 FR-011); (4) an enclosure URL MUST be
+  requested at most once (M3 FR-010, FR-012); (5) the segment summary and the `RunningOrder` MUST be
+  replaced as whole files.
 - **FR-013**: A resumed run MUST give no duplicate record: one result per segment slot, one
   `RunningOrder`, at most one programme-level record, and one `GateResult` per (`programme_id`,
   `item_id`) for every reader (M1 FR-017).
@@ -416,8 +422,8 @@ Changes to earlier requirements:
 - **Checkpoint** (new): the state of one preparation at the end of a workflow step: `programme_id`,
   the handoff records under way, the run's `start_at`, `hard_out_at` and speech readiness, and the
   build that wrote it. In the state root, no secret, deleted under FR-014.
-- **Resume count** (changed): the start count per `programme_id` of M1 FR-035; its second start is
-  the one resume.
+- **Start count** (changed): the start count per `programme_id` of M1 FR-035; at most five, and each
+  start after the first one is a resume.
 - **Last-good-bulletin loader** (new): the workflow step on the default case of the news switch,
   with a budget of its own.
 - **SegmentResult** (unchanged fields): from the news executor ready or omitted; from the loader
@@ -454,18 +460,21 @@ Changes to earlier requirements:
   eligible episode or none, FR-012) and 0 duplicate records (FR-013), and no step with a checkpoint
   runs again: 5 of 5.
 - **SC-004**: pass: the resume cases pass, each with its own test: no resume with (1) a
-  `RunningOrder`, (2) a programme-level record; (3) `missed_slot`; (4) `preparation_failed` after a
-  used resume; (5) a kill right after the count and before the run uses the resume; (6) the backstop
-  is set again and gives `preparation_timeout`; (7) `start_at` and `hard_out_at` do not move; (8) a
-  branch that runs again starts its budget again; a start from the beginning with (9) no checkpoint,
-  (10) a damaged one, (11) one of another build; (12) the speech readiness of the checkpoint is
-  used; (13) a SIGTERM during the preparation resumes; (14) a finished run with nothing to air and
-  no record gives `workflow_failed` with no wait; (15) a checkpoint that cannot be written is logged
-  and the preparation gives the same `RunningOrder`; (16) a killed development run is not resumed
-  and its leftovers are deleted; (17) the checkpoints hold none of the configured secrets; (18)
-  checkpoints are deleted under FR-014; (19) a resume and a refusal each give one log line with the
-  `programme_id`, the refusal with its reason; (20) the resumed run is one trace of its own with the
-  same `programme_id`: 20 of 20.
+  `RunningOrder`, (2) a programme-level record; (3) `missed_slot`; (4) the fifth start runs, the
+  sixth gives `preparation_failed`; (5) a kill right after the count and before the run uses a
+  start; (6) the backstop is set again and gives `preparation_timeout`; (7) `start_at` and
+  `hard_out_at` do not move; (8) a branch that runs again starts its budget again; a start from the
+  beginning with (9) no checkpoint, (10) a damaged one, (11) one of another build; (12) the speech
+  readiness of the checkpoint is used; (13) a SIGTERM during the preparation resumes; (14) a
+  finished run with nothing to air and no record gives `workflow_failed` with no wait; (15) a
+  checkpoint that cannot be written is logged and the preparation gives the same `RunningOrder`;
+  (16) a killed development run is not resumed and its leftovers are deleted; (17) the checkpoints
+  hold none of the configured secrets; (18) checkpoints are deleted under FR-014; (19) a resume and
+  a refusal each give one log line with the `programme_id`, the refusal with its reason; (20) the
+  resumed run is one trace of its own with the same `programme_id`; (21) two kills in one
+  preparation, in the same step and in two different ones, give the result of an uninterrupted run
+  (after a kill in the podcast download with the exception of SC-003) and no duplicate record; (22)
+  a start count that cannot be read or parsed leaves one start: 22 of 22.
 - **SC-005**: pass: each step of FR-012 run twice for one `programme_id` gives the result of one
   run: (1) 0 more model calls for recorded requests; (2) 0 more renders and downloads of stored
   audio; (3) the same pairs in the same order; (4) at most one request per enclosure URL, a kill
@@ -515,7 +524,7 @@ Changes to earlier requirements:
   checked by SC-011.
 - The podcast wording (FR-019, FR-020) is built and tested; M5 adds one task that maps the cases of
   SC-007 and SC-008 to their tests.
-- Build order: FR-001, then `started` records, resume, news routing, podcast wording, refactors.
+- Build order: FR-001, then `started` records, resume, podcast wording, refactors, news routing.
 - Contingency cut (lab-radio §8 "Budget"): the news routing. Then User Story 3, FR-016 to FR-018 and
   SC-006 fall away, and the news executor keeps its own fallback (M1 FR-022, FR-024). Refactor
   groups that do not fit go to the exit record for the next milestone.

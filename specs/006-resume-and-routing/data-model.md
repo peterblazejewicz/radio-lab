@@ -86,22 +86,22 @@ MAF Workflows assembly, joined. Compared for equality only.
 
 ## Preparation (changed; `PreparationRunner`)
 
-`starts` in `programmes/<programme_id>.preparation.json` (M1) keeps its form; its second start is
-the one resume. "Usable" = readable, of the present build and accepted by the workflow.
+`starts` in `programmes/<programme_id>.preparation.json` (M1) keeps its form; it goes up to 5, and each
+start after the first one is a resume. A file that cannot be read or parsed counts as 4. "Usable" = readable, of the present build and accepted by the workflow.
 
 | Running order or programme-level record | Slot | `starts` | Newest checkpoint | Decision | `starts` after |
 |---|---|---|---|---|---|
 | exists | any | any | any | nothing starts; no record | same |
 | none | too late | any | any | `missed_slot` | same |
-| none | in time | 2, or unreadable | any | `preparation_failed` | same |
+| none | in time | 5 | any | `preparation_failed` | same |
 | none | in time | 0 | any (deleted) | first start, from the beginning | 1 |
-| none | in time | 1 | usable, finished | `workflow_failed` | same |
-| none | in time | 1 | usable, not finished | resume | 2 |
-| none | in time | 1 | none, damaged or of another build | from the beginning, as the one resume | 2 |
+| none | in time | 1 to 4 | usable, finished | `workflow_failed` | same |
+| none | in time | 1 to 4 | usable, not finished | resume | + 1 |
+| none | in time | 1 to 4 | none, damaged or of another build | from the beginning, as a resume | + 1 |
 
 What a run carries, by how it starts:
 
-| | First start | Resume | From the beginning, as the one resume |
+| | First start | Resume | From the beginning, as a resume |
 |---|---|---|---|
 | Workflow object | new | new | new |
 | `start_at`, `hard_out_at` | from the clock | from the checkpoint | from the clock (the same values) |

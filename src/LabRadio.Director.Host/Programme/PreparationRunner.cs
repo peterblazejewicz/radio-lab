@@ -153,7 +153,7 @@ internal sealed class PreparationRunner : IHostedService
     /// running order or a programme-level record starts nothing; a slot too late for the minimum length records <c>missed_slot</c>; a
     /// counter at <see cref="PreparationCounter.MaxStarts"/> records <c>preparation_failed</c>; a counted start whose newest usable
     /// checkpoint is that of a finished run records <c>workflow_failed</c>. Else the start is counted and one run starts: the first one
-    /// from the beginning, the second one from the newest usable checkpoint, or from the beginning when there is none.
+    /// from the beginning, each later one from the newest usable checkpoint, or from the beginning when there is none.
     /// </summary>
     /// <param name="localDay">The local on-air day.</param>
     /// <param name="cancellationToken">The scheduler's token.</param>

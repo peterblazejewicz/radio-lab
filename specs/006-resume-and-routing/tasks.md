@@ -40,7 +40,7 @@ changes with the code; no lab value in a tracked file (AGENTS.md 3, 4, 9); fixtu
 one entry", "What a run carries", "How a run ends" and "News result" are cited by their quoted names.
 `refactor-map.md` prefixes: `C`, `SH`, `SD`, `D`, `I`, `S`, `T`, `TS`.
 
-**Counted cases**: each counted case of SC-001 (16), SC-002 (12), SC-003 (5), SC-004 (20), SC-005
+**Counted cases**: each counted case of SC-001 (16), SC-002 (12), SC-003 (5), SC-004 (22), SC-005
 (5), SC-006 (7) and SC-010 (9) has its own test (a test method or a Theory row) and is named in
 exactly one test task as "SC-0nn case n (label)". The cases of SC-010 are the nine rows of
 refactor-map.md "Tests of SC-010", in order. SC-007 (9) and SC-008 (15) are built (T002).
@@ -156,7 +156,7 @@ ident and skips the units behind a cut entry.
 
 ## Phase 3: User Story 2 - An interrupted preparation continues (Priority: P2)
 
-**Goal**: checkpoints per superstep, one resume per programme, the finished run, the exception
+**Goal**: checkpoints per superstep, one resume per programme (five starts from Phase 3b), the finished run, the exception
 record, the writer on the resume, the deletion and the log lines (FR-007 to FR-015, FR-023;
 research.md R7 to R17, R21, R22).
 
@@ -184,7 +184,7 @@ research.md R7 to R17, R21, R22).
 ### Part D: the runner
 
 - [X] T036 [P] [US2] SC-003 case 1 (kill in the news step), case 2 (just after the checkpoint of the news step), case 3 (in the pairs executor), case 4 (in the podcast download) and case 5 (in the running-order build) in a new `tests/LabRadio.Tests/Programme/KillAndResumeTests.cs`: each step is held as in the table of research.md R21, and a held budget gets a value that no other timer has; then `PrepareScheduledAsync` runs on the second host. One assert helper: an outcome arrives; one `RunningOrder` with the entries of an uninterrupted run on its own root (case 4: except the podcast unit, which is the next eligible episode or none); one result per slot, 0 duplicate records, one latest `GateResult` per item; the log line of a resume; no executor whose superstep has a checkpoint runs again, from the executor activities, not from request counts (depends on T033, T034, T035) (FR-007, FR-008, FR-013)
-- [X] T037 [P] [US2] SC-004 case 1 (a `RunningOrder` exists), case 2 (a programme-level record exists), case 3 (`missed_slot`), case 4 (`preparation_failed` after a used resume), case 5 (a kill right after the count) and case 14 (a finished run gives `workflow_failed` with no wait) in a new `tests/LabRadio.Tests/Programme/ResumeTests.cs`, each state made as in research.md R22 beside a real checkpoint: (1, 2) no run and no new record; (3) also with a finished checkpoint; (4) `starts` 2 after a resume that was killed; (5) `starts` 2 and a checkpoint of the first run; (14) `starts` 1, the workflow run to its end without the runner, `starts` unchanged, the clock not moved (depends on T033, T035) (FR-008, FR-009)
+- [X] T037 [P] [US2] SC-004 case 1 (a `RunningOrder` exists), case 2 (a programme-level record exists), case 3 (`missed_slot`), case 4 (`preparation_failed` after a used resume), case 5 (a kill right after the count) and case 14 (a finished run gives `workflow_failed` with no wait) in a new `tests/LabRadio.Tests/Programme/ResumeTests.cs`, each state made as in research.md R22 beside a real checkpoint: (1, 2) no run and no new record; (3) also with a finished checkpoint; (4) `starts` 2 after a resume that was killed; (5) `starts` 2 and a checkpoint of the first run; (14) `starts` 1, the workflow run to its end without the runner, `starts` unchanged, the clock not moved (depends on T033, T035); cases 4 and 5 are replaced by T139 (FR-008, FR-009)
 - [X] T038 [US2] SC-004 case 6 (the backstop is set again: `preparation_timeout`), case 7 (`start_at` and `hard_out_at` do not move), case 8 (a branch that runs again starts its budget again), case 12 (the speech readiness of the checkpoint is used) and case 13 (a SIGTERM during the preparation resumes) in `tests/LabRadio.Tests/Programme/ResumeTests.cs`: (6, 8) the resumed branch hangs and the clock of the second host moves past the limit; (7) the second host starts after `start_at`; (12) killed with speech down, resumed with speech up, the news reason stays `speech_unavailable`; (13) `DirectorTestHost.StopAsync`, then a host on a copy: resumed, `starts` 2 (research.md R22) (depends on T037) (FR-008, FR-010)
 - [X] T039 [US2] SC-004 case 9 (start from the beginning with no checkpoint), case 10 (with a damaged one), case 11 (with one of another build) and case 15 (a checkpoint that cannot be written) in `tests/LabRadio.Tests/Programme/ResumeTests.cs`: (9 to 11) `starts` 2, `select` runs again, the outcome is the `RunningOrder` of an uninterrupted run; (10) also a file that parses and that the package refuses to restore; (15) a file at the path of the programme's checkpoint folder: logged, the same `RunningOrder` as with checkpoints (research.md R12, R22) (depends on T038) (FR-007, FR-011)
 - [X] T040 [P] [US2] SC-010 case 8 (the preparation throws while the host runs on) and case 9 (the host stops during the preparation) in `tests/LabRadio.Tests/Programme/PreparationRunnerTests.cs`: (8) a scheduled day whose start count cannot be written (a folder at its path), so the runner throws before the run is open: one record `skipped`, `workflow_failed`, written before the gate is released, and a mute of that programme ends; a development row beside it; (9) no such record (passes when written) (research.md R13) (depends on T028) (FR-023)
@@ -202,7 +202,7 @@ research.md R7 to R17, R21, R22).
 
 ### Part F: deletion, logs, trace and secrets
 
-- [X] T049 [US2] SC-004 case 16 (a killed development run is not resumed and its leftovers are deleted) and case 18 (checkpoints are deleted) in `tests/LabRadio.Tests/Programme/ResumeTests.cs`: (16) the next development run takes the same id with an empty folder; (18) no folder after a written order and after each programme-level record (skip, error event, backstop, `missed_slot`, `preparation_failed`, finished run, exception); at start-up every folder goes except that of the scheduled programme of the present or the next local day with no order, no programme-level record and an unused resume; a graceful stop deletes nothing; a deletion that fails is logged and stops neither the start nor the run (contracts/state-root.md "Who deletes it"; research.md R14) (depends on T046) (FR-014, FR-015)
+- [X] T049 [US2] SC-004 case 16 (a killed development run is not resumed and its leftovers are deleted) and case 18 (checkpoints are deleted) in `tests/LabRadio.Tests/Programme/ResumeTests.cs`: (16) the next development run takes the same id with an empty folder; (18) no folder after a written order and after each programme-level record (skip, error event, backstop, `missed_slot`, `preparation_failed`, finished run, exception); at start-up every folder goes except that of the scheduled programme of the present or the next local day with no order, no programme-level record and a start left; a graceful stop deletes nothing; a deletion that fails is logged and stops neither the start nor the run (contracts/state-root.md "Who deletes it"; research.md R14) (depends on T046) (FR-014, FR-015)
 - [X] T050 [US2] SC-004 case 17 (no configured secret in a checkpoint), case 19 (one log line per resume and per refusal) and case 20 (the resumed run is one trace of its own with the same `programme_id`) in `tests/LabRadio.Tests/Programme/ResumeTests.cs`: (17) a recognisable value in every configured secret, a scan of every checkpoint file of a run (passes when written); (19) a Theory over the eight refusal reasons of research.md R17 as literals and one resume, each line with the `programme_id`; (20) one root `prepare_programme` for the resumed run (passes when written), read with the activity listener of `Telemetry/ProgrammeTraceTests` (depends on T049) (FR-014, FR-015)
 - [X] T051 [US2] Deletion in `src/LabRadio.Director.Host/Programme/PreparationRunner.cs`: the folder of the id after its order or programme-level record is written, on every path that writes one, before the first start of an id (scheduled or development) and before a run from the beginning; in `StartAsync` every folder that can no longer resume. Traps: a host stop deletes nothing; a failed deletion is contained and logged; a file can sit at the folder path (T039 case 15). T049 passes (data-model.md "How a run ends"; research.md R14) (depends on T044) (FR-014, FR-015)
 - [X] T052 [US2] Refusal lines in `PreparationRunner`: one line per refusal with the `programme_id` and its reason (`running_order_exists`, `programme_ended`, `missed_slot`, `preparation_failed`, `workflow_failed`, `no_checkpoint`, `checkpoint_damaged` with the exception type, `other_build`), one declaration each; never checkpoint content. Trap: search first, three of the reasons are present as-run reasons (`exists: AsRunReason`; the other five are `new`). T050 passes (research.md R17) (depends on T051) (FR-015)
@@ -210,7 +210,30 @@ research.md R7 to R17, R21, R22).
 - [X] T054 [US2] Review gate of US2: the `phase-reviewer` agent reviews the US2 diff once, against its tasks in `specs/006-resume-and-routing/tasks.md`, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then T053 runs again (constitution "Review gate for a phase")
 - [X] T055 [US2] Commit of US2: `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected, no checkpoint file); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
 
-**Checkpoint**: SC-001 16 of 16, SC-003 5 of 5, SC-004 20 of 20, SC-005 5 of 5, SC-010 2 of 9
+**Checkpoint**: SC-001 16 of 16, SC-003 5 of 5, SC-004 18 of 22 (4, 5, 21 and 22 by Phase 3b), SC-005 5 of 5, SC-010 2 of 9
+
+---
+
+## Phase 3b: User Story 2 - Up to five starts of one preparation (Priority: P2)
+
+**Goal**: a preparation that is interrupted more than once goes on: at most five starts per
+`programme_id` in place of two (FR-008, FR-009, FR-012; research.md R12). It replaces the limit that
+T037 (cases 4 and 5) and T043 built.
+
+**Independent Test**: as Phase 3, SC-004 cases 4, 5, 21 and 22.
+
+### Tests (write first, must fail) ⚠️
+
+- [X] T139 [US2] SC-004 case 4 (count 4: the run starts and the count is 5; count 5: `preparation_failed`, no run), case 5 (a kill right after the count uses a start), case 21 (two kills in one preparation, once twice in the news step and once in the news step and then in the podcast download, there with the podcast exception of SC-003: one `RunningOrder`, no step with a checkpoint runs again, the request counts of FR-012, no duplicate record) and case 22 (a count file that cannot be parsed, and one without `starts`: one run, then the count is 5; one that cannot be read: the count is 4) in `tests/LabRadio.Tests/Programme/ResumeTests.cs`, `KillAndResumeTests.cs` and `PreparationCounterTests.cs`; the start-up deletion keeps the checkpoints at count 4 and deletes them at 5. The changed expectations are those of the former limit, no other (FR-008, FR-009, FR-012, FR-014)
+
+### Implementation
+
+- [X] T140 [US2] `MaxStarts` = 5 in `src/LabRadio.Director.Host/Programme/PreparationCounter.cs`; a file that cannot be read (`IOException`, `UnauthorizedAccessException`) or parsed gives one less than the maximum, and its log line says so; the doc comments of the class and of `src/LabRadio.Director.Host/Programme/PreparationRunner.cs` follow. Traps: `StartAsync` of the runner reads the same count for the deletion; a count that cannot be written still ends the day `workflow_failed` (SC-010 case 8). T139 passes (depends on T139) (FR-008, FR-009)
+- [X] T141 [US2] Delivery gate of Phase 3b: `scripts/verify.sh` passes (Release build with the format verify and 0 warnings, `dotnet test`, `reuse lint`; AGENTS.md A.4, A.7)
+- [X] T142 [US2] Review gate of Phase 3b: the `phase-reviewer` agent reviews the diff of Phase 3b once, against its tasks in `specs/006-resume-and-routing/tasks.md`, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then T141 runs again (constitution "Review gate for a phase")
+- [X] T143 [US2] Commit of Phase 3b: `THIRD-PARTY-NOTICES.md` is complete (AGENTS.md L.7); stage by explicit path (`git status --short` shows nothing unexpected); message by AGENTS.md 8.7; the hook `.githooks/pre-commit` runs; never push (constitution "Delivery cadence", AGENTS.md A.1, rule 8)
+
+**Checkpoint**: SC-004 22 of 22
 
 ---
 
@@ -223,7 +246,7 @@ contingency cut.
 **Independent Test**: the programme workflow on fixed fakes; three characterisation tests that do
 not change with the switch (quickstart.md §2, US3 row).
 
-- [ ] T056 [US3] Contingency-cut decision (stop): only after T055 with SC-001 16 of 16 and SC-003 5 of 5; compare the sessions used with the M5 plan of 2 (range 2–3, lab-radio §8 "Budget"); the project decides keep or cut; record the decision and its UTC date in the implement report for T126; on a cut mark T057 to T065 not needed
+- [X] T056 [US3] Contingency-cut decision (stop): only after T055 with SC-001 16 of 16 and SC-003 5 of 5; compare the sessions used with the M5 plan of 2 (range 2–3, lab-radio §8 "Budget"); the project decides keep or cut; record the decision and its UTC date in the implement report for T126; on a cut mark T057 to T065 not needed
 - [ ] T057 [US3] (cut) SC-006 case 1 (a ready day), case 2 (a fallback day) and case 3 (an omitted day) in a new `tests/LabRadio.Tests/Workflow/NewsRoutingTests.cs`: characterisation tests on the present graph, green before any other edit of this phase and unchanged by it: the whole `RunningOrder` and segment summary as expected values on fixed fakes; exactly one news result at each of the three consumers, counted from the executor events and the messages of the run (research.md R19) (FR-016, FR-018)
 - [ ] T058 [US3] (cut) SC-006 case 4 (an error in the loader), case 5 (a kill in the loader step, then a resume) and case 6 (the loader's budget ends) in `tests/LabRadio.Tests/Workflow/NewsRoutingTests.cs`: (4, 6) one omitted result per consumer with the reason of the news failure and one log line; (5) held on the loader's budget timer (T034), resumed on the second host (T035): one result per consumer; the run's own cancellation gives no result (research.md R18, R21) (depends on T057) (FR-016, FR-017)
 - [ ] T059 [P] [US3] (cut) SC-006 case 7 (a lead that does not cover the loader's budget stops start-up) in `tests/LabRadio.Tests/Director/ProgrammeSettingsTests.cs`: a lead equal to news + loader + the larger branch + running order: exit 78, the message names every key of the rule; outside the count the key missing, `00:00:00` and `00:01:01` are refused, `00:00:01` and `00:01:00` accepted (contracts/configuration.md) (FR-017)
@@ -357,11 +380,11 @@ literal of T107.
 "Implementation order" step 7).
 
 - [ ] T113 [P] The two M4 texts of refactor-map.md, last section: `specs/005-mcp-station-controls/research.md` R11, "Rendering" bullet, and T088 of `specs/005-mcp-station-controls/tasks.md` name the range-limited encoder of `PageRenderer` and its ranges in place of `HtmlEncoder.Default`; pass: 2 of 2 and no other line of the two files changes (SC-009) (FR-021)
-- [ ] T114 [P] `deploy/README.md`, a new M5 section: the loader's budget key in the environment file and the lead rule checked with its value before the update (not under the cut); the settings that M5 refuses (contracts/configuration.md "Changed checks"), to check in every host's environment file before the update; `checkpoints/`: who writes and deletes it, and that it may be deleted while the director is stopped; deploy outside the time between the lead and the sign-off, because a stop uses the one resume; change the slot settings only with no unfinished preparation; roll back to M4 only after the day's hard out (plan.md "Risks"; contracts/state-root.md) (FR-008, FR-014, FR-017)
+- [ ] T114 [P] `deploy/README.md`, a new M5 section: the loader's budget key in the environment file and the lead rule checked with its value before the update (not under the cut); the settings that M5 refuses (contracts/configuration.md "Changed checks"), to check in every host's environment file before the update; `checkpoints/`: who writes and deletes it, and that it may be deleted while the director is stopped; deploy outside the time between the lead and the sign-off, because a stop uses one of the five starts; change the slot settings only with no unfinished preparation; roll back to M4 only after the day's hard out (plan.md "Risks"; contracts/state-root.md) (FR-008, FR-014, FR-017)
 - [ ] T115 [P] Compare `specs/006-resume-and-routing/contracts/*.md`, data-model.md and the filters of quickstart.md §2 with the code constants, file forms and test class names; list any drift in the implement report for a Spec Kit amendment (AGENTS.md A.1); edit no specification file (FR-024)
 - [ ] T116 [P] SC-009, test diff: `git diff <spec-commit>..HEAD -- tests/`: each changed expectation of an M0 to M4 test belongs to a row of plan.md "Changed expectations" or to an input of refactor-map.md "Behaviour"; list the changed tests with their requirement in the implement report; pass: 0 others; 3 of 3 named refactors and 7 of 7 groups done or listed as carried (FR-021, FR-024)
 - [ ] T117 [P] Licences: `THIRD-PARTY-NOTICES.md` has no new package row and the changed OpenTelemetry row of T069 (research.md R1); `REUSE.toml` covers every new file; no checkpoint, WAV or state-root file is tracked (`git ls-files | grep -E "\.wav$|(^|/)checkpoints/"` prints nothing) (AGENTS.md L.7)
-- [ ] T118 Full validation, quickstart.md §1 and §2: `bash scripts/verify.sh` passes with no board, audio device, model server or network; the passed count is that of T001 plus the new tests; each filter of §2 runs at least one test; the counted totals hold: SC-001 16, SC-002 12, SC-003 5, SC-004 20, SC-005 5, SC-006 7 (absent under the cut), SC-007 9, SC-008 15, SC-010 9 (SC-009)
+- [ ] T118 Full validation, quickstart.md §1 and §2: `bash scripts/verify.sh` passes with no board, audio device, model server or network; the passed count is that of T001 plus the new tests; each filter of §2 runs at least one test; the counted totals hold: SC-001 16, SC-002 12, SC-003 5, SC-004 22, SC-005 5, SC-006 7 (absent under the cut), SC-007 9, SC-008 15, SC-010 9 (SC-009)
 - [ ] T119 Workstation check (stop), optional by quickstart.md §3: the director with replays only, its process ended while a checkpoint exists and no running order does, then started again; pass: one resume line, one `RunningOrder`, no checkpoint folder left, a second `prepare_programme` with the same `programme_id` and no `Select` step; when not run, the implement report says so (FR-008, FR-015)
 - [ ] T120 Delivery gate of Polish: `scripts/verify.sh` passes (Release build with the format verify and 0 warnings, `dotnet test`, `reuse lint`; AGENTS.md A.4, A.7)
 - [ ] T121 Review gate of Polish: the `phase-reviewer` agent reviews the Polish diff once, against its tasks in `specs/006-resume-and-routing/tasks.md`, the spec and contract sections they cite and the constitution; each finding is fixed, recorded as a task, or rejected with a one-line reason in the implement report; then T120 runs again (constitution "Review gate for a phase")
@@ -397,8 +420,10 @@ token, feed text or private project name (rules 3 to 7); no raw log or sample fi
 
 - Phase 1 blocks everything: the ended rule (T004) exists before any `started` record (T020).
 - US1 needs Phase 1; Phase 2b needs Phase 2. US2 needs US1 for SC-001 case 1 (T041) and `StateRootCopy` (T010).
-- US3 needs the commit of US2 (T055) and the decision T056.
-- The refactor batches run after the stories, in the order 1, 2, 3, 5, 4, 6, 7: batch 3 needs 1 and
+- Phase 3b needs the commit of US2 (T055).
+- US3 needs the decision T056 and, decided 2026-12-24, the commits of the refactor batches: its phase
+  runs after batch 7, so that the reviewed batches stay as they are.
+- The refactor batches run after Phase 3b, in the order 1, 2, 3, 5, 4, 6, 7: batch 3 needs 1 and
   2, batch 5 needs 1, batch 4 needs 3 and 5, batches 6 and 7 need all before them (refactor-map.md
   "Order and overlap"). Under time pressure a batch is carried whole and listed in T126.
 - Polish needs every batch that runs; Exit needs the commit T122.
@@ -421,6 +446,7 @@ tasks run alone.
 | US1, code | T018 → T019 → T020 → T021 → T022, one worker; T023 beside T021 and T022 | `PlayoutService.cs`, `MuteToolTests.cs` |
 | US2, after T028 | store tests T029 → T030 → T031; store T032 → T033; T034; T035; exception tests T040; writer T045 → T047 | `CheckpointStoreTests.cs`, `DirectorApp.cs` (T028, T033) |
 | US2, after T033 to T035 | T036; `ResumeTests` T037 → T038 → T039 → T046 → T049 → T050; T041; runner T042 → T043 → T044 → T051 → T052; T048 after T043 and T047 | `ResumeTests.cs`, `PreparationRunner.cs`, `ProgrammeWorkflow.cs` (T027, T028, T048), `ProgrammeRig.cs` (T035, T048) |
+| US2, Phase 3b | T139 → T140, one worker | `ResumeTests.cs`, `PreparationCounter.cs` |
 | US3 | T057 → T058; T059 → T060 → T061 → T062 | `NewsRoutingTests.cs`, `ProgrammeWorkflow.cs` |
 | Batches 1 and 2 | T066, T067, T068, then T069 → T070 → T071; beside them T075 → T076 → T077 → T078 | `WallClockDeadlineScanTests.cs` (batch 2) |
 | Batches 3 and 5 | T082 → T083, then T084, T085; beside them T089 → T090 | none shared |
@@ -436,12 +462,13 @@ batch in the working tree.
 1. **MVP**: Phases 1, 2 and 2b. Stop and validate: SC-001 15 of 16, SC-002 12 of 12.
 2. **US2**: the graph change first, alone, so that a failure there is not mixed with the store; then
    the store, the runner, the writer, the deletion and the logs. Stop and validate SC-003.
-3. **US3**: only when T056 keeps it; the characterisation tests are green before the switch.
-4. **Refactors**: one batch, one commit; a batch that does not fit is carried, never half done.
+3. **Refactors**: one batch, one commit; a batch that does not fit is carried, never half done.
+4. **US3**: only when T056 keeps it, after the batches; the characterisation tests are green before
+   the switch.
 5. **Polish, then Exit**: the committed build goes to the board; the exit record closes M5.
 
-Commits, each after `scripts/verify.sh` and the phase review: T009, T026, T138, T055, T065 (unless cut),
-T074, T081, T088, T093, T101, T106, T112, T122, T130. Never pushed.
+Commits, each after `scripts/verify.sh` and the phase review: T009, T026, T138, T055, T143,
+T074, T081, T088, T093, T101, T106, T112, T065 (unless cut), T122, T130. Never pushed.
 
 ## Traceability
 
@@ -452,11 +479,11 @@ T074, T081, T088, T093, T101, T106, T112, T122, T130. Never pushed.
 | FR-004 (restart rules) | T015, T016, T017, T022, T125, T131, T132, T133, T134 |
 | FR-005, FR-006 (records, readers, version 2) | T010, T011, T012, T013, T014, T018, T019, T020, T023, T131, T133 |
 | FR-007 (checkpoint per superstep) | T029, T031, T033, T036, T039, T042, T124 |
-| FR-008, FR-009 (one resume, checks before it) | T027, T028, T030, T034, T035, T036, T037, T038, T041, T043, T114, T119, T124 |
+| FR-008, FR-009 (up to five starts, checks before each) | T027, T028, T030, T034, T035, T036, T037, T038, T041, T043, T114, T119, T124, T139, T140 |
 | FR-010 (backstop, times, readiness) | T038, T041, T043 |
 | FR-011 (no usable checkpoint, build) | T029, T030, T032, T033, T039, T043 |
-| FR-012, FR-013 (steps run twice, no duplicate) | T036, T045, T046, T047, T048 |
-| FR-014, FR-015 (secrets, deletion, logs, trace) | T033, T042, T049, T050, T051, T052, T114, T119 |
+| FR-012, FR-013 (steps run again, no duplicate) | T036, T045, T046, T047, T048, T139 |
+| FR-014, FR-015 (secrets, deletion, logs, trace) | T033, T042, T049, T050, T051, T052, T114, T119, T139 |
 | FR-016, FR-017, FR-018 (news routing, cut) | T057, T058, T059, T060, T061, T062, T114, T123 |
 | FR-019, FR-020 (podcast wording) | T002 |
 | FR-021 (carried refactors) | T066, T069 to T071, T076 to T078, T083 to T085, T089, T090, T095 to T098, T102, T103, T107 to T109, T113, T116, T126 |
@@ -475,10 +502,10 @@ T074, T081, T088, T093, T101, T106, T112, T122, T130. Never pushed.
 | R6 | T014, T018 | R18 | T058, T060, T061, T062 |
 | R7 | T027 | R19 | T057 |
 | R8 | T028, T048 | R20 | T010, T015, T016, T041, T131 |
-| R9 | T029, T033, T042 | R21 | T010, T029, T031, T034, T035, T036, T058 |
-| R10 | T030, T032 | R22 | T012, T013, T014, T037, T038, T039 |
+| R9 | T029, T033, T042 | R21 | T010, T029, T031, T034, T035, T036, T058, T139 |
+| R10 | T030, T032 | R22 | T012, T013, T014, T037, T038, T039, T139 |
 | R11 | T030, T043 | R23 | T002 |
-| R12 | T039, T043 | R24 | T124, T125 |
+| R12 | T039, T043, T139, T140 | R24 | T124, T125 |
 | R25 | T125, T135 | | |
 
 | `data-model.md` | Implemented in |
@@ -486,7 +513,7 @@ T074, T081, T088, T093, T101, T106, T112, T122, T130. Never pushed.
 | `AsRunEntry.event`, `AsRunEntry.outcome`, `AsRunEntry.reason`, `AsRunEntry.at` | T018, T019 |
 | "Programme ended"; "States of one entry" | T004; T022, T133, T134 |
 | `StoredCheckpoint.info`, `.build`, `.step`, `.finished`; `BuildStamp` | T033; T032 |
-| `Preparation.starts`; "What a run carries"; "How a run ends" | T043; T043, T047; T044, T051 |
+| `Preparation.starts`; "What a run carries"; "How a run ends" | T043, T140; T043, T047; T044, T051 |
 | "News result" (cut) | T061, T062 |
 
 | Counted case | Tasks |
@@ -494,7 +521,7 @@ T074, T081, T088, T093, T101, T106, T112, T122, T130. Never pushed.
 | SC-001 | 1 T041; 2–16 T131 (16) |
 | SC-002 | 1–3 T013; 4–6 T003; 7, 8, 10 T012; 9, 11, 12 T014 (12) |
 | SC-003 | 1–5 T036 (5) |
-| SC-004 | 1–5, 14 T037; 6–8, 12, 13 T038; 9–11, 15 T039; 16, 18 T049; 17, 19, 20 T050 (20) |
+| SC-004 | 1–3, 14 T037; 4, 5, 21, 22 T139; 6–8, 12, 13 T038; 9–11, 15 T039; 16, 18 T049; 17, 19, 20 T050 (22) |
 | SC-005 | 1–5 T046 (5) |
 | SC-006 (cut) | 1–3 T057; 4–6 T058; 7 T059 (7) |
 | SC-007, SC-008 | T002 (9, 15; built) |

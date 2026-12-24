@@ -6,6 +6,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -13,9 +14,9 @@ using LabRadio.Tests.Support;
 namespace LabRadio.Tests.Programme;
 
 /// <summary>
-/// A kill in each step of a scheduled preparation, and the next start on the state root as it was on disk at the kill. The killed host
-/// stays blocked in its step on its own root until the test has ended. The programme has two news items, five pairs and an episode that
-/// is not stored yet; a second, older episode is the next eligible one.
+/// A kill in each step of a scheduled preparation, or two kills in one preparation, and the next start on the state root as it was on
+/// disk at the kill. The killed host stays blocked in its step on its own root until the test has ended. The programme has two news
+/// items, five pairs and an episode that is not stored yet; a second, older episode is the next eligible one.
 /// </summary>
 public sealed class KillAndResumeTests
 {
@@ -128,6 +129,7 @@ public sealed class KillAndResumeTests
         Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
         Assert.Single(first.Enclosures.RequestsTo(NextEpisodePath));
         Assert.False(killed.IsCompleted);
+        await first.StopInTheDownloadAsync(killed);
     }
 
     /// <summary>Killed at the start of the running-order build, after the checkpoint of the branches: only the build runs.</summary>
@@ -146,6 +148,82 @@ public sealed class KillAndResumeTests
         await AssertResumedRunAsync(second, step: 2, executors, ["running-order", "running-order"]);
         Assert.Equal(await UninterruptedOrderAsync(), await second.OrderTextAsync());
         Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
+    }
+
+    /// <summary>
+    /// Killed twice while the writer waits for its second item: each start goes on with the news step, asks the model server for the
+    /// second item only, and the third one ends the programme.
+    /// </summary>
+    [Fact]
+    public async Task PrepareScheduledAsync_KilledTwiceInTheNewsStep_ResumesTwiceAsync()
+    {
+        // Arrange
+        using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Hang, ModelStep.Reply(SecondBrief));
+        Task killed = first.PrepareScheduledAsync();
+        await first.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
+        using ProgrammeRig second = await first.RestartOnCopyAsync();
+        Task killedAgain = Task.CompletedTask;
+        IReadOnlyList<string> executorsOfTheSecond = await ProgrammeRig.ExecutorsOfAsync(() =>
+        {
+            killedAgain = second.PrepareScheduledAsync();
+            return first.Model.WaitForRequestsAsync(3, TestContext.Current.CancellationToken);
+        });
+        using ProgrammeRig third = await second.RestartOnCopyAsync();
+
+        // Act
+        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(third.PrepareScheduledAsync);
+
+        // Assert
+        second.AssertResumed(step: 0);
+        Assert.Empty(executorsOfTheSecond);
+        await AssertResumedRunAsync(third, step: 0, executors, ["news", "pairs", "podcast", "running-order", "running-order", "running-order"]);
+        Assert.Equal(await UninterruptedOrderAsync(), await third.OrderTextAsync());
+        Assert.Equal(3, await third.Services.GetRequiredService<PreparationCounter>().ReadAsync(ProgrammeId, TestContext.Current.CancellationToken));
+        Assert.Equal(4, first.Model.Requests.Count);
+        AssertAudioRequestedOnce(first);
+        Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
+        Assert.False(killed.IsCompleted || killedAgain.IsCompleted);
+    }
+
+    /// <summary>
+    /// Killed in the news step and, after the resume, in the download of the episode: the second start runs the news step and not the
+    /// select step, the third one the branches and not the news step. The podcast unit holds the next eligible episode; every other
+    /// entry is that of an uninterrupted run.
+    /// </summary>
+    [Fact]
+    public async Task PrepareScheduledAsync_KilledInTheNewsStepAndInTheDownload_ResumesTwiceAsync()
+    {
+        // Arrange
+        using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Reply(SecondBrief));
+        first.Enclosures.Script(NewestEpisodePath, new ClipAnswer(Body: GeneratedMp3.Build(40), HoldBody: new TaskCompletionSource().Task, BodyBeforeHold: 100));
+        Task killed = first.PrepareScheduledAsync();
+        await first.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
+        using ProgrammeRig second = await first.RestartOnCopyAsync();
+        Task killedAgain = Task.CompletedTask;
+        IReadOnlyList<string> executorsOfTheSecond = await ProgrammeRig.ExecutorsOfAsync(() =>
+        {
+            killedAgain = second.PrepareScheduledAsync();
+            return Eventually.HoldsAsync(() => first.Enclosures.RequestsTo(NewestEpisodePath).Count == 1 && second.Host.Logs.Messages.Contains("Pairs segment Ready (none)."));
+        });
+        using ProgrammeRig third = await second.RestartOnCopyAsync();
+
+        // Act
+        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(third.PrepareScheduledAsync);
+
+        // Assert
+        second.AssertResumed(step: 0);
+        Assert.Equal(["news"], executorsOfTheSecond.Where(e => e is "select" or "news"));
+        await AssertResumedRunAsync(third, step: 1, executors, ["pairs", "podcast", "running-order", "running-order", "running-order"]);
+        RunningOrder resumed = Parse(await third.OrderTextAsync());
+        Assert.Equal(["https://podcast.example/episodes/2"], EpisodesOf(resumed));
+        Assert.Equal(WithoutThePodcastUnit(Parse(await UninterruptedOrderAsync())), WithoutThePodcastUnit(resumed));
+        Assert.Equal(3, await third.Services.GetRequiredService<PreparationCounter>().ReadAsync(ProgrammeId, TestContext.Current.CancellationToken));
+        Assert.Equal(3, first.Model.Requests.Count);
+        Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
+        Assert.Single(first.Enclosures.RequestsTo(NextEpisodePath));
+        AssertAudioRequestedOnce(first);
+        Assert.False(killed.IsCompleted || killedAgain.IsCompleted);
+        await second.StopInTheDownloadAsync(killedAgain);
     }
 
     /// <summary>Starts a host with the content of the programme and the answers of the model server.</summary>
@@ -193,6 +271,10 @@ public sealed class KillAndResumeTests
         Assert.Equal([ProgrammeId], rig.Services.GetRequiredService<RunningOrderStore>().ProgrammeIds());
         Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
     }
+
+    /// <summary>Checks that every start together requested the audio of each spoken text once.</summary>
+    private static void AssertAudioRequestedOnce(ProgrammeRig rig) =>
+        Assert.Equal(rig.Speech.Calls.Select(c => c.Text).Distinct(StringComparer.Ordinal).Count(), rig.Speech.AudioRequests);
 
     private static RunningOrder Parse(string text) => JsonSerializer.Deserialize<RunningOrder>(text, RecordJson.Options)!;
 

@@ -21,7 +21,7 @@ bash scripts/verify.sh
 
 Expected: the Release build with 0 warnings (format verify included), every test passing with no
 board, audio device, model server or network, and `reuse lint` clean. Counted: SC-001 (K5, hard out
-and as-run) 16, SC-002 (record cases) 12, SC-003 (K4, kill and resume) 5, SC-004 (resume cases) 20,
+and as-run) 16, SC-002 (record cases) 12, SC-003 (K4, kill and resume) 5, SC-004 (resume cases) 22,
 SC-005 (steps run twice) 5, SC-006 (routing) 7, SC-007 (episode store) 9, SC-008 (podcast candidate)
 15, SC-010 (rules and exceptions) 9.
 
@@ -43,8 +43,8 @@ dotnet test --project tests/LabRadio.Tests -c Release --filter-class "LabRadio.T
 | Foundational | `LabRadio.Tests.Playout.ProgrammeEndTests`, `LabRadio.Tests.Playout.Mute*`, `LabRadio.Tests.Station.*` | SC-002 cases 4–6 |
 | US1 crash on air | `LabRadio.Tests.Playout.CrashRestartTests` | SC-001 (case 1 from US2 on) |
 | US1 records | `LabRadio.Tests.Playout.StartedRecordTests`, `LabRadio.Tests.Playout.Mute*`, `LabRadio.Tests.Mcp.*`, `LabRadio.Tests.LanPage.PageStateTests`, `LabRadio.Tests.Contracts.CompatibilityTests` | SC-002 cases 1–3, 7–12 |
-| US2 kill and resume | `LabRadio.Tests.Programme.KillAndResumeTests`, `LabRadio.Tests.Programme.CheckpointStoreTests` | SC-003, the process kill |
-| US2 resume | `LabRadio.Tests.Programme.ResumeTests`, `LabRadio.Tests.Programme.PreparationRunnerTests` | SC-004, SC-005, SC-010 cases of FR-023 (exception, host stop) |
+| US2 kill and resume | `LabRadio.Tests.Programme.KillAndResumeTests`, `LabRadio.Tests.Programme.CheckpointStoreTests` | SC-003, SC-004 case 21, the process kill |
+| US2 resume | `LabRadio.Tests.Programme.ResumeTests`, `LabRadio.Tests.Programme.PreparationRunnerTests`, `LabRadio.Tests.Programme.PreparationCounterTests` | SC-004, SC-005, SC-010 cases of FR-023 (exception, host stop) |
 | US3 news routing | `LabRadio.Tests.Workflow.NewsRoutingTests`, `LabRadio.Tests.Director.ProgrammeSettingsTests` | SC-006 |
 | Podcast wording | `LabRadio.Tests.Source.EpisodeStoreTests`, `LabRadio.Tests.Podcast.EpisodeChoiceTests`, `LabRadio.Tests.Workflow.PodcastCandidateExecutorTests` | SC-007, SC-008 |
 | Rules | the test files of [refactor-map.md](refactor-map.md) ("Tests of SC-010") | SC-010 |

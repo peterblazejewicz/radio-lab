@@ -30,6 +30,9 @@ public sealed class ResumeTests
     private const string BriefText = "The hall opens.";
     private const string EnclosurePath = "/episodes/1.mp3";
 
+    /// <summary>The start count after which no further start of a preparation is allowed.</summary>
+    private const int LastStart = 5;
+
     /// <summary>A checkpoint file that an earlier run left and that no resume can use.</summary>
     private const string LeftFile = "000001-left.json";
 
@@ -40,7 +43,7 @@ public sealed class ResumeTests
     private static readonly DateTimeOffset s_tooLate = new(2026, 12, 15, 21, 44, 0, TimeSpan.Zero);
 
     /// <summary>
-    /// A running order beside a checkpoint: nothing starts and no record is written, also when the slot is missed, the resume is used
+    /// A running order beside a checkpoint: nothing starts and no record is written, also when the slot is missed, no start is left
     /// and the checkpoint is that of a finished run.
     /// </summary>
     /// <param name="othersApply">Whether the state also meets every later check.</param>
@@ -52,7 +55,7 @@ public sealed class ResumeTests
         // Arrange
         ConcurrentQueue<bool> runs = new();
         using ProgrammeRig rig = await StartForbiddingRunsAsync(runs, othersApply ? s_tooLate : ProgrammeRig.Now);
-        int starts = othersApply ? 2 : 1;
+        int starts = othersApply ? LastStart : 1;
         await LeaveCheckpointsAsync(rig, finished: othersApply, starts);
         await rig.Services.GetRequiredService<RunningOrderStore>().WriteAsync(PlayoutRig.Order(ProgrammeRig.Window().HardOutAt), TestContext.Current.CancellationToken);
 
@@ -77,7 +80,7 @@ public sealed class ResumeTests
         // Arrange
         ConcurrentQueue<bool> runs = new();
         using ProgrammeRig rig = await StartForbiddingRunsAsync(runs, othersApply ? s_tooLate : ProgrammeRig.Now);
-        int starts = othersApply ? 2 : 1;
+        int starts = othersApply ? LastStart : 1;
         await LeaveCheckpointsAsync(rig, finished: othersApply, starts);
         await rig.Services.GetRequiredService<AsRunLog>().RecordProgrammeSkipAsync(ProgrammeId, ProgrammeRig.Window().StartAt, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
 
@@ -91,14 +94,14 @@ public sealed class ResumeTests
 
     /// <summary>
     /// A slot that is missed beside a checkpoint: <c>missed_slot</c> and no run, also when the checkpoint is that of a finished run and
-    /// when the resume is used.
+    /// when no start is left.
     /// </summary>
     /// <param name="finished">Whether the run of the checkpoint is finished.</param>
     /// <param name="starts">The start count.</param>
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 1)]
-    [InlineData(false, 2)]
+    [InlineData(false, LastStart)]
     public async Task PrepareScheduledAsync_SlotTooLate_RecordsMissedSlotAsync(bool finished, int starts)
     {
         // Arrange
@@ -114,29 +117,33 @@ public sealed class ResumeTests
         await AssertNoRunAsync(rig, runs, starts);
     }
 
-    /// <summary>A preparation that is killed, resumed and killed again: the third start records <c>preparation_failed</c> and starts no run.</summary>
+    /// <summary>
+    /// A preparation that four starts did not end: the fifth one resumes it and is counted; when it is killed too, the sixth records
+    /// <c>preparation_failed</c> and starts no run.
+    /// </summary>
     [Fact]
-    public async Task PrepareScheduledAsync_ResumeWasKilled_RecordsPreparationFailedAsync()
+    public async Task PrepareScheduledAsync_FifthStartWasKilled_RecordsPreparationFailedAsync()
     {
         // Arrange
         ConcurrentQueue<bool> runs = new();
         using ProgrammeRig first = await StartRigAsync();
         using TimerHold firstKill = await first.KillAtAsync(s_pairsBudget);
-        using ProgrammeRig second = await first.RestartOnCopyAsync();
-        using TimerHold secondKill = await second.KillAtAsync(s_pairsBudget);
-        using ProgrammeRig third = await second.RestartOnCopyAsync(configure: b => ForbidRuns(b, runs));
+        using ProgrammeRig fifth = await first.RestartOnCopyAsync();
+        await fifth.Services.GetRequiredService<PreparationCounter>().WriteAsync(ProgrammeId, LastStart - 1, TestContext.Current.CancellationToken);
+        using TimerHold fifthKill = await fifth.KillAtAsync(s_pairsBudget);
+        using ProgrammeRig sixth = await fifth.RestartOnCopyAsync(configure: b => ForbidRuns(b, runs));
 
         // Act
-        await third.PrepareScheduledAsync();
+        await sixth.PrepareScheduledAsync();
 
         // Assert
-        second.AssertResumed(step: 1);
-        AssertSkipped(third, AsRunReason.PreparationFailed);
-        await AssertNoRunAsync(third, runs, starts: 2);
+        fifth.AssertResumed(step: 1);
+        AssertSkipped(sixth, AsRunReason.PreparationFailed);
+        await AssertNoRunAsync(sixth, runs, starts: LastStart);
     }
 
     /// <summary>
-    /// A kill right after the second start was counted, before the run used it: the count is 2 beside a checkpoint of the first run,
+    /// A kill right after the fifth start was counted, before the run used it: the count is 5 beside a checkpoint of an earlier run,
     /// unfinished or finished, and the next start records <c>preparation_failed</c>.
     /// </summary>
     /// <param name="finished">Whether the run of the checkpoint is finished.</param>
@@ -148,14 +155,14 @@ public sealed class ResumeTests
         // Arrange
         ConcurrentQueue<bool> runs = new();
         using ProgrammeRig rig = await StartForbiddingRunsAsync(runs, ProgrammeRig.Now);
-        await LeaveCheckpointsAsync(rig, finished, starts: 2);
+        await LeaveCheckpointsAsync(rig, finished, starts: LastStart);
 
         // Act
         await rig.PrepareScheduledAsync();
 
         // Assert
         AssertSkipped(rig, AsRunReason.PreparationFailed);
-        await AssertNoRunAsync(rig, runs, starts: 2);
+        await AssertNoRunAsync(rig, runs, starts: LastStart);
     }
 
     /// <summary>
@@ -543,6 +550,7 @@ public sealed class ResumeTests
         Assert.Single(first.Enclosures.RequestsTo(EnclosurePath));
         Assert.Equal(SegmentReason.NoEpisode, await SegmentReasonAsync(second, SegmentKind.Podcast));
         Assert.False(killed.IsCompleted);
+        await first.StopInTheDownloadAsync(killed);
     }
 
     /// <summary>Every step run twice for one programme writes the same running order.</summary>
@@ -597,7 +605,7 @@ public sealed class ResumeTests
     }
 
     /// <summary>
-    /// A scheduled run from the beginning, the first start or the second one with a checkpoint of another build, begins with no
+    /// A scheduled run from the beginning, the first start or a later one with a checkpoint of another build, begins with no
     /// checkpoint: a kill before its own first one leaves nothing of an earlier run to the next start.
     /// </summary>
     /// <param name="starts">The start count.</param>
@@ -703,7 +711,7 @@ public sealed class ResumeTests
     /// <param name="reason">The reason of the record.</param>
     [Theory]
     [InlineData(true, false, 1, "MissedSlot")]
-    [InlineData(false, false, 2, "PreparationFailed")]
+    [InlineData(false, false, LastStart, "PreparationFailed")]
     [InlineData(false, true, 1, "WorkflowFailed")]
     public async Task PrepareScheduledAsync_EndsWithNoRun_DeletesTheCheckpointsAsync(bool late, bool finished, int starts, string reason)
     {
@@ -727,7 +735,7 @@ public sealed class ResumeTests
     /// <param name="reason">The reason of the record.</param>
     [Theory]
     [InlineData(true, false, 1, "MissedSlot")]
-    [InlineData(false, false, 2, "PreparationFailed")]
+    [InlineData(false, false, LastStart, "PreparationFailed")]
     [InlineData(false, true, 1, "WorkflowFailed")]
     public async Task PrepareScheduledAsync_RefusedWithMuteOn_EndsMuteAsync(bool late, bool finished, int starts, string reason)
     {
@@ -765,7 +773,7 @@ public sealed class ResumeTests
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await LeaveFolderAsync(rig, ProgrammeId);
-        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, "programmes", "2026-12-15.preparation.json"));
+        Directory.CreateDirectory(rig.CounterPath);
 
         // Act
         await rig.PrepareScheduledAsync();
@@ -829,7 +837,8 @@ public sealed class ResumeTests
     /// <param name="kept">Whether the checkpoints are kept.</param>
     [Theory]
     [InlineData(1, false, false, true)]
-    [InlineData(2, false, false, false)]
+    [InlineData(LastStart - 1, false, false, true)]
+    [InlineData(LastStart, false, false, false)]
     [InlineData(1, true, false, false)]
     [InlineData(1, false, true, false)]
     public async Task StartAsync_CheckpointsOfThePresentDay_KeepsThemWhileAResumeIsLeftAsync(int starts, bool order, bool record, bool kept)
@@ -926,7 +935,7 @@ public sealed class ResumeTests
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(now: reason == "missed_slot" ? s_tooLate : ProgrammeRig.Now);
-        await LeaveCheckpointsAsync(rig, finished: reason == "workflow_failed", starts: reason == "preparation_failed" ? 2 : 1);
+        await LeaveCheckpointsAsync(rig, finished: reason == "workflow_failed", starts: reason == "preparation_failed" ? LastStart : 1);
         switch (reason)
         {
             case "running_order_exists":

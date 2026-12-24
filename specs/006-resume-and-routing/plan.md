@@ -10,10 +10,10 @@ After a crash or a restart the director continues the day's programme. Playout w
 record before each entry; content that was cut gets the outcome `interrupted` at the next start and
 does not play again, and a continuity phrase that was cut plays again (research.md R3–R5). One rule says when a programme has
 ended, for mute, `status`, the page and playout (R2). The preparation, a MAF `Workflow`, writes a
-checkpoint after each superstep through a project store with atomic files, and the second start of a
-programme resumes from the newest one, once (R9–R12). Two direct edges replace the fan-in barrier,
+checkpoint after each superstep through a project store with atomic files, and each later start of a
+programme resumes from the newest one, up to five starts (R9–R12). Two direct edges replace the fan-in barrier,
 whose released messages the pinned MAF version loses on a resume (R7). Each run gets a new workflow
-object (R8). Every step may run twice; new is only that the writer answers recorded requests from
+object (R8). Every step may run more than once; new is only that the writer answers recorded requests from
 the corpus on a resume (R15, R16). An exception in a live host ends the day with `workflow_failed`
 (R13). Then, as the contingency cut, `AddSwitch` sends an omitted news result to a
 last-good-bulletin loader with a budget of its own (R18). The podcast wording is verified only
@@ -45,8 +45,8 @@ workstation for development and tests.
 **Performance Goals**: none new. One flushed line more per entry before the player starts; four to
 five small files per preparation.
 
-**Constraints**: a kill at any moment loses at most the step under way (FR-007); one resume per
-`programme_id`; `start_at` and `hard_out_at` do not move; `dotnet test` with no board, audio device,
+**Constraints**: a kill at any moment loses at most the step under way (FR-007); at most five starts
+per `programme_id`; `start_at` and `hard_out_at` do not move; `dotnet test` with no board, audio device,
 network or live model (III); no real-time limit decides a test; the GPL speech host changes only by
 the carried refactors (L.1–L.3).
 
@@ -65,8 +65,8 @@ Complexity Tracking row (V: own checkpoint store); five carried rows stay.
 |---|---|---|---|
 | Purpose | pass | pass | M5 teaches checkpoint and resume, then `AddSwitch`, on the pinned packages (R7–R12, R18); the result heard is a programme that goes on after a kill (SC-011) |
 | I. Boundaries, GPL isolation, endpoint trust | pass | pass | playout stays the only sink opener and the only as-run writer: `started` and `interrupted` go through `AsRunLog` (R3, R4); the runner records a skip only through that log (R13); checkpoints are host-private files of the director (R9); no endpoint, token or bind change; nothing new references the speech host |
-| II. Code first, fail closed | pass | pass with one carried exception (Complexity Tracking) | every branch still emits one result; the join is the slots of the running-order step, and a missing result ends the run as `workflow_failed`, so nothing waits forever (R7); the loader emits one result on any error and has its own budget (R18); an unreadable start count, a damaged checkpoint or another build never resumes (R12); the gate runs on replayed replies too (R15) |
-| III. Test-first | pass | pass | contract tests first for the records, the checkpoint file and schema version 2; K5 (hard out and as-run) 16 cases on a fake clock and player; K4 (kill and resume) 5 runs; resume 20, records 12, steps run twice 5, routing 7, rules 9; board checks named (SC-011) |
+| II. Code first, fail closed | pass | pass with one carried exception (Complexity Tracking) | every branch still emits one result; the join is the slots of the running-order step, and a missing result ends the run as `workflow_failed`, so nothing waits forever (R7); the loader emits one result on any error and has its own budget (R18); a damaged checkpoint or one of another build is never resumed, and an unreadable start count leaves one start (R12); the gate runs on replayed replies too (R15) |
+| III. Test-first | pass | pass | contract tests first for the records, the checkpoint file and schema version 2; K5 (hard out and as-run) 16 cases on a fake clock and player; K4 (kill and resume) 5 runs; resume 22, records 12, steps run twice 5, routing 7, rules 9; board checks named (SC-011) |
 | IV. Determinism, clocks, runtime safety | pass | pass with two carried exceptions | backstop and budgets on `TimeProvider`, set again per run (R12); no wall-clock deadline is added; `start_at` and `hard_out_at` come from the checkpoint and never move; the loader budget is a required key with no code default (contracts/configuration.md) |
 | V. Simplicity, milestone discipline | pass | pass with one new and two carried exceptions | no project, no package, no setting beyond the spec's one; no marker or index file (R9, R11); one ended rule replaces three copies (R2); no resume inside an entry (spec "Not in M5") |
 | VI. Content compliance, licence hygiene | pass | pass | an enclosure URL is spent by its first request, also over a resume (R16); fetch rules change by refactor only (refactor-map.md, batch 2); checkpoints hold feed text only in the untracked state root and leave with the programme's outcome |
@@ -137,9 +137,11 @@ their one writer in `Playout/`. All tests stay in the Apache-2.0 test project.
 3. **US2, an interrupted preparation continues (P2)**: two edges instead of the barrier and a
    workflow per run first, under the present tests (R7, R8); then the store and the build stamp (R9,
    R10); the runner's decision order, the finished run, the exception record and the deletion
-   (R11–R14); the writer on the resume (R15); logs, trace, secret scan (R17). SC-003 (K4), SC-004,
+   (R11–R14); the writer on the resume (R15); logs, trace, secret scan (R17); then the count of five
+   starts, as a phase of its own (R12). SC-003 (K4), SC-004,
    SC-005, SC-001 case 1, the FR-023 cases of SC-010.
-4. **US3, news routing (P3; contingency cut)**: only after SC-001 and SC-003 pass. The three
+4. **US3, news routing (P3; contingency cut)**: only after SC-001 and SC-003 pass, and, decided
+   2026-12-24, built after the refactors of step 6, so that the reviewed batches stay as they are. The three
    characterisation tests on the present graph first (R19), then the loader, its budget key and the
    switch (R18); SC-006. The key goes into `deploy/labradio.env.example` in the same phase.
 5. **Podcast wording**: verify the mapping of R23 for SC-007 and SC-008; no code.
@@ -164,13 +166,14 @@ member, no expectation changes (R8, R20).
 | `Director/ProgrammeSettingsTests`, `Startup/SettingsStartupTests` (lead rule) | the loader's budget in the sum and the message | FR-017 (US3) |
 | `Conventions/WallClockDeadlineScanTests` (findings per file) | only where a refactor moves a finding to another file; the sum stays | FR-021 |
 | `Playout/PlayoutRestartTests`, `Playout/PairsPlayoutTests` (a restart inside a unit); `Playout/PlayoutShutdownTests`, `Playout/PlayoutServiceTests` (a stop during a continuity phrase); `Playout/PlayoutServiceTests` (an order found after its hard out); `Playout/MuteRestartTests` (a crash in the sign-off) | the unit goes on; the phrase has no `ended` record, so a test of `failed`, `shutdown` stops in a content entry; the rest of a unit that is not broken is `hard_out`; mute stays on until the sign-off has played again | FR-004 |
+| `Programme/PreparationCounterTests` (the limit; an unreadable or incomplete count file) | five starts in place of two; the file counts as four, so one start is left | FR-008, FR-009 |
 | inputs that a rule of FR-022 now refuses | [refactor-map.md](refactor-map.md), "Behaviour" | FR-022 |
 
 ## Exit checks of M5
 
 | Check | How | Pass |
 |---|---|---|
-| Delivery gate | `scripts/verify.sh` (quickstart §1) | build, every test, `reuse lint`; SC-001 16, SC-002 12, SC-003 5, SC-004 20, SC-005 5, SC-006 7, SC-007 9, SC-008 15, SC-010 9 |
+| Delivery gate | `scripts/verify.sh` (quickstart §1) | build, every test, `reuse lint`; SC-001 16, SC-002 12, SC-003 5, SC-004 22, SC-005 5, SC-006 7, SC-007 9, SC-008 15, SC-010 9 |
 | Refactors | quickstart §1 and the test diff | 3 of 3 named, 7 of 7 groups, done or listed as carried; no changed expectation outside the table above; the encoder named in 2 of 2 M4 texts (SC-009) |
 | Kill during a preparation, on the board | quickstart §4 | resumed once, aired to the sign-off (SC-011 part 1) |
 | Kill during a content entry, on the board | quickstart §5 | the cut entry `interrupted`, at most one `started` record and one player start per content entry, one player at a time, aired to the sign-off (SC-011 part 2) |
@@ -200,8 +203,11 @@ member, no expectation changes (R8, R20).
   2026-12-24: repetition of a phrase before a silent day.
 - **Resume while the model server is down**: the news step waits for its health as in every run, so
   the last good bulletin airs although the corpus holds the replies. Decided 2026-12-24.
-- **The one resume can be spent by a deploy**: a graceful stop during a preparation counts. Deploy
-  outside the time between the lead and the sign-off.
+- **A deploy uses a start**: a graceful stop during a preparation counts, one of five. Deploy outside
+  the time between the lead and the sign-off.
+- **A crash that always comes in one step costs the day**: four repeats, then `preparation_failed`.
+  Decided 2026-12-24: a fixed count, because the hard out can be hours after the slot and the page and
+  the tools are down in the loop. A count of starts without progress is left for later.
 - **Start-up with the new key missing** (US3): exit 78, no programme. The key goes into the board's
   environment file before the update.
 

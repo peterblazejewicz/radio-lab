@@ -69,6 +69,9 @@ internal sealed class ProgrammeRig : IDisposable
     /// <summary>Gets the path of the running-order file of the scheduled programme.</summary>
     public string OrderPath => Path.Combine(this.Host.StateRoot, "running-orders", "2026-12-15.json");
 
+    /// <summary>Gets the path of the start count of the scheduled programme.</summary>
+    public string CounterPath => Path.Combine(this.Host.StateRoot, "programmes", "2026-12-15.preparation.json");
+
     /// <summary>Gets the fake speech server.</summary>
     public FakeSpeechServer Speech { get; }
 
@@ -247,6 +250,18 @@ internal sealed class ProgrammeRig : IDisposable
         return hold;
     }
 
+    /// <summary>
+    /// Stops this host and waits for the end of its preparation, which is blocked in a download: the end closes the file of the cut
+    /// download, so that the state root can be deleted.
+    /// </summary>
+    /// <param name="preparation">The preparation.</param>
+    /// <returns>A task that completes when the preparation has ended.</returns>
+    public async Task StopInTheDownloadAsync(Task preparation)
+    {
+        await this.Host.StopAsync().ConfigureAwait(false);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preparation).ConfigureAwait(false);
+    }
+
     /// <summary>Checks that this host resumed the scheduled preparation once, after a superstep, and refused no resume.</summary>
     /// <param name="step">The superstep of the checkpoint.</param>
     public void AssertResumed(int step) =>
@@ -260,8 +275,8 @@ internal sealed class ProgrammeRig : IDisposable
     /// Runs some work and reads which executors of the programme workflow handled a message in it, from the activities of the workflow
     /// package. The work runs under an activity of its own, so the runs of other tests and of another host are not read.
     /// </summary>
-    /// <param name="work">The work; every run that it starts ends in it.</param>
-    /// <returns>The executor ids, one per handled message, in the order in which the executors ended.</returns>
+    /// <param name="work">The work.</param>
+    /// <returns>The executor ids, one per handled message, in the order in which the executors ended; one that has not ended with the work is not listed.</returns>
     public static async Task<IReadOnlyList<string>> ExecutorsOfAsync(Func<Task> work)
     {
         ConcurrentQueue<string> executors = new();

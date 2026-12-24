@@ -3,8 +3,8 @@
 Adds to the M1 to M4 forms
 ([../../005-mcp-station-controls/contracts/state-root.md](../../005-mcp-station-controls/contracts/state-root.md)
 and the earlier ones). The as-run lines are in [as-run.md](as-run.md). No other file form changes;
-`programmes/<programme_id>.preparation.json` keeps its fields, and `starts` 2 now means "the one
-resume is used".
+`programmes/<programme_id>.preparation.json` keeps its fields; `starts` goes up to 5 and then no run
+starts any more. A file that cannot be read or parsed counts as 4.
 
 ## `checkpoints/<programme_id>/<sequence>-<checkpoint id>.json` (new, FR-007, FR-011)
 
@@ -36,7 +36,7 @@ Only the preparation runner, always the whole folder of one programme:
 |---|---|
 | the running order or the programme-level record is written | the programme's folder |
 | before the first start of an id, and before a run from the beginning | the folder of that id |
-| at start-up, before a preparation can start | every folder except that of the scheduled programme of the present or the next local day, when it has no running order, no programme-level record and an unused resume |
+| at start-up, before a preparation can start | every folder except that of the scheduled programme of the present or the next local day, when it has no running order, no programme-level record and a start left |
 
 A graceful stop deletes nothing. A deletion that fails is logged and tried again at the next start;
 the left files are never resumed, and a new run goes on after their highest sequence. An operator

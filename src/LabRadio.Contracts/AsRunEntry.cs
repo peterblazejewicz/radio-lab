@@ -69,7 +69,7 @@ public enum AsRunReason
     /// <summary>Programme level: preparation did not end in time.</summary>
     PreparationTimeout,
 
-    /// <summary>Programme level: the restart run was used up.</summary>
+    /// <summary>Programme level: preparation was interrupted and no further start of it is allowed.</summary>
     PreparationFailed,
 
     /// <summary>Programme level: the run ended with a workflow error event or with no output.</summary>

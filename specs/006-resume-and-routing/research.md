@@ -208,11 +208,11 @@ English sentence of a cut Japanese one is left out. The places that change in
 |---|---|---|
 | 1 | running order or programme-level record exists | nothing starts, no record |
 | 2 | now + lead > hard out − minimum length | `missed_slot` |
-| 3 | start count is 2 or unreadable | `preparation_failed` |
+| 3 | start count is 5 | `preparation_failed` |
 | 4 | start count is 0 | count 1; folder of the id deleted; run from the beginning |
-| 5 | count is 1; newest checkpoint is usable and finished | `workflow_failed` (R11); not counted |
-| 6 | count is 1; newest checkpoint is usable | count 2; resume from it |
-| 7 | count is 1; none, damaged or of another build | count 2; folder deleted; run from the beginning with `resumed` set |
+| 5 | count is 1 to 4; newest checkpoint is usable and finished | `workflow_failed` (R11); not counted |
+| 6 | count is 1 to 4; newest checkpoint is usable | count + 1; resume from it |
+| 7 | count is 1 to 4; none, damaged or of another build | count + 1; folder deleted; run from the beginning with `resumed` set |
 
 - "Usable" = the file parses, holds the present build and is not refused by `ResumeStreamingAsync`.
   A refusal is any exception that is not the cancellation (`InvalidDataException`, `JsonException`,
@@ -225,7 +225,15 @@ English sentence of a cut Japanese one is left out. The places that change in
   beginning; a resume keeps the value of its start message (`Window` state).
 - The backstop and `start_at` need no code: the backstop is set per `RunAsync`, and the
   running-order step reads the stored window. Each branch opens its budget when it runs.
-- An error event of a resumed run is `workflow_failed`, as in every run; there is no second start.
+- An error event of a resumed run is `workflow_failed`, as in every run; there is no further start.
+- **Five starts** (`PreparationCounter.MaxStarts`, a policy value): they cover a deploy, a reboot and
+  two unrelated crashes in one preparation. A count that cannot be read or parsed gives 4: the true
+  count is not known, and the limit still holds after one fault. When the storage fault lasts, the
+  write of the new count fails and the day ends `workflow_failed` (R13).
+- **Alternatives**: one resume, as in M1 (rejected: a deploy and one crash cost the day, ident
+  included); no count (rejected: a crash that always comes in one step restarts the host until the time
+  rule ends the day, for hours, with the page and the tools down); a count of starts from the same
+  checkpoint (the better rule, but a new form of the count file; left for later).
 
 ## R13. Exception in a live host (FR-023, SC-010 cases 8, 9)
 
@@ -244,7 +252,7 @@ English sentence of a cut Japanese one is left out. The places that change in
   the running order is written, before the first start of an id (scheduled or development), and in
   `PreparationRunner.StartAsync` for every folder except one that can still resume: the scheduled
   programme of the present or the next local day with no running order, no programme-level record
-  and an unused resume. A failed deletion is logged and tried again at the next start; a graceful
+  and a start left. A failed deletion is logged and tried again at the next start; a graceful
   stop deletes nothing.
 - **Why the next local day**: with a slot shortly after local midnight the preparation starts on the
   day before, and the scheduler starts from the present local day.
@@ -272,7 +280,7 @@ English sentence of a cut Japanese one is left out. The places that change in
   programme, so on a resume a reply recorded on an earlier day also answers.
 - **Alternatives**: corpus first in every run (rejected: M1 FR-038, `live` calls the server).
 
-## R16. Every step may run twice (FR-012, FR-013, SC-005)
+## R16. Every step may run more than once (FR-012, FR-013, SC-005)
 
 | Step | What makes the second run safe | Exists | Test |
 |---|---|---|---|
@@ -390,7 +398,7 @@ rendered again. SC-005 counts renders and downloads, not calls.
 
 | Cases of SC-004 | How the state is made |
 |---|---|
-| 1, 2, 3, 4, 5 | hand-written order, record, clock or count 2 beside a real checkpoint; the runner is called |
+| 1, 2, 3, 4, 5 | hand-written order, record, clock or count 5 (cases 4, 5), count 4 (case 4) beside a real checkpoint; the runner is called |
 | 6, 7, 8 | resume with a branch that hangs; the clock moves past the backstop, `start_at`, a branch budget |
 | 9, 10, 11 | the checkpoint folder removed, the newest file cut, its `build` changed |
 | 12 | checkpoint of a run with speech down, resumed with speech up |
@@ -399,6 +407,8 @@ rendered again. SC-005 counts renders and downloads, not calls.
 | 15 | a file at the path of the programme's checkpoint folder |
 | 16, 18 | leftover folders before the host starts; folders after an outcome |
 | 17, 19, 20 | file scan, the log list, the activity listener of the present trace tests |
+| 21 | two holds, each on a second host over a copy of the state root (R21) |
+| 22 | the count file cut, one without `starts`, one held open without sharing, one with its read access denied |
 
 SC-002 case 10 (unwritable `started`) puts a folder at the path of the as-run log. Case 11 reads a
 hand-written M4 log. Cases 1 to 3 and 12 extend the mute, `status`, page and MCP contract tests.
