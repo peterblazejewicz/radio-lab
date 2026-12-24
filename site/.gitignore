@@ -1,0 +1,4 @@
+# Build output, generated types and packages
+dist/
+.astro/
+node_modules/

@@ -1,0 +1,83 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { desks } from '../lib/desks.ts';
+import { pageUrl } from '../lib/links.ts';
+
+interface Props {
+    number: number;
+}
+
+const { number } = Astro.props;
+
+// The desks form a ring: after the last one comes the first one.
+const previousNumber = number === 1 ? desks.length : number - 1;
+const nextNumber = number === desks.length ? 1 : number + 1;
+const previous = desks[previousNumber - 1];
+const next = desks[nextNumber - 1];
+---
+
+<nav aria-label="Desks">
+    <a href={pageUrl(`roles/${previous.id}/`)}>
+        <span class="spoken">Previous:</span>
+        <span aria-hidden="true">←</span>
+        {previousNumber}
+        <span class="wide-only">{previous.name}</span>
+        <span class="below-wide">{previous.short}</span>
+    </a>
+    <a href={pageUrl('floor-plan/')}>Floor plan</a>
+    <a href={pageUrl(`roles/${next.id}/`)}>
+        <span class="spoken">Next:</span>
+        {nextNumber}
+        <span class="wide-only">{next.name}</span>
+        <span class="below-wide">{next.short}</span>
+        <span aria-hidden="true">→</span>
+    </a>
+</nav>
+
+<style>
+    nav {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        background: var(--ink);
+    }
+
+    a {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.25em;
+        min-height: 60px;
+        font: 600 15px/20px var(--sans);
+        color: var(--paper);
+        text-decoration: none;
+    }
+
+    /* Read aloud, not shown. */
+    .spoken {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    @media (width >= 740px) {
+        a {
+            font-size: 17px;
+        }
+    }
+
+    @media (width >= 1440px) {
+        nav {
+            margin-top: 8px;
+        }
+
+        a {
+            min-height: 52px;
+            line-height: 22px;
+        }
+    }
+</style>

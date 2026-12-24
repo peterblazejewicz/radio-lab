@@ -65,3 +65,18 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | MAF .NET code style `dotnet/.editorconfig` (microsoft/agent-framework, tag `dotnet-1.29.0`, commit `05e5fe82a5`) | MIT | code style and analyzer severities for the C# sources; adapted in the root `.editorconfig` (local changes marked `radio-lab:`); not shipped |
 
 Licence texts of these sources were not read in full here; check them before a fixture uses them.
+
+## 5. Web site (npm packages, not vendored)
+
+| Package | Version | Licence | Use |
+|---|---|---|---|
+| `astro` | 7.5.3 | MIT | builds the static site (`site/`) |
+| `shiki` | 4.8.2 | MIT | highlights the code listings at build time |
+| `@astrojs/check` | 0.9.12 | MIT | checks only |
+| `typescript` | 6.0.3 | Apache-2.0 | checks only |
+| `@types/node` | 24.19.5 | MIT | checks only |
+| `@fontsource/playfair-display` (Playfair Display) | 5.3.1 | OFL-1.1 | font, shipped in the built site |
+| `@fontsource-variable/jost` (Jost) | 5.3.1 | OFL-1.1 | font, shipped in the built site |
+| `@fontsource/league-gothic` (League Gothic) | 5.3.1 | OFL-1.1 | font, shipped in the built site |
+| `@fontsource/old-standard-tt` (Old Standard TT) | 5.3.1 | OFL-1.1 | font, shipped in the built site |
+| `@fontsource/courier-prime` (Courier Prime) | 5.3.1 | OFL-1.1 | font, shipped in the built site |

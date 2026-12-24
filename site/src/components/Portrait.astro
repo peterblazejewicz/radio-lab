@@ -1,0 +1,185 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import type { CollectionEntry } from 'astro:content';
+import { Image } from 'astro:assets';
+
+type Role = CollectionEntry<'roles'>['data'];
+
+interface Props {
+    portrait: Role['portrait'];
+    ledger: Role['ledger'];
+}
+
+const { portrait, ledger } = Astro.props;
+
+const pins = ledger.map(({ spot, label }, index) => ({
+    letter: 'ABCD'[index],
+    spot: { x: `${spot[0]}%`, y: `${spot[1]}%` },
+    label: { x: `${label[0]}%`, y: `${label[1]}%` },
+}));
+---
+
+<figure>
+    <div class="frame">
+        <div class="picture">
+            <Image
+                src={portrait.image}
+                alt={portrait.alt}
+                widths={[360, 540, 720]}
+                sizes="(width >= 1440px) 360px, (width >= 740px) min(50vw - 66px, 443px), min(100vw - 50px, 590px)"
+                priority
+            />
+            <svg class="leaders wide-only" aria-hidden="true">
+                {pins.map(({ spot, label }) => (
+                    <g>
+                        <line x1={label.x} y1={label.y} x2={spot.x} y2={spot.y} />
+                        <circle class="halo" cx={spot.x} cy={spot.y} r="6" />
+                        <circle class="ring" cx={spot.x} cy={spot.y} r="3.5" />
+                    </g>
+                ))}
+            </svg>
+            {pins.map(({ letter, spot, label }) => (
+                <a
+                    class="pin"
+                    href={`#${letter}`}
+                    aria-label={`${letter}: see the ledger`}
+                    style={{ '--spot-x': spot.x, '--spot-y': spot.y, '--label-x': label.x, '--label-y': label.y }}
+                >
+                    <span class="disc">{letter}</span>
+                </a>
+            ))}
+        </div>
+    </div>
+    <figcaption>
+        {portrait.caption}{" "}<span class="below-wide">Tap a letter to read about it.</span>
+    </figcaption>
+</figure>
+
+<style>
+    figure {
+        margin: 0;
+    }
+
+    .frame {
+        padding: 8px;
+        background: var(--card);
+        border: 1px solid var(--ink);
+        box-shadow: 4px 4px 0 rgb(26 24 20 / 0.15);
+    }
+
+    .picture {
+        position: relative;
+        aspect-ratio: 1;
+        border: 1px solid var(--ink);
+    }
+
+    img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .pin {
+        position: absolute;
+        left: var(--spot-x);
+        top: var(--spot-y);
+        translate: -50% -50%;
+        width: 44px;
+        height: 44px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        text-decoration: none;
+    }
+
+    /* The red outline alone is too dark on the picture. */
+    .pin:focus-visible {
+        box-shadow: 0 0 0 2px var(--paper);
+    }
+
+    .disc {
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: var(--red);
+        border: 2px solid var(--paper);
+        font: 700 14px var(--sans);
+        color: var(--paper);
+    }
+
+    figcaption {
+        margin-top: 12px;
+        font: italic 15px/21px var(--serif);
+        color: var(--muted);
+    }
+
+    @media (width >= 1440px) {
+        .frame {
+            position: relative;
+            z-index: 1; /* in front of the giant number */
+            max-width: 378px;
+            margin: 50px -1px 0 40px;
+            padding: 8px 6px 8px 8px;
+            background: var(--paper);
+        }
+
+        /* The dots of a printed halftone, below the leader lines and the letters. */
+        .picture::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            opacity: 0.35;
+            background: radial-gradient(rgb(26 24 20 / 0.55) 0.9px, transparent 1.25px) 0 0 / 3px 3px;
+            mix-blend-mode: multiply;
+        }
+
+        .leaders {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            overflow: visible;
+        }
+
+        line {
+            stroke: var(--red);
+            stroke-width: 1.5px;
+        }
+
+        .halo {
+            fill: var(--paper);
+            fill-opacity: 0.8;
+        }
+
+        .ring {
+            fill: var(--paper);
+            stroke: var(--red);
+            stroke-width: 2px;
+        }
+
+        .pin {
+            left: var(--label-x);
+            top: var(--label-y);
+            width: 30px;
+            height: 30px;
+        }
+
+        .disc {
+            width: 30px;
+            height: 30px;
+            box-shadow: 0 1px 3px rgb(0 0 0 / 0.45);
+            font-size: 15px;
+        }
+
+        figcaption {
+            margin-top: 6px;
+            font-size: 16px;
+            line-height: 22px;
+        }
+    }
+</style>

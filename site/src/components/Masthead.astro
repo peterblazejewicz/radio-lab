@@ -1,0 +1,201 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import type { CollectionEntry } from 'astro:content';
+import { pageUrl } from '../lib/links.ts';
+import { sourceUrl } from '../lib/repository.ts';
+
+interface Props {
+    number: number;
+    role: CollectionEntry<'roles'>['data'];
+}
+
+const { number, role } = Astro.props;
+const issue = String(number).padStart(2, '0');
+---
+
+<header>
+    <p class="strap">
+        <span class="volume wide-only">Vol. I · No. {issue}</span>
+        <span class="edition from-tablet below-wide">radio-lab M3</span>
+        <span>
+            <span class="wide-only">radio-lab · checkpoint m3 ·{" "}</span>
+            A 1940s newsroom rebuilt on Microsoft Agent Framework
+        </span>
+        <span class="extra wide-only">Final Night Extra</span>
+    </p>
+    <div class="banner">
+        <p class="box wide-only">
+            <span class="box-title">Role {issue}</span>
+            <span class="box-note">{role.room}</span>
+        </p>
+        <p class="title">Radio-Lab Bulletin</p>
+        <p class="box wide-only">
+            <span class="box-title component">{role.component}</span>
+            <span class="box-note">{role.componentNote}</span>
+        </p>
+    </div>
+    <nav aria-label="Main">
+        <a href={pageUrl('')}>Front page</a>
+        <a href={pageUrl('floor-plan/')}>Floor plan</a>
+        <a href={sourceUrl}>Source</a>
+    </nav>
+    <ul class="facts wide-only">
+        {role.facts.map((fact) => <li>{fact}</li>)}
+    </ul>
+</header>
+
+<style>
+    header {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .strap {
+        text-align: center;
+        font-size: 13px;
+        font-style: italic;
+        line-height: 18px;
+        color: var(--muted);
+    }
+
+    .title {
+        text-align: center;
+        font-family: var(--masthead);
+        font-size: min(40px, 10.2vw);
+        font-weight: 900;
+        line-height: 1.12;
+        letter-spacing: -0.01em;
+    }
+
+    nav {
+        display: flex;
+        border-top: 3px solid var(--ink);
+        border-bottom: 1px solid var(--ink);
+    }
+
+    a {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 46px;
+        font-family: var(--sans);
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 20px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        text-decoration: none;
+    }
+
+    a + a {
+        border-left: 1px solid var(--ink);
+    }
+
+    @media (width >= 740px) {
+        header {
+            gap: 4px;
+        }
+
+        .strap {
+            display: flex;
+            justify-content: space-between;
+            font-style: normal;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--ink);
+        }
+
+        .edition {
+            font-weight: 700;
+        }
+
+        .title {
+            font-size: min(78px, 10.3vw);
+            line-height: 87px;
+        }
+    }
+
+    @media (width >= 1440px) {
+        header {
+            gap: 0;
+        }
+
+        .strap {
+            align-items: baseline;
+            padding-bottom: 6px;
+            font-size: 12px;
+            line-height: normal;
+            letter-spacing: 0.12em;
+        }
+
+        .volume,
+        .extra {
+            font-weight: 700;
+        }
+
+        .extra {
+            color: var(--red);
+        }
+
+        .banner {
+            display: grid;
+            grid-template-columns: 250px minmax(0, 1fr) 250px;
+            gap: 28px;
+            min-height: 112px;
+        }
+
+        .box {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            padding: 10px 12px;
+            border: 3px double var(--ink);
+            text-align: center;
+        }
+
+        .box-title {
+            font-family: var(--headline);
+            font-size: 40px;
+            line-height: 40px;
+            text-transform: uppercase;
+        }
+
+        .component {
+            font-size: 34px;
+        }
+
+        .box-note {
+            font-size: 14px;
+            font-style: italic;
+            line-height: 18px;
+            color: var(--muted);
+        }
+
+        .title {
+            align-self: center;
+            line-height: 96px;
+        }
+
+        nav {
+            margin-top: 10px;
+        }
+
+        .facts {
+            display: flex;
+            justify-content: space-between;
+            margin: 0;
+            padding: 5px 0;
+            border-bottom: 1px solid var(--ink);
+            list-style: none;
+            font-size: 12.5px;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+    }
+</style>

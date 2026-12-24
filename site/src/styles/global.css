@@ -1,0 +1,92 @@
+/*
+ * SPDX-FileCopyrightText: The radio-lab contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+@import '@fontsource/playfair-display/latin-900.css';
+@import '@fontsource/league-gothic/latin-400.css';
+@import '@fontsource-variable/jost/index.css';
+@import '@fontsource/old-standard-tt/latin-400.css';
+@import '@fontsource/old-standard-tt/latin-400-italic.css';
+@import '@fontsource/old-standard-tt/latin-700.css';
+@import '@fontsource/courier-prime/latin-400.css';
+@import '@fontsource/courier-prime/latin-700.css';
+
+:root {
+    --ink: #1a1814;
+    --muted: #4a453c;
+    --red: #a3271c;
+    --paper: #eee7d7;
+    --card: #fbf8f1;
+    --excerpt: #f6f1e4;
+    --slip: #eaddbd;
+    --slip-rule: #8e7f5c;
+    --slip-number: #6a5c3c;
+    --tape: #faf6ea;
+
+    --masthead: 'Playfair Display', Didot, Georgia, serif;
+    --headline: 'League Gothic', 'Bebas Neue', Impact, 'Arial Narrow', sans-serif;
+    --sans: 'Jost Variable', 'Futura', 'Century Gothic', sans-serif;
+    --serif: 'Old Standard TT', Georgia, 'Times New Roman', serif;
+    --mono: 'Courier Prime', 'Courier New', monospace;
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html {
+    background: var(--paper);
+    color: var(--ink);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+body,
+h1,
+h2,
+h3,
+p,
+ol {
+    margin: 0;
+}
+
+ol {
+    padding: 0;
+    list-style: none;
+}
+
+a {
+    color: inherit;
+}
+
+:focus-visible {
+    outline: 3px solid var(--red);
+    outline-offset: 2px;
+}
+
+/* Text that the design shows only at some widths of a role page. */
+@media (width < 1440px) {
+    .wide-only {
+        display: none !important;
+    }
+}
+
+@media (width >= 1440px) {
+    .below-wide {
+        display: none !important;
+    }
+}
+
+@media (width < 740px) {
+    .from-tablet {
+        display: none !important;
+    }
+}
+
+@media (width >= 740px) {
+    .phone-only {
+        display: none !important;
+    }
+}

@@ -1,0 +1,192 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import type { CollectionEntry } from 'astro:content';
+
+interface Props {
+    ledger: CollectionEntry<'roles'>['data']['ledger'];
+    /** The line of each entry in the listing, counted from 1. */
+    lines: number[];
+    code: string;
+}
+
+const { ledger, lines, code } = Astro.props;
+const codeLines = code.split('\n');
+---
+
+<section>
+    <div class="heading">
+        <h2>The Newsroom Ledger</h2>
+        <p class="below-wide">What each letter means, then and now.</p>
+        <p class="wide-only">Shown and explained: lettered pins match the picture and the margin of the slip.</p>
+    </div>
+    <ol>
+        {ledger.map(({ title, detail }, index) => (
+            <li id={'ABCD'[index]}>
+                <span class="disc">{'ABCD'[index]}</span>
+                <div class="entry">
+                    <h3>{title}</h3>
+                    <p>{detail}</p>
+                    <code class="below-wide">{codeLines[lines[index] - 1].trim()}</code>
+                    <p class="line wide-only">Line {lines[index]}</p>
+                </div>
+            </li>
+        ))}
+    </ol>
+</section>
+
+<script>
+    // The browser always scrolls to the target of a link. When the entry is already visible, a scroll margin equal to
+    // its present distance from the top makes that scroll end where it starts, so the page stays still.
+    for (const entry of document.querySelectorAll<HTMLElement>('ol > li[id]')) {
+        for (const pin of document.querySelectorAll(`a[href="#${entry.id}"]`)) {
+            pin.addEventListener('click', () => {
+                const { top, bottom } = entry.getBoundingClientRect();
+                entry.style.scrollMarginTop = top >= 0 && bottom <= innerHeight ? `${top}px` : '';
+            });
+        }
+    }
+</script>
+
+<style>
+    /* Not for the keyboard: a smooth scroll to the focused pin can still run when Enter follows the link,
+       and it would stop the jump. */
+    @media (prefers-reduced-motion: no-preference) {
+        :global(html:not(:has(:focus-visible))) {
+            scroll-behavior: smooth;
+        }
+    }
+
+    .heading {
+        display: grid;
+        gap: 4px;
+        border-top: 3px double var(--ink);
+        padding-top: 14px;
+    }
+
+    h2 {
+        font: 400 38px/40px var(--headline);
+        text-transform: uppercase;
+    }
+
+    .heading p {
+        font: italic 17px/24px var(--serif);
+        color: var(--muted);
+    }
+
+    li {
+        scroll-margin-top: 12px;
+        display: grid;
+        grid-template-columns: 36px minmax(0, 1fr);
+        gap: 10px;
+        padding: 14px 0;
+        border-bottom: 1px solid var(--ink);
+    }
+
+    /* The bar carries the state: no light fill reaches 3:1 against the paper. It is a border, so that it also shows
+       in forced colours, and the margin keeps the text in place. */
+    li:target {
+        margin-left: -12px;
+        border-left: 4px solid var(--ink);
+        padding-left: 8px;
+        background: var(--card);
+    }
+
+    .disc {
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: var(--red);
+        border: 2px solid var(--paper);
+        font: 700 14px var(--sans);
+        color: var(--paper);
+    }
+
+    .entry {
+        display: grid;
+        gap: 5px;
+    }
+
+    h3 {
+        font: 600 17px/23px var(--sans);
+    }
+
+    .entry p {
+        font: 15px/21px var(--mono);
+        overflow-wrap: anywhere;
+    }
+
+    code {
+        padding: 8px 10px;
+        background: var(--excerpt);
+        border: 1px dashed var(--ink);
+        font: 14px/20px var(--mono);
+        overflow-wrap: anywhere;
+    }
+
+    @media (width >= 1440px) {
+        .heading {
+            display: block;
+            border-top: 0;
+            padding-top: 0;
+        }
+
+        h2 {
+            padding-bottom: 6px;
+            border-bottom: 3px double var(--ink);
+            font-size: 30px;
+            line-height: 32px;
+        }
+
+        .heading p {
+            padding-top: 8px;
+            font-size: 16px;
+            line-height: 22px;
+        }
+
+        li {
+            grid-template-columns: 30px minmax(0, 1fr);
+            padding: 20px 0;
+        }
+
+        li:last-child {
+            border-bottom: 0;
+        }
+
+        .disc {
+            width: 26px;
+            height: 26px;
+            border: 0;
+            font-size: 13px;
+        }
+
+        h3 {
+            font-size: 16px;
+            line-height: 21px;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+
+        .entry p {
+            line-height: 20px;
+        }
+
+        .entry .line {
+            display: flex;
+            align-items: baseline;
+            gap: 6px;
+            font: italic 15px var(--serif);
+            color: var(--muted);
+        }
+
+        .line::before {
+            content: '';
+            flex: 1;
+            border-bottom: 1.5px dotted var(--muted);
+            translate: 0 -3px;
+        }
+    }
+</style>

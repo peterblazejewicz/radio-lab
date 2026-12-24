@@ -1,0 +1,236 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import type { GetStaticPaths } from 'astro';
+import { getCollection } from 'astro:content';
+import DeskNav from '../../components/DeskNav.astro';
+import Ledger from '../../components/Ledger.astro';
+import Listing from '../../components/Listing.astro';
+import Masthead from '../../components/Masthead.astro';
+import Portrait from '../../components/Portrait.astro';
+import Bulletin from '../../layouts/Bulletin.astro';
+import { desks } from '../../lib/desks.ts';
+import { lineOf } from '../../lib/listing.ts';
+import { sourceUrl } from '../../lib/repository.ts';
+
+export const getStaticPaths = (async () =>
+    (await getCollection('roles')).map(({ id, data }) => ({ params: { id }, props: { role: data } }))
+) satisfies GetStaticPaths;
+
+const listings = import.meta.glob<string>('../../content/roles/*.listing.txt', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+});
+
+const { id } = Astro.params;
+const { role } = Astro.props;
+
+const position = desks.findIndex((desk) => desk.id === id);
+const code = listings[`../../content/roles/${id}.listing.txt`];
+if (position < 0 || code === undefined) {
+    throw new Error(`The role ${id} needs a desk in src/lib/desks.ts and a file ${id}.listing.txt beside its content.`);
+}
+
+const number = position + 1;
+const paddedNumber = String(number).padStart(2, '0');
+const { name } = desks[position];
+const lines = role.ledger.map(({ match }) => lineOf(code, match));
+if (new Set(lines).size < lines.length) {
+    throw new Error(`Two ledger entries of ${id} are on one line of the listing, which has room for one letter.`);
+}
+---
+
+<Bulletin title={`Role ${paddedNumber} · ${name}`}>
+    <Masthead slot="masthead" number={number} role={role} />
+    <div class="headline">
+        <span class="number" aria-hidden="true">{paddedNumber}</span>
+        <h1>{role.headline}</h1>
+    </div>
+    <div class="columns">
+        <section class="portrait">
+            <Portrait portrait={role.portrait} ledger={role.ledger} />
+            <p class="lede">{role.lede}</p>
+            <p class="story">{role.story}</p>
+        </section>
+        <div class="ledger">
+            <Ledger ledger={role.ledger} lines={lines} code={code} />
+        </div>
+        <div class="listing">
+            <Listing number={number} name={name} listing={role.listing} code={code} lines={lines} />
+        </div>
+    </div>
+    <DeskNav number={number} />
+    <footer slot="footer" class="below-wide">
+        <span>Lab Radio as built at the M3 checkpoint.</span>
+        <a href={sourceUrl}>Source code on GitHub</a>
+    </footer>
+</Bulletin>
+
+<style>
+    .headline {
+        position: relative;
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        /* Three lines of the headline, so that a shorter headline leaves room for the number. */
+        min-height: 148px;
+    }
+
+    .number {
+        position: absolute;
+        left: 0;
+        top: 0;
+        font: min(190px, 48.8vw)/0.9 var(--headline);
+        color: transparent;
+        -webkit-text-stroke: 2px var(--ink);
+        background-image: repeating-linear-gradient(90deg, rgb(26 24 20 / 0.5) 0 1.5px, transparent 1.5px 7px);
+        background-clip: text;
+        pointer-events: none;
+    }
+
+    h1 {
+        width: 62%;
+        min-width: min-content; /* a long word grows over the number, not out of the page */
+        font: 400 min(54px, 13.4vw)/0.95 var(--headline);
+        text-transform: uppercase;
+        text-align: right;
+    }
+
+    .columns {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 18px;
+    }
+
+    .lede {
+        margin-top: 12px;
+        font: 600 20px/27px var(--sans);
+    }
+
+    .story {
+        margin-top: 12px;
+        font: 18px/27px var(--serif);
+    }
+
+    .story::first-letter {
+        float: left;
+        padding: 4px 8px 0 0;
+        font: 68px/54px var(--headline);
+    }
+
+    footer {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 8px 24px;
+        padding-top: 12px;
+        border-top: 1px solid var(--ink);
+        font: italic 15px/22px var(--serif);
+        color: var(--muted);
+    }
+
+    @media (width >= 740px) {
+        .headline {
+            min-height: 294px;
+        }
+
+        .number {
+            font-size: 330px;
+        }
+
+        h1 {
+            width: 58%;
+            font-size: min(104px, 13.6vw);
+            line-height: calc(98 / 104);
+        }
+
+        .columns {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 24px 32px;
+        }
+
+        .listing {
+            grid-column: 1 / -1;
+        }
+    }
+
+    @media (width >= 1440px) {
+        /* The side columns give way, so that the lines of the listing fit from the first wide width. */
+        .headline,
+        .columns {
+            --portrait-column: clamp(396px, 27.5vw, 440px);
+        }
+
+        .headline {
+            display: block;
+            min-height: 0;
+            padding: 10px 0 0 calc(var(--portrait-column) + 22px);
+        }
+
+        .number {
+            top: -31px;
+            font-size: 440px;
+            line-height: 420px;
+            -webkit-text-stroke-width: 2.5px;
+            background-image: repeating-linear-gradient(90deg, rgb(26 24 20 / 0.5) 0 1.5px, transparent 1.5px 8px);
+        }
+
+        h1 {
+            width: auto;
+            padding-bottom: 6px;
+            border-bottom: 1px solid var(--ink);
+            font-size: 90px;
+            line-height: 96px;
+            letter-spacing: 0.005em;
+            text-align: center;
+        }
+
+        .columns {
+            grid-template-columns: var(--portrait-column) minmax(0, 1fr) clamp(238px, 16.5vw, 264px);
+            gap: 0;
+            padding-top: 14px;
+        }
+
+        .columns > * {
+            grid-row: 1;
+            padding-bottom: 26px;
+        }
+
+        .portrait {
+            padding-right: 22px;
+            border-right: 1px solid var(--ink);
+        }
+
+        .listing {
+            grid-column: 2;
+            padding-inline: 13px;
+            border-right: 1px solid var(--ink);
+        }
+
+        .ledger {
+            grid-column: 3;
+            padding-left: 20px;
+        }
+
+        .lede {
+            font-weight: 700;
+            font-size: 21px;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+        }
+
+        .story {
+            margin-top: 8px;
+            font-size: 20px;
+            line-height: 31px;
+        }
+
+        .story::first-letter {
+            padding-top: 5px;
+            font-size: 78px;
+            line-height: 60px;
+        }
+    }
+</style>

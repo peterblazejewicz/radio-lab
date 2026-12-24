@@ -1,0 +1,32 @@
+// Deterministic first filter: never mixes items from two feeds; writes zero prose.
+internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
+{
+    public const int MaxItems = 8;
+    public override async ValueTask<SelectedItems> HandleAsync(
+        PrepareProgramme msg, IWorkflowContext ctx, CancellationToken ct)
+    {
+        await ctx.QueueStateUpdateAsync(ProgrammeWindow.StateKey, msg,
+            ProgrammeWindow.ScopeName, ct);
+        bool dev = ProgrammeIds.IsDevelopment(msg.ProgrammeId);
+        IReadOnlySet<string> played = dev ? _asRun.PlayedItemIds() : _asRun.AiredItemIds();
+        // Walk Mainichi → nippon.com fallback in configured list order:
+        foreach ((FeedDefinition feed, Regex ownCredit) in _newsFeeds)
+        {
+            if (feed.Enabled == false && !dev) continue;
+            FetchState? state = await _fetchState.ReadAsync(feed.Url.Host, ct);
+            if (state?.StopReason is not null) continue; // 403 / 451 stopped host
+            IReadOnlyList<FeedItem> items = await _store.LatestItemsAsync(feed.Id, ct);
+            DateTimeOffset oldest = _time.GetUtcNow() - feed.MaxItemAge;
+            HashSet<string> seen = new(StringComparer.Ordinal);
+            List<FeedItem> kept = [.. items.Where(i => seen.Add(i.ItemId)
+                && (i.PublishedAt ?? i.FetchedAt) >= oldest
+                && (dev || !played.Contains(i.ItemId))
+                && !(feed.WireDrop && IsWireCopy(i, ownCredit)))];
+            if (kept.Count > 0)
+                return new SelectedItems([.. kept.OrderBy(i => played.Contains(i.ItemId))
+                    .ThenByDescending(i => i.PublishedAt ?? i.FetchedAt)
+                    .Take(MaxItems)], feed.Id);
+        }
+        return new SelectedItems([], null);
+    }
+}

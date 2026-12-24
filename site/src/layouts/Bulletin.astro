@@ -1,0 +1,77 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import '../styles/global.css';
+
+interface Props {
+    title: string;
+}
+
+const { title } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>{title} · Radio-Lab Bulletin</title>
+        <!-- The paper colour; a meta value cannot read the CSS token. -->
+        <meta name="theme-color" content="#eee7d7" />
+    </head>
+    <body>
+        <div class="frame">
+            <slot name="masthead" />
+            <main>
+                <slot />
+            </main>
+            <slot name="footer" />
+        </div>
+    </body>
+</html>
+
+<style>
+    .frame,
+    main {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+    }
+
+    .frame {
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 14px 16px 28px;
+        font-family: var(--serif);
+    }
+
+    main {
+        min-width: 0;
+    }
+
+    @media (width >= 740px) {
+        .frame,
+        main {
+            gap: 24px;
+        }
+
+        .frame {
+            max-width: 1018px;
+            padding: 20px 32px 36px;
+        }
+    }
+
+    /* On a wide screen the spaces between the blocks differ, so each block sets its own top margin. */
+    @media (width >= 1440px) {
+        .frame,
+        main {
+            gap: 0;
+        }
+
+        .frame {
+            max-width: 1600px;
+            padding: 30px 40px 37px;
+        }
+    }
+</style>

@@ -1,0 +1,274 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { highlight } from '../lib/listing.ts';
+import Tape from './Tape.astro';
+
+interface Props {
+    number: number;
+    name: string;
+    listing: { title: string; intro: string; file: string };
+    code: string;
+    /** The lines of the ledger entries A, B, C and D. */
+    lines: number[];
+}
+
+const { number, name, listing, code, lines } = Astro.props;
+const file = listing.file.split('/').at(-1)!;
+const rows = await highlight(code.trimEnd());
+const pins = new Map(lines.map((line, index) => [line, 'ABCD'[index]]));
+---
+<section>
+    <div class="head">
+        <h2>{listing.title}</h2>
+        <p>{listing.intro}</p>
+    </div>
+    <div class="card">
+        <div class="slip">
+            <div class="tape">
+                <div class="from-tablet">
+                    <Tape number={number} text={`${name} ${file}`.toUpperCase()} minColumns={56} />
+                </div>
+                <div class="phone-only">
+                    <Tape number={number} text={file.toUpperCase()} minColumns={34} />
+                </div>
+            </div>
+            <div class="bar">
+                <span class="path wide-only">{listing.file}</span>
+                <span class="path below-wide">{file}</span>
+                <span class="from-tablet">{rows.length} lines</span>
+                <span class="phone-only">swipe to read</span>
+            </div>
+            <div class="scroll" role="region" aria-label="Source listing" tabindex="0">
+                <div class="code">
+                    {rows.map((spans, index) => {
+                        const pin = pins.get(index + 1);
+                        return (
+                            <div class:list={['line', { pinned: pin }]}>
+                                <span class="gutter">
+                                    <span class="pin">
+                                        {pin && <a href={`#${pin}`} aria-label={`${pin}, line ${index + 1}: see the ledger`}>{pin}</a>}
+                                    </span>
+                                    <span class="number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                                </span>
+                                <code>{spans.map(({ text, style }) => <span class={style}>{text}</span>)}</code>
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<style>
+    section {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    .head {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding-top: 14px;
+        border-top: 3px double var(--ink);
+    }
+
+    h2 {
+        font-family: var(--headline);
+        font-size: 38px;
+        font-weight: 400;
+        line-height: 40px;
+        text-transform: uppercase;
+    }
+
+    p {
+        color: var(--muted);
+        font-family: var(--serif);
+        font-size: 17px;
+        font-style: italic;
+        line-height: 24px;
+    }
+
+    .card {
+        padding-top: 4px;
+    }
+
+    .slip {
+        background: var(--slip);
+        border: 1.5px solid var(--ink);
+        box-shadow: 3px 4px 0 rgb(26 24 20 / 0.18);
+        font-family: var(--mono);
+    }
+
+    /* The tape reaches beyond the slip on both sides. */
+    .tape {
+        position: relative;
+        z-index: 2;
+        margin: 0 -8px;
+        padding: 12px 0 2px;
+    }
+
+    .bar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 0 16px;
+        padding: 8px 8px 6px;
+        border-bottom: 1px solid var(--slip-rule);
+        font-size: 14px;
+        line-height: 20px;
+    }
+
+    .path {
+        overflow-wrap: anywhere;
+    }
+
+    .scroll {
+        --row: 21px;
+        overflow-x: auto;
+        padding: 8px 0 12px;
+        font-size: 14px;
+    }
+
+    /* As wide as the longest line, so that the gutter stays in view to the end of the scroll. */
+    .code {
+        width: max-content;
+        min-width: 100%;
+    }
+
+    .line {
+        display: grid;
+        grid-template-columns: 58px max-content;
+        align-items: center;
+        height: var(--row);
+    }
+
+    .gutter {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 100%;
+        padding: 0 7px 0 6px;
+        background: var(--slip);
+        border-right: 1px solid var(--slip-rule);
+    }
+
+    /* Above the gutter of the next row, which would cover the lower edge of the target. */
+    .pinned .gutter {
+        z-index: 2;
+    }
+
+    .pin {
+        width: 18px;
+    }
+
+    a {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--red);
+        color: var(--paper);
+        font-family: var(--sans);
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 18px;
+        text-decoration: none;
+    }
+
+    /* A 24 px target around the 18 px letter, without a taller row. */
+    a::before {
+        content: '';
+        position: absolute;
+        inset: -3px;
+    }
+
+    .number {
+        color: var(--slip-number);
+        font-weight: 700;
+    }
+
+    .pinned .number {
+        color: var(--red);
+    }
+
+    code {
+        padding: 0 8px 0 10px;
+        font: inherit;
+        line-height: var(--row);
+        white-space: pre;
+    }
+
+    .bold {
+        font-weight: 700;
+    }
+
+    .red {
+        color: var(--red);
+    }
+
+    .comment {
+        color: #5e584c;
+        font-style: italic;
+    }
+
+    @media (width >= 740px) {
+        .bar {
+            padding-inline: 12px;
+        }
+
+        .scroll {
+            --row: 20px;
+            font-size: 13px;
+        }
+    }
+
+    @media (width >= 1440px) {
+        section,
+        .head {
+            gap: 8px;
+        }
+
+        .head {
+            padding-top: 0;
+            border-top: 0;
+        }
+
+        h2 {
+            font-family: var(--sans);
+            font-size: 27px;
+            font-weight: 500;
+            letter-spacing: 0.06em;
+            line-height: 32px;
+        }
+
+        p {
+            color: var(--ink);
+            font-family: var(--sans);
+            font-size: 16.5px;
+            font-style: normal;
+            font-weight: 500;
+            line-height: 22px;
+        }
+
+        .bar {
+            font-size: 13px;
+        }
+
+        .scroll {
+            --row: 19px;
+            font-size: clamp(11.3px, 1vw - 3.1px, 12.9px);
+        }
+    }
+</style>
