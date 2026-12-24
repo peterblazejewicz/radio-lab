@@ -20,13 +20,10 @@ namespace LabRadio.Speech.Host.Agent;
 /// <param name="speech">The speech service.</param>
 internal sealed class SpeechAgent(SpeechService speech) : AIAgent
 {
-    /// <summary>The agent name, also the key of its A2A server.</summary>
-    public const string AgentName = "labradio.speech";
-
     private static readonly JsonElement s_emptySessionState = JsonElement.Parse("{}");
 
     /// <inheritdoc/>
-    public override string? Name => AgentName;
+    public override string? Name => SpeechEnvelope.AgentName;
 
     /// <inheritdoc/>
     public override string? Description => "Renders English text to stored speech audio and returns its id.";

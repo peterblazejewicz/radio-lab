@@ -22,12 +22,14 @@ internal sealed record ImportResult(int ExitCode, IReadOnlyList<string> Console,
     /// <summary>The import log records of one event.</summary>
     /// <param name="name">The event name.</param>
     /// <returns>The records in order.</returns>
-    public IReadOnlyList<JsonElement> Events(string name) => [.. this.Log.Where(r => r.GetProperty("event").GetString() == name)];
+    public IReadOnlyList<JsonElement> Events(string name) => [.. this.Log.Where(r => r.GetProperty(Field(nameof(ClipRecord.Event))).GetString() == name)];
 
     /// <summary>The clip record of an audio id; fails when there is not exactly one.</summary>
     /// <param name="audioId">The audio id.</param>
     /// <returns>The record.</returns>
-    public JsonElement Clip(long audioId) => Assert.Single(this.Events("clip"), r => r.GetProperty("audio_id").GetInt64() == audioId);
+    public JsonElement Clip(long audioId) => Assert.Single(this.Events(ImportLog.ClipEvent), r => r.GetProperty(Field(nameof(ClipRecord.AudioId))).GetInt64() == audioId);
+
+    private static string Field(string property) => StateJson.Options.PropertyNamingPolicy!.ConvertName(property);
 }
 
 /// <summary>

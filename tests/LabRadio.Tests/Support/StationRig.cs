@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
@@ -63,12 +64,13 @@ internal static class StationRig
     {
         DateTimeOffset start = PlayoutRig.StartAt;
         DirectorTestHost host;
-        switch (phase)
+        StatusPhase? wanted = Enum.GetValues<StatusPhase>().Cast<StatusPhase?>().FirstOrDefault(p => RecordJson.NameOf(p!.Value) == phase);
+        switch (wanted)
         {
-            case "not_prepared":
-            case "preparing":
+            case StatusPhase.NotPrepared:
+            case StatusPhase.Preparing:
                 host = await StartAsync(new FakeTimeProvider(start - TimeSpan.FromHours(1)), root => RecordsAsync(root, EarlierDay())).ConfigureAwait(false);
-                if (phase == "preparing")
+                if (wanted == StatusPhase.Preparing)
                 {
                     ProgrammeGate gate = host.Services.GetRequiredService<ProgrammeGate>();
                     await Eventually.HoldsAsync(gate.TryTake).ConfigureAwait(false);
@@ -76,13 +78,13 @@ internal static class StationRig
                 }
 
                 return host;
-            case "waiting_to_air":
+            case StatusPhase.WaitingToAir:
                 host = await StartAsync(new FakeTimeProvider(start - TimeSpan.FromMinutes(30)), root => StateSeed.RunningOrderAsync(root, Order)).ConfigureAwait(false);
                 await Eventually.HoldsAsync(() => host.Services.GetRequiredService<ProgrammeGate>().Current?.Phase == ProgrammePhase.WaitingToAir).ConfigureAwait(false);
                 return host;
-            case "airing":
+            case StatusPhase.Airing:
                 return await StartAiringAsync(new FakeAudioPlayer(), new FakeTimeProvider(start), entriesPlayed: 0).ConfigureAwait(false);
-            case "ended":
+            case StatusPhase.Ended:
                 host = await StartAsync(new FakeTimeProvider(start + TimeSpan.FromMinutes(30)), async root =>
                 {
                     await StateSeed.RunningOrderAsync(root, Order).ConfigureAwait(false);
@@ -92,7 +94,7 @@ internal static class StationRig
                 // Playout adopts the running order, finds every entry recorded and releases the gate.
                 await Eventually.HoldsAsync(host.Services.GetRequiredService<ProgrammeGate>().TryTake).ConfigureAwait(false);
                 return host;
-            case "skipped":
+            case StatusPhase.Skipped:
                 return await StartAsync(
                     new FakeTimeProvider(HardOutAt + TimeSpan.FromMinutes(30)),
                     root => RecordsAsync(root, ProgrammeSkip(PlayoutRig.ProgrammeId, start, AsRunReason.HardOut, HardOutAt))).ConfigureAwait(false);

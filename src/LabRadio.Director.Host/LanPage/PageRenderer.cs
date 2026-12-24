@@ -20,6 +20,9 @@ namespace LabRadio.Director.Host.LanPage;
 /// </summary>
 internal static class PageRenderer
 {
+    /// <summary>The attribute of the page's <c>main</c> element that names its state.</summary>
+    internal const string StateAttribute = "data-state";
+
     /// <summary>The text of a refused sign-in, wrong token and rate limit alike.</summary>
     private const string SignInFailed = "Sign-in failed.";
 
@@ -72,7 +75,7 @@ internal static class PageRenderer
     public static string Page(CurrentProgramme current, IReadOnlyDictionary<string, string> poolEnglish)
     {
         StringBuilder html = Start();
-        html.Append("<main data-state=\"").Append(RecordJson.NameOf(current.State)).Append("\">");
+        html.Append("<main ").Append(StateAttribute).Append("=\"").Append(RecordJson.NameOf(current.State)).Append("\">");
         switch (current.State)
         {
             case ProgrammeDayState.BeforeFirstProgramme:

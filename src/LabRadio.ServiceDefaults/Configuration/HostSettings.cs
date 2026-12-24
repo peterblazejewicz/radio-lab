@@ -31,7 +31,8 @@ public sealed class HostSettings
     /// <summary>Configuration section of Kestrel endpoints, which could bind an address other than the configured one.</summary>
     public const string KestrelEndpointsKey = "Kestrel:Endpoints";
 
-    private const string OtlpApiKeyHeader = "x-otlp-api-key";
+    /// <summary>The header of the OTLP API key, one pair of <see cref="OtlpHeadersKey"/>.</summary>
+    public const string OtlpApiKeyHeader = "x-otlp-api-key";
 
     private const int MinTokenLength = 32;
     private const int MinPort = 1024;

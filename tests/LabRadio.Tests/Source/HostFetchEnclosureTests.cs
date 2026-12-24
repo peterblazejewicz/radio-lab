@@ -633,7 +633,7 @@ public sealed class HostFetchEnclosureTests
             IConfiguration configuration = TestSettings.Configuration(stateRoot, change: values =>
             {
                 values[FeedListSettings.Key(0, FeedListSettings.UrlField)] = new Uri(server.Origin, HostFetchEnclosureTests.Feed).ToString();
-                values[FeedListSettings.Key(2, FeedListSettings.EnclosureHostsField) + ":0"] = server.LocalhostOrigin.Host;
+                values[FeedListSettings.EnclosureHostKey(2, 0)] = server.LocalhostOrigin.Host;
                 if (localhostFeed)
                 {
                     values[FeedListSettings.Key(1, FeedListSettings.UrlField)] = new Uri(server.LocalhostOrigin, HostFetchEnclosureTests.Feed).ToString();

@@ -3,7 +3,6 @@
 
 using A2A;
 using LabRadio.Contracts;
-using LabRadio.Speech.Host.Agent;
 
 namespace LabRadio.Speech.Host.Hosting;
 
@@ -20,7 +19,7 @@ internal static class AgentCardFactory
     /// <param name="publicBaseUrl">The configured public base URL.</param>
     public static AgentCard Create(Uri publicBaseUrl) => new()
     {
-        Name = SpeechAgent.AgentName,
+        Name = SpeechEnvelope.AgentName,
         Description = "Speech agent of Lab Radio: renders English text with a synthetic voice and returns an audio id.",
         Version = "0.1.0",
         SupportedInterfaces =

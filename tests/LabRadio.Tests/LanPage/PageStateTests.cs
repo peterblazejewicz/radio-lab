@@ -25,6 +25,7 @@ public sealed class PageStateTests
         XDocument page = await LanPageRig.PageAsync(host);
 
         // Assert
+        Assert.Contains("<main data-state=\"before_first_programme\">", page.ToString(), StringComparison.Ordinal);
         Assert.Equal("before_first_programme", LanPageRig.State(page));
         Assert.Empty(LanPageRig.With(page, "data-unit"));
     }

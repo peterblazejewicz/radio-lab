@@ -1,8 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Security.Cryptography;
 using System.Text;
+using LabRadio.Pairs.Import.Pool;
 using LabRadio.Shared.Storage;
 
 namespace LabRadio.Tests.Fakes;
@@ -51,7 +51,7 @@ internal static class TestClips
     public static string Write(string folder, int channels, int sampleRate, int samples)
     {
         byte[] wav = Build(channels, sampleRate, samples);
-        string key = Convert.ToHexStringLower(SHA256.HashData(wav));
+        string key = PoolStore.AudioKeyOf(wav);
         Directory.CreateDirectory(folder);
         File.WriteAllBytes(Path.Combine(folder, StateRootLayout.WavFile(key)), wav);
         return key;

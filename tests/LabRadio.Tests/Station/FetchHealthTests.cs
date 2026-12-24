@@ -53,7 +53,7 @@ public sealed class FetchHealthTests : IDisposable
     {
         // Arrange
         await this.WriteAsync(State("media.example", s_today, 4) with { StopReason = "http_451", LastOutcome = "451", LastRequestAt = s_now });
-        FetchHealth health = this.Create(v => v[FeedListSettings.Key(2, FeedListSettings.EnclosureHostsField) + ":1"] = "cdn.example");
+        FetchHealth health = this.Create(v => v[FeedListSettings.EnclosureHostKey(2, 1)] = "cdn.example");
 
         // Act
         (_, IReadOnlyList<EnclosureHostHealth> hosts) = await health.ReadAsync(TestContext.Current.CancellationToken);

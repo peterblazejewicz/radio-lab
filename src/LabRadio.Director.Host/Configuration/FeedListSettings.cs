@@ -91,7 +91,18 @@ internal sealed class FeedListSettings
     /// <param name="index">The entry index.</param>
     /// <param name="field">The field.</param>
     /// <returns>The key <c>LabRadio:Feeds:&lt;index&gt;:&lt;field&gt;</c>.</returns>
-    public static string Key(int index, string field) => string.Create(CultureInfo.InvariantCulture, $"{FeedsKey}:{index}:{field}");
+    public static string Key(int index, string field) => $"{EntryKey(index)}:{field}";
+
+    /// <summary>Returns the configuration key of a list entry.</summary>
+    /// <param name="index">The entry index.</param>
+    /// <returns>The key <c>LabRadio:Feeds:&lt;index&gt;</c>.</returns>
+    public static string EntryKey(int index) => string.Create(CultureInfo.InvariantCulture, $"{FeedsKey}:{index}");
+
+    /// <summary>Returns the configuration key of one enclosure host of a list entry.</summary>
+    /// <param name="index">The entry index.</param>
+    /// <param name="host">The host index.</param>
+    /// <returns>The key <c>LabRadio:Feeds:&lt;index&gt;:EnclosureHosts:&lt;host&gt;</c>.</returns>
+    public static string EnclosureHostKey(int index, int host) => string.Create(CultureInfo.InvariantCulture, $"{Key(index, EnclosureHostsField)}:{host}");
 
     /// <summary>Reads the feed list from configuration and returns the keys that are missing or invalid.</summary>
     /// <param name="configuration">The configuration; the fetch-lead check also reads the request timeout.</param>
@@ -103,7 +114,7 @@ internal sealed class FeedListSettings
         SortedSet<int> indices = ReadIndices(configuration, failures);
         if (indices.Count == 0)
         {
-            failures.Add($"{FeedsKey}:0 is missing; the feed list starts at entry 0.");
+            failures.Add($"{EntryKey(0)} is missing; the feed list starts at entry 0.");
             return failures;
         }
 
@@ -111,7 +122,7 @@ internal sealed class FeedListSettings
         {
             if (!indices.Contains(index))
             {
-                failures.Add(string.Create(CultureInfo.InvariantCulture, $"{FeedsKey}:{index} is missing; the feed list is numbered from 0 with no gap."));
+                failures.Add($"{EntryKey(index)} is missing; the feed list is numbered from 0 with no gap.");
             }
         }
 
@@ -255,7 +266,7 @@ internal sealed class FeedListSettings
 
         foreach (IConfigurationSection host in hostEntries)
         {
-            if (!SettingParser.TryListIndex(host.Key, out _))
+            if (!SettingParser.TryListIndex(host.Key, out int hostIndex))
             {
                 AddNotAnIndex(hostsKey, host.Key, failures);
             }
@@ -265,7 +276,7 @@ internal sealed class FeedListSettings
             }
             else
             {
-                failures.Add($"{hostsKey}:{host.Key} is not a bare lower-case host name (no scheme, port or path).");
+                failures.Add($"{EnclosureHostKey(index, hostIndex)} is not a bare lower-case host name (no scheme, port or path).");
             }
         }
 

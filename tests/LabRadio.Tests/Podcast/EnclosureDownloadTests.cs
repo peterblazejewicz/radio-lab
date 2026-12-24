@@ -305,7 +305,7 @@ public sealed class EnclosureDownloadTests
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(adjust: values =>
-            values[FeedListSettings.Key(2, FeedListSettings.EnclosureHostsField) + ":1"] = "cdn.example");
+            values[FeedListSettings.EnclosureHostKey(2, 1)] = "cdn.example");
         EpisodeRecord episode = rig.Episode(1);
         await rig.SeedEpisodesAsync(episode);
         rig.Enclosures.Script(Enclosure, ClipAnswer.Redirect("https://cdn.example/episodes/2.mp3"));

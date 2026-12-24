@@ -21,6 +21,9 @@ public sealed record SpeechEnvelope(
     /// <summary>The only operation of M0.</summary>
     public const string SpeakOp = "speak";
 
+    /// <summary>The name of the speech agent, as its agent card gives it.</summary>
+    public const string AgentName = "labradio.speech";
+
     /// <summary>The route path of the speech agent.</summary>
     public const string AgentPath = "/speech";
 

@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.Shared.Processes;
@@ -170,7 +171,7 @@ internal sealed class DirectorTestHost : IDisposable
         values[FeedListSettings.Key(2, FeedListSettings.RoleField)] = FeedListSettings.PodcastRole;
         values[FeedListSettings.Key(2, FeedListSettings.MaxItemAgeField)] = "06:00:00";
         values[FeedListSettings.Key(2, FeedListSettings.FetchLeadField)] = "00:30:00";
-        values[FeedListSettings.Key(2, FeedListSettings.EnclosureHostsField) + ":0"] = "media.example";
+        values[FeedListSettings.EnclosureHostKey(2, 0)] = "media.example";
         values[FeedListSettings.Key(2, FeedListSettings.ShowTitleField)] = "Example Show";
         values[FeedListSettings.Key(2, FeedListSettings.PublisherField)] = "Example Publisher";
         values[FeedListSettings.Key(2, FeedListSettings.CreditField)] = "Example credit line";
@@ -187,8 +188,8 @@ internal sealed class DirectorTestHost : IDisposable
     public static void ServeOnlyFirstFeed(IDictionary<string, string?> values, Uri url)
     {
         const string Entries = FeedListSettings.FeedsKey + ":";
-        const string First = FeedListSettings.FeedsKey + ":0:";
-        foreach (string key in values.Keys.Where(k => k.StartsWith(Entries, StringComparison.Ordinal) && !k.StartsWith(First, StringComparison.Ordinal)).ToList())
+        string first = FeedListSettings.EntryKey(0) + ":";
+        foreach (string key in values.Keys.Where(k => k.StartsWith(Entries, StringComparison.Ordinal) && !k.StartsWith(first, StringComparison.Ordinal)).ToList())
         {
             values.Remove(key);
         }
@@ -285,7 +286,7 @@ internal sealed class DirectorTestHost : IDisposable
         using HttpRequestMessage request = new(HttpMethod.Post, path);
         if (credential is not null)
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+            request.Headers.Authorization = new AuthenticationHeaderValue(ControlTokenAuthenticationHandler.BearerScheme, credential);
         }
 
         return await this.Client.SendAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(false);

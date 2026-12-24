@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Pairs.Import.Audio;
@@ -208,7 +207,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
             return;
         }
 
-        string audioKey = Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(wav, CancellationToken.None).ConfigureAwait(false)));
+        string audioKey = PoolStore.AudioKeyOf(await File.ReadAllBytesAsync(wav, CancellationToken.None).ConfigureAwait(false));
         Directory.CreateDirectory(this._paths.Audio);
         File.Move(wav, this._paths.Wav(audioKey), overwrite: true);
         await pool.AddAsync(pool.Create(pair, audioKey, seconds, after.ILufs, after.TpDbtp), CancellationToken.None).ConfigureAwait(false);

@@ -36,6 +36,9 @@ internal sealed class PairsExecutor(
     TimeProvider time,
     ILogger<PairsExecutor> logger) : Executor<SegmentResult, SegmentResult>(id)
 {
+    /// <summary>The start of the log line that names the chosen pairs.</summary>
+    internal const string ChosenLogPrefix = "Pairs chosen";
+
     private readonly ProgrammeSettings _programme = programme.Value;
 
     /// <inheritdoc/>
@@ -68,7 +71,7 @@ internal sealed class PairsExecutor(
                 chosen = PairSelection.Choose(window.ProgrammeId, read.Candidates, airings);
                 if (logger.IsEnabled(LogLevel.Information))
                 {
-                    logger.LogInformation("Pairs chosen from {Count} candidate(s): {PairIds}.", read.Candidates.Count, string.Join(", ", chosen.Select(p => PairRecord.RefId(p.PairId))));
+                    logger.LogInformation(ChosenLogPrefix + " from {Count} candidate(s): {PairIds}.", read.Candidates.Count, string.Join(", ", chosen.Select(p => PairRecord.RefId(p.PairId))));
                 }
 
                 result = window.SpeechReady

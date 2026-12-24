@@ -10,6 +10,7 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Pairs.Import.Exports;
 using LabRadio.Pairs.Import.Pool;
+using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.Tests.Fakes;
 using Microsoft.Extensions.Time.Testing;
 
@@ -183,7 +184,7 @@ internal static class LanPageRig
 
         if (bearer is not null)
         {
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearer);
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(ControlTokenAuthenticationHandler.BearerScheme, bearer);
         }
 
         return await host.Client.SendAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(false);
@@ -216,7 +217,7 @@ internal static class LanPageRig
     /// <summary>The <c>data-state</c> of the page's <c>main</c> element.</summary>
     /// <param name="page">The page.</param>
     /// <returns>The state.</returns>
-    public static string State(XDocument page) => Assert.Single(page.Descendants("main")).Attribute("data-state")!.Value;
+    public static string State(XDocument page) => Assert.Single(page.Descendants("main")).Attribute(PageRenderer.StateAttribute)!.Value;
 
     // Only the id, the contributor and the two licences reach the credit line.
     private static string Credit(long pairId) =>

@@ -145,6 +145,7 @@ internal sealed class ProgrammeRig : IDisposable
         enclosures.Robots = FakeClipServer.RobotsWithoutDelay;
         FakeEpisodeMeter episodeMeter = meter ?? new FakeEpisodeMeter();
         string hostKeyPrefix = FeedListSettings.Key(PodcastFeedEntry, FeedListSettings.EnclosureHostsField) + ":";
+        string firstHostKey = FeedListSettings.EnclosureHostKey(PodcastFeedEntry, 0);
         HashSet<string> enclosureHosts = new(StringComparer.Ordinal);
         Dictionary<string, string?> used = [];
         DirectorTestHost host = await DirectorTestHost.StartAsync(
@@ -154,7 +155,7 @@ internal sealed class ProgrammeRig : IDisposable
             adjust: values =>
             {
                 values[WriterSettings.BaseUrlKey] = model.BaseUrl.ToString();
-                values[hostKeyPrefix + "0"] = EnclosureHost;
+                values[firstHostKey] = EnclosureHost;
                 adjust?.Invoke(values);
                 enclosureHosts.UnionWith(values.Where(v => v.Key.StartsWith(hostKeyPrefix, StringComparison.Ordinal)).Select(v => v.Value).OfType<string>());
                 used = new(values);
@@ -404,7 +405,7 @@ internal sealed class ProgrammeRig : IDisposable
         /// <inheritdoc/>
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (formatter(state, exception).StartsWith("Pairs chosen", StringComparison.Ordinal))
+            if (formatter(state, exception).StartsWith(PairsExecutor.ChosenLogPrefix, StringComparison.Ordinal))
             {
                 fail();
             }

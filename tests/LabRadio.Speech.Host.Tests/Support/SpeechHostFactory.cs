@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
+using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Speech.Host.Assets;
 using LabRadio.Speech.Host.Configuration;
@@ -45,7 +46,7 @@ internal sealed class SpeechHostFactory : WebApplicationFactory<Program>
             [HostSettings.PortKey] = "18081",
             [HostSettings.StateRootKey] = this.StateRoot,
             [HostSettings.OtlpEndpointKey] = "http://127.0.0.1:4317",
-            [HostSettings.OtlpHeadersKey] = "x-otlp-api-key=test-key",
+            [HostSettings.OtlpHeadersKey] = HostSettings.OtlpApiKeyHeader + "=test-key",
             [SpeechSettings.PublicBaseUrlKey] = PublicBaseUrl,
             [SpeechSettings.ModelDirKey] = modelDir,
             [SpeechSettings.EspeakDataDirKey] = TestAssets.EspeakDataDir,
@@ -152,7 +153,7 @@ internal sealed class SpeechHostFactory : WebApplicationFactory<Program>
         {
             if (token is not null)
             {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                request.Headers.Authorization = new AuthenticationHeaderValue(ControlTokenAuthenticationHandler.BearerScheme, token);
             }
 
             HttpResponseMessage response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);

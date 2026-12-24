@@ -21,7 +21,7 @@ using Microsoft.Extensions.Options;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.AddLabRadioHostSettings();
 builder.AddSpeechSettings();
-builder.AddLabRadioTelemetry(SpeechAgent.AgentName);
+builder.AddLabRadioTelemetry(SpeechEnvelope.AgentName);
 builder.Services.AddControlTokenAuthentication();
 builder.Services.AddSingleton(TimeProvider.System);
 
@@ -65,9 +65,9 @@ builder.Services.AddSingleton(sp =>
         sp.GetRequiredService<ILogger<SpeechService>>(),
         () => Environment.FailFast("speak: a synthesis call outlived the hard limit."));
 });
-builder.Services.AddKeyedSingleton(SpeechAgent.AgentName, (sp, _) =>
+builder.Services.AddKeyedSingleton(SpeechEnvelope.AgentName, (sp, _) =>
     new SpeechAgent(sp.GetRequiredService<SpeechService>()).AsBuilder().UseOpenTelemetry().Build());
-builder.AddA2AServer(SpeechAgent.AgentName, options => options.ServerOptions = new A2AServerOptions { SupportsStreaming = false });
+builder.AddA2AServer(SpeechEnvelope.AgentName, options => options.ServerOptions = new A2AServerOptions { SupportsStreaming = false });
 
 WebApplication app = builder.Build();
 
@@ -82,7 +82,7 @@ return await StartupExit.RunAsync(app, () =>
     app.UseAuthentication();
     app.UseAuthorization();
 
-    app.MapA2AHttpJson(SpeechAgent.AgentName, SpeechEnvelope.AgentPath).RequireAuthorization();
+    app.MapA2AHttpJson(SpeechEnvelope.AgentName, SpeechEnvelope.AgentPath).RequireAuthorization();
     app.MapWellKnownAgentCard(AgentCardFactory.Create(speechSettings.PublicBaseUrl), SpeechEnvelope.AgentPath).RequireAuthorization();
     app.MapGet(SpeechEnvelope.AudioRoute, (string id, AudioStore store) =>
             !SpeechEnvelopeCodec.IsValidId(id) ? Results.BadRequest()
