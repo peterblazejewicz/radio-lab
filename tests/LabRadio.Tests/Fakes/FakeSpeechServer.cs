@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
-using System.Net;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -171,15 +169,12 @@ internal sealed class FakeSpeechServer : IDisposable
         return server;
     }
 
-    /// <summary>Gives a base URL on which nothing listens (connection refused).</summary>
+    /// <summary>
+    /// Gives a base URL on which nothing listens (connection refused). Its port is outside the range from which the system gives a server
+    /// its free port, so no other test server can take it.
+    /// </summary>
     /// <returns>The URL.</returns>
-    public static Uri ClosedPortUrl()
-    {
-        using TcpListener listener = new(IPAddress.Loopback, 0);
-        listener.Start();
-        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        return new Uri($"http://127.0.0.1:{port}/");
-    }
+    public static Uri ClosedPortUrl() => new("http://127.0.0.1:1/");
 
     /// <summary>Queues behaviours for the next calls; when the queue is empty a call succeeds.</summary>
     /// <param name="steps">The behaviours, one per call.</param>

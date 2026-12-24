@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Sockets;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Options;
 
@@ -537,7 +538,7 @@ public sealed class DirectorSettingsTests : IDisposable
     public async Task Start_NonLoopbackBindAddress_StopsRealHostBuilderBeforeItServesAsync()
     {
         // Arrange
-        int port = FreePort();
+        int port = FakeSpeechServer.ClosedPortUrl().Port;
         Dictionary<string, string?> values = this.Valid(port);
         values[BindAddressKey] = "192.0.2.10";
         WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values, useTestServer: false);
@@ -555,13 +556,6 @@ public sealed class DirectorSettingsTests : IDisposable
         Assert.Contains(BindAddressKey, ex.Message, StringComparison.Ordinal);
         using TcpClient probe = new();
         await Assert.ThrowsAnyAsync<SocketException>(() => probe.ConnectAsync(IPAddress.Loopback, port, TestContext.Current.CancellationToken).AsTask());
-    }
-
-    private static int FreePort()
-    {
-        using TcpListener listener = new(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private static WebApplication Build(IDictionary<string, string?> values)
