@@ -155,6 +155,8 @@ of a stored token hash in `LanPageAuthentication`.
 | `op`, `version` | `SpeechEnvelope.OpMetadataKey`, `.VersionMetadataKey` | `FakeSpeechServer`, `SpeechCalls` | recorded requests in `TS/Fixtures/replay/` | none |
 | Import paths | `I/ImportPaths.Exports`, `.Log`, `.Pool` | `T/Support/ImportRig` | `ImportRunTests` (add the literal path of the pool to one full run), `T/Import/ImportLogTests` | none |
 | Pair URL and credit | `I/Pool/PairCredit.SourceUrl`, `.Credit` | `T/Support/PairPoolSeed`, `T/Support/LanPageRig` | `PairCreditTests` | none |
+| Text licence | `I/Exports/TextLicence.CcBy` | `PairPoolSeed`, `LanPageRig` | `T/Import/TextLicenceTests` | none |
+| Id of `Select` | `D/Workflow/ProgrammeWorkflow.SelectId` | `T/Support/TestSelect` | `T/Workflow/ProgrammeWorkflowTests` | none |
 | Ident, sign-off, links | `D/Workflow/RunningOrderExecutor.Ident`, `.SignOff`; `PairsLink(int count)` and `PodcastLink(string showTitle, string publisher)` become internal static | `LanPageRig`, `T/Support/StateSeed` | `T/Programme/PairsSpeechTextTests`, `T/Workflow/RunningOrderLinkTests` | none |
 | Date line, attribution | `D/News/DateLine.For`, `.Attribution` | `LanPageRig`, `StateSeed` | `T/News/DateLineTests` | none |
 | Model file names | `S/Assets/AssetManifest.ModelFile`, `.VoicesFile`, `.TokensFile` | `TS/Support/TestAssets`, `TS/Support/SpeechHostFactory` | `TS/Assets/AssetCheckTests` (add one test of the three hashes by literal file name) | none |

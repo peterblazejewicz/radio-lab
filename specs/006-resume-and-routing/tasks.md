@@ -534,3 +534,14 @@ T074, T081, T088, T093, T101, T106, T112, T065 (unless cut), T122, T130. Never p
 - `cupid:review` runs after implement (`.specify/extensions.yml`).
 - Each contract value, format or check that a task adds is `new` or `exists: Type.Member` in the
   implement report, after a search of `src/`; the refactor batches take theirs from refactor-map.md.
+
+## Phase 14: Convergence
+
+- [X] T144 Keep mute at a restart when an earlier programme has ended: `src/LabRadio.Director.Host/Playout/PlayoutService.cs` tests for an ended programme before it takes the programme gate, as `.specify/bugs/mute-lost-at-restart/assessment.md` says, with its tests in `tests/LabRadio.Tests/Playout/MuteRestartTests.cs`, per FR-001 and M4 FR-014 (contradicts)
+- [X] T145 Add a playout test of a running order that cannot be read and has a `started` record: no programme-level record, no player start, mute stays on, per FR-005 and its edge case (partial)
+- [X] T146 Assert the phase `WaitingToAir` for the programme whose last entry has only its `started` record in `tests/LabRadio.Tests/LanPage/PageStateTests.cs`, so that the test fails when the programme counts as ended, per SC-002 case 3 (partial)
+- [X] T147 Correct the last row of "What a restart does" in `specs/006-resume-and-routing/data-model.md`: the ident entry itself is recorded `hard_out`, per plan: data model (contradicts)
+- [X] T148 Say "existing, writable folder" for `LabRadio__Import__StateRoot` in `deploy/labradio.env.example`, per FR-022 rule 6 (partial)
+- [X] T149 Remove the sentence on the missing leading slash from the comment of `SpeechEnvelope.AudioRoutePrefix` in `src/LabRadio.Contracts/SpeechEnvelope.cs`, per refactor-map.md batch 3 (contradicts)
+- [X] T150 Use `TextLicence.CcBy` in `tests/LabRadio.Tests/Support/PairPoolSeed.cs` and `tests/LabRadio.Tests/Support/LanPageRig.cs` and `ProgrammeWorkflow.SelectId` in `tests/LabRadio.Tests/Support/TestSelect.cs`, with their rows in refactor-map.md batch 6, per Constitution "Literals and constants" (contradicts)
+- [X] T151 Give `FakeSpeechServer.ClosedPortUrl` in `tests/LabRadio.Tests/Fakes/FakeSpeechServer.cs` a port that the system never gives to a server, and use it in `tests/LabRadio.Tests/Director/DirectorSettingsTests.cs`, so that no other test server can answer there and fail the gate, per plan: delivery gate (partial)

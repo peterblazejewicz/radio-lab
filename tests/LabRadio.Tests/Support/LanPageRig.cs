@@ -223,7 +223,7 @@ internal static class LanPageRig
     private static string Credit(long pairId) =>
         PairCredit.Credit(
             PairCredit.SourceUrl(new Uri(PairPoolSeed.ClipHost), pairId),
-            new JoinedPair(pairId, string.Empty, string.Empty, 0, 0, "one contributor", "CC BY 4.0", 0, "CC BY 2.0 FR"));
+            new JoinedPair(pairId, string.Empty, string.Empty, 0, 0, "one contributor", "CC BY 4.0", 0, TextLicence.CcBy));
 
     private static RunningOrderEntry Entry(int index, int unit, EntryKind kind, string text, string? credit, IReadOnlyList<string> refIds) =>
         new(index, unit, kind, new string("0123456789ab"[index], 64), 2, index == 11 ? 0 : 0.5, 0, text, credit, refIds);

@@ -63,7 +63,7 @@ the ident. Where the table says `skipped`, an entry with a `started` record gets
 | a cut Japanese sentence | its English sentence is `skipped`, `unit_incomplete` |
 | of the unit: another entry with another outcome than `played` (a broken unit) | `skipped`, `unit_incomplete`; behind a broken first news unit the later news units too, as in M1 |
 | a content unit `played` whole, or a content entry cut | the sign-off plays under the fit check |
-| any, and the hard out has passed | `skipped`: `ident_unavailable` when the ident is not `played`, else `unit_incomplete` in a broken unit and for the English sentence of a cut Japanese one, else `hard_out` |
+| any, and the hard out has passed | `skipped`: `ident_unavailable` when the ident is not `played` (the ident entry itself `hard_out`), else `unit_incomplete` in a broken unit and for the English sentence of a cut Japanese one, else `hard_out` |
 
 ## StoredCheckpoint (new; `Programme/`)
 

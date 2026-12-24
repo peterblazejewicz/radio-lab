@@ -35,7 +35,7 @@ internal static class PairPoolSeed
     public static PairRecord Record(long pairId, int jaLength, string audioKey, double seconds)
     {
         string sourceUrl = PairCredit.SourceUrl(new Uri(ClipHost), pairId);
-        JoinedPair pair = new(pairId, new string('ア', jaLength), EnglishPrefix + pairId + ".", pairId + 100000, pairId + 200000, "<contributor>", "CC BY 4.0", jaLength, "CC BY 2.0 FR");
+        JoinedPair pair = new(pairId, new string('ア', jaLength), EnglishPrefix + pairId + ".", pairId + 100000, pairId + 200000, "<contributor>", "CC BY 4.0", jaLength, TextLicence.CcBy);
         return new PairRecord(
             pairId,
             pair.Ja,
