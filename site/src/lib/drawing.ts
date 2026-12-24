@@ -48,6 +48,10 @@ const beforeLibrary = between(chief, library);
 const beforeStudio = between(library, studio);
 const beforeControl = between(pronunciation, control);
 
+// The dashed wall of the wing that is a program of its own, and the middle of the gap before it.
+const ownWall = studio.left - 8;
+const beforeOwnWall = between(library, { left: ownWall });
+
 const storyX = chief.x - 40;
 const briefX = chief.x + 40;
 const airX = control.right - 34;
@@ -142,16 +146,16 @@ export const arrows: Arrow[] = [
         ],
         look: 'red',
     },
-    // The library to the studio, and back. The words keep clear of the dashed line.
+    // The library to the studio, and back. The words keep clear of the dashed wall.
     {
         points: [[library.right, studio.top + 192], [studio.left, studio.top + 192]],
         look: 'red',
-        word: { text: 'words', at: [beforeStudio - 6, studio.top + 166], side: 'gap' },
+        word: { text: 'words', at: [beforeOwnWall, studio.top + 166], side: 'gap' },
     },
     {
         points: [[studio.left, studio.top + 262], [library.right, studio.top + 262]],
         look: 'red',
-        word: { text: 'sound', at: [beforeStudio - 6, studio.top + 270], side: 'gap' },
+        word: { text: 'sound', at: [beforeOwnWall, studio.top + 270], side: 'gap' },
     },
     // The Pronunciation Desk to the studio.
     {
@@ -206,8 +210,8 @@ export const wings = [
     {
         name: 'Its own program (GPL-3.0)',
         nameX: studio.left,
-        left: studio.left - 12,
-        right: studio.right + 12,
+        left: ownWall,
+        right: studio.right + 8,
         ownProcess: true,
     },
     { name: 'East wing: control', nameX: control.left - 6, left: control.left - 20, right: control.right + 28 },

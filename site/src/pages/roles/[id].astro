@@ -63,7 +63,7 @@ const headlineParts = role.headline.split(/(\S+-\S+)/);
         </div>
     </article>
     <DeskNav desk={role} />
-    <div slot="footer" class="below-wide">
+    <div slot="footer" class="footer">
         <Footer />
     </div>
 </Bulletin>
@@ -135,10 +135,11 @@ const headlineParts = role.headline.split(/(\S+-\S+)/);
         font: 1.125rem/1.6875rem var(--serif);
     }
 
+    /* In the face of the masthead: an I of the headline face is a plain bar. As high as two lines of text. */
     .story::first-letter {
         float: left;
-        padding: 4px 8px 0 0;
-        font: 4.25rem/3.375rem var(--headline);
+        padding-right: 8px;
+        font: 900 4.25rem/3.375rem var(--masthead);
     }
 
     @media (width >= 740px) {
@@ -240,9 +241,13 @@ const headlineParts = role.headline.split(/(\S+-\S+)/);
         }
 
         .story::first-letter {
-            padding-top: 5px;
             font-size: 4.875rem;
             line-height: 3.75rem;
+        }
+
+        /* The dark bar above takes the place of the rule. */
+        .footer :global(footer) {
+            border-top: 0;
         }
     }
 

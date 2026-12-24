@@ -121,7 +121,9 @@ const longest = Math.max(...listing.code.split('\n').map((line) => line.length))
 
         .scroll {
             --row: 20px;
-            font-size: 13px;
+            /* The longest line just fits. A character is 0.6 em wide, the gutter and the padding take 76 px, and 4 px
+               stay free. src/lib/roles.ts limits the length of a line, so that the size stays readable. */
+            font-size: clamp(11px, round(down, (100cqi - 80px) / var(--longest) / 0.6, 0.1px), 13px);
         }
     }
 
@@ -152,9 +154,6 @@ const longest = Math.max(...listing.code.split('\n').map((line) => line.length))
 
         .scroll {
             --row: 19px;
-            /* The longest line just fits, down to a readable size; then the listing scrolls. A character is 0.6 em
-               wide, the gutter and the padding take 76 px, and 4 px stay free. */
-            font-size: clamp(11.3px, round(down, (100cqi - 80px) / var(--longest) / 0.6, 0.1px), 13px);
         }
     }
 </style>

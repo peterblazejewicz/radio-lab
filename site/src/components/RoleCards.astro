@@ -49,8 +49,8 @@ const cards = desks.map((desk) => {
     return { ...desk, crop, lead, sizes: lead ? leadSizes : smallSizes(crop.zoom) };
 });
 
-// The large card comes first, as the eye sees it on a phone and a tablet. On a wide screen it stands further right in
-// the first row, and the keyboard still reaches it first.
+// The large card comes first, as the eye sees it on a phone and a tablet. On a wide screen it stands at the end of the
+// first row; there `reading-flow` gives the keyboard the order of the rows, in the browsers that have it.
 cards.sort((a, b) => Number(b.lead) - Number(a.lead));
 ---
 
@@ -179,6 +179,7 @@ cards.sort((a, b) => Number(b.lead) - Number(a.lead));
     @container frame (width >= 1100px) {
         ul {
             grid-template-columns: repeat(6, minmax(0, 1fr));
+            reading-flow: grid-rows;
         }
 
         .lead {

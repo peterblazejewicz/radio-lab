@@ -3,8 +3,10 @@ internal sealed class RunningOrderExecutor
     : StatefulExecutor<Slots, SegmentResult>(id, () => Slots.Empty,
         outputTypes: [typeof(ProgrammeOutcome)])
 {
-    public const string Ident = "This is Lab Radio calling, read by Kokoro, a synthetic voice.";
-    public const string SignOff = "This is Lab Radio. That is the end of today's programme.";
+    public const string Ident =
+        "This is Lab Radio calling, read by Kokoro, a synthetic voice.";
+    public const string SignOff =
+        "This is Lab Radio. That is the end of today's programme.";
 
     public override async ValueTask HandleAsync(SegmentResult msg, IWorkflowContext ctx,
         CancellationToken ct)
@@ -12,10 +14,12 @@ internal sealed class RunningOrderExecutor
         Slots slots = await ReadStateAsync(ctx, skipCache: false, ct);
         if (slots.Fill(msg) is not { } filled) return;
         await QueueStateUpdateAsync(filled, ctx, ct);
-        if (filled.IsFull) await ctx.YieldOutputAsync(await BuildAsync(filled, ctx, ct), ct);
+        if (filled.IsFull)
+            await ctx.YieldOutputAsync(await BuildAsync(filled, ctx, ct), ct);
     }
 
-    // BuildAsync: ContentOmitted if all 3 omitted; else Ident, spoken links & atomic units:
+    // BuildAsync: ContentOmitted if all 3 omitted;
+    //   else Ident, spoken links & atomic units:
     var pairsUnit = pairCount > 0
         ? await WithLinkAsync(PairsLink(pairCount), pairs.Entries, …) : pairs.Entries;
     var podcastUnit = podcast.Entries.Count > 0

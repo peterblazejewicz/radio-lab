@@ -6,7 +6,7 @@ import { thenAndNow } from '../lib/front-page.ts';
 import PrintedPicture from './PrintedPicture.astro';
 
 const widths = [360, 660];
-const sizes = '(width >= 1280px) calc((min(100vw, 1600px) - 80px) / 5 - 32px), '
+const sizes = '(width >= 1280px) calc((min(100vw, 1600px) - 80px - 4 * 32px) / 5), '
     + '(width >= 740px) min(50vw - 72px, 437px), min(100vw - 32px, 608px)';
 ---
 
@@ -71,17 +71,23 @@ const sizes = '(width >= 1280px) calc((min(100vw, 1600px) - 80px) / 5 - 32px), '
         ol {
             display: grid;
             grid-template-columns: repeat(5, minmax(0, 1fr));
+            column-gap: 32px;
         }
 
         li {
+            position: relative;
             grid-template-columns: minmax(0, 1fr);
             align-content: start;
             gap: 10px;
-            padding: 4px 16px;
+            padding: 4px 0;
             border-bottom: 0;
         }
 
-        li + li {
+        /* The rule in the middle of the gap. */
+        li + li::before {
+            content: '';
+            position: absolute;
+            inset: 0 auto 0 -16px;
             border-left: 1px solid var(--ink);
         }
     }

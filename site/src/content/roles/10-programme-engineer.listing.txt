@@ -15,7 +15,8 @@ internal sealed class PlayoutService : BackgroundService
 
     // Per unit: probe sink (SilenceWav), check hard out on monotonic IdleGapLimit clock
     if (skip is null && !Fits(unit)) skip = AsRunReason.HardOut;
-    // PwPlayPlayer: pw-play --target <sink> -P { node.dont-reconnect = true } --volume <gain>
+    // PwPlayPlayer: pw-play --target <sink> -P { node.dont-reconnect = true }
+    //   --volume <gain>
     bool played = await _player.PlayAsync(path, entry.Seconds,
         Math.Pow(10, entry.GainDb / 20), leadIn, ct);
     if (!played && entry.Kind == EntryKind.Link)

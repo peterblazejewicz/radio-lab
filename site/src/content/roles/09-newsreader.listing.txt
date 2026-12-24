@@ -2,17 +2,21 @@
 internal sealed class SpeechAgent(SpeechService speech) : AIAgent
 {
     public const string AgentName = "labradio.speech";
-    private async Task<string> ReplyAsync(IEnumerable<ChatMessage> msgs, AgentRunOptions? opts,
-        CancellationToken ct)
+    private async Task<string> ReplyAsync(
+        IEnumerable<ChatMessage> msgs, AgentRunOptions? opts, CancellationToken ct)
     {
-        List<TextContent> texts = [.. msgs.SelectMany(m => m.Contents).OfType<TextContent>()];
+        List<TextContent> texts =
+            [.. msgs.SelectMany(m => m.Contents).OfType<TextContent>()];
         if (texts.Count != 1)
             return SpeechEnvelopeCodec.Serialize(
-                SpeechEnvelope.Failure(null, SpeechErrorCode.InvalidEnvelope, "envelope"));
-        if (!SpeechEnvelopeCodec.TryParseRequest(texts[0].Text, out var req, out var error))
+                SpeechEnvelope.Failure(null,
+                    SpeechErrorCode.InvalidEnvelope, "envelope"));
+        if (!SpeechEnvelopeCodec.TryParseRequest(
+            texts[0].Text, out var req, out var error))
             return SpeechEnvelopeCodec.Serialize(error);
         if (!MetadataAgrees(opts?.AdditionalProperties, "op", req.Op)
-            || !MetadataAgrees(opts?.AdditionalProperties, "version", req.Version.ToString()))
+            || !MetadataAgrees(
+                opts?.AdditionalProperties, "version", req.Version.ToString()))
             return SpeechEnvelopeCodec.Serialize(
                 SpeechEnvelope.Failure(req.IdempotencyKey,
                     SpeechErrorCode.InvalidEnvelope, "metadata"));

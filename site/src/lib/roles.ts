@@ -13,6 +13,9 @@ const listings = import.meta.glob<string>('../content/roles/*.listing.txt', {
     eager: true,
 });
 
+/** The characters that fit in a line of a listing, from the narrowest tablet on. A phone scrolls the listing. */
+const longestLine = 90;
+
 type Entry = CollectionEntry<'roles'>['data']['ledger'][number];
 
 /** Where a ledger entry points: to a line of the listing, or to a note in place of a line. */
@@ -38,6 +41,10 @@ export const getRoles = () => Promise.all(desks.map(async (desk) => {
     const code = listings[`../content/roles/${desk.id}.listing.txt`]?.trimEnd();
     if (!code) {
         throw new Error(`The desk ${desk.id} needs the file ${file}.listing.txt.`);
+    }
+    const tooLong = code.split('\n').findIndex((line) => line.length > longestLine);
+    if (tooLong >= 0) {
+        throw new Error(`Line ${tooLong + 1} of ${file}.listing.txt has more than ${longestLine} characters.`);
     }
 
     const ledger = withLetters(content.data.ledger).map((entry) => ({

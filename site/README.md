@@ -21,6 +21,7 @@ Run them in `site/`, with Node 24 or later.
 - `src/content/roles/`: one YAML file and one `.listing.txt` file per role. A ledger entry has either `match`, a text
   that must occur in exactly one line of the listing, or `note`, the words that stand in place of a line number. It has
   a `pin` (`spot` and `label`, in percent of the picture) only if the picture shows it.
+  A line of a listing has at most 90 characters, so that it fits from the tablet width on; the build checks it.
   The listings of roles 07 and 09 are excerpts of the speech agent host and keep its licence, GPL-3.0-or-later.
 - `src/lib/front-page.ts`: the texts of the front page. The notes of its picture have a `pin` too. A label that only one
   component shows stands in that component.
@@ -68,8 +69,8 @@ these widths.
 
 The site needs Chrome or Edge 120, Firefox 119, or Safari 17.4, because of CSS nesting, `ariaPressed` and
 `checkVisibility`. What needs a newer browser may only add to a page that also works without it, as the slide from
-page to page, `text-wrap: balance`, `round()` and `scrollend` do. The versions are from MDN's browser compatibility
-data.
+page to page, `text-wrap: balance`, `reading-flow`, `round()` and `scrollend` do. The versions are from MDN's browser
+compatibility data.
 
 Reading text is in `rem`, so it follows the font size that a reader sets in the browser. Headlines and text that must
 fit a picture, a drawing or a line stay in px.
@@ -79,8 +80,8 @@ fit a picture, a drawing or a line stay in px.
 - `src/lib/pages.ts` describes all pages: address, titles, description and picture. The head, the JSON-LD
   (`src/components/JsonLd.astro`), the first lines of the text versions and `llms.txt` come from it.
 - Each page has a text version for AI agents: `index.md` beside its `index.html`, linked from the head and from the
-  footer (the wide role pages have no footer). The files `index.md.ts` in `src/pages/` write it from the same data as
-  the page. `llms.txt` lists all of them, in the format of [llmstxt.org](https://llmstxt.org).
+  footer. The files `index.md.ts` in `src/pages/` write it from the same data as the page. `llms.txt` lists all of
+  them, in the format of [llmstxt.org](https://llmstxt.org).
 - The author in the JSON-LD is the GitHub account that holds the repository. The build reads the name from its public
   profile (`src/lib/author.ts`), so that no file here holds it. The request also works without `GITHUB_TOKEN`; with it
   GitHub allows more of them. If it fails, a local build uses the account name, and a build with `CI` set stops.

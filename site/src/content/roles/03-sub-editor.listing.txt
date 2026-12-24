@@ -7,7 +7,8 @@ internal sealed class WriterAgent
 
     IChatClient chat = _settings.Mode == WriterSettings.ReplayMode
         ? new ReplayChatClient(corpus, _promptHash, _settings.ModelFile)
-        : new RecordingChatClient(adapter, corpus, _promptHash, _settings.ModelFile, time);
+        : new RecordingChatClient(
+            adapter, corpus, _promptHash, _settings.ModelFile, time);
     _agent = new ChatClientAgent(chat, instructions: prompt.Instructions, name: AgentName)
         .AsBuilder().UseOpenTelemetry().Build();
 
@@ -25,6 +26,7 @@ internal sealed class WriterAgent
             input.UserMessage, session: null, opts, bounded.Token);
         if (ReasoningCheck.HasReasoning(resp))
             return WriterReply.Failed(WriterError.Reasoning, resp.FinishReason?.Value);
-        return new WriterReply(WriterReplyStatus.Ok, resp.Text, null, resp.FinishReason?.Value);
+        return new WriterReply(
+            WriterReplyStatus.Ok, resp.Text, null, resp.FinishReason?.Value);
     }
 }

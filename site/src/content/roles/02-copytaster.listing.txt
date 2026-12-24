@@ -8,7 +8,8 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
         await ctx.QueueStateUpdateAsync(ProgrammeWindow.StateKey, msg,
             ProgrammeWindow.ScopeName, ct);
         bool dev = ProgrammeIds.IsDevelopment(msg.ProgrammeId);
-        IReadOnlySet<string> played = dev ? _asRun.PlayedItemIds() : _asRun.AiredItemIds();
+        IReadOnlySet<string> played = dev
+            ? _asRun.PlayedItemIds() : _asRun.AiredItemIds();
         // Walk Mainichi → nippon.com fallback in configured list order:
         foreach ((FeedDefinition feed, Regex ownCredit) in _newsFeeds)
         {

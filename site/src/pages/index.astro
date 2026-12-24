@@ -86,10 +86,11 @@ import { frontPage } from '../lib/pages.ts';
         font: 1.125rem/1.6875rem var(--serif);
     }
 
+    /* In the face of the masthead: an I of the headline face is a plain bar. As high as two lines of text. */
     .opening::first-letter {
         float: left;
-        padding: 4px 8px 0 0;
-        font: 4.5rem/3.625rem var(--headline);
+        padding-right: 8px;
+        font: 900 4.5rem/3.375rem var(--masthead);
     }
 
     .about {
@@ -152,6 +153,7 @@ import { frontPage } from '../lib/pages.ts';
             display: grid;
             grid-template-columns: var(--studio-columns);
             gap: 18px var(--studio-gap);
+            reading-flow: grid-rows; /* "About this newsroom" is read where it stands, after the studio */
             margin-top: 18px;
         }
 
