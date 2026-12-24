@@ -276,8 +276,8 @@ public sealed class PairsPlayoutTests
         // Assert
         AssertEndsByHardOut(rig, order);
         Assert.Equal(
-            [AsRunOutcome.Played, AsRunOutcome.Played, AsRunOutcome.Played, AsRunOutcome.Played],
-            PairRecords(rig).Select(r => r.Outcome));
+            [(AsRunOutcome.Played, null), (AsRunOutcome.Played, null), (AsRunOutcome.Played, null), (AsRunOutcome.Played, null)],
+            PairRecords(rig).Select(r => (r.Outcome, r.Reason)));
         Assert.Equal(order.Entries.Skip(6).Select(rig.AudioOf), rig.Scripted.Plays.Skip(1).Select(p => p.Path));
         Assert.Equal(1, rig.Records().Count(r => r.EntryIndex == 5));
     }

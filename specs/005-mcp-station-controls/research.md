@@ -369,7 +369,9 @@ change.
 ## R11. LAN page content, states and headers (FR-021 to FR-024, SC-007, SC-008)
 
 - **Rendering**: server-side HTML from one renderer (`LanPage/PageRenderer.cs`) that writes every
-  text through `HtmlEncoder.Default`; no script, no inline style, no Razor. Each unit is a
+  text through its range-limited encoder (`HtmlEncoder.Create` over the `UnicodeRanges` `BasicLatin`,
+  `CjkUnifiedIdeographs`, `Hiragana`, `Katakana`, `CjkSymbolsandPunctuation`,
+  `HalfwidthandFullwidthForms`); no script, no inline style, no Razor. Each unit is a
   `<section>`; the page shows the `programme_id`, a development mark, each entry's display text;
   each pair's Japanese and English (the `pair_japanese` and `pair_english` entries of one
   `ref_ids` pair id) with its credit line; the podcast show and episode title (the episode

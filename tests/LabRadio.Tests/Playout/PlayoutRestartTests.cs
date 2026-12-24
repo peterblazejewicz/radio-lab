@@ -564,6 +564,36 @@ public sealed class PlayoutRestartTests
         Assert.Empty(rig.Scripted.Plays);
     }
 
+    /// <summary>
+    /// A running order found after its hard out with a record of the first news entry and none of the ident: the ident is skipped
+    /// <c>hard_out</c>, and the entries after it <c>ident_unavailable</c>, because the log does not show that the ident played.
+    /// </summary>
+    [Fact]
+    public async Task AirAsync_FoundAfterTheHardOutWithoutTheIdentRecord_SkipsTheIdentHardOutAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(s_hardOut + TimeSpan.FromMinutes(1));
+        RunningOrder order = PlayoutRig.NewsAndPodcast(s_hardOut, itemSeconds: 10, episodeSeconds: 30);
+        await rig.WriteAsync(order);
+        await RecordAsync(rig, order, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable, 1);
+
+        // Act
+        await rig.AirAsync();
+
+        // Assert
+        Assert.Equal(
+            [
+                (0, AsRunOutcome.Skipped, AsRunReason.HardOut),
+                (2, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),
+                (3, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),
+                (4, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),
+                (5, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),
+                (6, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),
+            ],
+            rig.Records().Skip(1).Select(r => (r.EntryIndex ?? -1, r.Outcome, r.Reason)));
+        Assert.Empty(rig.Scripted.Plays);
+    }
+
     /// <summary>The ident, one pair (Japanese 2 s, the 3 s pair pause, English 20 s), and the sign-off.</summary>
     private static RunningOrder OnePair(DateTimeOffset hardOutAt) =>
         new(
