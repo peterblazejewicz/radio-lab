@@ -83,7 +83,7 @@ internal static class LanPageRoutes
         HashSet<long> missing = [.. MissingEnglish(current.Order)];
         Dictionary<string, string> english = missing.Count == 0
             ? []
-            : pool.EnglishOf(missing).ToDictionary(p => p.Key.ToString(CultureInfo.InvariantCulture), p => p.Value, StringComparer.Ordinal);
+            : pool.EnglishOf(missing).ToDictionary(p => PairRecord.RefId(p.Key), p => p.Value, StringComparer.Ordinal);
         return Html(PageRenderer.Page(current, english), StatusCodes.Status200OK);
     }
 

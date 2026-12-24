@@ -4,7 +4,6 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Unicode;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Programme;
@@ -33,11 +32,6 @@ internal static class PageRenderer
     /// <summary>The credit of the synthetic English voice.</summary>
     private const string KokoroCredit = "English voice: Kokoro, a synthetic voice, https://huggingface.co/hexgrad/Kokoro-82M, Apache-2.0";
 
-    private const string IdentKind = "ident";
-    private const string NewsKind = "news";
-    private const string PairsKind = "pairs";
-    private const string PodcastKind = "podcast";
-    private const string SignOffKind = "sign_off";
     private const string SlotFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
 
     /// <summary>
@@ -78,7 +72,7 @@ internal static class PageRenderer
     public static string Page(CurrentProgramme current, IReadOnlyDictionary<string, string> poolEnglish)
     {
         StringBuilder html = Start();
-        html.Append("<main data-state=\"").Append(JsonNamingPolicy.SnakeCaseLower.ConvertName(current.State.ToString())).Append("\">");
+        html.Append("<main data-state=\"").Append(RecordJson.NameOf(current.State)).Append("\">");
         switch (current.State)
         {
             case ProgrammeDayState.BeforeFirstProgramme:
@@ -87,7 +81,7 @@ internal static class PageRenderer
             case ProgrammeDayState.SkippedDay:
                 Heading(html, current.ProgrammeId!);
                 html.Append("<p>Today's programme was skipped.</p><p data-skip-reason=\"\">")
-                    .Append(current.SkipReason is { } reason ? JsonNamingPolicy.SnakeCaseLower.ConvertName(reason.ToString()) : string.Empty).Append("</p>");
+                    .Append(current.SkipReason is { } reason ? RecordJson.NameOf(reason) : string.Empty).Append("</p>");
                 break;
             case ProgrammeDayState.NextProgramme:
             case ProgrammeDayState.InPreparation:
@@ -109,11 +103,11 @@ internal static class PageRenderer
         Heading(html, order.ProgrammeId);
         bool fallback = summary?.Segments.Any(s => s.Kind == SegmentKind.News && s.Status == SegmentStatus.Fallback) == true;
         HashSet<int> playlist = [.. Playlist(order).Select(e => e.Index)];
-        foreach (IGrouping<int, RunningOrderEntry> unit in Units(order))
+        foreach (RunningOrderEntry[] unit in RunningOrderUnits.Of(order))
         {
-            string kind = KindOf(unit);
-            html.Append("<section data-unit=\"").Append(unit.Key.ToString(CultureInfo.InvariantCulture)).Append("\" data-kind=\"").Append(kind).Append("\">");
-            if (fallback && kind == NewsKind)
+            UnitKind kind = KindOf(unit);
+            html.Append("<section data-unit=\"").Append(unit[0].Unit.ToString(CultureInfo.InvariantCulture)).Append("\" data-kind=\"").Append(RecordJson.NameOf(kind)).Append("\">");
+            if (fallback && kind == UnitKind.News)
             {
                 // The mark goes on the first news unit only.
                 html.Append("<p data-fallback=\"\">").Append(EarlierBulletin).Append("</p>");
@@ -123,7 +117,7 @@ internal static class PageRenderer
             HashSet<string> pairsShown = new(StringComparer.Ordinal);
             foreach (RunningOrderEntry entry in unit)
             {
-                if (entry.Kind is EntryKind.PairJapanese or EntryKind.PairEnglish)
+                if (RunningOrderUnits.IsPair(entry.Kind))
                 {
                     if (entry.RefIds.Count > 0 && pairsShown.Add(entry.RefIds[0]))
                     {
@@ -158,7 +152,7 @@ internal static class PageRenderer
 
         foreach (SegmentSummaryEntry omitted in summary?.Segments.Where(s => s.Status == SegmentStatus.Omitted) ?? [])
         {
-            string name = JsonNamingPolicy.SnakeCaseLower.ConvertName(omitted.Kind.ToString());
+            string name = RecordJson.NameOf(omitted.Kind);
             html.Append("<p data-omitted=\"").Append(name).Append("\">Not in this programme: ").Append(name).Append("</p>");
         }
 
@@ -172,7 +166,7 @@ internal static class PageRenderer
     /// <param name="order">The running order.</param>
     /// <returns>The entries.</returns>
     public static IEnumerable<RunningOrderEntry> Playlist(RunningOrder order) =>
-        Units(order).Where(u => KindOf(u) != PodcastKind).SelectMany(u => u);
+        RunningOrderUnits.Of(order).Where(u => KindOf(u) != UnitKind.Podcast).SelectMany(u => u);
 
     /// <summary>
     /// One pair: its Japanese sentence, its English sentence from the running order or else from the pool, and its credit line; a pair
@@ -222,7 +216,7 @@ internal static class PageRenderer
             html.Append("<p>Podcast: ").Append(Encode(podcast)).Append("</p>");
         }
 
-        foreach (string pair in order.Entries.Where(e => (e.Kind is EntryKind.PairJapanese or EntryKind.PairEnglish) && e.Credit is not null).Select(e => e.Credit!).Distinct(StringComparer.Ordinal))
+        foreach (string pair in order.Entries.Where(e => RunningOrderUnits.IsPair(e.Kind) && e.Credit is not null).Select(e => e.Credit!).Distinct(StringComparer.Ordinal))
         {
             html.Append("<p>").Append(Encode(pair)).Append("</p>");
         }
@@ -263,22 +257,8 @@ internal static class PageRenderer
         }
     }
 
-    /// <summary>The units of a running order in order, each with its entries in index order.</summary>
-    private static IEnumerable<IGrouping<int, RunningOrderEntry>> Units(RunningOrder order) => order.Entries.OrderBy(e => e.Index).GroupBy(e => e.Unit);
-
-    /// <summary>The kind of a unit, from its first entry that is not a link.</summary>
-    private static string KindOf(IGrouping<int, RunningOrderEntry> unit) => KindOf(unit.FirstOrDefault(e => e.Kind != EntryKind.Link) ?? unit.First());
-
-    /// <summary>The kind of the unit that an entry starts.</summary>
-    private static string KindOf(RunningOrderEntry entry) => entry.Kind switch
-    {
-        EntryKind.Ident => IdentKind,
-        EntryKind.PairJapanese or EntryKind.PairEnglish => PairsKind,
-        EntryKind.Episode => PodcastKind,
-        EntryKind.SignOff => SignOffKind,
-        EntryKind.DateLine or EntryKind.Attribution or EntryKind.NewsItem => NewsKind,
-        _ => throw new InvalidOperationException($"A unit cannot start with a {entry.Kind} entry."),
-    };
+    // The running-order store refuses a unit without a kind.
+    private static UnitKind KindOf(RunningOrderEntry[] unit) => RunningOrderUnits.KindOf(unit)!.Value;
 
     private static string Encode(string text) => s_encoder.Encode(text);
 

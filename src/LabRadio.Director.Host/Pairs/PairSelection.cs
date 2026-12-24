@@ -1,7 +1,6 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using LabRadio.Contracts;
@@ -31,7 +30,7 @@ internal static class PairSelection
     {
         byte[] seed = SHA256.HashData(Encoding.UTF8.GetBytes(programmeId));
         return [.. candidates
-            .Select(pair => (Pair: pair, Airings: airings.GetValueOrDefault(Decimal(pair.PairId)), Rank: Rank(seed, pair.PairId)))
+            .Select(pair => (Pair: pair, Airings: airings.GetValueOrDefault(PairRecord.RefId(pair.PairId)), Rank: Rank(seed, pair.PairId)))
             .OrderBy(c => c.Airings)
             .ThenBy(c => c.Rank, s_unsignedBytes)
             .ThenBy(c => c.Pair.PairId)
@@ -47,7 +46,5 @@ internal static class PairSelection
     /// <returns>The 32 rank bytes, compared as unsigned bytes.</returns>
     public static byte[] Rank(string programmeId, long pairId) => Rank(SHA256.HashData(Encoding.UTF8.GetBytes(programmeId)), pairId);
 
-    private static byte[] Rank(byte[] seed, long pairId) => SHA256.HashData([.. seed, .. Encoding.UTF8.GetBytes(Decimal(pairId))]);
-
-    private static string Decimal(long pairId) => pairId.ToString(CultureInfo.InvariantCulture);
+    private static byte[] Rank(byte[] seed, long pairId) => SHA256.HashData([.. seed, .. Encoding.UTF8.GetBytes(PairRecord.RefId(pairId))]);
 }

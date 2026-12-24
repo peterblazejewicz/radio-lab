@@ -1,6 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Serialization;
+
 namespace LabRadio.Contracts;
 
 /// <summary>
@@ -29,7 +31,12 @@ public sealed record AsRunEntry(
     DateTimeOffset ScheduledAt,
     DateTimeOffset At,
     AsRunOutcome? Outcome,
-    AsRunReason? Reason);
+    AsRunReason? Reason)
+{
+    /// <summary>Gets a value indicating whether the record stands for a whole programme and not for one of its entries; no field on the wire.</summary>
+    [JsonIgnore]
+    public bool IsProgrammeLevel => this.EntryIndex is null;
+}
 
 /// <summary>The as-run event. On the wire each is its snake_case name.</summary>
 public enum AsRunEvent
@@ -84,7 +91,7 @@ public enum AsRunReason
     /// <summary>Programme level: the running order could not be written.</summary>
     RunningOrderFailed,
 
-    /// <summary>Programme level: playout could not read the running order (no file, not JSON, or a required field missing).</summary>
+    /// <summary>Programme level: playout could not read the running order (no file, not JSON, a required field missing, or a unit without a kind).</summary>
     RunningOrderUnreadable,
 
     /// <summary>Programme or entry level: the audio sink is not available.</summary>

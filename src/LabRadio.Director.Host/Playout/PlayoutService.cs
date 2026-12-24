@@ -308,7 +308,7 @@ internal sealed class PlayoutService : BackgroundService
 
     /// <summary>The <c>ended</c> record of each entry that has one.</summary>
     private static Dictionary<int, AsRunEntry> EndedByIndex(IReadOnlyList<AsRunEntry> records) =>
-        records.Where(r => r.EntryIndex is not null && r.Event == AsRunEvent.Ended)
+        records.Where(r => !r.IsProgrammeLevel && r.Event == AsRunEvent.Ended)
             .GroupBy(r => r.EntryIndex!.Value).ToDictionary(g => g.Key, g => g.Last());
 
     /// <summary>
@@ -328,7 +328,7 @@ internal sealed class PlayoutService : BackgroundService
         // Every record of the earlier sessions; the dictionary holds the ended one of each entry.
         private readonly IReadOnlyList<AsRunEntry> _records;
         private readonly Dictionary<int, AsRunEntry> _earlier;
-        private readonly List<RunningOrderEntry[]> _units;
+        private readonly IReadOnlyList<RunningOrderEntry[]> _units;
         private readonly RunningOrderEntry[]? _firstNews;
         private readonly RunningOrderEntry[]? _pairs;
         private readonly RunningOrderEntry[]? _podcast;
@@ -350,10 +350,10 @@ internal sealed class PlayoutService : BackgroundService
             this._order = order;
             this._records = earlier;
             this._earlier = EndedByIndex(earlier);
-            this._units = [.. order.Entries.OrderBy(e => e.Index).GroupBy(e => e.Unit).Select(g => g.ToArray())];
-            this._firstNews = this._units.FirstOrDefault(IsNews);
-            this._pairs = this._units.FirstOrDefault(IsPairs);
-            this._podcast = this._units.FirstOrDefault(IsPodcast);
+            this._units = RunningOrderUnits.Of(order);
+            this._firstNews = this._units.FirstOrDefault(u => KindOf(u) == UnitKind.News);
+            this._pairs = this._units.FirstOrDefault(u => KindOf(u) == UnitKind.Pairs);
+            this._podcast = this._units.FirstOrDefault(u => KindOf(u) == UnitKind.Podcast);
             this._anyRecord = earlier.Count > 0;
             this._contentPlayed = this._earlier.Values.Any(IsCut);
         }
@@ -397,18 +397,10 @@ internal sealed class PlayoutService : BackgroundService
             }
         }
 
-        private static bool IsIdent(RunningOrderEntry[] unit) => unit.Any(e => e.Kind == EntryKind.Ident);
+        // The running-order store refuses a unit without a kind.
+        private static UnitKind KindOf(RunningOrderEntry[] unit) => RunningOrderUnits.KindOf(unit)!.Value;
 
-        private static bool IsSignOff(RunningOrderEntry[] unit) => unit.Any(e => e.Kind == EntryKind.SignOff);
-
-        private static bool IsContent(RunningOrderEntry[] unit) => !IsIdent(unit) && !IsSignOff(unit);
-
-        private static bool IsPairs(RunningOrderEntry[] unit) => unit.Any(e => e.Kind is EntryKind.PairJapanese or EntryKind.PairEnglish);
-
-        private static bool IsPodcast(RunningOrderEntry[] unit) => unit.Any(e => e.Kind == EntryKind.Episode);
-
-        // A link opens a pairs or a podcast unit and never decides the kind of its unit.
-        private static bool IsNews(RunningOrderEntry[] unit) => IsContent(unit) && !IsPairs(unit) && !IsPodcast(unit);
+        private static bool IsContent(UnitKind kind) => kind is UnitKind.News or UnitKind.Pairs or UnitKind.Podcast;
 
         /// <summary>The entries of a unit without an <c>ended</c> record of an earlier session, a cut phrase included.</summary>
         private RunningOrderEntry[] Open(RunningOrderEntry[] unit) => [.. unit.Where(e => !this._earlier.ContainsKey(e.Index))];
@@ -419,7 +411,8 @@ internal sealed class PlayoutService : BackgroundService
         /// <summary>The skip a unit takes before any fit check, or null when its open entries may play.</summary>
         private AsRunReason? SkipReason(RunningOrderEntry[] unit)
         {
-            if (!IsIdent(unit) && !this._identPlayed)
+            UnitKind kind = KindOf(unit);
+            if (kind != UnitKind.Ident && !this._identPlayed)
             {
                 return AsRunReason.IdentUnavailable;
             }
@@ -430,12 +423,12 @@ internal sealed class PlayoutService : BackgroundService
             }
 
             // A broken first news unit skips the later news units; the pairs and the podcast unit do not follow it.
-            if (IsNews(unit) && unit != this._firstNews && this._firstNewsReason is { } firstReason)
+            if (kind == UnitKind.News && unit != this._firstNews && this._firstNewsReason is { } firstReason)
             {
                 return firstReason;
             }
 
-            if (IsSignOff(unit) && !this._contentPlayed)
+            if (kind == UnitKind.SignOff && !this._contentPlayed)
             {
                 return this._firstContentReason ?? AsRunReason.HardOut;
             }
@@ -463,11 +456,12 @@ internal sealed class PlayoutService : BackgroundService
         /// <summary>Records how a unit ended: null when every entry played or its content was cut, else the reason that later units follow.</summary>
         private void Resolve(RunningOrderEntry[] unit, AsRunReason? broken)
         {
-            if (IsIdent(unit))
+            UnitKind kind = KindOf(unit);
+            if (kind == UnitKind.Ident)
             {
                 this._identPlayed = broken is null;
             }
-            else if (IsContent(unit))
+            else if (IsContent(kind))
             {
                 this._contentPlayed |= broken is null;
                 if (!this._firstContentResolved)
@@ -534,7 +528,7 @@ internal sealed class PlayoutService : BackgroundService
         /// </summary>
         private bool SomeUnitFits(int from)
         {
-            if (IsIdent(this._units[from]))
+            if (KindOf(this._units[from]) == UnitKind.Ident)
             {
                 return (this._firstNews is not null && this.Fits([.. this._units[from], .. this._firstNews]))
                     || (this._pairs is not null && this.Fits([.. this._units[from], .. this._pairs]))
@@ -544,10 +538,13 @@ internal sealed class PlayoutService : BackgroundService
             return this._units.Skip(from).Any(unit =>
                 this.Open(unit) is { Length: > 0 } open
                 && !this.IsBroken(unit)
-                && ((IsNews(unit) && (unit == this._firstNews || (this._firstNewsResolved && this._firstNewsReason is null)))
-                    || IsPairs(unit)
-                    || IsPodcast(unit)
-                    || (IsSignOff(unit) && this._contentPlayed))
+                && KindOf(unit) switch
+                {
+                    UnitKind.News => unit == this._firstNews || (this._firstNewsResolved && this._firstNewsReason is null),
+                    UnitKind.Pairs or UnitKind.Podcast => true,
+                    UnitKind.SignOff => this._contentPlayed,
+                    _ => false,
+                }
                 && this.Fits(open));
         }
 

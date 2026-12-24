@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
@@ -35,6 +36,15 @@ internal sealed class RunningOrderStore(StateRootPaths paths)
     /// <param name="programmeId">The programme id.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The running order, or null when there is none.</returns>
-    public Task<RunningOrder?> ReadAsync(string programmeId, CancellationToken cancellationToken) =>
-        AtomicFile.ReadJsonAsync<RunningOrder>(paths.RunningOrder(programmeId), cancellationToken);
+    /// <exception cref="JsonException">The file cannot be read as a running order, or one of its units has no kind.</exception>
+    public async Task<RunningOrder?> ReadAsync(string programmeId, CancellationToken cancellationToken)
+    {
+        RunningOrder? order = await AtomicFile.ReadJsonAsync<RunningOrder>(paths.RunningOrder(programmeId), cancellationToken).ConfigureAwait(false);
+        if (order is not null && RunningOrderUnits.Of(order).Any(unit => RunningOrderUnits.KindOf(unit) is null))
+        {
+            throw new JsonException("A unit of the running order has no kind.");
+        }
+
+        return order;
+    }
 }

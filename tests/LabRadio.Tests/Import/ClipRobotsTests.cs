@@ -129,6 +129,7 @@ public sealed class ClipRobotsTests
         Assert.All(reviews, r => Assert.Equal("2026-11-18T10:00:00+00:00", r.GetProperty("good_read_at").GetString()));
         string[] order = [.. result.Log.Select(r => r.GetProperty("event").GetString()!).Where(e => e is "robots_review" or "request").Skip(1)];
         Assert.Equal(Enumerable.Repeat<string[]>(["robots_review", "request"], 6).SelectMany(p => p), order);
+        Assert.Single(result.Console, l => l.StartsWith("robots.txt: stored_rules;", StringComparison.Ordinal));
         Assert.Equal(6, result.Console.Count(l => l.Contains("2026-11-18T10:00:00Z", StringComparison.Ordinal) && l.Contains("review", StringComparison.Ordinal)));
     }
 

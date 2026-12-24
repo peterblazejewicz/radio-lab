@@ -105,7 +105,7 @@ internal sealed class CurrentProgrammeResolver(
         string day = ProgrammeIds.Scheduled(now);
         IReadOnlyList<AsRunEntry> records = reader.Records();
         Dictionary<string, AsRunReason?> skipped = records
-            .Where(r => r.EntryIndex is null)
+            .Where(r => r.IsProgrammeLevel)
             .GroupBy(r => r.ProgrammeId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Last().Reason, StringComparer.Ordinal);
         ProgrammeGateHolder? holder = gate.Current;

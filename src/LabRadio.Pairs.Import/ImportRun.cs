@@ -104,7 +104,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
             }
 
             RobotsLogStatus robots = await policy.ReadRobotsAsync(cancellationToken).ConfigureAwait(false);
-            await console.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"robots.txt: {JsonNamingPolicy.SnakeCaseLower.ConvertName(robots.ToString())}; crawl delay {policy.Delay.TotalSeconds} s")).ConfigureAwait(false);
+            await console.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"robots.txt: {RecordJson.NameOf(robots)}; crawl delay {policy.Delay.TotalSeconds} s")).ConfigureAwait(false);
             if (policy.RunStop is null)
             {
                 await this.FetchAllAsync(fetch, pool, log, policy, progress, cancellationToken).ConfigureAwait(false);

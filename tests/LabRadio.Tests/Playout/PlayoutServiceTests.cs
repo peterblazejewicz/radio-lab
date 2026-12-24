@@ -619,6 +619,30 @@ public sealed class PlayoutServiceTests
         AssertUnreadable(rig, PlayoutRig.StartAt);
     }
 
+    /// <summary>A unit of only a link has no kind: nothing airs, one programme-level <c>running_order_unreadable</c>.</summary>
+    [Fact]
+    public async Task AirAsync_UnitOfOnlyALink_RecordsProgrammeUnreadableAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await rig.WriteAsync(new RunningOrder(
+            PlayoutRig.ProgrammeId,
+            PlayoutRig.StartAt,
+            s_lateHardOut,
+            [
+                PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5),
+                PlayoutRig.Entry(1, 1, EntryKind.Link, 4, 0.5),
+                PlayoutRig.Entry(2, 2, EntryKind.SignOff, 3, 0),
+            ]));
+
+        // Act
+        await rig.AirAsync();
+
+        // Assert
+        Assert.Empty(rig.Scripted.Plays);
+        AssertUnreadable(rig, PlayoutRig.StartAt);
+    }
+
     /// <summary>With no running order to adopt, the programme gate is free as soon as playout has started, with no wait.</summary>
     [Fact]
     public async Task StartAsync_NoRunningOrder_GateIsFreeWhenStartReturnsAsync()

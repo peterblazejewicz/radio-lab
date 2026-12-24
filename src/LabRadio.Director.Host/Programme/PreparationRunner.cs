@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
-using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
@@ -382,7 +381,7 @@ internal sealed class PreparationRunner : IHostedService
     {
         // The release gives its notice only for a gate with a holder, and that notice ends a mute of the programme.
         this._gate.Hold(day.ProgrammeId, ProgrammePhase.Preparing);
-        this.LogNotResumed(day.ProgrammeId, NameOf(reason));
+        this.LogNotResumed(day.ProgrammeId, RecordJson.NameOf(reason));
         await this._asRun.RecordProgrammeSkipAsync(day.ProgrammeId, day.StartAt, reason, cancellationToken).ConfigureAwait(false);
         return ProgrammeOutcome.Skipped(day.ProgrammeId, reason);
     }
@@ -461,9 +460,6 @@ internal sealed class PreparationRunner : IHostedService
             this._logger.LogInformation("Preparation of {ProgrammeId} not resumed: {Reason}.", programmeId, reason);
         }
     }
-
-    /// <summary>The name of a reason as the as-run log writes it.</summary>
-    private static string NameOf(AsRunReason reason) => JsonNamingPolicy.SnakeCaseLower.ConvertName(reason.ToString());
 
     /// <summary>
     /// Deletes the checkpoints of a programme. A failure is logged and does not end the preparation: the next start of the host tries
