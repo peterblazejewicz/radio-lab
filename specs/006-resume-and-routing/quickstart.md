@@ -21,7 +21,7 @@ bash scripts/verify.sh
 
 Expected: the Release build with 0 warnings (format verify included), every test passing with no
 board, audio device, model server or network, and `reuse lint` clean. Counted: SC-001 (K5, hard out
-and as-run) 11, SC-002 (record cases) 12, SC-003 (K4, kill and resume) 5, SC-004 (resume cases) 20,
+and as-run) 16, SC-002 (record cases) 12, SC-003 (K4, kill and resume) 5, SC-004 (resume cases) 20,
 SC-005 (steps run twice) 5, SC-006 (routing) 7, SC-007 (episode store) 9, SC-008 (podcast candidate)
 15, SC-010 (rules and exceptions) 9.
 
@@ -81,7 +81,7 @@ kill -KILL "$(systemctl --user show -p MainPID --value labradio-director)"
 | Checkpoints gone | `ls <state-root>/checkpoints/` | no folder `<programme_id>` |
 | Programme aired | as §5: per-entry counts and players | the passes of §5, with 0 `interrupted` |
 
-## 5. Board: kill during an entry after the ident (SC-011 part 2, M5 exit)
+## 5. Board: kill during a content entry and during the ident (SC-011 parts 2 and 3, M5 exit)
 
 A scheduled programme or a development run (trigger:
 [../004-podcast-full-programme/quickstart.md](../004-podcast-full-programme/quickstart.md)).
@@ -98,24 +98,30 @@ while sleep 1; do
 done >> <sample-file>
 ```
 
-2. When the ident has its `ended` record and a later entry has its `started` record, note the entry
-   index and the time, and kill the main process as in §4 step 2.
+2. Part 2: when a news item, a pair sentence or the episode has its `started` record, note the entry
+   index and the time, and kill the main process as in §4 step 2. Part 3, in another programme: kill
+   it when the ident has its `started` record, before its `ended` record.
 3. Let systemd restart the unit; wait for the sign-off.
 
 Counts from the as-run log:
 
 ```text
 run() { grep '"programme_id":"<programme_id>"' <state-root>/as-run/as-run.jsonl; }
+content_starts() {
+  grep -oE '"entry_index":[0-9]+,"event":"started","kind":"(news_item|pair_japanese|pair_english|episode)"'
+}
 ```
 
 | Measure | Command | Pass |
 |---|---|---|
-| `started` records per entry | `run \| grep -o '"entry_index":[0-9]*,"event":"started"' \| sort \| uniq -d` | no output: at most 1 per entry |
-| `ended` records per entry | the same with `"event":"ended"` | no output, and one line per entry of the running order without `uniq -d` |
-| The cut entry | `run \| grep -c '"outcome":"interrupted"'` | 1, the noted index |
+| `started` records per content entry | `run \| content_starts \| sort \| uniq -d` | no output: at most 1 per content entry; without `uniq -d` at least one line |
+| `ended` records per entry | `run \| grep -o '"entry_index":[0-9]*,"event":"ended"' \| sort \| uniq -d` | no output, and one line per entry of the running order without `uniq -d` |
+| The cut entry, part 2 | `run \| grep -c '"outcome":"interrupted"'` | 1, the noted index |
+| The ident, part 3 | `run \| grep '"kind":"ident"'` | 2 `started` lines, then one `ended` line with `played`; 0 `interrupted` in the programme |
+| Restart delay | `systemctl --user show -p RestartUSec -p StartLimitIntervalUSec -p StartLimitBurst labradio-director labradio-speech` | `RestartUSec=5s` twice; a start limit that 5 s between two starts does not reach |
 | To the sign-off | `run \| grep '"kind":"sign_off"'` | an `ended` line with `played` |
 | Skipped entries | the indexes with `"outcome":"skipped"` | none of them has a `started` line |
-| Player starts per entry | the player sample: process ids per audio file, `lead-in-*` files left out | at most 1 process id per file |
+| Player starts per content entry | the player sample: process ids per audio file, `lead-in-*` files left out | at most 1 process id per file; in part 3 the file of the ident has at most 2 |
 | One player at a time | the player sample: lines per second | at most 1, also between the kill and the restart |
 
 The sample misses a player that lives less than one second; the `started` records count those. The

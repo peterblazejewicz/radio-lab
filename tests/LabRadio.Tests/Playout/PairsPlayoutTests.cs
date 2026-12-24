@@ -256,10 +256,10 @@ public sealed class PairsPlayoutTests
         Assert.Equal([4, 5], PairRecords(rig).Select(r => r.EntryIndex!.Value));
     }
 
-    /// <summary>A restart inside the pairs unit: the first Japanese clip ended in an earlier session; the rest of the unit is skipped
-    /// <c>unit_incomplete</c> and no ended entry plays again.</summary>
+    /// <summary>A restart inside the pairs unit: the first Japanese clip ended in an earlier session; the unit goes on with its English
+    /// sentence and the next pair, and no ended entry plays again.</summary>
     [Fact]
-    public async Task AirAsync_RestartInsideThePairsUnit_SkipsItsRestUnitIncompleteAsync()
+    public async Task AirAsync_RestartInsideThePairsUnit_GoesOnWithItsOpenEntriesAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
@@ -276,9 +276,9 @@ public sealed class PairsPlayoutTests
         // Assert
         AssertEndsByHardOut(rig, order);
         Assert.Equal(
-            [(AsRunOutcome.Played, null), (AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (AsRunOutcome.Skipped, AsRunReason.UnitIncomplete)],
-            PairRecords(rig).Select(r => (r.Outcome, r.Reason)));
-        Assert.All(order.Entries.Take(9), e => Assert.DoesNotContain(rig.AudioOf(e), rig.Scripted.Plays.Select(p => p.Path)));
+            [AsRunOutcome.Played, AsRunOutcome.Played, AsRunOutcome.Played, AsRunOutcome.Played],
+            PairRecords(rig).Select(r => r.Outcome));
+        Assert.Equal(order.Entries.Skip(6).Select(rig.AudioOf), rig.Scripted.Plays.Skip(1).Select(p => p.Path));
         Assert.Equal(1, rig.Records().Count(r => r.EntryIndex == 5));
     }
 

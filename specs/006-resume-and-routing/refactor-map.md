@@ -151,13 +151,13 @@ of a stored token hash in `LanPageAuthentication`.
 
 | Item | Owner (new or present) | Callers after | Pinned by | Behaviour |
 |---|---|---|---|---|
-| Agent path, card route, audio route | `C/SpeechEnvelope.AgentPath`, `.AudioRoute`; `D/Speech/SpeechReadiness.AgentCardRoute` (under the agent path) | `T/Fakes/FakeSpeechServer`; `TS/Support/SpeechCalls` (agent path) | `TS/Hosting/SpeechHostHttpTests` | none |
+| Agent path, audio route (the card route stays a literal in `FakeSpeechServer`: that literal is the only test pin of `SpeechReadiness.AgentCardRoute`) | `C/SpeechEnvelope.AgentPath`, `.AudioRoute` | `T/Fakes/FakeSpeechServer`; `TS/Support/SpeechCalls` (agent path) | `TS/Hosting/SpeechHostHttpTests` | none |
 | `op`, `version` | `SpeechEnvelope.OpMetadataKey`, `.VersionMetadataKey` | `FakeSpeechServer`, `SpeechCalls` | recorded requests in `TS/Fixtures/replay/` | none |
-| Import paths | `I/ImportPaths.Exports`, `.Log`, `.Pool` | `T/Support/ImportRig` | `ImportRunTests`, `T/Import/ImportLogTests` | none |
+| Import paths | `I/ImportPaths.Exports`, `.Log`, `.Pool` | `T/Support/ImportRig` | `ImportRunTests` (add the literal path of the pool to one full run), `T/Import/ImportLogTests` | none |
 | Pair URL and credit | `I/Pool/PairCredit.SourceUrl`, `.Credit` | `T/Support/PairPoolSeed`, `T/Support/LanPageRig` | `PairCreditTests` | none |
 | Ident, sign-off, links | `D/Workflow/RunningOrderExecutor.Ident`, `.SignOff`; `PairsLink(int count)` and `PodcastLink(string showTitle, string publisher)` become internal static | `LanPageRig`, `T/Support/StateSeed` | `T/Programme/PairsSpeechTextTests`, `T/Workflow/RunningOrderLinkTests` | none |
 | Date line, attribution | `D/News/DateLine.For`, `.Attribution` | `LanPageRig`, `StateSeed` | `T/News/DateLineTests` | none |
-| Model file names | `S/Assets/AssetManifest.ModelFile`, `.VoicesFile`, `.TokensFile` | `TS/Support/TestAssets`, `TS/Support/SpeechHostFactory` | `TS/Assets/AssetCheckTests` | none |
+| Model file names | `S/Assets/AssetManifest.ModelFile`, `.VoicesFile`, `.TokensFile` | `TS/Support/TestAssets`, `TS/Support/SpeechHostFactory` | `TS/Assets/AssetCheckTests` (add one test of the three hashes by literal file name) | none |
 | Test WAV builder | `T/Fakes/TestClips.Build` with `StoredWav.SampleRate`; `FakeSpeechServer.BuildWav` goes | `FakeSpeechServer`, `StateSeed` and the tests that call `BuildWav` | none needed (support only) | none |
 | robots.txt path, clip path | `RobotsPolicy.RobotsPath` (batch 2), `ClipFetchPolicy.ClipPath` | `T/Fakes/FakeFeedServer`, `T/Fakes/FakeClipServer` | `ClipRobotsTests`, `ClipFetchPolicyTests` | none |
 
@@ -173,7 +173,7 @@ of a stored token hash in `LanPageAuthentication`.
 | Clip audio key | `I/Pool/PoolStore.AudioKeyOf(ReadOnlySpan<byte> wav)` : `string` (new, internal static) | `ImportRun`, `TestClips.Write` | `ImportRunTests` | none |
 | Feed list keys | `D/Configuration/FeedListSettings.EntryKey(int index)`, `.EnclosureHostKey(int index, int host)` (new) | `FeedListSettings` (`Key` and messages), `DirectorTestHost`, `T/Support/ProgrammeRig` | `T/Source/FeedListSettingsTests` | none |
 | Log text of the chosen pairs | `D/Workflow/PairsExecutor.ChosenLogPrefix` = `Pairs chosen` (new, internal) | `PairsExecutor`, `ProgrammeRig` | `PairsExecutorTests` | none |
-| Import log names | `I/ImportLog.ClipEvent` = `clip` (new); field names from the snake_case policy with `nameof(ClipRecord.Event)`, `nameof(ClipRecord.AudioId)` | `ImportLog`, `ImportRig` | `ImportLogTests` | none |
+| Import log names | `I/ImportLog.ClipEvent` = `clip` (new); field names from the snake_case policy with `nameof(ClipRecord.Event)`, `nameof(ClipRecord.AudioId)` | `ImportLog`, `ImportRig` | `ImportLogTests` (field names), `ClipFetchPolicyTests` (`clip`) | none |
 | `data-state` | `D/LanPage/PageRenderer.StateAttribute` (new, internal) | `PageRenderer`, `LanPageRig.State` | none today: add the literal to one test in `PageStateTests` | none |
 | Phase names | `D/Station/StatusPhase` with `RecordJson.NameOf` (batch 4) | `T/Support/StationRig` (signature kept) | `T/Mcp/StatusProgrammeTests` | none |
 

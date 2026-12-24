@@ -8,8 +8,9 @@ using LabRadio.Tests.Support;
 namespace LabRadio.Tests.Playout;
 
 /// <summary>
-/// A crash of the director while a programme airs, and the next start. A crash leaves the state root as it is on disk at that moment, so
-/// the next session starts on a copy of it, and what the abandoned session still writes stays in its own root.
+/// A crash or a stop of the director while a programme airs, and the next start: a cut phrase plays again, cut content does not, and the
+/// programme goes on to its sign-off. A crash leaves the state root as it is on disk at that moment, so the next session starts on a copy
+/// of it, and what the abandoned session still writes stays in its own root.
 /// </summary>
 public sealed class CrashRestartTests
 {
@@ -19,41 +20,30 @@ public sealed class CrashRestartTests
     private static readonly DateTimeOffset s_hardOut = PlayoutRig.StartAt + TimeSpan.FromHours(1);
     private static readonly TimeSpan s_downTime = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan s_gap = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan s_pairPause = TimeSpan.FromSeconds(3);
 
-    /// <summary>The outcomes of the news and podcast programme whose attribution was cut: the rest of the news unit is skipped, the podcast airs.</summary>
-    private static readonly (int Index, AsRunOutcome? Outcome, AsRunReason? Reason)[] s_cutInTheAttribution =
-    [
-        (0, AsRunOutcome.Played, null),
-        (1, AsRunOutcome.Played, null),
-        (2, AsRunOutcome.Interrupted, null),
-        (3, AsRunOutcome.Skipped, AsRunReason.UnitIncomplete),
-        (4, AsRunOutcome.Played, null),
-        (5, AsRunOutcome.Played, null),
-        (6, AsRunOutcome.Played, null),
-    ];
-
-    /// <summary>A crash in the attribution, the second entry of the news unit: the item after it is skipped and the podcast unit airs.</summary>
+    /// <summary>A crash in the first news item: it does not play again, and the later items air without a second date line.</summary>
     [Fact]
-    public async Task AirAsync_CrashInALaterEntryOfAUnit_SkipsTheRestOfTheUnitAsync()
+    public async Task AirAsync_CrashInTheFirstNewsItem_AirsTheLaterItemsAsync()
     {
         // Arrange
-        RunningOrder order = NewsAndPodcast();
+        RunningOrder order = PlayoutRig.Order(s_hardOut);
         using PlayoutRig first = await StartAsync(order);
-        await AirUntilHeldAsync(first, playsBefore: 3);
+        await AirUntilHeldAsync(first, playsBefore: 4);
         using PlayoutRig second = await CrashAsync(first);
 
         // Act
         await second.AirAsync();
 
         // Assert
-        Assert.Equal(s_cutInTheAttribution, Outcomes(second));
+        Assert.Equal(AllPlayedExcept((3, AsRunOutcome.Interrupted, null)), Outcomes(second));
         Assert.Equal([Probe, 4, 5, 6], Played(second, order));
-        AssertEveryEntryEndsOnce(order, first, second);
+        AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
     }
 
-    /// <summary>A crash in the date line, the first entry of the news unit: the unit does not start again; the podcast unit airs.</summary>
+    /// <summary>A crash in the date line, the first entry of the news unit: it plays again and the unit goes on.</summary>
     [Fact]
-    public async Task AirAsync_CrashInTheFirstEntryOfAUnit_DoesNotStartTheUnitAgainAsync()
+    public async Task AirAsync_CrashInTheDateLine_PlaysItAgainAndGoesOnAsync()
     {
         // Arrange
         RunningOrder order = NewsAndPodcast();
@@ -65,24 +55,14 @@ public sealed class CrashRestartTests
         await second.AirAsync();
 
         // Assert
-        Assert.Equal(
-            [
-                (0, AsRunOutcome.Played, null),
-                (1, AsRunOutcome.Interrupted, null),
-                (2, AsRunOutcome.Skipped, AsRunReason.UnitIncomplete),
-                (3, AsRunOutcome.Skipped, AsRunReason.UnitIncomplete),
-                (4, AsRunOutcome.Played, null),
-                (5, AsRunOutcome.Played, null),
-                (6, AsRunOutcome.Played, null),
-            ],
-            Outcomes(second));
-        Assert.Equal([Probe, 4, 5, 6], Played(second, order));
-        AssertEveryEntryEndsOnce(order, first, second);
+        Assert.Equal(AllPlayedExcept(), Outcomes(second));
+        Assert.Equal([Probe, 1, 2, 3, 4, 5, 6], Played(second, order));
+        AssertGoesOnAndPlaysContentOnce(order, repeated: 1, first, second);
     }
 
-    /// <summary>A crash in the ident: it is not repeated, and every other entry is skipped <c>ident_unavailable</c> with no sound.</summary>
+    /// <summary>A crash in the ident: it plays again first, whole, and the programme follows.</summary>
     [Fact]
-    public async Task AirAsync_CrashInTheIdent_SkipsEveryOtherEntryAsync()
+    public async Task AirAsync_CrashInTheIdent_PlaysItAgainAndGoesOnAsync()
     {
         // Arrange
         RunningOrder order = NewsAndPodcast();
@@ -94,17 +74,14 @@ public sealed class CrashRestartTests
         await second.AirAsync();
 
         // Assert
-        Assert.Equal((0, AsRunOutcome.Interrupted, null), Outcomes(second)[0]);
-        Assert.Equal(
-            [1, 2, 3, 4, 5, 6],
-            Outcomes(second).Where(o => o is { Outcome: AsRunOutcome.Skipped, Reason: AsRunReason.IdentUnavailable }).Select(o => o.Index));
-        Assert.Empty(Played(second, order));
-        AssertEveryEntryEndsOnce(order, first, second);
+        Assert.Equal(AllPlayedExcept(), Outcomes(second));
+        Assert.Equal([Probe, 0, 1, 2, 3, 4, 5, 6], Played(second, order));
+        AssertGoesOnAndPlaysContentOnce(order, repeated: 0, first, second);
     }
 
-    /// <summary>A crash in the link of the podcast unit: the link is not repeated and the unit goes on with its episode.</summary>
+    /// <summary>A crash in the link of the podcast unit: the link plays again and the episode follows.</summary>
     [Fact]
-    public async Task AirAsync_CrashInALink_GoesOnWithTheEpisodeAsync()
+    public async Task AirAsync_CrashInALink_PlaysItAgainAndGoesOnAsync()
     {
         // Arrange
         RunningOrder order = NewsAndPodcast();
@@ -116,24 +93,14 @@ public sealed class CrashRestartTests
         await second.AirAsync();
 
         // Assert
-        Assert.Equal(
-            [
-                (0, AsRunOutcome.Played, null),
-                (1, AsRunOutcome.Played, null),
-                (2, AsRunOutcome.Played, null),
-                (3, AsRunOutcome.Played, null),
-                (4, AsRunOutcome.Interrupted, null),
-                (5, AsRunOutcome.Played, null),
-                (6, AsRunOutcome.Played, null),
-            ],
-            Outcomes(second));
-        Assert.Equal([Probe, 5, 6], Played(second, order));
-        AssertEveryEntryEndsOnce(order, first, second);
+        Assert.Equal(AllPlayedExcept(), Outcomes(second));
+        Assert.Equal([Probe, 4, 5, 6], Played(second, order));
+        AssertGoesOnAndPlaysContentOnce(order, repeated: 4, first, second);
     }
 
-    /// <summary>A crash in the sign-off, the last entry: the programme ends with no sound, the probe included.</summary>
+    /// <summary>A crash in the sign-off, the last entry: it plays again and ends the programme.</summary>
     [Fact]
-    public async Task AirAsync_CrashInTheLastEntry_EndsWithNoSoundAsync()
+    public async Task AirAsync_CrashInTheSignOff_PlaysItAgainAsync()
     {
         // Arrange
         RunningOrder order = NewsAndPodcast();
@@ -145,18 +112,17 @@ public sealed class CrashRestartTests
         await second.AirAsync();
 
         // Assert
-        Assert.Equal((6, AsRunOutcome.Interrupted, null), Outcomes(second)[^1]);
-        Assert.All(Outcomes(second).SkipLast(1), o => Assert.Equal(AsRunOutcome.Played, o.Outcome));
-        Assert.Empty(Played(second, order));
-        AssertEveryEntryEndsOnce(order, first, second);
+        Assert.Equal(AllPlayedExcept(), Outcomes(second));
+        Assert.Equal([Probe, 6], Played(second, order));
+        AssertGoesOnAndPlaysContentOnce(order, repeated: 6, first, second);
     }
 
     /// <summary>
     /// A crash after the <c>started</c> record of the attribution and before its player starts: the entry counts as cut, although nothing
-    /// of it was heard.
+    /// of it was heard, so it plays again as any cut phrase does.
     /// </summary>
     [Fact]
-    public async Task AirAsync_CrashBeforeThePlayerStarts_CountsTheEntryAsInterruptedAsync()
+    public async Task AirAsync_CrashBeforeThePlayerStarts_CountsTheEntryAsCutAsync()
     {
         // Arrange
         RunningOrder order = NewsAndPodcast();
@@ -168,9 +134,9 @@ public sealed class CrashRestartTests
         await second.AirAsync();
 
         // Assert
-        Assert.Equal(s_cutInTheAttribution, Outcomes(second));
-        Assert.Equal([Probe, 4, 5, 6], Played(second, order));
-        AssertEveryEntryEndsOnce(order, first, second);
+        Assert.Equal(AllPlayedExcept(), Outcomes(second));
+        Assert.Equal([Probe, 2, 3, 4, 5, 6], Played(second, order));
+        AssertGoesOnAndPlaysContentOnce(order, repeated: 2, first, second);
     }
 
     /// <summary>
@@ -203,7 +169,7 @@ public sealed class CrashRestartTests
             Outcomes(second));
         Assert.Equal([Probe, 4, 5, 6], Played(second, order));
         Assert.Empty(second.Reader.AiredItemIds());
-        AssertEveryEntryEndsOnce(order, first, second);
+        AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
     }
 
     /// <summary>
@@ -237,12 +203,12 @@ public sealed class CrashRestartTests
             ],
             Outcomes(third));
         Assert.Equal([Probe, 6], Played(third, order));
-        AssertEveryEntryEndsOnce(order, first, second, third);
+        AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second, third);
     }
 
     /// <summary>
     /// A crash with the next start after the hard out: the cut entry still gets its <c>interrupted</c> record, with the time of the
-    /// write, and the other entries are skipped with no sound.
+    /// write, and the other entries are skipped <c>hard_out</c> with no sound, the news item of its unit too.
     /// </summary>
     [Fact]
     public async Task AirAsync_NextStartAfterTheHardOut_StillWritesTheInterruptedRecordAsync()
@@ -263,7 +229,7 @@ public sealed class CrashRestartTests
                 (0, AsRunOutcome.Played, null),
                 (1, AsRunOutcome.Played, null),
                 (2, AsRunOutcome.Interrupted, null),
-                (3, AsRunOutcome.Skipped, AsRunReason.UnitIncomplete),
+                (3, AsRunOutcome.Skipped, AsRunReason.HardOut),
                 (4, AsRunOutcome.Skipped, AsRunReason.HardOut),
                 (5, AsRunOutcome.Skipped, AsRunReason.HardOut),
                 (6, AsRunOutcome.Skipped, AsRunReason.HardOut),
@@ -271,7 +237,7 @@ public sealed class CrashRestartTests
             Outcomes(second));
         Assert.Equal(restartAt, second.Records().Single(r => r.EntryIndex == 2).At);
         Assert.Empty(Played(second, order));
-        AssertEveryEntryEndsOnce(order, first, second);
+        AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
     }
 
     /// <summary>A crash in the gap after the link of the podcast unit played: no entry was cut; the episode airs and the link does not repeat.</summary>
@@ -296,10 +262,166 @@ public sealed class CrashRestartTests
         // Assert
         Assert.Equal([0, 1, 2, 3, 4, 5, 6], Outcomes(second).Where(o => o.Outcome == AsRunOutcome.Played).Select(o => o.Index));
         Assert.Equal([Probe, 5, 6], Played(second, order));
-        AssertEveryEntryEndsOnce(order, first, second);
+        AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
+    }
+
+    /// <summary>A crash in the pause between the two sentences of the first pair: no entry was cut, and the English sentence airs.</summary>
+    [Fact]
+    public async Task AirAsync_CrashInTheGapOfAPair_AirsTheEnglishSentenceAsync()
+    {
+        // Arrange
+        RunningOrder order = TwoPairs();
+        using PlayoutRig first = await StartAsync(order);
+        await first.Service.StartAsync(TestContext.Current.CancellationToken);
+        foreach (RunningOrderEntry _ in order.Entries.TakeWhile(e => e.Kind != EntryKind.PairJapanese))
+        {
+            await first.Time.AdvanceTimerAsync(s_gap);
+        }
+
+        await first.Time.WaitForTimerAsync(s_pairPause, TestContext.Current.CancellationToken);
+        using PlayoutRig second = await CrashAsync(first);
+
+        // Act
+        await second.AirAsync();
+
+        // Assert
+        Assert.Equal(AllPlayedExcept(), Outcomes(second));
+        Assert.Equal([Probe, 3, 4, 5, 6], Played(second, order));
+        AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
+    }
+
+    /// <summary>A crash in the first Japanese sentence: only its English one is skipped <c>unit_incomplete</c>, and the next pair airs.</summary>
+    [Fact]
+    public async Task AirAsync_CrashInAJapaneseSentence_AirsTheNextPairAsync()
+    {
+        // Arrange
+        RunningOrder order = TwoPairs();
+        using PlayoutRig first = await StartAsync(order);
+        await AirUntilHeldAsync(first, playsBefore: 3);
+        using PlayoutRig second = await CrashAsync(first);
+
+        // Act
+        await second.AirAsync();
+
+        // Assert
+        Assert.Equal(AllPlayedExcept((2, AsRunOutcome.Interrupted, null), (3, AsRunOutcome.Skipped, AsRunReason.UnitIncomplete)), Outcomes(second));
+        Assert.Equal([Probe, 4, 5, 6], Played(second, order));
+        AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
+    }
+
+    /// <summary>A crash in the first English sentence: it does not play again, and the next pair airs.</summary>
+    [Fact]
+    public async Task AirAsync_CrashInAnEnglishSentence_AirsTheNextPairAsync()
+    {
+        // Arrange
+        RunningOrder order = TwoPairs();
+        using PlayoutRig first = await StartAsync(order);
+        await AirUntilHeldAsync(first, playsBefore: 4);
+        using PlayoutRig second = await CrashAsync(first);
+
+        // Act
+        await second.AirAsync();
+
+        // Assert
+        Assert.Equal(AllPlayedExcept((3, AsRunOutcome.Interrupted, null)), Outcomes(second));
+        Assert.Equal([Probe, 4, 5, 6], Played(second, order));
+        AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
+    }
+
+    /// <summary>A crash in the only episode of a programme with no other content: it does not play again, and the sign-off airs.</summary>
+    [Fact]
+    public async Task AirAsync_CrashInTheOnlyEpisode_AirsTheSignOffAsync()
+    {
+        // Arrange
+        RunningOrder order = PlayoutRig.LinkAndEpisode(s_hardOut, linkSeconds: 4, episodeSeconds: 30);
+        using PlayoutRig first = await StartAsync(order);
+        await AirUntilHeldAsync(first, playsBefore: 3);
+        using PlayoutRig second = await CrashAsync(first);
+
+        // Act
+        await second.AirAsync();
+
+        // Assert
+        Assert.Equal([(0, AsRunOutcome.Played, null), (1, AsRunOutcome.Played, null), (2, AsRunOutcome.Interrupted, null), (3, AsRunOutcome.Played, null)], Outcomes(second));
+        Assert.Equal([Probe, 3], Played(second, order));
+        AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
+    }
+
+    /// <summary>A stop of the host in the ident leaves only its <c>started</c> record; at the next start the ident plays again, whole.</summary>
+    [Fact]
+    public async Task StopAsync_InTheIdent_PlaysItAgainAtTheNextStartAsync()
+    {
+        // Arrange
+        RunningOrder order = NewsAndPodcast();
+        using PlayoutRig first = await StartAsync(order);
+        await AirUntilHeldAsync(first, playsBefore: 1);
+
+        // Act
+        await first.Service.StopAsync(TestContext.Current.CancellationToken);
+        IReadOnlyList<AsRunEntry> afterTheStop = first.AllRecords();
+        using PlayoutRig second = first.Restart(first.Time.GetUtcNow() + s_downTime);
+        await second.AirAsync();
+
+        // Assert
+        AsRunEntry ident = Assert.Single(afterTheStop);
+        Assert.Equal((0, AsRunEvent.Started), (ident.EntryIndex, ident.Event));
+        Assert.Equal(AllPlayedExcept(), Outcomes(second));
+        Assert.Equal([Probe, 0, 1, 2, 3, 4, 5, 6], Played(second, order));
+        AssertGoesOnAndPlaysContentOnce(order, repeated: 0, first, second);
+    }
+
+    /// <summary>
+    /// A stop of the host in the first news item ends it <c>failed</c>, <c>shutdown</c>; at the next start it does not play again, and the
+    /// later items air.
+    /// </summary>
+    [Fact]
+    public async Task StopAsync_InTheFirstNewsItem_AirsTheLaterItemsAtTheNextStartAsync()
+    {
+        // Arrange
+        RunningOrder order = PlayoutRig.Order(s_hardOut);
+        using PlayoutRig first = await StartAsync(order);
+        await AirUntilHeldAsync(first, playsBefore: 4);
+
+        // Act
+        await first.Service.StopAsync(TestContext.Current.CancellationToken);
+        using PlayoutRig second = first.Restart(first.Time.GetUtcNow() + s_downTime);
+        await second.AirAsync();
+
+        // Assert
+        Assert.Equal(AllPlayedExcept((3, AsRunOutcome.Failed, AsRunReason.Shutdown)), Outcomes(second));
+        Assert.Equal([Probe, 4, 5, 6], Played(second, order));
+        AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
     }
 
     private static RunningOrder NewsAndPodcast() => PlayoutRig.NewsAndPodcast(s_hardOut, itemSeconds: 10, episodeSeconds: 30);
+
+    /// <summary>The ident; one unit of a link and two pairs, each Japanese, the pair pause, English; the sign-off.</summary>
+    private static RunningOrder TwoPairs() =>
+        new(
+            PlayoutRig.ProgrammeId,
+            PlayoutRig.StartAt,
+            s_hardOut,
+            [
+                PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5),
+                PlayoutRig.Entry(1, 1, EntryKind.Link, 4, 0.5),
+                PlayoutRig.Entry(2, 1, EntryKind.PairJapanese, 2, s_pairPause.TotalSeconds),
+                PlayoutRig.Entry(3, 1, EntryKind.PairEnglish, 2, 0.5),
+                PlayoutRig.Entry(4, 1, EntryKind.PairJapanese, 2, s_pairPause.TotalSeconds),
+                PlayoutRig.Entry(5, 1, EntryKind.PairEnglish, 2, 0.5),
+                PlayoutRig.Entry(6, 2, EntryKind.SignOff, 3, 0),
+            ]);
+
+    /// <summary>The outcomes of a programme of seven entries: each played, except the given ones.</summary>
+    private static List<(int Index, AsRunOutcome? Outcome, AsRunReason? Reason)> AllPlayedExcept(params (int Index, AsRunOutcome? Outcome, AsRunReason? Reason)[] others)
+    {
+        List<(int Index, AsRunOutcome? Outcome, AsRunReason? Reason)> outcomes = [.. Enumerable.Range(0, 7).Select(i => (i, (AsRunOutcome?)AsRunOutcome.Played, (AsRunReason?)null))];
+        foreach ((int Index, AsRunOutcome? Outcome, AsRunReason? Reason) other in others)
+        {
+            outcomes[other.Index] = other;
+        }
+
+        return outcomes;
+    }
 
     /// <summary>Creates the first session of a programme, at its start.</summary>
     private static async Task<PlayoutRig> StartAsync(RunningOrder order)
@@ -349,23 +471,44 @@ public sealed class CrashRestartTests
         [.. rig.Scripted.Plays.Select(p => order.Entries.FirstOrDefault(e => e.AudioKey == Path.GetFileNameWithoutExtension(p.Path))?.Index ?? Probe)];
 
     /// <summary>
-    /// The counts that hold after every crash, over all sessions of one programme: one <c>ended</c> record per entry; one <c>started</c>
-    /// record per entry, none for a skipped one; no play of an entry that was cut or skipped, and no second play of any entry; no
-    /// programme-level record; no entry that ends after the hard out. The log of the last session begins with the records of the others.
+    /// The counts that hold after every crash and every stop, over all sessions of one programme: one <c>ended</c> record per entry; no
+    /// <c>started</c> record of a skipped entry, two of the repeated phrase and one of any other entry; no play of content that was cut or
+    /// skipped, and no second play of any content; no programme-level record; no entry that ends after the hard out; and the sign-off
+    /// played, unless the last session began after the hard out. The log of the last session begins with the records of the others.
     /// </summary>
-    private static void AssertEveryEntryEndsOnce(RunningOrder order, params PlayoutRig[] sessions)
+    /// <param name="order">The running order.</param>
+    /// <param name="repeated">The index of the phrase that a later session started again; null when none did.</param>
+    /// <param name="sessions">The sessions, in order.</param>
+    private static void AssertGoesOnAndPlaysContentOnce(RunningOrder order, int? repeated, params PlayoutRig[] sessions)
     {
         IReadOnlyList<AsRunEntry> records = sessions[^1].AllRecords();
         int[] played = [.. sessions.SelectMany(s => Played(s, order))];
         foreach (RunningOrderEntry entry in order.Entries)
         {
             AsRunEntry ended = Assert.Single(records, r => r.EntryIndex == entry.Index && r.Event == AsRunEvent.Ended);
-            Assert.Equal(ended.Outcome == AsRunOutcome.Skipped ? 0 : 1, records.Count(r => r.EntryIndex == entry.Index && r.Event == AsRunEvent.Started));
-            Assert.InRange(played.Count(i => i == entry.Index), 0, ended.Outcome == AsRunOutcome.Played ? 1 : 0);
+            int started = records.Count(r => r.EntryIndex == entry.Index && r.Event == AsRunEvent.Started);
+            if (ended.Outcome == AsRunOutcome.Skipped)
+            {
+                Assert.Equal(0, started);
+                Assert.DoesNotContain(entry.Index, played);
+            }
+            else if (entry.Kind is EntryKind.NewsItem or EntryKind.PairJapanese or EntryKind.PairEnglish or EntryKind.Episode)
+            {
+                Assert.Equal(1, started);
+                Assert.InRange(played.Count(i => i == entry.Index), 0, ended.Outcome == AsRunOutcome.Played ? 1 : 0);
+            }
+            else
+            {
+                Assert.Equal(entry.Index == repeated ? 2 : 1, started);
+            }
         }
 
         Assert.DoesNotContain(records, r => r.EntryIndex is null);
         Assert.DoesNotContain(records, r => r.Outcome is AsRunOutcome.Played or AsRunOutcome.Failed && r.At > order.HardOutAt);
         Assert.DoesNotContain(sessions.SelectMany(s => s.Scripted.Plays), p => p.EndedAt > order.HardOutAt);
+        if (sessions[^1].Time.Start <= order.HardOutAt)
+        {
+            Assert.Equal(AsRunOutcome.Played, records.Single(r => r.Kind == EntryKind.SignOff && r.Event == AsRunEvent.Ended).Outcome);
+        }
     }
 }

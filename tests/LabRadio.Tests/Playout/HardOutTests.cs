@@ -192,7 +192,7 @@ public sealed class HardOutTests
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        RunningOrder order = IdentPodcastAndSignOff(PlayoutRig.StartAt + TimeSpan.FromMinutes(5));
+        RunningOrder order = PlayoutRig.LinkAndEpisode(PlayoutRig.StartAt + TimeSpan.FromMinutes(5), linkSeconds: 4, episodeSeconds: 600);
         await rig.WriteAsync(order);
 
         // Act
@@ -228,19 +228,6 @@ public sealed class HardOutTests
             rig.Records().OrderBy(r => r.EntryIndex).Select(r => r.Outcome));
         Assert.All(rig.Records().Where(r => r.Outcome == AsRunOutcome.Skipped), r => Assert.Equal(AsRunReason.HardOut, r.Reason));
     }
-
-    /// <summary>The ident (unit 0, 3 s); the 4 s link and the 600 s episode (unit 1); the sign-off (unit 2, 3 s).</summary>
-    private static RunningOrder IdentPodcastAndSignOff(DateTimeOffset hardOutAt) =>
-        new(
-            PlayoutRig.ProgrammeId,
-            PlayoutRig.StartAt,
-            hardOutAt,
-            [
-                PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5),
-                PlayoutRig.Entry(1, 1, EntryKind.Link, 4, 0.5),
-                PlayoutRig.Entry(2, 1, EntryKind.Episode, 600, 0.5),
-                PlayoutRig.Entry(3, 2, EntryKind.SignOff, 3, 0),
-            ]);
 
     private static void AssertK5(PlayoutRig rig, RunningOrder order)
     {

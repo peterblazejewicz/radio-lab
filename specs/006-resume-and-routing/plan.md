@@ -6,9 +6,9 @@
 
 ## Summary
 
-After a crash or a restart the director continues the day's programme and repeats nothing. Playout
-writes a `started` record before each entry; an entry that was cut gets the outcome `interrupted` at
-the next start and does not play again (research.md R3–R5). One rule says when a programme has
+After a crash or a restart the director continues the day's programme. Playout writes a `started`
+record before each entry; content that was cut gets the outcome `interrupted` at the next start and
+does not play again, and a continuity phrase that was cut plays again (research.md R3–R5). One rule says when a programme has
 ended, for mute, `status`, the page and playout (R2). The preparation, a MAF `Workflow`, writes a
 checkpoint after each superstep through a project store with atomic files, and the second start of a
 programme resumes from the newest one, once (R9–R12). Two direct edges replace the fan-in barrier,
@@ -66,7 +66,7 @@ Complexity Tracking row (V: own checkpoint store); five carried rows stay.
 | Purpose | pass | pass | M5 teaches checkpoint and resume, then `AddSwitch`, on the pinned packages (R7–R12, R18); the result heard is a programme that goes on after a kill (SC-011) |
 | I. Boundaries, GPL isolation, endpoint trust | pass | pass | playout stays the only sink opener and the only as-run writer: `started` and `interrupted` go through `AsRunLog` (R3, R4); the runner records a skip only through that log (R13); checkpoints are host-private files of the director (R9); no endpoint, token or bind change; nothing new references the speech host |
 | II. Code first, fail closed | pass | pass with one carried exception (Complexity Tracking) | every branch still emits one result; the join is the slots of the running-order step, and a missing result ends the run as `workflow_failed`, so nothing waits forever (R7); the loader emits one result on any error and has its own budget (R18); an unreadable start count, a damaged checkpoint or another build never resumes (R12); the gate runs on replayed replies too (R15) |
-| III. Test-first | pass | pass | contract tests first for the records, the checkpoint file and schema version 2; K5 (hard out and as-run) 11 cases on a fake clock and player; K4 (kill and resume) 5 runs; resume 20, records 12, steps run twice 5, routing 7, rules 9; board checks named (SC-011) |
+| III. Test-first | pass | pass | contract tests first for the records, the checkpoint file and schema version 2; K5 (hard out and as-run) 16 cases on a fake clock and player; K4 (kill and resume) 5 runs; resume 20, records 12, steps run twice 5, routing 7, rules 9; board checks named (SC-011) |
 | IV. Determinism, clocks, runtime safety | pass | pass with two carried exceptions | backstop and budgets on `TimeProvider`, set again per run (R12); no wall-clock deadline is added; `start_at` and `hard_out_at` come from the checkpoint and never move; the loader budget is a required key with no code default (contracts/configuration.md) |
 | V. Simplicity, milestone discipline | pass | pass with one new and two carried exceptions | no project, no package, no setting beyond the spec's one; no marker or index file (R9, R11); one ended rule replaces three copies (R2); no resume inside an entry (spec "Not in M5") |
 | VI. Content compliance, licence hygiene | pass | pass | an enclosure URL is spent by its first request, also over a resume (R16); fetch rules change by refactor only (refactor-map.md, batch 2); checkpoints hold feed text only in the untracked state root and leave with the programme's outcome |
@@ -119,6 +119,7 @@ tests/LabRadio.Tests/
 
 deploy/
 ├── labradio.env.example             # US3: the new key and the comment of the lead rule
+├── systemd/*.service                # RestartSec=5 (R25)
 └── README.md                        # M5: the key before the update, checkpoints/, rollback
 ```
 
@@ -130,8 +131,8 @@ their one writer in `Playout/`. All tests stay in the Apache-2.0 test project.
 
 1. **Foundational**: the ended rule and its three callers (R2; SC-002 cases 4–6), before any
    `started` record exists.
-2. **US1, a crash on air repeats nothing (P1)**: record contract, `started` and `interrupted`
-   writes, restart rules, readers, schema version 2 (R3–R6); SC-001 (K5) but case 1, which needs
+2. **US1, a crash on air does not end the programme (P1)**: record contract, `started` and `interrupted`
+   writes, restart rules, readers, schema version 2 (R3–R6, R25); SC-001 (K5) but case 1, which needs
    the resume, and the other cases of SC-002.
 3. **US2, an interrupted preparation continues (P2)**: two edges instead of the barrier and a
    workflow per run first, under the present tests (R7, R8); then the store and the build stamp (R9,
@@ -147,7 +148,7 @@ their one writer in `Playout/`. All tests stay in the Apache-2.0 test project.
 7. **Polish**: `deploy/README.md`, quickstart §1–§3, the two M4 texts that name the encoder
    (refactor-map.md, last section).
 8. **Board phase**: needs a committed build, so it is its own phase with its own gate: deploy, the
-   two kills of SC-011 (quickstart §4, §5), the exit record with the process table (SC-012).
+   three kills of SC-011 (quickstart §4, §5), the exit record with the process table (SC-012).
 
 ## Changed expectations of the M0 to M4 tests (SC-009)
 
@@ -162,16 +163,18 @@ member, no expectation changes (R8, R20).
 | `Workflow/NewsExecutorTests`, `News/LastGoodBulletinTests` (the news executor with a stored bulletin) | omitted from the news executor, fallback from the loader | FR-016 (US3) |
 | `Director/ProgrammeSettingsTests`, `Startup/SettingsStartupTests` (lead rule) | the loader's budget in the sum and the message | FR-017 (US3) |
 | `Conventions/WallClockDeadlineScanTests` (findings per file) | only where a refactor moves a finding to another file; the sum stays | FR-021 |
+| `Playout/PlayoutRestartTests`, `Playout/PairsPlayoutTests` (a restart inside a unit); `Playout/PlayoutShutdownTests`, `Playout/PlayoutServiceTests` (a stop during a continuity phrase); `Playout/PlayoutServiceTests` (an order found after its hard out); `Playout/MuteRestartTests` (a crash in the sign-off) | the unit goes on; the phrase has no `ended` record, so a test of `failed`, `shutdown` stops in a content entry; the rest of a unit that is not broken is `hard_out`; mute stays on until the sign-off has played again | FR-004 |
 | inputs that a rule of FR-022 now refuses | [refactor-map.md](refactor-map.md), "Behaviour" | FR-022 |
 
 ## Exit checks of M5
 
 | Check | How | Pass |
 |---|---|---|
-| Delivery gate | `scripts/verify.sh` (quickstart §1) | build, every test, `reuse lint`; SC-001 11, SC-002 12, SC-003 5, SC-004 20, SC-005 5, SC-006 7, SC-007 9, SC-008 15, SC-010 9 |
+| Delivery gate | `scripts/verify.sh` (quickstart §1) | build, every test, `reuse lint`; SC-001 16, SC-002 12, SC-003 5, SC-004 20, SC-005 5, SC-006 7, SC-007 9, SC-008 15, SC-010 9 |
 | Refactors | quickstart §1 and the test diff | 3 of 3 named, 7 of 7 groups, done or listed as carried; no changed expectation outside the table above; the encoder named in 2 of 2 M4 texts (SC-009) |
 | Kill during a preparation, on the board | quickstart §4 | resumed once, aired to the sign-off (SC-011 part 1) |
-| Kill during an entry, on the board | quickstart §5 | the cut entry `interrupted`, at most one `started` record and one player start per entry, one player at a time, aired to the sign-off (SC-011 part 2) |
+| Kill during a content entry, on the board | quickstart §5 | the cut entry `interrupted`, at most one `started` record and one player start per content entry, one player at a time, aired to the sign-off (SC-011 part 2) |
+| Kill during the ident, on the board | quickstart §5 | the ident plays again, whole; the rest as part 2, with 0 `interrupted` (SC-011 part 3) |
 | Process table | quickstart §6 | 3 of 3 fields (SC-012) |
 
 ## Risks
@@ -190,8 +193,11 @@ member, no expectation changes (R8, R20).
   preparation is unfinished.
 - **MAF package form**: the finished-run check reads two member names of the package's checkpoint
   JSON. A package update can change them; the pinning test fails then (R11).
-- **A crash in the ident silences the day** (`ident_unavailable`), and one in the first news unit
-  ends the fresh news of the day. Decided 2026-12-24: silence before repetition.
+- **A crash in the episode ends most of the day's air time**: the sign-off follows. Decided
+  2026-12-24: content plays once, and nothing resumes inside an entry.
+- **A phrase is heard twice**: cut near its end, or whole when the crash falls before its `ended`
+  record; in a crash loop its beginning repeats every few seconds until the hard out. Decided
+  2026-12-24: repetition of a phrase before a silent day.
 - **Resume while the model server is down**: the news step waits for its health as in every run, so
   the last good bulletin airs although the corpus holds the replies. Decided 2026-12-24.
 - **The one resume can be spent by a deploy**: a graceful stop during a preparation counts. Deploy

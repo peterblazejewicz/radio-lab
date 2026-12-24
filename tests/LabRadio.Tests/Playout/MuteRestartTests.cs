@@ -102,8 +102,8 @@ public sealed class MuteRestartTests
     }
 
     /// <summary>
-    /// Mute on and a crash in the last entry: the programme has not ended, so start-up keeps mute on; playout then ends the cut entry,
-    /// and the gate release after it ends mute.
+    /// Mute on and a crash in the last entry, the sign-off: the programme has not ended, so start-up keeps mute on; playout then plays the
+    /// sign-off again, muted, and the gate release after it ends mute.
     /// </summary>
     [Fact]
     public async Task StartUpAsync_LastEntryOnlyStarted_KeepsMuteOnUntilTheGateReleaseAsync()
@@ -133,7 +133,10 @@ public sealed class MuteRestartTests
         Assert.True(onBeforeTheRelease);
         Assert.False(rig.Mute.State.On);
         Assert.False(File.Exists(rig.Paths.Mute));
-        Assert.Equal([true, false], rig.Scripted.SinkCalls.Select(c => c.Muted));
+
+        // Muted at start-up, before the probe and before the repeated sign-off; unmuted after it.
+        Assert.Equal([(true, 0), (true, 0), (true, 1), (false, 2)], rig.Scripted.SinkCalls.Select(c => (c.Muted, c.PlaysStarted)));
+        Assert.Equal(rig.AudioOf(order.Entries[^1]), rig.Scripted.Plays[1].Path);
     }
 
     /// <summary>

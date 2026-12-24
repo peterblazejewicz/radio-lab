@@ -48,6 +48,10 @@ with exit code 78 (`EX_CONFIG`) and one error log line that names the key or the
 do not restart on 78 (`RestartPreventExitStatus=78`). Fix the cause, then
 `systemctl --user reset-failed <unit>` and start the unit again.
 
+After any other failure the unit starts again after 5 s, every time (`RestartSec=5`): the delay keeps
+it below the default start limit of 5 starts in 10 s, after which it would stay down. A changed unit
+file is copied as in step 4, then step 5 and a restart of the unit.
+
 Required director setting: `LabRadio__Speech__SegmentLimit` (00:00:01–00:10:00); recommended value
 00:01:00.
 

@@ -29,8 +29,8 @@ public sealed class PlayoutServiceTests
     [
         (0, AsRunOutcome.Played, null),
         (1, AsRunOutcome.Played, null),
-        (2, AsRunOutcome.Skipped, AsRunReason.UnitIncomplete),
-        (3, AsRunOutcome.Skipped, AsRunReason.UnitIncomplete),
+        (2, AsRunOutcome.Skipped, AsRunReason.HardOut),
+        (3, AsRunOutcome.Skipped, AsRunReason.HardOut),
         (4, AsRunOutcome.Skipped, AsRunReason.HardOut),
         (5, AsRunOutcome.Skipped, AsRunReason.HardOut),
         (6, AsRunOutcome.Skipped, AsRunReason.HardOut),
@@ -655,8 +655,8 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
-    /// A running order found after its hard out with the ident and the date line played: the rest of that unit gets
-    /// <c>unit_incomplete</c>, every further entry <c>hard_out</c>; the earlier records stay, no programme-level record, nothing plays.
+    /// A running order found after its hard out with the ident and the date line played: every further entry gets <c>hard_out</c>, the
+    /// rest of that unit too, because nothing broke it; the earlier records stay, no programme-level record, nothing plays.
     /// </summary>
     [Fact]
     public async Task AirAsync_RunningOrderWithRecordsFoundAfterHardOut_SkipsEachUnrecordedEntryAsync()
@@ -756,8 +756,8 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
-    /// A stop while the player runs, where the player returns false instead of throwing, records the entry <c>failed</c>,
-    /// <c>shutdown</c>, not <c>player_failed</c>, and nothing after it.
+    /// A stop while the player runs the first news item, where the player returns false instead of throwing, records the item
+    /// <c>failed</c>, <c>shutdown</c>, not <c>player_failed</c>, and nothing after it.
     /// </summary>
     [Fact]
     public async Task StopAsync_PlayerReturnsFalseOnStop_RecordsEntryShutdownAsync()
@@ -765,17 +765,17 @@ public sealed class PlayoutServiceTests
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
         await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
-        rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.FalseOnStop);
+        rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.Played, ScriptedResult.Played, ScriptedResult.Played, ScriptedResult.FalseOnStop);
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Scripted.WaitForBlockedAsync(TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimersUntilAsync(rig.Scripted.WaitForBlockedAsync(TestContext.Current.CancellationToken));
 
         // Act
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(2, rig.Scripted.Plays.Count);
-        AsRunEntry record = Assert.Single(rig.Records());
-        Assert.Equal((0, AsRunOutcome.Failed, AsRunReason.Shutdown), (record.EntryIndex, record.Outcome, record.Reason));
+        Assert.Equal(5, rig.Scripted.Plays.Count);
+        AsRunEntry record = Assert.Single(rig.Records().Skip(3));
+        Assert.Equal((3, AsRunOutcome.Failed, AsRunReason.Shutdown), (record.EntryIndex, record.Outcome, record.Reason));
     }
 
     /// <summary>The air of a programme is one <c>air_programme</c> activity on the director source, tagged with its <c>programme_id</c>.</summary>

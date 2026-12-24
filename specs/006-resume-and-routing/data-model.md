@@ -14,12 +14,14 @@ is internal to `LabRadio.Director.Host`. File forms: [contracts/as-run.md](contr
 | `event` | new value `started`; `ended` as before |
 | `outcome` | nullable: null on `started` only; new value `interrupted` |
 | `reason` | null when `played`, `started` or `interrupted` |
-| `at` | on `started`: the time before the player starts; on `interrupted`: the time of the write at the next start |
+| `at` | on `started`: the time before the player starts; on `interrupted`: the time of the write, at the next start or later |
 | the others | unchanged; a `started` record carries the same entry fields as its `ended` record |
 
 Rules (FR-002 to FR-005):
 
-- At most one `started` record per entry; none for a skipped entry.
+- At most one `started` record per content entry (`news_item`, `pair_japanese`, `pair_english`,
+  `episode`); one per start of its play for a continuity phrase (`ident`, `date_line`,
+  `attribution`, `link`, `sign_off`); none for a skipped entry.
 - `started` is on storage before the player starts, lead-in included.
 - A programme with any entry record, `started` included, gets no programme-level record.
 - A programme that ended without a programme-level record has exactly one `ended` record per entry.
@@ -43,21 +45,25 @@ Used by mute, by the resolver of `status` and the page, and by playout.
 | State | Records | Next |
 |---|---|---|
 | no record | none | plays or is skipped, by the rules below |
-| on air | `started` | `ended`: `played`, or `failed` with `player_failed` or `shutdown` |
-| cut by a crash | `started`, host not running | at the next start `ended` with `interrupted`; never plays again |
+| on air | `started` | `ended`: `played`, or `failed` with `player_failed` or `shutdown` (content only) |
+| content, cut by a crash | `started`, host not running | at the next start `ended` with `interrupted`; never plays again |
+| content, cut by a stop | `ended`, `failed`, `shutdown` | none; never plays again |
+| phrase, cut by a crash or a stop | `started` | open: plays again with a new `started` record; when it can no longer play, `ended` with `interrupted` |
 | ended | `ended` | none; the entry is done |
 | skipped | `ended` with `skipped` and a reason, no `started` | none |
 
-What a restart does with the entries that have no record, by the `ended` records of the unit and the
-ident:
+What a restart does with the open entries (no `ended` record), by the `ended` records of the unit and
+the ident. Where the table says `skipped`, an entry with a `started` record gets `interrupted`.
 
-| Recorded so far | Entries without a record |
+| `ended` so far | Open entries |
 |---|---|
-| the ident is not `played` | `skipped`, `ident_unavailable` |
-| of the unit: only links, any outcome | play under the fit check |
-| of the unit: any other entry | `skipped`, `unit_incomplete` |
-| of the unit: nothing | play under the fit check and the unit rules of M1 to M3 |
-| any, and the hard out has passed | `skipped`: `ident_unavailable`, else `unit_incomplete` when another entry than a link is recorded, else `hard_out` |
+| the ident: none | the ident plays first, then the rows below |
+| the ident: another outcome than `played` | `skipped`, `ident_unavailable` |
+| of the unit: nothing, or only `played` entries, cut content and links with any outcome | play under the fit check and the unit rules of M1 to M3 |
+| a cut Japanese sentence | its English sentence is `skipped`, `unit_incomplete` |
+| of the unit: another entry with another outcome than `played` (a broken unit) | `skipped`, `unit_incomplete`; behind a broken first news unit the later news units too, as in M1 |
+| a content unit `played` whole, or a content entry cut | the sign-off plays under the fit check |
+| any, and the hard out has passed | `skipped`: `ident_unavailable` when the ident is not `played`, else `unit_incomplete` in a broken unit and for the English sentence of a cut Japanese one, else `hard_out` |
 
 ## StoredCheckpoint (new; `Programme/`)
 

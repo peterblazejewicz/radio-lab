@@ -44,44 +44,60 @@ FR-022 (one rule per check): [refactor-map.md](refactor-map.md).
   line after a torn one, so a kill in the write costs at most that line.
 - **A failed write** propagates, as a failed `ended` write does today: the entry does not play, the
   state stays idle, `AirContainedAsync` logs it, and the programme ends in this process. The next
-  start goes on: with no record on storage the entry has not started; with one it is interrupted.
+  start goes on: with no record on storage the entry has not started; with one it counts as cut (R4).
 - **Programme-level record**: `RecordProgrammeSkipAsync` refuses when any record exists, so a
   `started` record excludes it with no change.
 - **Alternatives**: the write in the player (rejected: it knows no entry, and the probe uses it
   too).
 
-## R4. `interrupted` records (FR-003, SC-001 cases 2–10)
+## R4. `interrupted` records (FR-003, FR-004, SC-001)
 
 - **Decision**: `AirAsync` reads the records, then writes `ended` with outcome `interrupted`, no
-  reason and the time of the write for each entry with `started` and no `ended` record, adds them to
-  the list it holds, and only then applies the ended rule (R2), the hard-out branch, the wait and
-  the air. The write is not cancellable.
-- **Why there**: the hard-out branch and `ProgrammeAir` then see ordinary records; a programme cut
-  in its last entry ends with no sound. Mute's start-up runs before playout's: it keeps mute on for
-  that programme, and the gate release after `AirAsync` ends it.
+  reason and the time of the write for each content entry with `started` and no `ended` record, adds
+  them to the list it holds, and only then applies the ended rule (R2), the hard-out branch, the
+  wait and the air. The write is not cancellable. A continuity phrase stays open: it is ended later,
+  as `played`, or as `interrupted` in the one place that would write `skipped` for it.
+- **A stop of the host** (SIGTERM) writes no `ended` record for a continuity phrase; the next start
+  plays it again. A content entry gets `failed`, `shutdown`, as in M1.
+- **Why there**: the hard-out branch and `ProgrammeAir` then see ordinary records. Mute's start-up
+  runs before playout's: it keeps mute on for that programme, and the gate release after `AirAsync`
+  ends it.
 - **Alternatives**: derived by each reader (rejected: every reader needs the rule); written at
   start-up for all programmes (rejected: only `AirAsync` holds the entries).
 
 ## R5. Restart rules in playout (FR-004, SC-001)
 
-One helper on `ProgrammeAir` decides "every recorded entry of this unit is a link". Only `ended`
-records count as earlier records. The places that change in `Playout/PlayoutService.cs`:
+An entry is **open** when it has no `ended` record; only `ended` records count as earlier records. A
+content entry is **cut** when its record is `interrupted`, or `failed` with `shutdown`. A unit is
+**broken** when an earlier session recorded one of its entries, a link left out, with another outcome
+than `played` and not as cut. All pairs are one unit, so a cut entry must not break it: only the
+English sentence of a cut Japanese one is left out. The places that change in
+`Playout/PlayoutService.cs`:
 
-| Place | Today | From M5 |
+| Place | In M4 | From M5 |
 |---|---|---|
 | `_earlier` (constructor) | every record of an entry | `ended` records only |
-| `SkipReason` | a unit with a recorded entry is `unit_incomplete` | not when only links are recorded: the unit goes on |
-| `RunAsync`: fit check and `PlayUnitAsync` | take the whole unit | take the entries without a record |
-| `SomeUnitFits` | skips a unit with any record; fits the whole unit | also counts a unit with only links recorded; fits its open entries |
-| `EarlierReason` | a failed link is harmless when another entry of the unit played | the same for every link that did not play, `interrupted` included |
-| `SkipUnrecordedAsync` (order found after the hard out) | rest of a recorded unit is `unit_incomplete` | with only links recorded: `hard_out` |
+| `_anyRecord` (constructor) | set by a record of an entry | also by a `started` record alone, else the programme would get a programme-level record that the log refuses |
+| `SkipReason` | a unit with a recorded entry is `unit_incomplete` | only a broken unit is |
+| `RunAsync`: fit check and `PlayUnitAsync` | take the whole unit | take the open entries without an English sentence whose Japanese one was cut; that one is `skipped`, `unit_incomplete` |
+| `SomeUnitFits` | skips a unit with any record; fits the whole unit | skips a broken unit; fits the open entries |
+| `EarlierReason` | a failed link is harmless when another entry of the unit played | the same for every link that did not play |
+| `Resolve`, first news unit | any reason skips the later news units | a cut item does not |
+| `Resolve`, content | content has played when a unit played whole | also when a content entry was cut; the sign-off follows it |
+| `PlayUnitAsync`, stop of the host | the entry on air is `failed`, `shutdown` | content only; a continuity phrase gets no record |
+| Every write of `skipped` | an entry without a record | an open entry with a `started` record gets `interrupted`, no reason |
+| `SkipUnrecordedAsync` (order found after the hard out) | rest of a recorded unit is `unit_incomplete` | the rest of a broken unit and the English sentence of a cut Japanese one, else `hard_out` |
 
-- **No change needed**: `EarlierReason` gives `unit_incomplete` for a record without a reason, so an
-  interrupted entry breaks its unit as a failed one, and an interrupted ident leaves `_identPlayed`
-  false, which gives `ident_unavailable` to every later entry (**Read**).
-- `SomeUnitFits` matters: without it a programme whose last open content is behind a played link
+- **The ident**: cut, it is open and plays again first; ended with another outcome than `played`, it
+  leaves `_identPlayed` false, which gives `ident_unavailable` to every later entry, as in M1.
+- `SomeUnitFits` matters: without it a programme whose last open content is behind a recorded entry
   ends as `hard_out` or `sink_unavailable` at the first probe after the restart.
-- **Alternatives**: repeating the link (rejected: FR-003, an entry plays once).
+- **Repeat bound**: a phrase that crashes the host at each start plays again at each start; the hard
+  out ends it, and the service unit waits 5 s between two starts (R25).
+- **Alternatives**: a cut ident silences the day, or counts as played (rejected 2026-12-24: the
+  programme must go on, and nothing airs before the synthetic voice is disclosed); an episode again
+  from its start (rejected: content plays once); a new short phrase after a restart (rejected: one
+  more stored text for no gain); a cut link left out (rejected: one rule for all phrases).
 
 ## R6. Readers of the as-run log (FR-006, SC-002 cases 8, 9, 11, 12)
 
@@ -325,11 +341,12 @@ rendered again. SC-005 counts renders and downloads, not calls.
 - One class `Playout/CrashRestartTests`, one test per case, on `PlayoutRig` and `FakeTimeProvider`.
   A first session plays for real until the kill point, with a held play of `ScriptedAudioPlayer`;
   the second session starts on a copy of the state root, so the first one cannot write into it.
-  Cases 7 and 8 (between the record and the player) leave the same log as case 2, so their records
-  are written through `AsRunLog` with no player call.
+  Cases 7 and 8 (between the record and the player) write their records through `AsRunLog` with no
+  player call: case 7 leaves the log of a cut phrase, case 8 the same log as case 2.
 - One assert helper checks the counts of SC-001 in every case. `PlayoutRig.Records()` returns the
   `ended` records, and a new member returns all, so the count expectations of M1 to M4 stay.
-- Case 1 (a resume that is ready after `start_at`) runs the runner and playout of one host.
+- Case 1 (a resume that is ready after `start_at`) runs the runner and playout of one host. Cases 15
+  and 16 stop the first session through the host's stop in a held play.
 
 ## R21. K4 runs and the process kill (SC-003, SC-006 case 5)
 
@@ -424,3 +441,17 @@ Every case has a test; no new test is needed.
 - The preparation kill needs a scheduled programme: a development run never resumes. The kill on air
   can use a development run, whose order playout adopts after a restart as any other.
 - Steps, measures and passes: [quickstart.md](quickstart.md).
+
+## R25. Restart delay of the service units (FR-025, SC-011)
+
+- **Decision**: `RestartSec=5` in both units of `deploy/systemd/`; `Restart=on-failure` and
+  `RestartPreventExitStatus=78` stay.
+- **Why**: systemd starts a unit at most 5 times in 10 s by default and does not restart it any more
+  after that; the default delay is 100 ms, so five quick crashes would end the day (**Stated**:
+  [systemd-system.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd-system.conf.html),
+  [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html)).
+  With 5 s between two starts at most 3 fall into 10 s. The limit in force on the director board is
+  read in the check of SC-011.
+- **Alternatives**: no start limit (`StartLimitIntervalSec=0`) with the short delay (rejected: a
+  crash loop would start the host many times a second); a crash counter in the host (rejected: the
+  service manager has one).

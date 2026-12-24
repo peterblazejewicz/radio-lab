@@ -16,7 +16,8 @@ server: a change of one reply raises it for all.
 
 ## `history` records
 
-`records` are the as-run lines as stored, in log order, so an entry that played gives two records.
+`records` are the as-run lines as stored, in log order, so an entry that played gives two records
+(more when a cut continuity phrase played again).
 `event` can be `started`; `outcome` is null on `started` and can be `interrupted` on `ended`
 ([as-run.md](as-run.md)). Page size and continuation count records, not entries.
 

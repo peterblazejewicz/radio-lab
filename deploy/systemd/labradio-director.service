@@ -12,6 +12,8 @@ ExecStart=<install-root>/director/LabRadio.Director.Host
 WorkingDirectory=<install-root>/director
 EnvironmentFile=<env-file>
 Restart=on-failure
+# The default start limit is 5 starts in 10 s; this delay keeps a host that crashes again and again below it.
+RestartSec=5
 # Exit code 78 (EX_CONFIG): a start-up check failed; a restart cannot fix it.
 RestartPreventExitStatus=78
 

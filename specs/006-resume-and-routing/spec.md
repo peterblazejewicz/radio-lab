@@ -18,7 +18,7 @@ checkpoint and resume of the preparation), and a day with no fresh news airs the
 through a workflow switch; the restated podcast episode wording and the refactors carried from M4"
 
 Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio")
-2.9.19, §3.3 ("Ident and continuity", "Segment fallback"), §3.5 ("Playout", "Clocks", "Workflow
+2.9.20, §3.3 ("Ident and continuity", "Segment fallback"), §3.5 ("Playout", "Clocks", "Workflow
 shape", "Item routing", "Handoff records", "As-run log"), §5.2 (contract rules), §5.4
 (`SegmentResult`, `RunningOrder`, `AsRunEntry`, `EpisodeRecord`), §7.1 (`AddSwitch`, checkpoints),
 §8 (M5 row, "Budget"), §9.2 (K4, K5) and §12 ("Specification topics"). M5 builds on the M1
@@ -37,13 +37,18 @@ suspected defects, which go through the bug extension.
 
 ### Session 2026-12-24
 
-- Q: What happens to the rest of a unit after an interrupted entry? → A: skipped, `unit_incomplete`,
-  as after a failed entry; after an interrupted link the unit goes on, as after a failed link
+- Q: What airs after a crash or a planned stop of the host during the air? → A: the programme goes
+  on. A continuity phrase that was cut (ident, date line, attribution, link, sign-off) plays again
+  from its start; content that was cut (news item, pair sentence, episode) never does (FR-004).
+- Q: What happens to the rest of a unit? → A: after a cut Japanese sentence its English one is
+  skipped, `unit_incomplete`; everything else goes on, also after a restart in a gap, and a cut first
+  news item does not skip the later ones (FR-004).
+- Q: What follows a cut episode? → A: the sign-off; it also plays when the only content was cut
   (FR-004).
-- Q: And after a crash in the gap after a link that played? → A: the unit goes on as well: a unit
-  whose only recorded entries are links plays its next entry (FR-004).
-- Q: Is an interrupted ident an exception? → A: no; it did not play, so every remaining entry is
-  skipped, `ident_unavailable`, and it is not repeated (FR-004).
+- Q: How is a repeated phrase recorded? → A: a second `started` record and one `ended` record;
+  `interrupted` when it can no longer play (FR-004, FR-005).
+- Q: What if the host crashes again and again? → A: the service manager starts it again after 5 s
+  each time and never gives up (FR-025).
 - Q: Is `interrupted` written or derived? → A: written by playout at the next start, as the entry's
   `ended` record (FR-003).
 - Q: What does a `started` record carry as its outcome? → A: none; the outcome is empty (FR-005).
@@ -98,14 +103,16 @@ suspected defects, which go through the bug extension.
 Roles: the **listener persona** (JLPT N5–N4 learner, at the room speaker) and the **operator**
 (builds, deploys and observes the radio, through an MCP client or the LAN page).
 
-### User Story 1 - A crash on air repeats nothing (Priority: P1)
+### User Story 1 - A crash on air does not end the programme (Priority: P1)
 
-The director host dies while a programme airs. After the restart the listener persona hears the
-programme go on, and nothing that had started to play is heard again. The operator sees in the
-as-run log which entry was cut.
+The director host dies or is restarted while a programme airs. After the restart the listener
+persona hears the programme go on: a continuity phrase that was cut is said again, and no news item,
+sentence or episode that had started to play is heard again. The operator sees in the as-run log
+which entry was cut.
 
-**Why this priority**: today an entry cut by a crash has no record and can play again (M1 Edge
-Cases). Resume of the preparation is safe only when playout never repeats an entry.
+**Why this priority**: today content cut by a crash has no record and can play again, or the rest of
+its unit is lost (M1 Edge Cases). Resume of the preparation is safe only when playout never
+repeats content.
 
 **Independent Test**: kill playout during an entry of a hand-written running order, start it again
 on the same state root with a fake `TimeProvider` and a fake player, and count the player starts and
@@ -115,15 +122,18 @@ the as-run records of each entry.
 
 1. **Given** a programme on air, **When** an entry starts, **Then** its `started` record is on
    storage before the player starts, and its `ended` record follows when the entry ends.
-2. **Given** the host was killed during an entry after the ident, **When** it starts again before
-   the hard out, **Then** that entry gets the outcome `interrupted`, is not played again, and the
-   programme goes on under the fit check to its sign-off.
+2. **Given** the host was killed during a content entry, **When** it starts again before the hard
+   out, **Then** that entry gets the outcome `interrupted`, is not played again, and the programme
+   goes on under the fit check to its sign-off.
 3. **Given** the last entry of a programme has a `started` and no `ended` record, **When** `status`,
    the page or mute ask whether the programme has ended, **Then** the answer is no.
 4. **Given** the host was killed during an entry and starts again after the hard out, **When**
    playout reads the running order, **Then** nothing plays, the cut entry is `interrupted` and every
    entry without a record is `skipped`.
 5. **Given** a skipped entry, **When** its record is written, **Then** it has no `started` record.
+6. **Given** the host was killed or stopped during the ident or another continuity phrase, **When**
+   it starts again before the hard out, **Then** that phrase plays again from its start and the
+   programme goes on to its sign-off.
 
 ---
 
@@ -185,17 +195,24 @@ compare the running orders with those of M4.
 
 As-run log and playout:
 
-- Crash after the `started` record and before the player starts, or during the lead-in: the entry is
-  interrupted, although little or nothing of it was heard.
-- Crash after the player has ended and before the `ended` record: the entry is interrupted and does
-  not count as aired, so its item, pair or episode can air on another day.
-- Crash in the gap between two entries of a unit: no entry is interrupted; the rest of the unit is
-  `unit_incomplete` (M1 FR-029), except when the recorded entries are only links (FR-004).
-- Crash in the ident: the rest of the day is silent (`ident_unavailable`).
-- Crash in the date line, the attribution or the first item: no fresh news airs after the restart;
-  the pairs and the podcast do.
-- A second crash in the same programme: the same rules apply again; playout has no resume limit.
-- SIGTERM during an entry: `failed`, reason `shutdown`, as today (M1 FR-045); not `interrupted`.
+- Crash after the `started` record and before the player starts, or during the lead-in: the entry
+  counts as cut, although little or nothing of it was heard.
+- Crash after the player has ended and before the `ended` record: a content entry is `interrupted`
+  and does not count as aired, so its item, pair or episode can air on another day; a continuity
+  phrase is heard twice in full.
+- Crash in the gap between two entries of a unit: no entry is cut and the unit goes on; an English
+  sentence can then air some time after its Japanese one. When the rest of the unit no longer fits,
+  it is skipped with `hard_out`; if it is the only content unit of the day, no unit played whole and
+  no content was cut, so the sign-off does not air either (M1 FR-029).
+- Crash in the ident, the date line or the attribution: the phrase plays again and the news follows.
+- Crash in the first news item: the later items air, with no second date line.
+- Crash in the only episode of a day without news and pairs: the sign-off follows.
+- A continuity phrase was cut and no longer fits, or the hard out has passed: `interrupted`; without
+  a whole ident nothing else airs.
+- A second crash in the same programme: the same rules apply again; playout has no resume limit, and
+  a phrase that is cut at each start plays again at each start until the hard out.
+- SIGTERM during a content entry: `failed`, reason `shutdown`, as today (M1 FR-045); at the next
+  start it counts as cut. SIGTERM during a continuity phrase: no `ended` record; it plays again.
 - The player of a killed director is still running at the next start: the service manager ends it
   with the unit; the board check counts the player processes (SC-011).
 - The running order cannot be read and the programme already has an entry record: the programme gets
@@ -243,27 +260,39 @@ End of a programme and as-run records:
   `ended` record for every entry of its `RunningOrder`; without a programme-level record, a running
   order that cannot be read counts as not ended. This MUST be one rule, declared once and used by
   mute, `status`, the page and playout. It is built before `started` records are written.
-- **FR-002**: Playout MUST write one `started` record per entry, flushed to storage, before the
-  player starts for that entry, its lead-in included. An entry MUST have at most one `started`
-  record, and a skipped entry none. An entry whose `started` record cannot be written MUST NOT play.
-- **FR-003**: An entry with a `started` and no `ended` record is interrupted and MUST NOT play
-  again. When playout next takes the programme, also after its hard out, it MUST first write the
-  entry's `ended` record with the outcome `interrupted`, no reason and the time of the write.
-- **FR-004**: After a restart an interrupted entry MUST count as one that failed to play: the rest
-  of its unit is skipped, `unit_incomplete` (M1 FR-029). A unit whose only recorded entries are
-  links, whatever their outcome, MUST go on with its next entry (M3 FR-022). After an interrupted
-  ident every remaining entry MUST be skipped, `ident_unavailable`. The programme then goes on under
-  the fit check and the sign-off rule of M1 FR-029.
+- **FR-002**: Playout MUST write a `started` record, flushed to storage, each time before the player
+  starts for an entry, its lead-in included. A content entry (news item, pair sentence, episode) MUST
+  have at most one `started` record, and a skipped entry none. An entry whose `started` record cannot
+  be written MUST NOT play.
+- **FR-003**: A content entry with a `started` and no `ended` record was cut and MUST NOT play again.
+  When playout next takes the programme, also after its hard out, it MUST first write the entry's
+  `ended` record with the outcome `interrupted`, no reason and the time of the write. A content entry
+  that a stop of the host ended (`failed`, `shutdown`, M1 FR-045) counts as cut as well.
+- **FR-004**: A crash or a stop of the host MUST NOT end the programme: at the next start before the
+  hard out, playout MUST go on with the entries that have no `ended` record, under the fit check.
+  - A continuity phrase (ident, date line, attribution, link, sign-off) that a crash or a stop cut has
+    no `ended` record and MUST play again from its start. When it can no longer play, its `ended`
+    record MUST have the outcome `interrupted`, not `skipped`.
+  - After a cut Japanese sentence its English sentence is skipped, `unit_incomplete`. Every other
+    entry behind a cut content entry MUST play: the later pairs, the later news items, the later
+    units.
+  - A restart between two entries of a unit MUST NOT break the unit.
+  - The sign-off MUST also play when a content entry was cut.
+  - An entry that the player failed keeps M1 FR-029 and M3 FR-022, and nothing airs before a whole
+    ident.
 - **FR-005**: A `started` record MUST carry the fields of its entry and the time of the start, with
-  no outcome and no reason. An entry has at most one `started` record and, when its programme has
-  ended without a programme-level record, exactly one `ended` record; a programme with any entry
-  record, `started` included, MUST NOT get a programme-level record. This replaces the record count
-  of M1 FR-032.
+  no outcome and no reason. A continuity phrase has one `started` record per start of its play. When
+  its programme has ended without a programme-level record, an entry has exactly one `ended` record;
+  a programme with any entry record, `started` included, MUST NOT get a programme-level record. This
+  replaces the record count of M1 FR-032.
 - **FR-006**: "Aired" MUST NOT change: an `ended` record with outcome `played` of a scheduled
   programme (lab-radio §3.5 "As-run log"); no reader counts a `started` or `interrupted` record as
   aired. `history` MUST return `started` and `interrupted` records as stored (M4 FR-008), and every
   MCP tool and error reply MUST carry schema version 2. A state root written by M4 MUST stay
   readable.
+- **FR-025**: The service units of both hosts MUST wait 5 s before each restart, so that a host that
+  crashes again and again never reaches the start limit of the service manager and is started again
+  every time. Exit code 78 (a failed start-up check) stays final.
 
 Checkpoint and resume of the preparation:
 
@@ -367,15 +396,18 @@ Carried refactors from M4 (no behaviour change):
 
 Changes to earlier requirements:
 
-- **FR-024**: M5 changes these: M1 FR-031 and FR-032 (an entry with a `started` record is not played
-  again; record count, FR-005), M1 FR-035 (resume, FR-008), M1 FR-040 (a resumed run is its own
-  trace, FR-015), M1 FR-038 (in `live` mode a resumed run answers recorded requests from the corpus,
-  FR-012), M1 FR-028 (a unit of only a link is unreadable, FR-022), M1 FR-029 (a unit with only links
-  recorded goes on, FR-004), the M1 edge case "a crash in the middle of an entry" (FR-003, FR-004);
-  M1 FR-022 and FR-024 (loader, FR-016, FR-017); M3 FR-001 (no barrier, FR-008; the switch, FR-016);
-  M3 FR-009 and FR-010 (FR-019, FR-020), M3 FR-016 (the same episode only when its download was
-  complete or not yet begun), M3 FR-031 (the loader's budget in the start-up check, FR-017); M4
-  FR-005, FR-011 and FR-014 (the end of a programme, FR-001; the schema version, FR-006).
+- **FR-024**: M5 changes these: M1 FR-031 and FR-032 (content with a `started` record is not played
+  again, a cut continuity phrase is; record count, FR-005), M1 FR-045 (a continuity phrase that a
+  stop cuts gets no `ended` record, FR-004), M1 FR-035 (resume, FR-008), M1 FR-040 (a resumed run is
+  its own trace, FR-015), M1 FR-038 (in `live` mode a resumed run answers recorded requests from the
+  corpus, FR-012), M1 FR-028 (a unit of only a link is unreadable, FR-022; after the hard out the
+  rest of a unit that is not broken is `hard_out`, FR-004), M1 FR-029 (a restart inside a unit, the
+  later news units and the sign-off after cut content, FR-004), M2 FR-020 (the sign-off after cut
+  content, FR-004), the M1 edge case "a crash in the middle of an entry" (FR-003, FR-004); M1 FR-022
+  and FR-024 (loader, FR-016, FR-017); M3 FR-001 (no barrier, FR-008; the switch, FR-016); M3 FR-009
+  and FR-010 (FR-019, FR-020), M3 FR-016 (the same episode only when its download was complete or
+  not yet begun), M3 FR-031 (the loader's budget in the start-up check, FR-017); M4 FR-005, FR-011
+  and FR-014 (the end of a programme, FR-001; the schema version, FR-006).
 
 ### Key Entities
 
@@ -397,14 +429,16 @@ Changes to earlier requirements:
 ### Measurable Outcomes
 
 - **SC-001**: pass (K5): on a fake `TimeProvider`, each case with its own test: (1) a resume that is
-  ready after `start_at`; a crash (2) in a later entry of a unit, (3) in the first entry of a unit,
-  (4) in the ident, (5) in a link, (6) in the last entry, (7) between the `started` record and the
-  player start, (8) between the end of the player and the `ended` record; (9) two crashes in one
-  programme; (10) a crash in an entry with the next start after the hard out; (11) a crash in the
-  gap after a link that played. In every case at most one `started` record per entry, none for a
-  skipped entry, 0 interrupted entries played twice, one `ended` record per entry and 0 entries that
-  end after `hard_out_at` (the time of an `interrupted` record is the time of its write and does not
-  count): 11 of 11.
+  ready after `start_at`; a crash (2) in the first news item, (3) in the date line, (4) in the
+  ident, (5) in a link, (6) in the sign-off, (7) between the `started` record and the player start,
+  (8) between the end of the player and the `ended` record; (9) two crashes in one programme; (10) a
+  crash in an entry with the next start after the hard out; a crash (11) in the gap after a link that
+  played, (12) in the gap between the two sentences of a pair, (13) in a Japanese sentence, (14) in
+  the only episode of a programme with no other content; a stop of the host (15) in the ident and
+  (16) in a news item. In every case at most one `started` record per content entry, none for a
+  skipped entry, 0 content entries played twice, one `ended` record per entry, 0 entries that end
+  after `hard_out_at` (the time of an `interrupted` record is the time of its write and does not
+  count), and, when the next start is before the hard out, the sign-off `played`: 16 of 16.
 - **SC-002**: pass: the record cases pass, each with its own test: (1) a `started` record of the
   last entry does not end the programme for mute, (2) for `status` and (3) for the page; (4) an
   `ended` record per entry ends it; (5) a programme-level record ends it; (6) an unreadable running
@@ -458,9 +492,10 @@ Changes to earlier requirements:
 - **SC-010**: pass: each rule of FR-022 has a test for the input on which the copies differed, and
   FR-023 has one test for the exception and one for the stop of the host: 9 of 9.
 - **SC-011**: pass (M5 exit, director board): the director process is killed (1) once during a
-  preparation and (2) once during an entry after the ident. In both, by the as-run log and the
-  player processes, the programme continues to its sign-off, each entry has at most one `started`
-  record and at most one player start, and no two players run at once: 2 of 2.
+  preparation, (2) once during a content entry and (3) once during the ident. In each, by the as-run
+  log and the player processes, the programme continues to its sign-off, each content entry has at
+  most one `started` record and at most one player start, and no two players run at once; in (3) the
+  ident plays again, whole: 3 of 3. Both service units report the restart delay of FR-025.
 - **SC-012**: pass: the process table of the M5 exit record (`docs/process-improvements.md`) holds
   the sessions used against the plan of 2 (range 2–3), the late-task share and the escaped defects:
   3 of 3 fields. The session count sets no pass limit.
@@ -475,8 +510,9 @@ Changes to earlier requirements:
   A.3): that a killed process leaves a usable last checkpoint is not yet verified; a test that kills
   a process while it writes checkpoints verifies it, and SC-011 on the director board. The runs of
   SC-003 start again on the state root as it is on storage at the kill.
-- The service manager starts the director again after a kill and ends its player with it; not yet
-  verified on the director board, checked by SC-011.
+- The service manager starts the director again after a kill and ends its player with it; its start
+  limit is the documented default of 5 starts in 10 s. Not yet verified on the director board,
+  checked by SC-011.
 - The podcast wording (FR-019, FR-020) is built and tested; M5 adds one task that maps the cases of
   SC-007 and SC-008 to their tests.
 - Build order: FR-001, then `started` records, resume, news routing, podcast wording, refactors.

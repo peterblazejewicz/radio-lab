@@ -185,6 +185,27 @@ internal sealed class PlayoutRig : IDisposable
                 Entry(6, 3, EntryKind.SignOff, 3, 0, -6),
             ]);
 
+    /// <summary>
+    /// A running order whose only content is a podcast unit: the ident (unit 0, 3 s); the link and the episode (unit 1:
+    /// <paramref name="linkSeconds"/> and <paramref name="episodeSeconds"/>); the sign-off (unit 2, 3 s). Every gap 0.5 s except 0 on
+    /// the last entry.
+    /// </summary>
+    /// <param name="hardOutAt">The hard out.</param>
+    /// <param name="linkSeconds">The length of the link.</param>
+    /// <param name="episodeSeconds">The length of the episode.</param>
+    /// <returns>The running order.</returns>
+    public static RunningOrder LinkAndEpisode(DateTimeOffset hardOutAt, double linkSeconds, double episodeSeconds) =>
+        new(
+            ProgrammeId,
+            StartAt,
+            hardOutAt,
+            [
+                Entry(0, 0, EntryKind.Ident, 3, 0.5),
+                Entry(1, 1, EntryKind.Link, linkSeconds, 0.5),
+                Entry(2, 1, EntryKind.Episode, episodeSeconds, 0.5),
+                Entry(3, 2, EntryKind.SignOff, 3, 0),
+            ]);
+
     /// <summary>One running-order entry; its audio key is its index digit 64 times.</summary>
     /// <param name="index">The index.</param>
     /// <param name="unit">The unit.</param>

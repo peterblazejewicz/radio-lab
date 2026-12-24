@@ -5,7 +5,8 @@ namespace LabRadio.Contracts;
 
 /// <summary>
 /// One as-run record. A programme has either records of its entries or one programme-level record, never both. An entry that plays has a
-/// <c>started</c> and an <c>ended</c> record; a skipped entry and a programme-level record have the <c>ended</c> one only.
+/// <c>started</c> and an <c>ended</c> record, and a phrase that plays again one more <c>started</c> per start; a skipped entry and a
+/// programme-level record have the <c>ended</c> one only.
 /// </summary>
 /// <param name="ProgrammeId">The programme id.</param>
 /// <param name="EntryIndex">The entry index; null on a programme-level record.</param>
@@ -15,7 +16,7 @@ namespace LabRadio.Contracts;
 /// <param name="ScheduledAt">The programme's <c>start_at</c>.</param>
 /// <param name="At">
 /// When the record is written: on <c>started</c> before the player starts, on <c>ended</c> after the entry or programme ended. An
-/// <c>interrupted</c> record is written at the next start, so its time is not the time of the crash.
+/// <c>interrupted</c> record is written at the next start or later, so its time is not the time of the crash.
 /// </param>
 /// <param name="Outcome">The outcome; null on <c>started</c> only.</param>
 /// <param name="Reason">Null on <c>started</c>, and when played or interrupted.</param>
@@ -55,7 +56,7 @@ public enum AsRunOutcome
     /// <summary>The entry was muted; no path writes it.</summary>
     Muted,
 
-    /// <summary>The host died during the entry; the record is written at the next start.</summary>
+    /// <summary>A crash or a stop of the host cut the entry and it does not play again; the record is written at the next start or later.</summary>
     Interrupted,
 }
 
