@@ -435,6 +435,7 @@ public sealed class DirectorSettingsTests : IDisposable
     [Theory]
     [InlineData("LabRadio:Director:BindAddresses")]
     [InlineData("LabRadio:Director:BindAddresses:x")]
+    [InlineData("LabRadio:Director:BindAddresses:00")]
     public async Task Start_BindListNotIndexed_StopsStartUpAndNamesKeyAsync(string key)
     {
         // Arrange
@@ -449,6 +450,44 @@ public sealed class DirectorSettingsTests : IDisposable
         string line = Assert.Single(errors);
         Assert.Contains(key, line, StringComparison.Ordinal);
         Assert.DoesNotContain("192.0.2.10", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>A speech host base URL with a path stops start-up with exit 78 and one line that names the key, never the value.</summary>
+    [Fact]
+    public async Task Start_SpeechBaseUrlWithAPath_Exits78AndNamesOnlyKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[SpeechBaseUrlKey] = "http://speech-host.example:1234/radio";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(SpeechBaseUrlKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("speech-host.example", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>A query and a fragment of the speech host base URL are dropped.</summary>
+    [Fact]
+    public async Task Start_SpeechBaseUrlWithAQueryAndAFragment_DropsBothAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[SpeechBaseUrlKey] = "http://speech-host.example:1234/?q=1#f";
+        WebApplication app = Build(values);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+
+        // Assert
+        Assert.Equal(new Uri("http://speech-host.example:1234/"), settings.SpeechBaseUrl);
+        Assert.Equal("http://speech-host.example:1234/", settings.SpeechBaseUrl.AbsoluteUri);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
     }
 
     /// <summary>A documentation-range address is accepted and read as the one bind-list entry.</summary>

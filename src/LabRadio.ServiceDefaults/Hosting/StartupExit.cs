@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Shared.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -15,8 +16,6 @@ namespace LabRadio.ServiceDefaults.Hosting;
 /// </summary>
 public static class StartupExit
 {
-    private const int ExitCode = 78;
-
     /// <summary>
     /// Validates the options registered with <c>ValidateOnStart</c>, runs <paramref name="prepare"/>, starts the host and
     /// waits for shutdown. An options validation failure or a <see cref="StartupCheckException"/> logs its message (the
@@ -43,7 +42,7 @@ public static class StartupExit
             catch (Exception ex) when (IsCheckFailure(ex))
             {
                 app.Logger.LogError("Start-up check failed: {Failures}", string.Join(" ", Messages(ex)));
-                return ExitCode;
+                return ExitCodes.ConfigurationError;
             }
 
             await app.WaitForShutdownAsync().ConfigureAwait(false);

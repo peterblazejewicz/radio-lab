@@ -1,6 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Shared.Configuration;
+
 namespace LabRadio.Director.Host.Source;
 
 /// <summary>
@@ -33,7 +35,7 @@ internal static class ItemIds
     }
 
     private static string? Absolute(string? text) =>
-        Uri.TryCreate(text?.Trim(), UriKind.Absolute, out Uri? uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
+        SettingParser.TryHttpOrHttpsUrl(text?.Trim(), out Uri? uri)
             ? uri.GetComponents(WithoutFragment, UriFormat.UriEscaped)
             : null;
 }

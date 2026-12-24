@@ -1,7 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
+using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
@@ -111,10 +111,9 @@ internal sealed class WriterSettings
             failures.Add($"{ModeKey} is missing or not {LiveMode} or {ReplayMode}.");
         }
 
-        if (Uri.TryCreate(configuration[BaseUrlKey], UriKind.Absolute, out Uri? baseUrl)
-            && (baseUrl.Scheme == Uri.UriSchemeHttp || baseUrl.Scheme == Uri.UriSchemeHttps))
+        if (SettingParser.TryHttpOrHttpsUrl(configuration[BaseUrlKey], out Uri? baseUrl))
         {
-            this.BaseUrl = new Uri(baseUrl.GetLeftPart(UriPartial.Path).TrimEnd('/') + "/");
+            this.BaseUrl = SettingParser.BaseUrl(baseUrl);
         }
         else
         {
@@ -148,16 +147,16 @@ internal sealed class WriterSettings
             failures.Add($"{ModelFileKey} is missing or not a file name ending {ModelFileExtension} with no path separator.");
         }
 
-        TimeSpan? itemBudget = DirectorSettings.ReadDuration(configuration, ItemBudgetKey, s_minItemBudget, s_maxItemBudget, failures);
-        TimeSpan? callTimeout = DirectorSettings.ReadDuration(configuration, CallTimeoutKey, s_minCallTimeout, s_maxCallTimeout, failures);
+        TimeSpan? itemBudget = SettingParser.ReadDuration(configuration, ItemBudgetKey, s_minItemBudget, s_maxItemBudget, failures);
+        TimeSpan? callTimeout = SettingParser.ReadDuration(configuration, CallTimeoutKey, s_minCallTimeout, s_maxCallTimeout, failures);
         if (itemBudget is { } budget && callTimeout is { } timeout && timeout >= budget)
         {
             failures.Add($"{CallTimeoutKey} must be less than {ItemBudgetKey}.");
         }
 
-        this.RetryDelay = DirectorSettings.ReadDuration(configuration, RetryDelayKey, s_minRetryDelay, s_maxRetryDelay, failures) ?? default;
+        this.RetryDelay = SettingParser.ReadDuration(configuration, RetryDelayKey, s_minRetryDelay, s_maxRetryDelay, failures) ?? default;
 
-        if (int.TryParse(configuration[MaxOutputTokensKey], NumberStyles.None, CultureInfo.InvariantCulture, out int tokens)
+        if (SettingParser.TryWholeNumber(configuration[MaxOutputTokensKey], out int tokens)
             && tokens is >= MinOutputTokens and <= MaxOutputTokensLimit)
         {
             this.MaxOutputTokens = tokens;
@@ -167,8 +166,8 @@ internal sealed class WriterSettings
             failures.Add($"{MaxOutputTokensKey} is missing or not a whole number from {MinOutputTokens} to {MaxOutputTokensLimit}.");
         }
 
-        TimeSpan? healthWait = DirectorSettings.ReadDuration(configuration, HealthWaitKey, s_minHealthWait, s_maxHealthWait, failures);
-        TimeSpan? healthPoll = DirectorSettings.ReadDuration(configuration, HealthPollIntervalKey, s_minHealthPoll, s_maxHealthPoll, failures);
+        TimeSpan? healthWait = SettingParser.ReadDuration(configuration, HealthWaitKey, s_minHealthWait, s_maxHealthWait, failures);
+        TimeSpan? healthPoll = SettingParser.ReadDuration(configuration, HealthPollIntervalKey, s_minHealthPoll, s_maxHealthPoll, failures);
         if (healthWait is { } wait && healthPoll is { } poll && wait != TimeSpan.Zero && poll > wait)
         {
             failures.Add($"{HealthPollIntervalKey} must be at most {HealthWaitKey} when that is not 0.");

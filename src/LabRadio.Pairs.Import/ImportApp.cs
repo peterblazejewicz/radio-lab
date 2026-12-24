@@ -4,6 +4,7 @@
 using System.Net;
 using LabRadio.Pairs.Import.Audio;
 using LabRadio.Pairs.Import.Configuration;
+using LabRadio.Shared.Hosting;
 using LabRadio.Shared.Processes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,7 +28,7 @@ internal static class ImportApp
     public const int RobotsUnreachable = 75;
 
     /// <summary>The exit code of a missing or invalid setting or input, or of an FFmpeg that does not run.</summary>
-    public const int ConfigurationError = 78;
+    public const int ConfigurationError = ExitCodes.ConfigurationError;
 
     /// <summary>The exit code of an interrupted run (Ctrl+C).</summary>
     public const int Interrupted = 130;

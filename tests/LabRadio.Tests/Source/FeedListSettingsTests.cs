@@ -81,6 +81,28 @@ public sealed class FeedListSettingsTests : IDisposable
         Assert.DoesNotContain(value, line, StringComparison.Ordinal);
     }
 
+    /// <summary>An enclosure host under a key that is not a list index in canonical form stops start-up with exit 78 and names the key.</summary>
+    /// <param name="hostKey">The key of the host, after the list of enclosure hosts.</param>
+    [Theory]
+    [InlineData("00")]
+    [InlineData("x")]
+    public async Task Start_EnclosureHostKeyNotAListIndex_Exits78AndNamesKeyAsync(string hostKey)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        string key = "LabRadio:Feeds:2:EnclosureHosts:" + hostKey;
+        values[key] = "other.example";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(key, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("other.example", line, StringComparison.Ordinal);
+    }
+
     /// <summary>An entry key that is not a whole-number list index in canonical form stops start-up with exit 78 and names the key.</summary>
     /// <param name="entryKey">The key of the entry, after the list key.</param>
     [Theory]

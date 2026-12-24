@@ -10,6 +10,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.LanPage;
 
@@ -243,7 +244,7 @@ internal static class PageRenderer
     /// <summary>An absolute <c>https</c> URL as a link that sends no referrer; any other value as text.</summary>
     private static void Link(StringBuilder html, string value)
     {
-        if (Uri.TryCreate(value, UriKind.Absolute, out Uri? url) && url.Scheme == Uri.UriSchemeHttps)
+        if (SettingParser.TryHttpsUrl(value, out _))
         {
             html.Append("<a href=\"").Append(Encode(value)).Append("\" rel=\"noreferrer\">").Append(Encode(value)).Append("</a>");
         }

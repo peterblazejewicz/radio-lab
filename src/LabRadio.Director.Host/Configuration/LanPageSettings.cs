@@ -1,10 +1,10 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
@@ -65,9 +65,9 @@ internal sealed class LanPageSettings
             this.Token = token;
         }
 
-        this.CookieLifetime = DirectorSettings.ReadDuration(configuration, CookieLifetimeKey, s_minCookieLifetime, s_maxCookieLifetime, failures) ?? default;
+        this.CookieLifetime = SettingParser.ReadDuration(configuration, CookieLifetimeKey, s_minCookieLifetime, s_maxCookieLifetime, failures) ?? default;
 
-        if (int.TryParse(configuration[SignInAttemptsKey], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int attempts)
+        if (SettingParser.TryWholeNumber(configuration[SignInAttemptsKey], out int attempts)
             && attempts is >= MinSignInAttempts and <= MaxSignInAttempts)
         {
             this.SignInAttempts = attempts;
@@ -77,7 +77,7 @@ internal sealed class LanPageSettings
             failures.Add($"{SignInAttemptsKey} is missing or not a whole number from {MinSignInAttempts} to {MaxSignInAttempts}.");
         }
 
-        this.SignInWindow = DirectorSettings.ReadDuration(configuration, SignInWindowKey, s_minSignInWindow, s_maxSignInWindow, failures) ?? default;
+        this.SignInWindow = SettingParser.ReadDuration(configuration, SignInWindowKey, s_minSignInWindow, s_maxSignInWindow, failures) ?? default;
         return failures;
     }
 

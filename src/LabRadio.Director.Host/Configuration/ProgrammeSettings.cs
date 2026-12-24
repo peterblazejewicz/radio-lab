@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
@@ -141,16 +142,16 @@ internal sealed class ProgrammeSettings
         TimeOnly? start = ReadLocalTime(configuration, OnAirStartKey, failures);
         TimeOnly? end = ReadLocalTime(configuration, OnAirEndKey, failures);
         TimeOnly? slot = ReadLocalTime(configuration, SlotTimeKey, failures);
-        TimeSpan? lead = DirectorSettings.ReadDuration(configuration, PreparationLeadKey, s_minPreparationLead, s_maxPreparationLead, failures);
-        TimeSpan? news = DirectorSettings.ReadDuration(configuration, NewsBudgetKey, s_minNewsBudget, s_maxNewsBudget, failures);
-        TimeSpan? pairs = DirectorSettings.ReadDuration(configuration, PairsBudgetKey, s_minPairsBudget, s_maxPairsBudget, failures);
-        TimeSpan? podcast = DirectorSettings.ReadDuration(configuration, PodcastBudgetKey, s_minPodcastBudget, s_maxPodcastBudget, failures);
-        TimeSpan? runningOrder = DirectorSettings.ReadDuration(configuration, RunningOrderBudgetKey, s_minRunningOrderBudget, s_maxRunningOrderBudget, failures);
-        TimeSpan? minimum = DirectorSettings.ReadDuration(configuration, MinimumLengthKey, s_minMinimumLength, s_maxMinimumLength, failures);
-        TimeSpan? syncWait = DirectorSettings.ReadDuration(configuration, SyncWaitKey, s_minSyncWait, s_maxSyncWait, failures);
-        TimeSpan? syncPoll = DirectorSettings.ReadDuration(configuration, SyncPollIntervalKey, s_minSyncPollInterval, s_maxSyncPollInterval, failures);
-        this.EntryGap = DirectorSettings.ReadDuration(configuration, EntryGapKey, s_minEntryGap, s_maxEntryGap, failures) ?? default;
-        this.PairPause = DirectorSettings.ReadDuration(configuration, PairPauseKey, s_minPairPause, s_maxPairPause, failures) ?? default;
+        TimeSpan? lead = SettingParser.ReadDuration(configuration, PreparationLeadKey, s_minPreparationLead, s_maxPreparationLead, failures);
+        TimeSpan? news = SettingParser.ReadDuration(configuration, NewsBudgetKey, s_minNewsBudget, s_maxNewsBudget, failures);
+        TimeSpan? pairs = SettingParser.ReadDuration(configuration, PairsBudgetKey, s_minPairsBudget, s_maxPairsBudget, failures);
+        TimeSpan? podcast = SettingParser.ReadDuration(configuration, PodcastBudgetKey, s_minPodcastBudget, s_maxPodcastBudget, failures);
+        TimeSpan? runningOrder = SettingParser.ReadDuration(configuration, RunningOrderBudgetKey, s_minRunningOrderBudget, s_maxRunningOrderBudget, failures);
+        TimeSpan? minimum = SettingParser.ReadDuration(configuration, MinimumLengthKey, s_minMinimumLength, s_maxMinimumLength, failures);
+        TimeSpan? syncWait = SettingParser.ReadDuration(configuration, SyncWaitKey, s_minSyncWait, s_maxSyncWait, failures);
+        TimeSpan? syncPoll = SettingParser.ReadDuration(configuration, SyncPollIntervalKey, s_minSyncPollInterval, s_maxSyncPollInterval, failures);
+        this.EntryGap = SettingParser.ReadDuration(configuration, EntryGapKey, s_minEntryGap, s_maxEntryGap, failures) ?? default;
+        this.PairPause = SettingParser.ReadDuration(configuration, PairPauseKey, s_minPairPause, s_maxPairPause, failures) ?? default;
 
         if (start is { } s && end is { } e && e <= s)
         {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.Shared.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OpenTelemetry.Exporter;
@@ -45,7 +46,7 @@ public static class TelemetryExtensions
         string? headers = builder.Configuration[HostSettings.OtlpHeadersKey];
         void ConfigureOtlp(OtlpExporterOptions options)
         {
-            if (Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? uri))
+            if (SettingParser.TryHttpOrHttpsUrl(endpoint, out Uri? uri))
             {
                 options.Endpoint = uri;
             }

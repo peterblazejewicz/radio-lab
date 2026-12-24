@@ -8,4 +8,7 @@ SPDX-License-Identifier: Apache-2.0
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LabRadio.Shared\LabRadio.Shared.csproj" />
+  </ItemGroup>
 </Project>

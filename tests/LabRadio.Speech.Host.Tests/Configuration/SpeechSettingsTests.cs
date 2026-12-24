@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.Speech.Host.Configuration;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Options;
@@ -18,6 +19,7 @@ public sealed class SpeechSettingsTests : IDisposable
     private const string NumThreadsKey = "LabRadio:Synthesis:NumThreads";
     private const string SidKey = "LabRadio:Synthesis:Sid";
     private const string SpeedKey = "LabRadio:Synthesis:Speed";
+    private const int ConfigExitCode = 78;
     private readonly string _root = Directory.CreateTempSubdirectory("labradio-speech-settings-").FullName;
 
     /// <inheritdoc/>
@@ -73,9 +75,11 @@ public sealed class SpeechSettingsTests : IDisposable
     [Theory]
     [InlineData(PublicBaseUrlKey, "not-a-url-value")]
     [InlineData(PublicBaseUrlKey, "ftp://speech.example:8080")]
+    [InlineData(PublicBaseUrlKey, "http://speech.example:8080/radio")]
     [InlineData(ModelDirKey, "relative-model-folder")]
     [InlineData(EspeakDataDirKey, "relative-data-folder")]
     [InlineData(SidKey, "-1")]
+    [InlineData(SidKey, "-0")]
     [InlineData(SidKey, "11")]
     [InlineData(SpeedKey, "0.49")]
     [InlineData(SpeedKey, "2.01")]
@@ -101,6 +105,22 @@ public sealed class SpeechSettingsTests : IDisposable
         // Assert
         Assert.Contains(key, ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(value, ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A public base URL with a path ends the start-up run with exit code 78.</summary>
+    [Fact]
+    public async Task Start_PublicBaseUrlWithAPath_Exits78Async()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[PublicBaseUrlKey] = "http://speech.example:8080/radio";
+        WebApplication app = this.Build(values);
+
+        // Act
+        int exitCode = await StartupExit.RunAsync(app, () => app.Lifetime.ApplicationStarted.Register(app.Lifetime.StopApplication)).ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
     }
 
     /// <summary>An asset folder that does not exist stops start-up.</summary>

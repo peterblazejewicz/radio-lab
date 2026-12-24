@@ -20,11 +20,12 @@ public sealed class McpSettingsTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
 
-    /// <summary>A page size just outside 1 to 1000 stops start-up with exit 78 and one line that names the key.</summary>
+    /// <summary>A page size just outside 1 to 1000, or one with a sign, stops start-up with exit 78 and one line that names the key.</summary>
     /// <param name="value">The invalid value.</param>
     [Theory]
     [InlineData("0")]
     [InlineData("1001")]
+    [InlineData("+64")]
     public async Task Start_HistoryMaxPageSizeOutOfRange_Exits78AndNamesKeyAsync(string value)
     {
         // Arrange

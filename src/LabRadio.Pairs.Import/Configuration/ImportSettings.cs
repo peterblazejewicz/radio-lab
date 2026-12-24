@@ -1,9 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.Shared.Configuration;
 using Microsoft.Extensions.Configuration;
 
 namespace LabRadio.Pairs.Import.Configuration;
@@ -62,7 +61,7 @@ internal sealed class ImportSettings
     /// <summary>Gets the absolute path of an existing FFmpeg file.</summary>
     public string FfmpegPath { get; private set; } = string.Empty;
 
-    /// <summary>Gets the absolute path of the existing import state root.</summary>
+    /// <summary>Gets the absolute path of the existing, writable import state root.</summary>
     public string StateRoot { get; private set; } = string.Empty;
 
     /// <summary>Gets the absolute <c>https</c> info URL, or null when unset (the User-Agent then has no comment).</summary>
@@ -74,7 +73,7 @@ internal sealed class ImportSettings
     public List<string> Populate(IConfiguration configuration)
     {
         List<string> failures = [];
-        if (TryHttps(configuration[ClipHostKey], out Uri? host) && host.AbsolutePath == "/" && host.Query.Length == 0 && host.Fragment.Length == 0)
+        if (SettingParser.TryHttpsUrl(configuration[ClipHostKey], out Uri? host) && SettingParser.HasNoPath(host) && host.Query.Length == 0 && host.Fragment.Length == 0)
         {
             this.ClipHost = host;
         }
@@ -83,7 +82,7 @@ internal sealed class ImportSettings
             failures.Add($"{ClipHostKey} is missing or not an https origin without path, query or fragment.");
         }
 
-        if (TryInt(configuration[RedirectLimitKey], out int redirects) && redirects is >= MinRedirectLimit and <= MaxRedirectLimit)
+        if (SettingParser.TryWholeNumber(configuration[RedirectLimitKey], out int redirects) && redirects is >= MinRedirectLimit and <= MaxRedirectLimit)
         {
             this.RedirectLimit = redirects;
         }
@@ -92,7 +91,7 @@ internal sealed class ImportSettings
             failures.Add($"{RedirectLimitKey} is missing or not a whole number from {MinRedirectLimit} to {MaxRedirectLimit}.");
         }
 
-        if (TryInt(configuration[MaxClipBytesKey], out int bytes) && bytes is >= MinClipBytes and <= MaxClipBytesLimit)
+        if (SettingParser.TryWholeNumber(configuration[MaxClipBytesKey], out int bytes) && bytes is >= MinClipBytes and <= MaxClipBytesLimit)
         {
             this.MaxClipBytes = bytes;
         }
@@ -111,15 +110,7 @@ internal sealed class ImportSettings
             failures.Add($"{LoudnessFloorKey} is missing or not a loudness from {MinLoudnessFloor} to {MaxLoudnessFloor} LUFS.");
         }
 
-        if (HostSettings.TryParseDuration(configuration[RequestTimeoutKey], out TimeSpan timeout)
-            && timeout >= s_minRequestTimeout && timeout <= s_maxRequestTimeout)
-        {
-            this.RequestTimeout = timeout;
-        }
-        else
-        {
-            failures.Add($"{RequestTimeoutKey} is missing or not a duration from {s_minRequestTimeout:c} to {s_maxRequestTimeout:c}.");
-        }
+        this.RequestTimeout = SettingParser.ReadDuration(configuration, RequestTimeoutKey, s_minRequestTimeout, s_maxRequestTimeout, failures) ?? default;
 
         string? ffmpeg = configuration[FfmpegPathKey];
         if (ffmpeg is not null && Path.IsPathFullyQualified(ffmpeg) && File.Exists(ffmpeg))
@@ -132,19 +123,19 @@ internal sealed class ImportSettings
         }
 
         string? root = configuration[StateRootKey];
-        if (root is not null && Path.IsPathFullyQualified(root) && Directory.Exists(root))
+        if (SettingParser.IsWritableFolder(root))
         {
             this.StateRoot = root;
         }
         else
         {
-            failures.Add($"{StateRootKey} is missing or not the absolute path of an existing folder.");
+            failures.Add($"{StateRootKey} is missing or not the absolute path of an existing, writable folder.");
         }
 
         string? info = configuration[InfoUrlKey];
         if (!string.IsNullOrEmpty(info))
         {
-            if (TryHttps(info, out Uri? infoUrl))
+            if (SettingParser.TryHttpsUrl(info, out Uri? infoUrl))
             {
                 this.InfoUrl = infoUrl;
             }
@@ -156,10 +147,4 @@ internal sealed class ImportSettings
 
         return failures;
     }
-
-    private static bool TryHttps(string? text, [NotNullWhen(true)] out Uri? url) =>
-        Uri.TryCreate(text, UriKind.Absolute, out url) && url.Scheme == Uri.UriSchemeHttps;
-
-    private static bool TryInt(string? text, out int value) =>
-        int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
 }
