@@ -54,22 +54,27 @@ public sealed class MuteRestartTests
     }
 
     /// <summary>
-    /// Start-up with no mute file, or with the file of a programme that has a programme-level record or a record for every entry,
-    /// makes one sink unmute call and leaves mute off with no file.
+    /// Start-up with no mute file, or with the file of a programme that has a programme-level record, also beside a running order that
+    /// is not JSON, or a record for every entry, makes one sink unmute call and leaves mute off with no file.
     /// </summary>
-    /// <param name="seed">What the earlier run left: <c>none</c>, <c>programme_level</c> or <c>every_entry</c>.</param>
+    /// <param name="seed">What the earlier run left: <c>none</c>, <c>programme_level</c>, <c>programme_level_order_not_json</c> or <c>every_entry</c>.</param>
     [Theory]
     [InlineData("none")]
     [InlineData("programme_level")]
+    [InlineData("programme_level_order_not_json")]
     [InlineData("every_entry")]
     public async Task StartAsync_NoFileOrEndedProgramme_UnmutesTheSinkAndStaysOffAsync(string seed)
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(5));
         RunningOrder order = PlayoutRig.Order(s_lateHardOut);
-        if (seed == "programme_level")
+        if (seed is "programme_level" or "programme_level_order_not_json")
         {
             await rig.Log.RecordProgrammeSkipAsync(PlayoutRig.ProgrammeId, PlayoutRig.StartAt, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
+            if (seed == "programme_level_order_not_json")
+            {
+                await rig.WriteUnreadableOrderAsync();
+            }
         }
         else if (seed == "every_entry")
         {
@@ -150,6 +155,27 @@ public sealed class MuteRestartTests
         Assert.False(rig.Mute.State.On);
         Assert.Single(rig.Errors.Messages);
         Assert.Equal([false], rig.Scripted.SinkCalls.Select(c => c.Muted));
+    }
+
+    /// <summary>
+    /// A mute file whose programme has a running order that is not JSON: the programme has not ended, so start-up keeps mute on with its
+    /// file and mutes the sink.
+    /// </summary>
+    [Fact]
+    public async Task StartUpAsync_RunningOrderNotJson_KeepsMuteOnAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await rig.WriteUnreadableOrderAsync();
+        await WriteMuteFileAsync(rig, MutedProgrammeFile);
+
+        // Act
+        await rig.Mute.StartUpAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((true, PlayoutRig.ProgrammeId), (rig.Mute.State.On, rig.Mute.State.ProgrammeId));
+        Assert.True(File.Exists(rig.Paths.Mute));
+        Assert.Equal([true], rig.Scripted.SinkCalls.Select(c => c.Muted));
     }
 
     /// <summary>A sink mute that fails at start-up gives one error line, and the re-apply before the next player call mutes the sink.</summary>

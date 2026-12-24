@@ -90,9 +90,10 @@ internal sealed class PlayoutService : BackgroundService
     public void Enqueue(string programmeId) => this._programmes.Writer.TryWrite(programmeId);
 
     /// <summary>
-    /// Airs one programme: a programme-level record wins; a running order that cannot be read gets a programme-level <c>running_order_unreadable</c>; one found after its hard out
-    /// with no record gets a programme-level <c>hard_out</c>, one with some records a <c>skipped</c> record per entry without one;
-    /// else playout waits for <c>start_at</c> and plays the entries that have no record yet.
+    /// Airs one programme: a running order that cannot be read gets a programme-level <c>running_order_unreadable</c>, unless the
+    /// programme already has a record; a programme that has ended airs nothing; a running order found after its hard out with no record
+    /// gets a programme-level <c>hard_out</c>, one with some records a <c>skipped</c> record per entry without one; else playout waits for
+    /// <c>start_at</c> and plays the entries that have no record yet.
     /// </summary>
     /// <param name="programmeId">The programme id.</param>
     /// <param name="stoppingToken">The host's stopping token; cancelling it ends the running player and records its entry <c>shutdown</c>.</param>
@@ -126,7 +127,7 @@ internal sealed class PlayoutService : BackgroundService
         }
 
         IReadOnlyList<AsRunEntry> records = this._reader.RecordsOf(programmeId);
-        if (records.Any(r => r.EntryIndex is null))
+        if (AsRunReader.HasEnded(records, order))
         {
             return;
         }

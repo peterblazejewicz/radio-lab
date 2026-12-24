@@ -207,6 +207,14 @@ internal sealed class PlayoutRig : IDisposable
     /// <returns>A task that completes when the file is written.</returns>
     public Task WriteAsync(RunningOrder order) => new RunningOrderStore(this.Paths).WriteAsync(order, TestContext.Current.CancellationToken);
 
+    /// <summary>Writes a running-order file of the test programme that is not JSON.</summary>
+    /// <returns>A task that completes when the file is written.</returns>
+    public async Task WriteUnreadableOrderAsync()
+    {
+        await this.WriteAsync(Order(StartAt + TimeSpan.FromHours(1))).ConfigureAwait(false);
+        await File.WriteAllTextAsync(this.Paths.RunningOrder(ProgrammeId), "not json", TestContext.Current.CancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Airs one programme through the playout service, advancing each timer that playout creates.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>The due times of the timers that playout waited on, in order.</returns>

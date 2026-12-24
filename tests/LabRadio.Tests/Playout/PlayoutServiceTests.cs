@@ -533,6 +533,32 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
+    /// A programme with an <c>ended</c> record for every entry, found before its start: nothing plays, no record is added, and playout
+    /// ends without the wait for the start, so the programme never reaches the airing phase.
+    /// </summary>
+    [Fact]
+    public async Task AirAsync_EveryEntryEnded_EndsWithNoWaitAndNoPlayAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - TimeSpan.FromMinutes(1));
+        RunningOrder order = PlayoutRig.Order(s_lateHardOut);
+        await rig.WriteAsync(order);
+        foreach (RunningOrderEntry entry in order.Entries)
+        {
+            await rig.Log.RecordEntryAsync(order, entry, AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        IReadOnlyList<TimeSpan> waits = await rig.AirAsync();
+
+        // Assert
+        Assert.Empty(waits);
+        Assert.Empty(rig.Scripted.Plays);
+        Assert.Equal(7, rig.Records().Count);
+        Assert.Equal(ProgrammePhase.WaitingToAir, rig.Gate.Current?.Phase);
+    }
+
+    /// <summary>
     /// The start-up scan finds a running order that parses but is incomplete (no <c>start_at</c>): it is unreadable, so nothing airs,
     /// one programme-level <c>running_order_unreadable</c> record at the time of the read ends the programme, and the gate is free.
     /// </summary>
@@ -566,8 +592,7 @@ public sealed class PlayoutServiceTests
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
-        await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(15)));
-        await File.WriteAllTextAsync(rig.Paths.RunningOrder(PlayoutRig.ProgrammeId), "not json", TestContext.Current.CancellationToken);
+        await rig.WriteUnreadableOrderAsync();
 
         // Act
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);

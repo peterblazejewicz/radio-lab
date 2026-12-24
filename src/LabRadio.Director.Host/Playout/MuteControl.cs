@@ -258,16 +258,11 @@ internal sealed class MuteControl
         }
     }
 
-    /// <summary>Whether a programme has ended: a programme-level record, or a record for every entry of its running order.</summary>
+    /// <summary>Whether a programme has ended, by its as-run records and its running order.</summary>
     private async Task<bool> HasEndedAsync(string programmeId, CancellationToken cancellationToken)
     {
         IReadOnlyList<AsRunEntry> records = this._reader.RecordsOf(programmeId);
-        if (records.Any(r => r.EntryIndex is null))
-        {
-            return true;
-        }
-
-        RunningOrder? order;
+        RunningOrder? order = null;
         try
         {
             order = await this._orders.ReadAsync(programmeId, cancellationToken).ConfigureAwait(false);
@@ -275,10 +270,9 @@ internal sealed class MuteControl
         catch (JsonException)
         {
             // Playout gives an unreadable running order a programme-level record; until then the programme has not ended.
-            return false;
         }
 
-        return order?.Entries.All(e => records.Any(r => r.EntryIndex == e.Index)) == true;
+        return AsRunReader.HasEnded(records, order);
     }
 
     /// <summary>Tries the pending sink unmute and file removal again; the caller holds the lock.</summary>
