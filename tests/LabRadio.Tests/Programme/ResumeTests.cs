@@ -11,6 +11,7 @@ using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.Shared.Processes;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Agents.AI.Workflows;
@@ -717,6 +718,44 @@ public sealed class ResumeTests
         // Assert
         AssertSkipped(rig, Enum.Parse<AsRunReason>(reason));
         Assert.False(Directory.Exists(CheckpointFolder(rig)));
+    }
+
+    /// <summary>A day that is refused with no run ends the mute that its programme kept on across a restart.</summary>
+    /// <param name="late">Whether the slot is too late.</param>
+    /// <param name="finished">Whether the run of the checkpoint is finished.</param>
+    /// <param name="starts">The start count.</param>
+    /// <param name="reason">The reason of the record.</param>
+    [Theory]
+    [InlineData(true, false, 1, "MissedSlot")]
+    [InlineData(false, false, 2, "PreparationFailed")]
+    [InlineData(false, true, 1, "WorkflowFailed")]
+    public async Task PrepareScheduledAsync_RefusedWithMuteOn_EndsMuteAsync(bool late, bool finished, int starts, string reason)
+    {
+        // Arrange
+        ConcurrentQueue<bool> runs = new();
+        using ProgrammeRig first = await StartForbiddingRunsAsync(runs, late ? s_tooLate : ProgrammeRig.Now);
+        await LeaveCheckpointsAsync(first, finished, starts);
+        string muteFile = first.Services.GetRequiredService<StateRootPaths>().Mute;
+        Directory.CreateDirectory(Path.GetDirectoryName(muteFile)!);
+        await File.WriteAllTextAsync(
+            muteFile,
+            """{"on":true,"programme_id":"2026-12-15","changed_at":"2026-12-15T06:40:00+00:00"}""",
+            TestContext.Current.CancellationToken);
+        using ProgrammeRig second = await first.RestartOnCopyAsync();
+        MuteControl mute = second.Services.GetRequiredService<MuteControl>();
+        FakeAudioPlayer player = (FakeAudioPlayer)second.Services.GetRequiredService<IProcessRunner>();
+        bool onBefore = mute.State.On;
+
+        // Act
+        await second.PrepareScheduledAsync();
+        await mute.WaitForGateWorkAsync();
+
+        // Assert
+        AssertSkipped(second, Enum.Parse<AsRunReason>(reason));
+        Assert.True(onBefore);
+        Assert.False(mute.State.On);
+        Assert.Equal(["set-mute", "@DEFAULT_AUDIO_SINK@", "0"], player.SinkStarts[^1].Arguments);
+        Assert.False(File.Exists(second.Services.GetRequiredService<StateRootPaths>().Mute));
     }
 
     /// <summary>A preparation that throws before its run opens, here because the start cannot be counted, has no checkpoint left.</summary>

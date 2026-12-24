@@ -355,14 +355,12 @@ internal sealed class PreparationRunner : IHostedService
 
         if (this.MissesSlot(day))
         {
-            this.LogNotResumed(day.ProgrammeId, NameOf(AsRunReason.MissedSlot));
             return await this.RefuseAsync(day, AsRunReason.MissedSlot, cancellationToken).ConfigureAwait(false);
         }
 
         int starts = await this._counter.ReadAsync(day.ProgrammeId, cancellationToken).ConfigureAwait(false);
         if (starts >= PreparationCounter.MaxStarts)
         {
-            this.LogNotResumed(day.ProgrammeId, NameOf(AsRunReason.PreparationFailed));
             return await this.RefuseAsync(day, AsRunReason.PreparationFailed, cancellationToken).ConfigureAwait(false);
         }
 
@@ -371,7 +369,6 @@ internal sealed class PreparationRunner : IHostedService
         if (checkpoint is { Finished: true })
         {
             // The run ended without a running order or a record. A resume of it would wait for a message that never comes.
-            this.LogNotResumed(day.ProgrammeId, NameOf(AsRunReason.WorkflowFailed));
             return await this.RefuseAsync(day, AsRunReason.WorkflowFailed, cancellationToken).ConfigureAwait(false);
         }
 
@@ -383,6 +380,9 @@ internal sealed class PreparationRunner : IHostedService
     /// <summary>Ends a scheduled day without a run: records the skip with its reason.</summary>
     private async Task<ProgrammeOutcome> RefuseAsync(ProgrammeDay day, AsRunReason reason, CancellationToken cancellationToken)
     {
+        // The release gives its notice only for a gate with a holder, and that notice ends a mute of the programme.
+        this._gate.Hold(day.ProgrammeId, ProgrammePhase.Preparing);
+        this.LogNotResumed(day.ProgrammeId, NameOf(reason));
         await this._asRun.RecordProgrammeSkipAsync(day.ProgrammeId, day.StartAt, reason, cancellationToken).ConfigureAwait(false);
         return ProgrammeOutcome.Skipped(day.ProgrammeId, reason);
     }
