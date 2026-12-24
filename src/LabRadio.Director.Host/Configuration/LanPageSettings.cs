@@ -1,8 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Security.Cryptography;
-using System.Text;
+using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Shared.Configuration;
 
@@ -81,8 +80,7 @@ internal sealed class LanPageSettings
         return failures;
     }
 
-    /// <summary>Compares two secrets by their SHA-256 hashes in fixed time, so the time taken tells nothing about either value.</summary>
+    /// <summary>Whether another secret is configured and equals the token; compared in fixed time.</summary>
     private static bool SameSecret(string token, string? other) =>
-        other is not null
-        && CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(token)), SHA256.HashData(Encoding.UTF8.GetBytes(other)));
+        other is not null && SecretCompare.FixedTimeEquals(token, other);
 }

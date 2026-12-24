@@ -23,6 +23,7 @@ public sealed class ControlTokenAuthenticationTests
     [InlineData("Bearer ")]
     [InlineData("Basic dXNlcjpwYXNz")]
     [InlineData("Bearer unit-test-control-token-0123456789-abcde")]
+    [InlineData("Bearerunit-test-control-token-0123456789-abcdef")]
     public async Task Protected_MissingOrWrongToken_Returns401BeforeEndpointRunsAsync(string? authorization)
     {
         // Arrange

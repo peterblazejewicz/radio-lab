@@ -262,7 +262,7 @@ internal static class DirectorApp
     }
 
     private static AuthenticationHeaderValue Bearer(IServiceProvider services) =>
-        new("Bearer", services.GetRequiredService<IOptions<HostSettings>>().Value.ControlToken);
+        new(ControlTokenAuthenticationHandler.BearerScheme, services.GetRequiredService<IOptions<HostSettings>>().Value.ControlToken);
 
     /// <summary>
     /// Binds a settings type through its <c>Populate</c> method and validates it on start (exit 78 through <c>StartupExit</c>);

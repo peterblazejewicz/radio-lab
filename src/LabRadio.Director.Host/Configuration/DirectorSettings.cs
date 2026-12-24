@@ -164,6 +164,9 @@ internal sealed class DirectorSettings
         return failures;
     }
 
+    /// <summary>The IPv4 form of an IPv4 address mapped to IPv6; any other address unchanged.</summary>
+    internal static IPAddress Unmapped(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+
     /// <summary>
     /// Reads the bind list: entries 0, 1, … with no gap, each an IP literal that is not loopback (always bound), not unspecified
     /// (every interface), not multicast and not repeated; an IPv4 address mapped to IPv6 is checked as IPv4. A failure names the
@@ -206,7 +209,7 @@ internal sealed class DirectorSettings
             {
                 failures.Add($"{key} is not an IP address that is not loopback, unspecified or multicast.");
             }
-            else if (!seen.Add(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address))
+            else if (!seen.Add(Unmapped(address)))
             {
                 failures.Add($"{key} repeats an earlier entry of {BindAddressesKey}.");
             }
@@ -228,7 +231,7 @@ internal sealed class DirectorSettings
             return false;
         }
 
-        IPAddress checkedAs = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        IPAddress checkedAs = Unmapped(address);
         return !IPAddress.IsLoopback(checkedAs)
             && !checkedAs.Equals(IPAddress.Any)
             && !checkedAs.Equals(IPAddress.IPv6Any)

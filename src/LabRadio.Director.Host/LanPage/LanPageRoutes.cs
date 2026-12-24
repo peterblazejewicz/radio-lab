@@ -3,13 +3,13 @@
 
 using System.Globalization;
 using System.Net;
-using System.Security.Cryptography;
 using System.Text;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Storage;
+using LabRadio.ServiceDefaults.Authentication;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 
@@ -59,7 +59,7 @@ internal static class LanPageRoutes
             ? (await context.Request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false))[CredentialField].ToString()
             : string.Empty;
         string expected = settings.Value.Token;
-        bool correct = CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(presented)), SHA256.HashData(Encoding.UTF8.GetBytes(expected)));
+        bool correct = SecretCompare.FixedTimeEquals(presented, expected);
 
         // A connection with no remote address, such as one over a local socket, shares one window.
         if (!limiter.TryAttempt(context.Connection.RemoteIpAddress ?? IPAddress.None, correct))
