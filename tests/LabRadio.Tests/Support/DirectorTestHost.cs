@@ -104,6 +104,7 @@ internal sealed class DirectorTestHost : IDisposable
         values[ProgrammeSettings.SlotTimeKey] = "07:00";
         values[ProgrammeSettings.PreparationLeadKey] = "00:15:00";
         values[ProgrammeSettings.NewsBudgetKey] = "00:10:00";
+        values[ProgrammeSettings.LastGoodBudgetKey] = "00:00:10";
         values[ProgrammeSettings.RunningOrderBudgetKey] = "00:03:00";
         values[ProgrammeSettings.PairsBudgetKey] = "00:01:00";
         values[ProgrammeSettings.PodcastBudgetKey] = "00:01:00";

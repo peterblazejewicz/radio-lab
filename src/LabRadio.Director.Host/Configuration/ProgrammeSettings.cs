@@ -30,6 +30,9 @@ internal sealed class ProgrammeSettings
     /// <summary>Configuration key of the budget of the news executor.</summary>
     public const string NewsBudgetKey = "LabRadio:Programme:NewsBudget";
 
+    /// <summary>Configuration key of the budget of the loader of the last good bulletin.</summary>
+    public const string LastGoodBudgetKey = "LabRadio:Programme:LastGoodBudget";
+
     /// <summary>Configuration key of the budget of the running-order executor.</summary>
     public const string RunningOrderBudgetKey = "LabRadio:Programme:RunningOrderBudget";
 
@@ -60,6 +63,8 @@ internal sealed class ProgrammeSettings
     private static readonly TimeSpan s_maxPreparationLead = TimeSpan.FromHours(2);
     private static readonly TimeSpan s_minNewsBudget = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan s_maxNewsBudget = TimeSpan.FromHours(1);
+    private static readonly TimeSpan s_minLastGoodBudget = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_maxLastGoodBudget = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan s_minRunningOrderBudget = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan s_maxRunningOrderBudget = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan s_minPairsBudget = TimeSpan.FromSeconds(30);
@@ -90,13 +95,17 @@ internal sealed class ProgrammeSettings
     public TimeOnly SlotTime { get; private set; }
 
     /// <summary>
-    /// Gets the preparation lead (1 min to 2 h; greater than <see cref="NewsBudget"/> + the larger of <see cref="PairsBudget"/>
-    /// and <see cref="PodcastBudget"/> + <see cref="RunningOrderBudget"/>, because the pairs and podcast branches run side by side).
+    /// Gets the preparation lead (1 min to 2 h; greater than <see cref="NewsBudget"/> + <see cref="LastGoodBudget"/> + the larger of
+    /// <see cref="PairsBudget"/> and <see cref="PodcastBudget"/> + <see cref="RunningOrderBudget"/>, because the last good bulletin is
+    /// loaded after the news step and the pairs and podcast branches run side by side).
     /// </summary>
     public TimeSpan PreparationLead { get; private set; }
 
     /// <summary>Gets the news budget (30 s to 1 h).</summary>
     public TimeSpan NewsBudget { get; private set; }
+
+    /// <summary>Gets the last-good-bulletin budget (1 s to 1 min).</summary>
+    public TimeSpan LastGoodBudget { get; private set; }
 
     /// <summary>Gets the running-order budget (10 s to 30 min).</summary>
     public TimeSpan RunningOrderBudget { get; private set; }
@@ -144,6 +153,7 @@ internal sealed class ProgrammeSettings
         TimeOnly? slot = ReadLocalTime(configuration, SlotTimeKey, failures);
         TimeSpan? lead = SettingParser.ReadDuration(configuration, PreparationLeadKey, s_minPreparationLead, s_maxPreparationLead, failures);
         TimeSpan? news = SettingParser.ReadDuration(configuration, NewsBudgetKey, s_minNewsBudget, s_maxNewsBudget, failures);
+        TimeSpan? lastGood = SettingParser.ReadDuration(configuration, LastGoodBudgetKey, s_minLastGoodBudget, s_maxLastGoodBudget, failures);
         TimeSpan? pairs = SettingParser.ReadDuration(configuration, PairsBudgetKey, s_minPairsBudget, s_maxPairsBudget, failures);
         TimeSpan? podcast = SettingParser.ReadDuration(configuration, PodcastBudgetKey, s_minPodcastBudget, s_maxPodcastBudget, failures);
         TimeSpan? runningOrder = SettingParser.ReadDuration(configuration, RunningOrderBudgetKey, s_minRunningOrderBudget, s_maxRunningOrderBudget, failures);
@@ -163,9 +173,9 @@ internal sealed class ProgrammeSettings
             failures.Add($"{SlotTimeKey} must be at or after {OnAirStartKey}, and {SlotTimeKey} + {MinimumLengthKey} at or before {OnAirEndKey}.");
         }
 
-        if (lead is { } l && news is { } n && pairs is { } pb && podcast is { } pc && runningOrder is { } r && l <= n + (pb > pc ? pb : pc) + r)
+        if (lead is { } l && news is { } n && lastGood is { } g && pairs is { } pb && podcast is { } pc && runningOrder is { } r && l <= n + g + (pb > pc ? pb : pc) + r)
         {
-            failures.Add($"{PreparationLeadKey} must be greater than {NewsBudgetKey} + the larger of {PairsBudgetKey} and {PodcastBudgetKey} + {RunningOrderBudgetKey}.");
+            failures.Add($"{PreparationLeadKey} must be greater than {NewsBudgetKey} + {LastGoodBudgetKey} + the larger of {PairsBudgetKey} and {PodcastBudgetKey} + {RunningOrderBudgetKey}.");
         }
 
         // The cross-checks read the other settings only when they are valid; their own validators report them otherwise.
@@ -203,6 +213,7 @@ internal sealed class ProgrammeSettings
         this.SlotTime = slot ?? default;
         this.PreparationLead = lead ?? default;
         this.NewsBudget = news ?? default;
+        this.LastGoodBudget = lastGood ?? default;
         this.RunningOrderBudget = runningOrder ?? default;
         this.PairsBudget = pairs ?? default;
         this.PodcastBudget = podcast ?? default;

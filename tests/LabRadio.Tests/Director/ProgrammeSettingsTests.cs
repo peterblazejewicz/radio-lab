@@ -17,6 +17,7 @@ public sealed class ProgrammeSettingsTests : IDisposable
     private const string SlotTimeKey = "LabRadio:Programme:SlotTime";
     private const string PreparationLeadKey = "LabRadio:Programme:PreparationLead";
     private const string NewsBudgetKey = "LabRadio:Programme:NewsBudget";
+    private const string LastGoodBudgetKey = "LabRadio:Programme:LastGoodBudget";
     private const string RunningOrderBudgetKey = "LabRadio:Programme:RunningOrderBudget";
     private const string MinimumLengthKey = "LabRadio:Programme:MinimumLength";
     private const string EntryGapKey = "LabRadio:Programme:EntryGap";
@@ -43,6 +44,7 @@ public sealed class ProgrammeSettingsTests : IDisposable
     [InlineData(SlotTimeKey)]
     [InlineData(PreparationLeadKey)]
     [InlineData(NewsBudgetKey)]
+    [InlineData(LastGoodBudgetKey)]
     [InlineData(RunningOrderBudgetKey)]
     [InlineData(MinimumLengthKey)]
     [InlineData(EntryGapKey)]
@@ -180,14 +182,18 @@ public sealed class ProgrammeSettingsTests : IDisposable
         Assert.Contains(PairPauseKey, Assert.Single(errors), StringComparison.Ordinal);
     }
 
-    /// <summary>A preparation lead equal to the news, pairs and running-order budgets together breaks the budget-sum invariant.</summary>
+    /// <summary>
+    /// A preparation lead equal to the news, last-good-bulletin, larger branch and running-order budgets together does not cover them:
+    /// exit 78 and one line that names every key of the rule.
+    /// </summary>
     [Fact]
-    public async Task Start_PreparationLeadEqualToBudgetSum_Exits78AndNamesKeyAsync()
+    public async Task Start_PreparationLeadEqualToBudgetSum_Exits78AndNamesEveryKeyOfTheRuleAsync()
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
-        values[PreparationLeadKey] = "00:15:00";
+        values[PreparationLeadKey] = "00:15:10";
         values[NewsBudgetKey] = "00:10:00";
+        values[LastGoodBudgetKey] = "00:00:10";
         values[PairsBudgetKey] = "00:02:00";
         values[RunningOrderBudgetKey] = "00:03:00";
 
@@ -196,10 +202,13 @@ public sealed class ProgrammeSettingsTests : IDisposable
 
         // Assert
         Assert.Equal(ConfigExitCode, exitCode);
-        Assert.Contains(PreparationLeadKey, Assert.Single(errors), StringComparison.Ordinal);
+        string line = Assert.Single(errors);
+        Assert.All(
+            [PreparationLeadKey, NewsBudgetKey, LastGoodBudgetKey, PairsBudgetKey, PodcastBudgetKey, RunningOrderBudgetKey],
+            key => Assert.Contains(key, line, StringComparison.Ordinal));
     }
 
-    /// <summary>A preparation lead one second above the news, pairs and running-order budgets together starts.</summary>
+    /// <summary>A preparation lead one second above the news, last-good-bulletin, pairs and running-order budgets together starts.</summary>
     [Fact]
     public async Task Start_PreparationLeadAboveBudgetSum_StartsAsync()
     {
@@ -209,8 +218,9 @@ public sealed class ProgrammeSettingsTests : IDisposable
             new FakeAudioPlayer(),
             adjust: v =>
             {
-                v[PreparationLeadKey] = "00:15:01";
+                v[PreparationLeadKey] = "00:15:11";
                 v[NewsBudgetKey] = "00:10:00";
+                v[LastGoodBudgetKey] = "00:00:10";
                 v[PairsBudgetKey] = "00:02:00";
                 v[RunningOrderBudgetKey] = "00:03:00";
             }).ConfigureAwait(true);
@@ -219,7 +229,7 @@ public sealed class ProgrammeSettingsTests : IDisposable
         ProgrammeSettings settings = host.Services.GetRequiredService<IOptions<ProgrammeSettings>>().Value;
 
         // Assert
-        Assert.Equal(TimeSpan.FromSeconds((15 * 60) + 1), settings.PreparationLead);
+        Assert.Equal(TimeSpan.FromSeconds((15 * 60) + 11), settings.PreparationLead);
     }
 
     /// <summary>Each pairs value out of its range, or a pairs budget not above the speech call budget, stops start-up and names the key.</summary>
@@ -311,6 +321,56 @@ public sealed class ProgrammeSettingsTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(podcastBudgetSeconds), settings.PodcastBudget);
     }
 
+    /// <summary>
+    /// A last-good-bulletin budget out of its range stops start-up and names the key, never the value; the preparation lead covers it, so
+    /// the range alone refuses it.
+    /// </summary>
+    /// <param name="value">The invalid budget.</param>
+    [Theory]
+    [InlineData("00:00:00")]
+    [InlineData("00:01:01")]
+    public async Task Start_InvalidLastGoodBudget_Exits78AndNamesOnlyKeyAsync(string value)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[PreparationLeadKey] = "01:00:00";
+        values[LastGoodBudgetKey] = value;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(LastGoodBudgetKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>The range limits of the last-good-bulletin budget are accepted and read.</summary>
+    /// <param name="value">The budget.</param>
+    /// <param name="expectedSeconds">The expected budget in seconds.</param>
+    [Theory]
+    [InlineData("00:00:01", 1)]
+    [InlineData("00:01:00", 60)]
+    public async Task Start_LastGoodBudgetLimits_AreAcceptedAndReadAsync(string value, int expectedSeconds)
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v =>
+            {
+                v[PreparationLeadKey] = "01:00:00";
+                v[LastGoodBudgetKey] = value;
+            }).ConfigureAwait(true);
+
+        // Act
+        ProgrammeSettings settings = host.Services.GetRequiredService<IOptions<ProgrammeSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), settings.LastGoodBudget);
+    }
+
     /// <summary>The boundary values of every check are accepted and read.</summary>
     [Fact]
     public async Task Start_BoundaryValues_AreAcceptedAndReadAsync()
@@ -326,8 +386,9 @@ public sealed class ProgrammeSettingsTests : IDisposable
                 v[SlotTimeKey] = "06:00";
                 v[OnAirEndKey] = "06:10";
                 v[MinimumLengthKey] = "00:10:00";
-                v[PreparationLeadKey] = "00:15:00.001";
+                v[PreparationLeadKey] = "00:15:10.001";
                 v[NewsBudgetKey] = "00:10:00";
+                v[LastGoodBudgetKey] = "00:00:10";
                 v[PairsBudgetKey] = "00:02:00";
                 v[RunningOrderBudgetKey] = "00:03:00";
                 v[HealthWaitKey] = "00:09:59.999";
@@ -345,7 +406,7 @@ public sealed class ProgrammeSettingsTests : IDisposable
         Assert.Equal(new TimeOnly(6, 10), settings.OnAirEnd);
         Assert.Equal(new TimeOnly(6, 0), settings.SlotTime);
         Assert.Equal(TimeSpan.FromMinutes(10), settings.MinimumLength);
-        Assert.Equal(TimeSpan.FromMilliseconds((15 * 60 * 1000) + 1), settings.PreparationLead);
+        Assert.Equal(TimeSpan.FromMilliseconds((15 * 60 * 1000) + 10001), settings.PreparationLead);
         Assert.Equal(TimeSpan.FromMinutes(10), settings.NewsBudget);
         Assert.Equal(TimeSpan.FromMinutes(3), settings.RunningOrderBudget);
         Assert.Equal(TimeSpan.FromSeconds(5), settings.EntryGap);

@@ -7,6 +7,7 @@ using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Agents.AI.Workflows;
+using Microsoft.Agents.AI.Workflows.Checkpointing;
 
 namespace LabRadio.Tests.Workflow;
 
@@ -64,10 +65,10 @@ public sealed class ProgrammeWorkflowTests
     }
 
     /// <summary>
-    /// The graph holds five distinct edges: select to news, a fan-out from news to the pairs executor and the podcast candidate, and
-    /// one direct edge each from news and from the two branches to the running order; no edge joins its sources. The news result
-    /// reaches the pairs executor only through the fan-out, and the podcast candidate, id <c>podcast</c>, has the fan-out as its only
-    /// input.
+    /// The graph holds five distinct edges: select to news; the switch on the news result, a fan-out edge that selects its targets, to
+    /// the pairs executor, the podcast candidate, the running order and the loader of the last good bulletin; a fan-out from the loader
+    /// to the first three; and one direct edge from each of the two branches to the running order. No edge joins its sources. A news
+    /// result reaches the pairs executor and the podcast candidate, id <c>podcast</c>, only through the switch or from the loader.
     /// </summary>
     [Fact]
     public async Task Build_Graph_FansOutFromNewsAndFansInToTheRunningOrderAsync()
@@ -87,15 +88,16 @@ public sealed class ProgrammeWorkflowTests
         Assert.Equal(
             [
                 (EdgeKind.Direct, "select", "news"),
-                (EdgeKind.FanOut, "news", "pairs,podcast"),
-                (EdgeKind.Direct, "news", "running-order"),
+                (EdgeKind.FanOut, "news", "pairs,podcast,running-order,last-good-bulletin"),
+                (EdgeKind.FanOut, "last-good-bulletin", "pairs,podcast,running-order"),
                 (EdgeKind.Direct, "pairs", "running-order"),
                 (EdgeKind.Direct, "podcast", "running-order"),
             ],
             edges);
         Assert.DoesNotContain((EdgeKind.Direct, "news", "pairs"), edges);
         Assert.DoesNotContain(edges, e => e.Kind == EdgeKind.FanIn);
-        Assert.Equal((EdgeKind.FanOut, "news", "pairs,podcast"), Assert.Single(edges, e => e.Sinks.Split(',').Contains("podcast")));
+        Assert.Equal(["last-good-bulletin", "news"], edges.Where(e => e.Sinks.Split(',').Contains("podcast")).Select(e => e.Sources).Order(StringComparer.Ordinal));
+        Assert.Equal(["news"], workflow.ReflectEdges().Values.SelectMany(e => e).OfType<FanOutEdgeInfo>().Where(e => e.HasAssigner).SelectMany(e => e.Connection.SourceIds));
     }
 
     /// <summary>

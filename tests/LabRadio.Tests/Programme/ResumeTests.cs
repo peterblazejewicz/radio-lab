@@ -304,7 +304,7 @@ public sealed class ResumeTests
 
         // Assert
         second.AssertResumed(step: 0);
-        Assert.Equal(["news", "pairs", "podcast", "running-order"], executors.Distinct().Order(StringComparer.Ordinal));
+        Assert.Equal(["last-good-bulletin", "news", "pairs", "podcast", "running-order"], executors.Distinct().Order(StringComparer.Ordinal));
         Assert.Equal(SegmentReason.SpeechUnavailable, await SegmentReasonAsync(second, SegmentKind.News));
         Assert.Equal(1, first.Speech.CardRequests);
         Assert.Empty(first.Model.Requests);
@@ -974,7 +974,7 @@ public sealed class ResumeTests
         await rig.PrepareScheduledAsync();
 
         // Assert
-        rig.AssertResumed(step: 2);
+        rig.AssertResumed(step: 3);
     }
 
     /// <summary>

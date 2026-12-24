@@ -1,15 +1,17 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Contracts;
 using Microsoft.Agents.AI.Workflows;
 
 namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
-/// The programme workflow: <c>Select</c> → news; the news result fans out to the pairs executor and the podcast candidate and goes
-/// to <c>RunningOrderExecutor</c>; each branch sends its result straight to <c>RunningOrderExecutor</c>, whose slots join the three
-/// results. No barrier edge does the join: the messages that a barrier releases do not survive a checkpoint. Each executor is bound
-/// by a factory so that every run gets new executor instances.
+/// The programme workflow: <c>Select</c> → news → a switch on the status of the news result. A ready result goes to the pairs executor,
+/// the podcast candidate and <c>RunningOrderExecutor</c>; every other one goes to the loader of the last good bulletin, which sends its
+/// own result to the same three, so each of them gets one news result on every day. Each branch sends its result straight to
+/// <c>RunningOrderExecutor</c>, whose slots join the three results. No barrier edge does the join: the messages that a barrier releases
+/// do not survive a checkpoint. Each executor is bound by a factory so that every run gets new executor instances.
 /// </summary>
 internal static class ProgrammeWorkflow
 {
@@ -21,6 +23,9 @@ internal static class ProgrammeWorkflow
 
     /// <summary>The id of the news executor.</summary>
     public const string NewsId = "news";
+
+    /// <summary>The id of the loader of the last good bulletin.</summary>
+    public const string LastGoodBulletinId = "last-good-bulletin";
 
     /// <summary>The id of the pairs executor.</summary>
     public const string PairsId = "pairs";
@@ -39,13 +44,17 @@ internal static class ProgrammeWorkflow
     {
         ExecutorBinding select = Factory<SelectExecutor>(services).BindExecutor(SelectId);
         ExecutorBinding news = Factory<NewsExecutor>(services, resumed).BindExecutor(NewsId);
+        ExecutorBinding lastGood = Factory<LastGoodBulletinExecutor>(services).BindExecutor(LastGoodBulletinId);
         ExecutorBinding pairs = Factory<PairsExecutor>(services).BindExecutor(PairsId);
         ExecutorBinding podcast = Factory<PodcastCandidateExecutor>(services).BindExecutor(PodcastId);
         ExecutorBinding runningOrder = Factory<RunningOrderExecutor>(services).BindExecutor(RunningOrderId);
+        ExecutorBinding[] consumers = [pairs, podcast, runningOrder];
         return new WorkflowBuilder(select)
             .AddEdge(select, news)
-            .AddFanOutEdge(news, [pairs, podcast])
-            .AddEdge(news, runningOrder)
+            .AddSwitch(news, route => route
+                .AddCase<SegmentResult>(result => result is { Status: SegmentStatus.Ready }, consumers)
+                .WithDefault(lastGood))
+            .AddFanOutEdge(lastGood, consumers)
             .AddEdge(pairs, runningOrder)
             .AddEdge(podcast, runningOrder)
             .WithOutputFrom(runningOrder)

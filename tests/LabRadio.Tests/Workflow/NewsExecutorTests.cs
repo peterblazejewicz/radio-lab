@@ -18,6 +18,7 @@ namespace LabRadio.Tests.Workflow;
 public sealed class NewsExecutorTests
 {
     private const string NewsExecutorId = "news";
+    private const string LoaderId = "last-good-bulletin";
     private const string DateLineText = "Here is the news from Japan of Tuesday, December fifteenth.";
     private const string AttributionText = "From The Mainichi.";
     private const string NipponAttributionText = "From nippon.com.";
@@ -222,7 +223,7 @@ public sealed class NewsExecutorTests
 
     /// <summary>
     /// A date-line or attribution reply above the segment limit of 60 s ends fresh news with <c>continuity_failed</c> and leaves
-    /// that text out of the phrase index; with no last good bulletin the news is omitted.
+    /// that text out of the phrase index; the news is omitted.
     /// </summary>
     /// <param name="successesBefore">The successful <c>speak</c> calls before the rejected one.</param>
     /// <param name="text">The text of the rejected reply.</param>
@@ -322,8 +323,8 @@ public sealed class NewsExecutorTests
     }
 
     /// <summary>
-    /// An executor failure goes through the last-good-bulletin function too: with a fresh stored bulletin the news is its
-    /// fallback, reason <c>executor_failed</c>, with the stored entries.
+    /// An executor failure goes through the loader of the last good bulletin too: with a fresh stored bulletin the news executor ends
+    /// omitted, reason <c>executor_failed</c>, and the loader gives the fallback with that reason and the stored entries.
     /// </summary>
     [Fact]
     public async Task HandleAsync_ExceptionWithFreshStoredBulletin_EndsFallbackExecutorFailedAsync()
@@ -334,9 +335,12 @@ public sealed class NewsExecutorTests
         FakeWorkflowContext context = new(ProgrammeRig.Window()) { ReadFailure = new InvalidOperationException("state store failed") };
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), context, TestContext.Current.CancellationToken);
+        SegmentResult news = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), context, TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<LastGoodBulletinExecutor>(LoaderId).HandleAsync(news, context, TestContext.Current.CancellationToken);
 
         // Assert
+        Assert.Equal((SegmentStatus.Omitted, SegmentReason.ExecutorFailed), (news.Status, news.Reason));
+        Assert.Empty(news.Entries);
         Assert.Equal((SegmentStatus.Fallback, SegmentReason.ExecutorFailed), (result.Status, result.Reason));
         Assert.Equal(stored.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));
     }
@@ -366,8 +370,8 @@ public sealed class NewsExecutorTests
     }
 
     /// <summary>
-    /// A failure that is not a cancellation, raised after the run token is cancelled, propagates; with no stored bulletin no result
-    /// and no result line.
+    /// A failure that is not a cancellation, raised after the run token is cancelled, propagates: no result and no line of a failed
+    /// executor.
     /// </summary>
     [Fact]
     public async Task HandleAsync_RunTokenCancelledThenOtherFailure_ThrowsWithoutResultAsync()
@@ -384,7 +388,7 @@ public sealed class NewsExecutorTests
 
         // Assert
         await Assert.ThrowsAsync<IOException>(() => run);
-        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith("Fresh news failed ", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith("News executor failed ", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -567,8 +571,8 @@ public sealed class NewsExecutorTests
     }
 
     /// <summary>
-    /// When every nippon.com brief drops at the gate, here because each names the feed's source, the news is the last good
-    /// bulletin; each drop row names the nippon.com feed.
+    /// When every nippon.com brief drops at the gate, here because each names the feed's source, the news executor ends omitted and
+    /// the loader gives the last good bulletin; each drop row names the nippon.com feed.
     /// </summary>
     [Fact]
     public async Task HandleAsync_EveryNipponBriefDrops_TakesTheLastGoodBulletinAsync()
@@ -580,9 +584,13 @@ public sealed class NewsExecutorTests
         FeedItem[] items = [ProgrammeRig.NipponItem("a", "Nippon hall opens"), ProgrammeRig.NipponItem("b", "Nippon dock opens")];
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items, DirectorTestHost.NipponFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+        FakeWorkflowContext context = new(ProgrammeRig.Window());
+        SegmentResult news = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems(items, DirectorTestHost.NipponFeedId), context, TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<LastGoodBulletinExecutor>(LoaderId).HandleAsync(news, context, TestContext.Current.CancellationToken);
 
         // Assert
+        Assert.Equal((SegmentStatus.Omitted, SegmentReason.AllItemsDropped), (news.Status, news.Reason));
+        Assert.Empty(news.Entries);
         Assert.Equal((SegmentStatus.Fallback, SegmentReason.AllItemsDropped), (result.Status, result.Reason));
         Assert.Equal(stored.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));
         Assert.Equal(2, rig.Model.Requests.Count);
@@ -607,15 +615,18 @@ public sealed class NewsExecutorTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal((SegmentStatus.Fallback, SegmentReason.AllItemsDropped), (result.Status, result.Reason));
+        Assert.Equal((SegmentStatus.Omitted, SegmentReason.AllItemsDropped), (result.Status, result.Reason));
         Assert.Equal(
             [("https://news.example/a", GateVerdict.Drop, GateRule.Name, "news", "nippon-en")],
             rig.Services.GetRequiredService<GateResultLog>().ReadLatest().Select(r => (r.ItemId, r.Verdict, r.Rule, r.Token, r.FeedId)));
     }
 
-    /// <summary>A selection whose feed id is the podcast feed, not a news feed, is an executor failure.</summary>
+    /// <summary>
+    /// A selection whose feed id is the podcast feed, not a news feed, is an executor failure; the stored bulletin is not taken by the
+    /// news executor.
+    /// </summary>
     [Fact]
-    public async Task HandleAsync_FeedIdNotANewsFeed_FallsBackExecutorFailedAsync()
+    public async Task HandleAsync_FeedIdNotANewsFeed_EndsExecutorFailedAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
@@ -628,7 +639,7 @@ public sealed class NewsExecutorTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal((SegmentStatus.Fallback, SegmentReason.ExecutorFailed), (result.Status, result.Reason));
+        Assert.Equal((SegmentStatus.Omitted, SegmentReason.ExecutorFailed), (result.Status, result.Reason));
     }
 
     /// <summary>The role and the text of each message of a chat request body.</summary>

@@ -529,8 +529,8 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// Slots never fill, hanging branch: with the edges of the programme workflow and a podcast branch that never answers, the run
-    /// ends at the backstop, <c>preparation_timeout</c>, writes no running order and has cancelled the branch.
+    /// Slots never fill, hanging branch: with the edges that a ready news result takes in the programme workflow and a podcast branch
+    /// that never answers, the run ends at the backstop, <c>preparation_timeout</c>, writes no running order and has cancelled the branch.
     /// </summary>
     [Fact]
     public async Task RunAsync_PodcastBranchHangs_EndsAtTheBackstopWithPreparationTimeoutAsync()
@@ -559,8 +559,8 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// Slots never fill, silent branch: with the edges of the programme workflow and a podcast branch that returns without sending,
-    /// the run ends idle at once, <c>workflow_failed</c>, without the backstop, and writes no running order.
+    /// Slots never fill, silent branch: with the edges that a ready news result takes in the programme workflow and a podcast branch
+    /// that returns without sending, the run ends idle at once, <c>workflow_failed</c>, without the backstop, and writes no running order.
     /// </summary>
     [Fact]
     public async Task RunAsync_PodcastBranchReturnsWithoutSending_EndsIdleWithWorkflowFailedAsync()
@@ -597,7 +597,10 @@ public sealed class PreparationRunnerTests
         where T : Executor =>
         (id, _) => ValueTask.FromResult(ActivatorUtilities.CreateInstance<T>(services, [id, .. arguments]));
 
-    /// <summary>The edges of the programme workflow with the given podcast branch: fan-out from news; news and both branches to the running order.</summary>
+    /// <summary>
+    /// The edges that a ready news result takes in the programme workflow, with the given podcast branch: fan-out from news; news and
+    /// both branches to the running order.
+    /// </summary>
     private static Microsoft.Agents.AI.Workflows.Workflow ProgrammeEdges(IServiceProvider services, ExecutorBinding podcast)
     {
         ExecutorBinding select = Factory<SelectExecutor>(services).BindExecutor("select");
