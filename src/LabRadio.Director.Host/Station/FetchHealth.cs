@@ -77,7 +77,7 @@ internal sealed class FetchHealth(IOptions<FeedListSettings> feeds, FetchStateSt
                 state?.LastRequestAt,
                 state?.LastOutcome,
                 state?.BackoffUntil,
-                RequestsToday(state, today),
+                state?.ForDay(today).RequestCount ?? 0,
                 FetchEtiquette.DailyRequestCap));
             for (int index = 0; index < feed.EnclosureHosts.Count; index++)
             {
@@ -90,14 +90,11 @@ internal sealed class FetchHealth(IOptions<FeedListSettings> feeds, FetchStateSt
                     host?.LastRequestAt,
                     host?.LastOutcome,
                     host?.BackoffUntil,
-                    RequestsToday(host, today),
+                    host?.ForDay(today).RequestCount ?? 0,
                     FetchEtiquette.DailyRequestCap));
             }
         }
 
         return (feedStates, hostStates);
     }
-
-    /// <summary>The request count of the current UTC day: 0 when the state counts another day or there is no state.</summary>
-    private static int RequestsToday(FetchState? state, DateOnly today) => state is not null && state.RequestDay == today ? state.RequestCount : 0;
 }

@@ -80,31 +80,18 @@ internal sealed class FetchEtiquette : IDisposable
     /// <summary>The failure of an enclosure download refused with no request because its host's <c>Retry-After</c> or backoff hold has not ended.</summary>
     public const string HostHeldFailure = "host_held";
 
-    /// <summary>The failure of an enclosure download refused with no request because robots.txt disallows its path or allows no request now.</summary>
-    public const string RobotsDisallowedFailure = "robots_disallowed";
-
     /// <summary>The floor of every next-fetch wait, 30 min (policy value).</summary>
     public static readonly TimeSpan Floor = TimeSpan.FromMinutes(30);
 
     /// <summary>The start of the doubled backoff on a host that serves enclosures and no feed, 30 min (policy value).</summary>
     public static readonly TimeSpan EnclosureBackoffStart = TimeSpan.FromMinutes(30);
 
-    private const string RobotsPath = "/robots.txt";
     private const string IfNoneMatch = "If-None-Match";
     private const string IfModifiedSince = "If-Modified-Since";
     private const string UnreadableFailure = "unreadable_body";
 
-    /// <summary>The stored outcome of a request that ended in a transport failure, whatever the exception.</summary>
+    /// <summary>The stored outcome of a request that ended in a timeout or a transport failure, whatever the exception.</summary>
     private const string TransportErrorOutcome = "transport_error";
-
-    /// <summary>The sender's own failure codes, stored as the outcome of the request that ended in one.</summary>
-    private static readonly string[] s_senderFailures =
-    [
-        EtiquetteSender.RedirectLimitFailure,
-        EtiquetteSender.RedirectRefusedFailure,
-        EtiquetteSender.BodyTooLargeFailure,
-        EtiquetteSender.HeadersRefusedFailure,
-    ];
 
     private readonly IHttpClientFactory _httpFactory;
     private readonly FetchStateStore _store;
@@ -130,7 +117,7 @@ internal sealed class FetchEtiquette : IDisposable
         this._time = time;
         this._random = random;
         this._logger = logger;
-        this._userAgent = UserAgent.Format(typeof(FetchEtiquette).Assembly.GetName().Version ?? new Version(0, 0, 0), settings.Value.InfoUrl);
+        this._userAgent = UserAgent.Format(typeof(FetchEtiquette).Assembly, settings.Value.InfoUrl);
     }
 
     /// <summary>Makes one fetch attempt of a news feed on this provider's host under the etiquette; one attempt at a time.</summary>
@@ -143,7 +130,7 @@ internal sealed class FetchEtiquette : IDisposable
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>What the attempt did and when the next may run.</returns>
     /// <exception cref="ArgumentException">The feed is the podcast feed, which needs the next programme day's preparation start.</exception>
-    public Task<FeedFetch> FetchFeedAsync(FeedDefinition feed, DateTimeOffset endBy, CancellationToken cancellationToken)
+    public Task<FeedFetch> FetchNewsFeedAsync(FeedDefinition feed, DateTimeOffset endBy, CancellationToken cancellationToken)
     {
         if (feed.Role == FeedRole.Podcast)
         {
@@ -166,7 +153,7 @@ internal sealed class FetchEtiquette : IDisposable
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>What the attempt did and when the next may run.</returns>
     /// <exception cref="ArgumentException">The feed is a news feed, which has its own interval and no programme day.</exception>
-    public Task<FeedFetch> FetchFeedAsync(FeedDefinition feed, DateTimeOffset preparationStart, DateTimeOffset nextPreparationStart, CancellationToken cancellationToken)
+    public Task<FeedFetch> FetchPodcastFeedAsync(FeedDefinition feed, DateTimeOffset preparationStart, DateTimeOffset nextPreparationStart, CancellationToken cancellationToken)
     {
         if (feed.Role != FeedRole.Podcast)
         {
@@ -194,16 +181,7 @@ internal sealed class FetchEtiquette : IDisposable
 
     private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
 
-    private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
-
     private static DateTimeOffset Later(DateTimeOffset a, DateTimeOffset? b) => b > a ? b.Value : a;
-
-    /// <summary>The rules of a read, or null for a read that restricts nothing.</summary>
-    private static RobotsTxt? Rules(RobotsCache read) => read.Status == RobotsStatus.Rules ? RobotsTxt.Parse(read.Body ?? string.Empty) : null;
-
-    /// <summary>The <c>Crawl-delay</c> of the rules, at most the cap; zero when they give none.</summary>
-    private static TimeSpan CrawlDelay(RobotsTxt? rules) =>
-        rules?.CrawlDelay(UserAgent.ProductToken) is { } delay ? Min(delay, RobotsPolicy.CrawlDelayCap) : TimeSpan.Zero;
 
     private async Task<FeedFetch> FetchAsync(FeedDefinition feed, DateTimeOffset endBy, DateTimeOffset? nextPreparationStart, CancellationToken cancellationToken)
     {
@@ -225,7 +203,7 @@ internal sealed class FetchEtiquette : IDisposable
         DateTimeOffset now = this._time.GetUtcNow();
         DateOnly today = DateOnly.FromDateTime(now.UtcDateTime);
         FetchState state = await this._store.ReadAsync(url.Host, cancellationToken).ConfigureAwait(false)
-            ?? new FetchState(url.Host, null, now, interval.TotalSeconds, 0, today, 0, null, new Dictionary<string, FeedValidators>(StringComparer.Ordinal));
+            ?? FetchState.New(url.Host, now, interval);
         if (state.StopReason is { } stopReason)
         {
             this._logger.LogWarning("Feed source stopped earlier ({Reason}); no request sent. Delete the host's fetch state to start it again.", stopReason);
@@ -240,17 +218,13 @@ internal sealed class FetchEtiquette : IDisposable
         }
 
         DateTimeOffset? nextDay = nextPreparationStart is { } start ? this.FetchAt(feed, start) : null;
-        if (state.RequestDay != today)
-        {
-            state = state with { RequestDay = today, RequestCount = 0 };
-        }
-
+        state = state.ForDay(today);
         TimeSpan floor = Max(Floor, TimeSpan.FromSeconds(state.FeedFloor));
         RobotsCache? stored = state.RobotsGoodRead;
-        RobotsTxt? rules = stored is null ? null : Rules(stored);
-        if (stored is null || now - stored.FetchedAt >= RobotsCache.ReadAge || state.RobotsFailedAt is not null)
+        RobotsTxt? rules = stored?.Rules();
+        if (state.IsRobotsReadDue(now))
         {
-            (state, FetchExchange robots, bool late) = await this.SendAsync(state, new Uri(url, RobotsPath), validators: null, CrawlDelay(rules), endBy, cancellationToken).ConfigureAwait(false);
+            (state, FetchExchange robots, bool late) = await this.SendAsync(state, new Uri(url, RobotsPolicy.RobotsPath), validators: null, RobotsPolicy.CrawlDelay(rules, TimeSpan.Zero), endBy, cancellationToken).ConfigureAwait(false);
 
             // A request may wait for the spacing of the last one, so the time is taken again after each send.
             now = this._time.GetUtcNow();
@@ -264,7 +238,7 @@ internal sealed class FetchEtiquette : IDisposable
             (state, RobotsDecision decision, rules) = this.ApplyRobots(state, robots, now);
             if (decision.Reply == RobotsReply.Stopped)
             {
-                return await this.StoppedAsync(state, robots.Status, cancellationToken).ConfigureAwait(false);
+                return await this.StoppedAsync(state, StopReasons.Of(robots.Status)!, cancellationToken).ConfigureAwait(false);
             }
 
             if (decision.InUse is null || decision.HoldUntil > now)
@@ -287,7 +261,7 @@ internal sealed class FetchEtiquette : IDisposable
         }
 
         string key = url.AbsoluteUri;
-        (state, FetchExchange exchange, bool sendLate) = await this.SendAsync(state, url, state.Validators.GetValueOrDefault(key), CrawlDelay(rules), endBy, cancellationToken).ConfigureAwait(false);
+        (state, FetchExchange exchange, bool sendLate) = await this.SendAsync(state, url, state.Validators.GetValueOrDefault(key), RobotsPolicy.CrawlDelay(rules, TimeSpan.Zero), endBy, cancellationToken).ConfigureAwait(false);
         now = this._time.GetUtcNow();
         if (exchange.Refused)
         {
@@ -301,6 +275,11 @@ internal sealed class FetchEtiquette : IDisposable
             return await this.BackoffAsync(state, now, floor, nextDay, failure, cancellationToken).ConfigureAwait(false);
         }
 
+        if (StopReasons.Of(exchange.Status) is { } refusal)
+        {
+            return await this.StoppedAsync(state, refusal, cancellationToken).ConfigureAwait(false);
+        }
+
         switch (exchange.Status)
         {
             case HttpStatusCode.OK:
@@ -311,15 +290,11 @@ internal sealed class FetchEtiquette : IDisposable
                 await this._store.WriteAsync(state with { CurrentInterval = interval.TotalSeconds, NextFetchAt = next, BackoffUntil = null }, cancellationToken).ConfigureAwait(false);
                 return new FeedFetch(FeedFetchKind.NotModified, next);
             }
-
-            case HttpStatusCode.Forbidden:
-            case HttpStatusCode.UnavailableForLegalReasons:
-                return await this.StoppedAsync(state, exchange.Status, cancellationToken).ConfigureAwait(false);
         }
 
         if (exchange.RetryAfter is { } retryAfter)
         {
-            TimeSpan hold = Min(retryAfter, RetryAfter.Cap);
+            TimeSpan hold = RetryAfter.Capped(retryAfter);
             DateTimeOffset backoffUntil = now + hold;
             DateTimeOffset next = Later(now + Max(hold, floor), nextDay);
             await this._store.WriteAsync(state with { NextFetchAt = next, BackoffUntil = backoffUntil }, cancellationToken).ConfigureAwait(false);
@@ -360,9 +335,8 @@ internal sealed class FetchEtiquette : IDisposable
     }
 
     /// <summary>Stops the source on a 403 or 451, of the feed or of robots.txt.</summary>
-    private async Task<FeedFetch> StoppedAsync(FetchState state, HttpStatusCode status, CancellationToken cancellationToken)
+    private async Task<FeedFetch> StoppedAsync(FetchState state, string reason, CancellationToken cancellationToken)
     {
-        string reason = StopReasonOf(status);
         await this._store.WriteAsync(state with { StopReason = reason }, cancellationToken).ConfigureAwait(false);
         this._logger.LogError("Feed source stopped ({Reason}): the host refused the feed. Delete the host's fetch state to start it again.", reason);
         return new FeedFetch(FeedFetchKind.Stopped, DateTimeOffset.MaxValue);
@@ -464,16 +438,13 @@ internal sealed class FetchEtiquette : IDisposable
     }
 
     /// <summary>
-    /// The stored outcome of the last request of an exchange: the sender's failure code, <c>transport_error</c> for any other failure,
+    /// The stored outcome of the last request of an exchange: the code of a rule failure, <c>transport_error</c> for any other failure,
     /// else the status the after-request hook stored. A refused exchange sent no request and keeps the stored outcome.
     /// </summary>
     private static string? LastOutcome(FetchExchange exchange, string? stored) =>
         exchange.Refused || exchange.Failure is null ? stored
-        : s_senderFailures.Contains(exchange.Failure) ? exchange.Failure
+        : exchange.FailureKind == FetchFailureKind.Rule ? exchange.Failure
         : TransportErrorOutcome;
-
-    /// <summary>The stop reason of a 403 or a 451.</summary>
-    private static string StopReasonOf(HttpStatusCode status) => status == HttpStatusCode.Forbidden ? StopReasons.Http403 : StopReasons.Http451;
 
     /// <summary>
     /// Applies a robots.txt reply to the host's state, for the feed and the enclosure path alike: the stored reads and the failure
@@ -488,18 +459,18 @@ internal sealed class FetchEtiquette : IDisposable
     private (FetchState State, RobotsDecision Decision, RobotsTxt? Rules) ApplyRobots(FetchState state, FetchExchange robots, DateTimeOffset now)
     {
         RobotsDecision decision = RobotsPolicy.Decide(robots, state.RobotsGoodRead, state.RobotsFailedAt, now);
-        RobotsTxt? rules = decision.InUse is null ? null : Rules(decision.InUse);
+        RobotsTxt? rules = decision.InUse?.Rules();
         state = state with
         {
             Robots = decision.Reply is RobotsReply.Rules or RobotsReply.Unavailable ? decision.GoodRead : new RobotsCache(now, RobotsStatus.Unreachable, null),
             RobotsGoodRead = decision.GoodRead,
             RobotsFailedAt = decision.FailedAt,
-            NextRequestAt = decision.InUse is null ? state.NextRequestAt : now + CrawlDelay(rules),
+            NextRequestAt = decision.InUse is null ? state.NextRequestAt : now + RobotsPolicy.CrawlDelay(rules, TimeSpan.Zero),
             BackoffUntil = decision.HoldUntil > now ? decision.HoldUntil : state.BackoffUntil,
         };
         if (decision.Reply == RobotsReply.Rules && rules!.HasInvalidCrawlDelay(UserAgent.ProductToken))
         {
-            this._logger.LogWarning("robots.txt gives a Crawl-delay that is not a non-negative number of seconds; it is ignored.");
+            this._logger.LogWarning(RobotsPolicy.InvalidCrawlDelayWarning);
         }
 
         if (decision.Review)
@@ -527,7 +498,7 @@ internal sealed class FetchEtiquette : IDisposable
             DateTimeOffset now = this._time.GetUtcNow();
             DateOnly today = DateOnly.FromDateTime(now.UtcDateTime);
             FetchState state = await this._store.ReadAsync(url.Host, cancellationToken).ConfigureAwait(false)
-                ?? new FetchState(url.Host, null, now, backoffStart.TotalSeconds, 0, today, 0, null, new Dictionary<string, FeedValidators>(StringComparer.Ordinal));
+                ?? FetchState.New(url.Host, now, backoffStart);
             if (state.StopReason is { } stopReason)
             {
                 this._logger.LogWarning("Enclosure host stopped earlier ({Reason}); no request sent. Delete the host's fetch state to start it again.", stopReason);
@@ -540,15 +511,11 @@ internal sealed class FetchEtiquette : IDisposable
                 return (null, FetchExchange.Fail(HostHeldFailure));
             }
 
-            if (state.RequestDay != today)
+            state = state.ForDay(today);
+            RobotsTxt? rules = state.RobotsGoodRead?.Rules();
+            if (state.IsRobotsReadDue(now))
             {
-                state = state with { RequestDay = today, RequestCount = 0 };
-            }
-
-            RobotsTxt? rules = state.RobotsGoodRead is { } stored ? Rules(stored) : null;
-            if (state.RobotsGoodRead is null || now - state.RobotsGoodRead.FetchedAt >= RobotsCache.ReadAge || state.RobotsFailedAt is not null)
-            {
-                (state, FetchExchange robots, _) = await this.SendAsync(state, new Uri(url, RobotsPath), validators: null, CrawlDelay(rules), DateTimeOffset.MaxValue, cancellationToken).ConfigureAwait(false);
+                (state, FetchExchange robots, _) = await this.SendAsync(state, new Uri(url, RobotsPolicy.RobotsPath), validators: null, RobotsPolicy.CrawlDelay(rules, TimeSpan.Zero), DateTimeOffset.MaxValue, cancellationToken).ConfigureAwait(false);
                 if (robots.Refused)
                 {
                     return (null, robots);
@@ -559,7 +526,7 @@ internal sealed class FetchEtiquette : IDisposable
                 bool held = decision.HoldUntil > now;
                 if (decision.Reply == RobotsReply.Stopped)
                 {
-                    state = state with { StopReason = StopReasonOf(robots.Status) };
+                    state = state with { StopReason = StopReasons.Of(robots.Status) };
                 }
 
                 await this._store.WriteAsync(state, cancellationToken).ConfigureAwait(false);
@@ -572,17 +539,17 @@ internal sealed class FetchEtiquette : IDisposable
                 if (decision.InUse is null || held)
                 {
                     this._logger.LogWarning("robots.txt answer ({Reply}) allows no enclosure request now.", decision.Reply);
-                    return (null, FetchExchange.Fail(held ? HostHeldFailure : RobotsDisallowedFailure));
+                    return (null, FetchExchange.Fail(held ? HostHeldFailure : RobotsPolicy.DisallowedFailure));
                 }
             }
 
             if (rules?.IsAllowed(UserAgent.ProductToken, url.PathAndQuery) == false)
             {
                 this._logger.LogWarning("robots.txt does not allow the enclosure path; no request.");
-                return (null, FetchExchange.Fail(RobotsDisallowedFailure));
+                return (null, FetchExchange.Fail(RobotsPolicy.DisallowedFailure));
             }
 
-            host = new EnclosureHost(new HostTurn(this, state, CrawlDelay(rules), DateTimeOffset.MaxValue), rules, backoffStart);
+            host = new EnclosureHost(new HostTurn(this, state, RobotsPolicy.CrawlDelay(rules, TimeSpan.Zero), DateTimeOffset.MaxValue), rules, backoffStart);
             return (host, null);
         }
         finally
@@ -606,14 +573,14 @@ internal sealed class FetchEtiquette : IDisposable
         {
             state = state with { CurrentInterval = host.BackoffStart.TotalSeconds, BackoffUntil = null };
         }
-        else if (exchange.Failure is null && exchange.Status is HttpStatusCode.Forbidden or HttpStatusCode.UnavailableForLegalReasons)
+        else if (exchange.Failure is null && StopReasons.Of(exchange.Status) is { } refusal)
         {
-            state = state with { StopReason = StopReasonOf(exchange.Status) };
+            state = state with { StopReason = refusal };
             this._logger.LogError("Enclosure host stopped ({Reason}): the host refused the enclosure. Delete the host's fetch state to start it again.", state.StopReason);
         }
         else if (exchange.Failure is null && exchange.RetryAfter is { } retryAfter)
         {
-            state = state with { BackoffUntil = now + Min(retryAfter, RetryAfter.Cap) };
+            state = state with { BackoffUntil = now + RetryAfter.Capped(retryAfter) };
             this._logger.LogWarning("Enclosure answered {Status} with Retry-After; host held until {Until}.", (int)exchange.Status, state.BackoffUntil);
         }
         else

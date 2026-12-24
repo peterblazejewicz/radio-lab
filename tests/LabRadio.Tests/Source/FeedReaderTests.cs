@@ -188,14 +188,14 @@ public sealed class FeedReaderTests
     [Theory]
     [InlineData("application/xml")]
     [InlineData("text/xml")]
-    public async Task FetchFeedAsync_Rss20ServedAsXml_GivesTheFixtureItemsAsync(string contentType)
+    public async Task FetchNewsFeedAsync_Rss20ServedAsXml_GivesTheFixtureItemsAsync(string contentType)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: FeedRig.Nippon);
         rig.Server.Script(FakeFeedServer.NipponPath, new FeedAnswer(Body: FakeFeedServer.Fixture(FakeFeedServer.NipponFixture), ContentType: contentType));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Fetched, fetch.Kind);
@@ -204,14 +204,14 @@ public sealed class FeedReaderTests
 
     /// <summary>The Mainichi-shaped RSS 1.0 body served as <c>text/html</c> gives the items of the RSS 1.0 reader.</summary>
     [Fact]
-    public async Task FetchFeedAsync_Rss10ServedAsHtml_GivesTheRss10ItemsAsync()
+    public async Task FetchNewsFeedAsync_Rss10ServedAsHtml_GivesTheRss10ItemsAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
         rig.Server.Script(FakeFeedServer.FeedPath, new FeedAnswer(Body: FakeFeedServer.Fixture(), ContentType: "text/html"));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(

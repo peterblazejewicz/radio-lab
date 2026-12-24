@@ -92,7 +92,7 @@ public sealed class HostFetchEnclosureTests
         // Arrange
         using EnclosureRig rig = await EnclosureRig.StartAsync();
         rig.Server.Script(Feed, EnclosureRig.FeedAnswer());
-        await rig.FetchFeedAsync();
+        await rig.FetchNewsFeedAsync();
         await rig.DownloadAsync(new Uri(rig.Server.Origin, Episode));
         FetchState shared = await rig.StateAsync(rig.FeedHost);
         await rig.Store.WriteAsync(shared with { RequestCount = 20 }, TestContext.Current.CancellationToken);
@@ -239,7 +239,7 @@ public sealed class HostFetchEnclosureTests
         // Arrange
         using EnclosureRig rig = await EnclosureRig.StartAsync();
         rig.Server.Script(Feed, EnclosureRig.FeedAnswer() with { ETag = "\"v1\"", LastModified = "Tue, 15 Dec 2026 05:00:00 GMT" });
-        await rig.FetchFeedAsync();
+        await rig.FetchNewsFeedAsync();
         FetchState before = await rig.StateAsync(rig.FeedHost);
         rig.Time.Advance(TimeSpan.FromMinutes(10));
 
@@ -520,18 +520,18 @@ public sealed class HostFetchEnclosureTests
     /// feed's next fetch time and inside the hold sends no request and is not due until the end of the hold.
     /// </summary>
     [Fact]
-    public async Task FetchFeedAsync_EnclosureHoldOnSharedHost_IsNotDueUntilTheHoldEndsAsync()
+    public async Task FetchNewsFeedAsync_EnclosureHoldOnSharedHost_IsNotDueUntilTheHoldEndsAsync()
     {
         // Arrange
         using EnclosureRig rig = await EnclosureRig.StartAsync();
         rig.Server.Script(Feed, EnclosureRig.FeedAnswer());
         rig.Server.Script(Episode, new ClipAnswer(503, RetryAfter: "14400"));
-        FeedFetch fetched = await rig.FetchFeedAsync();
+        FeedFetch fetched = await rig.FetchNewsFeedAsync();
         await rig.DownloadAsync(new Uri(rig.Server.Origin, Episode));
         rig.Time.SetUtcNow(fetched.NextFetchAt + TimeSpan.FromMinutes(1));
 
         // Act
-        FeedFetch held = await rig.FetchFeedAsync();
+        FeedFetch held = await rig.FetchNewsFeedAsync();
 
         // Assert
         Assert.Equal(s_start + TimeSpan.FromMinutes(162), fetched.NextFetchAt);
@@ -549,10 +549,17 @@ public sealed class HostFetchEnclosureTests
     [Theory]
     [InlineData("OperationCanceledException")]
     [InlineData("TaskCanceledException")]
+    [InlineData(nameof(DerivedCancellation))]
     public async Task DownloadEnclosureAsync_TransportCancelledByNoToken_LeavesTheBackoffAsync(string failure)
     {
         // Arrange
-        Exception fault = failure == "TaskCanceledException" ? new TaskCanceledException() : new OperationCanceledException();
+        Exception fault = failure switch
+        {
+            nameof(TaskCanceledException) => new TaskCanceledException(),
+            nameof(OperationCanceledException) => new OperationCanceledException(),
+            nameof(DerivedCancellation) => new DerivedCancellation(),
+            _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null),
+        };
         using EnclosureRig rig = await EnclosureRig.StartAsync(fault);
 
         // Act & Assert
@@ -678,8 +685,8 @@ public sealed class HostFetchEnclosureTests
                 TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
 
-        public Task<FeedFetch> FetchFeedAsync() =>
-            this.Registry.For(this.FeedHost).FetchFeedAsync(this.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        public Task<FeedFetch> FetchNewsFeedAsync() =>
+            this.Registry.For(this.FeedHost).FetchNewsFeedAsync(this.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         public async Task<FetchState> StateAsync(string host) =>
             await this.Store.ReadAsync(host, TestContext.Current.CancellationToken).ConfigureAwait(false)

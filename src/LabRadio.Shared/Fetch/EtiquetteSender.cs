@@ -117,7 +117,7 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
                     }
                     else if (acceptHeaders is not null && !acceptHeaders(response))
                     {
-                        exchange = answer with { Failure = HeadersRefusedFailure };
+                        exchange = answer with { Failure = HeadersRefusedFailure, FailureKind = FetchFailureKind.Rule };
                     }
                     else
                     {
@@ -130,7 +130,7 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or IOException)
             {
-                exchange = FetchExchange.Fail(ex.GetType().Name);
+                exchange = FetchExchange.Fail(ex.GetType().Name, ex is OperationCanceledException ? FetchFailureKind.Timeout : FetchFailureKind.Transport);
             }
             catch
             {

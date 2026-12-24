@@ -16,11 +16,15 @@ namespace LabRadio.Shared.Fetch;
 /// <param name="ContentType">The media type of the answer, or null.</param>
 public sealed record FetchExchange(HttpStatusCode Status, byte[]? Body, string? ETag, string? LastModified, TimeSpan? RetryAfter, string? Failure = null, bool Refused = false, string? ContentType = null)
 {
+    /// <summary>Gets the kind of <see cref="Failure"/>, or null when there is none.</summary>
+    public FetchFailureKind? FailureKind { get; init; }
+
     /// <summary>Gets the exchange of a request that the hook refused.</summary>
     public static FetchExchange Refusal { get; } = new(default, null, null, null, null, Refused: true);
 
     /// <summary>Creates a failed exchange.</summary>
     /// <param name="failure">The failure.</param>
+    /// <param name="kind">The kind of the failure; by default a rule refused.</param>
     /// <returns>The exchange.</returns>
-    public static FetchExchange Fail(string failure) => new(default, null, null, null, null, failure);
+    public static FetchExchange Fail(string failure, FetchFailureKind kind = FetchFailureKind.Rule) => new(default, null, null, null, null, failure) { FailureKind = kind };
 }

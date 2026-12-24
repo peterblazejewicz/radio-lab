@@ -149,7 +149,7 @@ public sealed class CompatibilityTests : IDisposable
 
         // Act
         FetchState? state = await rig.Store.ReadAsync(rig.Host, TestContext.Current.CancellationToken);
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.NotNull(state);

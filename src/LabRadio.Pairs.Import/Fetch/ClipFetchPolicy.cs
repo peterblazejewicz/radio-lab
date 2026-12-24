@@ -39,16 +39,15 @@ internal sealed class ClipFetchPolicy
     /// <summary>The failure reason of a clip after the source stopped in this run.</summary>
     public const string SourceStopped = "source_stopped";
 
-    private const string RobotsPath = "/robots.txt";
+    /// <summary>The failure reason of a clip answered with a status other than 200.</summary>
+    public const string HttpStatusFailure = "http_status";
+
     private const string RobotsKind = "robots";
     private const string ClipKind = "clip";
     private const string RedirectKind = "redirect";
-    private const string RobotsDisallowed = "robots_disallowed";
-    private const string HttpStatusFailure = "http_status";
     private const string ContentTypeFailure = "content_type";
     private const string TimeoutFailure = "timeout";
     private const string TransportFailure = "transport";
-    private const string CanceledSuffix = "CanceledException";
     private const string AudioMediaPrefix = "audio/";
 
     /// <summary>The lowest crawl delay, also when robots.txt gives none.</summary>
@@ -83,7 +82,7 @@ internal sealed class ClipFetchPolicy
     /// <param name="logger">The logger of an ignored robots.txt value.</param>
     public ClipFetchPolicy(HttpClient http, ImportSettings settings, ClipFetchStateStore store, ClipFetchState state, TimeProvider time, ImportLog log, TextWriter console, ILogger logger)
     {
-        string userAgent = UserAgent.Format(typeof(ClipFetchPolicy).Assembly.GetName().Version ?? new Version(0, 0, 0), settings.InfoUrl);
+        string userAgent = UserAgent.Format(typeof(ClipFetchPolicy).Assembly, settings.InfoUrl);
         this._sender = new EtiquetteSender(http, time, userAgent, settings.RedirectLimit, settings.MaxClipBytes, settings.RequestTimeout);
         this._store = store;
         this._state = state;
@@ -117,18 +116,17 @@ internal sealed class ClipFetchPolicy
     /// <returns>The read status.</returns>
     public async Task<RobotsLogStatus> ReadRobotsAsync(CancellationToken cancellationToken)
     {
-        FetchExchange exchange = await this.SendAsync(new Uri(this._host, RobotsPath), RobotsKind, cancellationToken).ConfigureAwait(false);
+        FetchExchange exchange = await this.SendAsync(new Uri(this._host, RobotsPolicy.RobotsPath), RobotsKind, cancellationToken).ConfigureAwait(false);
         this._robotsReadAt = this._time.GetUtcNow();
         RobotsDecision decision = RobotsPolicy.Decide(exchange, this._state.RobotsGoodRead, this._state.RobotsFailedAt, this._robotsReadAt);
         this._review = decision.Review ? decision.InUse : null;
-        this._robots = decision.InUse is { Status: RobotsStatus.Rules, Body: { } rules } ? RobotsTxt.Parse(rules) : null;
+        this._robots = decision.InUse?.Rules();
         if (this._robots?.HasInvalidCrawlDelay(UserAgent.ProductToken) == true)
         {
-            this._logger.LogWarning("robots.txt gives a Crawl-delay that is not a non-negative number of seconds; it is ignored.");
+            this._logger.LogWarning(RobotsPolicy.InvalidCrawlDelayWarning);
         }
 
-        TimeSpan? crawlDelay = this._robots?.CrawlDelay(UserAgent.ProductToken);
-        this.Delay = crawlDelay > RobotsPolicy.CrawlDelayCap ? RobotsPolicy.CrawlDelayCap : crawlDelay > s_crawlDelayFloor ? crawlDelay.Value : s_crawlDelayFloor;
+        this.Delay = RobotsPolicy.CrawlDelay(this._robots, s_crawlDelayFloor);
         this._state = this._state with
         {
             NextRequestAt = this._robotsReadAt + this.Delay,
@@ -137,7 +135,7 @@ internal sealed class ClipFetchPolicy
         };
         if (decision.Reply == RobotsReply.Stopped)
         {
-            string stop = exchange.Status == HttpStatusCode.Forbidden ? StopReasons.Http403 : StopReasons.Http451;
+            string stop = StopReasons.Of(exchange.Status)!;
             this.RunStop = stop;
             this._state = this._state with { StopReason = stop };
         }
@@ -177,7 +175,7 @@ internal sealed class ClipFetchPolicy
         string path = ClipPath + audioId.ToString(CultureInfo.InvariantCulture);
         if (this._robots?.IsAllowed(UserAgent.ProductToken, path) == false)
         {
-            return new ClipFetch(null, RobotsDisallowed);
+            return new ClipFetch(null, RobotsPolicy.DisallowedFailure);
         }
 
         await this.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -191,7 +189,7 @@ internal sealed class ClipFetchPolicy
 
             if (this._robots?.IsAllowed(UserAgent.ProductToken, path) == false)
             {
-                return new ClipFetch(null, RobotsDisallowed);
+                return new ClipFetch(null, RobotsPolicy.DisallowedFailure);
             }
         }
 
@@ -210,14 +208,19 @@ internal sealed class ClipFetchPolicy
         if (exchange.Failure is { } failure)
         {
             await this.WaitAfterErrorAsync(retryAfter: null).ConfigureAwait(false);
-            return fetch with { Reason = failure.EndsWith(CanceledSuffix, StringComparison.Ordinal) ? TimeoutFailure : failure.EndsWith("Exception", StringComparison.Ordinal) ? TransportFailure : failure };
+            string reason = exchange.FailureKind switch
+            {
+                FetchFailureKind.Timeout => TimeoutFailure,
+                FetchFailureKind.Transport => TransportFailure,
+                _ => failure,
+            };
+            return fetch with { Reason = reason };
         }
 
-        if (exchange.Status is HttpStatusCode.Forbidden or HttpStatusCode.UnavailableForLegalReasons)
+        if (StopReasons.Of(exchange.Status) is { } refusal)
         {
-            string stop = exchange.Status == HttpStatusCode.Forbidden ? StopReasons.Http403 : StopReasons.Http451;
-            this.RunStop = stop;
-            this._state = this._state with { StopReason = stop };
+            this.RunStop = refusal;
+            this._state = this._state with { StopReason = refusal };
             await this._store.WriteAsync(this._state).ConfigureAwait(false);
             return fetch with { Reason = HttpStatusFailure };
         }
@@ -290,7 +293,7 @@ internal sealed class ClipFetchPolicy
         DateTimeOffset end = this._time.GetUtcNow();
         if (retryAfter is { } wait)
         {
-            TimeSpan capped = wait < RetryAfter.Cap ? wait : RetryAfter.Cap;
+            TimeSpan capped = RetryAfter.Capped(wait);
             this._state = this._state with { BackoffUntil = end + (capped > this.Delay ? capped : this.Delay) };
         }
         else

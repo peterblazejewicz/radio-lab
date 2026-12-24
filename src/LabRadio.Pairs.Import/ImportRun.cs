@@ -31,7 +31,6 @@ namespace LabRadio.Pairs.Import;
 internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, HttpClient http, TimeProvider time, TextWriter console, ILogger logger)
 {
     private const string Interrupted = "interrupted";
-    private const string HttpStatusReason = "http_status";
 
     private readonly ImportPaths _paths = new(settings.StateRoot);
     private readonly RunCounts _counts = new();
@@ -80,7 +79,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
 
         JoinResult join = PairJoin.Join(rows);
         ImportLog log = new(this._paths.Log, time);
-        string importVersion = Version(typeof(ImportRun).Assembly.GetName().Version);
+        string importVersion = UserAgent.VersionText(typeof(ImportRun).Assembly.GetName().Version);
         await log.RunStartedAsync(importVersion, ffmpegVersion, TextLicence.Source(rows.Cc0), join.Counts).ConfigureAwait(false);
         PoolStore pool = new(this._paths, settings.ClipHost);
         (this._counts.Kept, this._counts.Removed) = pool.Refresh(join.Pairs, logger);
@@ -139,9 +138,6 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
     private static ClipRecord Record(JoinedPair pair) =>
         new(string.Empty, default, pair.AudioId, pair.PairId, ImportLog.Failed, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
-    private static string Version(Version? version) =>
-        version is null ? "0.0.0" : string.Create(CultureInfo.InvariantCulture, $"{version.Major}.{version.Minor}.{Math.Max(version.Build, 0)}");
-
     /// <summary>Fetches each pair's clip, one at a time; after a stop of the source the rest fail with no request.</summary>
     private async Task FetchAllAsync(List<JoinedPair> pairs, PoolStore pool, ImportLog log, ClipFetchPolicy policy, Progress progress, CancellationToken cancellationToken)
     {
@@ -183,7 +179,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
     {
         this._counts.Failed++;
         await log.ClipAsync(record).ConfigureAwait(false);
-        string status = record.Reason == HttpStatusReason && record.HttpStatus is { } code ? string.Create(CultureInfo.InvariantCulture, $" {code}") : string.Empty;
+        string status = record.Reason == ClipFetchPolicy.HttpStatusFailure && record.HttpStatus is { } code ? string.Create(CultureInfo.InvariantCulture, $" {code}") : string.Empty;
         TimeSpan backoff = policy.BackoffUntil is { } until ? until - time.GetUtcNow() : TimeSpan.Zero;
         string wait = backoff > TimeSpan.Zero && record.Reason != ClipFetchPolicy.SourceStopped ? string.Create(CultureInfo.InvariantCulture, $"; backoff {backoff.TotalSeconds:0} s") : string.Empty;
         await this.ProgressAsync(progress, record, $"failed ({record.Reason}{status}){wait}").ConfigureAwait(false);

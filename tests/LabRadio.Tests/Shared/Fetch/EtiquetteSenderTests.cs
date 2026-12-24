@@ -528,6 +528,86 @@ public sealed class EtiquetteSenderTests
         Assert.Equal(expectedSinkBytes, sink.Length);
     }
 
+    /// <summary>
+    /// A transport that throws gives the failure the exception's name and its kind: any cancellation that no token of the caller asked
+    /// for is a timeout, an HTTP or I/O error is a transport failure.
+    /// </summary>
+    /// <param name="failure">The name of the exception that the handler throws.</param>
+    /// <param name="kind">The expected kind.</param>
+    [Theory]
+    [InlineData(nameof(DerivedCancellation), FetchFailureKind.Timeout)]
+    [InlineData(nameof(OperationCanceledException), FetchFailureKind.Timeout)]
+    [InlineData(nameof(TaskCanceledException), FetchFailureKind.Timeout)]
+    [InlineData(nameof(HttpRequestException), FetchFailureKind.Transport)]
+    [InlineData(nameof(IOException), FetchFailureKind.Transport)]
+    public async Task SendAsync_ThrowingTransport_NamesTheKindOfTheFailureAsync(string failure, FetchFailureKind kind)
+    {
+        // Arrange
+        Exception fault = failure switch
+        {
+            nameof(DerivedCancellation) => new DerivedCancellation(),
+            nameof(OperationCanceledException) => new OperationCanceledException(),
+            nameof(TaskCanceledException) => new TaskCanceledException(),
+            nameof(HttpRequestException) => new HttpRequestException(),
+            _ => new IOException(),
+        };
+        using ProgrammeRig.ThrowingHandler handler = new(fault);
+        using HttpClient http = new(handler);
+        using TrackingTimeProvider time = new(s_start);
+        EtiquetteSender sender = new(http, time, Agent, 5, 1024, s_timeout);
+
+        // Act
+        FetchExchange exchange = await sender.SendAsync(new FetchRequest(new Uri("https://host.example/a"), []), (_, _) => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(failure, exchange.Failure);
+        Assert.Equal(kind, exchange.FailureKind);
+    }
+
+    /// <summary>A failure that a rule of the sender or of the caller's header check gives is of the rule kind; an answer has no kind.</summary>
+    /// <param name="redirectLimit">The redirect limit.</param>
+    /// <param name="maxBodyBytes">The size cap.</param>
+    /// <param name="acceptHeaders">What the header check answers.</param>
+    /// <param name="failure">The failure, or null when the body arrives.</param>
+    /// <param name="kind">The expected kind, or null.</param>
+    [Theory]
+    [InlineData(0, 1024, true, "redirect_limit", FetchFailureKind.Rule)]
+    [InlineData(5, 1, true, "body_too_large", FetchFailureKind.Rule)]
+    [InlineData(5, 1024, false, "headers_refused", FetchFailureKind.Rule)]
+    [InlineData(5, 1024, true, null, null)]
+    public async Task SendAsync_RuleRefusal_IsOfTheRuleKindAsync(int redirectLimit, int maxBodyBytes, bool acceptHeaders, string? failure, FetchFailureKind? kind)
+    {
+        // Arrange
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using ServiceProvider services = Services(server);
+        using TrackingTimeProvider time = new(s_start);
+        server.Script(First, FeedAnswer.Redirect(Second));
+        server.Script(Second, FeedAnswer.Text(Body));
+        EtiquetteSender sender = Sender(services, time, redirectLimit, maxBodyBytes);
+
+        // Act
+        FetchExchange exchange = await sender.SendAsync(new FetchRequest(new Uri(server.BaseUrl, First), [], AcceptHeaders: _ => acceptHeaders), (_, _) => Task.FromResult(true), (_, _) => Task.CompletedTask, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(failure, exchange.Failure);
+        Assert.Equal(kind, exchange.FailureKind);
+    }
+
+    /// <summary>A failed exchange that a caller creates is of the rule kind.</summary>
+    [Fact]
+    public void Fail_AnyCode_IsOfTheRuleKind()
+    {
+        // Arrange
+        const string Code = "host_held";
+
+        // Act
+        FetchExchange exchange = FetchExchange.Fail(Code);
+
+        // Assert
+        Assert.Equal(FetchFailureKind.Rule, exchange.FailureKind);
+        Assert.Equal(Code, exchange.Failure);
+    }
+
     private static ServiceProvider Services(FakeClipServer server)
     {
         ServiceCollection services = new();

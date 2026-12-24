@@ -35,4 +35,18 @@ public sealed class UserAgentTests
         // Assert
         Assert.Equal("LabRadio/0.4.0 (+https://info.example/radio)", agent);
     }
+
+    /// <summary>No version is written as <c>0.0.0</c>.</summary>
+    [Fact]
+    public void VersionText_NoVersion_GivesZeros()
+    {
+        // Arrange
+        Version? version = null;
+
+        // Act
+        string text = UserAgent.VersionText(version);
+
+        // Assert
+        Assert.Equal("0.0.0", text);
+    }
 }

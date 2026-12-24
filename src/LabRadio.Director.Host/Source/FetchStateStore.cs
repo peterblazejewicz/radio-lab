@@ -46,7 +46,27 @@ internal sealed record FetchState(
     DateTimeOffset? NextRequestAt = null,
     DateTimeOffset? BackoffUntil = null,
     DateTimeOffset? LastRequestAt = null,
-    string? LastOutcome = null);
+    string? LastOutcome = null)
+{
+    /// <summary>The state of a host that has none yet.</summary>
+    /// <param name="host">The host, lower case.</param>
+    /// <param name="now">The time of its first use, its earliest next feed request.</param>
+    /// <param name="interval">Its current interval.</param>
+    /// <returns>The state.</returns>
+    public static FetchState New(string host, DateTimeOffset now, TimeSpan interval) =>
+        new(host, null, now, interval.TotalSeconds, 0, DateOnly.FromDateTime(now.UtcDateTime), 0, null, new Dictionary<string, FeedValidators>(StringComparer.Ordinal));
+
+    /// <summary>The state with the request count of a UTC day: unchanged on the counted day, a count of 0 on another.</summary>
+    /// <param name="today">The UTC date.</param>
+    /// <returns>The state.</returns>
+    public FetchState ForDay(DateOnly today) => this.RequestDay == today ? this : this with { RequestDay = today, RequestCount = 0 };
+
+    /// <summary>Whether robots.txt is read before the next request: no good read, one past its read age, or a server error since it.</summary>
+    /// <param name="now">The current time.</param>
+    /// <returns>True when it is read.</returns>
+    public bool IsRobotsReadDue(DateTimeOffset now) =>
+        this.RobotsGoodRead is null || now - this.RobotsGoodRead.FetchedAt >= RobotsCache.ReadAge || this.RobotsFailedAt is not null;
+}
 
 /// <summary>Reads and writes <c>source/hosts/&lt;feed-host&gt;.json</c> atomically.</summary>
 /// <param name="paths">The state-root layout.</param>
