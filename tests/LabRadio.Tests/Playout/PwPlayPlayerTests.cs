@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Buffers.Binary;
+using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Shared.Processes;
 using LabRadio.Tests.Fakes;
@@ -410,7 +411,7 @@ public sealed class PwPlayPlayerTests : IDisposable
     private string Ident()
     {
         string path = Path.Combine(this._dir, "ident.wav");
-        File.WriteAllBytes(path, FakeSpeechServer.BuildWav(100));
+        File.WriteAllBytes(path, TestClips.Build(1, StoredWav.SampleRate, 100));
         return path;
     }
 

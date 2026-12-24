@@ -32,7 +32,7 @@ internal sealed class SpeechHostFactory : WebApplicationFactory<Program>
     {
         string modelDir = Directory.CreateDirectory(Path.Combine(this._root, "model")).FullName;
         this.ModelDir = modelDir;
-        File.Copy(TestAssets.TokensSubset, Path.Combine(modelDir, "tokens.txt"));
+        File.Copy(TestAssets.TokensSubset, Path.Combine(modelDir, AssetManifest.TokensFile));
         if (realAssetCheck)
         {
             this._manifest = TestAssets.CreateManifest(modelDir);

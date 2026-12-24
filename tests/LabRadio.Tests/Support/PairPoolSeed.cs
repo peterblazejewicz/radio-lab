@@ -5,6 +5,8 @@ using System.Buffers.Binary;
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Pairs.Import.Exports;
+using LabRadio.Pairs.Import.Pool;
 using LabRadio.Tests.Fakes;
 
 namespace LabRadio.Tests.Support;
@@ -32,20 +34,21 @@ internal static class PairPoolSeed
     /// <returns>The record.</returns>
     public static PairRecord Record(long pairId, int jaLength, string audioKey, double seconds)
     {
-        string sourceUrl = ClipHost + "/en/sentences/show/" + pairId;
+        string sourceUrl = PairCredit.SourceUrl(new Uri(ClipHost), pairId);
+        JoinedPair pair = new(pairId, new string('ア', jaLength), EnglishPrefix + pairId + ".", pairId + 100000, pairId + 200000, "<contributor>", "CC BY 4.0", jaLength, "CC BY 2.0 FR");
         return new PairRecord(
             pairId,
-            new string('ア', jaLength),
-            EnglishPrefix + pairId + ".",
-            pairId + 100000,
-            pairId + 200000,
+            pair.Ja,
+            pair.En,
+            pair.EnId,
+            pair.AudioId,
             audioKey,
             seconds,
             jaLength,
             sourceUrl,
-            "Tatoeba, " + sourceUrl + "; audio: <contributor>, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR",
-            "CC BY 2.0 FR",
-            "CC BY 4.0",
+            PairCredit.Credit(sourceUrl, pair),
+            pair.TextLicence,
+            pair.AudioLicence,
             -16.0,
             -2.3);
     }

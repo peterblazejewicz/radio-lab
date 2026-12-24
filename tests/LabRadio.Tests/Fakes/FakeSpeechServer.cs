@@ -161,8 +161,8 @@ internal sealed class FakeSpeechServer : IDisposable
         WebApplication app = builder.Build();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.MapA2AHttpJson(agent, "/speech").RequireAuthorization();
-        app.MapGet("/audio/{id}", (string id, HttpContext context) => holder.Server!.ServeAudioAsync(id, context)).RequireAuthorization();
+        app.MapA2AHttpJson(agent, SpeechEnvelope.AgentPath).RequireAuthorization();
+        app.MapGet(SpeechEnvelope.AudioRoute, (string id, HttpContext context) => holder.Server!.ServeAudioAsync(id, context)).RequireAuthorization();
         app.MapGet(AgentCardPath, (CancellationToken requestAborted) => holder.Server!.ServeCardAsync(requestAborted)).RequireAuthorization();
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -231,31 +231,6 @@ internal sealed class FakeSpeechServer : IDisposable
         this._app.DisposeAsync().AsTask().GetAwaiter().GetResult();
         this._callSignal.Dispose();
         this._stallSignal.Dispose();
-    }
-
-    /// <summary>Builds a silent 24 kHz mono 16-bit PCM WAV.</summary>
-    /// <param name="samples">The number of samples.</param>
-    /// <returns>The file bytes.</returns>
-    internal static byte[] BuildWav(int samples)
-    {
-        int dataLength = samples * 2;
-        using MemoryStream stream = new();
-        using BinaryWriter writer = new(stream, Encoding.ASCII);
-        writer.Write("RIFF"u8);
-        writer.Write(36 + dataLength);
-        writer.Write("WAVEfmt "u8);
-        writer.Write(16);
-        writer.Write((short)1);
-        writer.Write((short)1);
-        writer.Write(24000);
-        writer.Write(48000);
-        writer.Write((short)2);
-        writer.Write((short)16);
-        writer.Write("data"u8);
-        writer.Write(dataLength);
-        writer.Write(new byte[dataLength]);
-        writer.Flush();
-        return stream.ToArray();
     }
 
     private async Task<IResult> ServeCardAsync(CancellationToken requestAborted)
@@ -334,7 +309,7 @@ internal sealed class FakeSpeechServer : IDisposable
     private string Store(string text, int samples)
     {
         string id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-        this._audio[id] = BuildWav(samples);
+        this._audio[id] = TestClips.Build(1, StoredWav.SampleRate, samples);
         return id;
     }
 
@@ -402,8 +377,8 @@ internal sealed class FakeSpeechServer : IDisposable
             server.Record(new SpeechCall(
                 request.IdempotencyKey,
                 request.Payload!.Text,
-                Metadata(options, "op"),
-                Metadata(options, "version"),
+                Metadata(options, SpeechEnvelope.OpMetadataKey),
+                Metadata(options, SpeechEnvelope.VersionMetadataKey),
                 System.Diagnostics.Activity.Current?.TraceId.ToHexString()));
 
             SpeechStep step = server.NextStep();

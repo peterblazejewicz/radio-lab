@@ -36,11 +36,11 @@ internal static class TestAssets
     /// </summary>
     public static AssetManifest CreateManifest(string modelDir)
     {
-        File.WriteAllText(Path.Combine(modelDir, "model.onnx"), "stand-in model");
-        File.WriteAllText(Path.Combine(modelDir, "voices.bin"), "stand-in voices");
+        File.WriteAllText(Path.Combine(modelDir, AssetManifest.ModelFile), "stand-in model");
+        File.WriteAllText(Path.Combine(modelDir, AssetManifest.VoicesFile), "stand-in voices");
         File.WriteAllText(Path.Combine(modelDir, "LICENSE"), "stand-in licence");
         Dictionary<string, string> files = new(StringComparer.Ordinal);
-        foreach (string name in new[] { "model.onnx", "voices.bin", "tokens.txt", "LICENSE" })
+        foreach (string name in new[] { AssetManifest.ModelFile, AssetManifest.VoicesFile, AssetManifest.TokensFile, "LICENSE" })
         {
             files[name] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(modelDir, name))));
         }

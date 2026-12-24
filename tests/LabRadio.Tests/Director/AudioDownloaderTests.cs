@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Net.Http.Headers;
+using LabRadio.Contracts;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -58,7 +59,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         // Arrange
         string id = this._server.Seed("cached");
         string final = Path.Combine(this._audioDir, id + WavExtension);
-        await File.WriteAllBytesAsync(final, FakeSpeechServer.BuildWav(100), TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(final, TestClips.Build(1, StoredWav.SampleRate, 100), TestContext.Current.CancellationToken);
         AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
 
         // Act
@@ -81,12 +82,12 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         // Arrange
         string id = this._server.Seed("damaged");
         string final = Path.Combine(this._audioDir, id + WavExtension);
-        byte[] wav = FakeSpeechServer.BuildWav(100);
+        byte[] wav = TestClips.Build(1, StoredWav.SampleRate, 100);
         byte[] existing = damage switch
         {
             "truncated" => wav[..(wav.Length - 10)],
             "empty" => [],
-            "no-data" => FakeSpeechServer.BuildWav(0),
+            "no-data" => TestClips.Build(1, StoredWav.SampleRate, 0),
             _ => [.. wav[..4], 1, 0, 0, 0, .. wav[8..]],
         };
         await File.WriteAllBytesAsync(final, existing, TestContext.Current.CancellationToken);

@@ -17,7 +17,7 @@ namespace LabRadio.Tests.Source;
 public sealed class HostFetchFeedTests
 {
     private const string InfoUrlKey = "LabRadio:Feed:InfoUrl";
-    private const string Robots = FakeFeedServer.RobotsPath;
+    private const string Robots = "/robots.txt";
     private const string RedirectTarget = "/rss2";
     private static readonly DateTimeOffset s_start = FeedRig.Start;
     private static readonly TimeSpan s_slotTime = TimeSpan.FromHours(7);
