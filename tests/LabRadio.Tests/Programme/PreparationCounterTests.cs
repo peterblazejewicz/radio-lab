@@ -136,7 +136,7 @@ public sealed class PreparationCounterTests
 
     /// <summary>Starts a rig whose workflow is one probe executor that reads the counter file when the run begins.</summary>
     private static Task<ProgrammeRig> StartAsync(ConcurrentQueue<string> seen) =>
-        ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(sp =>
+        ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(sp => _ =>
         {
             StateRootPaths paths = sp.GetRequiredService<StateRootPaths>();
             RunningOrderStore orders = sp.GetRequiredService<RunningOrderStore>();

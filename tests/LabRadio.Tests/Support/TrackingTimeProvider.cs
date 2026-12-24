@@ -16,6 +16,9 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
     private static readonly TimeSpan s_poll = TimeSpan.FromMilliseconds(5);
 
     private readonly List<TimeSpan> _created = [];
+
+    /// <summary>The holds that wait for their timer, by due time; guarded by the lock on <see cref="_created"/>.</summary>
+    private readonly Dictionary<TimeSpan, TimerHold> _holds = [];
     private readonly SemaphoreSlim _signal = new(0);
     private long _wallStepTicks;
 
@@ -38,13 +41,34 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         ITimer timer = base.CreateTimer(callback, state, dueTime, period);
+        TimerHold? hold;
         lock (this._created)
         {
             this._created.Add(dueTime);
+            this._holds.Remove(dueTime, out hold);
         }
 
         this._signal.Release();
+        hold?.Block();
         return timer;
+    }
+
+    /// <summary>
+    /// Holds the code under test at the next timer with this due time: the timer is created and the timer waits see it, but the call
+    /// that creates it does not return before the hold is released. The code under test runs on another thread than the test. Give the
+    /// due time a value that no other timer has.
+    /// </summary>
+    /// <param name="dueTime">The due time of the timer.</param>
+    /// <returns>The hold; declare it after the host under test, so that a failed test releases it before the host stops.</returns>
+    public TimerHold HoldNextTimer(TimeSpan dueTime)
+    {
+        TimerHold hold = new(TestContext.Current.CancellationToken);
+        lock (this._created)
+        {
+            this._holds.Add(dueTime, hold);
+        }
+
+        return hold;
     }
 
     /// <summary>Waits until a timer with this due time is created, and takes it, so the next call waits for the next such timer.</summary>
@@ -189,4 +213,27 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
 
     /// <inheritdoc/>
     public void Dispose() => this._signal.Dispose();
+}
+
+/// <summary>A hold on one timer of a <see cref="TrackingTimeProvider"/>. Disposing it lets the blocked caller go on.</summary>
+/// <param name="ending">The test's token, which also ends the block and the wait.</param>
+internal sealed class TimerHold(CancellationToken ending) : IDisposable
+{
+    /// <summary>Completes off the thread that sets it, so the test never continues on the thread that is about to block.</summary>
+    private readonly TaskCompletionSource _created = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _released = new();
+
+    /// <summary>Waits until the timer is created; its caller is blocked from then on.</summary>
+    /// <returns>A task that completes when the timer exists.</returns>
+    public Task WaitForTimerAsync() => this._created.Task.WaitAsync(ending);
+
+    /// <summary>Signals that the timer is created, then blocks the calling thread until the release.</summary>
+    public void Block()
+    {
+        this._created.TrySetResult();
+        this._released.Task.Wait(ending);
+    }
+
+    /// <summary>Releases the caller, now or when it creates the timer.</summary>
+    public void Dispose() => this._released.TrySetResult();
 }

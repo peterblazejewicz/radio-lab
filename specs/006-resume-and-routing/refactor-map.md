@@ -122,7 +122,7 @@ valid WAV.
 
 | Item | Owner (new or present) | Callers after | Pinned by | Behaviour |
 |---|---|---|---|---|
-| snake_case name of an enum value | `C/RecordJson.NameOf<TEnum>(TEnum value) where TEnum : struct, Enum` (new) | `PageRenderer`, `SpeechClient`, `StartupChecks`, `ImportRun` | `T/LanPage/PageStateTests`, `ImportRunTests` | none |
+| snake_case name of an enum value | `C/RecordJson.NameOf<TEnum>(TEnum value) where TEnum : struct, Enum` (new) | `PageRenderer`, `SpeechClient`, `StartupChecks`, `PreparationRunner`, `ImportRun` | `T/LanPage/PageStateTests`, `T/Programme/ResumeTests`, `ImportRunTests` | none |
 | Pair id as text | `C/PairRecord.RefId(long pairId)` : `string`, static (new) | `PairsExecutor`, `PairSelection`, `LanPageRoutes.PageAsync`, `PairCredit.SourceUrl` | `T/Workflow/PairsExecutorTests`, `T/Import/PairCreditTests` | none |
 | Programme-level record | `C/AsRunEntry.IsProgrammeLevel` with `[JsonIgnore]`; FR-001 may have added it: search first | `AsRunReader`, `CurrentProgramme`, `MuteControl`, `PlayoutService`, also the negated form | `T/Contracts/CompatibilityTests` | none |
 | Units and kind of a unit (rule 5) | `C/RunningOrderUnits` (new): `enum UnitKind { Ident, News, Pairs, Podcast, SignOff }`; static `Of(RunningOrder order)` : `IReadOnlyList<RunningOrderEntry[]>` (entries by index, grouped by unit), `KindOf(IReadOnlyList<RunningOrderEntry> unit)` : `UnitKind?`, `IsPair(EntryKind kind)` : `bool` | `PlayoutService` (replaces its `Is…` tests of a unit), `PageRenderer` (`data-kind` = `RecordJson.NameOf(kind)`), `RunningOrderStore` | `T/LanPage/PageContentTests` (`data-kind` values), `T/Workflow/RunningOrderStoreTests` (new) | see below |

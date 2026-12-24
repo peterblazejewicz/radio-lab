@@ -229,8 +229,8 @@ internal static class DirectorApp
     }
 
     /// <summary>
-    /// Registers the writer, the gate result log, the stores, the enclosure download, the episode meter, the programme workflow, its
-    /// runner, the programme gate and clock, and the daily scheduler.
+    /// Registers the writer, the gate result log, the stores, the enclosure download, the episode meter, the builder of the programme
+    /// workflow, its runner, the programme gate and clock, and the daily scheduler.
     /// </summary>
     private static void AddPreparation(IServiceCollection services)
     {
@@ -248,10 +248,11 @@ internal static class DirectorApp
         services.AddSingleton<RunningOrderStore>();
         services.AddSingleton<SegmentSummaryStore>();
         services.AddSingleton<PairPool>();
-        services.AddSingleton(ProgrammeWorkflow.Build);
+        services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(sp => resumed => ProgrammeWorkflow.Build(sp, resumed));
         services.AddSingleton<ProgrammeGate>();
         services.AddSingleton<ProgrammeClock>();
         services.AddSingleton<PreparationCounter>();
+        services.AddSingleton<CheckpointStore>();
         services.AddSingleton<SpeechReadiness>();
         services.AddSingleton<PreparationRunner>();
 

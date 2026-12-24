@@ -2,8 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Playout;
 
@@ -391,6 +396,39 @@ public sealed class CrashRestartTests
         Assert.Equal(AllPlayedExcept((3, AsRunOutcome.Failed, AsRunReason.Shutdown)), Outcomes(second));
         Assert.Equal([Probe, 4, 5, 6], Played(second, order));
         AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
+    }
+
+    /// <summary>
+    /// A crash while the programme is prepared, and a resumed preparation that is ready half an hour after the start of the programme:
+    /// the programme airs from then on, each entry once, and ends by the hard out of its day.
+    /// </summary>
+    [Fact]
+    public async Task AirAsync_ResumedPreparationReadyAfterTheStart_AirsTheProgrammeAsync()
+    {
+        // Arrange
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        TimeSpan pairsBudget = TimeSpan.FromSeconds(70);
+        DateTimeOffset readyAt = new(2026, 12, 15, 7, 30, 0, TimeSpan.Zero);
+        using ProgrammeRig first = await ProgrammeRig.StartAsync(adjust: v => v[ProgrammeSettings.PairsBudgetKey] = pairsBudget.ToString());
+        await first.SeedEverySegmentAsync();
+        first.Model.Script(ModelStep.Reply("The hall opens."));
+        using TimerHold kill = await first.KillAtAsync(pairsBudget);
+        using ProgrammeRig second = await first.RestartOnCopyAsync(readyAt, b => b.Services.AddSingleton<IAudioPlayer>(sp => new ScriptedAudioPlayer(
+            (TrackingTimeProvider)sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Margin)));
+
+        // Act
+        await second.PrepareScheduledAsync();
+        await second.Time.AdvanceTimersUntilAsync(second.Services.GetRequiredService<ProgrammeGate>().TakeAsync(ct), maxTimers: 1000, ignore: Timeout.InfiniteTimeSpan);
+
+        // Assert
+        second.AssertResumed(step: 1);
+        RunningOrder? order = await second.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", ct);
+        IReadOnlyList<AsRunEntry> records = second.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15");
+        Assert.Equal(new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), order!.StartAt);
+        Assert.Equal(order.Entries.Select(e => (int?)e.Index), records.Where(r => r.Event == AsRunEvent.Started).Select(r => r.EntryIndex));
+        Assert.Equal(order.Entries.Select(e => ((int?)e.Index, (AsRunOutcome?)AsRunOutcome.Played)), records.Where(r => r.Event == AsRunEvent.Ended).Select(r => (r.EntryIndex, r.Outcome)));
+        Assert.All(records, r => Assert.InRange(r.At, readyAt, order.HardOutAt));
     }
 
     private static RunningOrder NewsAndPodcast() => PlayoutRig.NewsAndPodcast(s_hardOut, itemSeconds: 10, episodeSeconds: 30);

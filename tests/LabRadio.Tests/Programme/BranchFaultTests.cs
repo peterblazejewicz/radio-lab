@@ -39,7 +39,7 @@ public sealed class BranchFaultTests
     /// call failed, so pairs <c>english_failed</c>.
     /// </summary>
     [Fact]
-    public async Task Run_PairsSpeechThrows_PairsEnglishFailedAndTheBarrierReleasesAsync()
+    public async Task Run_PairsSpeechThrows_PairsEnglishFailedAndTheSlotsFillAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(speechFault: new InvalidOperationException("speech fault"));
@@ -49,7 +49,7 @@ public sealed class BranchFaultTests
         IReadOnlyList<WorkflowEvent> events = await WatchAsync(rig, _ => { });
 
         // Assert
-        AssertReleased(rig, events, SegmentKind.Pairs, SegmentStatus.Fallback, SegmentReason.EnglishFailed);
+        AssertSlotsFilled(rig, events, SegmentKind.Pairs, SegmentStatus.Fallback, SegmentReason.EnglishFailed);
     }
 
     /// <summary>
@@ -57,7 +57,7 @@ public sealed class BranchFaultTests
     /// succeeds at 20 s; the second English call hangs past 31 s on the fake clock; pairs <c>budget_exhausted</c>.
     /// </summary>
     [Fact]
-    public async Task Run_PairsSpeechHangsPastPairsBudget_PairsBudgetExhaustedAndTheBarrierReleasesAsync()
+    public async Task Run_PairsSpeechHangsPastPairsBudget_PairsBudgetExhaustedAndTheSlotsFillAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
@@ -77,7 +77,7 @@ public sealed class BranchFaultTests
         IReadOnlyList<WorkflowEvent> events = await watching.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        AssertReleased(rig, events, SegmentKind.Pairs, SegmentStatus.Fallback, SegmentReason.BudgetExhausted);
+        AssertSlotsFilled(rig, events, SegmentKind.Pairs, SegmentStatus.Fallback, SegmentReason.BudgetExhausted);
     }
 
     /// <summary>
@@ -85,7 +85,7 @@ public sealed class BranchFaultTests
     /// line that names the chosen pairs; pairs <c>executor_failed</c>.
     /// </summary>
     [Fact]
-    public async Task Run_PairsInternalCancellation_PairsExecutorFailedAndTheBarrierReleasesAsync()
+    public async Task Run_PairsInternalCancellation_PairsExecutorFailedAndTheSlotsFillAsync()
     {
         // Arrange
         ProgrammeRig.FailingPairsLogger logger = new(() => throw new OperationCanceledException());
@@ -96,12 +96,12 @@ public sealed class BranchFaultTests
         IReadOnlyList<WorkflowEvent> events = await WatchAsync(rig, _ => { });
 
         // Assert
-        AssertReleased(rig, events, SegmentKind.Pairs, SegmentStatus.Fallback, SegmentReason.ExecutorFailed, resultLineLogged: false);
+        AssertSlotsFilled(rig, events, SegmentKind.Pairs, SegmentStatus.Fallback, SegmentReason.ExecutorFailed, resultLineLogged: false);
     }
 
     /// <summary>Podcast exception: the enclosure client's pipeline throws an <see cref="InvalidOperationException"/>; podcast <c>executor_failed</c>.</summary>
     [Fact]
-    public async Task Run_EnclosureClientThrows_PodcastExecutorFailedAndTheBarrierReleasesAsync()
+    public async Task Run_EnclosureClientThrows_PodcastExecutorFailedAndTheSlotsFillAsync()
     {
         // Arrange
         using ProgrammeRig rig = await StartWithEnclosureFaultAsync(() => new InvalidOperationException("enclosure fault"));
@@ -111,7 +111,7 @@ public sealed class BranchFaultTests
         IReadOnlyList<WorkflowEvent> events = await WatchAsync(rig, _ => { });
 
         // Assert
-        AssertReleased(rig, events, SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.ExecutorFailed);
+        AssertSlotsFilled(rig, events, SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.ExecutorFailed);
     }
 
     /// <summary>
@@ -119,7 +119,7 @@ public sealed class BranchFaultTests
     /// fake clock passes <c>Programme:PodcastBudget</c> (1 min here); podcast <c>budget_exhausted</c>.
     /// </summary>
     [Fact]
-    public async Task Run_EnclosureBodyStallsPastPodcastBudget_PodcastBudgetExhaustedAndTheBarrierReleasesAsync()
+    public async Task Run_EnclosureBodyStallsPastPodcastBudget_PodcastBudgetExhaustedAndTheSlotsFillAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
@@ -142,7 +142,7 @@ public sealed class BranchFaultTests
         IReadOnlyList<WorkflowEvent> events = await watching.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        AssertReleased(rig, events, SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.BudgetExhausted);
+        AssertSlotsFilled(rig, events, SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.BudgetExhausted);
     }
 
     /// <summary>
@@ -150,7 +150,7 @@ public sealed class BranchFaultTests
     /// cancelled, the form of an HTTP client timeout; podcast <c>executor_failed</c>.
     /// </summary>
     [Fact]
-    public async Task Run_EnclosureClientCancelledByNoToken_PodcastExecutorFailedAndTheBarrierReleasesAsync()
+    public async Task Run_EnclosureClientCancelledByNoToken_PodcastExecutorFailedAndTheSlotsFillAsync()
     {
         // Arrange
         using ProgrammeRig rig = await StartWithEnclosureFaultAsync(() => new OperationCanceledException());
@@ -160,7 +160,7 @@ public sealed class BranchFaultTests
         IReadOnlyList<WorkflowEvent> events = await WatchAsync(rig, _ => { });
 
         // Assert
-        AssertReleased(rig, events, SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.ExecutorFailed);
+        AssertSlotsFilled(rig, events, SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.ExecutorFailed);
     }
 
     /// <summary>
@@ -177,7 +177,7 @@ public sealed class BranchFaultTests
         rig.Speech.Script(SpeechStep.Hang);
         TaskCompletionSource body = new(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Enclosures.Script(EnclosurePath, new ClipAnswer(Body: GeneratedMp3.Build(25), HoldBody: body.Task));
-        Microsoft.Agents.AI.Workflows.Workflow workflow = rig.Services.GetRequiredService<Microsoft.Agents.AI.Workflows.Workflow>();
+        Microsoft.Agents.AI.Workflows.Workflow workflow = ProgrammeWorkflow.Build(rig.Services, resumed: false);
         PrepareProgramme start = ProgrammeRig.Window();
         List<WorkflowEvent> events = [];
         using CancellationTokenSource watch = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -218,11 +218,11 @@ public sealed class BranchFaultTests
     }
 
     /// <summary>
-    /// Asserts a released barrier: the running order was invoked with one news, one pairs and one podcast result; 0 workflow error
+    /// Asserts that the slots filled: the running order was invoked with one news, one pairs and one podcast result; 0 workflow error
     /// events, 0 executor failure events and 1 output; the faulted branch has the given status and reason and the other is ready, and
     /// the host log holds exactly one result line of the faulted branch (not when the test replaces that branch's logger).
     /// </summary>
-    private static void AssertReleased(ProgrammeRig rig, IReadOnlyList<WorkflowEvent> events, SegmentKind faulted, SegmentStatus status, SegmentReason reason, bool resultLineLogged = true)
+    private static void AssertSlotsFilled(ProgrammeRig rig, IReadOnlyList<WorkflowEvent> events, SegmentKind faulted, SegmentStatus status, SegmentReason reason, bool resultLineLogged = true)
     {
         IReadOnlyCollection<string> logMessages = rig.Host.Logs.Messages;
         List<SegmentResult> delivered = [.. events.OfType<ExecutorInvokedEvent>().Where(e => e.ExecutorId == RunningOrderId).Select(e => e.Data).OfType<SegmentResult>()];
@@ -243,7 +243,7 @@ public sealed class BranchFaultTests
     /// <summary>Watches one run of the rig's workflow with the window of the rig to its end; every event goes to the observer first.</summary>
     private static async Task<IReadOnlyList<WorkflowEvent>> WatchAsync(ProgrammeRig rig, Action<WorkflowEvent> observe)
     {
-        Microsoft.Agents.AI.Workflows.Workflow workflow = rig.Services.GetRequiredService<Microsoft.Agents.AI.Workflows.Workflow>();
+        Microsoft.Agents.AI.Workflows.Workflow workflow = ProgrammeWorkflow.Build(rig.Services, resumed: false);
         PrepareProgramme start = ProgrammeRig.Window();
         List<WorkflowEvent> events = [];
         StreamingRun run = await InProcessExecution.RunStreamingAsync(workflow, start, sessionId: start.ProgrammeId, TestContext.Current.CancellationToken).ConfigureAwait(false);

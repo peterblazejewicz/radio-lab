@@ -19,6 +19,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <c>Programme:NewsBudget</c>. It ends with exactly one <see cref="SegmentResult"/>; only a cancelled run token propagates.
 /// </summary>
 /// <param name="id">The executor id.</param>
+/// <param name="resumed">Whether the run continues or replaces an interrupted one: the writer then answers a recorded request from the corpus.</param>
 /// <param name="writer">The writer agent.</param>
 /// <param name="prompt">The frozen prompt.</param>
 /// <param name="health">The model server health wait.</param>
@@ -35,6 +36,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="logger">The logger.</param>
 internal sealed class NewsExecutor(
     string id,
+    bool resumed,
     WriterAgent writer,
     WriterPrompt prompt,
     ModelServerHealth health,
@@ -174,7 +176,7 @@ internal sealed class NewsExecutor(
         WriterReply reply;
         try
         {
-            reply = await writer.WriteAsync(WriterInput.Build(item, prompt), cancellationToken).ConfigureAwait(false);
+            reply = await writer.WriteAsync(WriterInput.Build(item, prompt), resumed, cancellationToken).ConfigureAwait(false);
         }
         catch (ReplayMissException)
         {

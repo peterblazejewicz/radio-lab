@@ -14,7 +14,8 @@ internal sealed class StateRootPaths(string root)
 
     private const string SourceFolder = "source";
 
-    private const string JsonExtension = ".json";
+    /// <summary>The extension of a JSON file.</summary>
+    public const string JsonExtension = ".json";
 
     /// <summary>The extension of a stored episode.</summary>
     public const string Mp3Extension = ".mp3";
@@ -25,6 +26,7 @@ internal sealed class StateRootPaths(string root)
     private const string MuteFile = "mute.json";
     private const string SegmentsExtension = ".segments.json";
     private const string KeysFolder = "keys";
+    private const string CheckpointsFolder = "checkpoints";
 
     /// <summary>Gets the state root.</summary>
     public string Root { get; } = root;
@@ -95,6 +97,14 @@ internal sealed class StateRootPaths(string root)
     /// <param name="programmeId">The programme id.</param>
     /// <returns>The path.</returns>
     public string Preparation(string programmeId) => Path.Combine(this.Root, ProgrammesFolder, programmeId + ".preparation.json");
+
+    /// <summary>Gets the folder of the workflow checkpoints, one folder per programme.</summary>
+    public string Checkpoints => Path.Combine(this.Root, CheckpointsFolder);
+
+    /// <summary>Gets the folder of the workflow checkpoints of one programme.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The path.</returns>
+    public string ProgrammeCheckpoints(string programmeId) => Path.Combine(this.Checkpoints, programmeId);
 
     /// <summary>Gets the mute state of playout.</summary>
     public string Mute => Path.Combine(this.Root, PlayoutFolder, MuteFile);

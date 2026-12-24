@@ -17,7 +17,7 @@ using OpenAI.Chat;
 
 namespace LabRadio.Tests.Writer;
 
-/// <summary>Tests for the writer agent: the chat request and the retry rules.</summary>
+/// <summary>Tests for the writer agent: the chat request, the retry rules and the recorded replies of a resumed run.</summary>
 public sealed class WriterAgentTests : IDisposable
 {
     private const string Instructions =
@@ -51,7 +51,7 @@ public sealed class WriterAgentTests : IDisposable
         WriterAgent writer = this.Create(server.BaseUrl);
 
         // Act
-        WriterReply reply = await writer.WriteAsync(Input("Ferry adds a late run"), TestContext.Current.CancellationToken);
+        WriterReply reply = await writer.WriteAsync(Input("Ferry adds a late run"), resumed: false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new WriterReply(WriterReplyStatus.Ok, "The ferry adds a late run.", null, "stop"), reply);
@@ -83,8 +83,8 @@ public sealed class WriterAgentTests : IDisposable
         WriterAgent writer = this.Create(server.BaseUrl);
 
         // Act
-        await writer.WriteAsync(Input("Ferry adds a late run"), TestContext.Current.CancellationToken);
-        await writer.WriteAsync(Input("Market opens a new hall"), TestContext.Current.CancellationToken);
+        await writer.WriteAsync(Input("Ferry adds a late run"), resumed: false, TestContext.Current.CancellationToken);
+        await writer.WriteAsync(Input("Market opens a new hall"), resumed: false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(2, server.Requests.Count);
@@ -123,7 +123,7 @@ public sealed class WriterAgentTests : IDisposable
         WriterAgent writer = this.Create(server.BaseUrl);
 
         // Act
-        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), resumed: false, TestContext.Current.CancellationToken);
         await this._time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
         WriterReply reply = await write.ConfigureAwait(true);
 
@@ -143,7 +143,7 @@ public sealed class WriterAgentTests : IDisposable
         WriterAgent writer = this.Create(server.BaseUrl);
 
         // Act
-        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), resumed: false, TestContext.Current.CancellationToken);
         await this._time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
         WriterReply reply = await write.ConfigureAwait(true);
 
@@ -163,7 +163,7 @@ public sealed class WriterAgentTests : IDisposable
         WriterAgent writer = this.Create(server.BaseUrl);
 
         // Act
-        WriterReply reply = await writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+        WriterReply reply = await writer.WriteAsync(Input("Hall opens"), resumed: false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new WriterReply(WriterReplyStatus.WriterError, null, WriterError.HttpStatus, null), reply);
@@ -180,7 +180,7 @@ public sealed class WriterAgentTests : IDisposable
         WriterAgent writer = this.Create(server.BaseUrl);
 
         // Act
-        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), resumed: false, TestContext.Current.CancellationToken);
         await server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
         this._time.Advance(TimeSpan.FromSeconds(20));
         WriterReply reply = await write.ConfigureAwait(true);
@@ -203,7 +203,7 @@ public sealed class WriterAgentTests : IDisposable
         WriterAgent writer = this.Create(server.BaseUrl);
 
         // Act
-        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), resumed: false, TestContext.Current.CancellationToken);
         await server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
         await this._time.AdvanceTimerAsync(TimeSpan.FromSeconds(8));
         await this._time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
@@ -231,7 +231,7 @@ public sealed class WriterAgentTests : IDisposable
         WriterAgent writer = this.Create(server.BaseUrl, loggerFactory: loggerFactory);
 
         // Act
-        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), TestContext.Current.CancellationToken);
+        Task<WriterReply> write = writer.WriteAsync(Input("Hall opens"), resumed: false, TestContext.Current.CancellationToken);
         await this._time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
         WriterReply reply = await write.ConfigureAwait(true);
 
@@ -240,11 +240,92 @@ public sealed class WriterAgentTests : IDisposable
         Assert.Equal(
             ["Writer call attempt 1 for item item-1, replay key " + HallKey + ".", "Writer call attempt 2 for item item-1, replay key " + HallKey + "."],
             logs.Messages.Where(m => m.Contains(HallKey, StringComparison.Ordinal)));
-        string record = Assert.Single(await File.ReadAllLinesAsync(Path.Combine(this._stateRoot, "replay", "writer.jsonl"), TestContext.Current.CancellationToken));
+        string record = Assert.Single(await this.ReadCorpusAsync());
         using JsonDocument corpus = JsonDocument.Parse(record);
         Assert.Equal(HallKey, corpus.RootElement.GetProperty("key").GetString());
         Assert.Equal(2, server.Requests.Count);
         Assert.All(server.Requests, r => Assert.DoesNotContain(HallKey, r.Path + r.Body + r.Authorization, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Resumed in <c>live</c> mode, a request that an earlier process recorded is answered from the corpus: no request reaches the model
+    /// server and the corpus gets no second line.
+    /// </summary>
+    [Fact]
+    public async Task WriteAsync_ResumedRecordedRequest_SendsNothingAndRecordsNothingAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("A second reply."));
+        await this.Create(server.BaseUrl).WriteAsync(Input("Hall opens"), resumed: false, TestContext.Current.CancellationToken);
+        WriterAgent writer = this.Create(server.BaseUrl);
+
+        // Act
+        WriterReply reply = await writer.WriteAsync(Input("Hall opens"), resumed: true, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new WriterReply(WriterReplyStatus.Ok, "The hall opens.", null, "stop"), reply);
+        Assert.Single(server.Requests);
+        Assert.Single(await this.ReadCorpusAsync());
+    }
+
+    /// <summary>Resumed in <c>live</c> mode, a request with no record goes to the model server once and its reply is recorded once.</summary>
+    [Fact]
+    public async Task WriteAsync_ResumedUnrecordedRequest_SendsOneRequestAndRecordsItAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The ferry adds a late run."));
+        await this.Create(server.BaseUrl).WriteAsync(Input("Hall opens"), resumed: false, TestContext.Current.CancellationToken);
+        WriterAgent writer = this.Create(server.BaseUrl);
+
+        // Act
+        WriterReply reply = await writer.WriteAsync(Input("Ferry adds a late run"), resumed: true, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new WriterReply(WriterReplyStatus.Ok, "The ferry adds a late run.", null, "stop"), reply);
+        Assert.Equal(2, server.Requests.Count);
+        Assert.Equal(
+            ["Title: Hall opens", "Title: Ferry adds a late run"],
+            (await this.ReadCorpusAsync()).Select(line => JsonElement.Parse(line).GetProperty("input").GetString()));
+    }
+
+    /// <summary>Not resumed, a request that has a record is sent to the model server and its reply is recorded again.</summary>
+    [Fact]
+    public async Task WriteAsync_NotResumedRecordedRequest_SendsTheRequestAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("A second reply."));
+        await this.Create(server.BaseUrl).WriteAsync(Input("Hall opens"), resumed: false, TestContext.Current.CancellationToken);
+        WriterAgent writer = this.Create(server.BaseUrl);
+
+        // Act
+        WriterReply reply = await writer.WriteAsync(Input("Hall opens"), resumed: false, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new WriterReply(WriterReplyStatus.Ok, "A second reply.", null, "stop"), reply);
+        Assert.Equal(2, server.Requests.Count);
+        Assert.Equal(2, (await this.ReadCorpusAsync()).Length);
+    }
+
+    /// <summary>Resumed, a recorded reasoning reply is rejected from the corpus as it was from the server, with no new request.</summary>
+    [Fact]
+    public async Task WriteAsync_ResumedRecordedReasoningReply_GivesReasoningErrorAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Reply("The hall opens.", reasoning: "I should restate the title."), ModelStep.Reply("A second reply."));
+        await this.Create(server.BaseUrl).WriteAsync(Input("Hall opens"), resumed: false, TestContext.Current.CancellationToken);
+        WriterAgent writer = this.Create(server.BaseUrl);
+
+        // Act
+        WriterReply reply = await writer.WriteAsync(Input("Hall opens"), resumed: true, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new WriterReply(WriterReplyStatus.WriterError, null, WriterError.Reasoning, "stop"), reply);
+        Assert.Single(server.Requests);
+        Assert.Single(await this.ReadCorpusAsync());
     }
 
     private static WriterInput Input(string title) => new("item-1", title, "Title: " + title);
@@ -256,6 +337,9 @@ public sealed class WriterAgentTests : IDisposable
             ? content.GetString()
             : string.Concat(content.EnumerateArray().Select(part => part.GetProperty("text").GetString()));
     }
+
+    private Task<string[]> ReadCorpusAsync() =>
+        File.ReadAllLinesAsync(Path.Combine(this._stateRoot, "replay", "writer.jsonl"), TestContext.Current.CancellationToken);
 
     private WriterAgent Create(Uri baseUrl, ILoggerFactory? loggerFactory = null)
     {
