@@ -1,0 +1,197 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { desks } from '../lib/desks.ts';
+import { newsroom } from '../lib/front-page.ts';
+import { pageUrl } from '../lib/links.ts';
+import { floorPlan } from '../lib/pages.ts';
+import { pictureOf } from '../lib/pictures.ts';
+import PrintedPicture from './PrintedPicture.astro';
+
+/** How the card of a desk crops its picture: the zoom and the point that stays in place. */
+const crops: Record<string, { zoom: number; x: string; y: string }> = {
+    '01-tape-machines': { zoom: 1.12, x: '30%', y: '45%' },
+    '02-copytaster': { zoom: 1.3, x: '50%', y: '80%' },
+    '03-sub-editor': { zoom: 1, x: '50%', y: '50%' },
+    '04-chief-sub-editor': { zoom: 1.45, x: '52%', y: '30%' },
+    '05-duty-editor': { zoom: 1.05, x: '50%', y: '50%' },
+    '06-announcer': { zoom: 1.45, x: '85%', y: '20%' },
+    '07-pronunciation-unit': { zoom: 1.25, x: '45%', y: '60%' },
+    '08-gramophone-library': { zoom: 1.05, x: '50%', y: '20%' },
+    '09-newsreader': { zoom: 1.7, x: '70%', y: '95%' },
+    '10-programme-engineer': { zoom: 1.2, x: '55%', y: '90%' },
+    '11-as-broadcast-record': { zoom: 1.35, x: '30%', y: '80%' },
+};
+
+// The width of a column of the grid. The layout sets the greatest width of the page and its padding on both sides; the
+// styles below set the gaps and the number of columns.
+const wideColumn = '(min(100vw, 1600px) - 2 * 40px - 5 * 22px) / 6';
+const tabletColumn = '(min(100vw, 1018px) - 2 * 32px - 3 * 22px) / 4';
+const phoneColumn = '(min(100vw, 640px) - 2 * 16px - 16px) / 2';
+
+const sizesOf = (wide: string, tablet: string, phone: string): string =>
+    `(width >= 1280px) calc(${wide}), (width >= 740px) calc(${tablet}), calc(${phone})`;
+
+/** The large card spans two columns and the gap between them. */
+const leadSizes = sizesOf(`2 * ${wideColumn} + 22px`, `2 * ${tabletColumn} + 22px`, `2 * ${phoneColumn} + 16px`);
+
+/** A small card takes one column, and its zoom makes the picture larger than the card. */
+const smallSizes = (zoom: number): string =>
+    sizesOf(`${zoom} * ${wideColumn}`, `${zoom} * ${tabletColumn}`, `${zoom} * ${phoneColumn}`);
+
+const cards = desks.map((desk) => {
+    const crop = crops[desk.id];
+    if (!crop) {
+        throw new Error(`The desk ${desk.id} needs a crop in src/components/RoleCards.astro.`);
+    }
+    const lead = desk.id === newsroom.lead.id;
+    return { ...desk, crop, lead, sizes: lead ? leadSizes : smallSizes(crop.zoom) };
+});
+
+// The large card comes first, as the eye sees it on a phone and a tablet. On a wide screen it stands further right in
+// the first row, and the keyboard still reaches it first.
+cards.sort((a, b) => Number(b.lead) - Number(a.lead));
+---
+
+<ul>
+    {cards.map(({ number, name, path, crop, lead, sizes }) => (
+        <li class:list={{ lead }}>
+            <a
+                class="card"
+                href={pageUrl(path)}
+                style={{
+                    '--transition-name': `desk-${number}`,
+                    '--zoom': crop.zoom,
+                    '--zoom-x': crop.x,
+                    '--zoom-y': crop.y,
+                }}
+            >
+                {/* The name below the picture is the text of the link. */}
+                <PrintedPicture src={pictureOf(number)} alt="" widths={[240, 360, 540, 720]} sizes={sizes} />
+                <div class="label">
+                    <span class="disc">{number}</span>
+                    <h3 class="name">{name}</h3>
+                </div>
+                {lead && <span class="badge">{newsroom.lead.badge}</span>}
+            </a>
+        </li>
+    ))}
+    <li class="plan">
+        <a href={pageUrl(floorPlan.path)}>
+            <span class="together">See how they work together</span>
+            <span class="walk">Walk the floor plan <span aria-hidden="true">→</span></span>
+        </a>
+    </li>
+</ul>
+
+<style>
+    ul {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+    }
+
+    .lead,
+    .plan {
+        grid-column: span 2;
+    }
+
+    a {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        text-decoration: none;
+    }
+
+    .card {
+        gap: 8px;
+    }
+
+    .label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .disc {
+        --size: 30px;
+
+        flex: none;
+    }
+
+    .name {
+        font-size: min(24px, 7.6cqi);
+        line-height: 25px;
+        overflow-wrap: anywhere;
+    }
+
+    .lead .name {
+        font-size: 38px;
+        line-height: 39px;
+    }
+
+    .badge {
+        align-self: start;
+        padding: 4px 10px;
+        background: var(--red);
+        font: 600 15px/22px var(--sans);
+        color: var(--paper);
+    }
+
+    .plan {
+        min-height: 150px;
+    }
+
+    .plan a {
+        justify-content: space-between;
+        gap: 16px;
+        padding: 20px 22px;
+        background: var(--ink);
+        color: var(--paper);
+    }
+
+    .together {
+        font: 34px/36px var(--headline);
+        text-transform: uppercase;
+    }
+
+    .walk {
+        font: 600 18px/24px var(--sans);
+    }
+
+    @media (width >= 740px) {
+        ul {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 22px;
+        }
+
+        .lead {
+            grid-row: span 2;
+        }
+
+        /* The large picture grows when the two rows beside it are higher. */
+        .lead :global(.picture) {
+            flex-grow: 1;
+        }
+    }
+
+    @container frame (width >= 1100px) {
+        ul {
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+        }
+
+        .lead {
+            grid-area: 1 / 5 / span 2 / span 2;
+        }
+
+        .plan {
+            grid-column: span 4;
+        }
+
+        .together {
+            font-size: min(100px, 6.58cqi);
+            line-height: 0.98;
+        }
+    }
+</style>

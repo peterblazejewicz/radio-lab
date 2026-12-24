@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+
+headline: Sub Rewrites for the Ear
+room: Newsroom Table · 1940s
+component: ChatClientAgent
+componentNote: The only LLM in v1
+facts:
+  - Sub-Editor
+  - MAF .NET 1.29.0 · Chat agent
+  - Live in M3 · A2A in M6
+  - Apache-2.0 · GPU llama.cpp
+portrait:
+  alt: Sub-Editor timing copy at the sub-editors' table, 1940s
+  caption: A Sub-Editor times his copy with a stopwatch at the long sub-editors’ table.
+lede: Rewrites for the ear. Timed copy, zero unverified facts.
+story: >-
+  At the long sub-editors’ table, each story was rewritten into short spoken English and timed with a stopwatch.
+  Working only from the supplied copy, the Sub-Editor never invented a figure and never touched the studio microphone.
+ledger:
+  - title: Rewrites for the ear, timed
+    detail: Frozen prompt + MaxOutputTokens + ItemBudget
+    match: MaxOutputTokens = _settings
+    pin:
+      spot: [64.4, 52.8]
+      label: [100, 38.9]
+  - title: Works only from the supplied copy
+    detail: 'session: null per item (zero cross-item memory)'
+    match: 'session: null gives'
+    pin:
+      spot: [52.8, 88.3]
+      label: [47.2, 100]
+  - title: Never thinks aloud on air
+    detail: ReasoningCheck rejects <|think|> and reasoning
+    match: ReasoningCheck.HasReasoning
+  - title: Carbon copy kept for review
+    detail: RecordingChatClient → replay/writer.jsonl
+    match: new RecordingChatClient
+    pin:
+      spot: [76.7, 69.4]
+      label: [100, 69.4]
+listing:
+  title: WriterAgent Drafts Each Story
+  intro: 'The only LLM in v1: an in-process ChatClientAgent against CUDA llama-server.'
+  files:
+    - src/LabRadio.Director.Host/Writer/WriterAgent.cs

@@ -3,61 +3,52 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { highlight } from '../lib/listing.ts';
+import type { Role } from '../lib/roles.ts';
+import ListingLine from './ListingLine.astro';
 import Tape from './Tape.astro';
 
-interface Props {
-    number: number;
-    name: string;
-    listing: { title: string; intro: string; file: string };
-    code: string;
-    /** The lines of the ledger entries A, B, C and D. */
-    lines: number[];
-}
+type Props = Pick<Role, 'number' | 'name' | 'listing' | 'ledger'>;
 
-const { number, name, listing, code, lines } = Astro.props;
-const file = listing.file.split('/').at(-1)!;
-const rows = await highlight(code.trimEnd());
-const pins = new Map(lines.map((line, index) => [line, 'ABCD'[index]]));
+const { number, name, listing, ledger } = Astro.props;
+const fileNames = listing.files.map((file) => file.split('/').at(-1)!);
+// The tape has room for one name.
+const [tapeFile] = fileNames;
+const lines = await highlight(listing.code);
+const longest = Math.max(...listing.code.split('\n').map((line) => line.length));
 ---
+
 <section>
-    <div class="head">
+    <div class="section-heading">
         <h2>{listing.title}</h2>
         <p>{listing.intro}</p>
     </div>
     <div class="card">
-        <div class="slip">
+        <div class="slip" style={{ '--longest': longest }}>
             <div class="tape">
                 <div class="from-tablet">
-                    <Tape number={number} text={`${name} ${file}`.toUpperCase()} minColumns={56} />
+                    <Tape number={number} text={`${name} ${tapeFile}`.toUpperCase()} minColumns={56} />
                 </div>
                 <div class="phone-only">
-                    <Tape number={number} text={file.toUpperCase()} minColumns={34} />
+                    <Tape number={number} text={tapeFile.toUpperCase()} minColumns={34} />
                 </div>
             </div>
-            <div class="bar">
-                <span class="path wide-only">{listing.file}</span>
-                <span class="path below-wide">{file}</span>
-                <span class="from-tablet">{rows.length} lines</span>
-                <span class="phone-only">swipe to read</span>
-            </div>
-            <div class="scroll" role="region" aria-label="Source listing" tabindex="0">
-                <div class="code">
-                    {rows.map((spans, index) => {
-                        const pin = pins.get(index + 1);
-                        return (
-                            <div class:list={['line', { pinned: pin }]}>
-                                <span class="gutter">
-                                    <span class="pin">
-                                        {pin && <a href={`#${pin}`} aria-label={`${pin}, line ${index + 1}: see the ledger`}>{pin}</a>}
-                                    </span>
-                                    <span class="number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-                                </span>
-                                <code>{spans.map(({ text, style }) => <span class={style}>{text}</span>)}</code>
-                            </div>
-                        );
-                    })}
+            <figure>
+                <figcaption class="bar">
+                    <span class="path wide-only">{listing.files.join(' & ')}</span>
+                    <span class="path below-wide">{fileNames.join(' & ')}</span>
+                    <span class="from-tablet">{lines.length} lines</span>
+                    <span class="phone-only">swipe to read</span>
+                </figcaption>
+                <div class="scroll" role="region" aria-label="Source listing" tabindex="0">
+                    <pre class="code"><code>{lines.map((spans, index) => (
+                        <ListingLine
+                            number={index + 1}
+                            spans={spans}
+                            entry={ledger.find(({ line }) => line === index + 1)}
+                        />
+                    ))}</code></pre>
                 </div>
-            </div>
+            </figure>
         </div>
     </div>
 </section>
@@ -67,31 +58,11 @@ const pins = new Map(lines.map((line, index) => [line, 'ABCD'[index]]));
         display: flex;
         flex-direction: column;
         gap: 10px;
-        min-width: 0;
-    }
-
-    .head {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        padding-top: 14px;
-        border-top: 3px double var(--ink);
     }
 
     h2 {
-        font-family: var(--headline);
         font-size: 38px;
-        font-weight: 400;
         line-height: 40px;
-        text-transform: uppercase;
-    }
-
-    p {
-        color: var(--muted);
-        font-family: var(--serif);
-        font-size: 17px;
-        font-style: italic;
-        line-height: 24px;
     }
 
     .card {
@@ -99,16 +70,12 @@ const pins = new Map(lines.map((line, index) => [line, 'ABCD'[index]]));
     }
 
     .slip {
-        background: var(--slip);
-        border: 1.5px solid var(--ink);
-        box-shadow: 3px 4px 0 rgb(26 24 20 / 0.18);
+        container-type: inline-size;
         font-family: var(--mono);
     }
 
     /* The tape reaches beyond the slip on both sides. */
     .tape {
-        position: relative;
-        z-index: 2;
         margin: 0 -8px;
         padding: 12px 0 2px;
     }
@@ -139,88 +106,12 @@ const pins = new Map(lines.map((line, index) => [line, 'ABCD'[index]]));
     .code {
         width: max-content;
         min-width: 100%;
+        margin: 0;
     }
 
-    .line {
-        display: grid;
-        grid-template-columns: 58px max-content;
-        align-items: center;
-        height: var(--row);
-    }
-
-    .gutter {
-        position: sticky;
-        left: 0;
-        z-index: 1;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        height: 100%;
-        padding: 0 7px 0 6px;
-        background: var(--slip);
-        border-right: 1px solid var(--slip-rule);
-    }
-
-    /* Above the gutter of the next row, which would cover the lower edge of the target. */
-    .pinned .gutter {
-        z-index: 2;
-    }
-
-    .pin {
-        width: 18px;
-    }
-
-    a {
-        position: relative;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        background: var(--red);
-        color: var(--paper);
-        font-family: var(--sans);
-        font-size: 11px;
-        font-weight: 700;
-        line-height: 18px;
-        text-decoration: none;
-    }
-
-    /* A 24 px target around the 18 px letter, without a taller row. */
-    a::before {
-        content: '';
-        position: absolute;
-        inset: -3px;
-    }
-
-    .number {
-        color: var(--slip-number);
-        font-weight: 700;
-    }
-
-    .pinned .number {
-        color: var(--red);
-    }
-
+    pre,
     code {
-        padding: 0 8px 0 10px;
         font: inherit;
-        line-height: var(--row);
-        white-space: pre;
-    }
-
-    .bold {
-        font-weight: 700;
-    }
-
-    .red {
-        color: var(--red);
-    }
-
-    .comment {
-        color: #5e584c;
-        font-style: italic;
     }
 
     @media (width >= 740px) {
@@ -234,32 +125,25 @@ const pins = new Map(lines.map((line, index) => [line, 'ABCD'[index]]));
         }
     }
 
-    @media (width >= 1440px) {
+    @container frame (width >= 1100px) {
         section,
-        .head {
+        .section-heading {
             gap: 8px;
         }
 
-        .head {
+        .section-heading {
             padding-top: 0;
             border-top: 0;
         }
 
         h2 {
-            font-family: var(--sans);
-            font-size: 27px;
-            font-weight: 500;
+            font: 500 27px/32px var(--sans);
             letter-spacing: 0.06em;
-            line-height: 32px;
         }
 
         p {
+            font: 500 1.03125rem/1.375rem var(--sans);
             color: var(--ink);
-            font-family: var(--sans);
-            font-size: 16.5px;
-            font-style: normal;
-            font-weight: 500;
-            line-height: 22px;
         }
 
         .bar {
@@ -268,7 +152,9 @@ const pins = new Map(lines.map((line, index) => [line, 'ABCD'[index]]));
 
         .scroll {
             --row: 19px;
-            font-size: clamp(11.3px, 1vw - 3.1px, 12.9px);
+            /* The longest line just fits, down to a readable size; then the listing scrolls. A character is 0.6 em
+               wide, the gutter and the padding take 76 px, and 4 px stay free. */
+            font-size: clamp(11.3px, round(down, (100cqi - 80px) / var(--longest) / 0.6, 0.1px), 13px);
         }
     }
 </style>

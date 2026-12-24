@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+
+headline: Filed Once, Never Altered
+room: Departmental Registry · 1940s
+component: As-Run Log
+componentNote: Artifact and registry
+facts:
+  - Programme as Broadcast Record
+  - Artifact & registry · JSONL
+  - Live in M3 · MCP in M4
+  - Apache-2.0
+portrait:
+  alt: A clerk filing a stamped script in the As Broadcast cabinets, 1940s
+  caption: A clerk files a stamped script in the steel cabinets of the As Broadcast registry.
+lede: An artifact and its registry, not an editorial desk.
+story: >-
+  Scripts were filed as they aired, with their changes, in the departmental registries. Since 1970 the BBC Written
+  Archives Centre at Caversham has kept them, with the “Programme as Broadcast” records.
+ledger:
+  - title: An artifact and registry, not a desk
+    detail: Append-only as-run/as-run.jsonl (AsRunEntry)
+    match: class AsRunLog(
+    pin:
+      spot: [15.3, 36.1]
+      label: [0, 33.3]
+  - title: Filed once, never altered
+    detail: Single-writer SemaphoreSlim; entry OR skip only
+    match: SemaphoreSlim _lock
+    pin:
+      spot: [38.9, 58.9]
+      label: [38.9, 0]
+  - title: Rehearsals kept off the ledger
+    detail: Scheduled() excludes dev runs from aired sets
+    match: Scheduled() excludes
+  - title: The permanent record for review
+    detail: Feeds Roles 2 & 8 today; MCP history in M4
+    match: PairAirings(
+    pin:
+      spot: [41.7, 70.6]
+      label: [41.7, 100]
+listing:
+  title: AsRunLog Files What Aired
+  intro: 'Single writer of as-run.jsonl: one record per entry, or one programme skip.'
+  files:
+    - src/LabRadio.Director.Host/Playout/AsRunLog.cs
+    - AsRunReader.cs

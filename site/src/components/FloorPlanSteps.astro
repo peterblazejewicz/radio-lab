@@ -1,0 +1,133 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { atWork, steps, titles } from '../lib/floor-plan.ts';
+---
+
+<section class="wide-only">
+    <h2 class="spoken">{titles.steps}</h2>
+    <ol>
+        {steps.map(({ short, spots }, index) => (
+            <li data-spots={spots.join(' ')}>
+                <span class="step">
+                    <span class="number">{index + 1}</span>
+                    <span>
+                        {short}
+                        <span class="spoken">{atWork(spots)}</span>
+                    </span>
+                </span>
+            </li>
+        ))}
+    </ol>
+</section>
+
+<script>
+    const plan = document.querySelector<HTMLElement>('[data-plan]')!;
+    const spots = [...plan.querySelectorAll<HTMLElement>('[data-spot]')];
+    const buttons: HTMLButtonElement[] = [];
+
+    /** Shows the whole plan from its top, or the first of these spots if it stands in the lower half. */
+    const scrollToFirst = (atWork: HTMLElement[]) => {
+        const [first] = atWork.toSorted((a, b) => a.offsetTop - b.offsetTop);
+        if (first.offsetTop < plan.offsetHeight / 2) {
+            plan.scrollIntoView();
+        } else {
+            first.scrollIntoView({ block: 'nearest' });
+        }
+    };
+
+    // The steps become buttons only here, so that without this script they are text and not dead buttons.
+    for (const step of document.querySelectorAll<HTMLElement>('[data-spots]')) {
+        const ids = step.dataset.spots!.split(' ');
+        const atWork = spots.filter(({ dataset }) => ids.includes(dataset.spot!));
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.ariaPressed = 'false';
+        button.append(...step.childNodes);
+        button.addEventListener('click', () => {
+            // A second press releases the step.
+            const isChosen = button.ariaPressed === 'false';
+            for (const other of buttons) {
+                other.ariaPressed = String(isChosen && other === button);
+            }
+            for (const spot of spots) {
+                spot.classList.toggle('dimmed', isChosen && !atWork.includes(spot));
+            }
+            if (isChosen) {
+                scrollToFirst(atWork);
+            }
+        });
+        step.append(button);
+        buttons.push(button);
+    }
+</script>
+
+<style>
+    @container frame (width >= 1100px) {
+        section {
+            margin: 18px 0 24px;
+            border: 3px double var(--ink);
+            background: var(--paper);
+            box-shadow: 0 6px 10px -6px color-mix(in srgb, var(--ink) 35%, transparent);
+        }
+
+        ol {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+        }
+
+        li {
+            display: grid;
+        }
+
+        li:not(:last-child) {
+            border-right: 1px solid var(--ink);
+        }
+
+        .step {
+            display: grid;
+            grid-template-columns: 30px minmax(0, 1fr);
+            gap: 8px;
+            padding: 10px 14px 12px;
+            font: 16.5px/21px var(--serif);
+        }
+
+        .number {
+            font: 46px/42px var(--headline);
+            color: var(--red);
+        }
+
+        li > :global(button) {
+            display: grid;
+            padding: 0;
+            border: 0;
+            background: none;
+            color: inherit;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        li > :global(button:hover) {
+            background: var(--excerpt);
+        }
+
+        li > :global(button[aria-pressed='true']) {
+            background: var(--ink);
+            color: var(--paper);
+        }
+
+        :global([aria-pressed='true']) .number {
+            color: inherit;
+        }
+    }
+
+    /* A low screen keeps its height for the rooms. */
+    @media (height >= 480px) {
+        section {
+            position: sticky;
+            top: 0;
+            z-index: 6;
+        }
+    }
+</style>

@@ -10,7 +10,8 @@
     "dev": "astro dev",
     "build": "astro build",
     "check": "astro check",
-    "test": "node --test \"src/**/*.test.ts\""
+    "test": "node --test \"src/**/*.test.ts\"",
+    "test:site": "node --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
     "@fontsource-variable/jost": "5.3.1",

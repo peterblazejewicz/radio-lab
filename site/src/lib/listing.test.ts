@@ -6,38 +6,39 @@ import { test } from 'node:test';
 import { highlight, lineOf } from './listing.ts';
 
 const code = 'int a = 1;\nint b = 2;\nreturn a;';
+const file = 'a.listing.txt';
 
 test('a match gives the number of its line, counted from 1', () => {
     // Arrange
     const match = 'int b';
 
     // Act
-    const line = lineOf(code, match);
+    const line = lineOf(code, match, file);
 
     // Assert
     assert.equal(line, 2);
 });
 
-test('a match that no line has is an error that names the text', () => {
+test('a match that no line has is an error that names the text and the file', () => {
     // Arrange
     const match = 'int c';
 
     // Act
-    const find = () => lineOf(code, match);
+    const find = () => lineOf(code, match, file);
 
     // Assert
-    assert.throws(find, /"int c"/);
+    assert.throws(find, /"int c" .* a\.listing\.txt/);
 });
 
-test('a match that more than one line has is an error that names the text', () => {
+test('a match that more than one line has is an error that names the text and the file', () => {
     // Arrange
     const match = 'int';
 
     // Act
-    const find = () => lineOf(code, match);
+    const find = () => lineOf(code, match, file);
 
     // Assert
-    assert.throws(find, /"int"/);
+    assert.throws(find, /"int" .* a\.listing\.txt/);
 });
 
 /** The words of a kind in one highlighted line, without the white space around them. */

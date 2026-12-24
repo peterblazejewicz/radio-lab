@@ -1,0 +1,177 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { percent, walls } from '../lib/building.ts';
+import { arrows, wings, type Arrow, type Point } from '../lib/drawing.ts';
+
+/** The point 5 px before the end of a line. The head of the arrow covers 4 of them. */
+const beforeEnd = ([x1, y1]: Point, [x2, y2]: Point): Point =>
+    [x2 - 5 * Math.sign(x2 - x1), y2 - 5 * Math.sign(y2 - y1)];
+
+/** An arrow as single lines, because only they take a place in percent. */
+const linesOf = ({ points, joins }: Arrow) =>
+    points.slice(1).map((point, index) => {
+        const start = points[index];
+        const hasHead = point === points.at(-1) && !joins;
+        const end = hasHead ? beforeEnd(start, point) : point;
+        return { x1: percent(start[0]), y1: start[1], x2: percent(end[0]), y2: end[1], hasHead };
+    });
+
+const place = (x: number, y: number) => ({ '--x': percent(x), '--y': `${y}px` });
+---
+
+<div class="drawing wide-only" aria-hidden="true">
+    <svg>
+        <defs>
+            {['ink', 'red', 'parts'].map((look) => (
+                <marker
+                    id={`head-${look}`}
+                    class={look}
+                    orient="auto"
+                    markerWidth="5"
+                    markerHeight="5"
+                    refX="2"
+                    refY="2"
+                >
+                    <path d="M0 0 4 2 0 4Z" />
+                </marker>
+            ))}
+        </defs>
+        {wings.map(({ left, right, ownProcess }) => (
+            <rect
+                class:list={{ own: ownProcess }}
+                x={percent(left)}
+                y={walls.top + 8}
+                width={percent(right - left)}
+                height={walls.bottom - walls.top - 16}
+            />
+        ))}
+        {arrows.map(({ look = 'ink', ...arrow }) => (
+            <g class={look}>
+                {linesOf(arrow).map(({ hasHead, ...line }) => (
+                    <line {...line} marker-end={hasHead ? `url(#head-${look})` : undefined} />
+                ))}
+            </g>
+        ))}
+    </svg>
+    {wings.map(({ name, nameX, ownProcess }) => (
+        <p class:list={['wing', { own: ownProcess }]} style={place(nameX, walls.top + 14)}>{name}</p>
+    ))}
+    {arrows.map(({ word }) => word && (
+        <p class={word.side ?? 'after'} style={place(...word.at)}>{word.text}</p>
+    ))}
+</div>
+
+<style>
+    /* Between the two rows of boxes. */
+    .drawing {
+        grid-area: 2 / 1 / -2 / -1;
+        position: relative;
+    }
+
+    svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+    }
+
+    /* On whole pixels, so that a line is sharp at every width. */
+    rect,
+    line {
+        shape-rendering: crispEdges;
+    }
+
+    /* `--line` and `--floor` colour the lines, the heads of the arrows and the wings. */
+    svg {
+        --line: #cfc5b1;
+        --floor: #f1eadb;
+    }
+
+    .own {
+        --line: var(--red);
+        --floor: #f6eee6;
+    }
+
+    .ink {
+        --line: var(--ink);
+    }
+
+    .red {
+        --line: var(--red);
+    }
+
+    .parts {
+        --line: var(--muted);
+    }
+
+    rect {
+        fill: var(--floor);
+        stroke: var(--line);
+    }
+
+    rect.own {
+        stroke-width: 2px;
+        stroke-dasharray: 6 4;
+    }
+
+    line {
+        stroke: var(--line);
+        stroke-width: 2px;
+    }
+
+    .parts line {
+        stroke-dasharray: 6 5;
+    }
+
+    marker {
+        fill: var(--line);
+    }
+
+    p {
+        position: absolute;
+        left: var(--x);
+        top: var(--y);
+        font: italic 15px/18px var(--serif);
+        color: var(--muted);
+        white-space: pre;
+        z-index: 1; /* a long word shows in front of a room */
+        pointer-events: none;
+    }
+
+    .wing {
+        font: 600 15px/18px var(--sans);
+    }
+
+    .wing.own {
+        color: var(--red);
+    }
+
+    .after {
+        margin-left: 12px;
+    }
+
+    .before {
+        margin-left: -8px;
+        translate: -100%;
+    }
+
+    /* The gap is narrower at the first wide width. */
+    .gap {
+        translate: -50%;
+        font-size: min(15px, 0.9cqi + 2.2px);
+    }
+
+    /* The reader's system does not set the colours of a drawing. */
+    @media (forced-colors: active) {
+        svg,
+        .own,
+        .ink,
+        .red,
+        .parts {
+            --line: CanvasText;
+            --floor: Canvas;
+        }
+    }
+</style>

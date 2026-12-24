@@ -1,0 +1,88 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { thenAndNow } from '../lib/front-page.ts';
+import PrintedPicture from './PrintedPicture.astro';
+
+const widths = [360, 660];
+const sizes = '(width >= 1280px) calc((min(100vw, 1600px) - 80px) / 5 - 32px), '
+    + '(width >= 740px) min(50vw - 72px, 437px), min(100vw - 32px, 608px)';
+---
+
+<ol>
+    {thenAndNow.pairs.map(({ then, now, pictures: [thenPicture, nowPicture] }) => (
+        <li>
+            <div class="part">
+                <PrintedPicture src={thenPicture} alt="" widths={widths} sizes={sizes} />
+                <h3>{then}</h3>
+            </div>
+            <span class="became">became</span>
+            <div class="part">
+                <PrintedPicture src={nowPicture} alt="" widths={widths} sizes={sizes} />
+                <p>{now}</p>
+            </div>
+        </li>
+    ))}
+</ol>
+
+<style>
+    li {
+        display: grid;
+        gap: 10px;
+        padding: 18px 0;
+        border-bottom: 1px solid var(--ink);
+    }
+
+    .part {
+        --ratio: 3.55;
+        --focus: 48%;
+
+        display: grid;
+        gap: 8px;
+    }
+
+    h3 {
+        font-size: 28px;
+        line-height: 30px;
+    }
+
+    p {
+        font: 700 1.125rem/1.5rem var(--serif);
+    }
+
+    .became {
+        font: 14px/18px var(--sans);
+        letter-spacing: 0.12em;
+        color: var(--red);
+        text-align: center;
+    }
+
+    @media (width >= 740px) {
+        li {
+            grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
+            align-items: center;
+            gap: 12px;
+            padding: 16px 0;
+        }
+    }
+
+    @container frame (width >= 1100px) {
+        ol {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+        }
+
+        li {
+            grid-template-columns: minmax(0, 1fr);
+            align-content: start;
+            gap: 10px;
+            padding: 4px 16px;
+            border-bottom: 0;
+        }
+
+        li + li {
+            border-left: 1px solid var(--ink);
+        }
+    }
+</style>

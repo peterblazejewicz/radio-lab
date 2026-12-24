@@ -2,27 +2,23 @@
 // SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import type { CollectionEntry } from 'astro:content';
 import { Image } from 'astro:assets';
+import type { Role } from '../lib/roles.ts';
 
-type Role = CollectionEntry<'roles'>['data'];
+type Props = Pick<Role, 'number' | 'portrait' | 'ledger'>;
 
-interface Props {
-    portrait: Role['portrait'];
-    ledger: Role['ledger'];
-}
+const { number, portrait, ledger } = Astro.props;
 
-const { portrait, ledger } = Astro.props;
-
-const pins = ledger.map(({ spot, label }, index) => ({
-    letter: 'ABCD'[index],
-    spot: { x: `${spot[0]}%`, y: `${spot[1]}%` },
-    label: { x: `${label[0]}%`, y: `${label[1]}%` },
-}));
+const pins = ledger.flatMap(({ letter, title, pin }) => pin ? [{
+    letter,
+    title,
+    spot: { x: `${pin.spot[0]}%`, y: `${pin.spot[1]}%` },
+    label: { x: `${pin.label[0]}%`, y: `${pin.label[1]}%` },
+}] : []);
 ---
 
 <figure>
-    <div class="frame">
+    <div class="mount">
         <div class="picture">
             <Image
                 src={portrait.image}
@@ -30,6 +26,7 @@ const pins = ledger.map(({ spot, label }, index) => ({
                 widths={[360, 540, 720]}
                 sizes="(width >= 1440px) 360px, (width >= 740px) min(50vw - 66px, 443px), min(100vw - 50px, 590px)"
                 priority
+                style={{ viewTransitionName: `desk-${number}` }}
             />
             <svg class="leaders wide-only" aria-hidden="true">
                 {pins.map(({ spot, label }) => (
@@ -40,12 +37,12 @@ const pins = ledger.map(({ spot, label }, index) => ({
                     </g>
                 ))}
             </svg>
-            {pins.map(({ letter, spot, label }) => (
+            {pins.map(({ letter, title, spot, label }) => (
                 <a
                     class="pin"
                     href={`#${letter}`}
-                    aria-label={`${letter}: see the ledger`}
-                    style={{ '--spot-x': spot.x, '--spot-y': spot.y, '--label-x': label.x, '--label-y': label.y }}
+                    aria-label={`${letter}, ${title}: see the ledger`}
+                    style={{ '--x': spot.x, '--y': spot.y, '--label-x': label.x, '--label-y': label.y }}
                 >
                     <span class="disc">{letter}</span>
                 </a>
@@ -53,76 +50,40 @@ const pins = ledger.map(({ spot, label }, index) => ({
         </div>
     </div>
     <figcaption>
-        {portrait.caption}{" "}<span class="below-wide">Tap a letter to read about it.</span>
+        {portrait.caption} <span class="below-wide">Tap a letter to read about it.</span>
     </figcaption>
 </figure>
 
 <style>
-    figure {
-        margin: 0;
-    }
-
-    .frame {
-        padding: 8px;
-        background: var(--card);
-        border: 1px solid var(--ink);
-        box-shadow: 4px 4px 0 rgb(26 24 20 / 0.15);
+    .mount {
+        position: relative;
+        z-index: 1; /* in front of the giant number */
     }
 
     .picture {
         position: relative;
+        isolation: isolate;
         aspect-ratio: 1;
         border: 1px solid var(--ink);
     }
 
     img {
+        position: relative;
+        z-index: -1; /* below the dots, although its name for the page transition lifts it */
         display: block;
         width: 100%;
         height: 100%;
         object-fit: cover;
     }
 
-    .pin {
-        position: absolute;
-        left: var(--spot-x);
-        top: var(--spot-y);
-        translate: -50% -50%;
-        width: 44px;
-        height: 44px;
-        display: grid;
-        place-items: center;
-        border-radius: 50%;
-        text-decoration: none;
-    }
-
-    /* The red outline alone is too dark on the picture. */
-    .pin:focus-visible {
-        box-shadow: 0 0 0 2px var(--paper);
-    }
-
-    .disc {
-        display: grid;
-        place-items: center;
-        width: 32px;
-        height: 32px;
-        border-radius: 50%;
-        background: var(--red);
-        border: 2px solid var(--paper);
-        font: 700 14px var(--sans);
-        color: var(--paper);
-    }
-
     figcaption {
         margin-top: 12px;
-        font: italic 15px/21px var(--serif);
+        font: italic 0.9375rem/1.3125rem var(--serif);
         color: var(--muted);
     }
 
-    @media (width >= 1440px) {
-        .frame {
-            position: relative;
-            z-index: 1; /* in front of the giant number */
-            max-width: 378px;
+    @container frame (width >= 1100px) {
+        .mount {
             margin: 50px -1px 0 40px;
             padding: 8px 6px 8px 8px;
             background: var(--paper);
@@ -134,7 +95,7 @@ const pins = ledger.map(({ spot, label }, index) => ({
             position: absolute;
             inset: 0;
             opacity: 0.35;
-            background: radial-gradient(rgb(26 24 20 / 0.55) 0.9px, transparent 1.25px) 0 0 / 3px 3px;
+            background: var(--halftone);
             mix-blend-mode: multiply;
         }
 
@@ -143,7 +104,6 @@ const pins = ledger.map(({ spot, label }, index) => ({
             inset: 0;
             width: 100%;
             height: 100%;
-            overflow: visible;
         }
 
         line {
@@ -170,16 +130,15 @@ const pins = ledger.map(({ spot, label }, index) => ({
         }
 
         .disc {
-            width: 30px;
-            height: 30px;
+            --size: 30px;
             box-shadow: 0 1px 3px rgb(0 0 0 / 0.45);
             font-size: 15px;
         }
 
         figcaption {
             margin-top: 6px;
-            font-size: 16px;
-            line-height: 22px;
+            font-size: 1rem;
+            line-height: 1.375rem;
         }
     }
 </style>

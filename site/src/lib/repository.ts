@@ -12,8 +12,9 @@ if (!parts) {
     throw new Error('The repository address has no owner and name. Set GITHUB_REPOSITORY to "owner/name".');
 }
 
-export const owner = parts[1].toLowerCase();
-export const name = parts[2];
+export const [, owner, name] = parts;
 
-/** The tree that the site describes: the M3 tag. */
-export const sourceUrl = `https://github.com/${parts[1]}/${name}/tree/m3`;
+/** The state of the radio that the site describes. Its tag has the same name in small letters. */
+export const checkpoint = 'M3';
+
+export const sourceUrl = `https://github.com/${owner}/${name}/tree/${checkpoint.toLowerCase()}`;

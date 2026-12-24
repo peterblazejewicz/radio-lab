@@ -1,0 +1,17 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+---
+
+<script>
+    // The browser always scrolls to the target of a link. When the entry is already visible, a scroll margin equal to
+    // its present distance from the top makes that scroll end where it starts, so the page stays still.
+    for (const entry of document.querySelectorAll<HTMLElement>('.pin-target')) {
+        for (const pin of document.querySelectorAll(`a[href="#${entry.id}"]`)) {
+            pin.addEventListener('click', () => {
+                const { top, bottom } = entry.getBoundingClientRect();
+                entry.style.scrollMarginTop = top >= 0 && bottom <= innerHeight ? `${top}px` : '';
+            });
+        }
+    }
+</script>

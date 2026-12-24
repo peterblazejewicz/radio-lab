@@ -1,0 +1,30 @@
+// Inside LabRadio.Director.Host: sole component opening the USB speakerphone.
+internal sealed class PlayoutService : BackgroundService
+{
+    private readonly Channel<string> _programmes =
+        Channel.CreateUnbounded<string>(new() { SingleReader = true });
+
+    public override Task StartAsync(CancellationToken ct)
+    {
+        IReadOnlySet<string> terminal = _reader.TerminalProgrammes();
+        // Recover non-terminal orders
+        _adopted = [.. _store.ProgrammeIds().Where(id => !terminal.Contains(id))];
+        if (_adopted.Count == 0) _gate.Release();
+        return base.StartAsync(ct);
+    }
+
+    // Per unit: probe sink (SilenceWav), check hard out on monotonic IdleGapLimit clock
+    if (skip is null && !Fits(unit)) skip = AsRunReason.HardOut;
+    // PwPlayPlayer: pw-play --target <sink> -P { node.dont-reconnect = true } --volume <gain>
+    bool played = await _player.PlayAsync(path, entry.Seconds,
+        Math.Pow(10, entry.GainDb / 20), leadIn, ct);
+    if (!played && entry.Kind == EntryKind.Link)
+    {
+        await RecordAsync([entry], AsRunOutcome.Failed, AsRunReason.PlayerFailed);
+        continue; // a failed spoken link never skips its unit
+    }
+
+    // Role 11: single-writer as-run.jsonl (one record per entry, or one programme skip)
+    await _asRun.RecordEntryAsync(_order, entry, AsRunOutcome.Played, null,
+        CancellationToken.None);
+}

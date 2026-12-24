@@ -1,0 +1,30 @@
+// Shift news fallback: last stamped bulletin (≤48 h) or omit fresh news.
+internal sealed class LastGoodBulletinStore(
+    StateRootPaths paths,
+    IOptions<DirectorSettings> director,
+    ILogger<LastGoodBulletinStore> logger)
+{
+    public static readonly TimeSpan MaxAge = TimeSpan.FromHours(48);
+
+    public async Task<SegmentResult> ResolveAsync(
+        SegmentReason freshFailureReason, DateTimeOffset now,
+        CancellationToken ct)
+    {
+        LastGoodBulletin? bulletin = await ReadAsync(ct);
+        if (bulletin is not null
+            && now - bulletin.BuildTime <= MaxAge
+            && bulletin.Entries.All(HasValidWav)      // audio/ + valid RIFF
+            && AllEntriesAllowed(bulletin.Entries))  // (0 s, segment limit]
+        {
+            return new SegmentResult(
+                SegmentKind.News, SegmentStatus.Fallback,
+                freshFailureReason, bulletin.Entries); // keeps own DateLine
+        }
+
+        return new SegmentResult(
+            SegmentKind.News, SegmentStatus.Omitted, freshFailureReason, []);
+    }
+}
+
+// RunningOrderExecutor: if all 3 segments fail, programme ends with
+// AsRunReason.ContentOmitted (air or silence). Dynamic AddSwitch is M5.

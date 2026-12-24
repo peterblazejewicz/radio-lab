@@ -11,7 +11,6 @@ facts:
   - Live in M3
   - Apache-2.0 · Zero LLM
 portrait:
-  image: ../../assets/roles/02.webp
   alt: Copytaster at the tape machines, 1940s
   caption: The Copytaster at the head of the tape machines, filing torn agency tape into trays beside the spike.
 lede: Sorts incoming tape. Spikes noise, writes zero prose.
@@ -23,24 +22,29 @@ ledger:
   - title: Sorts incoming agency tape
     detail: Walks FeedListSettings (Mainichi → nippon.com)
     match: foreach ((FeedDefinition feed
-    spot: [47.2, 80.0]
-    label: [41.7, 100]
+    pin:
+      spot: [47.2, 80.0]
+      label: [41.7, 100]
   - title: Merges versions, spikes the noise
     detail: IsWireCopy() + AiredItemIds() + MaxItemAge
     match: IsWireCopy(i, ownCredit)
-    spot: [80.6, 78.3]
-    label: [100, 78.3]
+    pin:
+      spot: [80.6, 78.3]
+      label: [100, 78.3]
   - title: 'Silent machine: on to the next agency'
     detail: Stopped host (403/451) skipped to the fallback feed
     match: StopReason is not null
-    spot: [17.2, 31.9]
-    label: [0, 16.7]
+    pin:
+      spot: [17.2, 31.9]
+      label: [0, 16.7]
   - title: Writes zero prose; caps the tray
     detail: Zero LLM; passes ≤8 items to NewsExecutor
     match: .Take(MaxItems)
-    spot: [17.2, 90.3]
-    label: [12.2, 100]
+    pin:
+      spot: [17.2, 90.3]
+      label: [12.2, 100]
 listing:
   title: SelectExecutor Sorts the Tape
   intro: 'First filter: walks the feeds in order, drops wire copy, passes at most 8 items.'
-  file: src/LabRadio.Director.Host/Workflow/SelectExecutor.cs
+  files:
+    - src/LabRadio.Director.Host/Workflow/SelectExecutor.cs

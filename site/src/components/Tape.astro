@@ -5,7 +5,8 @@
 import { tapeColumns } from '../lib/tape.ts';
 
 interface Props {
-    number: number;
+    /** The role number, which the tape shows as a picture before the text. */
+    number?: number;
     text: string;
     minColumns: number;
 }
@@ -39,7 +40,6 @@ const feed = columns.map((_, index) => circle(centre(index), 37.5, 1.8));
     svg {
         display: block;
         width: 100%;
-        height: auto;
         overflow: visible;
         font-family: var(--mono);
     }

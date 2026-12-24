@@ -1,0 +1,333 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import FloorPlanDrawing from '../components/FloorPlanDrawing.astro';
+import FloorPlanMap from '../components/FloorPlanMap.astro';
+import FloorPlanRoom from '../components/FloorPlanRoom.astro';
+import FloorPlanSteps from '../components/FloorPlanSteps.astro';
+import Footer from '../components/Footer.astro';
+import Masthead from '../components/Masthead.astro';
+import Bulletin from '../layouts/Bulletin.astro';
+import { gridColumns, gridRows, percent } from '../lib/building.ts';
+import { deskOf } from '../lib/desks.ts';
+import {
+    boxes, facts, headline, intro, legend, linesLegend, outsideNote, rooms, steps, stepsHint, titles,
+} from '../lib/floor-plan.ts';
+import { pageUrl } from '../lib/links.ts';
+import { floorPlan } from '../lib/pages.ts';
+
+const firstDesk = deskOf(1);
+---
+
+<Bulletin page={floorPlan} wideFrom={1280}>
+    <Masthead
+        slot="masthead"
+        current="floor-plan"
+        inside={{
+            issue: 'Supplement',
+            boxes: [
+                { title: 'Supplement', note: 'The ground floor, explained' },
+                { title: 'Eleven Roles', note: 'Drawn as one building' },
+            ],
+            facts,
+        }}
+    />
+    <h1>{headline}</h1>
+    <p class="intro">
+        {intro}
+        <span class="wide-only scripted">{stepsHint}</span>
+    </p>
+    <p class="hint below-wide">
+        The map stays with you<span class="scripted"> and marks the room you are in</span>. Tap a room to go there.
+        The red rooms run as a separate process.
+    </p>
+    <FloorPlanSteps />
+    <div class="plan" data-plan style={{ '--columns': gridColumns, '--rows': gridRows }}>
+        <FloorPlanMap />
+        <div class="walls wide-only"></div>
+        <FloorPlanDrawing />
+        {rooms.map((room) => <FloorPlanRoom room={room} />)}
+        <ul class="boxes wide-only" aria-label={titles.outside}>
+            {boxes.map(({ id, name, short, x, width, above }) => (
+                <li class:list={{ above }} data-spot={id} style={{ '--x': percent(x), '--width': percent(width) }}>
+                    <strong>{name}</strong>
+                    <p>{short}</p>
+                </li>
+            ))}
+        </ul>
+    </div>
+    <p class="legend">
+        <span class="wide-only">{linesLegend}</span>
+        {legend}
+    </p>
+    <section class="below-wide">
+        <div class="section-heading">
+            <h2>{titles.steps}</h2>
+        </div>
+        <ol>
+            {steps.map(({ long }, index) => (
+                <li>
+                    <span class="number">{index + 1}</span>
+                    {long}
+                </li>
+            ))}
+        </ol>
+    </section>
+    <section class="below-wide">
+        <div class="section-heading">
+            <h2>{titles.outside}</h2>
+            <p>{outsideNote}</p>
+        </div>
+        <ul class="connections">
+            {boxes.map(({ longName, long }) => (
+                <li>
+                    <details>
+                        <summary>{longName}</summary>
+                        <p>{long}</p>
+                    </details>
+                </li>
+            ))}
+        </ul>
+    </section>
+    <nav class="link-bar wide-only" aria-label="Previous and next page">
+        <a href={pageUrl('')}><span aria-hidden="true">←</span> Front page</a>
+        <a href={pageUrl(firstDesk.path)}>
+            Start in room 1, {firstDesk.name} <span aria-hidden="true">→</span>
+        </a>
+    </nav>
+    <div slot="footer" class="footer">
+        <Footer><span class="wide-only">The ground floor of </span></Footer>
+    </div>
+    <script>
+        // From the tablet width there is room to show every entry open.
+        const tablet = matchMedia('(width >= 740px)');
+        const open = () => {
+            for (const entry of document.querySelectorAll('details')) {
+                entry.open = tablet.matches;
+            }
+        };
+        tablet.addEventListener('change', open);
+        open();
+    </script>
+</Bulletin>
+
+<style>
+    h1 {
+        font-size: min(62px, 19cqi);
+        line-height: 0.95;
+        text-align: center;
+        text-wrap: balance;
+    }
+
+    .intro {
+        font: 500 1.1875rem/1.6875rem var(--sans);
+        text-align: center;
+        text-wrap: balance;
+    }
+
+    .hint {
+        font: italic 1rem/1.4375rem var(--serif);
+        text-align: center;
+        color: var(--muted);
+    }
+
+    @media (scripting: none) {
+        .scripted {
+            display: none;
+        }
+    }
+
+    /* The map or the bar of steps stays at the top of the screen, but not on a low one. A room that a link opens stops
+       at `--below-bar`, which is their height and a little space. */
+    .plan {
+        --map-height: 169px;
+        --below-bar: 12px;
+    }
+
+    @media (height >= 480px) {
+        .plan {
+            --below-bar: calc(var(--map-height) + 15px);
+        }
+
+        @container frame (width >= 1100px) {
+            /* The bar is highest at the first wide width, where the text of a step takes five lines. */
+            .plan {
+                --steps-height: 136px;
+                --below-bar: calc(var(--steps-height) + 34px);
+                scroll-margin-top: var(--steps-height);
+            }
+        }
+    }
+
+    .legend {
+        font: italic 1.0625rem/1.5625rem var(--serif);
+        text-align: center;
+        color: var(--muted);
+    }
+
+    section {
+        display: grid;
+        gap: inherit;
+    }
+
+    ol,
+    .connections {
+        display: grid;
+        column-gap: 28px;
+    }
+
+    ol li {
+        display: grid;
+        grid-template-columns: 34px minmax(0, 1fr);
+        gap: 8px;
+        padding: 10px 0;
+        border-top: 1px solid var(--ink);
+        font: 1.0625rem/1.5rem var(--serif);
+    }
+
+    .number {
+        font: 36px/34px var(--headline);
+        color: var(--red);
+    }
+
+    .connections li {
+        border-top: 1px solid var(--ink);
+    }
+
+    summary {
+        padding: 12px 0;
+        font: 600 1.0625rem/1.4375rem var(--sans);
+        cursor: pointer;
+    }
+
+    details p {
+        padding: 0 0 14px 18px;
+        font: 1rem/1.4375rem var(--serif);
+        color: var(--muted);
+        overflow-wrap: anywhere;
+    }
+
+    @media (width >= 740px) {
+        h1 {
+            font-size: 118px;
+        }
+
+        .plan {
+            --map-height: 211px;
+        }
+
+        .intro {
+            font-size: 1.4375rem;
+            line-height: 1.9375rem;
+        }
+
+        ol,
+        .connections {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        /* The marker hangs in the margin, so that the title and the text stand on one edge. */
+        summary {
+            padding-bottom: 0;
+            list-style-position: outside;
+        }
+
+        details p {
+            padding: 0 0 12px;
+        }
+    }
+
+    @container frame (width >= 1100px) {
+        h1 {
+            margin-top: 10px;
+            font-size: 136px;
+            line-height: 124px;
+        }
+
+        .intro {
+            margin-top: 4px;
+            font-size: 1.3125rem;
+            line-height: 1.75rem;
+        }
+
+        .plan {
+            position: relative; /* also for the `offsetTop` of the rooms in FloorPlanSteps.astro */
+            display: grid;
+            grid-template: var(--rows) / var(--columns);
+        }
+
+        .walls {
+            grid-area: 3 / 1 / -3 / -1;
+            border: 6px double var(--ink);
+            background: var(--building);
+        }
+
+        /* The boxes are cells of the plan itself, so that each row of boxes grows with its text: the first row and the
+           last. */
+        .boxes {
+            display: contents;
+        }
+
+        .boxes li {
+            grid-area: -2 / 1 / auto / -1;
+            width: var(--width);
+            margin-left: var(--x);
+            padding: 12px 16px;
+            border: 1.5px solid var(--edge, var(--ink));
+            background: #e4dbc7;
+            font: 16px/21px var(--serif);
+            scroll-margin: var(--below-bar) 0 20px;
+        }
+
+        /* A box that is not at work in the chosen step fades, as a room does. */
+        .boxes .dimmed:not(:hover) {
+            --edge: var(--faded-edge);
+            color: var(--muted);
+        }
+
+        .boxes .above {
+            grid-row: 1;
+        }
+
+        strong {
+            display: block;
+            font: 600 18px/22px var(--sans);
+        }
+
+        .boxes p {
+            margin-top: 3px;
+        }
+
+        .legend {
+            margin-top: 18px;
+            line-height: 1.5rem;
+        }
+
+        .legend span {
+            display: block;
+            text-wrap: balance;
+        }
+
+        nav {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            margin-top: 22px;
+        }
+
+        nav a {
+            font: 600 19px/24px var(--sans);
+        }
+
+        /* The dark bar above takes the place of the rule. */
+        .footer :global(footer) {
+            border-top: 0;
+        }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .boxes li {
+            transition: 0.35s;
+            transition-property: color, border-color;
+        }
+    }
+</style>

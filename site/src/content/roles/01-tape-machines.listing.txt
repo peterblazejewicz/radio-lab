@@ -1,0 +1,29 @@
+// One loop per configured feed, fetching through its host's FetchEtiquette.
+internal sealed class FeedSourceService(…) : BackgroundService
+{
+    public static readonly TimeSpan MaxWait = TimeSpan.FromHours(24);
+
+    protected override Task ExecuteAsync(CancellationToken ct) =>
+        Task.WhenAll(feeds.Value.Feeds.Select(f =>
+            f.Role == FeedRole.News ? RunAsync(f, ct) : RunPodcastAsync(f, ct)));
+
+    private async Task RunAsync(FeedDefinition feed, CancellationToken ct)
+    {
+        FetchEtiquette etiquette = providers.For(feed.Url.Host);
+        while (true)
+        {
+            FeedFetch fetch = await etiquette.FetchFeedAsync(
+                feed, DateTimeOffset.MaxValue, ct);
+            if (fetch.Kind == FeedFetchKind.Stopped) return; // 403/451 stops 1 host
+            if (fetch.Document is { } doc)
+                await items.MergeAsync(feed.Id, doc.Items, ct); // raw intake
+            await WaitUntilAsync(fetch.NextFetchAt, ct); // step ≤ MaxWait (24 h)
+        }
+    }
+
+    // RunPodcastAsync: once per programme day before preparationStart,
+    // merges episodes into EpisodeStore; skips day if window already passed.
+}
+
+// FetchEtiquetteRegistry: one gate, state file, daily cap & backoff per host.
+public FetchEtiquette For(string host) => _providers[host];

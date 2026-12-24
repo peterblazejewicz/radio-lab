@@ -1,0 +1,30 @@
+// The only LLM agent in v1: in-process ChatClientAgent against CUDA llama-server.
+internal sealed class WriterAgent
+{
+    public const string AgentName = "labradio.writer";
+    public const long Seed = 42;
+    public const float Temperature = 0;
+
+    IChatClient chat = _settings.Mode == WriterSettings.ReplayMode
+        ? new ReplayChatClient(corpus, _promptHash, _settings.ModelFile)
+        : new RecordingChatClient(adapter, corpus, _promptHash, _settings.ModelFile, time);
+    _agent = new ChatClientAgent(chat, instructions: prompt.Instructions, name: AgentName)
+        .AsBuilder().UseOpenTelemetry().Build();
+
+    private async Task<WriterReply> CallAsync(WriterInput input, CancellationToken ct)
+    {
+        var opts = new ChatClientAgentRunOptions(new ChatOptions {
+            Temperature = Temperature, Seed = Seed,
+            MaxOutputTokens = _settings.MaxOutputTokens
+        });
+        using var callTimeout = new CancellationTokenSource(_settings.CallTimeout, _time);
+        using var bounded =
+            CancellationTokenSource.CreateLinkedTokenSource(ct, callTimeout.Token);
+        // session: null gives every item a fresh context (zero cross-item memory).
+        AgentResponse resp = await _agent.RunAsync(
+            input.UserMessage, session: null, opts, bounded.Token);
+        if (ReasoningCheck.HasReasoning(resp))
+            return WriterReply.Failed(WriterError.Reasoning, resp.FinishReason?.Value);
+        return new WriterReply(WriterReplyStatus.Ok, resp.Text, null, resp.FinishReason?.Value);
+    }
+}

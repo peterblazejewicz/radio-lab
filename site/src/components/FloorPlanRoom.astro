@@ -1,0 +1,378 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { Image } from 'astro:assets';
+import { edgesOf, gridArea } from '../lib/building.ts';
+import { deskOf } from '../lib/desks.ts';
+import type { Room } from '../lib/floor-plan.ts';
+import { pageUrl } from '../lib/links.ts';
+import { pictureOf } from '../lib/pictures.ts';
+
+interface Props {
+    room: Room;
+}
+
+const { room } = Astro.props;
+const { number, name, longName, remark, code, moreCode, short, long, caption, focus, ownProcess, arrival } = room;
+const desk = deskOf(number);
+
+// On the wide plan the square picture covers its frame: 216 px wide, and as high as the text of the room leaves it.
+// The text takes 160 px or more of a high room.
+const { top, bottom } = edgesOf(room);
+const pictureSize = Math.max(216, bottom - top - 160);
+---
+
+{arrival?.note && <p class="note spoken-on-wide">{arrival.note}</p>}
+<div class:list={['stop', arrival?.branch && ['branch', arrival.branch]]}>
+    {arrival && (
+        <p class="arrival spoken-on-wide">
+            {!arrival.branch && (
+                <svg width="14" height="56" aria-hidden="true">
+                    <path d="M6 0h2v44h5l-6 12-6-12h5z" />
+                </svg>
+            )}
+            {arrival.text}
+        </p>
+    )}
+    <article
+        id={`room-${number}`}
+        class:list={{ own: ownProcess }}
+        data-spot={number}
+        style={{ '--grid-area': gridArea(room), '--focus': focus }}
+    >
+        <div class="picture">
+            <Image
+                src={pictureOf(number)}
+                alt=""
+                widths={[240, 360, 540, 720]}
+                sizes={`(width >= 1280px) ${pictureSize}px, (width >= 740px) 216px, min(100vw - 62px, 578px)`}
+                style={{ viewTransitionName: `desk-${number}` }}
+                priority={number === 1}
+            />
+            {caption && <p class="caption">{caption}</p>}
+        </div>
+        <div class="text">
+            <div class="heading">
+                <span class="disc">{number}</span>
+                <h2>
+                    <a href={pageUrl(desk.path)}>
+                        {longName ? (
+                            <Fragment>
+                                <span class="wide-only">{name}</span>
+                                <span class="below-wide">{longName}</span>
+                            </Fragment>
+                        ) : (
+                            name
+                        )}
+                    </a>
+                </h2>
+            </div>
+            <p class="role">
+                <span class="below-wide">Role {number} ·</span>
+                {room.role ?? desk.name}
+                {remark && <span class="spoken-on-wide">· {remark}</span>}
+            </p>
+            <p class="code">
+                {code}
+                {moreCode && <span class="below-wide">{moreCode}</span>}
+            </p>
+            <p class="wide-only">{short}</p>
+            <p class="below-wide">{long}</p>
+        </div>
+    </article>
+</div>
+
+<style>
+    article {
+        position: relative;
+        display: grid;
+        gap: 12px;
+        padding: 12px;
+        background: var(--card);
+        border: 3px double var(--edge, var(--ink));
+    }
+
+    /* A room that a link opens stops below what stays at the top of the screen. */
+    article,
+    a {
+        scroll-margin: var(--below-bar) 0 20px;
+    }
+
+    img {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 3 / 2;
+        object-fit: cover;
+        object-position: 50% 30%;
+        border: 1px solid var(--ink);
+    }
+
+    .caption {
+        margin-top: 6px;
+        font: italic 0.9375rem/1.3125rem var(--serif);
+        color: var(--muted);
+    }
+
+    .text {
+        display: grid;
+        align-content: start;
+        gap: 5px;
+        min-width: 0;
+        font: 1.0625rem/1.5625rem var(--serif);
+        overflow-wrap: anywhere;
+    }
+
+    .heading {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .disc {
+        --size: 36px;
+
+        flex: none;
+        font-size: 16px;
+    }
+
+    h2 {
+        font-size: 31px;
+        line-height: 32px;
+    }
+
+    .role {
+        font: 600 0.9375rem/1.25rem var(--sans);
+        color: var(--red);
+    }
+
+    .code {
+        font: 700 0.9375rem/1.25rem var(--mono);
+    }
+
+    @media (width >= 740px) {
+        article {
+            grid-template-columns: 216px minmax(0, 1fr);
+            gap: 18px;
+        }
+
+        img {
+            aspect-ratio: 1;
+        }
+
+        h2 {
+            font-size: 36px;
+            line-height: 37px;
+        }
+    }
+
+    /* Below wide the copy goes down one line: an arrow leads to the next room, a branch stands beside the line. */
+    @container frame (width < 1100px) {
+        .stop,
+        .note {
+            --line: 26px;
+        }
+
+        .own {
+            border: 2px dashed var(--red);
+        }
+
+        /* The link also covers the picture. */
+        a::after {
+            content: '';
+            position: absolute;
+            inset: 12px 12px auto;
+            aspect-ratio: 3 / 2;
+        }
+
+        .arrival {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding-left: calc(var(--line) - 6px);
+            font: italic 1.0625rem/1.375rem var(--serif);
+            color: var(--muted);
+        }
+
+        svg {
+            flex: none;
+            fill: var(--ink);
+        }
+
+        .branch,
+        .note {
+            position: relative;
+            padding: 22px 0 0 calc(var(--line) + 14px);
+        }
+
+        .branch::before,
+        .note::before {
+            content: '';
+            position: absolute;
+            inset: 0 auto 0 var(--line);
+            border-left: 2px solid var(--ink);
+        }
+
+        .branch::after {
+            content: '';
+            position: absolute;
+            left: var(--line);
+            top: 34px;
+            width: 16px;
+            border-top: 2px solid var(--ink);
+        }
+
+        .dashed::after {
+            border-top-style: dashed;
+        }
+
+        .branch .arrival {
+            padding: 0 0 6px 8px;
+        }
+
+        .note {
+            padding: 26px 0 0 calc(var(--line) + 22px);
+            font: 600 1.0625rem/1.5rem var(--sans);
+        }
+    }
+
+    /* The reader's system does not set the colour of the arrows. */
+    @media (forced-colors: active) {
+        svg {
+            fill: CanvasText;
+        }
+    }
+
+    @media (width >= 740px) {
+        @container frame (width < 1100px) {
+            .stop,
+            .note {
+                --line: 58px;
+            }
+
+            a::after {
+                right: auto;
+                width: 216px;
+                aspect-ratio: 1;
+            }
+        }
+    }
+
+    /* On a wide screen a room is a cell of the building's grid, and its picture takes the height that is left. The
+       text must fit the cell, so it is in px. */
+    @container frame (width >= 1100px) {
+        .stop,
+        .text,
+        .heading {
+            display: contents;
+        }
+
+        article {
+            grid-area: var(--grid-area);
+            align-self: start;
+            min-height: 100%; /* grows when a reader sets wider text */
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            padding: 9px;
+            box-shadow: 3px 3px 0 color-mix(in srgb, var(--ink) 12%, transparent);
+        }
+
+        .text {
+            font-size: 16px;
+            line-height: 20.5px;
+        }
+
+        .picture {
+            flex: 1 1 0;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        img {
+            flex: 1 1 0;
+            min-height: 0;
+            object-position: 50% var(--focus);
+        }
+
+        .caption {
+            margin: 0;
+            font-size: 15px;
+            line-height: 17px;
+        }
+
+        .disc {
+            position: absolute;
+            left: -17px;
+            top: -17px;
+        }
+
+        h2 {
+            margin-top: 3px;
+            font-size: 27px;
+            line-height: 28px;
+        }
+
+        .role {
+            font-size: 15px;
+            line-height: 18px;
+        }
+
+        .code {
+            order: 1;
+            font: 13px/16px var(--mono);
+            color: var(--muted);
+        }
+
+        /* The whole room is the link. */
+        a {
+            text-decoration: none;
+        }
+
+        a:focus-visible {
+            outline: 0;
+        }
+
+        a::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+        }
+
+        a:focus-visible::after {
+            outline: var(--focus-ring);
+            outline-offset: 2px;
+        }
+
+        /* A room that is not at work in the chosen step fades. Its text stays readable, because the room is still a
+           link, and the room comes back under the pointer and for the keyboard. */
+        .dimmed:not(:hover, :focus-within) {
+            --edge: var(--faded-edge);
+            color: var(--muted);
+
+            img {
+                opacity: 0.22;
+            }
+
+            .disc {
+                background: var(--muted);
+            }
+
+            .role {
+                color: inherit;
+            }
+        }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        article,
+        img,
+        .disc {
+            transition: 0.35s;
+            transition-property: opacity, color, background-color, border-color;
+        }
+    }
+</style>

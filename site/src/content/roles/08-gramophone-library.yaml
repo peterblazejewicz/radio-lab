@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+
+headline: Library Catalogues Every Disc
+room: Recorded Programmes · 1940s
+component: Fan-out Branches
+componentNote: Pairs and podcast
+facts:
+  - Recorded Programmes & Gramophone Library
+  - MAF .NET 1.29.0 · Fan-out
+  - Live in M3
+  - Apache-2.0 · Pairs + Podcast
+portrait:
+  alt: Gramophone Library with catalogue drawer and turntables, 1940s
+  caption: 'The Gramophone Library: shelves of numbered sleeves, a card-catalogue drawer and twin turntables.'
+lede: Catalogued with duration and credit. Never uncredited.
+story: >-
+  By 1945 the Gramophone Library held about 200,000 records and a 700,000-card catalogue. In radio-lab, Tatoeba pairs
+  are prepared offline with FFmpeg loudness normalisation, and podcast episodes air whole and unmodified under today’s
+  licences.
+ledger:
+  - title: '700,000-card catalogue and credits'
+    detail: PairRecord (pool.jsonl) & EpisodeRecord
+    match: EpisodeChoice.Choose
+    pin:
+      spot: [25.6, 83.3]
+      label: [25, 100]
+  - title: Prepared recordings and transfers
+    detail: LabRadio.Pairs.Import (FFmpeg loudness WAV)
+    match: Branch A — PairsExecutor
+    pin:
+      spot: [70.0, 22.2]
+      label: [69.4, 0]
+  - title: A missing or damaged disc is left out
+    detail: FitAllowance + libsndfile decode, or Omitted
+    match: SegmentReason.EpisodeTooLong
+  - title: Parallel library requests
+    detail: AddFanOutEdge(news, [pairs, podcast])
+    note: Wired on Role 06
+    pin:
+      spot: [81.1, 74.4]
+      label: [100, 74.4]
+listing:
+  title: Pairs and Podcast Fan Out
+  intro: 'Two parallel branches after news: Tatoeba pairs and one podcast episode.'
+  files:
+    - PairsExecutor.cs
+    - PodcastCandidateExecutor.cs

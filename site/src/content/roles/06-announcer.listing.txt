@@ -1,0 +1,29 @@
+// Collects News, Pairs & Podcast results, adds ident/links/sign-off, writes RunningOrder.
+internal sealed class RunningOrderExecutor
+    : StatefulExecutor<Slots, SegmentResult>(id, () => Slots.Empty,
+        outputTypes: [typeof(ProgrammeOutcome)])
+{
+    public const string Ident = "This is Lab Radio calling, read by Kokoro, a synthetic voice.";
+    public const string SignOff = "This is Lab Radio. That is the end of today's programme.";
+
+    public override async ValueTask HandleAsync(SegmentResult msg, IWorkflowContext ctx,
+        CancellationToken ct)
+    {
+        Slots slots = await ReadStateAsync(ctx, skipCache: false, ct);
+        if (slots.Fill(msg) is not { } filled) return;
+        await QueueStateUpdateAsync(filled, ctx, ct);
+        if (filled.IsFull) await ctx.YieldOutputAsync(await BuildAsync(filled, ctx, ct), ct);
+    }
+
+    // BuildAsync: ContentOmitted if all 3 omitted; else Ident, spoken links & atomic units:
+    var pairsUnit = pairCount > 0
+        ? await WithLinkAsync(PairsLink(pairCount), pairs.Entries, …) : pairs.Entries;
+    var podcastUnit = podcast.Entries.Count > 0
+        ? await WithLinkAsync(PodcastLink(), podcast.Entries, …) : podcast.Entries;
+    await store.WriteAsync(new RunningOrder(id, startAt, hardOutAt, entries), ct);
+}
+
+// Wired in ProgrammeWorkflow.Build: fan-out to branches, fan-in barrier back here:
+new WorkflowBuilder(select).AddEdge(select, news)
+    .AddFanOutEdge(news, [pairs, podcast]).AddEdge(news, runningOrder)
+    .AddFanInBarrierEdge([pairs, podcast], runningOrder).WithOpenTelemetry().Build();

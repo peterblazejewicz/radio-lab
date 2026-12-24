@@ -1,0 +1,30 @@
+// Rule order: month_day, dollars/yen, ordinal, decimal_year; pure & invariant.
+internal static partial class SpokenForm
+{
+    public static string Expand(string text, out string? failedRule)
+    {
+        string spoken = WrittenForm().Replace(text, m => RuleOf(m) switch
+        {
+            MonthDayRule => MonthName(m.Groups["month"].Value),
+            OrdinalRule  => Ordinal(m),
+            YearRule     => Year(int.Parse(m.Groups["year"].ValueSpan,
+                                CultureInfo.InvariantCulture)),
+            _            => Money(m), // verifies ReadsBack() amount invariant
+        });
+        failedRule = null; return spoken; // returns original text on rule error
+    }
+}
+
+// 3-rule check: (1) allow-list, (2) per-word IPA, (3) every cp in TokenMap.
+internal sealed class WordCheck(
+    Func<string, IReadOnlyList<string>> phonemize, TokenMap tokens)
+{
+    public bool TryPhonemize(string text, out int[][]? phonemes,
+                             out string? failedWord)
+    {
+        int? missing = sentences.SelectMany(s => s)
+            .Where(cp => !tokens.Contains(cp)).Cast<int?>().FirstOrDefault();
+        if (missing is int codepoint) { /* resolve failedWord or U+XXXX */ return false; }
+        phonemes = sentences; return true; // PiperFrontEnd ("en-us")
+    }
+}

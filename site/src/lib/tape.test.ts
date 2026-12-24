@@ -22,7 +22,7 @@ function read(columns: TapeColumn[]): string {
 
 const printed = (columns: TapeColumn[]): string => columns.map((column) => column.letter ?? '').join('');
 
-/** Role, desk, file, then the tapes of the design: wide (desk and file) and phone (file). */
+/** Role, desk and file, then the two tapes, read column by column: wide (desk and file) and phone (file). */
 const roles: [number, string, string, string, string][] = [
     [1, 'TAPE MACHINES', 'FEEDSOURCESERVICE.CS',
         '∅∅CZZC∅L[LTRS]T∅∅∅[LTRS]TAPE MACHINES FEEDSOURCESERVICE[FIGS].[LTRS]CS∅∅∅∅∅∅',
@@ -60,7 +60,7 @@ const roles: [number, string, string, string, string][] = [
 ];
 
 for (const [number, desk, file, wide, phone] of roles) {
-    test(`the tape of role ${number} is punched as in the design`, () => {
+    test(`the tape of role ${number} has the picture of its number, the text and blank tape`, () => {
         // Arrange
         const long = `${desk} ${file}`;
 
@@ -75,6 +75,22 @@ for (const [number, desk, file, wide, phone] of roles) {
         assert.equal(printed(phoneTape), file);
     });
 }
+
+test('a tape without a role number starts with the text', () => {
+    // Arrange
+    const wide = 'THIS IS LAB RADIO CALLING, READ BY KOKORO';
+    const phone = 'THIS IS LAB RADIO CALLING';
+
+    // Act
+    const wideTape = tapeColumns(undefined, wide, 0);
+    const phoneTape = tapeColumns(undefined, phone, 0);
+
+    // Assert
+    assert.equal(read(wideTape), '∅∅[LTRS]THIS IS LAB RADIO CALLING[FIGS], [LTRS]READ BY KOKORO∅∅');
+    assert.equal(read(phoneTape), '∅∅[LTRS]THIS IS LAB RADIO CALLING∅∅');
+    assert.equal(printed(wideTape), 'THISISLABRADIOCALLING,READBYKOKORO');
+    assert.equal(printed(phoneTape), 'THISISLABRADIOCALLING');
+});
 
 test('a letter is printed above the column that punches it', () => {
     // Arrange

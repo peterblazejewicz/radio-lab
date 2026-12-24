@@ -3,89 +3,106 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { GetStaticPaths } from 'astro';
-import { getCollection } from 'astro:content';
 import DeskNav from '../../components/DeskNav.astro';
+import Footer from '../../components/Footer.astro';
 import Ledger from '../../components/Ledger.astro';
 import Listing from '../../components/Listing.astro';
 import Masthead from '../../components/Masthead.astro';
 import Portrait from '../../components/Portrait.astro';
 import Bulletin from '../../layouts/Bulletin.astro';
-import { desks } from '../../lib/desks.ts';
-import { lineOf } from '../../lib/listing.ts';
-import { sourceUrl } from '../../lib/repository.ts';
+import { titleOf, twoDigits } from '../../lib/desks.ts';
+import { rolePage } from '../../lib/pages.ts';
+import { getRoles } from '../../lib/roles.ts';
 
 export const getStaticPaths = (async () =>
-    (await getCollection('roles')).map(({ id, data }) => ({ params: { id }, props: { role: data } }))
+    (await getRoles()).map((role) => ({ params: { id: role.id }, props: role }))
 ) satisfies GetStaticPaths;
 
-const listings = import.meta.glob<string>('../../content/roles/*.listing.txt', {
-    query: '?raw',
-    import: 'default',
-    eager: true,
-});
-
-const { id } = Astro.params;
-const { role } = Astro.props;
-
-const position = desks.findIndex((desk) => desk.id === id);
-const code = listings[`../../content/roles/${id}.listing.txt`];
-if (position < 0 || code === undefined) {
-    throw new Error(`The role ${id} needs a desk in src/lib/desks.ts and a file ${id}.listing.txt beside its content.`);
-}
-
-const number = position + 1;
-const paddedNumber = String(number).padStart(2, '0');
-const { name } = desks[position];
-const lines = role.ledger.map(({ match }) => lineOf(code, match));
-if (new Set(lines).size < lines.length) {
-    throw new Error(`Two ledger entries of ${id} are on one line of the listing, which has room for one letter.`);
-}
+const role = Astro.props;
+const { number, name, portrait, ledger, listing } = role;
+const printedNumber = twoDigits(number);
+/** The headline in parts. A word with a hyphen is a part of its own, because it must not break at the hyphen. */
+const headlineParts = role.headline.split(/(\S+-\S+)/);
 ---
 
-<Bulletin title={`Role ${paddedNumber} · ${name}`}>
-    <Masthead slot="masthead" number={number} role={role} />
-    <div class="headline">
-        <span class="number" aria-hidden="true">{paddedNumber}</span>
-        <h1>{role.headline}</h1>
-    </div>
-    <div class="columns">
-        <section class="portrait">
-            <Portrait portrait={role.portrait} ledger={role.ledger} />
-            <p class="lede">{role.lede}</p>
-            <p class="story">{role.story}</p>
-        </section>
-        <div class="ledger">
-            <Ledger ledger={role.ledger} lines={lines} code={code} />
+<Bulletin page={rolePage(role)} wideFrom={1440}>
+    <Masthead
+        slot="masthead"
+        inside={{
+            issue: `No. ${printedNumber}`,
+            boxes: [
+                { title: `Role ${printedNumber}`, note: role.room },
+                { title: role.component, note: role.componentNote, small: true },
+            ],
+            facts: role.facts,
+        }}
+    />
+    <article>
+        <header class="headline">
+            <span class="number" aria-hidden="true">{printedNumber}</span>
+            {/* The headline does not name the role. */}
+            <hgroup>
+                <p class="spoken">{titleOf(role)}</p>
+                <h1>
+                    {headlineParts.map((part) => part.includes('-') ? <span class="whole">{part}</span> : part)}
+                </h1>
+            </hgroup>
+        </header>
+        <div class="columns">
+            <div class="portrait">
+                <Portrait number={number} portrait={portrait} ledger={ledger} />
+                <p class="lede">{role.lede}</p>
+                <p class="story">{role.story}</p>
+            </div>
+            <div class="ledger">
+                <Ledger ledger={ledger} />
+            </div>
+            <div class="listing">
+                <Listing number={number} name={name} listing={listing} ledger={ledger} />
+            </div>
         </div>
-        <div class="listing">
-            <Listing number={number} name={name} listing={role.listing} code={code} lines={lines} />
-        </div>
+    </article>
+    <DeskNav desk={role} />
+    <div slot="footer" class="below-wide">
+        <Footer />
     </div>
-    <DeskNav number={number} />
-    <footer slot="footer" class="below-wide">
-        <span>Lab Radio as built at the M3 checkpoint.</span>
-        <a href={sourceUrl}>Source code on GitHub</a>
-    </footer>
 </Bulletin>
 
 <style>
+    article {
+        display: flex;
+        flex-direction: column;
+        gap: inherit;
+    }
+
+    /* The heading is placed in the box of the header, as if no group stood between them. */
+    hgroup {
+        display: contents;
+    }
+
     .headline {
         position: relative;
         display: flex;
         justify-content: flex-end;
         align-items: center;
-        /* Three lines of the headline, so that a shorter headline leaves room for the number. */
-        min-height: 148px;
+        /* Room for the number beside a headline of two lines. */
+        min-height: 136px;
     }
 
     .number {
+        --pitch: 7px;
+
         position: absolute;
         left: 0;
         top: 0;
-        font: min(190px, 48.8vw)/0.9 var(--headline);
+        font: min(190px, 53cqi)/0.9 var(--headline);
         color: transparent;
         -webkit-text-stroke: 2px var(--ink);
-        background-image: repeating-linear-gradient(90deg, rgb(26 24 20 / 0.5) 0 1.5px, transparent 1.5px 7px);
+        background-image: repeating-linear-gradient(
+            90deg,
+            color-mix(in srgb, var(--ink) 50%, transparent) 0 1.5px,
+            transparent 1.5px var(--pitch)
+        );
         background-clip: text;
         pointer-events: none;
     }
@@ -93,47 +110,40 @@ if (new Set(lines).size < lines.length) {
     h1 {
         width: 62%;
         min-width: min-content; /* a long word grows over the number, not out of the page */
-        font: 400 min(54px, 13.4vw)/0.95 var(--headline);
-        text-transform: uppercase;
+        font-size: min(54px, 14.6cqi);
+        line-height: 0.95;
         text-align: right;
+    }
+
+    /* A hyphenated word stays on one line. */
+    .whole {
+        white-space: nowrap;
     }
 
     .columns {
         display: grid;
-        grid-template-columns: minmax(0, 1fr);
         gap: 18px;
     }
 
     .lede {
         margin-top: 12px;
-        font: 600 20px/27px var(--sans);
+        font: 600 1.25rem/1.6875rem var(--sans);
     }
 
     .story {
         margin-top: 12px;
-        font: 18px/27px var(--serif);
+        font: 1.125rem/1.6875rem var(--serif);
     }
 
     .story::first-letter {
         float: left;
         padding: 4px 8px 0 0;
-        font: 68px/54px var(--headline);
-    }
-
-    footer {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        gap: 8px 24px;
-        padding-top: 12px;
-        border-top: 1px solid var(--ink);
-        font: italic 15px/22px var(--serif);
-        color: var(--muted);
+        font: 4.25rem/3.375rem var(--headline);
     }
 
     @media (width >= 740px) {
         .headline {
-            min-height: 294px;
+            min-height: 220px;
         }
 
         .number {
@@ -142,7 +152,7 @@ if (new Set(lines).size < lines.length) {
 
         h1 {
             width: 58%;
-            font-size: min(104px, 13.6vw);
+            font-size: min(104px, 14.9cqi);
             line-height: calc(98 / 104);
         }
 
@@ -156,11 +166,12 @@ if (new Set(lines).size < lines.length) {
         }
     }
 
-    @media (width >= 1440px) {
-        /* The side columns give way, so that the lines of the listing fit from the first wide width. */
+    @container frame (width >= 1100px) {
+        /* The side columns give way to the listing at the first wide widths. They have their smallest width when the
+           content is 1360 px wide, their largest at 1520 px, the full width of the page. */
         .headline,
         .columns {
-            --portrait-column: clamp(396px, 27.5vw, 440px);
+            --portrait-column: clamp(396px, 27.5cqi + 22px, 440px);
         }
 
         .headline {
@@ -170,11 +181,12 @@ if (new Set(lines).size < lines.length) {
         }
 
         .number {
+            --pitch: 8px;
+
             top: -31px;
             font-size: 440px;
             line-height: 420px;
             -webkit-text-stroke-width: 2.5px;
-            background-image: repeating-linear-gradient(90deg, rgb(26 24 20 / 0.5) 0 1.5px, transparent 1.5px 8px);
         }
 
         h1 {
@@ -188,7 +200,7 @@ if (new Set(lines).size < lines.length) {
         }
 
         .columns {
-            grid-template-columns: var(--portrait-column) minmax(0, 1fr) clamp(238px, 16.5vw, 264px);
+            grid-template-columns: var(--portrait-column) minmax(0, 1fr) clamp(238px, 16.25cqi + 17px, 264px);
             gap: 0;
             padding-top: 14px;
         }
@@ -216,21 +228,28 @@ if (new Set(lines).size < lines.length) {
 
         .lede {
             font-weight: 700;
-            font-size: 21px;
+            font-size: 1.3125rem;
             letter-spacing: 0.03em;
             text-transform: uppercase;
         }
 
         .story {
             margin-top: 8px;
-            font-size: 20px;
-            line-height: 31px;
+            font-size: 1.25rem;
+            line-height: 1.9375rem;
         }
 
         .story::first-letter {
             padding-top: 5px;
-            font-size: 78px;
-            line-height: 60px;
+            font-size: 4.875rem;
+            line-height: 3.75rem;
+        }
+    }
+
+    /* This mode puts a solid field behind the number, which would cover the header. */
+    @media (forced-colors: active) {
+        .number {
+            display: none;
         }
     }
 </style>

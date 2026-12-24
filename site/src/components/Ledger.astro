@@ -2,107 +2,51 @@
 // SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import type { CollectionEntry } from 'astro:content';
+import { ledgerHeading, type Role } from '../lib/roles.ts';
+import PinScroll from './PinScroll.astro';
 
 interface Props {
-    ledger: CollectionEntry<'roles'>['data']['ledger'];
-    /** The line of each entry in the listing, counted from 1. */
-    lines: number[];
-    code: string;
+    ledger: Role['ledger'];
 }
 
-const { ledger, lines, code } = Astro.props;
-const codeLines = code.split('\n');
+const { ledger } = Astro.props;
 ---
 
 <section>
-    <div class="heading">
-        <h2>The Newsroom Ledger</h2>
-        <p class="below-wide">What each letter means, then and now.</p>
+    <div class="section-heading">
+        <h2>{ledgerHeading.title}</h2>
+        <p class="below-wide">{ledgerHeading.hint}</p>
         <p class="wide-only">Shown and explained: lettered pins match the picture and the margin of the slip.</p>
     </div>
     <ol>
-        {ledger.map(({ title, detail }, index) => (
-            <li id={'ABCD'[index]}>
-                <span class="disc">{'ABCD'[index]}</span>
+        {ledger.map(({ letter, title, detail, pin, code, reference }) => (
+            <li id={letter} class="pin-target">
+                <span class:list={['disc', { unpictured: !pin }]}>{letter}</span>
                 <div class="entry">
                     <h3>{title}</h3>
                     <p>{detail}</p>
-                    <code class="below-wide">{codeLines[lines[index] - 1].trim()}</code>
-                    <p class="line wide-only">Line {lines[index]}</p>
+                    {code && <code class="below-wide">{code}</code>}
+                    <p class="line wide-only">{reference}</p>
                 </div>
             </li>
         ))}
     </ol>
 </section>
 
-<script>
-    // The browser always scrolls to the target of a link. When the entry is already visible, a scroll margin equal to
-    // its present distance from the top makes that scroll end where it starts, so the page stays still.
-    for (const entry of document.querySelectorAll<HTMLElement>('ol > li[id]')) {
-        for (const pin of document.querySelectorAll(`a[href="#${entry.id}"]`)) {
-            pin.addEventListener('click', () => {
-                const { top, bottom } = entry.getBoundingClientRect();
-                entry.style.scrollMarginTop = top >= 0 && bottom <= innerHeight ? `${top}px` : '';
-            });
-        }
-    }
-</script>
+<PinScroll />
 
 <style>
-    /* Not for the keyboard: a smooth scroll to the focused pin can still run when Enter follows the link,
-       and it would stop the jump. */
-    @media (prefers-reduced-motion: no-preference) {
-        :global(html:not(:has(:focus-visible))) {
-            scroll-behavior: smooth;
-        }
-    }
-
-    .heading {
-        display: grid;
-        gap: 4px;
-        border-top: 3px double var(--ink);
-        padding-top: 14px;
-    }
-
     h2 {
-        font: 400 38px/40px var(--headline);
-        text-transform: uppercase;
-    }
-
-    .heading p {
-        font: italic 17px/24px var(--serif);
-        color: var(--muted);
+        font-size: 38px;
+        line-height: 40px;
     }
 
     li {
-        scroll-margin-top: 12px;
         display: grid;
         grid-template-columns: 36px minmax(0, 1fr);
         gap: 10px;
         padding: 14px 0;
         border-bottom: 1px solid var(--ink);
-    }
-
-    /* The bar carries the state: no light fill reaches 3:1 against the paper. It is a border, so that it also shows
-       in forced colours, and the margin keeps the text in place. */
-    li:target {
-        margin-left: -12px;
-        border-left: 4px solid var(--ink);
-        padding-left: 8px;
-        background: var(--card);
-    }
-
-    .disc {
-        display: grid;
-        place-items: center;
-        width: 32px;
-        height: 32px;
-        border-radius: 50%;
-        background: var(--red);
-        border: 2px solid var(--paper);
-        font: 700 14px var(--sans);
-        color: var(--paper);
     }
 
     .entry {
@@ -111,11 +55,12 @@ const codeLines = code.split('\n');
     }
 
     h3 {
-        font: 600 17px/23px var(--sans);
+        font: 600 1.0625rem/1.4375rem var(--sans);
+        text-transform: none;
     }
 
     .entry p {
-        font: 15px/21px var(--mono);
+        font: 0.9375rem/1.3125rem var(--mono);
         overflow-wrap: anywhere;
     }
 
@@ -123,15 +68,15 @@ const codeLines = code.split('\n');
         padding: 8px 10px;
         background: var(--excerpt);
         border: 1px dashed var(--ink);
-        font: 14px/20px var(--mono);
+        font: 0.875rem/1.25rem var(--mono);
         overflow-wrap: anywhere;
     }
 
-    @media (width >= 1440px) {
-        .heading {
-            display: block;
-            border-top: 0;
+    @container frame (width >= 1100px) {
+        .section-heading {
+            gap: 8px;
             padding-top: 0;
+            border-top: 0;
         }
 
         h2 {
@@ -141,10 +86,9 @@ const codeLines = code.split('\n');
             line-height: 32px;
         }
 
-        .heading p {
-            padding-top: 8px;
-            font-size: 16px;
-            line-height: 22px;
+        .section-heading p {
+            font-size: 1rem;
+            line-height: 1.375rem;
         }
 
         li {
@@ -157,28 +101,35 @@ const codeLines = code.split('\n');
         }
 
         .disc {
-            width: 26px;
-            height: 26px;
+            --size: 26px;
+
             border: 0;
             font-size: 13px;
         }
 
+        /* A ring, not a filled disc: no letter in the picture answers it. */
+        .unpictured {
+            border: 1.5px solid var(--red);
+            background: transparent;
+            color: var(--red);
+        }
+
         h3 {
-            font-size: 16px;
-            line-height: 21px;
+            font-size: 1rem;
+            line-height: 1.3125rem;
             letter-spacing: 0.04em;
             text-transform: uppercase;
         }
 
         .entry p {
-            line-height: 20px;
+            line-height: 1.25rem;
         }
 
         .entry .line {
             display: flex;
             align-items: baseline;
             gap: 6px;
-            font: italic 15px var(--serif);
+            font: italic 0.9375rem var(--serif);
             color: var(--muted);
         }
 

@@ -1,0 +1,31 @@
+// Single writer of as-run/as-run.jsonl: one record per entry OR one skip.
+internal sealed class AsRunLog(
+    StateRootPaths paths, AsRunReader reader, TimeProvider time) : IDisposable
+{
+    private readonly SemaphoreSlim _lock = new(1, 1);
+
+    // RecordEntryAsync(…): writes one ended line per played/failed entry.
+    public async Task<bool> RecordProgrammeSkipAsync(
+        string programmeId, DateTimeOffset scheduledAt,
+        AsRunReason reason, CancellationToken ct)
+    {
+        await _lock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (reader.RecordsOf(programmeId).Count > 0) return false;
+            await AppendAsync(programmeId, null, EntryKind.Programme, [],
+                scheduledAt, AsRunOutcome.Skipped, reason, ct);
+            return true;
+        }
+        finally { _lock.Release(); }
+    }
+}
+
+// Read-only views; Scheduled() excludes dev runs via !ProgrammeIds.IsDevelopment.
+internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> logger)
+{
+    public IReadOnlySet<string> TerminalProgrammes() => …; // EntryIndex is null
+    public IReadOnlySet<string> AiredItemIds() => …;       // scheduled NewsItem
+    public IReadOnlySet<string> AiredEpisodeIds() => …;    // scheduled Episode
+    public IReadOnlyDictionary<string, int> PairAirings(bool scheduledOnly) => …;
+}

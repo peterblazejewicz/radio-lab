@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+
+headline: Announcer Holds the Handover
+room: Presentation Booth · 1940s
+component: Running Order
+componentNote: Stateful fan-in executor
+facts:
+  - Programme Announcer
+  - MAF .NET 1.29.0 · Stateful
+  - Live in M3
+  - Apache-2.0 · Fan-in barrier
+portrait:
+  alt: Programme Announcer in the presentation booth, 1940s
+  caption: The Programme Announcer in the presentation booth, the studio clock and cue lamps beside him.
+lede: Ident, links and handovers. Never changes news copy.
+story: >-
+  In the presentation booth beside the studio clock and cue lamps, the Programme Announcer owned station
+  identification, spoken links and clean handovers, never changing news copy. The Chief Sub-Editor built the running
+  order; in radio-lab, this desk writes it.
+ledger:
+  - title: Station ident and synthetic notice
+    detail: Fixed Ident via SpeechClient / PhraseIndex
+    match: const string Ident
+    pin:
+      spot: [68.3, 56.9]
+      label: [100, 59.4]
+  - title: Spoken links between segments
+    detail: PairsLink(count) & PodcastLink() entries
+    match: WithLinkAsync(PairsLink
+    pin:
+      spot: [52.8, 89.4]
+      label: [47.2, 100]
+  - title: Waits until every studio is ready
+    detail: AddFanInBarrierEdge + StatefulExecutor<Slots>
+    match: AddFanInBarrierEdge
+    pin:
+      spot: [71.7, 25.6]
+      label: [71.7, 0]
+  - title: Hands the running order to the cubicle
+    detail: Atomic units, PairPause, per-kind GainDb
+    match: new RunningOrder(id
+    pin:
+      spot: [91.7, 44.4]
+      label: [100, 30.6]
+listing:
+  title: RunningOrderExecutor Writes the Order
+  intro: 'Stateful fan-in: collects News, Pairs and Podcast, adds ident, links and sign-off.'
+  files:
+    - src/LabRadio.Director.Host/Workflow/RunningOrderExecutor.cs

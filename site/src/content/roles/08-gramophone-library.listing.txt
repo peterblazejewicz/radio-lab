@@ -1,0 +1,20 @@
+// Branch A — PairsExecutor (PairsBudget): pool built offline by LabRadio.Pairs.Import
+PoolRead read = pool.Read();
+IReadOnlyDictionary<string, int> airings = asRun.PairAirings(scheduledOnly: !dev);
+// SHA-256 seeded least-aired selection (≤5 pairs); JA WAV never sent to TTS:
+chosen = PairSelection.Choose(window.ProgrammeId, read.Candidates, airings);
+await SpeechRendering.RenderAsync(speech, downloader, pair.En, ct); // English only
+
+// Branch B — PodcastCandidateExecutor (PodcastBudget): zero speak calls
+await EpisodeRetention.SweepAsync(store, feed.Id, aired, ct);
+EpisodeRecord? ep = EpisodeChoice.Choose(episodes, window.ProgrammeId, aired, now,
+    maxAge, store.IsStored);
+if (!Fits(window, stored is not null ? ep.Seconds : ep.FeedSeconds))
+    return Omitted(SegmentReason.EpisodeTooLong);
+
+// Single-request HTTPS/host/size/audio-mpeg guard + libsndfile full-frame decode:
+EnclosureOutcome dl = await download.DownloadAsync(feed, ep, ct);
+EpisodeMeasurement? measured = await meter.MeasureAsync(dl.Part.Value.PartPath, ct);
+store.CommitPart(ep.EnclosureUrl, dl.Part.Value.Sha256);
+await store.MarkStoredAsync(feed.Id, ep.EpisodeId, dl.Part.Value.Sha256, measured.Seconds,
+    CancellationToken.None);

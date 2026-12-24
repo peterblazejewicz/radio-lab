@@ -2,34 +2,29 @@
 // SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { desks } from '../lib/desks.ts';
+import { neighboursOf, type Desk } from '../lib/desks.ts';
 import { pageUrl } from '../lib/links.ts';
+import { floorPlan } from '../lib/pages.ts';
 
 interface Props {
-    number: number;
+    desk: Desk;
 }
 
-const { number } = Astro.props;
-
-// The desks form a ring: after the last one comes the first one.
-const previousNumber = number === 1 ? desks.length : number - 1;
-const nextNumber = number === desks.length ? 1 : number + 1;
-const previous = desks[previousNumber - 1];
-const next = desks[nextNumber - 1];
+const { previous, next } = neighboursOf(Astro.props.desk);
 ---
 
-<nav aria-label="Desks">
-    <a href={pageUrl(`roles/${previous.id}/`)}>
+<nav class="link-bar" aria-label="Desks">
+    <a href={pageUrl(previous.path)} rel="prev">
         <span class="spoken">Previous:</span>
         <span aria-hidden="true">←</span>
-        {previousNumber}
+        {previous.number}
         <span class="wide-only">{previous.name}</span>
         <span class="below-wide">{previous.short}</span>
     </a>
-    <a href={pageUrl('floor-plan/')}>Floor plan</a>
-    <a href={pageUrl(`roles/${next.id}/`)}>
+    <a href={pageUrl(floorPlan.path)}>Floor plan</a>
+    <a href={pageUrl(next.path)} rel="next">
         <span class="spoken">Next:</span>
-        {nextNumber}
+        {next.number}
         <span class="wide-only">{next.name}</span>
         <span class="below-wide">{next.short}</span>
         <span aria-hidden="true">→</span>
@@ -38,30 +33,12 @@ const next = desks[nextNumber - 1];
 
 <style>
     nav {
-        display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        background: var(--ink);
     }
 
     a {
-        position: relative;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.25em;
-        min-height: 60px;
-        font: 600 15px/20px var(--sans);
-        color: var(--paper);
-        text-decoration: none;
-    }
-
-    /* Read aloud, not shown. */
-    .spoken {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
+        /* The longest short names must fit a third of the narrowest screen. */
+        font: 600 min(15px, 4.8cqi)/20px var(--sans);
     }
 
     @media (width >= 740px) {
@@ -70,7 +47,7 @@ const next = desks[nextNumber - 1];
         }
     }
 
-    @media (width >= 1440px) {
+    @container frame (width >= 1100px) {
         nav {
             margin-top: 8px;
         }

@@ -2,14 +2,6 @@
  * SPDX-FileCopyrightText: The radio-lab contributors
  * SPDX-License-Identifier: Apache-2.0
  */
-@import '@fontsource/playfair-display/latin-900.css';
-@import '@fontsource/league-gothic/latin-400.css';
-@import '@fontsource-variable/jost/index.css';
-@import '@fontsource/old-standard-tt/latin-400.css';
-@import '@fontsource/old-standard-tt/latin-400-italic.css';
-@import '@fontsource/old-standard-tt/latin-700.css';
-@import '@fontsource/courier-prime/latin-400.css';
-@import '@fontsource/courier-prime/latin-700.css';
 
 :root {
     --ink: #1a1814;
@@ -22,12 +14,14 @@
     --slip-rule: #8e7f5c;
     --slip-number: #6a5c3c;
     --tape: #faf6ea;
+    --building: #f3ede0;
+    --focus-ring: 3px solid var(--red);
+    --faded-edge: color-mix(in srgb, var(--ink) 22%, transparent);
 
-    --masthead: 'Playfair Display', Didot, Georgia, serif;
-    --headline: 'League Gothic', 'Bebas Neue', Impact, 'Arial Narrow', sans-serif;
-    --sans: 'Jost Variable', 'Futura', 'Century Gothic', sans-serif;
-    --serif: 'Old Standard TT', Georgia, 'Times New Roman', serif;
-    --mono: 'Courier Prime', 'Courier New', monospace;
+    /* The dots of a printed picture; use them at 35 % with mix-blend-mode: multiply. */
+    --halftone:
+        radial-gradient(color-mix(in srgb, var(--ink) 55%, transparent) 0.9px, transparent 1.25px)
+        0 0 / 3px 3px;
 }
 
 *,
@@ -43,39 +37,177 @@ html {
     text-size-adjust: 100%;
 }
 
+/* A scoped rule of a component carries an attribute, so it wins over the element rules here. The order of the style
+   sheets does not matter; it differs from page to page. */
 body,
 h1,
 h2,
 h3,
 p,
-ol {
+figure,
+ol,
+ul {
     margin: 0;
 }
 
-ol {
+ol,
+ul {
     padding: 0;
     list-style: none;
+}
+
+h1,
+h2,
+h3 {
+    font-family: var(--headline);
+    font-weight: 400;
+    text-transform: uppercase;
 }
 
 a {
     color: inherit;
 }
 
+/* Not while a page loads: fonts that arrive late move the target of a smooth scroll. Not for the keyboard: a smooth
+   scroll to the focused pin can still run when Enter follows the link, and it would stop the jump. */
+@media (prefers-reduced-motion: no-preference) {
+    html.loaded:not(:has(:focus-visible)) {
+        scroll-behavior: smooth;
+    }
+}
+
+/* The heading of a section, below a double rule: the title and a line about it. `:where` lets a component set its own
+   sizes. */
+.section-heading {
+    display: grid;
+    gap: 4px;
+    padding-top: 14px;
+    border-top: 3px double var(--ink);
+
+    :where(h2) {
+        font-size: 44px;
+        line-height: 46px;
+    }
+
+    :where(p) {
+        font: italic 1.0625rem/1.5rem var(--serif);
+        color: var(--muted);
+    }
+}
+
+/* A picture on its card. */
+.mount {
+    padding: 8px;
+    background: var(--card);
+    border: 1px solid var(--ink);
+    box-shadow: 4px 4px 0 color-mix(in srgb, var(--ink) 15%, transparent);
+}
+
+/* The slip of paper that a punched tape runs across. */
+.slip {
+    background: var(--slip);
+    border: 1.5px solid var(--ink);
+    box-shadow: 3px 4px 0 color-mix(in srgb, var(--ink) 18%, transparent);
+}
+
+/* The dark bar of links at the end of a page. */
+.link-bar {
+    display: grid;
+    background: var(--ink);
+
+    :where(a) {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.25em;
+        min-height: 60px;
+        color: var(--paper);
+        text-decoration: none;
+    }
+}
+
+/* The red disc with the letter of a pin or the number of a desk. */
+.disc {
+    --size: 32px;
+
+    display: grid;
+    place-items: center;
+    width: var(--size);
+    height: var(--size);
+    border-radius: 50%;
+    background: var(--red);
+    border: 2px solid var(--paper);
+    font: 700 14px var(--sans);
+    color: var(--paper);
+}
+
+/* A lettered link on a picture: a touch target around its disc, with the centre at `--x`, `--y`. */
+.pin {
+    position: absolute;
+    left: var(--x);
+    top: var(--y);
+    translate: -50% -50%;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    text-decoration: none;
+}
+
+/* The red outline alone is too dark on the picture. */
+.pin:focus-visible {
+    box-shadow: 0 0 0 2px var(--paper);
+}
+
+/* An entry that a lettered pin links to; src/components/PinScroll.astro keeps the page still when it is visible. */
+.pin-target {
+    scroll-margin-top: 12px;
+}
+
+/* The bar carries the state: no light fill reaches 3:1 against the paper. It is a border, so that it also shows
+   in forced colours, and the margin keeps the text in place. */
+.pin-target:target {
+    margin-left: -12px;
+    border-left: 4px solid var(--ink);
+    padding-left: 8px;
+    background: var(--card);
+}
+
 :focus-visible {
-    outline: 3px solid var(--red);
+    outline: var(--focus-ring);
     outline-offset: 2px;
 }
 
-/* Text that the design shows only at some widths of a role page. */
-@media (width < 1440px) {
+/* Read aloud, not shown. A heading here keeps its small letters: a screen reader can spell out capitals. */
+.spoken {
+    text-transform: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+/* Text that the design shows only at some sizes. The layout decides from which width a page is wide. */
+@container frame (width < 1100px) {
     .wide-only {
         display: none !important;
     }
 }
 
-@media (width >= 1440px) {
+@container frame (width >= 1100px) {
     .below-wide {
         display: none !important;
+    }
+
+    /* On a wide screen a drawing shows it. */
+    .spoken-on-wide {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
     }
 }
 
@@ -88,5 +220,62 @@ a {
 @media (width >= 740px) {
     .phone-only {
         display: none !important;
+    }
+}
+
+/* The page, the room or the step that is chosen, where the reader's system sets the colours. */
+@media (forced-colors: active) {
+    [aria-current],
+    [aria-pressed='true'] {
+        forced-color-adjust: none;
+        background: Highlight !important;
+        color: HighlightText !important;
+        outline-color: CanvasText;
+    }
+}
+
+/* From page to page the paper slides, and the portrait of a desk moves to its new place. */
+@media (prefers-reduced-motion: no-preference) {
+    ::view-transition-group(*) {
+        animation-duration: 0.45s;
+        animation-timing-function: cubic-bezier(0.3, 0.7, 0.2, 1);
+    }
+
+    /* A portrait keeps its proportions while its frame changes. */
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+        height: 100%;
+        object-fit: cover;
+    }
+
+    html:active-view-transition-type(forward, back) {
+        /* A portrait that only one of the two pages shows goes with its page. */
+        &::view-transition-old(root),
+        &::view-transition-old(*):only-child {
+            animation: leave 0.35s both;
+        }
+
+        &::view-transition-new(root),
+        &::view-transition-new(*):only-child {
+            animation: enter 0.45s both;
+        }
+    }
+
+    html:active-view-transition-type(back) {
+        --side: -1;
+    }
+}
+
+@keyframes leave {
+    to {
+        translate: calc(-12vw * var(--side, 1)) 0;
+        opacity: 0;
+    }
+}
+
+@keyframes enter {
+    from {
+        translate: calc(30vw * var(--side, 1)) 0;
+        opacity: 0;
     }
 }

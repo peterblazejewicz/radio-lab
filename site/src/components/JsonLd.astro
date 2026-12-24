@@ -1,0 +1,67 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { author } from '../lib/author.ts';
+import { fullUrl, textUrl } from '../lib/links.ts';
+import { frontPage, getPages, site, type Page } from '../lib/pages.ts';
+
+interface Props {
+    page: Page;
+    /** The full address of the page's picture. */
+    image: string;
+}
+
+const { page, image } = Astro.props;
+const otherPages = (await getPages()).filter((other) => other !== frontPage);
+
+const url = fullUrl(page.path);
+const webSite = {
+    '@type': 'WebSite',
+    '@id': `${fullUrl('')}#website`,
+    url: fullUrl(''),
+    name: site.name,
+};
+const article = ({ path, headline }: Page) => ({
+    '@type': 'Article',
+    '@id': `${fullUrl(path)}#article`,
+    url: fullUrl(path),
+    headline,
+});
+const content = {
+    description: page.description,
+    image,
+    author,
+    inLanguage: site.language,
+    isPartOf: webSite,
+    encoding: { '@type': 'MediaObject', encodingFormat: 'text/markdown', contentUrl: textUrl(page.path) },
+};
+
+const graph = page === frontPage ? [
+    { ...webSite, description: site.strap, inLanguage: site.language },
+    {
+        '@type': 'CollectionPage',
+        '@id': `${url}#page`,
+        url,
+        name: page.headline,
+        ...content,
+        hasPart: otherPages.map(article),
+    },
+] : [
+    { ...article(page), mainEntityOfPage: url, ...content },
+    {
+        '@type': 'BreadcrumbList',
+        '@id': `${url}#breadcrumb`,
+        itemListElement: [frontPage, page].map(({ path, title }, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            name: title,
+            item: fullUrl(path),
+        })),
+    },
+];
+// A text with "</script>" in it must not end the element.
+const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replaceAll('<', '\\u003c');
+---
+
+<script is:inline type="application/ld+json" set:html={json} />

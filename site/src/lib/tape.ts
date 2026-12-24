@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { twoDigits } from './desks.ts';
+
 /** One column of a five-hole paper tape. */
 export interface TapeColumn {
     /** The punched holes: bit 1 is the top row, bit 16 the bottom row. */
@@ -36,13 +38,16 @@ const digits = [
 const blank = (count: number): TapeColumn[] => Array.from({ length: count }, () => ({ bits: 0 }));
 const control = (sign: string): TapeColumn => ({ bits: letters.indexOf(sign) });
 
-/** The role number as a picture, then the text in code, then blank tape. */
-export function tapeColumns(number: number, text: string, minColumns: number): TapeColumn[] {
+/** The role number as a picture, if there is one, then the text in code, then blank tape. */
+export function tapeColumns(number: number | undefined, text: string, minColumns: number): TapeColumn[] {
     const columns = blank(2);
-    [...String(number).padStart(2, '0')].forEach((digit, index) => {
-        columns.push(...blank(index ? 1 : 0), ...digits[Number(digit)].map(control));
-    });
-    columns.push(...blank(3), control('LTRS'));
+    if (number !== undefined) {
+        [...twoDigits(number)].forEach((digit, index) => {
+            columns.push(...blank(index ? 1 : 0), ...digits[Number(digit)].map(control));
+        });
+        columns.push(...blank(3));
+    }
+    columns.push(control('LTRS'));
 
     let table = letters;
     for (const character of text) {

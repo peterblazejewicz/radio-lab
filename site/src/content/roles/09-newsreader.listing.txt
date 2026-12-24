@@ -1,0 +1,30 @@
+// Code-only AIAgent: zero LLM inside. Isolates GPL piper.phonemize & sherpa-onnx.
+internal sealed class SpeechAgent(SpeechService speech) : AIAgent
+{
+    public const string AgentName = "labradio.speech";
+    private async Task<string> ReplyAsync(IEnumerable<ChatMessage> msgs, AgentRunOptions? opts,
+        CancellationToken ct)
+    {
+        List<TextContent> texts = [.. msgs.SelectMany(m => m.Contents).OfType<TextContent>()];
+        if (texts.Count != 1)
+            return SpeechEnvelopeCodec.Serialize(
+                SpeechEnvelope.Failure(null, SpeechErrorCode.InvalidEnvelope, "envelope"));
+        if (!SpeechEnvelopeCodec.TryParseRequest(texts[0].Text, out var req, out var error))
+            return SpeechEnvelopeCodec.Serialize(error);
+        if (!MetadataAgrees(opts?.AdditionalProperties, "op", req.Op)
+            || !MetadataAgrees(opts?.AdditionalProperties, "version", req.Version.ToString()))
+            return SpeechEnvelopeCodec.Serialize(
+                SpeechEnvelope.Failure(req.IdempotencyKey,
+                    SpeechErrorCode.InvalidEnvelope, "metadata"));
+        // SpokenForm → WordCheck (GPL G2P) → KokoroSynthesiser + FailFast
+        //   → OutputCheck → AudioStore
+        SpeechEnvelope reply = await speech.SpeakAsync(
+            req.IdempotencyKey!, req.Payload!.Text, ct);
+        return SpeechEnvelopeCodec.Serialize(reply); // returns { id, seconds }
+    }
+}
+
+// Hosted in its own executable (Program.cs): every route requires Bearer auth:
+app.MapA2AHttpJson(SpeechAgent.AgentName, "/speech").RequireAuthorization();
+app.MapWellKnownAgentCard(AgentCardFactory.Create(url), "/speech").RequireAuthorization();
+app.MapGet("/audio/{id}", (string id, AudioStore store) => …).RequireAuthorization();
