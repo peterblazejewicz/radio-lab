@@ -91,11 +91,12 @@ internal sealed class PlayoutService : BackgroundService
     public void Enqueue(string programmeId) => this._programmes.Writer.TryWrite(programmeId);
 
     /// <summary>
-    /// Airs one programme: a running order that cannot be read gets a programme-level <c>running_order_unreadable</c>, unless the
-    /// programme already has a record. Content that a crash cut first gets its <c>interrupted</c> record, whatever the time. Then a
-    /// programme that has ended airs nothing; a running order found after its hard out with no record gets a programme-level
-    /// <c>hard_out</c>, one with some records an <c>ended</c> record per entry without one; else playout waits for <c>start_at</c> and
-    /// plays the entries that have not ended, a cut phrase from its start.
+    /// Airs one programme. One that had ended before this call, or that has a record and no readable running order, airs nothing, gets
+    /// no record and does not hold the programme gate; every other one holds it before its first record. A running order that cannot be
+    /// read gets a programme-level <c>running_order_unreadable</c>. Content that a crash cut first gets its <c>interrupted</c> record,
+    /// whatever the time, which can end the programme. Then a running order found after its hard out with no record gets a
+    /// programme-level <c>hard_out</c>, one with some records an <c>ended</c> record per entry without one; else playout waits for
+    /// <c>start_at</c> and plays the entries that have not ended, a cut phrase from its start.
     /// </summary>
     /// <param name="programmeId">The programme id.</param>
     /// <param name="stoppingToken">
@@ -107,7 +108,6 @@ internal sealed class PlayoutService : BackgroundService
         using Activity? activity = DirectorApp.Source.StartActivity(ActivityName);
         activity?.SetTag(PreparationRunner.ProgrammeIdKey, programmeId);
         using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [PreparationRunner.ProgrammeIdKey] = programmeId });
-        this._gate.Hold(programmeId, ProgrammePhase.WaitingToAir);
 
         RunningOrder? order = null;
         try
@@ -123,6 +123,15 @@ internal sealed class PlayoutService : BackgroundService
             this._logger.LogWarning(ex, "The running order is unreadable; nothing airs.");
         }
 
+        // A programme that had ended before this call never holds the gate, so it cannot end the mute of the programme in progress. One
+        // that this call ends holds it before the first record, so that its own mute ends with the release.
+        IReadOnlyList<AsRunEntry> records = this._reader.RecordsOf(programmeId);
+        if (order is null ? records.Count > 0 : AsRunReader.HasEnded(records, order))
+        {
+            return;
+        }
+
+        this._gate.Hold(programmeId, ProgrammePhase.WaitingToAir);
         if (order is null)
         {
             // The start time is in the file that cannot be read, so the record carries the time of the read.
@@ -130,8 +139,8 @@ internal sealed class PlayoutService : BackgroundService
             return;
         }
 
-        await this.EndInterruptedAsync(order).ConfigureAwait(false);
-        IReadOnlyList<AsRunEntry> records = this._reader.RecordsOf(programmeId);
+        await this.EndInterruptedAsync(order, records).ConfigureAwait(false);
+        records = this._reader.RecordsOf(programmeId);
         if (AsRunReader.HasEnded(records, order))
         {
             return;
@@ -267,9 +276,8 @@ internal sealed class PlayoutService : BackgroundService
     /// the time of the write. The English sentence of a cut Japanese one, cut by a crash or a stop, is skipped <c>unit_incomplete</c>. A cut
     /// phrase stays open, because it can play again. The writes are not cancellable.
     /// </summary>
-    private async Task EndInterruptedAsync(RunningOrder order)
+    private async Task EndInterruptedAsync(RunningOrder order, IReadOnlyList<AsRunEntry> records)
     {
-        IReadOnlyList<AsRunEntry> records = this._reader.RecordsOf(order.ProgrammeId);
         ILookup<int?, AsRunEvent> events = records.ToLookup(r => r.EntryIndex, r => r.Event);
         HashSet<int?> cut = [.. records.Where(IsCut).Select(r => r.EntryIndex)];
         foreach (RunningOrderEntry entry in order.Entries.Where(e => !events[e.Index].Contains(AsRunEvent.Ended)).OrderBy(e => e.Index))

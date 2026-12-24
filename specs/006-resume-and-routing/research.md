@@ -52,11 +52,13 @@ FR-022 (one rule per check): [refactor-map.md](refactor-map.md).
 
 ## R4. `interrupted` records (FR-003, FR-004, SC-001)
 
-- **Decision**: `AirAsync` reads the records, then writes `ended` with outcome `interrupted`, no
-  reason and the time of the write for each content entry with `started` and no `ended` record, adds
-  them to the list it holds, and only then applies the ended rule (R2), the hard-out branch, the
-  wait and the air. The write is not cancellable. A continuity phrase stays open: it is ended later,
-  as `played`, or as `interrupted` in the one place that would write `skipped` for it.
+- **Decision**: `AirAsync` reads the records; a programme that has ended by them, or that has a record
+  and no readable running order, airs nothing and does not hold the programme gate. Else it writes
+  `ended` with outcome `interrupted`, no reason and the time of the write for each content entry with
+  `started` and no `ended` record, reads the records again, and only then applies the ended rule (R2),
+  the hard-out branch, the wait and the air. The write is not cancellable. A continuity phrase stays
+  open: it is ended later, as `played`, or as `interrupted` in the one place that would write `skipped`
+  for it.
 - **A stop of the host** (SIGTERM) writes no `ended` record for a continuity phrase; the next start
   plays it again. A content entry gets `failed`, `shutdown`, as in M1.
 - **Why there**: the hard-out branch and `ProgrammeAir` then see ordinary records. Mute's start-up

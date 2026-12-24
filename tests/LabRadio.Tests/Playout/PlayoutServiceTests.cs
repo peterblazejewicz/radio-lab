@@ -533,8 +533,8 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
-    /// A programme with an <c>ended</c> record for every entry, found before its start: nothing plays, no record is added, and playout
-    /// ends without the wait for the start, so the programme never reaches the airing phase.
+    /// A programme with an <c>ended</c> record for every entry, found before its start: nothing plays, no record is added, playout ends
+    /// without the wait for the start, and the programme never holds the gate.
     /// </summary>
     [Fact]
     public async Task AirAsync_EveryEntryEnded_EndsWithNoWaitAndNoPlayAsync()
@@ -555,7 +555,7 @@ public sealed class PlayoutServiceTests
         Assert.Empty(waits);
         Assert.Empty(rig.Scripted.Plays);
         Assert.Equal(7, rig.Records().Count);
-        Assert.Equal(ProgrammePhase.WaitingToAir, rig.Gate.Current?.Phase);
+        Assert.Null(rig.Gate.Current);
     }
 
     /// <summary>
