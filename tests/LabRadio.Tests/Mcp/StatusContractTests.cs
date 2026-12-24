@@ -16,6 +16,8 @@ namespace LabRadio.Tests.Mcp;
 /// <summary>The contract of the <c>status</c> reply: every field name and its nesting, the enum and time forms, and the error form, as literals.</summary>
 public sealed class StatusContractTests
 {
+    private const string InvalidFilterReply = """{"schema_version":2,"error":"invalid_filter"}""";
+
     /// <summary>
     /// A reply with every part filled (a programme airing with a segment summary, a feed with gate rows) has exactly the field names of
     /// the contract at each level, in order, snake_case enums and UTC times with <c>+00:00</c>.
@@ -34,7 +36,7 @@ public sealed class StatusContractTests
         Assert.False(reply.IsError);
         JsonElement status = reply.Structured!.Value;
         Assert.Equal(["schema_version", "programme", "playout", "mute", "health", "gate_drops"], Names(status));
-        Assert.Equal(1, status.GetProperty("schema_version").GetInt32());
+        Assert.Equal(2, status.GetProperty("schema_version").GetInt32());
         JsonElement programme = status.GetProperty("programme");
         Assert.Equal(["programme_id", "development", "start_at", "hard_out_at", "phase", "skip_reason", "segments"], Names(programme));
         Assert.Equal("2026-12-15T07:00:00+00:00", programme.GetProperty("start_at").GetString());
@@ -81,7 +83,7 @@ public sealed class StatusContractTests
         Assert.Equal(["schema_version", "programme", "playout", "mute", "health", "gate_drops"], Names(schema.GetProperty("properties")));
     }
 
-    /// <summary>A tool error is the structured content <c>{"schema_version":1,"error":"&lt;code&gt;"}</c> and nothing else.</summary>
+    /// <summary>A tool error is the structured content <c>{"schema_version":2,"error":"&lt;code&gt;"}</c> and nothing else.</summary>
     [Fact]
     public async Task History_InvalidRequest_GivesTheErrorFormOnlyAsync()
     {
@@ -95,8 +97,8 @@ public sealed class StatusContractTests
 
         // Assert
         Assert.True(reply.IsError);
-        Assert.Equal("""{"schema_version":1,"error":"invalid_filter"}""", reply.Structured!.Value.GetRawText());
-        Assert.Equal("""{"schema_version":1,"error":"invalid_filter"}""", reply.Text);
+        Assert.Equal(InvalidFilterReply, reply.Structured!.Value.GetRawText());
+        Assert.Equal(InvalidFilterReply, reply.Text);
     }
 
     private static string[] Names(JsonElement element) => [.. element.EnumerateObject().Select(p => p.Name)];

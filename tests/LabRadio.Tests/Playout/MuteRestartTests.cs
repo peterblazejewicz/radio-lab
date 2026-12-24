@@ -102,6 +102,41 @@ public sealed class MuteRestartTests
     }
 
     /// <summary>
+    /// Mute on and a crash in the last entry: the programme has not ended, so start-up keeps mute on; playout then ends the cut entry,
+    /// and the gate release after it ends mute.
+    /// </summary>
+    [Fact]
+    public async Task StartUpAsync_LastEntryOnlyStarted_KeepsMuteOnUntilTheGateReleaseAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(5));
+        RunningOrder order = PlayoutRig.Order(s_lateHardOut);
+        await rig.WriteAsync(order);
+        foreach (RunningOrderEntry entry in order.Entries.SkipLast(1))
+        {
+            await rig.Log.RecordEntryAsync(order, entry, AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+        }
+
+        await rig.Log.RecordStartedAsync(order, order.Entries[^1], TestContext.Current.CancellationToken);
+        await WriteMuteFileAsync(rig, MutedProgrammeFile);
+
+        // Act
+        await rig.Mute.StartUpAsync(TestContext.Current.CancellationToken);
+        MuteState afterStartUp = rig.Mute.State;
+        await rig.AirAsync();
+        bool onBeforeTheRelease = rig.Mute.State.On;
+        rig.Gate.Release();
+        await rig.Mute.WaitForGateWorkAsync();
+
+        // Assert
+        Assert.Equal((true, PlayoutRig.ProgrammeId), (afterStartUp.On, afterStartUp.ProgrammeId));
+        Assert.True(onBeforeTheRelease);
+        Assert.False(rig.Mute.State.On);
+        Assert.False(File.Exists(rig.Paths.Mute));
+        Assert.Equal([true, false], rig.Scripted.SinkCalls.Select(c => c.Muted));
+    }
+
+    /// <summary>
     /// An <c>unmute</c> whose file removal fails is marked not saved (the tool's <c>state_not_saved</c>) with one error line, and the
     /// file is gone after the next entry boundary.
     /// </summary>
@@ -272,6 +307,31 @@ public sealed class MuteRestartTests
         Assert.True(File.Exists(rig.Paths.Mute));
         Assert.True(rig.Mute.State.On);
         Assert.Equal(3, rig.Errors.Messages.Count);
+    }
+
+    /// <summary>
+    /// A stop while the sink mute before the ident runs: the ident has no <c>started</c> record, so it plays after the restart and does
+    /// not count as cut.
+    /// </summary>
+    [Fact]
+    public async Task StopAsync_DuringTheSinkMuteBeforeAnEntry_LeavesNoStartedRecordAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
+        await WriteMuteFileAsync(rig, MutedProgrammeFile);
+        rig.Scripted.Script(ScriptedResult.Held);
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
+        rig.Scripted.HoldSinkCalls();
+        rig.Scripted.ReleaseHeld();
+        await rig.Scripted.WaitForHeldSinkCallAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Empty(rig.AllRecords());
     }
 
     private static async Task WriteMuteFileAsync(PlayoutRig rig, string text)

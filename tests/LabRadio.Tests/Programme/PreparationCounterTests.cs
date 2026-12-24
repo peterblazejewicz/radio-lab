@@ -139,7 +139,8 @@ public sealed class PreparationCounterTests
         ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(sp =>
         {
             StateRootPaths paths = sp.GetRequiredService<StateRootPaths>();
-            Func<string, string, ValueTask<CounterProbe>> factory = (id, _) => ValueTask.FromResult(new CounterProbe(id, paths, seen));
+            RunningOrderStore orders = sp.GetRequiredService<RunningOrderStore>();
+            Func<string, string, ValueTask<CounterProbe>> factory = (id, _) => ValueTask.FromResult(new CounterProbe(id, paths, orders, seen));
             ExecutorBinding probe = factory.BindExecutor("probe");
             return new WorkflowBuilder(probe).WithOutputFrom(probe).Build();
         }));
@@ -160,12 +161,16 @@ public sealed class PreparationCounterTests
         return File.WriteAllTextAsync(Path.Combine(rig.Host.StateRoot, ProgrammesFolder, ProgrammeId + PreparationFileSuffix), json, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>Reads the counter file of its programme when the run begins and ends written, writing no running order.</summary>
-    private sealed class CounterProbe(string id, StateRootPaths paths, ConcurrentQueue<string> seen) : Executor<PrepareProgramme, ProgrammeOutcome>(id)
+    /// <summary>
+    /// Reads the counter file of its programme when the run begins, writes a running order and ends written. Playout takes a written
+    /// programme at once: with its running order it waits for the slot, with none it would record a skip while the test reads the log.
+    /// </summary>
+    private sealed class CounterProbe(string id, StateRootPaths paths, RunningOrderStore orders, ConcurrentQueue<string> seen) : Executor<PrepareProgramme, ProgrammeOutcome>(id)
     {
         public override async ValueTask<ProgrammeOutcome> HandleAsync(PrepareProgramme message, IWorkflowContext context, CancellationToken cancellationToken = default)
         {
             seen.Enqueue(await File.ReadAllTextAsync(paths.Preparation(message.ProgrammeId), cancellationToken).ConfigureAwait(false));
+            await orders.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(15)), cancellationToken).ConfigureAwait(false);
             return ProgrammeOutcome.Written(message.ProgrammeId);
         }
     }

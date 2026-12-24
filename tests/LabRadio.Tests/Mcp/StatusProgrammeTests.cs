@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using LabRadio.Contracts;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Time.Testing;
@@ -51,6 +52,28 @@ public sealed class StatusProgrammeTests
     {
         // Arrange
         using DirectorTestHost host = form == "held" ? await StationRig.StartInPhaseAsync("waiting_to_air") : await StationRig.StartUnheldPastHardOutAsync();
+
+        // Act
+        JsonElement programme = await ProgrammeAsync(host);
+
+        // Assert
+        AssertProgramme(programme, "waiting_to_air", "2026-12-15T08:00:00+00:00");
+    }
+
+    /// <summary>
+    /// A programme whose last entry has only its <c>started</c> record has not ended: held by no one, it is waiting to air. The state is
+    /// written after the host has started, so playout does not take the programme and end that entry.
+    /// </summary>
+    [Fact]
+    public async Task Status_LastEntryOnlyStarted_IsWaitingToAirAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await StationRig.StartAsync(
+            new FakeTimeProvider(PlayoutRig.StartAt + TimeSpan.FromMinutes(30)),
+            root => StationRig.RecordsAsync(root, StationRig.EarlierDay()));
+        await StateSeed.RunningOrderAsync(host.StateRoot, StationRig.Order);
+        AsRunEntry[] played = [.. StationRig.Order.Entries.Select(e => StationRig.Played(StationRig.Order, e.Index, PlayoutRig.StartAt))];
+        await StationRig.RecordsAsync(host.StateRoot, [.. played[..^1], played[^1] with { Event = AsRunEvent.Started, Outcome = null }]);
 
         // Act
         JsonElement programme = await ProgrammeAsync(host);

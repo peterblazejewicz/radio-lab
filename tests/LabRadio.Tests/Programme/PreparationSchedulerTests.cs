@@ -165,9 +165,10 @@ public sealed class PreparationSchedulerTests
         // Assert
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         Assert.False(counterWhileAiring);
-        Assert.Equal(3, recordsWhileAiring);
-        Assert.Equal(5, reader.RecordsOf("2026-12-15.1").Count);
-        Assert.All(reader.RecordsOf("2026-12-15.1"), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+        Assert.Equal(6, recordsWhileAiring);
+        Assert.Equal(10, reader.RecordsOf("2026-12-15.1").Count);
+        Assert.Equal(5, reader.RecordsOf("2026-12-15.1").Count(r => r is { Event: AsRunEvent.Started, Outcome: null }));
+        Assert.Equal(5, reader.RecordsOf("2026-12-15.1").Count(r => r is { Event: AsRunEvent.Ended, Outcome: AsRunOutcome.Played }));
         Assert.DoesNotContain(reader.RecordsOf(ProgrammeId), r => r.Reason == AsRunReason.MissedSlot);
     }
 

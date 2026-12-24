@@ -13,7 +13,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.Contracts;
 
 /// <summary>
-/// State files written by the first and second builds read unchanged: the as-run log, the item store and the host fetch state.
+/// State files written by earlier builds read unchanged: the as-run log, the item store and the host fetch state.
 /// Each file is a literal in the form of that build.
 /// </summary>
 public sealed class CompatibilityTests : IDisposable
@@ -27,6 +27,14 @@ public sealed class CompatibilityTests : IDisposable
         {"programme_id":"2026-12-17.1","entry_index":5,"event":"ended","kind":"pair_japanese","ref_ids":["9000002"],"scheduled_at":"2026-12-17T09:00:00+00:00","at":"2026-12-17T09:01:10+00:00","outcome":"played","reason":null}
         {"programme_id":"2026-12-18","entry_index":null,"event":"ended","kind":"programme","ref_ids":[],"scheduled_at":"2026-12-18T07:00:00+00:00","at":"2026-12-18T06:45:00+00:00","outcome":"skipped","reason":"content_omitted"}
         {"programme_id":"2026-12-16","entry_index":null,"event":"ended","kind":"programme","ref_ids":[],"scheduled_at":"2026-12-16T07:00:00+00:00","at":"2026-12-16T06:45:00+00:00","outcome":"skipped","reason":"news_omitted"}
+        """;
+
+    private const string FourthBuildAsRunLines = """
+        {"programme_id":"2026-12-22","entry_index":null,"event":"ended","kind":"programme","ref_ids":[],"scheduled_at":"2026-12-22T07:00:00+00:00","at":"2026-12-22T09:00:00+00:00","outcome":"skipped","reason":"missed_slot"}
+        {"programme_id":"2026-12-23","entry_index":0,"event":"ended","kind":"news_item","ref_ids":["https://news.example/articles/7"],"scheduled_at":"2026-12-23T07:00:00+00:00","at":"2026-12-23T07:00:31+00:00","outcome":"played","reason":null}
+        {"programme_id":"2026-12-23","entry_index":1,"event":"ended","kind":"pair_japanese","ref_ids":["9000007"],"scheduled_at":"2026-12-23T07:00:00+00:00","at":"2026-12-23T07:00:44+00:00","outcome":"played","reason":null}
+        {"programme_id":"2026-12-23","entry_index":2,"event":"ended","kind":"pair_english","ref_ids":["9000007"],"scheduled_at":"2026-12-23T07:00:00+00:00","at":"2026-12-23T07:00:50+00:00","outcome":"played","reason":null}
+        {"programme_id":"2026-12-23","entry_index":3,"event":"ended","kind":"episode","ref_ids":["episode-7"],"scheduled_at":"2026-12-23T07:00:00+00:00","at":"2026-12-23T07:10:50+00:00","outcome":"played","reason":null}
         """;
 
     private const string ItemStoreJson = """{"items":[{"item_id":"https://news.example/articles/1","feed_id":"mainichi-en","source_name":"The Mainichi","title":"Invented title","lead":"Invented lead.","published_at":"2026-12-15T06:30:00+00:00","fetched_at":"2026-12-15T06:45:00+00:00","url":"https://news.example/articles/1#top"},{"item_id":"https://news.example/articles/2","feed_id":"mainichi-en","source_name":"The Mainichi","title":"Second invented title","lead":"","published_at":null,"fetched_at":"2026-12-15T06:46:00+00:00","url":"https://news.example/articles/2"}]}""";
@@ -69,6 +77,38 @@ public sealed class CompatibilityTests : IDisposable
         Assert.Equal(["https://news.example/articles/1"], reader.AiredItemIds());
         Assert.Equal([("9000001", 1)], reader.PairAirings(scheduledOnly: true).Select(a => (a.Key, a.Value)));
         Assert.Equal([("9000001", 1), ("9000002", 1)], reader.PairAirings(scheduledOnly: false).OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => (a.Key, a.Value)));
+    }
+
+    /// <summary>
+    /// A fourth-build as-run log, with <c>ended</c> lines only, gives the fourth-build answers: the aired items, pairs and episodes,
+    /// the terminal programmes, and both its aired and its skipped programme have ended.
+    /// </summary>
+    [Fact]
+    public async Task AsRunReader_FourthBuildLog_GivesTheFourthBuildAnswersAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.AsRun)!);
+        await File.WriteAllTextAsync(paths.AsRun, FourthBuildAsRunLines, TestContext.Current.CancellationToken);
+        AsRunReader reader = new(paths, NullLogger<AsRunReader>.Instance);
+        RunningOrder order = new(
+            "2026-12-23",
+            new DateTimeOffset(2026, 12, 23, 7, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero),
+            [.. Enumerable.Range(0, 4).Select(i => PlayoutRig.Entry(i, i, EntryKind.NewsItem, 10, 0))]);
+
+        // Act
+        IReadOnlyList<AsRunEntry> aired = reader.RecordsOf("2026-12-23");
+        IReadOnlyList<AsRunEntry> skipped = reader.RecordsOf("2026-12-22");
+
+        // Assert
+        Assert.Equal(5, reader.Records().Count);
+        Assert.Equal(["https://news.example/articles/7"], reader.AiredItemIds());
+        Assert.Equal([("9000007", 1)], reader.PairAirings(scheduledOnly: true).Select(a => (a.Key, a.Value)));
+        Assert.Equal(["episode-7"], reader.AiredEpisodeIds());
+        Assert.Equal(["2026-12-22"], reader.TerminalProgrammes());
+        Assert.True(AsRunReader.HasEnded(aired, order));
+        Assert.True(AsRunReader.HasEnded(skipped, order: null));
     }
 
     /// <summary>A first-build item store reads through the item store with every field of both items.</summary>

@@ -42,7 +42,7 @@ public sealed class PreparationRunnerTests
         Assert.Empty(reader.RecordsOf("2026-12-15.2"));
     }
 
-    /// <summary>A written outcome puts its programme id on the playout channel, and playout airs that programme: one <c>played</c> record per entry.</summary>
+    /// <summary>A written outcome puts its programme id on the playout channel, and playout airs that programme: a <c>started</c> and a <c>played</c> record per entry.</summary>
     [Fact]
     public async Task RunAsync_WrittenOutcome_IsAiredByPlayoutAsync()
     {
@@ -65,13 +65,14 @@ public sealed class PreparationRunnerTests
             await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(entry.GapAfter));
         }
 
-        await Eventually.HoldsAsync(() => reader.RecordsOf("2026-12-15").Count == order.Entries.Count);
+        await Eventually.HoldsAsync(() => reader.RecordsOf("2026-12-15").Count(r => r.Event == AsRunEvent.Ended) == order.Entries.Count);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
         IReadOnlyList<AsRunEntry> records = reader.RecordsOf("2026-12-15");
-        Assert.Equal(order.Entries.Select(e => (int?)e.Index), records.Select(r => r.EntryIndex));
-        Assert.All(records, r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+        Assert.Equal(
+            order.Entries.SelectMany(e => new (int?, AsRunEvent, AsRunOutcome?)[] { (e.Index, AsRunEvent.Started, null), (e.Index, AsRunEvent.Ended, AsRunOutcome.Played) }),
+            records.Select(r => (r.EntryIndex, r.Event, r.Outcome)));
     }
 
     /// <summary>The runner holds the gate as <c>preparing</c> from its start, here while the writer call hangs.</summary>

@@ -40,7 +40,7 @@ public sealed class MuteToolTests
         // Assert
         Assert.False(reply.IsError);
         JsonElement structured = reply.Structured!.Value;
-        Assert.Equal(1, structured.GetProperty("schema_version").GetInt32());
+        Assert.Equal(2, structured.GetProperty("schema_version").GetInt32());
         Assert.Equal("muted", structured.GetProperty("outcome").GetString());
         Assert.True(structured.GetProperty("mute").GetProperty("on").GetBoolean());
         Assert.Equal(PlayoutRig.ProgrammeId, structured.GetProperty("mute").GetProperty("programme_id").GetString());
@@ -67,7 +67,7 @@ public sealed class MuteToolTests
         McpReply reply = await client.CallAsync(UnmuteTool);
         int startsAtUnmute = runner.Starts.Count;
         release.SetResult();
-        await Eventually.HoldsAsync(() => Records(host).Count == 1);
+        await Eventually.HoldsAsync(() => Records(host).Count == 2);
 
         // Assert
         Assert.Equal("unmuted", reply.Structured!.Value.GetProperty("outcome").GetString());
@@ -75,10 +75,10 @@ public sealed class MuteToolTests
         Assert.Equal(["set-mute", "@DEFAULT_AUDIO_SINK@", "0"], runner.SinkStarts[^1].Arguments);
         Assert.Equal(3, runner.SinkStarts.Count);
         Assert.Equal(startsAtUnmute, runner.Starts.Count);
-        Assert.Equal(AsRunOutcome.Played, Records(host)[0].Outcome);
+        Assert.Equal([(AsRunEvent.Started, null), (AsRunEvent.Ended, AsRunOutcome.Played)], Records(host).Select(r => (r.Event, r.Outcome)));
     }
 
-    /// <summary>A second <c>mute</c> replies <c>already_muted</c>, runs no command, writes no record and leaves the file as it was.</summary>
+    /// <summary>A second <c>mute</c> replies <c>already_muted</c>, runs no command, adds no record to that of the ident on air and leaves the file as it was.</summary>
     [Fact]
     public async Task Mute_WhileMuted_ChangesNothingAsync()
     {
@@ -99,7 +99,7 @@ public sealed class MuteToolTests
         Assert.Equal("already_muted", reply.Structured!.Value.GetProperty("outcome").GetString());
         Assert.True(reply.Structured.Value.GetProperty("mute").GetProperty("on").GetBoolean());
         Assert.Equal(sinkStartsBefore, runner.SinkStarts.Count);
-        Assert.Empty(Records(host));
+        Assert.Equal([AsRunEvent.Started], Records(host).Select(r => r.Event));
         Assert.Equal(fileBefore, await File.ReadAllBytesAsync(muteFile, TestContext.Current.CancellationToken));
     }
 
@@ -166,7 +166,7 @@ public sealed class MuteToolTests
 
         // Assert
         Assert.False(reply.IsError);
-        Assert.Equal("""{"schema_version":1,"outcome":"nothing_to_mute","mute":{"on":false,"programme_id":null,"changed_at":null}}""", reply.Text);
+        Assert.Equal("""{"schema_version":2,"outcome":"nothing_to_mute","mute":{"on":false,"programme_id":null,"changed_at":null}}""", reply.Text);
         Assert.Equal(sinkStartsBefore, runner.SinkStarts.Count);
     }
 
@@ -232,7 +232,7 @@ public sealed class MuteToolTests
         // Assert
         Assert.True(reply.IsError);
         JsonElement structured = reply.Structured!.Value;
-        Assert.Equal(1, structured.GetProperty("schema_version").GetInt32());
+        Assert.Equal(2, structured.GetProperty("schema_version").GetInt32());
         Assert.Equal("state_not_saved", structured.GetProperty("error").GetString());
         Assert.Equal("muted", structured.GetProperty("outcome").GetString());
         Assert.True(structured.GetProperty("mute").GetProperty("on").GetBoolean());

@@ -49,6 +49,21 @@ public sealed class ProgrammeEndTests
         Assert.False(ended);
     }
 
+    /// <summary>A last entry with only its <c>started</c> record keeps the programme open.</summary>
+    [Fact]
+    public void HasEnded_LastEntryOnlyStarted_IsNotEnded()
+    {
+        // Arrange
+        AsRunEntry[] played = EveryEntryPlayed();
+        AsRunEntry[] records = [.. played[..^1], played[^1] with { Event = AsRunEvent.Started, Outcome = null }];
+
+        // Act
+        bool ended = AsRunReader.HasEnded(records, s_order);
+
+        // Assert
+        Assert.False(ended);
+    }
+
     /// <summary>A programme-level record ends the programme, with its running order and with none.</summary>
     /// <param name="withOrder">True to pass the running order; false when it is missing or unreadable.</param>
     [Theory]

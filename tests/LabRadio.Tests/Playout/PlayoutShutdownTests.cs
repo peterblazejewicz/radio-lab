@@ -12,7 +12,7 @@ public sealed class PlayoutShutdownTests
 {
     /// <summary>
     /// A stop during the ident (the stopping token of SIGTERM) ends the <c>pw-play</c> child and records the ident <c>failed</c>,
-    /// <c>shutdown</c>, although the token is cancelled; no later entry is recorded.
+    /// <c>shutdown</c>, although the token is cancelled; its two records are the only ones.
     /// </summary>
     [Fact]
     public async Task StopAsync_DuringAir_EndsChildAndRecordsEntryShutdownAsync()
@@ -35,5 +35,6 @@ public sealed class PlayoutShutdownTests
         Assert.True(runner.Starts[2].Token.IsCancellationRequested);
         AsRunEntry record = Assert.Single(rig.Records());
         Assert.Equal((0, AsRunOutcome.Failed, AsRunReason.Shutdown), (record.EntryIndex, record.Outcome, record.Reason));
+        Assert.Equal([(0, AsRunEvent.Started), (0, AsRunEvent.Ended)], rig.AllRecords().Select(r => (r.EntryIndex ?? -1, r.Event)));
     }
 }

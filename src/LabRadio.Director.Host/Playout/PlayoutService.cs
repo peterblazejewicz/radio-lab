@@ -91,9 +91,10 @@ internal sealed class PlayoutService : BackgroundService
 
     /// <summary>
     /// Airs one programme: a running order that cannot be read gets a programme-level <c>running_order_unreadable</c>, unless the
-    /// programme already has a record; a programme that has ended airs nothing; a running order found after its hard out with no record
-    /// gets a programme-level <c>hard_out</c>, one with some records a <c>skipped</c> record per entry without one; else playout waits for
-    /// <c>start_at</c> and plays the entries that have no record yet.
+    /// programme already has a record. Each entry that a crash cut first gets its <c>interrupted</c> record, whatever the time. Then a
+    /// programme that has ended airs nothing; a running order found after its hard out with no record gets a programme-level
+    /// <c>hard_out</c>, one with some records a <c>skipped</c> record per entry without one; else playout waits for <c>start_at</c> and
+    /// plays the entries that have no record yet.
     /// </summary>
     /// <param name="programmeId">The programme id.</param>
     /// <param name="stoppingToken">The host's stopping token; cancelling it ends the running player and records its entry <c>shutdown</c>.</param>
@@ -126,6 +127,7 @@ internal sealed class PlayoutService : BackgroundService
             return;
         }
 
+        await this.EndInterruptedAsync(order).ConfigureAwait(false);
         IReadOnlyList<AsRunEntry> records = this._reader.RecordsOf(programmeId);
         if (AsRunReader.HasEnded(records, order))
         {
@@ -243,15 +245,29 @@ internal sealed class PlayoutService : BackgroundService
     }
 
     /// <summary>
+    /// Ends each entry that started and has no <c>ended</c> record, so a crash cut it: outcome <c>interrupted</c>, no reason and the time
+    /// of the write. The writes are not cancellable.
+    /// </summary>
+    private async Task EndInterruptedAsync(RunningOrder order)
+    {
+        ILookup<int?, AsRunEvent> events = this._reader.RecordsOf(order.ProgrammeId).ToLookup(r => r.EntryIndex, r => r.Event);
+        foreach (RunningOrderEntry entry in order.Entries.Where(e => events[e.Index].Contains(AsRunEvent.Started) && !events[e.Index].Contains(AsRunEvent.Ended)))
+        {
+            await this._asRun.RecordEntryAsync(order, entry, AsRunOutcome.Interrupted, null, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Ends a running order found after its hard out with some records: each entry without a record is skipped in index order,
     /// <c>ident_unavailable</c> when the ident did not play (the ident entry itself <c>hard_out</c>), <c>unit_incomplete</c> in a
-    /// unit with some record, else <c>hard_out</c>. The writes are not cancellable, so the programme ends with one record per entry.
+    /// unit where another entry than a link has a record, else <c>hard_out</c>. The writes are not cancellable, so the programme ends
+    /// with one <c>ended</c> record per entry.
     /// </summary>
     private async Task SkipUnrecordedAsync(RunningOrder order, IReadOnlyList<AsRunEntry> records)
     {
         HashSet<int> recorded = [.. records.Select(r => r.EntryIndex!.Value)];
         bool identPlayed = order.Entries.Any(e => e.Kind == EntryKind.Ident && records.Any(r => r.EntryIndex == e.Index && r.Outcome == AsRunOutcome.Played));
-        HashSet<int> recordedUnits = [.. order.Entries.Where(e => recorded.Contains(e.Index)).Select(e => e.Unit)];
+        HashSet<int> recordedUnits = [.. order.Entries.Where(e => e.Kind != EntryKind.Link && recorded.Contains(e.Index)).Select(e => e.Unit)];
         foreach (RunningOrderEntry entry in order.Entries.Where(e => !recorded.Contains(e.Index)).OrderBy(e => e.Index))
         {
             AsRunReason reason = !identPlayed && entry.Kind != EntryKind.Ident ? AsRunReason.IdentUnavailable
@@ -287,7 +303,8 @@ internal sealed class PlayoutService : BackgroundService
         {
             this._playout = playout;
             this._order = order;
-            this._earlier = earlier.Where(r => r.EntryIndex is not null).GroupBy(r => r.EntryIndex!.Value).ToDictionary(g => g.Key, g => g.Last());
+            this._earlier = earlier.Where(r => r.EntryIndex is not null && r.Event == AsRunEvent.Ended)
+                .GroupBy(r => r.EntryIndex!.Value).ToDictionary(g => g.Key, g => g.Last());
             this._units = [.. order.Entries.OrderBy(e => e.Index).GroupBy(e => e.Unit).Select(g => g.ToArray())];
             this._firstNews = this._units.FirstOrDefault(IsNews);
             this._pairs = this._units.FirstOrDefault(IsPairs);
@@ -304,21 +321,21 @@ internal sealed class PlayoutService : BackgroundService
             for (int u = 0; u < this._units.Count; u++)
             {
                 RunningOrderEntry[] unit = this._units[u];
-                RunningOrderEntry[] open = [.. unit.Where(e => !this._earlier.ContainsKey(e.Index))];
+                RunningOrderEntry[] open = this.Open(unit);
                 if (open.Length == 0)
                 {
                     this.Resolve(unit, this.EarlierReason(unit));
                     continue;
                 }
 
-                AsRunReason? skip = this.SkipReason(unit, open);
+                AsRunReason? skip = this.SkipReason(unit);
                 if (skip is null && this._needProbe && await this.AwaitSinkAsync(u, stoppingToken).ConfigureAwait(false) is { } lost)
                 {
                     await this.SkipRestAsync(u, lost).ConfigureAwait(false);
                     return;
                 }
 
-                if (skip is null && !this.Fits(unit))
+                if (skip is null && !this.Fits(open))
                 {
                     skip = AsRunReason.HardOut;
                 }
@@ -330,7 +347,7 @@ internal sealed class PlayoutService : BackgroundService
                     continue;
                 }
 
-                this.Resolve(unit, await this.PlayUnitAsync(unit, stoppingToken).ConfigureAwait(false));
+                this.Resolve(unit, await this.PlayUnitAsync(open, stoppingToken).ConfigureAwait(false));
             }
         }
 
@@ -347,15 +364,21 @@ internal sealed class PlayoutService : BackgroundService
         // A link opens a pairs or a podcast unit and never decides the kind of its unit.
         private static bool IsNews(RunningOrderEntry[] unit) => IsContent(unit) && !IsPairs(unit) && !IsPodcast(unit);
 
-        /// <summary>The skip a unit takes before any fit check, or null when it may play.</summary>
-        private AsRunReason? SkipReason(RunningOrderEntry[] unit, RunningOrderEntry[] open)
+        /// <summary>The entries of a unit without an <c>ended</c> record of an earlier session.</summary>
+        private RunningOrderEntry[] Open(RunningOrderEntry[] unit) => [.. unit.Where(e => !this._earlier.ContainsKey(e.Index))];
+
+        /// <summary>Whether every entry of a unit that an earlier session recorded is a link, whatever its outcome; also when it recorded none.</summary>
+        private bool OnlyLinksRecorded(RunningOrderEntry[] unit) => unit.All(e => e.Kind == EntryKind.Link || !this._earlier.ContainsKey(e.Index));
+
+        /// <summary>The skip a unit takes before any fit check, or null when its open entries may play.</summary>
+        private AsRunReason? SkipReason(RunningOrderEntry[] unit)
         {
             if (!IsIdent(unit) && !this._identPlayed)
             {
                 return AsRunReason.IdentUnavailable;
             }
 
-            if (open.Length < unit.Length)
+            if (!this.OnlyLinksRecorded(unit))
             {
                 return AsRunReason.UnitIncomplete;
             }
@@ -375,19 +398,12 @@ internal sealed class PlayoutService : BackgroundService
         }
 
         /// <summary>
-        /// The reason a unit recorded in an earlier session did not play whole, or null when it played; a failed link does not count
-        /// when another entry of the unit played. The check that another entry played only matters for a unit made of a link
-        /// alone, which the running order never builds.
+        /// The reason a unit recorded in an earlier session did not play whole, or null when it played; a link that did not play does
+        /// not count, because the unit goes on without it.
         /// </summary>
         private AsRunReason? EarlierReason(RunningOrderEntry[] unit)
         {
-            AsRunEntry[] records = [.. unit.Select(e => this._earlier[e.Index])];
-            AsRunEntry[] counted = [.. records.Where(r => r.Kind != EntryKind.Link || r.Outcome != AsRunOutcome.Failed)];
-            if (counted.Any(r => r.Outcome == AsRunOutcome.Played))
-            {
-                records = counted;
-            }
-
+            AsRunEntry[] records = [.. unit.Select(e => this._earlier[e.Index]).Where(r => r.Kind != EntryKind.Link || r.Outcome == AsRunOutcome.Played)];
             if (records.All(r => r.Outcome == AsRunOutcome.Played))
             {
                 return null;
@@ -466,8 +482,8 @@ internal sealed class PlayoutService : BackgroundService
 
         /// <summary>
         /// Before the ident: whether the ident and the first news unit, the ident and the pairs unit, or the ident and the podcast unit
-        /// fit. After it: whether some remaining unit that may still play fits (a later news unit only once the first one played; the
-        /// pairs and the podcast unit; the sign-off only after a content unit played).
+        /// fit. After it: whether the open entries of some remaining unit that may still play fit (a later news unit only once the first
+        /// one played; the pairs and the podcast unit; the sign-off only after a content unit played).
         /// </summary>
         private bool SomeUnitFits(int from)
         {
@@ -479,12 +495,13 @@ internal sealed class PlayoutService : BackgroundService
             }
 
             return this._units.Skip(from).Any(unit =>
-                unit.All(e => !this._earlier.ContainsKey(e.Index))
+                this.Open(unit) is { Length: > 0 } open
+                && this.OnlyLinksRecorded(unit)
                 && ((IsNews(unit) && (unit == this._firstNews || (this._firstNewsResolved && this._firstNewsReason is null)))
                     || IsPairs(unit)
                     || IsPodcast(unit)
                     || (IsSignOff(unit) && this._contentPlayed))
-                && this.Fits(unit));
+                && this.Fits(open));
         }
 
         private bool Fits(RunningOrderEntry[] entries) =>
@@ -494,18 +511,22 @@ internal sealed class PlayoutService : BackgroundService
         private bool LeadInDue() => this._lastEnded is not { } ended || this._playout._time.GetElapsedTime(ended) >= this._playout._playout.IdleGapLimit;
 
         /// <summary>
-        /// Plays a unit entry by entry; returns null when all played, or <c>unit_incomplete</c> after a failed entry. A failed link is
-        /// recorded and the unit goes on after its gap, on the timeline the fit check counted. Every failed entry, a link included,
-        /// makes the sink be probed before the next unit; no probe runs inside a unit.
+        /// Plays the open entries of a unit one by one; returns null when all played, or <c>unit_incomplete</c> after a failed entry. A
+        /// failed link is recorded and the unit goes on after its gap, on the timeline the fit check counted. Every failed entry, a link
+        /// included, makes the sink be probed before the next unit; no probe runs inside a unit. The <c>started</c> record of an entry is
+        /// on storage before its player starts, lead-in included; when that write fails, the entry does not play and the failure ends the
+        /// programme.
         /// </summary>
-        private async Task<AsRunReason?> PlayUnitAsync(RunningOrderEntry[] unit, CancellationToken stoppingToken)
+        private async Task<AsRunReason?> PlayUnitAsync(RunningOrderEntry[] open, CancellationToken stoppingToken)
         {
-            for (int i = 0; i < unit.Length; i++)
+            for (int i = 0; i < open.Length; i++)
             {
-                RunningOrderEntry entry = unit[i];
+                RunningOrderEntry entry = open[i];
                 string path = entry.Kind == EntryKind.Episode ? this._playout._paths.EpisodeFile(entry.AudioKey) : this._playout._paths.AudioFile(entry.AudioKey);
                 await this._playout._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
                 TimeSpan leadIn = this.LeadInDue() ? this.LeadIn : TimeSpan.Zero;
+                await this._playout._asRun.RecordStartedAsync(this._order, entry, CancellationToken.None).ConfigureAwait(false);
+                this._anyRecord = true;
                 bool played;
                 this._playout.Publish(PlayoutState.Airing(entry));
                 try
@@ -538,7 +559,7 @@ internal sealed class PlayoutService : BackgroundService
                     this._needProbe = true;
                     if (entry.Kind != EntryKind.Link)
                     {
-                        await this.RecordAsync(unit[(i + 1)..], AsRunOutcome.Skipped, AsRunReason.UnitIncomplete).ConfigureAwait(false);
+                        await this.RecordAsync(open[(i + 1)..], AsRunOutcome.Skipped, AsRunReason.UnitIncomplete).ConfigureAwait(false);
                         this._sinkLost = true;
                         return AsRunReason.UnitIncomplete;
                     }
@@ -568,7 +589,7 @@ internal sealed class PlayoutService : BackgroundService
 
             foreach (RunningOrderEntry[] unit in this._units.Skip(from))
             {
-                await this.RecordAsync([.. unit.Where(e => !this._earlier.ContainsKey(e.Index))], AsRunOutcome.Skipped, reason).ConfigureAwait(false);
+                await this.RecordAsync(this.Open(unit), AsRunOutcome.Skipped, reason).ConfigureAwait(false);
             }
         }
 

@@ -324,7 +324,7 @@ public sealed class PodcastPlayoutTests
         Assert.Equal([(AsRunOutcome.Played, null), (AsRunOutcome.Skipped, AsRunReason.SinkUnavailable)], Outcomes(rig, 5, 6));
     }
 
-    private static List<(AsRunOutcome Outcome, AsRunReason? Reason)> Outcomes(PlayoutRig rig, params int[] indexes) =>
+    private static List<(AsRunOutcome? Outcome, AsRunReason? Reason)> Outcomes(PlayoutRig rig, params int[] indexes) =>
         [.. indexes.Select(i => rig.Records().Single(r => r.EntryIndex == i)).Select(r => (r.Outcome, r.Reason))];
 
     private static void AssertEndsByHardOut(PlayoutRig rig, RunningOrder order) =>

@@ -95,6 +95,23 @@ public sealed class AsRunLogTests : IDisposable
         Assert.Equal(3, this._reader.RecordsOf(ProgrammeId).Count);
     }
 
+    /// <summary>One start call writes one <c>started</c> line with the fields of its entry and the write time, with no outcome and no reason.</summary>
+    [Fact]
+    public async Task RecordStartedAsync_OneCall_WritesOneStartedLineWithTheEntryFieldsAsync()
+    {
+        // Arrange
+        RunningOrder order = Order();
+        const string Expected = """{"programme_id":"2026-12-15","entry_index":1,"event":"started","kind":"news_item","ref_ids":["https://news.example/articles/a"],"scheduled_at":"2026-12-15T07:00:00+00:00","at":"2026-12-15T07:00:41+00:00","outcome":null,"reason":null}""";
+
+        // Act
+        await this._log.RecordStartedAsync(order, order.Entries[1], TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(Expected, Assert.Single(this.Lines()));
+        AsRunEntry record = Assert.Single(this._reader.RecordsOf(ProgrammeId));
+        Assert.Equal((1, AsRunEvent.Started, null, null), (record.EntryIndex, record.Event, record.Outcome, record.Reason));
+    }
+
     /// <summary>A programme-level record is refused when the programme has entry records (one or the other).</summary>
     [Fact]
     public async Task RecordProgrammeSkipAsync_ProgrammeWithEntryRecords_IsRefusedAsync()
@@ -311,6 +328,28 @@ public sealed class AsRunLogTests : IDisposable
         Assert.Equal(2, lines.Length);
         Assert.Equal(Torn, lines[0]);
         Assert.Equal(0, Assert.Single(this._reader.RecordsOf(ProgrammeId)).EntryIndex);
+    }
+
+    /// <summary>A start call also closes a torn last line with <c>\n</c> before its own record.</summary>
+    [Fact]
+    public async Task RecordStartedAsync_TornLastLine_ClosesItBeforeItsRecordAsync()
+    {
+        // Arrange
+        RunningOrder order = Order();
+        string path = Path.Combine(this._stateRoot, AsRunFile);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        const string Torn = """{"programme_id":"2026-12-15","entry_in""";
+        await File.WriteAllTextAsync(path, Torn, TestContext.Current.CancellationToken);
+
+        // Act
+        await this._log.RecordStartedAsync(order, order.Entries[0], TestContext.Current.CancellationToken);
+
+        // Assert
+        string[] lines = this.Lines();
+        Assert.Equal(2, lines.Length);
+        Assert.Equal(Torn, lines[0]);
+        AsRunEntry record = Assert.Single(this._reader.RecordsOf(ProgrammeId));
+        Assert.Equal((0, AsRunEvent.Started), (record.EntryIndex, record.Event));
     }
 
     /// <summary>

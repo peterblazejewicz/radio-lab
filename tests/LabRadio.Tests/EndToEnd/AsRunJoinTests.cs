@@ -122,10 +122,12 @@ public sealed class AsRunJoinTests
             string programmeId = clock.Day(s_firstDay.AddDays(day)).ProgrammeId;
             IReadOnlyList<AsRunEntry> records = reader.RecordsOf(programmeId);
             RunningOrder? order = await orders.ReadAsync(programmeId, ct);
+            AsRunEntry[] ended = [.. records.Where(r => r.Event == AsRunEvent.Ended)];
             bool complete = order is null
                 ? records is [{ EntryIndex: null, Event: AsRunEvent.Ended }]
-                : records.All(r => r.Event == AsRunEvent.Ended)
-                    && records.Select(r => r.EntryIndex ?? -1).Order().SequenceEqual(order.Entries.Select(e => e.Index).Order());
+                : ended.Select(r => r.EntryIndex ?? -1).Order().SequenceEqual(order.Entries.Select(e => e.Index).Order())
+                    && records.Where(r => r.Event == AsRunEvent.Started).Select(r => r.EntryIndex).Order()
+                        .SequenceEqual(ended.Where(r => r.Outcome == AsRunOutcome.Played).Select(r => r.EntryIndex).Order());
             if (order is null)
             {
                 Assert.Equal(AsRunReason.MissedSlot, Assert.Single(records).Reason);
@@ -133,7 +135,7 @@ public sealed class AsRunJoinTests
 
             completeDays += complete ? 1 : 0;
             skippedDays += order is null ? 1 : 0;
-            newsItems.AddRange(records.Where(r => r.Kind == EntryKind.NewsItem));
+            newsItems.AddRange(ended.Where(r => r.Kind == EntryKind.NewsItem));
         }
 
         int joined = 0;
@@ -184,7 +186,7 @@ public sealed class AsRunJoinTests
         await store.MergeAsync(DirectorTestHost.MainichiFeedId, [], ct);
 
         // Assert
-        AsRunEntry reAired = Assert.Single(reader.RecordsOf(clock.Day(reAirDay).ProgrammeId), r => r.Kind == EntryKind.NewsItem);
+        AsRunEntry reAired = Assert.Single(reader.RecordsOf(clock.Day(reAirDay).ProgrammeId), r => r is { Kind: EntryKind.NewsItem, Event: AsRunEvent.Ended });
         Assert.Equal(["https://feed.example/k6-0"], reAired.RefIds);
         foreach (string itemId in reAired.RefIds)
         {

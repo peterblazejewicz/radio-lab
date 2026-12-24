@@ -16,7 +16,7 @@ namespace LabRadio.Director.Host.Mcp;
 /// <param name="RefIds">The ref ids.</param>
 /// <param name="ScheduledAt">The programme's start.</param>
 /// <param name="At">When the record was written.</param>
-/// <param name="Outcome">The outcome.</param>
+/// <param name="Outcome">The outcome; null on a <c>started</c> record.</param>
 /// <param name="Reason">The reason, or null.</param>
 /// <param name="Development">Whether the programme is a development run.</param>
 internal sealed record HistoryRecord(
@@ -27,7 +27,7 @@ internal sealed record HistoryRecord(
     IReadOnlyList<string> RefIds,
     DateTimeOffset ScheduledAt,
     DateTimeOffset At,
-    AsRunOutcome Outcome,
+    AsRunOutcome? Outcome,
     AsRunReason? Reason,
     bool Development);
 

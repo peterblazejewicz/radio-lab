@@ -25,7 +25,7 @@ public sealed class PlayoutServiceTests
     private static readonly DateTimeOffset s_lateHardOut = PlayoutRig.StartAt + TimeSpan.FromHours(15);
 
     /// <summary>The records of the standard running order found after its hard out with the ident and the date line played.</summary>
-    private static readonly (int? EntryIndex, AsRunOutcome Outcome, AsRunReason? Reason)[] s_afterHardOutWithIdentAndDateLine =
+    private static readonly (int? EntryIndex, AsRunOutcome? Outcome, AsRunReason? Reason)[] s_afterHardOutWithIdentAndDateLine =
     [
         (0, AsRunOutcome.Played, null),
         (1, AsRunOutcome.Played, null),
@@ -688,7 +688,7 @@ public sealed class PlayoutServiceTests
         await rig.WriteAsync(order);
         await rig.Log.RecordEntryAsync(order, order.Entries[0], AsRunOutcome.Failed, AsRunReason.PlayerFailed, TestContext.Current.CancellationToken);
         string earlier = Assert.Single(await File.ReadAllLinesAsync(rig.Paths.AsRun, TestContext.Current.CancellationToken));
-        (int? EntryIndex, AsRunOutcome Outcome, AsRunReason? Reason)[] expected =
+        (int? EntryIndex, AsRunOutcome? Outcome, AsRunReason? Reason)[] expected =
         [
             (0, AsRunOutcome.Failed, AsRunReason.PlayerFailed),
             (1, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),

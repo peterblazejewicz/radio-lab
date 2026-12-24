@@ -80,7 +80,7 @@ internal sealed class PlayoutRig : IDisposable
     /// <summary>Gets the error lines of the mute control and of its file.</summary>
     public ListLoggerProvider Errors { get; } = new(LogLevel.Error);
 
-    /// <summary>Gets the state root folder (deleted on dispose).</summary>
+    /// <summary>Gets the state root folder (deleted on dispose by the rig that owns it).</summary>
     public string StateRoot { get; }
 
     /// <summary>Gets the fake clock.</summary>
@@ -127,6 +127,15 @@ internal sealed class PlayoutRig : IDisposable
     /// <returns>The rig after the restart.</returns>
     public PlayoutRig Restart(DateTimeOffset now) =>
         new(this.StateRoot, new TrackingTimeProvider(now), this._director, this._playout, runner: null, ownsStateRoot: false);
+
+    /// <summary>
+    /// Creates a rig as <see cref="Restart"/> does, over a copy of the state root as it is on disk now, so this rig's session, held in
+    /// a play for example, cannot write into the root of the new one; the new rig owns the copy.
+    /// </summary>
+    /// <param name="now">The fake time of the restart.</param>
+    /// <returns>The rig after the restart.</returns>
+    public PlayoutRig RestartOnCopy(DateTimeOffset now) =>
+        new(StateRootCopy.Create(this.StateRoot), new TrackingTimeProvider(now), this._director, this._playout, runner: null, ownsStateRoot: true);
 
     /// <summary>
     /// The standard running order: the ident (unit 0); the date line, the attribution and the first item (unit 1); two further
@@ -221,10 +230,16 @@ internal sealed class PlayoutRig : IDisposable
     public Task<IReadOnlyList<TimeSpan>> AirAsync(string programmeId = ProgrammeId) =>
         this.Time.AdvanceTimersUntilAsync(this.Service.AirAsync(programmeId, TestContext.Current.CancellationToken));
 
-    /// <summary>Gets the as-run records of a programme.</summary>
+    /// <summary>Gets the <c>ended</c> records of a programme.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>The records, in file order.</returns>
-    public IReadOnlyList<AsRunEntry> Records(string programmeId = ProgrammeId) => this.Reader.RecordsOf(programmeId);
+    public IReadOnlyList<AsRunEntry> Records(string programmeId = ProgrammeId) =>
+        [.. this.AllRecords(programmeId).Where(r => r.Event == AsRunEvent.Ended)];
+
+    /// <summary>Gets every as-run record of a programme, whatever its event.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The records, in file order.</returns>
+    public IReadOnlyList<AsRunEntry> AllRecords(string programmeId = ProgrammeId) => this.Reader.RecordsOf(programmeId);
 
     /// <inheritdoc/>
     public void Dispose()

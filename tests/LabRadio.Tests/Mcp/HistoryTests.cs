@@ -136,6 +136,35 @@ public sealed class HistoryTests
         Assert.Equal(JsonValueKind.Null, third.Structured!.Value.GetProperty("continuation").ValueKind);
     }
 
+    /// <summary>
+    /// A cut entry gives its <c>started</c> record with no outcome and its <c>interrupted</c> record, both as stored, and the page size
+    /// counts records, not entries.
+    /// </summary>
+    [Fact]
+    public async Task History_CutEntry_GivesTheStartedAndTheInterruptedRecordOnePerPageSlotAsync()
+    {
+        // Arrange
+        const string Started = """{"programme_id":"2026-12-24","entry_index":4,"event":"started","kind":"news_item","ref_ids":["https://news.example/articles/2"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:00:42+00:00","outcome":null,"reason":null,"development":false}""";
+        const string Interrupted = """{"programme_id":"2026-12-24","entry_index":4,"event":"ended","kind":"news_item","ref_ids":["https://news.example/articles/2"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:01:20+00:00","outcome":"interrupted","reason":null,"development":false}""";
+        string[] refIds = ["https://news.example/articles/2"];
+        AsRunEntry[] log =
+        [
+            new("2026-12-24", 4, AsRunEvent.Started, EntryKind.NewsItem, refIds, At(24, 7, 0, 0), At(24, 7, 0, 42), null, null),
+            new("2026-12-24", 4, AsRunEvent.Ended, EntryKind.NewsItem, refIds, At(24, 7, 0, 0), At(24, 7, 1, 20), AsRunOutcome.Interrupted, null),
+        ];
+        using DirectorTestHost host = await StationRig.StartAsync(new FakeTimeProvider(At(24, 12, 0, 0)), root => StationRig.RecordsAsync(root, log));
+        using McpTestClient client = await McpTestClient.ConnectAsync(host);
+
+        // Act
+        McpReply first = await client.CallAsync(HistoryTool, Args(("page_size", 1)));
+        McpReply second = await client.CallAsync(HistoryTool, Args(("page_size", 1), ("continuation", Continuation(first))));
+
+        // Assert
+        Assert.Equal(Started, Assert.Single(RawRecords(first)));
+        Assert.Equal(Interrupted, Assert.Single(RawRecords(second)));
+        Assert.Equal(JsonValueKind.Null, second.Structured!.Value.GetProperty("continuation").ValueKind);
+    }
+
     /// <summary>Each reply holds what the in-process as-run reader returns for the same filter, field by field.</summary>
     /// <param name="filter">The filter: none, a programme or a range.</param>
     [Theory]
@@ -198,6 +227,13 @@ public sealed class HistoryTests
                 r.GetProperty("programme_id").GetString()!,
                 r.GetProperty("entry_index").ValueKind == JsonValueKind.Null ? (int?)null : r.GetProperty("entry_index").GetInt32())),
         ];
+    }
+
+    // The text block keeps the server's bytes; the transport escapes "+" in the structured content.
+    private static string[] RawRecords(McpReply reply)
+    {
+        using JsonDocument text = JsonDocument.Parse(reply.Text);
+        return [.. text.RootElement.GetProperty("records").EnumerateArray().Select(r => r.GetRawText())];
     }
 
     private static string Continuation(McpReply reply) => reply.Structured!.Value.GetProperty("continuation").GetString()!;

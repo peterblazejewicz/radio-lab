@@ -17,6 +17,8 @@ public sealed class McpTrustTests
     private const string Route = "/mcp";
     private const string ToolLogPrefix = "MCP tool ";
     private const string CallBody = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mute","arguments":{}}}""";
+    private const string SchemaVersionTwo = """{"schema_version":2,""";
+    private const string InvalidFilterReply = """{"schema_version":2,"error":"invalid_filter"}""";
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
 
     /// <summary>A request with no token or a wrong token gets 401 and no tool runs: no tool log line.</summary>
@@ -161,8 +163,34 @@ public sealed class McpTrustTests
         Assert.Equal($"MCP tool {tool} ended: {outcome}", line);
     }
 
+    /// <summary>Every reply of the four tools and an error reply carry schema version 2 as their first field.</summary>
+    /// <param name="tool">The tool.</param>
+    /// <param name="pageSize">The page size argument, or null for none; 0 is refused.</param>
+    /// <param name="isError">Whether the reply is an error reply.</param>
+    [Theory]
+    [InlineData("status", null, false)]
+    [InlineData("history", null, false)]
+    [InlineData("mute", null, false)]
+    [InlineData("unmute", null, false)]
+    [InlineData("history", 0, true)]
+    public async Task CallTool_EveryReply_CarriesSchemaVersionTwoAsync(string tool, int? pageSize, bool isError)
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(s_speech, new FakeAudioPlayer());
+        using McpTestClient client = await McpTestClient.ConnectAsync(host);
+        Dictionary<string, object?>? arguments = pageSize is null ? null : new(StringComparer.Ordinal) { ["page_size"] = pageSize };
+
+        // Act
+        McpReply reply = await client.CallAsync(tool, arguments);
+
+        // Assert
+        Assert.Equal(isError, reply.IsError);
+        Assert.StartsWith(SchemaVersionTwo, Assert.NotNull(reply.Structured).GetRawText(), StringComparison.Ordinal);
+        Assert.StartsWith(SchemaVersionTwo, reply.Text, StringComparison.Ordinal);
+    }
+
     /// <summary>
-    /// The error reply is <c>isError</c> true with the structured content <c>{"schema_version":1,"error":"&lt;code&gt;"}</c> and one text
+    /// The error reply is <c>isError</c> true with the structured content <c>{"schema_version":2,"error":"&lt;code&gt;"}</c> and one text
     /// block holding the same JSON.
     /// </summary>
     [Fact]
@@ -179,8 +207,8 @@ public sealed class McpTrustTests
 
         // Assert
         Assert.True(reply.IsError);
-        Assert.Equal("""{"schema_version":1,"error":"invalid_filter"}""", Assert.NotNull(reply.Structured).GetRawText());
-        Assert.Equal("""{"schema_version":1,"error":"invalid_filter"}""", reply.Text);
+        Assert.Equal(InvalidFilterReply, Assert.NotNull(reply.Structured).GetRawText());
+        Assert.Equal(InvalidFilterReply, reply.Text);
     }
 
     /// <summary>The tool log line carries the programme id in its log scope when one applies, and no scope when none does.</summary>

@@ -117,6 +117,28 @@ public sealed class PageStateTests
         Assert.Equal(LanPageRig.ProgrammeId, Assert.Single(LanPageRig.With(page, "data-programme-id")).Attribute("data-programme-id")!.Value);
     }
 
+    /// <summary>
+    /// A programme whose last entry has only its <c>started</c> record stays the current programme. The state is written after the host
+    /// has started, so playout does not take the programme and end that entry.
+    /// </summary>
+    [Fact]
+    public async Task Page_LastEntryOnlyStarted_IsTheCurrentProgrammeAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await LanPageRig.StartAsync(new FakeTimeProvider(s_slot + TimeSpan.FromMinutes(30)));
+        RunningOrder order = LanPageRig.Programme();
+        await LanPageRig.WriteAsync(host, order);
+        AsRunEntry[] played = [.. order.Entries.Select(e => StationRig.Played(order, e.Index, s_slot))];
+        await StationRig.RecordsAsync(host.StateRoot, [.. played[..^1], played[^1] with { Event = AsRunEvent.Started, Outcome = null }]);
+
+        // Act
+        XDocument page = await LanPageRig.PageAsync(host);
+
+        // Assert
+        Assert.Equal("current", LanPageRig.State(page));
+        Assert.Equal("2026-12-15", Assert.Single(LanPageRig.With(page, "data-programme-id")).Attribute("data-programme-id")!.Value);
+    }
+
     /// <summary>A programme still on air after 00:00 UTC is the current programme, not the new day's state.</summary>
     [Fact]
     public async Task Page_OnAirAfterMidnight_IsTheCurrentProgrammeAsync()

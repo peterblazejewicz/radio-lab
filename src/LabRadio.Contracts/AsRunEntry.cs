@@ -3,16 +3,22 @@
 
 namespace LabRadio.Contracts;
 
-/// <summary>One as-run record: one per entry, or one per programme, never both.</summary>
+/// <summary>
+/// One as-run record. A programme has either records of its entries or one programme-level record, never both. An entry that plays has a
+/// <c>started</c> and an <c>ended</c> record; a skipped entry and a programme-level record have the <c>ended</c> one only.
+/// </summary>
 /// <param name="ProgrammeId">The programme id.</param>
 /// <param name="EntryIndex">The entry index; null on a programme-level record.</param>
-/// <param name="Event"><c>ended</c> in M1.</param>
+/// <param name="Event">The event.</param>
 /// <param name="Kind">An entry kind, or <see cref="EntryKind.Programme"/>.</param>
 /// <param name="RefIds">Copied from the entry.</param>
 /// <param name="ScheduledAt">The programme's <c>start_at</c>.</param>
-/// <param name="At">When the record is written.</param>
-/// <param name="Outcome">The outcome.</param>
-/// <param name="Reason">Null when played.</param>
+/// <param name="At">
+/// When the record is written: on <c>started</c> before the player starts, on <c>ended</c> after the entry or programme ended. An
+/// <c>interrupted</c> record is written at the next start, so its time is not the time of the crash.
+/// </param>
+/// <param name="Outcome">The outcome; null on <c>started</c> only.</param>
+/// <param name="Reason">Null on <c>started</c>, and when played or interrupted.</param>
 public sealed record AsRunEntry(
     string ProgrammeId,
     int? EntryIndex,
@@ -21,7 +27,7 @@ public sealed record AsRunEntry(
     IReadOnlyList<string> RefIds,
     DateTimeOffset ScheduledAt,
     DateTimeOffset At,
-    AsRunOutcome Outcome,
+    AsRunOutcome? Outcome,
     AsRunReason? Reason);
 
 /// <summary>The as-run event. On the wire each is its snake_case name.</summary>
@@ -29,6 +35,9 @@ public enum AsRunEvent
 {
     /// <summary>The entry or programme ended.</summary>
     Ended,
+
+    /// <summary>The entry is about to play; alone it does not end the entry.</summary>
+    Started,
 }
 
 /// <summary>The as-run outcome. On the wire each is its snake_case name.</summary>
@@ -45,6 +54,9 @@ public enum AsRunOutcome
 
     /// <summary>The entry was muted; no path writes it.</summary>
     Muted,
+
+    /// <summary>The host died during the entry; the record is written at the next start.</summary>
+    Interrupted,
 }
 
 /// <summary>The closed list of as-run reasons. On the wire each is its snake_case name.</summary>
