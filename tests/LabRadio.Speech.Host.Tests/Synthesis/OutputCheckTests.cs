@@ -1,7 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using LabRadio.Speech.Host.Storage;
+using LabRadio.Contracts;
 using LabRadio.Speech.Host.Synthesis;
 using LabRadio.Speech.Host.Tests.Support;
 
@@ -158,5 +158,5 @@ public sealed class OutputCheckTests
         return samples;
     }
 
-    private static int Samples(double seconds) => (int)Math.Round(seconds * AudioStore.SampleRate);
+    private static int Samples(double seconds) => (int)Math.Round(seconds * StoredWav.SampleRate);
 }

@@ -1,7 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using LabRadio.Speech.Host.Storage;
+using LabRadio.Contracts;
 using LabRadio.Speech.Host.Synthesis;
 
 namespace LabRadio.Speech.Host.Tests.Support;
@@ -50,7 +50,7 @@ internal sealed class FakeSynthesiser : ISynthesiser, IDisposable
         this.Entered.Set();
         this.Gate?.Wait(TestContext.Current.CancellationToken);
 
-        int count = (int)Math.Round(this.Seconds * AudioStore.SampleRate);
+        int count = (int)Math.Round(this.Seconds * StoredWav.SampleRate);
         return this.Output switch
         {
             FakeOutput.Speech => Tone(count),
@@ -68,7 +68,7 @@ internal sealed class FakeSynthesiser : ISynthesiser, IDisposable
         float[] samples = new float[count];
         for (int i = 0; i < count; i++)
         {
-            samples[i] = amplitude * MathF.Sin(2 * MathF.PI * 440 * i / AudioStore.SampleRate);
+            samples[i] = amplitude * MathF.Sin(2 * MathF.PI * 440 * i / StoredWav.SampleRate);
         }
 
         return samples;

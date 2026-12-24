@@ -53,7 +53,7 @@ internal static class TestClips
         byte[] wav = Build(channels, sampleRate, samples);
         string key = Convert.ToHexStringLower(SHA256.HashData(wav));
         Directory.CreateDirectory(folder);
-        File.WriteAllBytes(Path.Combine(folder, key + StateRootLayout.WavExtension), wav);
+        File.WriteAllBytes(Path.Combine(folder, StateRootLayout.WavFile(key)), wav);
         return key;
     }
 }

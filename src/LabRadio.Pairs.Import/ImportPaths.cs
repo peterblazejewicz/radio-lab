@@ -10,9 +10,6 @@ namespace LabRadio.Pairs.Import;
 /// <param name="root">The import state root.</param>
 internal sealed class ImportPaths(string root)
 {
-    /// <summary>The extension of a partial download left by an older import; such files are deleted at the start of a run.</summary>
-    public const string PartExtension = ".part";
-
     private const string ImportFolder = "import";
 
     /// <summary>Gets the import state root.</summary>
@@ -37,7 +34,7 @@ internal sealed class ImportPaths(string root)
     public string Audio { get; } = Path.Combine(root, StateRootLayout.AudioFolder);
 
     /// <summary>Gets the pair pool.</summary>
-    public string Pool { get; } = Path.Combine(root, StateRootLayout.PairsFolder, StateRootLayout.PoolFile);
+    public string Pool { get; } = StateRootLayout.PoolPath(root);
 
     /// <summary>The stored source of a clip.</summary>
     /// <param name="audioId">The audio id.</param>
@@ -47,5 +44,5 @@ internal sealed class ImportPaths(string root)
     /// <summary>The normalised WAV of an audio key.</summary>
     /// <param name="audioKey">The audio key.</param>
     /// <returns>The path.</returns>
-    public string Wav(string audioKey) => Path.Combine(this.Audio, audioKey + StateRootLayout.WavExtension);
+    public string Wav(string audioKey) => Path.Combine(this.Audio, StateRootLayout.WavFile(audioKey));
 }

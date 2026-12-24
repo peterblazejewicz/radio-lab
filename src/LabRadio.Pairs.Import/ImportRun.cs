@@ -235,7 +235,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
     private void Sweep()
     {
         AtomicFile.DeleteTempFiles(this._paths.Root);
-        foreach (string part in Directory.EnumerateFiles(this._paths.Root, "*" + ImportPaths.PartExtension, SearchOption.AllDirectories))
+        foreach (string part in Directory.EnumerateFiles(this._paths.Root, "*" + StateRootLayout.PartExtension, SearchOption.AllDirectories))
         {
             File.Delete(part);
         }

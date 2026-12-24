@@ -408,12 +408,13 @@ Changes to earlier requirements:
   its own trace, FR-015), M1 FR-038 (in `live` mode a resumed run answers recorded requests from the
   corpus, FR-012), M1 FR-028 (a unit of only a link is unreadable, FR-022; after the hard out the
   rest of a unit that is not broken is `hard_out`, FR-004), M1 FR-029 (a restart inside a unit, the
-  later news units and the sign-off after cut content, FR-004), M2 FR-020 (the sign-off after cut
-  content, FR-004), the M1 edge case "a crash in the middle of an entry" (FR-003, FR-004); M1 FR-022
-  and FR-024 (loader, FR-016, FR-017); M3 FR-001 (no barrier, FR-008; the switch, FR-016); M3 FR-009
-  and FR-010 (FR-019, FR-020), M3 FR-016 (the same episode only when its download was complete or
-  not yet begun), M3 FR-031 (the loader's budget in the start-up check, FR-017); M4 FR-005, FR-011
-  and FR-014 (the end of a programme, FR-001; the schema version, FR-006).
+  later news units and the sign-off after cut content, FR-004), M2 FR-009 (the check of a stored
+  clip, FR-022), M2 FR-020 (the sign-off after cut content, FR-004), the M1 edge case "a crash in
+  the middle of an entry" (FR-003, FR-004); M1 FR-022 and FR-024 (loader, FR-016, FR-017); M3 FR-001
+  (no barrier, FR-008; the switch, FR-016); M3 FR-009 and FR-010 (FR-019, FR-020), M3 FR-016 (the
+  same episode only when its download was complete or not yet begun), M3 FR-031 (the loader's budget
+  in the start-up check, FR-017); M4 FR-005, FR-011 and FR-014 (the end of a programme, FR-001; the
+  schema version, FR-006).
 
 ### Key Entities
 

@@ -1,7 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using LabRadio.Speech.Host.Storage;
+using LabRadio.Contracts;
 
 namespace LabRadio.Speech.Host.Synthesis;
 
@@ -31,7 +31,7 @@ internal static class OutputCheck
     /// <summary>The accepted duration range as factors of the expected duration.</summary>
     public const double MaxFactor = 2.0;
 
-    private const int FrameSamples = AudioStore.SampleRate / 50;
+    private const int FrameSamples = StoredWav.SampleRate / 50;
 
     /// <summary>Checks the samples; silence is checked before duration.</summary>
     /// <param name="samples">Mono samples at 24 kHz.</param>
@@ -69,7 +69,7 @@ internal static class OutputCheck
         }
 
         double expected = (characters / CharactersPerSecond) + (SecondsPerSentence * sentences);
-        double seconds = (double)samples.Length / AudioStore.SampleRate;
+        double seconds = (double)samples.Length / StoredWav.SampleRate;
         return seconds < MinFactor * expected || seconds > MaxFactor * expected ? "duration" : null;
     }
 }

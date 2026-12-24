@@ -1,7 +1,6 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
 
 namespace LabRadio.Tests.Support;
@@ -25,7 +24,7 @@ internal static class StateRootCopy
 
         foreach (string file in Directory.EnumerateFiles(stateRoot, "*", SearchOption.AllDirectories))
         {
-            if (Path.GetExtension(file) is not (StateRootPaths.PartExtension or AtomicFile.TempExtension))
+            if (Path.GetExtension(file) is not (StateRootLayout.PartExtension or AtomicFile.TempExtension))
             {
                 File.Copy(file, Path.Combine(copy, Path.GetRelativePath(stateRoot, file)));
             }

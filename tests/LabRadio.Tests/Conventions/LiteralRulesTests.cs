@@ -9,7 +9,7 @@ namespace LabRadio.Tests.Conventions;
 /// Reads C# source text and reports breaches of the engineering rule "Literals and constants".
 /// A cast is reported when the decimal literal (digits, point, digits) is on the same line and before the next
 /// semicolon, so <c>(int)Math.Round(x, 1.5)</c> is reported, while a cast that computes test input from named
-/// values, such as <c>(int)Math.Round(seconds * AudioStore.SampleRate)</c>, is allowed by the rule and clean.
+/// values, such as <c>(int)Math.Round(seconds * StoredWav.SampleRate)</c>, is allowed by the rule and clean.
 /// Known limits: text-based, so a cast or key literal inside a comment or string is reported too; exponent and
 /// <c>.5</c> literals are not recognised; a dotted number such as an IP address on the same line as an integer
 /// cast is reported too.

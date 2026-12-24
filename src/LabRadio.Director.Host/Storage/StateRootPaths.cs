@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Contracts;
 using LabRadio.Shared.Storage;
 
 namespace LabRadio.Director.Host.Storage;
@@ -9,9 +10,6 @@ namespace LabRadio.Director.Host.Storage;
 /// <param name="root">The state root (<c>LabRadio:StateRoot</c>).</param>
 internal sealed class StateRootPaths(string root)
 {
-    /// <summary>The extension of an episode download in progress.</summary>
-    public const string PartExtension = ".part";
-
     private const string SourceFolder = "source";
 
     /// <summary>The extension of a JSON file.</summary>
@@ -37,7 +35,21 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the stored WAV of one audio id: speech audio or a pair clip.</summary>
     /// <param name="id">The audio id (64 lower-case hexadecimal characters).</param>
     /// <returns>The path.</returns>
-    public string AudioFile(string id) => Path.Combine(this.Audio, id + StateRootLayout.WavExtension);
+    public string AudioFile(string id) => Path.Combine(this.Audio, StateRootLayout.WavFile(id));
+
+    /// <summary>Gets the stored WAV of an audio id when the id is valid and its file is a valid WAV.</summary>
+    /// <param name="id">The audio id.</param>
+    /// <returns>The path, or null.</returns>
+    public string? ValidAudioFile(string id)
+    {
+        if (!SpeechEnvelopeCodec.IsValidId(id))
+        {
+            return null;
+        }
+
+        string path = this.AudioFile(id);
+        return File.Exists(path) && StoredWav.TryReadSeconds(path, out _) ? path : null;
+    }
 
     /// <summary>Gets the folder of the downloaded podcast episodes and their downloads in progress.</summary>
     public string Episodes => Path.Combine(this.Root, EpisodesFolder);
@@ -50,10 +62,10 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the download in progress of one enclosure, named by the SHA-256 of its URL.</summary>
     /// <param name="urlHash">The SHA-256 of the enclosure URL (64 lower-case hexadecimal characters).</param>
     /// <returns>The path.</returns>
-    public string EpisodePart(string urlHash) => Path.Combine(this.Episodes, urlHash + PartExtension);
+    public string EpisodePart(string urlHash) => Path.Combine(this.Episodes, urlHash + StateRootLayout.PartExtension);
 
     /// <summary>Gets the pair pool, which only the copy step from the workstation writes.</summary>
-    public string PairPool => Path.Combine(this.Root, StateRootLayout.PairsFolder, StateRootLayout.PoolFile);
+    public string PairPool => StateRootLayout.PoolPath(this.Root);
 
     /// <summary>Gets the gate results (JSONL, one writer: the news executor).</summary>
     public string GateResults => Path.Combine(this.Root, "gate", "gate-results.jsonl");
