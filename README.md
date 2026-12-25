@@ -6,15 +6,15 @@ A small daily radio for the lab, planned as a hands-on way to learn **Microsoft 
 
 *Then vs now: the 1940s newsroom roles and the radio-lab components that take their place (preliminary rendering only, details tbu).*
 
-**Design stage: documents only, no product code yet.** A personal project: not for production use, no support.
+A personal project: not for production use, no support.
 
-## Daily programme (v1 design)
+## Daily programme
 
 Once a day, inside configured on-air hours, the station plays one programme on a room speaker. A LAN page plays the generated speech and the sentence clips.
 
 1. **Ident** — a fixed station phrase that states the voice is synthetic.
-2. **Japan news bulletin (English)** — at most 5 items, under 1 minute. A local LLM restates feed items; a code check (`RestatementGate`) drops any item that fails, before synthesis.
-3. **Japanese segment** — 5 Japanese/English sentence pairs from Tatoeba, for a JLPT N5–N4 listener: the human recording, then the English by TTS.
+2. **Japan news bulletin (English)** — at most 5 items, under 1 minute. A local LLM restates feed items; a code check (`RestatementGate`) drops any item that fails, before synthesis. With no fresh news, the last good bulletin (at most 48 hours old) airs, if there is one.
+3. **Japanese segment** — up to 5 Japanese/English sentence pairs from Tatoeba, for a JLPT N5–N4 listener: the human recording, then the English by TTS.
 4. **Podcast** — one human-voiced episode, whole and unmodified, room speaker only.
 5. **Sign-off** — a fixed closing phrase.
 
@@ -22,17 +22,17 @@ Content rules: only offered feeds, the resources they link to, official APIs and
 
 ## Architecture
 
-- **Orchestrator** — a typed MAF `Workflow` in the director host: `Select`, news executor, pairs executor, podcast candidate, `RunningOrderExecutor`. The LLM writes only the spoken wording.
+- **Orchestrator** — a typed MAF `Workflow` in the director host: `Select`, news executor, a switch on the news result (with `LastGoodBulletinExecutor` when there is no fresh news), pairs executor, podcast candidate, `RunningOrderExecutor`; checkpointed and resumed after a crash. The LLM writes only the spoken wording.
 - **Writer** — a `ChatClientAgent` over a llama.cpp server on the GPU board; in process until M6, then behind A2A.
 - **Speech** — a custom `AIAgent` behind A2A in its own executable (sherpa-onnx, Kokoro English voice, CPU). It isolates the native stack and the GPL-3.0-or-later G2P package.
 - **Playout** — a hosted service in the director host (`pw-play`, PipeWire), the only component that opens the speaker: air clock, hard out, gain, as-run log.
-- **Controls and observability** — MCP tools (`status`, `history`, `mute`) from M4, OpenTelemetry from every host, record and replay of model responses for local tests.
+- **Controls and observability** — MCP tools (`status`, `history`, `mute`, `unmute`), OpenTelemetry from every host, record and replay of model responses for local tests.
 
 A 1940s radio newsroom is the role view ([role map](docs/grounding/radio-lab-role-mapping.md)); code uses modern broadcast terms.
 
 ## Status
 
-Gates: G1 (terms and licences), G2 (Tatoeba join and playback) and G4 (typed calls over A2A) passed. G3 (writer measurement) waits for its counted run and does not block the specification; writer and gate decisions are provisional until then. Milestones M0–M7 each add one MAF concept and one thing to hear or see; M8 (touch display) is a stretch.
+Milestones M0–M5 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice. Open: M6 (writer behind A2A on the GPU board), M7 (a question that is answered or expires), M8 (touch display, stretch), and the nippon.com wording check; until it passes, no scheduled programme uses that feed.
 
 ## Documents
 
@@ -40,12 +40,12 @@ Gates: G1 (terms and licences), G2 (Tatoeba join and playback) and G4 (typed cal
 - [docs/research/lab-radio-research.md](docs/research/lab-radio-research.md) — research
 - [docs/ideas/after-v1.md](docs/ideas/after-v1.md) — parked features
 - [docs/grounding/](docs/grounding/) — newsroom role view
-- [docs/experiments/](docs/experiments/) — gate records (G1–G4)
+- [docs/experiments/](docs/experiments/) — gate records (G1–G4) and milestone exit records (M0–M5)
 - [AGENTS.md](AGENTS.md) — workflow, writing, licence and privacy rules
 
 ## Set-up
 
-Nothing builds yet. `global.json` pins the .NET 10 SDK. Endpoints, tokens and state-root paths come from the environment or user-secrets, never from tracked files. Before a first commit, read `AGENTS.md` and enable the hooks:
+Build and test with `scripts/verify.sh`: it needs the .NET SDK pinned in `global.json` (11), the ASP.NET Core 10 runtime (the projects target `net10.0`) and `uv`. Boards: [deploy/README.md](deploy/README.md). Endpoints, tokens and state-root paths come from the environment or user-secrets, never from tracked files. Before a first commit, read `AGENTS.md` and enable the hooks:
 
 ```sh
 git config core.hooksPath .githooks
@@ -56,7 +56,7 @@ git config core.hooksPath .githooks
 Source only: no committed build outputs, containers, models, voices or `espeak-ng-data`.
 
 - Default: Apache-2.0 ([LICENSE](LICENSE))
-- Speech agent host and its in-process tests (planned `src/LabRadio.Speech.Host/`, `tests/LabRadio.Speech.Host.Tests/`): GPL-3.0-or-later
+- Speech agent host and its in-process tests (`src/LabRadio.Speech.Host/`, `tests/LabRadio.Speech.Host.Tests/`) and the two site listings of roles 07 and 09: GPL-3.0-or-later
 - Vendored Spec Kit files and the MAF builder skill: MIT
 
 `REUSE.toml` maps every path; `THIRD-PARTY-NOTICES.md` lists third-party packages, assets and content.
