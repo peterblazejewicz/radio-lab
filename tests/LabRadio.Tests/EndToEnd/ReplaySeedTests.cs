@@ -54,7 +54,7 @@ public sealed class ReplaySeedTests : IDisposable
         Assert.Equal(3, records.Count);
         Assert.All(seeded, item =>
         {
-            string input = WriterInput.Build(item.Title, prompt).UserMessage;
+            string input = prompt.RenderUser(item.Title);
             ReplayRecord record = records[ReplayCorpus.Key(WriterPrompt.Sha256, input, ModelFile)];
             Assert.Equal(input, record.Input);
             Assert.Equal(ModelFile, record.ModelFile);
@@ -80,6 +80,6 @@ public sealed class ReplaySeedTests : IDisposable
         // Assert
         IReadOnlyDictionary<string, ReplayRecord> records = new ReplayCorpus(stateRoot, NullLogger<ReplayCorpus>.Instance).Load();
         WriterPrompt prompt = WriterPrompt.LoadEmbedded();
-        Assert.All(seeded, item => Assert.True(records.ContainsKey(ReplayCorpus.Key(WriterPrompt.Sha256, WriterInput.Build(item.Title, prompt).UserMessage, modelFile))));
+        Assert.All(seeded, item => Assert.True(records.ContainsKey(ReplayCorpus.Key(WriterPrompt.Sha256, prompt.RenderUser(item.Title), modelFile))));
     }
 }

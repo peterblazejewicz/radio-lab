@@ -39,7 +39,7 @@ internal static class ReplaySeed
         ReplayCorpus corpus = new(stateRoot, NullLogger<ReplayCorpus>.Instance);
         for (int i = 0; i < items.Length; i++)
         {
-            string input = WriterInput.Build(items[i].Title, prompt).UserMessage;
+            string input = prompt.RenderUser(items[i].Title);
             ReplayRecord record = new(ReplayCorpus.Key(WriterPrompt.Sha256, input, modelFile), WriterPrompt.Sha256, input, s_items[i].Brief, null, "stop", modelFile, now);
             await corpus.AppendAsync(record, cancellationToken).ConfigureAwait(false);
         }

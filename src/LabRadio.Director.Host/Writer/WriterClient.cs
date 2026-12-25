@@ -1,8 +1,6 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using A2A;
 using LabRadio.Contracts;
@@ -27,9 +25,6 @@ internal sealed class WriterClient
 {
     /// <summary>The name of the HTTP client of the calls and the health checks; it carries the token and has no timeout of its own.</summary>
     public const string HttpClientName = "writer";
-
-    /// <summary>The failure of a reply that does not parse, is not a valid A2A reply, fails validation or does not echo the idempotency key.</summary>
-    private const string InvalidReplyFailure = "invalid_reply";
 
     private const int Attempts = 2;
 
@@ -62,7 +57,7 @@ internal sealed class WriterClient
     /// <returns>The outcome; every fault of the call but the caller's cancellation is a result, not an exception.</returns>
     public async Task<WriterCallResult> WriteAsync(string itemId, string title, bool resumed, CancellationToken cancellationToken)
     {
-        string key = BuildKey(title);
+        string key = AgentCalls.NewKey(WriteEnvelope.WriteOp, title);
         using CancellationTokenSource itemBudget = new(this._settings.ItemBudget, this._time);
         using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, itemBudget.Token);
         for (int attempt = 1; ; attempt++)
@@ -99,7 +94,7 @@ internal sealed class WriterClient
                     return new WriterCallResult(result.Text, null);
                 }
 
-                failure = reply?.Error is { } error ? RecordJson.NameOf(error.Code) : InvalidReplyFailure;
+                failure = reply?.Error is { } error ? RecordJson.NameOf(error.Code) : AgentCalls.InvalidReply;
                 noAnswer = reply?.Error?.Code is WriteErrorCode.ModelUnreachable or WriteErrorCode.ModelTimeout;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -118,12 +113,12 @@ internal sealed class WriterClient
             }
             catch (A2AException ex)
             {
-                failure = "a2a_" + ex.ErrorCode;
+                failure = AgentCalls.FailureOf(ex);
             }
             catch (Exception ex)
             {
                 // A reply that is not a valid A2A reply; any other fault keeps its type name, so a director bug stays visible in the log.
-                failure = ex is JsonException or NotSupportedException or InvalidOperationException ? InvalidReplyFailure : ex.GetType().Name;
+                failure = ex is JsonException or NotSupportedException or InvalidOperationException ? AgentCalls.InvalidReply : ex.GetType().Name;
             }
 
             this._logger.LogWarning("Writer call attempt {Attempt} for item {ItemId} failed ({Failure}).", attempt, itemId, failure);
@@ -132,12 +127,6 @@ internal sealed class WriterClient
                 return new WriterCallResult(null, failure);
             }
         }
-    }
-
-    private static string BuildKey(string title)
-    {
-        string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(title)));
-        return $"{WriteEnvelope.WriteOp}:{hash}:{Guid.NewGuid():N}";
     }
 
     /// <summary>Sends one call, which ends at the call timeout.</summary>

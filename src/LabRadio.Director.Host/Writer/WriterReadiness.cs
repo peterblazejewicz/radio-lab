@@ -5,7 +5,6 @@ using System.Net;
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Mcp;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Writer;
@@ -21,6 +20,22 @@ internal enum WriterHealth
 
     /// <summary>A transport failure or no answer within the call timeout.</summary>
     Unreachable,
+}
+
+/// <summary>The health of the writer's model server, as the writer host reports it. On the wire each is its snake_case name.</summary>
+internal enum ModelServerState
+{
+    /// <summary>The model server is ready.</summary>
+    Ready,
+
+    /// <summary>The model server gave the writer host no answer, or one that is not ready.</summary>
+    Unreachable,
+
+    /// <summary>The writer host answers from its corpus only and asks no model server.</summary>
+    NotUsed,
+
+    /// <summary>The writer host is not ready, so it did not say.</summary>
+    Unknown,
 }
 
 /// <summary>

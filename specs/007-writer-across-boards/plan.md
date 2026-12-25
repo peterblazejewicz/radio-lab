@@ -92,10 +92,11 @@ src/LabRadio.Writer.Host/            # new
 ├── Program.cs, WriterApp.cs
 ├── Agent/                           # WriterAgent, WriterService, WriterCard
 ├── Configuration/                   # ModelSettings, WriterHostSettings
-├── Model/                           # moved: WriterPrompt, WriterInput, ReasoningCheck, writer-v2-title.txt;
+├── Model/                           # moved: WriterPrompt, ReasoningCheck, writer-v2-title.txt;
 │                                    # new: ModelFaultChatClient, ModelServerProbe
 └── Replay/                          # moved: ReplayCorpus, RecordingChatClient, ReplayChatClient
 src/LabRadio.Director.Host/
+├── AgentCalls.cs                    # what the speech and the writer client share
 ├── Writer/                          # WriterClient, WriterReadiness (new); the rest moves out
 ├── Configuration/WriterClientSettings.cs, DirectorSettings.cs
 ├── Workflow/NewsExecutor.cs

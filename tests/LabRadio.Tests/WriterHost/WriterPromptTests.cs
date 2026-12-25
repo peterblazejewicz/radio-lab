@@ -6,7 +6,7 @@ using LabRadio.Writer.Host.Model;
 
 namespace LabRadio.Tests.WriterHost;
 
-/// <summary>Tests for the frozen writer prompt: its hash and its sections.</summary>
+/// <summary>Tests for the frozen writer prompt: its hash, its sections and the rendered user message.</summary>
 public sealed class WriterPromptTests
 {
     private const string FrozenPromptHash = "08b7668f54a32914dddfed3ea5d1e21687daed92ef0b8c0d410a7a97520d240c";
@@ -85,5 +85,19 @@ public sealed class WriterPromptTests
         // Assert
         Assert.NotNull(prompt.Failure);
         Assert.Contains("SHA-256", prompt.Failure, StringComparison.Ordinal);
+    }
+
+    /// <summary>A title gives the user message <c>Title: &lt;title&gt;</c>.</summary>
+    [Fact]
+    public void RenderUser_Title_GivesTheTitleAlone()
+    {
+        // Arrange
+        WriterPrompt prompt = WriterPrompt.LoadEmbedded();
+
+        // Act
+        string message = prompt.RenderUser("Harbour ferry adds an evening run");
+
+        // Assert
+        Assert.Equal("Title: Harbour ferry adds an evening run", message);
     }
 }

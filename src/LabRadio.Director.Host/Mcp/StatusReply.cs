@@ -9,22 +9,6 @@ using LabRadio.Director.Host.Writer;
 
 namespace LabRadio.Director.Host.Mcp;
 
-/// <summary>The health of the writer's model server, as the writer host reports it. On the wire each is its snake_case name.</summary>
-internal enum ModelServerState
-{
-    /// <summary>The model server is ready.</summary>
-    Ready,
-
-    /// <summary>The model server gave the writer host no answer, or one that is not ready.</summary>
-    Unreachable,
-
-    /// <summary>The writer host answers from its corpus only and asks no model server.</summary>
-    NotUsed,
-
-    /// <summary>The writer host is not ready, so it did not say.</summary>
-    Unknown,
-}
-
 /// <summary>The reply of <c>status</c>.</summary>
 /// <param name="SchemaVersion">The reply schema version.</param>
 /// <param name="Programme">The current programme, else the day's scheduled programme; null only before the first programme.</param>

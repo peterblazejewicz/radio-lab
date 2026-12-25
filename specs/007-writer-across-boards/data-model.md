@@ -20,8 +20,8 @@ Adds to the M1 to M5 data models, which stay in force. Wire forms: [contracts/wr
 | `ModelSettings`, `WriterHostSettings` | the settings of [contracts/configuration.md](contracts/configuration.md) |
 | `WriterAgent` | envelope in, envelope out; both run methods |
 | `WriterService` | one call at a time; the limit; corpus or model; reasoning check |
-| `WriterPrompt`, `WriterInput`, `ReasoningCheck`, `ReplayCorpus`, `RecordingChatClient`, `ReplayChatClient` | moved; prompt bytes, key and record form unchanged |
-| `ModelFaultChatClient`, `ModelFaultException` | a model fault as a kind with a fixed message: `unreachable`, `timeout`, `error` |
+| `WriterPrompt`, `ReasoningCheck`, `ReplayCorpus`, `RecordingChatClient`, `ReplayChatClient` | moved; prompt bytes, key and record form unchanged |
+| `ModelFaultChatClient`, `ModelFaultException` | a model fault as the code of the reply with a fixed message: `model_unreachable`, `model_timeout`, `model_error` |
 | `ModelServerProbe` | one health request to the model server |
 
 Outcome of one `write` call, first match:

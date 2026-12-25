@@ -83,8 +83,8 @@ fake model server), **Inferred**, **Board check** (verified at the M6 exit, plan
 - **Decision**: (1) `EnableSensitiveData = false`, set in code, on every agent of the three hosts (the speech
   host gets the news text), through one shared extension in `LabRadio.ServiceDefaults`; it wins over the variable
   (Run). (2) `ModelFaultChatClient`, a `DelegatingChatClient` directly
-  over the adapter and so below the `chat` span, turns each fault into a `ModelFaultException` with a kind and a fixed
-  message. The service maps the kind to the error code. That this cleans all four spans is Inferred from the source, not run;
+  over the adapter and so below the `chat` span, turns each fault into a `ModelFaultException` with a code and a fixed
+  message. The service replies with that code. That this cleans all four spans is Inferred from the source, not run;
   the trace test of the writer host checks it.
 - The model server's address in the spans is accepted, as the speech host's is today: they stay in the lab
   (AGENTS.md 10.4).

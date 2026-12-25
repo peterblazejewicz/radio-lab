@@ -37,13 +37,13 @@ public sealed class ReplayKeyTests
     public void Key_InputOfATitle_IsOverTheRenderedUserMessage()
     {
         // Arrange
-        WriterInput input = WriterInput.Build("Ferry adds a late run", WriterPrompt.LoadEmbedded());
+        string input = WriterPrompt.LoadEmbedded().RenderUser("Ferry adds a late run");
 
         // Act
-        string key = ReplayCorpus.Key(PromptSha256, input.UserMessage, ModelFile);
+        string key = ReplayCorpus.Key(PromptSha256, input, ModelFile);
 
         // Assert
-        Assert.Equal("Title: Ferry adds a late run", input.UserMessage);
+        Assert.Equal("Title: Ferry adds a late run", input);
         Assert.Equal(FerryKey, key);
     }
 

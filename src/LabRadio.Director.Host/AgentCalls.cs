@@ -1,6 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Security.Cryptography;
+using System.Text;
 using A2A;
 using LabRadio.ServiceDefaults.Telemetry;
 using Microsoft.Agents.AI;
@@ -9,9 +11,24 @@ using Microsoft.Extensions.AI;
 
 namespace LabRadio.Director.Host;
 
-/// <summary>Telemetry of the director's calls to an agent in another host.</summary>
-internal static class AgentCallTelemetryExtensions
+/// <summary>What the director's calls to an agent in another host share: the key, the names of the failures and the telemetry.</summary>
+internal static class AgentCalls
 {
+    /// <summary>The failure of a reply that does not parse, is not a valid A2A reply, fails validation or does not echo the idempotency key.</summary>
+    public const string InvalidReply = "invalid_reply";
+
+    /// <summary>Makes the idempotency key of a new call: the operation, the hash of the text and a random part.</summary>
+    /// <param name="op">The operation.</param>
+    /// <param name="text">The text of the request.</param>
+    /// <returns>The key.</returns>
+    public static string NewKey(string op, string text) =>
+        $"{op}:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))}:{Guid.NewGuid():N}";
+
+    /// <summary>Names an A2A error by its code; its message can hold text of the other side.</summary>
+    /// <param name="error">The error.</param>
+    /// <returns>The name of the failure.</returns>
+    public static string FailureOf(A2AException error) => "a2a_" + error.ErrorCode;
+
     /// <summary>
     /// Adds the agent telemetry to a remote agent. The span of a failed call holds a fixed message: the message of an A2A error can hold
     /// the body that the other side sent, and the telemetry writes the message of the exception into the span. So the message is

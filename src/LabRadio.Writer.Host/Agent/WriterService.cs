@@ -117,13 +117,7 @@ internal sealed class WriterService : IDisposable
         }
         catch (ModelFaultException ex)
         {
-            WriteErrorCode code = ex.Kind switch
-            {
-                ModelFaultKind.Unreachable => WriteErrorCode.ModelUnreachable,
-                ModelFaultKind.Timeout => WriteErrorCode.ModelTimeout,
-                _ => WriteErrorCode.ModelError,
-            };
-            return this.Failure(idempotencyKey, code, ex.Cause);
+            return this.Failure(idempotencyKey, ex.Code, ex.Cause);
         }
         catch (ReplayMissException ex)
         {
@@ -147,7 +141,7 @@ internal sealed class WriterService : IDisposable
 
     private async Task<WriteEnvelope> CallAsync(string idempotencyKey, WritePayload payload, CancellationToken cancellationToken)
     {
-        WriterInput input = WriterInput.Build(payload.Title, this._prompt);
+        string userMessage = this._prompt.RenderUser(payload.Title);
         ChatClientAgentRunOptions options = new(new ChatOptions
         {
             Temperature = Temperature,
@@ -157,7 +151,7 @@ internal sealed class WriterService : IDisposable
 
         // A null session makes a new session per call: no history.
         AIAgent agent = payload.AllowRecorded ? this._corpusFirstAgent : this._agent;
-        AgentResponse response = await agent.RunAsync(input.UserMessage, session: null, options, cancellationToken).ConfigureAwait(false);
+        AgentResponse response = await agent.RunAsync(userMessage, session: null, options, cancellationToken).ConfigureAwait(false);
         if (ReasoningCheck.HasReasoning(response))
         {
             return this.Failure(idempotencyKey, WriteErrorCode.Reasoning, "reasoning in the reply");
@@ -171,7 +165,7 @@ internal sealed class WriterService : IDisposable
                 idempotencyKey,
                 RecordJson.NameOf(source),
                 recorded,
-                ReplayCorpus.Key(this._prompt.Hash, input.UserMessage, this._settings.File));
+                ReplayCorpus.Key(this._prompt.Hash, userMessage, this._settings.File));
         }
 
         return WriteEnvelope.Success(idempotencyKey, new WriteResult(response.Text, this._prompt.Hash, this._settings.File, source, recorded));

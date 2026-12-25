@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Mcp;
 using LabRadio.Director.Host.Writer;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Tests.Fakes;
