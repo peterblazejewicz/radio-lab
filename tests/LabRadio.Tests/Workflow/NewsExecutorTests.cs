@@ -493,7 +493,7 @@ public sealed class NewsExecutorTests
         Assert.Equal(["https://feed.example/a"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
     }
 
-    /// <summary>A corpus that the writer host cannot write costs the record only: one model call, and the item is in the bulletin.</summary>
+    /// <summary>A corpus that the writer host cannot write costs the record only: one model call, the item is in the bulletin, one line of each host says that it is not recorded.</summary>
     [Fact]
     public async Task HandleAsync_ReplayCorpusNotWritable_EndsReadyWithTheItemAsync()
     {
@@ -509,6 +509,8 @@ public sealed class NewsExecutorTests
         Assert.Equal(SegmentStatus.Ready, result.Status);
         Assert.Equal(["The hall opens."], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).Select(e => e.DisplayText));
         Assert.Single(rig.WriterHost.Model.Requests);
+        Assert.Single(rig.WriterHost.Logs.Messages, m => m.StartsWith("The reply is not recorded: the corpus cannot be written (", StringComparison.Ordinal));
+        Assert.Single(rig.Host.Logs.Messages, m => m.EndsWith("source model, recorded False.", StringComparison.Ordinal));
     }
 
     /// <summary>With a writer host in <c>replay</c> mode the news executor waits for no model server, and a recorded item needs none.</summary>

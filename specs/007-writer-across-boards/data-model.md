@@ -38,6 +38,9 @@ Outcome of one `write` call, first match:
 | HTTP error status, a reply that does not parse, any other fault | `model_error` |
 | else | the text, `source: model`, `recorded` true or false |
 
+When the caller goes or the limit ends after the model's answer and before the append, the answer can stay unrecorded; the next
+request for it asks the model server.
+
 ## Director
 
 | Type | Change |

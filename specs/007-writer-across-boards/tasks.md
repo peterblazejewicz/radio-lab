@@ -116,11 +116,11 @@ items and replies.
 
 **Independent Test**: kill, resume, count the requests at the fake model server.
 
-- [ ] T038 [US3] SC-005, 6 cases with both hosts in one process: (1) a preparation killed in the news step sends 0 recorded requests again, and the running order is that of an uninterrupted run; (2) the same after a restart of the writer host on the same state root; (3) at most 2 model calls per item: a lost reply is answered from the record on the retry, a call ended by the host's limit records nothing and the retry asks the model; (4) a corpus that cannot be written: the text is used, `recorded` false, one error line; (5) `replay` mode with a record; (6) without one: `replay_miss`, the item drops, 0 model calls. Also: a cut last line is skipped and counted; two calls at once give one model call at a time over HTTP (SC-013 case 5) (FR-008, FR-012 to FR-014)
-- [ ] T039 [US3] What T038 finds missing in `RecordingChatClient` and the service: a failed append is caught, the caller's cancellation is not (FR-013)
-- [ ] T040 [US3] Delivery gate of US3 (as T009)
-- [ ] T041 [US3] Review gate of US3 (as T010)
-- [ ] T042 [US3] Commit of US3 (as T011)
+- [X] T038 [US3] SC-005, 6 cases with both hosts in one process: (1) a preparation killed in the news step sends 0 recorded requests again, and the running order is that of an uninterrupted run; (2) the same after a restart of the writer host on the same state root; (3) at most 2 model calls per item: a lost reply is answered from the record on the retry, a call ended by the host's limit records nothing and the retry asks the model; (4) a corpus that cannot be written: the text is used, `recorded` false, one error line; (5) `replay` mode with a record; (6) without one: `replay_miss`, the item drops, 0 model calls. Also: a cut last line is skipped and counted; two calls at once give one model call at a time over HTTP (SC-013 case 5) (FR-008, FR-012 to FR-014)
+- [X] T039 [US3] What T038 finds missing in `RecordingChatClient` and the service: a failed append is caught, the caller's cancellation is not (FR-013)
+- [X] T040 [US3] Delivery gate of US3 (as T009)
+- [X] T041 [US3] Review gate of US3 (as T010)
+- [X] T042 [US3] Commit of US3 (as T011)
 
 ---
 

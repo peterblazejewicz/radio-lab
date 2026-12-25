@@ -192,9 +192,9 @@ internal sealed class ProgrammeRig : IDisposable
 
     /// <summary>
     /// Starts a second host as a restart after a kill finds the state: on a copy of this rig's state root as it is on disk now, with a
-    /// clock of its own, this rig's configuration values and builder changes, and the same fake servers. This rig's host keeps its own
-    /// root, so it can stay blocked where the kill is; its open calls to the writer host end, as they do with a killed process. The new
-    /// rig owns its host, clock and copy; this rig keeps the servers.
+    /// clock of its own, this rig's configuration values and builder changes, the present address of the writer host, and the same fake
+    /// servers. This rig's host keeps its own root, so it can stay blocked where the kill is; its open calls to the writer host end, as
+    /// they do with a killed process. The new rig owns its host, clock and copy; this rig keeps the servers.
     /// </summary>
     /// <param name="now">The fake time at the start; null for this rig's time.</param>
     /// <param name="configure">Changes to the host builder after those of this rig.</param>
@@ -203,7 +203,12 @@ internal sealed class ProgrammeRig : IDisposable
     {
         TrackingTimeProvider time = new(now ?? this.Time.GetUtcNow());
         Dictionary<string, string?> values = new(this._values) { [HostSettings.StateRootKey] = StateRootCopy.Create(this.Host.StateRoot) };
-        this._writerHost?.CutOpenRequests();
+        if (this._writerHost is not null)
+        {
+            this._writerHost.CutOpenRequests();
+            values[WriterClientSettings.BaseUrlKey] = this._writerHost.BaseUrl.ToString();
+        }
+
         Action<WebApplicationBuilder> both = this._configure + configure;
         DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, both).ConfigureAwait(false);
         return new ProgrammeRig(host, this.Speech, this.Model, this._writerHost, this.Enclosures, this.Meter, time, values, both, ownsServers: false);

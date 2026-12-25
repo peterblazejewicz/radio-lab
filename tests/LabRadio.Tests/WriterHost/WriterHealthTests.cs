@@ -116,7 +116,7 @@ public sealed class WriterHealthTests : IDisposable
         // Act
         (HttpStatusCode code, string body) = await GetHealthAsync(host);
         bool writeWasOpen = !write.IsCompleted;
-        time.Advance(TimeSpan.FromSeconds(7));
+        time.Advance(WriterTestHost.CallTimeout);
         WriteEnvelope reply = await write.ConfigureAwait(true);
 
         // Assert

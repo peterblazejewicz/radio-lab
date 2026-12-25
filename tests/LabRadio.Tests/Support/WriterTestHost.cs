@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Net.Http.Headers;
 using A2A;
 using LabRadio.Contracts;
@@ -27,6 +28,9 @@ internal sealed class WriterTestHost : IDisposable
 {
     /// <summary>The API key of the model server in the test configuration.</summary>
     public const string ModelApiKey = "unit-test-writer-api-key-0123456789";
+
+    /// <summary>The limit of one call in the test configuration, a due time that no other timer of the host has.</summary>
+    public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(7);
 
     /// <summary>The placeholder model server address, for tests that make no model call.</summary>
     private static readonly Uri s_modelPlaceholder = new("http://127.0.0.1:18082/");
@@ -118,7 +122,7 @@ internal sealed class WriterTestHost : IDisposable
         values[ModelSettings.ApiKeyKey] = ModelApiKey;
         values[ModelSettings.FileKey] = "test-model.gguf";
         values[ModelSettings.MaxOutputTokensKey] = "128";
-        values[ModelSettings.CallTimeoutKey] = "00:00:07";
+        values[ModelSettings.CallTimeoutKey] = CallTimeout.ToString("c", CultureInfo.InvariantCulture);
         values[ModelSettings.ProbeTimeoutKey] = "00:00:03";
         return values;
     }

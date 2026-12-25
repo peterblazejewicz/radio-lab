@@ -23,20 +23,28 @@ namespace LabRadio.Tests.Support;
 /// </summary>
 internal sealed class WriterHostRig : IDisposable
 {
-    private readonly WriterTestHost _host;
-    private readonly OpenRequests _requests;
+    private readonly Dictionary<string, string?> _values;
+    private OpenRequests _requests;
+    private WriterTestHost _host;
 
-    private WriterHostRig(WriterTestHost host, OpenRequests requests, FakeModelServer model, string stateRoot)
+    private WriterHostRig(WriterTestHost host, Dictionary<string, string?> values, FakeTimeProvider time, OpenRequests requests, FakeModelServer model, string stateRoot)
     {
         this._host = host;
+        this._values = values;
         this._requests = requests;
+        this.Time = time;
         this.Model = model;
         this.StateRoot = stateRoot;
-        this.BaseUrl = new Uri(host.Services.GetRequiredService<IServer>().Features.GetRequiredFeature<IServerAddressesFeature>().Addresses.Single());
     }
 
-    /// <summary>Gets the base URL of the writer host.</summary>
-    public Uri BaseUrl { get; }
+    /// <summary>Gets the base URL of the writer host, which a restart changes.</summary>
+    public Uri BaseUrl => new(this._host.Services.GetRequiredService<IServer>().Features.GetRequiredFeature<IServerAddressesFeature>().Addresses.Single());
+
+    /// <summary>Gets the clock of the writer host.</summary>
+    public FakeTimeProvider Time { get; }
+
+    /// <summary>Gets the log messages of the writer host since its last start.</summary>
+    public ListLoggerProvider Logs => this._host.Logs;
 
     /// <summary>Gets the fake model server.</summary>
     public FakeModelServer Model { get; }
@@ -60,16 +68,19 @@ internal sealed class WriterHostRig : IDisposable
         Dictionary<string, string?> values = WriterTestHost.ValidConfig(stateRoot, model.BaseUrl);
         values[ModelSettings.ModeKey] = mode;
         OpenRequests requests = new();
-        WriterTestHost host = await WriterTestHost.StartAsync(
-            values,
-            new FakeTimeProvider(ProgrammeRig.Now),
-            builder =>
-            {
-                builder.Services.AddSingleton<IConnectionListenerFactory, FreePortListenerFactory>();
-                builder.Services.AddSingleton<IStartupFilter>(requests);
-            },
-            useTestServer: false).ConfigureAwait(false);
-        return new WriterHostRig(host, requests, model, stateRoot);
+        FakeTimeProvider time = new(ProgrammeRig.Now);
+        WriterTestHost host = await StartHostAsync(values, time, requests).ConfigureAwait(false);
+        return new WriterHostRig(host, values, time, requests, model, stateRoot);
+    }
+
+    /// <summary>Ends the writer host with its open requests and starts a new one on the same state root, on another port.</summary>
+    /// <returns>A task that completes when the new host listens.</returns>
+    public async Task RestartAsync()
+    {
+        this.CutOpenRequests();
+        this._host.Dispose();
+        this._requests = new OpenRequests();
+        this._host = await StartHostAsync(this._values, this.Time, this._requests).ConfigureAwait(false);
     }
 
     /// <summary>Closes the connection of every open request, as the end of the caller's process does.</summary>
@@ -83,7 +94,18 @@ internal sealed class WriterHostRig : IDisposable
         Directory.Delete(this.StateRoot, recursive: true);
     }
 
-    /// <summary>Knows the open requests of the host.</summary>
+    private static Task<WriterTestHost> StartHostAsync(Dictionary<string, string?> values, FakeTimeProvider time, OpenRequests requests) =>
+        WriterTestHost.StartAsync(
+            values,
+            time,
+            builder =>
+            {
+                builder.Services.AddSingleton<IConnectionListenerFactory, FreePortListenerFactory>();
+                builder.Services.AddSingleton<IStartupFilter>(requests);
+            },
+            useTestServer: false);
+
+    /// <summary>Knows the open requests of one host.</summary>
     private sealed class OpenRequests : IStartupFilter
     {
         private readonly ConcurrentDictionary<HttpContext, bool> _open = new();

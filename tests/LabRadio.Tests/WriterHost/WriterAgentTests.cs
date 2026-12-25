@@ -17,9 +17,6 @@ public sealed class WriterAgentTests : IDisposable
     private const string Request = """{"op":"write","version":1,"idempotency_key":"write:hall:1","payload":{"title":"Hall opens","allow_recorded":false}}""";
     private const string PromptSha256 = "08b7668f54a32914dddfed3ea5d1e21687daed92ef0b8c0d410a7a97520d240c";
 
-    /// <summary>The limit of a call in the valid test configuration.</summary>
-    private static readonly TimeSpan s_limit = TimeSpan.FromSeconds(7);
-
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-writer-agent-").FullName;
     private readonly TrackingTimeProvider _time = new(new DateTimeOffset(2026, 12, 15, 6, 45, 0, TimeSpan.Zero));
     private readonly HttpClient _http = new();
@@ -176,7 +173,7 @@ public sealed class WriterAgentTests : IDisposable
         if (code == "model_timeout")
         {
             await server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
-            this._time.Advance(s_limit);
+            this._time.Advance(WriterTestHost.CallTimeout);
         }
 
         string reply = await run.ConfigureAwait(true);

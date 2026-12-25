@@ -8,14 +8,11 @@ using LabRadio.Writer.Host.Agent;
 
 namespace LabRadio.Tests.WriterHost;
 
-/// <summary>Tests for the lock, the limit and the cancellation of the service: one call at a time, and no call outlives its limit or its caller.</summary>
+/// <summary>Tests for the lock, the limit and the cancellation of the service, alone and in its host: one call at a time, and no call outlives its limit or its caller.</summary>
 public sealed class WriterServiceLimitTests : IDisposable
 {
     private const string FirstKey = "write:first:1";
     private const string SecondKey = "write:second:2";
-
-    /// <summary>The limit of a call in the valid test configuration.</summary>
-    private static readonly TimeSpan s_limit = TimeSpan.FromSeconds(7);
 
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-writer-limit-").FullName;
     private readonly TrackingTimeProvider _time = new(new DateTimeOffset(2026, 12, 15, 6, 45, 0, TimeSpan.Zero));
@@ -28,6 +25,7 @@ public sealed class WriterServiceLimitTests : IDisposable
     public WriterServiceLimitTests()
     {
         this._loggerFactory = LoggerFactory.Create(logging => logging.AddProvider(this._logs));
+        this._held.InnerHandler = new SocketsHttpHandler();
         this._http = new HttpClient(this._held);
     }
 
@@ -64,6 +62,49 @@ public sealed class WriterServiceLimitTests : IDisposable
         Assert.Equal(1, this._held.MostAtOnce);
     }
 
+    /// <summary>
+    /// Two requests at once over HTTP share one lock: while the model call of the first is open, the second waits up to its limit and
+    /// sends nothing. The limit of the first has passed too, so both end with <c>model_timeout</c>, and the next request gets its turn.
+    /// </summary>
+    [Fact]
+    public async Task MessageSend_TwoRequestsAtOnce_MakesOneModelCallAtATimeAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Reply("The hall opens."));
+        using HoldFirstRequestHandler held = new();
+        using WriterTestHost host = await WriterTestHost.StartAsync(
+            WriterTestHost.ValidConfig(this._stateRoot, server.BaseUrl),
+            this._time,
+            builder => builder.Services.ConfigureHttpClientDefaults(http => http.AddHttpMessageHandler(() => held)));
+        using HttpClient client = host.CreateClient();
+
+        // Act
+        Task<WriteEnvelope> first = SendAsync(FirstKey);
+        await held.WaitUntilHeldAsync();
+        await this._time.WaitForTimerAsync(WriterTestHost.CallTimeout, TestContext.Current.CancellationToken);
+        Task<WriteEnvelope> second = SendAsync(SecondKey);
+
+        // The timer of the limit exists just before the service waits for its turn; the wait itself gives no signal.
+        await this._time.WaitForTimerAsync(WriterTestHost.CallTimeout, TestContext.Current.CancellationToken);
+        this._time.Advance(WriterTestHost.CallTimeout);
+        WriteEnvelope waited = await second.ConfigureAwait(true);
+        held.Release();
+        WriteEnvelope ended = await first.ConfigureAwait(true);
+        WriteEnvelope next = await SendAsync("write:third:3");
+
+        // Assert
+        Assert.Equal(WriteEnvelope.Failure(SecondKey, WriteErrorCode.ModelTimeout), waited);
+        Assert.Equal(WriteEnvelope.Failure(FirstKey, WriteErrorCode.ModelTimeout), ended);
+        Assert.Single(host.Logs.Messages, $"Write call {SecondKey} failed: model_timeout (LabRadio:Model:CallTimeout ended in the wait for an earlier call).");
+        Assert.Equal("The hall opens.", next.Result?.Text);
+        Assert.Equal(1, held.MostAtOnce);
+        Assert.Single(server.Requests);
+
+        Task<WriteEnvelope> SendAsync(string key) =>
+            WriterTestHost.WriteAsync(client, WriteEnvelope.Request(key, "Hall opens", allowRecorded: false), TestContext.Current.CancellationToken);
+    }
+
     /// <summary>A model call with no answer ends at the limit with <c>model_timeout</c>; one line says that it ended in the model call, and nothing is recorded.</summary>
     [Fact]
     public async Task WriteAsync_LimitEndsInTheModelCall_GivesModelTimeoutAsync()
@@ -77,7 +118,7 @@ public sealed class WriterServiceLimitTests : IDisposable
         // Act
         Task<WriteEnvelope> write = service.WriteAsync(FirstKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
         await server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
-        this._time.Advance(s_limit);
+        this._time.Advance(WriterTestHost.CallTimeout);
         WriteEnvelope reply = await write.ConfigureAwait(true);
 
         // Assert
@@ -101,7 +142,7 @@ public sealed class WriterServiceLimitTests : IDisposable
 
         // Act
         Task<WriteEnvelope> second = service.WriteAsync(SecondKey, Payload("Ferry adds a late run"), TestContext.Current.CancellationToken);
-        this._time.Advance(s_limit);
+        this._time.Advance(WriterTestHost.CallTimeout);
         WriteEnvelope reply = await second.ConfigureAwait(true);
         this._held.Release();
         await first.ConfigureAwait(true);
@@ -191,7 +232,7 @@ public sealed class WriterServiceLimitTests : IDisposable
     private WriterService Create(FakeModelServer server) => WriterTestHost.CreateService(this._http, this._stateRoot, server.BaseUrl, this._time, this._loggerFactory);
 
     /// <summary>Holds the first request until its release, whatever its token says, and counts the requests that are open at once and the cancelled ones.</summary>
-    private sealed class HoldFirstRequestHandler() : DelegatingHandler(new SocketsHttpHandler())
+    private sealed class HoldFirstRequestHandler : DelegatingHandler
     {
         private readonly TaskCompletionSource _isHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
