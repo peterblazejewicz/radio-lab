@@ -84,8 +84,10 @@ public static partial class SpeechEnvelopeCodec
             request = SpeechEnvelope.Request(key, text);
             return true;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
+            // A lone surrogate is no JsonException: one in the text itself gives an ArgumentException, an escaped one in a property
+            // name gives an InvalidOperationException when a property is looked up.
             errorReply = SpeechEnvelope.Failure(null, SpeechErrorCode.InvalidEnvelope, EnvelopeField);
             return false;
         }
@@ -113,8 +115,9 @@ public static partial class SpeechEnvelopeCodec
             reply = new SpeechEnvelope(wire.Op, wire.Version, wire.IdempotencyKey, Result: wire.Result, Error: wire.Error);
             return true;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
+            // A lone surrogate in the text itself gives an ArgumentException.
             return false;
         }
     }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using A2A;
 using LabRadio.Contracts;
@@ -22,6 +23,7 @@ public sealed class SpeechHostHttpTests : IDisposable
     private const string Text = "Hello world.";
     private const string ServiceName = "labradio.speech";
     private const string TextPlain = "text/plain";
+    private const string SendPath = "/speech/message:send";
     private const string CardPath = "/speech/.well-known/agent-card.json";
 
     private readonly SpeechHostFactory _factory = new();
@@ -97,6 +99,35 @@ public sealed class SpeechHostHttpTests : IDisposable
             // Assert
             Assert.Null(reply.Error);
             Assert.Equal(1, this._factory.Synthesiser.Calls);
+        }
+    }
+
+    /// <summary>Metadata that disagrees with the envelope, or that holds a lone surrogate, gives the typed error and no synthesis.</summary>
+    /// <param name="op">The <c>op</c> of the metadata as JSON text; the A2A client cannot send a lone surrogate, so the body is written here.</param>
+    [Theory]
+    [InlineData("sing")]
+    [InlineData("\\ud800")]
+    public async Task Speak_MetadataNotThatOfTheEnvelope_GivesInvalidEnvelopeAsync(string op)
+    {
+        // Arrange
+        string body = """{"message":{"role":"ROLE_USER","messageId":"m1","parts":[{"text":"{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k\",\"payload\":{\"text\":\"Hello world.\"}}"}]},"metadata":{"op":"OP","version":1}}"""
+            .Replace("OP", op, StringComparison.Ordinal);
+        (HttpClient client, _) = this._factory.CreateTokenClient(SpeechHostFactory.ControlToken);
+        using (client)
+        {
+            using StringContent content = new(body, Encoding.UTF8, "application/json");
+
+            // Act
+            using HttpResponseMessage response = await client.PostAsync(new Uri(SendPath, UriKind.Relative), content, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            string json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+            // Assert
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using JsonDocument reply = JsonDocument.Parse(json);
+            string text = reply.RootElement.GetProperty("message").GetProperty("parts")[0].GetProperty("text").GetString()!;
+            Assert.True(SpeechEnvelopeCodec.TryParseReply(text, out SpeechEnvelope? envelope), text);
+            Assert.Equal(SpeechEnvelope.Failure("k", SpeechErrorCode.InvalidEnvelope, "metadata"), envelope);
+            Assert.Equal(0, this._factory.Synthesiser.Calls);
         }
     }
 
