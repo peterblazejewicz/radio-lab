@@ -14,6 +14,7 @@ export const site = {
     strap: 'A 1940s newsroom rebuilt on Microsoft Agent Framework',
     language: 'en-GB',
     edition: `Lab Radio as built at the ${checkpoint} checkpoint.`,
+    pictures: 'The pictures are not photographs from the 1940s. They were created with today’s generative AI tools.',
 };
 
 /** What the head, the JSON-LD, the text version and `llms.txt` say about a page. */

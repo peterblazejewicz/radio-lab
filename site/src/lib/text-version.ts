@@ -20,7 +20,10 @@ export const link = (text: string, path: string): string => `[${escapeMarkdown(t
 export const picture = async ({ image, alt }: Page['picture']): Promise<string> =>
     `![${escapeMarkdown(alt)}](${await jpegUrl(image)})`;
 
-/** The text version of a page: a masthead with the addresses of both versions, a rule, the headline and the blocks. */
+/**
+ * The text version of a page: a masthead with the addresses of both versions and the origin of the pictures, a rule,
+ * the headline and the blocks.
+ */
 export const textVersion = ({ path, headline }: Page, blocks: string[]): Response => markdown([
     `**${site.name}** · ${site.strap}`,
     list([
@@ -29,6 +32,7 @@ export const textVersion = ({ path, headline }: Page, blocks: string[]): Respons
         `[List of all text versions](${fullUrl('llms.txt')})`,
         `[Source code on GitHub](${sourceUrl})`,
     ]),
+    site.pictures,
     '---',
     `# ${escapeMarkdown(headline)}`,
     ...blocks,
