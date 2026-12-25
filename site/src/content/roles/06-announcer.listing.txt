@@ -27,7 +27,8 @@ internal sealed class RunningOrderExecutor
     await store.WriteAsync(new RunningOrder(id, startAt, hardOutAt, entries), ct);
 }
 
-// Wired in ProgrammeWorkflow.Build: fan-out to branches, fan-in barrier back here:
-new WorkflowBuilder(select).AddEdge(select, news)
-    .AddFanOutEdge(news, [pairs, podcast]).AddEdge(news, runningOrder)
-    .AddFanInBarrierEdge([pairs, podcast], runningOrder).WithOpenTelemetry().Build();
+// Wired in ProgrammeWorkflow.Build; consumers = [pairs, podcast, runningOrder]:
+new WorkflowBuilder(select).AddEdge(select, news).AddSwitch(news, route => route
+    .AddCase<SegmentResult>(r => r is { Status: Ready }, consumers).WithDefault(lastGood))
+    .AddFanOutEdge(lastGood, consumers).AddEdge(pairs, runningOrder)
+    .AddEdge(podcast, runningOrder).WithOpenTelemetry().Build();

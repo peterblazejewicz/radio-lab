@@ -8,7 +8,7 @@ componentNote: Pairs and podcast
 facts:
   - Recorded Programmes & Gramophone Library
   - MAF .NET 1.29.0 · Fan-out
-  - Live in M3
+  - Live
   - Apache-2.0 · Pairs + Podcast
 portrait:
   alt: Gramophone Library with catalogue drawer and turntables, 1940s
@@ -35,7 +35,7 @@ ledger:
     detail: FitAllowance + libsndfile decode, or Omitted
     match: SegmentReason.EpisodeTooLong
   - title: Parallel library requests
-    detail: AddFanOutEdge(news, [pairs, podcast])
+    detail: AddSwitch(news) fans out to pairs and podcast
     note: Wired on Role 06
     pin:
       spot: [81.1, 74.4]

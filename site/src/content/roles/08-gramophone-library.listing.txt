@@ -8,7 +8,7 @@ await SpeechRendering.RenderAsync(speech, downloader, pair.En, ct); // English o
 // Branch B — PodcastCandidateExecutor (PodcastBudget): zero speak calls
 await EpisodeRetention.SweepAsync(store, feed.Id, aired, ct);
 EpisodeRecord? ep = EpisodeChoice.Choose(episodes, window.ProgrammeId, aired, now,
-    maxAge, store.IsStored);
+    feed, store.IsStored);
 if (!Fits(window, stored is not null ? ep.Seconds : ep.FeedSeconds))
     return Omitted(SegmentReason.EpisodeTooLong);
 

@@ -23,8 +23,8 @@ internal sealed class RestatementGate(GateData data, string sourceName, string f
     }
 }
 
-// Wired inside NewsExecutor (per-feed gate + bulletin caps + Role 5 fallback):
+// Wired inside NewsExecutor (per-feed gate + bulletin caps):
 var gate = new RestatementGate(gateData, feed.SourceName, feed.Url.Host);
 GateCheck check = gate.Check(brief, [item.Title]);
 await gateLog.AppendAsync(check.ToResult(programmeId, item.FeedId, now), ct);
-// MaxItems = 5; BulletinLimit = 60 s; on failure: lastGood.ResolveAsync(…)
+// MaxItems = 5; BulletinLimit = 60 s; on failure: return Omitted(reason)

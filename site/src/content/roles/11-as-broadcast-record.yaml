@@ -8,7 +8,7 @@ componentNote: Artifact and registry
 facts:
   - Programme as Broadcast Record
   - Artifact & registry · JSONL
-  - Live in M3
+  - Live
   - Apache-2.0
 portrait:
   alt: A clerk filing a stamped script in the As Broadcast cabinets, 1940s
@@ -34,14 +34,14 @@ ledger:
     detail: Scheduled() excludes dev runs from aired sets
     match: Scheduled() excludes
   - title: The permanent record for review
-    detail: Feeds Roles 2 & 8
+    detail: Feeds Roles 2 & 8 and the MCP tool history
     match: PairAirings(
     pin:
       spot: [41.7, 70.6]
       label: [41.7, 100]
 listing:
   title: AsRunLog Files What Aired
-  intro: 'Single writer of as-run.jsonl: one record per entry, or one programme skip.'
+  intro: 'Single writer of as-run.jsonl: started and ended records per entry, or one programme skip.'
   files:
     - src/LabRadio.Director.Host/Playout/AsRunLog.cs
     - AsRunReader.cs

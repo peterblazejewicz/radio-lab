@@ -125,7 +125,7 @@ export const rooms: Room[] = [
         name: 'Duty Editor’s Desk',
         code: 'LastGoodBulletinStore',
         short: 'If the news fails: the last good bulletin, or silence.',
-        long: 'Then, the stamp before air and the shift’s decision. Now LastGoodBulletinStore re-airs the last stamped bulletin (≤48 h, with its own date line) or omits fresh news.',
+        long: 'Then, the stamp before air and the shift’s decision. Now, behind a switch on the news result, LastGoodBulletinStore re-airs the last stamped bulletin (≤48 h, with its own date line) or omits fresh news.',
         focus: '30%',
         column: 1,
         rows: [9, 10],
@@ -182,7 +182,7 @@ export const rooms: Room[] = [
         role: 'Programme Announcer',
         code: 'RunningOrderExecutor',
         short: 'Waits for all three parts, then adds the opening, links and sign-off.',
-        long: 'Then, the ident, links and handovers. Now RunningOrderExecutor waits at a fan-in barrier for news, pairs and podcast, then adds the synthetic-voice ident, spoken links and sign-off.',
+        long: 'Then, the ident, links and handovers. Now RunningOrderExecutor holds news, pairs and podcast in its slots until all three are there, then adds the synthetic-voice ident, spoken links and sign-off.',
         focus: '35%',
         column: 3,
         rows: [7, 10],
@@ -205,12 +205,12 @@ export const rooms: Room[] = [
         name: 'As-Broadcast Registry',
         code: 'AsRunLog',
         moreCode: '& AsRunReader',
-        short: 'Writes down what really aired. One line for each item, never changed.',
-        long: 'Then, the filed record of what aired. Now AsRunLog is the single writer of as-run.jsonl, one record per entry or one programme skip.',
+        short: 'Writes down what really aired. Each start and end, never changed.',
+        long: 'Then, the filed record of what aired. Now AsRunLog is the single writer of as-run.jsonl: a start before each play, an end per entry, or one programme skip.',
         focus: '30%',
         column: 5,
         rows: [7, 10],
-        arrival: { text: 'one record for each entry' },
+        arrival: { text: 'records of each entry' },
     },
 ];
 
@@ -240,8 +240,8 @@ export const boxes: Box[] = [
         id: 'operator',
         name: 'Operator',
         longName: 'Operator · Control Client',
-        short: 'Asks for each day’s programme and runs the import tools.',
-        long: 'Posts /control/prepare (loopback + Bearer); runs LabRadio.Pairs.Import and the asset tools.',
+        short: 'Checks status, mutes the speaker, runs the import tools.',
+        long: 'MCP status, history, mute and unmute; /control/prepare (loopback + Bearer) for a development run; LabRadio.Pairs.Import and the asset tools.',
         x: 700,
         width: 330,
         above: true,
@@ -304,9 +304,9 @@ type Spot = number | string;
 /** The steps of the day, each with the spots at work. */
 export const steps: { short: string; long: string; spots: Spot[] }[] = [
     {
-        short: 'The operator asks for today’s programme.',
-        long: 'The operator posts /control/prepare and the programme window opens.',
-        spots: ['operator', 2],
+        short: 'The clock starts today’s programme.',
+        long: 'The director starts the preparation on its own schedule, ahead of the programme’s slot.',
+        spots: [2],
     },
     {
         short: 'The Copytaster picks the stories. Each is rewritten, checked and voiced.',
