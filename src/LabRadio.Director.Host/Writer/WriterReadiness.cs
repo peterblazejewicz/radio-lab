@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Writer;
 
-/// <summary>The health of the writer host.</summary>
+/// <summary>The health of the writer host. On the wire each is its snake_case name.</summary>
 internal enum WriterHealth
 {
     /// <summary>The health route answered 200 with a readable body.</summary>

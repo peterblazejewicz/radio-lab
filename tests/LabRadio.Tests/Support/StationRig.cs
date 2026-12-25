@@ -111,8 +111,9 @@ internal static class StationRig
     /// <param name="time">The clock, at or after the programme's start.</param>
     /// <param name="entriesPlayed">The entries recorded played before the host starts; they end on a unit boundary.</param>
     /// <param name="seed">More state-root writes; null for none.</param>
+    /// <param name="adjust">Changes to the configuration values.</param>
     /// <returns>The running host.</returns>
-    public static async Task<DirectorTestHost> StartAiringAsync(FakeAudioPlayer runner, TimeProvider time, int entriesPlayed, Func<string, Task>? seed = null)
+    public static async Task<DirectorTestHost> StartAiringAsync(FakeAudioPlayer runner, TimeProvider time, int entriesPlayed, Func<string, Task>? seed = null, Action<IDictionary<string, string?>>? adjust = null)
     {
         runner.ExitWith(0);
         runner.ExitWith(0);
@@ -128,7 +129,8 @@ internal static class StationRig
                     await seed(root).ConfigureAwait(false);
                 }
             },
-            runner).ConfigureAwait(false);
+            runner,
+            adjust).ConfigureAwait(false);
         await runner.WaitForHangAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         return host;
     }

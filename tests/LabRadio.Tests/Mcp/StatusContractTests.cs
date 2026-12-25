@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Storage;
@@ -16,7 +17,7 @@ namespace LabRadio.Tests.Mcp;
 /// <summary>The contract of the <c>status</c> reply: every field name and its nesting, the enum and time forms, and the error form, as literals.</summary>
 public sealed class StatusContractTests
 {
-    private const string InvalidFilterReply = """{"schema_version":2,"error":"invalid_filter"}""";
+    private const string InvalidFilterReply = """{"schema_version":3,"error":"invalid_filter"}""";
 
     /// <summary>
     /// A reply with every part filled (a programme airing with a segment summary, a feed with gate rows) has exactly the field names of
@@ -36,7 +37,7 @@ public sealed class StatusContractTests
         Assert.False(reply.IsError);
         JsonElement status = reply.Structured!.Value;
         Assert.Equal(["schema_version", "programme", "playout", "mute", "health", "gate_drops"], Names(status));
-        Assert.Equal(2, status.GetProperty("schema_version").GetInt32());
+        Assert.Equal(3, status.GetProperty("schema_version").GetInt32());
         JsonElement programme = status.GetProperty("programme");
         Assert.Equal(["programme_id", "development", "start_at", "hard_out_at", "phase", "skip_reason", "segments"], Names(programme));
         Assert.Equal("2026-12-15T07:00:00+00:00", programme.GetProperty("start_at").GetString());
@@ -50,8 +51,8 @@ public sealed class StatusContractTests
         Assert.Equal("news_item", playout.GetProperty("kind").GetString());
         Assert.Equal(["on", "programme_id", "changed_at"], Names(status.GetProperty("mute")));
         JsonElement health = status.GetProperty("health");
-        Assert.Equal(["speech", "model_server", "feeds", "enclosure_hosts"], Names(health));
-        Assert.Equal("unreachable", health.GetProperty("model_server").GetString());
+        Assert.Equal(["speech", "writer", "model_server", "feeds", "enclosure_hosts"], Names(health));
+        Assert.Equal(("unreachable", "unknown"), (health.GetProperty("writer").GetString(), health.GetProperty("model_server").GetString()));
         Assert.Equal(
             ["feed_id", "role", "enabled", "stopped", "stop_reason", "last_request_at", "last_outcome", "backoff_until", "requests_today", "daily_cap"],
             Names(health.GetProperty("feeds")[0]));
@@ -83,7 +84,7 @@ public sealed class StatusContractTests
         Assert.Equal(["schema_version", "programme", "playout", "mute", "health", "gate_drops"], Names(schema.GetProperty("properties")));
     }
 
-    /// <summary>A tool error is the structured content <c>{"schema_version":2,"error":"&lt;code&gt;"}</c> and nothing else.</summary>
+    /// <summary>A tool error is the structured content <c>{"schema_version":3,"error":"&lt;code&gt;"}</c> and nothing else.</summary>
     [Fact]
     public async Task History_InvalidRequest_GivesTheErrorFormOnlyAsync()
     {
@@ -105,7 +106,7 @@ public sealed class StatusContractTests
 
     /// <summary>
     /// Starts a host that airs entry 4 of the standard programme, with a segment summary of the programme and one gate row of the first
-    /// news feed an hour before now.
+    /// news feed an hour before now; its writer host refuses the connection.
     /// </summary>
     private static Task<DirectorTestHost> StartFilledAsync() =>
         StationRig.StartAiringAsync(new FakeAudioPlayer(), new FakeTimeProvider(PlayoutRig.StartAt), entriesPlayed: 4, async root =>
@@ -121,5 +122,6 @@ public sealed class StatusContractTests
             await new SegmentSummaryStore(paths).WriteAsync(summary, TestContext.Current.CancellationToken).ConfigureAwait(false);
             GateResult row = new("item-1", GateVerdict.Drop, GateRule.Number, "12", 0, PlayoutRig.ProgrammeId, DirectorTestHost.MainichiFeedId, PlayoutRig.StartAt - TimeSpan.FromHours(1));
             await JsonLines.AppendAsync(paths.GateResults, row, TestContext.Current.CancellationToken).ConfigureAwait(false);
-        });
+        },
+        values => values[WriterClientSettings.BaseUrlKey] = FakeSpeechServer.ClosedPortUrl().ToString());
 }

@@ -8,7 +8,7 @@ namespace LabRadio.Director.Host.Mcp;
 
 /// <summary>
 /// The closed list of tool error codes and the error reply: <c>isError</c> true, the structured content
-/// <c>{"schema_version":2,"error":"&lt;code&gt;"}</c> and one text block with the same JSON. A reply never holds exception text.
+/// <c>{"schema_version":3,"error":"&lt;code&gt;"}</c> and one text block with the same JSON. A reply never holds exception text.
 /// </summary>
 internal static class ToolErrors
 {

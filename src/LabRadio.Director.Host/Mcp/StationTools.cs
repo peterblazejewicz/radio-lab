@@ -33,7 +33,7 @@ internal sealed class StationTools(
     public const string Route = "/mcp";
 
     /// <summary>The schema version of every reply.</summary>
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
 
     private const string StatusTool = "status";
     private const string HistoryTool = "history";

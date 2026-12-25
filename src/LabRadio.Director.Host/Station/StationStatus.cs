@@ -37,10 +37,8 @@ internal sealed class StationStatus(
         await Task.WhenAll(speechHealth, writerHealth).ConfigureAwait(false);
         CurrentProgramme programme = await current.ResolveAsync(cancellationToken).ConfigureAwait(false);
         (IReadOnlyList<FeedHealth> feeds, IReadOnlyList<EnclosureHostHealth> hosts) = await fetch.ReadAsync(cancellationToken).ConfigureAwait(false);
-
-        // This version of the reply has no field for the writer host, so a model server that is not known to be ready is unreachable.
-        ModelServerState modelServer = (await writerHealth.ConfigureAwait(false)).ModelServer == ModelServerState.Ready ? ModelServerState.Ready : ModelServerState.Unreachable;
-        HealthReply health = new(await speechHealth.ConfigureAwait(false), modelServer, feeds, hosts);
+        (WriterHealth writerHost, ModelServerState modelServer) = await writerHealth.ConfigureAwait(false);
+        HealthReply health = new(await speechHealth.ConfigureAwait(false), writerHost, modelServer, feeds, hosts);
         return new StatusReply(StationTools.SchemaVersion, ProgrammeOf(programme), playout.State, mute.State, health, drops.Read());
     }
 

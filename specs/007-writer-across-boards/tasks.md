@@ -101,12 +101,12 @@ items and replies.
 
 **Independent Test**: the eight cases on fakes, with the news results, the drops and the workflow errors counted.
 
-- [ ] T032 [P] [US2] SC-004, 8 cases through the whole workflow in a new `tests/LabRadio.Tests/Workflow/WriterFailureTests.cs`: (1) host down before the first item: `writer_unavailable`, last good bulletin; (2) host lost after two items: two items air; (3) model server down behind a healthy host: as (1); (4) a call that times out; (5) a wrong token; (6) a typed error; (7) an unreadable reply; (8) reasoning; each with one news result per consumer and 0 workflow errors. A case that passes when written is named as such in the log, and a mutant shows that it can fail (FR-010, FR-011)
-- [ ] T033 [P] [US2] SC-010, 5 cases in `tests/LabRadio.Tests/Mcp/`: both ready; model server down; writer host down (`unknown`); refused token (`not_ready`); schema version 3 on every tool and error reply; also `not_used`; one health request per status (FR-016)
-- [ ] T034 [US2] `StatusReply`, `StationStatus`, `StationTools.SchemaVersion`; what T032 finds missing. T032 and T033 pass (FR-016)
-- [ ] T035 [US2] Delivery gate of US2 (as T009)
-- [ ] T036 [US2] Review gate of US2 (as T010)
-- [ ] T037 [US2] Commit of US2 (as T011)
+- [X] T032 [P] [US2] SC-004, 8 cases through the whole workflow in a new `tests/LabRadio.Tests/Workflow/WriterFailureTests.cs`: (1) host down before the first item: `writer_unavailable`, last good bulletin; (2) host lost after two items: two items air; (3) model server down behind a healthy host: as (1); (4) a call that times out; (5) a wrong token; (6) a typed error; (7) an unreadable reply; (8) reasoning; each with one news result per consumer and 0 workflow errors. A case that passes when written is named as such in the log, and a mutant shows that it can fail (FR-010, FR-011)
+- [X] T033 [P] [US2] SC-010, 5 cases in `tests/LabRadio.Tests/Mcp/`: both ready; model server down; writer host down (`unknown`); refused token (`not_ready`); schema version 3 on every tool and error reply; also `not_used`; one health request per status (FR-016)
+- [X] T034 [US2] `StatusReply`, `StationStatus`, `StationTools.SchemaVersion`; what T032 finds missing. T032 and T033 pass (FR-016)
+- [X] T035 [US2] Delivery gate of US2 (as T009)
+- [X] T036 [US2] Review gate of US2 (as T010)
+- [X] T037 [US2] Commit of US2 (as T011)
 
 ---
 

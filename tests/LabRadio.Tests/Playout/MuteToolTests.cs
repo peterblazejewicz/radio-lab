@@ -22,6 +22,7 @@ public sealed class MuteToolTests
 {
     private const string MuteTool = "mute";
     private const string UnmuteTool = "unmute";
+    private const string SinkControlFailedReply = """{"schema_version":3,"error":"sink_control_failed"}""";
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private static readonly DateTimeOffset s_hardOut = PlayoutRig.StartAt + TimeSpan.FromHours(1);
 
@@ -40,7 +41,7 @@ public sealed class MuteToolTests
         // Assert
         Assert.False(reply.IsError);
         JsonElement structured = reply.Structured!.Value;
-        Assert.Equal(2, structured.GetProperty("schema_version").GetInt32());
+        Assert.Equal(3, structured.GetProperty("schema_version").GetInt32());
         Assert.Equal("muted", structured.GetProperty("outcome").GetString());
         Assert.True(structured.GetProperty("mute").GetProperty("on").GetBoolean());
         Assert.Equal(PlayoutRig.ProgrammeId, structured.GetProperty("mute").GetProperty("programme_id").GetString());
@@ -166,7 +167,7 @@ public sealed class MuteToolTests
 
         // Assert
         Assert.False(reply.IsError);
-        Assert.Equal("""{"schema_version":2,"outcome":"nothing_to_mute","mute":{"on":false,"programme_id":null,"changed_at":null}}""", reply.Text);
+        Assert.Equal("""{"schema_version":3,"outcome":"nothing_to_mute","mute":{"on":false,"programme_id":null,"changed_at":null}}""", reply.Text);
         Assert.Equal(sinkStartsBefore, runner.SinkStarts.Count);
     }
 
@@ -185,7 +186,7 @@ public sealed class MuteToolTests
 
         // Assert
         Assert.True(reply.IsError);
-        Assert.Equal("sink_control_failed", reply.Structured!.Value.GetProperty("error").GetString());
+        Assert.Equal(SinkControlFailedReply, reply.Structured!.Value.GetRawText());
         Assert.False(host.Services.GetRequiredService<MuteControl>().State.On);
         Assert.False(File.Exists(new StateRootPaths(host.StateRoot).Mute));
     }
@@ -206,7 +207,7 @@ public sealed class MuteToolTests
 
         // Assert
         Assert.True(reply.IsError);
-        Assert.Equal("sink_control_failed", reply.Structured!.Value.GetProperty("error").GetString());
+        Assert.Equal(SinkControlFailedReply, reply.Structured!.Value.GetRawText());
         Assert.True(host.Services.GetRequiredService<MuteControl>().State.On);
         Assert.True(File.Exists(new StateRootPaths(host.StateRoot).Mute));
     }
@@ -232,7 +233,7 @@ public sealed class MuteToolTests
         // Assert
         Assert.True(reply.IsError);
         JsonElement structured = reply.Structured!.Value;
-        Assert.Equal(2, structured.GetProperty("schema_version").GetInt32());
+        Assert.Equal(3, structured.GetProperty("schema_version").GetInt32());
         Assert.Equal("state_not_saved", structured.GetProperty("error").GetString());
         Assert.Equal("muted", structured.GetProperty("outcome").GetString());
         Assert.True(structured.GetProperty("mute").GetProperty("on").GetBoolean());
