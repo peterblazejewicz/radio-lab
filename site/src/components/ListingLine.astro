@@ -1,0 +1,117 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import type { Span } from '../lib/listing.ts';
+import type { Role } from '../lib/roles.ts';
+
+interface Props {
+    /** The number of the line, counted from 1. */
+    number: number;
+    spans: Span[];
+    /** The entry of the ledger that explains this line. */
+    entry?: Role['ledger'][number];
+}
+
+const { number, spans, entry } = Astro.props;
+
+// The line stands in a `pre`, which keeps white space. So the tags below stand together, and only the braces hold line
+// breaks.
+---
+
+<span class:list={['line', { pinned: entry }]}><span class="gutter"><span class="letter">{
+    entry && (
+        <a href={`#${entry.letter}`} aria-label={`${entry.letter}, ${entry.title}: see the ledger`}>{entry.letter}</a>
+    )
+}</span><span class="number" aria-hidden="true">{String(number).padStart(2, '0')}</span></span><span class="source">{
+    spans.map(({ text, style }) => style ? <span class={style}>{text}</span> : text)
+}</span>{'\n'}</span>
+
+<style>
+    .line {
+        display: grid;
+        grid-template-columns: 58px max-content;
+        align-items: center;
+        height: var(--row);
+        /* The line break at the end of a row is for the text of the page; the grid must not show it. */
+        white-space: normal;
+    }
+
+    .gutter {
+        position: sticky;
+        left: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 100%;
+        padding: 0 7px 0 6px;
+        background: var(--slip);
+        border-right: 1px solid var(--slip-rule);
+    }
+
+    /* Two letters below each other: each needs a target of 24 px. These are two rules, because a browser without `:has`
+       drops a whole list of selectors that contains it. */
+    .pinned + .pinned {
+        height: 24px;
+    }
+
+    .pinned:has(+ .pinned) {
+        height: 24px;
+    }
+
+    /* Above the gutter of the next row, which would cover the lower edge of the target. */
+    .pinned .gutter {
+        z-index: 1;
+    }
+
+    .letter {
+        width: 18px;
+    }
+
+    a {
+        position: relative;
+        display: grid;
+        place-items: center;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--red);
+        font: 700 11px var(--sans);
+        color: var(--paper);
+        text-decoration: none;
+    }
+
+    /* A 24 px target around the 18 px letter, without a taller row. */
+    a::before {
+        content: '';
+        position: absolute;
+        inset: -3px;
+    }
+
+    .number {
+        color: var(--slip-number);
+        font-weight: 700;
+    }
+
+    .pinned .number {
+        color: var(--red);
+    }
+
+    .source {
+        padding: 0 8px 0 10px;
+        line-height: var(--row);
+        white-space: pre;
+    }
+
+    .bold {
+        font-weight: 700;
+    }
+
+    .red {
+        color: var(--red);
+    }
+
+    .comment {
+        color: #5e584c;
+        font-style: italic;
+    }
+</style>

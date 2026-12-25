@@ -1,0 +1,147 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { Font } from 'astro:assets';
+import icon from '../assets/icon.svg';
+import JsonLd from '../components/JsonLd.astro';
+import { fullUrl, textUrl } from '../lib/links.ts';
+import { frontPage, site, type Page } from '../lib/pages.ts';
+import { jpegUrl } from '../lib/pictures.ts';
+import '../styles/global.css';
+
+interface Props {
+    page: Page;
+    /** The first viewport width with the wide layout: role pages need more room than the others. */
+    wideFrom: 1280 | 1440;
+}
+
+const { page, wideFrom } = Astro.props;
+const { path, title, headline, description, picture } = page;
+const image = await jpegUrl(picture.image);
+---
+
+<!doctype html>
+<html lang={site.language}>
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>{page === frontPage ? `${site.name} · ${site.strap}` : `${title} · ${site.name}`}</title>
+        <meta name="description" content={description} />
+        <link rel="canonical" href={fullUrl(path)} />
+        <link rel="alternate" type="text/markdown" href={textUrl(path)} title="Text version" />
+        <link rel="describedby" href={fullUrl('llms.txt')} />
+        <meta property="og:type" content={page === frontPage ? 'website' : 'article'} />
+        <meta property="og:site_name" content={site.name} />
+        <meta property="og:title" content={headline} />
+        <meta property="og:description" content={description} />
+        <meta property="og:url" content={fullUrl(path)} />
+        <meta property="og:locale" content="en_GB" />
+        <meta property="og:image" content={image} />
+        <meta property="og:image:width" content={String(picture.image.width)} />
+        <meta property="og:image:height" content={String(picture.image.height)} />
+        <meta property="og:image:alt" content={picture.alt} />
+        <meta name="twitter:card" content="summary" />
+        <JsonLd page={page} image={image} />
+        <link rel="icon" type="image/svg+xml" href={icon.src} />
+        <Font cssVariable="--masthead" />
+        {/* The headline is the largest text in the narrowest font: a fallback breaks its lines at other words. */}
+        <Font cssVariable="--headline" preload />
+        <Font cssVariable="--sans" />
+        <Font cssVariable="--serif" />
+        <Font cssVariable="--mono" />
+        {/* The paper colour; a meta value cannot read the CSS token. */}
+        <meta name="theme-color" content="#eee7d7" />
+        {/* Both stand in the page, because the browser needs them before it has the style sheet and the modules. */}
+        <style is:inline>
+            @media (prefers-reduced-motion: no-preference) {
+                @view-transition {
+                    navigation: auto;
+                }
+            }
+        </style>
+        <script is:inline>
+            // The new page slides in from the side where it stands in the running order: front page, floor plan,
+            // desks.
+            addEventListener('pagereveal', ({ viewTransition }) => {
+                if (!viewTransition || !window.navigation?.activation?.from) {
+                    return;
+                }
+                const place = (url) =>
+                    url.includes('/floor-plan/') ? 0.5 : Number(/\/roles\/(\d+)/.exec(url)?.[1] ?? 0);
+                const step = place(location.href) - place(navigation.activation.from.url);
+                if (step) {
+                    viewTransition.types.add(step > 0 ? 'forward' : 'back');
+                }
+            });
+            addEventListener('load', () => document.documentElement.classList.add('loaded'));
+        </script>
+    </head>
+    <body>
+        <div class:list={['frame', `wide-from-${wideFrom}`]}>
+            <slot name="masthead" />
+            <main>
+                <slot />
+            </main>
+            <slot name="footer" />
+        </div>
+    </body>
+</html>
+
+<style>
+    .frame,
+    main {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+    }
+
+    /* The parts of a page ask this container for the wide layout, so that their styles do not repeat its viewport
+       width. They ask for 1100 px, a width between the two layouts: the content is at most 954 px wide below wide,
+       and about 1200 px or more on a wide page. The `sizes` of the pictures cannot ask a container, so they repeat
+       the viewport width. */
+    .frame {
+        container: frame / inline-size;
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 14px 16px 28px;
+        font-family: var(--serif);
+    }
+
+    @media (width >= 740px) {
+        .frame,
+        main {
+            gap: 24px;
+        }
+
+        .frame {
+            max-width: 1018px;
+            padding: 20px 32px 36px;
+        }
+    }
+
+    /* On a wide screen the spaces between the blocks differ, so each block sets its own top margin. */
+    @media (width >= 1280px) {
+        .wide-from-1280,
+        .wide-from-1280 main {
+            gap: 0;
+        }
+
+        .wide-from-1280 {
+            max-width: 1600px;
+            padding: 30px 40px 37px;
+        }
+    }
+
+    @media (width >= 1440px) {
+        .wide-from-1440,
+        .wide-from-1440 main {
+            gap: 0;
+        }
+
+        .wide-from-1440 {
+            max-width: 1600px;
+            padding: 30px 40px 37px;
+        }
+    }
+</style>

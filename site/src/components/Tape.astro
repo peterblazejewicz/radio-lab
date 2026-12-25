@@ -1,0 +1,58 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { tapeColumns } from '../lib/tape.ts';
+
+interface Props {
+    /** The role number, which the tape shows as a picture before the text. */
+    number?: number;
+    text: string;
+    minColumns: number;
+}
+
+const { number, text, minColumns } = Astro.props;
+const columns = tapeColumns(number, text, minColumns);
+
+const width = 10 * columns.length + 20;
+const centre = (index: number) => 15 + 10 * index;
+const circle = (x: number, y: number, r: number) =>
+    `M${(x - r).toFixed(1)} ${y}a${r} ${r} 0 1 0 ${(2 * r).toFixed(1)} 0a${r} ${r} 0 1 0 ${(-2 * r).toFixed(1)} 0z`;
+
+// The right edge is torn in nine teeth; the left edge has a notch.
+const torn = Array.from({ length: 10 }, (_, i) => `L${i % 2 ? width - 5 : width} ${(i * 76 / 9).toFixed(1)}`);
+const outline = `M0 0${torn.join('')}L0 76L8 38z`;
+
+// The five rows; the small feed hole runs between the second and the third.
+const rows = [18, 28, 47, 57, 67];
+const holes = columns.flatMap(({ bits }, index) =>
+    rows.filter((_, row) => bits & (1 << row)).map((y) => circle(centre(index), y, 3.7)));
+const feed = columns.map((_, index) => circle(centre(index), 37.5, 1.8));
+---
+<svg aria-hidden="true" viewBox={`0 0 ${width} 76`}>
+    <path fill-rule="evenodd" d={outline + holes.join('') + feed.join('')} />
+    <g>
+        {columns.map(({ letter }, index) => letter && <text x={centre(index)} y="10">{letter}</text>)}
+    </g>
+</svg>
+
+<style>
+    svg {
+        display: block;
+        width: 100%;
+        overflow: visible;
+        font-family: var(--mono);
+    }
+
+    path {
+        fill: var(--tape);
+        filter: drop-shadow(1.3px 1.9px 0 rgb(60 45 15 / 0.62));
+    }
+
+    g {
+        fill: var(--muted);
+        font-size: 8.5px;
+        font-weight: 700;
+        text-anchor: middle;
+    }
+</style>

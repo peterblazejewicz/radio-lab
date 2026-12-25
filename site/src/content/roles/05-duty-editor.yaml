@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+
+headline: Duty Editor Holds the Shift
+room: Glass-Partitioned Desk · 1940s
+component: Fallback Policy
+componentNote: Air or silence
+facts:
+  - Duty Editor
+  - Fallback policy · air-or-silence
+  - Live in M3
+  - Apache-2.0
+portrait:
+  alt: Duty Editor at his glass-partitioned desk, 1940s
+  caption: The Duty Editor at his glass-partitioned desk overlooking the table, stamp and telephone at hand.
+lede: Stamps the script. Never reads on air.
+story: >-
+  From a glass-partitioned desk overlooking the table, the Duty Editor made the shift’s senior decisions. On the
+  European Central Desk, his stamp was the approval to air. Repeating the last good bulletin after a failed shift is
+  radio-lab’s own rule.
+ledger:
+  - title: The last stamped bulletin
+    detail: LastGoodBulletinStore (≤48 h, own DateLine)
+    match: await ReadAsync(ct)
+    pin:
+      spot: [53.3, 88.3]
+      label: [59.7, 100]
+  - title: Script and disc verification
+    detail: HasValidWav (RIFF) + AllowsSegment limit
+    match: All(HasValidWav)
+    pin:
+      spot: [41.7, 77.8]
+      label: [30.6, 100]
+  - title: Reduced programme, or silence
+    detail: SegmentStatus.Omitted → ContentOmitted
+    match: SegmentStatus.Omitted, freshFailureReason
+  - title: The shift routing decision
+    detail: 'Fixed pipeline: the news step falls back itself'
+    match: air or silence
+    pin:
+      spot: [94.4, 79.2]
+      label: [100, 70.8]
+listing:
+  title: Last Good Bulletin Covers the Shift
+  intro: 'Shift news fallback: the last stamped bulletin (≤48 h), or omit fresh news.'
+  files:
+    - src/LabRadio.Director.Host/News/LastGoodBulletin.cs

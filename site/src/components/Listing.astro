@@ -1,0 +1,162 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { highlight } from '../lib/listing.ts';
+import type { Role } from '../lib/roles.ts';
+import ListingLine from './ListingLine.astro';
+import Tape from './Tape.astro';
+
+type Props = Pick<Role, 'number' | 'name' | 'listing' | 'ledger'>;
+
+const { number, name, listing, ledger } = Astro.props;
+const fileNames = listing.files.map((file) => file.split('/').at(-1)!);
+// The tape has room for one name.
+const [tapeFile] = fileNames;
+const lines = await highlight(listing.code);
+const longest = Math.max(...listing.code.split('\n').map((line) => line.length));
+---
+
+<section>
+    <div class="section-heading">
+        <h2>{listing.title}</h2>
+        <p>{listing.intro}</p>
+    </div>
+    <div class="card">
+        <div class="slip" style={{ '--longest': longest }}>
+            <div class="tape">
+                <div class="from-tablet">
+                    <Tape number={number} text={`${name} ${tapeFile}`.toUpperCase()} minColumns={56} />
+                </div>
+                <div class="phone-only">
+                    <Tape number={number} text={tapeFile.toUpperCase()} minColumns={34} />
+                </div>
+            </div>
+            <figure>
+                <figcaption class="bar">
+                    <span class="path">
+                        Condensed from
+                        <span class="wide-only">{listing.files.join(' & ')}</span>
+                        <span class="below-wide">{fileNames.join(' & ')}</span>
+                    </span>
+                    <span class="from-tablet">{lines.length} lines</span>
+                    <span class="phone-only">swipe to read</span>
+                </figcaption>
+                <div class="scroll" role="region" aria-label="Code listing" tabindex="0">
+                    <pre class="code"><code>{lines.map((spans, index) => (
+                        <ListingLine
+                            number={index + 1}
+                            spans={spans}
+                            entry={ledger.find(({ line }) => line === index + 1)}
+                        />
+                    ))}</code></pre>
+                </div>
+            </figure>
+        </div>
+    </div>
+</section>
+
+<style>
+    section {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    h2 {
+        font-size: 38px;
+        line-height: 40px;
+    }
+
+    .card {
+        padding-top: 4px;
+    }
+
+    .slip {
+        container-type: inline-size;
+        font-family: var(--mono);
+    }
+
+    /* The tape reaches beyond the slip on both sides. */
+    .tape {
+        margin: 0 -8px;
+        padding: 12px 0 2px;
+    }
+
+    .bar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 0 16px;
+        padding: 8px 8px 6px;
+        border-bottom: 1px solid var(--slip-rule);
+        font-size: 14px;
+        line-height: 20px;
+    }
+
+    .path {
+        overflow-wrap: anywhere;
+    }
+
+    .scroll {
+        --row: 21px;
+        overflow-x: auto;
+        padding: 8px 0 12px;
+        font-size: 14px;
+    }
+
+    /* As wide as the longest line, so that the gutter stays in view to the end of the scroll. */
+    .code {
+        width: max-content;
+        min-width: 100%;
+        margin: 0;
+    }
+
+    pre,
+    code {
+        font: inherit;
+    }
+
+    @media (width >= 740px) {
+        .bar {
+            padding-inline: 12px;
+        }
+
+        .scroll {
+            --row: 20px;
+            /* The longest line just fits. A character is 0.6 em wide, the gutter and the padding take 76 px, and 4 px
+               stay free. src/lib/roles.ts limits the length of a line, so that the size stays readable. */
+            font-size: clamp(11px, round(down, (100cqi - 80px) / var(--longest) / 0.6, 0.1px), 13px);
+        }
+    }
+
+    @container frame (width >= 1100px) {
+        section,
+        .section-heading {
+            gap: 8px;
+        }
+
+        .section-heading {
+            padding-top: 0;
+            border-top: 0;
+        }
+
+        h2 {
+            font: 500 27px/32px var(--sans);
+            letter-spacing: 0.06em;
+        }
+
+        p {
+            font: 500 1.03125rem/1.375rem var(--sans);
+            color: var(--ink);
+        }
+
+        .bar {
+            font-size: 13px;
+        }
+
+        .scroll {
+            --row: 19px;
+        }
+    }
+</style>

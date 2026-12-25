@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+
+headline: Never Guess a Name on Air
+room: Reference Desk · 1940s
+component: Speech Front End
+componentNote: Partial in v1 · GPL-3.0
+facts:
+  - Pronunciation Unit
+  - Speech host · front end
+  - Partial in v1
+  - GPL-3.0 · espeak-ng · Zero LLM
+portrait:
+  alt: Pronunciation Unit at the reference desk, 1940s
+  caption: >-
+    The Pronunciation Unit at its reference desk: card-index drawers, dictionaries and a telephone to the experts.
+lede: Reading marks and a card index. Never guess on air.
+story: >-
+  At a quiet reference desk lined with card-index drawers and dictionaries, the unit confirmed names and terms.
+  Readers rang the experts, marked the script and noted the answer for the card index; an unconfirmed reading never
+  aired as confirmed.
+ledger:
+  - title: Written forms marked
+    detail: SpokenForm.Expand (dates, money, ordinals, years)
+    match: string Expand(
+    pin:
+      spot: [56.9, 74.4]
+      label: [56.9, 100]
+  - title: The shared card index
+    detail: PiperFrontEnd (espeak-ng-data) + TokenMap
+    match: TokenMap tokens)
+    pin:
+      spot: [9.7, 29.2]
+      label: [0, 27.8]
+  - title: A word it cannot sound is blocked
+    detail: WordCheck fails closed with failedWord
+    match: resolve failedWord
+  - title: Curated proper-name drawers
+    detail: 'Partial in v1: curated name table post-v1'
+    note: After v1
+    pin:
+      spot: [25.0, 36.1]
+      label: [25, 0]
+listing:
+  title: SpokenForm and WordCheck Mark It
+  intro: Text expansion, then espeak-ng checked against tokens.txt. The checked name table comes after v1.
+  files:
+    - src/LabRadio.Speech.Host/FrontEnd/SpokenForm.cs
+    - WordCheck.cs

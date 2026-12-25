@@ -1,0 +1,224 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { notes, studio } from '../lib/front-page.ts';
+import { pageUrl } from '../lib/links.ts';
+import { floorPlan } from '../lib/pages.ts';
+import PinScroll from './PinScroll.astro';
+import PrintedPicture from './PrintedPicture.astro';
+
+const sizes = '(width >= 1280px) min(28vw + 92px, 540px), '
+    + '(width >= 740px) min(50vw - 64px, 445px), min(100vw - 50px, 590px)';
+---
+
+<section>
+    <h2 class="spoken">{studio.title}</h2>
+    <figure>
+        <div class="mount">
+            <div class="spots">
+                <PrintedPicture
+                    src={studio.picture.image}
+                    alt={studio.picture.alt}
+                    widths={[360, 540, 720]}
+                    sizes={sizes}
+                    priority
+                />
+                {notes.map(({ letter, title, pin: { label: [x, y] } }) => (
+                    <a
+                        class="pin below-wide"
+                        href={`#${letter}`}
+                        aria-label={`${letter}, ${title}: read about it`}
+                        style={{ '--x': `${x}%`, '--y': `${y}%` }}
+                    >
+                        <span class="disc">{letter}</span>
+                    </a>
+                ))}
+            </div>
+        </div>
+        <figcaption class="below-wide">Tap a letter: the 1940s studio, and what does the job today.</figcaption>
+    </figure>
+    <ol>
+        {notes.map(({ letter, title, then, now, pin: { spot: [x, y] } }, index) => (
+            <li id={letter} class="pin-target" style={{ '--index': index, '--x': x / 100, '--y': y / 100 }}>
+                <span class="disc">{letter}</span>
+                <div class="note">
+                    <h3>{title}</h3>
+                    <p><span class="when">Then</span> <span>{then}</span></p>
+                    <p><span class="when now">Now</span> <span>{now}</span></p>
+                </div>
+            </li>
+        ))}
+    </ol>
+    <a class="walk" href={pageUrl(floorPlan.path)}>{studio.walk}</a>
+</section>
+
+<PinScroll />
+
+<style>
+    section {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+    }
+
+    .spots {
+        position: relative;
+    }
+
+    figcaption {
+        margin-top: 12px;
+        font: italic 1rem/1.375rem var(--serif);
+        color: var(--muted);
+    }
+
+    ol {
+        border-bottom: 1px solid var(--ink);
+    }
+
+    li {
+        display: grid;
+        grid-template-columns: 34px minmax(0, 1fr);
+        align-content: start;
+        gap: 12px;
+        padding: 12px 0;
+        border-top: 1px solid var(--ink);
+    }
+
+    .note {
+        display: grid;
+        gap: 4px;
+    }
+
+    h3 {
+        font-size: 28px;
+        line-height: 30px;
+    }
+
+    .note p {
+        display: grid;
+        grid-template-columns: 46px minmax(0, 1fr);
+        font: 1.125rem/1.5rem var(--serif);
+    }
+
+    .when {
+        font-family: var(--sans);
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--muted);
+    }
+
+    .now {
+        color: var(--red);
+    }
+
+    .walk {
+        display: grid;
+        place-items: center;
+        min-height: 56px;
+        padding: 14px 22px;
+        background: var(--ink);
+        font: 600 18px/24px var(--sans);
+        color: var(--paper);
+        text-align: center;
+        text-decoration: none;
+    }
+
+    @media (width >= 740px) {
+        section {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-template-rows: auto 1fr;
+            gap: 12px 28px;
+        }
+
+        ol {
+            grid-area: 1 / 2 / span 2;
+            align-self: start;
+        }
+
+        .walk {
+            align-self: start;
+        }
+    }
+
+    @container frame (width >= 1100px) {
+        /* The front page sets the columns, because it puts a block of its own above the button of the third one. */
+        section {
+            grid-template: auto / var(--studio-columns);
+            gap: 0 var(--studio-gap);
+        }
+
+        ol {
+            grid-area: 1 / 2;
+            align-self: stretch;
+            display: grid;
+            grid-auto-rows: 1fr; /* the leader lines need four equal rows */
+            border-bottom: 0;
+        }
+
+        li {
+            padding: 10px 0 0;
+        }
+
+        .note {
+            gap: 2px;
+        }
+
+        .note p {
+            font-size: 1.0625rem;
+            line-height: 1.375rem;
+        }
+
+        .walk {
+            align-self: end;
+            padding-inline: 8px; /* one line in the narrow column */
+        }
+
+        /* The leader line and the ring of a note. Both are placed in the section: the spot from the width of the
+           picture without its frame of 9 px, the other end from the row of the note, whose disc has its centre 27 px
+           below the top. */
+        li::before,
+        li::after {
+            --spot-x: calc(9px + var(--x) * (var(--studio-picture) - 18px));
+            --spot-y: calc(9px + var(--y) * (var(--studio-picture) - 18px));
+
+            content: '';
+            position: absolute;
+            pointer-events: none;
+        }
+
+        li::before {
+            --disc-x: calc(var(--studio-picture) + var(--studio-gap) + 2px);
+            --disc-y: calc(var(--index) * 25% + 27px);
+
+            inset: 0;
+            background: var(--red);
+            clip-path: polygon(
+                var(--spot-x) calc(var(--spot-y) - 1px),
+                var(--disc-x) calc(var(--disc-y) - 1px),
+                var(--disc-x) calc(var(--disc-y) + 1px),
+                var(--spot-x) calc(var(--spot-y) + 1px)
+            );
+        }
+
+        li::after {
+            left: var(--spot-x);
+            top: var(--spot-y);
+            translate: -50% -50%;
+            width: 14px;
+            height: 14px;
+            border: 4px solid var(--red);
+            border-radius: 50%;
+            background: var(--paper);
+        }
+    }
+
+    @media (forced-colors: active) {
+        li::before {
+            forced-color-adjust: none;
+            background: CanvasText;
+        }
+    }
+</style>

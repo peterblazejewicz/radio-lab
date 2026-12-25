@@ -1,0 +1,30 @@
+{
+  "name": "radio-lab-site",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "check": "astro check",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "test:site": "node --test \"tests/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fontsource-variable/jost": "5.3.1",
+    "@fontsource/courier-prime": "5.3.1",
+    "@fontsource/league-gothic": "5.3.1",
+    "@fontsource/old-standard-tt": "5.3.1",
+    "@fontsource/playfair-display": "5.3.1",
+    "astro": "7.5.3",
+    "shiki": "4.8.2"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@types/node": "24.19.5",
+    "typescript": "6.0.3"
+  }
+}

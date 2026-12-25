@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+
+headline: Tape Machines Never Edit
+room: Teleprinter Alcove · 1940s
+component: Feed Source
+componentNote: Per-host feed intake
+facts:
+  - Tape Machines & Messengers
+  - Background service · HTTP
+  - Live in M3
+  - Apache-2.0 · Zero LLM
+portrait:
+  alt: Tape machines and a messenger in the teleprinter alcove, 1940s
+  caption: Tape machines spool agency copy into baskets while a messenger tears off lengths for the tray.
+lede: Continuous agency intake. Never edits, never ranks.
+story: >-
+  Electromechanical tape machines spooled agency tape on the agencies’ cadence, not the air clock. Messengers tore off
+  lengths and dropped raw copy in the tray. If one machine went silent, the desk kept working from the others.
+ledger:
+  - title: The agencies’ cadence, not the air clock
+    detail: Per-feed etiquette, robots.txt & daily caps
+    match: await WaitUntilAsync(fetch.NextFetchAt
+    pin:
+      spot: [11.1, 41.7]
+      label: [0, 38.9]
+  - title: Never edits, summarises or ranks
+    detail: Raw merge into ItemStore & EpisodeStore
+    match: items.MergeAsync
+    pin:
+      spot: [80.6, 66.7]
+      label: [100, 64.4]
+  - title: 'Silent machine: the other tapes run'
+    detail: FeedFetchKind.Stopped (403/451) halts 1 host
+    match: FeedFetchKind.Stopped
+    pin:
+      spot: [45.8, 32.8]
+      label: [45.8, 0]
+  - title: The messenger drops raw copy in the tray
+    detail: FetchEtiquetteRegistry shared gate & backoff
+    match: 'FetchEtiquetteRegistry: one gate'
+    pin:
+      spot: [86.1, 83.3]
+      label: [83.3, 100]
+listing:
+  title: FeedSourceService Takes the Tape
+  intro: One loop per configured feed, each fetching through its host’s etiquette.
+  files:
+    - src/LabRadio.Director.Host/Source/FeedSourceService.cs

@@ -1,0 +1,165 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { deskOf } from '../lib/desks.ts';
+import { tape } from '../lib/front-page.ts';
+import { pageUrl } from '../lib/links.ts';
+import Tape from './Tape.astro';
+---
+
+<section class="slip" data-letters="hidden">
+    <div class="text">
+        <h2>{tape.title}</h2>
+        <p>{tape.text}</p>
+    </div>
+    <div class="tape">
+        <div class="from-tablet">
+            <Tape text={(tape.message + tape.voice).toUpperCase()} minColumns={0} />
+        </div>
+        <div class="phone-only">
+            <Tape text={tape.message.toUpperCase()} minColumns={0} />
+        </div>
+    </div>
+    <div class="actions">
+        <button type="button">Print the letters</button>
+        <a href={pageUrl(deskOf(1).path)}>{tape.open}</a>
+    </div>
+    <div class="spoken" aria-live="polite">
+        <p>{tape.says} {tape.message}<span class="from-tablet">{tape.voice}</span></p>
+    </div>
+</section>
+
+<script>
+    const section = document.querySelector<HTMLElement>('[data-letters]')!;
+    const button = section.querySelector('button')!;
+    const message = section.querySelector<HTMLElement>('[aria-live] p')!;
+
+    message.hidden = true;
+    button.addEventListener('click', () => {
+        const print = section.dataset.letters === 'hidden';
+        section.dataset.letters = print ? 'printed' : 'hidden';
+        button.textContent = print ? 'Hide the letters' : 'Print the letters';
+        message.hidden = !print;
+    });
+</script>
+
+<style>
+    section {
+        position: relative;
+        display: grid;
+        gap: 18px;
+        padding: 20px 16px;
+    }
+
+    .text {
+        display: grid;
+        gap: 10px;
+    }
+
+    h2 {
+        font-size: 46px;
+        line-height: 45px;
+    }
+
+    .text p {
+        font: 1.125rem/1.6875rem var(--serif);
+    }
+
+    /* The tape reaches beyond the box on both sides. */
+    .tape {
+        margin: 0 -26px;
+    }
+
+    .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+
+    button,
+    a {
+        display: grid;
+        place-items: center;
+        min-height: 48px;
+        font: 600 17px/22px var(--sans);
+    }
+
+    button {
+        padding: 8px 18px;
+        border: 2px solid var(--ink);
+        border-radius: 0;
+        background: var(--card);
+        color: inherit;
+        cursor: pointer;
+    }
+
+    a {
+        padding: 10px 2px;
+        text-underline-offset: 4px;
+    }
+
+    @media (scripting: enabled) {
+        [data-letters='hidden'] .tape :global(g) {
+            opacity: 0;
+        }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .tape :global(g) {
+            transition: opacity 0.4s;
+        }
+    }
+
+    @media (width >= 740px) {
+        section {
+            padding: 24px 28px;
+        }
+
+        h2 {
+            font-size: 60px;
+            line-height: 58px;
+        }
+
+        .tape {
+            margin: 0 -50px;
+        }
+
+        a {
+            padding-inline: 8px;
+        }
+    }
+
+    @container frame (width >= 1100px) {
+        section {
+            grid-template-columns: 440px minmax(0, 1fr);
+            gap: 16px 36px;
+        }
+
+        h2 {
+            font-size: 64px;
+            line-height: 61px;
+        }
+
+        .text p {
+            font-size: 1.1875rem;
+        }
+
+        .tape {
+            grid-area: 1 / 2 / span 2;
+            align-self: center;
+            margin-left: -22px;
+        }
+    }
+
+    /* Without scripts the letters are there and the button is not. */
+    @media (scripting: none) {
+        button {
+            display: none;
+        }
+
+        a {
+            padding-inline: 0;
+        }
+    }
+</style>

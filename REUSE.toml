@@ -13,6 +13,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "The radio-lab contributors"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
+# Two listings of the site are excerpts of the speech agent host.
+[[annotations]]
+path = ["site/src/content/roles/07-pronunciation-unit.listing.txt", "site/src/content/roles/09-newsreader.listing.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "The radio-lab contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
 # Vendored Spec Kit files (github/spec-kit).
 [[annotations]]
 path = [".specify/**", ".claude/skills/speckit-*/**"]

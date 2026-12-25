@@ -4,8 +4,8 @@ Rules for every agent and every human contributor of this repository.
 
 | | |
 |---|---|
-| Version | 1.16.0 |
-| Date | 2026-12-22 |
+| Version | 1.17.0 |
+| Date | 2026-12-25 |
 
 ## Documents
 
@@ -38,7 +38,7 @@ These apply to all generated content: code comments, commit messages, descriptio
 
 The map of licences is `REUSE.toml`. Third-party items are in `THIRD-PARTY-NOTICES.md`.
 
-- L.1 The repository is Apache-2.0. The speech agent host (`src/LabRadio.Speech.Host/`) and its in-process tests (`tests/LabRadio.Speech.Host.Tests/`) are GPL-3.0-or-later, because they link a GPL-3.0-or-later G2P package. Vendored Spec Kit files and the vendored MAF skill keep MIT; the constitution, the template overrides and the bug reports under `.specify/` (`.specify/bugs/`) are project files (Apache-2.0).
+- L.1 The repository is Apache-2.0. The speech agent host (`src/LabRadio.Speech.Host/`) and its in-process tests (`tests/LabRadio.Speech.Host.Tests/`) are GPL-3.0-or-later, because they link a GPL-3.0-or-later G2P package. The two code listings of the site that are excerpts of the speech agent host (roles 07 and 09 in `site/src/content/roles/`) keep its licence. Vendored Spec Kit files and the vendored MAF skill keep MIT; the constitution, the template overrides and the bug reports under `.specify/` (`.specify/bugs/`) are project files (Apache-2.0).
 - L.2 Only the speech host references the GPL package. No other project references the speech host. Shared projects (contracts, DTOs, telemetry) are Apache-2.0.
 - L.3 The speech agent is a separate executable. Other agents call it only over A2A. No plug-in loading of speech assemblies, no shared memory, no speech-internal types in the contracts. Apache-2.0 tests use a fake A2A speech server.
 - L.4 Every source file starts with SPDX headers: `// SPDX-FileCopyrightText: The radio-lab contributors` and `// SPDX-License-Identifier: Apache-2.0` (GPL-3.0-or-later in the speech host).
@@ -56,7 +56,7 @@ These rules apply to every agent and every human contributor. They apply to ever
 - 1.2 Do not write "the owner", "the user", "my", "I", or a passive that implies an approver ("not objected to", "confirmed by", "signed off").
 - 1.3 A test criterion names a measure, not a person. Write "pass: 8 of 10 talks have no wrong statement". Do not write "pass: the listener agrees".
 - 1.4 A product persona is allowed as a role ("the listener persona, JLPT N5–N4"). Do not add personal attributes that the design does not need (schedule, habits, work, family).
-- 1.5 No names, user names, handles or e-mail addresses of contributors in file content. Commit metadata is covered by rule 8.6.
+- 1.5 No names, user names, handles or e-mail addresses of contributors in file content. Two exceptions: commit metadata (rule 8.6), and the author in the JSON-LD of the published site. The site build reads that name and account from the public GitHub profile of the account that holds the repository; no tracked file holds them.
 - 1.6 "User story" is the Spec Kit term and is allowed. Its actor is a persona or a role (rule 1.4), never "the user".
 - Allowed: "owner" as a technical term (file owner, resource ownership, CODEOWNERS, "repository owner" of an upstream project) and all text in vendored tool folders (`.specify/`, `.claude/skills/`).
 
@@ -117,7 +117,7 @@ These rules apply to every agent and every human contributor. They apply to ever
 - 8.3 Before every commit, run the leak check (rule 11) on the staged diff. A hit blocks the commit. Do not bypass a hook with `--no-verify`.
 - 8.4 Agents never push. A human pushes, and only after the scrub check of rule 8.8 passes on the exact commits to be pushed. The pre-push hook runs the pattern and deny-list scan on each commit and annotated tag that the push sends; the `fsck` and `git clone --no-local` checks of rule 8.8 step 5 stay manual.
 - 8.5 Do not use `git stash` in this repository while unpublished history may hold a leak. A stash keeps old trees alive.
-- 8.6 Commit metadata follows the GitHub convention: the contributor's GitHub name and GitHub no-reply e-mail address (`<id>+<user>@users.noreply.github.com` or `<user>@users.noreply.github.com`), with the local time offset that git records. This is the one exception to rules 1.5 and 2: it applies to commit metadata only, never to file content or commit messages. Never use a private mailbox address.
+- 8.6 Commit metadata follows the GitHub convention: the contributor's GitHub name and GitHub no-reply e-mail address (`<id>+<user>@users.noreply.github.com` or `<user>@users.noreply.github.com`), with the local time offset that git records. This exception to rules 1.5 and 2 applies to commit metadata only, never to file content or commit messages. Never use a private mailbox address.
 - 8.7 Commit messages follow rules 1 to 7. No paths, hostnames or names of private projects in a message.
 - 8.8 If a leak reaches a commit that is not pushed: stop, do not push, and rewrite.
   1. Commit or discard pending work by explicit path. No stash.

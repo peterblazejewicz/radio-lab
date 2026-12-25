@@ -1,0 +1,60 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { neighboursOf, type Desk } from '../lib/desks.ts';
+import { pageUrl } from '../lib/links.ts';
+import { floorPlan } from '../lib/pages.ts';
+
+interface Props {
+    desk: Desk;
+}
+
+const { previous, next } = neighboursOf(Astro.props.desk);
+---
+
+<nav class="link-bar" aria-label="Desks">
+    <a href={pageUrl(previous.path)} rel="prev">
+        <span class="spoken">Previous:</span>
+        <span aria-hidden="true">←</span>
+        {previous.number}
+        <span class="wide-only">{previous.name}</span>
+        <span class="below-wide">{previous.short}</span>
+    </a>
+    <a href={pageUrl(floorPlan.path)}>Floor plan</a>
+    <a href={pageUrl(next.path)} rel="next">
+        <span class="spoken">Next:</span>
+        {next.number}
+        <span class="wide-only">{next.name}</span>
+        <span class="below-wide">{next.short}</span>
+        <span aria-hidden="true">→</span>
+    </a>
+</nav>
+
+<style>
+    nav {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    a {
+        /* The longest short names must fit a third of the narrowest screen. */
+        font: 600 min(15px, 4.8cqi)/20px var(--sans);
+    }
+
+    @media (width >= 740px) {
+        a {
+            font-size: 17px;
+        }
+    }
+
+    @container frame (width >= 1100px) {
+        nav {
+            margin-top: 8px;
+        }
+
+        a {
+            min-height: 52px;
+            line-height: 22px;
+        }
+    }
+</style>

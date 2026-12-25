@@ -1,0 +1,30 @@
+// Order: empty, number, name, overlap. First failure drops the brief.
+internal sealed class RestatementGate(GateData data, string sourceName, string feedHost)
+{
+    public GateCheck Check(Brief brief, IReadOnlyList<string> sourceTexts)
+    {
+        if (string.IsNullOrWhiteSpace(brief.Text))
+            return new GateCheck(brief.ItemId, GateVerdict.Drop, GateRule.Empty, "", 0);
+
+        IReadOnlyList<WordPart> parts = TextNormaliser.Parts(brief.Text);
+        (int score, string run) = _overlap.LongestRun(parts, sourceTexts);
+
+        if (NumberRule.FirstFailure(brief.Text, sourceTexts) is { } number)
+            return new GateCheck(brief.ItemId, GateVerdict.Drop,
+                GateRule.Number, number.Span, score);
+
+        if (_names.FirstFailure(parts, sourceTexts) is { } name)
+            return new GateCheck(brief.ItemId, GateVerdict.Drop,
+                GateRule.Name, name.Original, score);
+
+        return score >= OverlapRule.RunLimit
+            ? new GateCheck(brief.ItemId, GateVerdict.Drop, GateRule.Overlap, run, score)
+            : new GateCheck(brief.ItemId, GateVerdict.Pass, null, null, score);
+    }
+}
+
+// Wired inside NewsExecutor (per-feed gate + bulletin caps + Role 5 fallback):
+var gate = new RestatementGate(gateData, feed.SourceName, feed.Url.Host);
+GateCheck check = gate.Check(brief, [item.Title]);
+await gateLog.AppendAsync(check.ToResult(programmeId, item.FeedId, now), ct);
+// MaxItems = 5; BulletinLimit = 60 s; on failure: lastGood.ResolveAsync(…)

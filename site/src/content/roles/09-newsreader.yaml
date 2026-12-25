@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+
+headline: Newsreader Never Ad-Libs
+room: Broadcasting House · 1940s
+component: AIAgent · A2A
+componentNote: Separate GPL process
+facts:
+  - BBC Newsreader
+  - MAF .NET 1.29.0 · A2A
+  - Live in M3
+  - GPL-3.0-or-later · own process
+portrait:
+  alt: Newsreader at the ribbon microphone, 1940s
+  caption: The Newsreader at the ribbon microphone in a small treated studio, the red light lit above the window.
+lede: Reads the stamped script. Never edits, never ad-libs.
+story: >-
+  In a small treated studio before a BBC-Marconi Type A ribbon mic, he gives his name, a rule from July 1940, then
+  reads only the stamped script, with readings from the Pronunciation Unit’s card index. The Programme Engineer behind
+  the glass owns the faders.
+ledger:
+  - title: Named reader reads the stamped script
+    detail: Zero LLM; speaks only News, EN pairs and links
+    match: speech.SpeakAsync(
+    pin:
+      spot: [72.8, 91.7]
+      label: [83.3, 100]
+  - title: Pronunciation Unit card index
+    detail: SpokenForm + WordCheck (piper.phonemize G2P)
+    match: WordCheck (GPL G2P)
+  - title: Small treated studio
+    detail: Separate GPL-3.0 executable + Bearer auth
+    match: MapA2AHttpJson
+    pin:
+      spot: [9.4, 41.7]
+      label: [0, 41.7]
+  - title: Studio feed to the Programme Engineer
+    detail: A2A reply { id, seconds } + GET /audio/{id}
+    match: MapGet("/audio/{id}"
+    pin:
+      spot: [91.7, 56.9]
+      label: [100, 47.2]
+listing:
+  title: SpeechAgent Reads It Verbatim
+  intro: Code-only AIAgent in its own GPL process behind A2A, with Bearer auth.
+  files:
+    - src/LabRadio.Speech.Host/Agent/SpeechAgent.cs
+    - Program.cs

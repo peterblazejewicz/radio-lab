@@ -1,0 +1,212 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { pageUrl } from '../lib/links.ts';
+import { floorPlan, frontPage, site } from '../lib/pages.ts';
+import { checkpoint, sourceUrl } from '../lib/repository.ts';
+
+interface Props {
+    /** The page of the navigation that is open. */
+    current?: 'front-page' | 'floor-plan';
+    /** What the inside pages add on a wide screen: the issue, the boxes beside the title and the strip below. */
+    inside?: {
+        issue: string;
+        boxes: { title: string; note: string; small?: boolean }[];
+        facts: string[];
+    };
+}
+
+const { current, inside } = Astro.props;
+---
+
+<header class={inside ? 'inside' : 'front'}>
+    <p class="strap">
+        {inside && <span class="volume wide-only">Vol. I · {inside.issue}</span>}
+        <span class:list={['edition from-tablet', { 'below-wide': inside }]}>radio-lab {checkpoint}</span>
+        <span>
+            {inside && <span class="wide-only">radio-lab · checkpoint {checkpoint} ·</span>}
+            {site.strap}
+        </span>
+        <span class="extra wide-only">Final Night Extra</span>
+    </p>
+    <div class="banner">
+        <p class="title">{site.name}</p>
+        {inside?.boxes.map(({ title, note, small }) => (
+            <p class="box wide-only">
+                <span class:list={['box-title', { small }]}>{title}</span>
+                <span class="box-note">{note}</span>
+            </p>
+        ))}
+    </div>
+    <nav aria-label="Main">
+        <a href={pageUrl(frontPage.path)} aria-current={current === 'front-page' ? 'page' : undefined}>Front page</a>
+        <a href={pageUrl(floorPlan.path)} aria-current={current === 'floor-plan' ? 'page' : undefined}>Floor plan</a>
+        <a href={sourceUrl}>Source</a>
+    </nav>
+    {inside && (
+        <ul class="facts wide-only">
+            {inside.facts.map((fact) => <li>{fact}</li>)}
+        </ul>
+    )}
+</header>
+
+<style>
+    header {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .strap {
+        font: italic 13px/18px var(--serif);
+        text-align: center;
+        color: var(--muted);
+    }
+
+    .title {
+        font: 900 min(40px, 11.1cqi)/1.12 var(--masthead);
+        text-align: center;
+        letter-spacing: -0.01em;
+    }
+
+    nav {
+        display: flex;
+        border-top: 3px solid var(--ink);
+        border-bottom: 1px solid var(--ink);
+    }
+
+    a {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 46px;
+        font: 600 min(15px, 4.4cqi)/20px var(--sans);
+        text-align: center;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        text-decoration: none;
+    }
+
+    a + a {
+        border-left: 1px solid var(--ink);
+    }
+
+    [aria-current='page'] {
+        background: var(--ink);
+        color: var(--paper);
+    }
+
+    @media (width >= 740px) {
+        header {
+            gap: 4px;
+        }
+
+        .strap {
+            display: flex;
+            justify-content: space-between;
+            font-style: normal;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--ink);
+        }
+
+        .edition {
+            font-weight: 700;
+        }
+
+        .title {
+            font-size: min(78px, 11.3cqi);
+            line-height: 87px;
+        }
+    }
+
+    @container frame (width >= 1100px) {
+        .volume,
+        .extra {
+            font-weight: 700;
+        }
+
+        .extra {
+            color: var(--red);
+        }
+
+        .front {
+            margin-top: -8px;
+        }
+
+        .front .title {
+            font-size: 96px;
+            line-height: 108px;
+        }
+
+        .inside {
+            gap: 0;
+        }
+
+        .inside .strap {
+            padding-bottom: 6px;
+            font-size: 12px;
+            line-height: normal;
+            letter-spacing: 0.12em;
+        }
+
+        .inside .banner {
+            display: grid;
+            grid-template-columns: 250px minmax(0, 1fr) 250px;
+            gap: 28px;
+            min-height: 112px;
+        }
+
+        .inside .title {
+            align-self: center;
+            font-size: min(78px, 6cqi); /* one line between the boxes, from the first wide width */
+            line-height: 96px;
+        }
+
+        .inside nav {
+            margin-top: 10px;
+        }
+
+        .box {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            padding: 10px 12px;
+            border: 3px double var(--ink);
+            text-align: center;
+        }
+
+        /* The title comes first for a reader, and stands between the boxes on the page. */
+        .title + .box {
+            order: -1;
+        }
+
+        .box-title {
+            font: 40px/40px var(--headline);
+            text-transform: uppercase;
+        }
+
+        .small {
+            font-size: 34px;
+        }
+
+        .box-note {
+            font: italic 14px/18px var(--serif);
+            color: var(--muted);
+        }
+
+        .facts {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+            border-bottom: 1px solid var(--ink);
+            font-size: 12.5px;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+    }
+</style>

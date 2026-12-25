@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+
+headline: Chief Sub Drops Bad Copy
+room: Broadcasting House · 1940s
+component: News Executor
+componentNote: Deterministic code check
+facts:
+  - Chief Sub-Editor
+  - MAF .NET 1.29.0 · Workflow
+  - Live in M3
+  - Apache-2.0 · Zero LLM
+portrait:
+  alt: Chief Sub-Editor checking copy against the tape, 1940s
+  caption: The Chief Sub-Editor checks a typed story against the agency tape, pencil in hand.
+lede: Checks against the tape. Drops failures, never rewrites.
+story: >-
+  Checks names, figures and claims against the agency tape and initials each story as he reads it. A story that fails
+  a check is dropped before air, never rewritten. He builds the bulletin; the Duty Editor stamps it.
+ledger:
+  - title: Checks figures and names against the tape
+    detail: NumberRule + NameRule (stop-list & aliases)
+    match: NumberRule.FirstFailure
+    pin:
+      spot: [44.4, 86.7]
+      label: [16.7, 100]
+  - title: Never lets agency prose through verbatim
+    detail: OverlapRule.LongestRun ≥ RunLimit → Drop
+    match: score >= OverlapRule.RunLimit
+    pin:
+      spot: [71.1, 88.3]
+      label: [83.3, 100]
+  - title: Drops failed copy, never rewrites
+    detail: GateVerdict.Drop logged to gate-results.jsonl
+    match: gateLog.AppendAsync
+  - title: Builds the bulletin to fit the slot
+    detail: 'NewsExecutor caps: ≤5 items, <60 s, ≤48 h fallback'
+    match: BulletinLimit = 60 s
+    pin:
+      spot: [57.2, 95.6]
+      label: [52.8, 100]
+listing:
+  title: RestatementGate Initials Every Story
+  intro: 'Order: empty, number, name, overlap. The first failure drops the brief.'
+  files:
+    - src/LabRadio.Director.Host/Gate/RestatementGate.cs

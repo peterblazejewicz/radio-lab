@@ -1,0 +1,165 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { deskOf } from '../lib/desks.ts';
+import { rooms, titles } from '../lib/floor-plan.ts';
+
+const inOrder = rooms.toSorted((a, b) => a.column - b.column || a.rows[0] - b.rows[0]);
+const columns = Map.groupBy(inOrder, ({ column }) => column);
+---
+
+<nav aria-label={titles.rooms} class="below-wide" data-map>
+    <div class="building">
+        {[...columns.values()].map((column) => (
+            <div class="column">
+                {column.map(({ number, ownProcess }) => (
+                    <a href={`#room-${number}`} class:list={{ own: ownProcess }}>
+                        {number}
+                        <span>{deskOf(number).name}</span>
+                    </a>
+                ))}
+            </div>
+        ))}
+    </div>
+</nav>
+
+<script>
+    const map = document.querySelector<HTMLElement>('[data-map]')!;
+    const rooms = [...document.querySelectorAll<HTMLElement>('[id^="room-"]')];
+
+    const mark = (id: string) => {
+        map.querySelector('[aria-current]')?.removeAttribute('aria-current');
+        map.querySelector(`[href="#${id}"]`)!.setAttribute('aria-current', 'location');
+    };
+
+    /** Marks the last room whose top is above a line below the map. */
+    const markRoomInView = () => {
+        // The wide plan does not show the map.
+        if (!map.checkVisibility()) {
+            return;
+        }
+        const belowMap = map.getBoundingClientRect().bottom + 90;
+        // Near the end of the page the line moves to the foot of the screen, so that a tall screen reaches the last
+        // rooms.
+        const leftToScroll = Math.max(0, document.documentElement.scrollHeight - innerHeight - scrollY);
+        const aboveFoot = innerHeight - 60 - leftToScroll;
+        const line = Math.max(belowMap, aboveFoot);
+        const room = rooms.findLast((room) => room.getBoundingClientRect().top < line) ?? rooms[0];
+        mark(room.id);
+    };
+
+    // After a click the map shows the room that was asked for, not the rooms that the page scrolls past, until this
+    // scroll ends or the reader starts another one.
+    let isHeld = false;
+
+    for (const link of map.querySelectorAll('a')) {
+        link.addEventListener('click', ({ ctrlKey, metaKey, shiftKey }) => {
+            // With one of these keys the link opens elsewhere, and this page does not scroll.
+            if (!ctrlKey && !metaKey && !shiftKey) {
+                isHeld = true;
+                mark(link.hash.slice(1));
+            }
+        });
+    }
+
+    for (const type of ['scrollend', 'wheel', 'pointerdown', 'keydown']) {
+        addEventListener(type, () => {
+            isHeld = false;
+        }, { passive: true });
+    }
+
+    addEventListener('scroll', () => {
+        if (!isHeld) {
+            markRoomInView();
+        }
+    }, { passive: true });
+
+    markRoomInView();
+</script>
+
+<style>
+    nav {
+        display: grid;
+        min-height: var(--map-height);
+        margin-bottom: 14px;
+        padding: 8px 0 6px;
+        background: var(--paper);
+    }
+
+    /* A low screen keeps its height for the rooms. */
+    @media (height >= 480px) {
+        nav {
+            position: sticky;
+            top: 0;
+            z-index: 5;
+        }
+    }
+
+    .building {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        gap: 5px;
+        padding: 5px;
+        border: 3px double var(--ink);
+        background: var(--building);
+    }
+
+    .column {
+        display: grid;
+        grid-auto-rows: 1fr;
+        gap: 5px;
+    }
+
+    a {
+        align-content: center;
+        border: 1px solid var(--ink);
+        background: var(--card);
+        font: 600 18px/22px var(--sans);
+        text-align: center;
+        text-decoration: none;
+    }
+
+    [aria-current] {
+        background: var(--ink);
+        color: var(--paper);
+    }
+
+    .own {
+        border: 2px dashed var(--red);
+        color: var(--red);
+    }
+
+    .own[aria-current] {
+        background: var(--red);
+        color: var(--paper);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        a {
+            transition:
+                background-color 0.2s,
+                color 0.2s;
+        }
+    }
+
+    @media (width < 740px) {
+        /* Read aloud, not shown. */
+        span {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
+    }
+
+    @media (width >= 740px) {
+        a {
+            padding-inline: 4px;
+            font-size: 15px;
+            line-height: 19px;
+        }
+    }
+</style>

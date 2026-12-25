@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+
+headline: Sole Hand on the Fader
+room: Control Cubicle · 1940s
+component: Hosted Service
+componentNote: Sole speaker process
+facts:
+  - Programme Engineer + Role 11 As-Broadcast
+  - Hosted service · PipeWire
+  - Live in M3
+  - Apache-2.0 · Zero A2A
+portrait:
+  alt: Programme Engineer at the control desk, 1940s
+  caption: >-
+    The Programme Engineer at the control desk, headphones on, Peak Programme Meters glowing on the desk in front of the
+    glass.
+lede: Even levels and a clean fade. Never changes words; owns the output.
+story: >-
+  Behind angled glass in a dim control cubicle, he balances microphone and recordings on rotary faders against the
+  Peak Programme Meters, cues the recordings and works the cue lights to the studio.
+ledger:
+  - title: Sole hand on the mixing fader
+    detail: Single BackgroundService running pw-play
+    match: sole component opening
+    pin:
+      spot: [62.8, 87.8]
+      label: [54.4, 100]
+  - title: 'Hard out: never runs past the slot'
+    detail: UnitFit whole-unit check + monotonic IdleGap
+    match: AsRunReason.HardOut
+    pin:
+      spot: [64.4, 14.4]
+      label: [50, 0]
+  - title: Peak Programme Meter and levels
+    detail: Per-kind GainDb (speech, Tatoeba, podcast)
+    match: entry.GainDb
+    pin:
+      spot: [64.4, 72.8]
+      label: [100, 61.1]
+  - title: Programme as Broadcast registry
+    detail: Single-writer AsRunLog (as-run.jsonl, Role 11)
+    match: RecordEntryAsync
+listing:
+  title: PlayoutService Owns the Line
+  intro: 'Sole speaker process: pw-play per entry, whole-unit hard out, Role 11 as-run log.'
+  files:
+    - src/LabRadio.Director.Host/Playout/PlayoutService.cs

@@ -1,0 +1,44 @@
+---
+// SPDX-FileCopyrightText: The radio-lab contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import type { ComponentProps } from 'astro/types';
+import { Image } from 'astro:assets';
+
+type Props = ComponentProps<typeof Image>;
+---
+
+<span class="picture"><Image {...Astro.props} /></span>
+
+<style>
+    /* What the place of a picture can set: its shape with `--ratio`, the height that stays in view with `--focus`, and
+       `--transition-name`, by which it moves to its place on the next page. */
+    .picture {
+        position: relative;
+        display: block;
+        aspect-ratio: var(--ratio, 1);
+        overflow: hidden;
+        border: 1px solid var(--ink);
+        view-transition-name: var(--transition-name, none);
+    }
+
+    /* `--zoom` crops a picture around the point `--zoom-x`, `--zoom-y`, which stays in place. */
+    img {
+        position: absolute;
+        left: calc(var(--zoom-x, 0%) * (1 - var(--zoom, 1)));
+        top: calc(var(--zoom-y, 0%) * (1 - var(--zoom, 1)));
+        width: calc(100% * var(--zoom, 1));
+        height: calc(100% * var(--zoom, 1));
+        object-fit: cover;
+        object-position: 50% var(--focus, 50%);
+    }
+
+    .picture::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        opacity: 0.35;
+        background: var(--halftone);
+        mix-blend-mode: multiply;
+    }
+</style>

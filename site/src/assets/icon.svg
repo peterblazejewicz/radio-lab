@@ -1,0 +1,6 @@
+<!--
+  SPDX-FileCopyrightText: The radio-lab contributors
+  SPDX-License-Identifier: Apache-2.0
+-->
+<!-- The red light of the studio. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#1a1814"/><circle cx="16" cy="16" r="11" fill="#eee7d7"/><circle cx="16" cy="16" r="8" fill="#a3271c"/></svg>
