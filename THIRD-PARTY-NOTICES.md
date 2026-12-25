@@ -80,3 +80,9 @@ Licence texts of these sources were not read in full here; check them before a f
 | `@fontsource/league-gothic` (League Gothic) | 5.3.1 | OFL-1.1 | font, shipped in the built site |
 | `@fontsource/old-standard-tt` (Old Standard TT) | 5.3.1 | OFL-1.1 | font, shipped in the built site |
 | `@fontsource/courier-prime` (Courier Prime) | 5.3.1 | OFL-1.1 | font, shipped in the built site |
+
+## 6. Generated pictures
+
+| Files | Licence | Origin |
+|---|---|---|
+| `site/src/assets/roles/*.webp`, `site/src/assets/then-now/*.webp` | Apache-2.0 | generated for this project with Gemini in Google Antigravity; shown on the site |
