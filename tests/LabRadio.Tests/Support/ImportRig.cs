@@ -22,12 +22,14 @@ internal sealed record ImportResult(int ExitCode, IReadOnlyList<string> Console,
     /// <summary>The import log records of one event.</summary>
     /// <param name="name">The event name.</param>
     /// <returns>The records in order.</returns>
-    public IReadOnlyList<JsonElement> Events(string name) => [.. this.Log.Where(r => r.GetProperty("event").GetString() == name)];
+    public IReadOnlyList<JsonElement> Events(string name) => [.. this.Log.Where(r => r.GetProperty(Field(nameof(ClipRecord.Event))).GetString() == name)];
 
     /// <summary>The clip record of an audio id; fails when there is not exactly one.</summary>
     /// <param name="audioId">The audio id.</param>
     /// <returns>The record.</returns>
-    public JsonElement Clip(long audioId) => Assert.Single(this.Events("clip"), r => r.GetProperty("audio_id").GetInt64() == audioId);
+    public JsonElement Clip(long audioId) => Assert.Single(this.Events(ImportLog.ClipEvent), r => r.GetProperty(Field(nameof(ClipRecord.AudioId))).GetInt64() == audioId);
+
+    private static string Field(string property) => StateJson.Options.PropertyNamingPolicy!.ConvertName(property);
 }
 
 /// <summary>
@@ -44,8 +46,6 @@ internal sealed class ImportRig : IDisposable
     /// <summary>The request timeout of the rig: no crawl delay, backoff or <c>Retry-After</c> of the tests equals it.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(97);
 
-    private const string ExportFolder = "import/exports";
-    private const string LogFile = "import/import-log.jsonl";
     private const int MaxTimers = 400;
 
     private readonly string _rigRoot;
@@ -58,12 +58,13 @@ internal sealed class ImportRig : IDisposable
         this.Parent = Path.Combine(rigRoot, "parent");
         this.StateRoot = Path.Combine(this.Parent, "root");
         this.FfmpegPath = Path.Combine(rigRoot, "tools", "ffmpeg.exe");
-        Directory.CreateDirectory(Path.Combine(this.StateRoot, ExportFolder));
+        string exports = new ImportPaths(this.StateRoot).Exports;
+        Directory.CreateDirectory(exports);
         Directory.CreateDirectory(Path.GetDirectoryName(this.FfmpegPath)!);
         File.WriteAllBytes(this.FfmpegPath, []);
         foreach (string file in Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures", "tatoeba")))
         {
-            File.Copy(file, Path.Combine(this.StateRoot, ExportFolder, Path.GetFileName(file)));
+            File.Copy(file, Path.Combine(exports, Path.GetFileName(file)));
         }
 
         this.Settings = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -103,7 +104,7 @@ internal sealed class ImportRig : IDisposable
     public Action<IServiceCollection>? ConfigureServices { get; set; }
 
     /// <summary>Gets the path of the pair pool.</summary>
-    public string PoolPath => Path.Combine(this.StateRoot, StateRootLayout.PairsFolder, StateRootLayout.PoolFile);
+    public string PoolPath => new ImportPaths(this.StateRoot).Pool;
 
     /// <summary>Starts a rig with its clip server.</summary>
     /// <returns>The rig.</returns>
@@ -133,7 +134,7 @@ internal sealed class ImportRig : IDisposable
     /// <returns>The result.</returns>
     public async Task<ImportResult> RunWithInterruptAsync(CancellationToken interrupt)
     {
-        string logPath = this.Under(LogFile);
+        string logPath = new ImportPaths(this.StateRoot).Log;
         int before = File.Exists(logPath) ? File.ReadAllLines(logPath).Length : 0;
         using ListLoggerProvider logs = new();
         using StringWriter console = new();

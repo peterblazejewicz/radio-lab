@@ -13,6 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <ItemGroup>
     <ProjectReference Include="..\LabRadio.Contracts\LabRadio.Contracts.csproj" />
     <ProjectReference Include="..\LabRadio.ServiceDefaults\LabRadio.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\LabRadio.Shared\LabRadio.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- One source of hashes for the fetch tool and the start-up check. -->

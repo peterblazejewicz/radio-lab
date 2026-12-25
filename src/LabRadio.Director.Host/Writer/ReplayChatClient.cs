@@ -14,14 +14,15 @@ internal sealed class ReplayMissException(string key) : Exception($"The replay c
 }
 
 /// <summary>
-/// The <c>replay</c> writer client: answers each call only from <c>replay/writer.jsonl</c>, by the key of the call's
-/// writer input text. It has no inner client and builds no adapter, so no request leaves the host; a key with no record throws
-/// <see cref="ReplayMissException"/>.
+/// The writer client that answers from <c>replay/writer.jsonl</c>, by the key of the call's writer input text. With no inner client
+/// (<c>replay</c> mode) no request leaves the host and a key with no record throws <see cref="ReplayMissException"/>; with one, a
+/// call whose key has no record goes to it.
 /// </summary>
 /// <param name="corpus">The replay corpus.</param>
 /// <param name="promptSha256">The frozen prompt hash.</param>
 /// <param name="modelFile">The model file name.</param>
-internal sealed class ReplayChatClient(ReplayCorpus corpus, string promptSha256, string modelFile) : IChatClient
+/// <param name="inner">The client of the calls with no record, or null for none.</param>
+internal sealed class ReplayChatClient(ReplayCorpus corpus, string promptSha256, string modelFile, IChatClient? inner = null) : IChatClient
 {
     /// <inheritdoc/>
     public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
@@ -29,7 +30,9 @@ internal sealed class ReplayChatClient(ReplayCorpus corpus, string promptSha256,
         string key = ReplayCorpus.Key(promptSha256, messages.Last(m => m.Role == ChatRole.User).Text, modelFile);
         if (!corpus.Load().TryGetValue(key, out ReplayRecord? record))
         {
-            throw new ReplayMissException(key);
+            return inner is null
+                ? throw new ReplayMissException(key)
+                : inner.GetResponseAsync(messages, options, cancellationToken);
         }
 
         List<AIContent> contents = record.Reasoning is null ? [] : [new TextReasoningContent(record.Reasoning)];
@@ -48,11 +51,9 @@ internal sealed class ReplayChatClient(ReplayCorpus corpus, string promptSha256,
     /// <inheritdoc/>
     public object? GetService(Type serviceType, object? serviceKey = null)
     {
-        return serviceKey is null && serviceType.IsInstanceOfType(this) ? this : null;
+        return serviceKey is null && serviceType.IsInstanceOfType(this) ? this : inner?.GetService(serviceType, serviceKey);
     }
 
     /// <inheritdoc/>
-    public void Dispose()
-    {
-    }
+    public void Dispose() => inner?.Dispose();
 }

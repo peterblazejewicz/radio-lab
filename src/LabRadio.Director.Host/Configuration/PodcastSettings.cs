@@ -1,7 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
+using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
@@ -41,7 +41,7 @@ internal sealed class PodcastSettings
     {
         List<string> failures = [];
 
-        if (TryInt(configuration[MaxEnclosureBytesKey], out int bytes) && bytes is >= MinEnclosureBytes and <= MaxEnclosureBytesLimit)
+        if (SettingParser.TryWholeNumber(configuration[MaxEnclosureBytesKey], out int bytes) && bytes is >= MinEnclosureBytes and <= MaxEnclosureBytesLimit)
         {
             this.MaxEnclosureBytes = bytes;
         }
@@ -50,7 +50,7 @@ internal sealed class PodcastSettings
             failures.Add($"{MaxEnclosureBytesKey} is missing or not a whole number of bytes from {MinEnclosureBytes} to {MaxEnclosureBytesLimit}.");
         }
 
-        if (TryInt(configuration[EnclosureRedirectLimitKey], out int redirects) && redirects is >= MinRedirectLimit and <= MaxRedirectLimit)
+        if (SettingParser.TryWholeNumber(configuration[EnclosureRedirectLimitKey], out int redirects) && redirects is >= MinRedirectLimit and <= MaxRedirectLimit)
         {
             this.EnclosureRedirectLimit = redirects;
         }
@@ -59,10 +59,7 @@ internal sealed class PodcastSettings
             failures.Add($"{EnclosureRedirectLimitKey} is missing or not a whole number from {MinRedirectLimit} to {MaxRedirectLimit}.");
         }
 
-        this.FitAllowance = DirectorSettings.ReadDuration(configuration, FitAllowanceKey, s_minFitAllowance, s_maxFitAllowance, failures) ?? default;
+        this.FitAllowance = SettingParser.ReadDuration(configuration, FitAllowanceKey, s_minFitAllowance, s_maxFitAllowance, failures) ?? default;
         return failures;
     }
-
-    private static bool TryInt(string? text, out int value) =>
-        int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
 }

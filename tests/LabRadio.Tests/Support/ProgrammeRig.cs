@@ -1,6 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Podcast;
@@ -8,6 +10,7 @@ using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -34,8 +37,24 @@ internal sealed class ProgrammeRig : IDisposable
     /// <summary>The enclosure host of the podcast feed.</summary>
     public const string EnclosureHost = "localhost";
 
-    private ProgrammeRig(DirectorTestHost host, FakeSpeechServer speech, FakeModelServer model, FakeClipServer enclosures, FakeEpisodeMeter meter, TrackingTimeProvider time)
+    private readonly IDictionary<string, string?> _values;
+    private readonly Action<WebApplicationBuilder> _configure;
+    private readonly bool _ownsServers;
+
+    private ProgrammeRig(
+        DirectorTestHost host,
+        FakeSpeechServer speech,
+        FakeModelServer model,
+        FakeClipServer enclosures,
+        FakeEpisodeMeter meter,
+        TrackingTimeProvider time,
+        IDictionary<string, string?> values,
+        Action<WebApplicationBuilder> configure,
+        bool ownsServers)
     {
+        this._values = values;
+        this._configure = configure;
+        this._ownsServers = ownsServers;
         this.Host = host;
         this.Enclosures = enclosures;
         this.Meter = meter;
@@ -46,6 +65,12 @@ internal sealed class ProgrammeRig : IDisposable
 
     /// <summary>Gets the director host.</summary>
     public DirectorTestHost Host { get; }
+
+    /// <summary>Gets the path of the running-order file of the scheduled programme.</summary>
+    public string OrderPath => Path.Combine(this.Host.StateRoot, "running-orders", "2026-12-15.json");
+
+    /// <summary>Gets the path of the start count of the scheduled programme.</summary>
+    public string CounterPath => Path.Combine(this.Host.StateRoot, "programmes", "2026-12-15.preparation.json");
 
     /// <summary>Gets the fake speech server.</summary>
     public FakeSpeechServer Speech { get; }
@@ -120,7 +145,9 @@ internal sealed class ProgrammeRig : IDisposable
         enclosures.Robots = FakeClipServer.RobotsWithoutDelay;
         FakeEpisodeMeter episodeMeter = meter ?? new FakeEpisodeMeter();
         string hostKeyPrefix = FeedListSettings.Key(PodcastFeedEntry, FeedListSettings.EnclosureHostsField) + ":";
+        string firstHostKey = FeedListSettings.EnclosureHostKey(PodcastFeedEntry, 0);
         HashSet<string> enclosureHosts = new(StringComparer.Ordinal);
+        Dictionary<string, string?> used = [];
         DirectorTestHost host = await DirectorTestHost.StartAsync(
             speech.BaseUrl,
             new FakeAudioPlayer(),
@@ -128,28 +155,48 @@ internal sealed class ProgrammeRig : IDisposable
             adjust: values =>
             {
                 values[WriterSettings.BaseUrlKey] = model.BaseUrl.ToString();
-                values[hostKeyPrefix + "0"] = EnclosureHost;
+                values[firstHostKey] = EnclosureHost;
                 adjust?.Invoke(values);
                 enclosureHosts.UnionWith(values.Where(v => v.Key.StartsWith(hostKeyPrefix, StringComparison.Ordinal)).Select(v => v.Value).OfType<string>());
+                used = new(values);
             },
-            configure: builder =>
+            configure: Configure).ConfigureAwait(false);
+        return new ProgrammeRig(host, speech, model, enclosures, episodeMeter, time, used, Configure, ownsServers: true);
+
+        void Configure(WebApplicationBuilder builder)
+        {
+            builder.Services.RemoveAll<IEpisodeMeter>();
+            builder.Services.AddSingleton<IEpisodeMeter>(episodeMeter);
+            if (enclosureClientName is not null)
             {
-                builder.Services.RemoveAll<IEpisodeMeter>();
-                builder.Services.AddSingleton<IEpisodeMeter>(episodeMeter);
-                if (enclosureClientName is not null)
-                {
-                    enclosures.RouteClipClient(builder.Services, enclosureClientName);
-                    enclosures.RouteClipClient(builder.Services, FetchEtiquette.HttpClientName, enclosureHosts);
-                }
+                enclosures.RouteClipClient(builder.Services, enclosureClientName);
+                enclosures.RouteClipClient(builder.Services, FetchEtiquette.HttpClientName, enclosureHosts);
+            }
 
-                if (speechFault is not null)
-                {
-                    builder.Services.AddHttpClient(SpeechClient.HttpClientName).AddHttpMessageHandler(() => new SpeechFaultHandler(speechFault));
-                }
+            if (speechFault is not null)
+            {
+                builder.Services.AddHttpClient(SpeechClient.HttpClientName).AddHttpMessageHandler(() => new SpeechFaultHandler(speechFault));
+            }
 
-                configure?.Invoke(builder);
-            }).ConfigureAwait(false);
-        return new ProgrammeRig(host, speech, model, enclosures, episodeMeter, time);
+            configure?.Invoke(builder);
+        }
+    }
+
+    /// <summary>
+    /// Starts a second host as a restart after a kill finds the state: on a copy of this rig's state root as it is on disk now, with a
+    /// clock of its own, this rig's configuration values and builder changes, and the same fake servers. This rig's host keeps its own
+    /// root, so it can stay blocked where the kill is. The new rig owns its host, clock and copy; this rig keeps the servers.
+    /// </summary>
+    /// <param name="now">The fake time at the start; null for this rig's time.</param>
+    /// <param name="configure">Changes to the host builder after those of this rig.</param>
+    /// <returns>The second rig; dispose it before this one.</returns>
+    public async Task<ProgrammeRig> RestartOnCopyAsync(DateTimeOffset? now = null, Action<WebApplicationBuilder>? configure = null)
+    {
+        TrackingTimeProvider time = new(now ?? this.Time.GetUtcNow());
+        Dictionary<string, string?> values = new(this._values) { [HostSettings.StateRootKey] = StateRootCopy.Create(this.Host.StateRoot) };
+        Action<WebApplicationBuilder> both = this._configure + configure;
+        DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, both).ConfigureAwait(false);
+        return new ProgrammeRig(host, this.Speech, this.Model, this.Enclosures, this.Meter, time, values, both, ownsServers: false);
     }
 
     /// <summary>Runs one preparation through the host's runner with the window of <see cref="Window"/> (start 07:00, hard out 22:00).</summary>
@@ -162,11 +209,103 @@ internal sealed class ProgrammeRig : IDisposable
         return this.Services.GetRequiredService<PreparationRunner>().RunAsync(window.ProgrammeId, window.StartAt, window.HardOutAt, cancellationToken ?? TestContext.Current.CancellationToken);
     }
 
-    /// <summary>Creates an executor with its dependencies from the host.</summary>
+    /// <summary>Stores one news item, a pool of five pairs and one episode with its file, so that a running order holds every segment.</summary>
+    /// <returns>A task that completes when the content is in the state root.</returns>
+    public async Task SeedEverySegmentAsync()
+    {
+        await this.StoreAsync(Item("a", "Hall opens")).ConfigureAwait(false);
+        await PairPoolSeed.WriteAsync(this.Host.StateRoot, [(9000001, 4), (9000002, 2), (9000003, 6), (9000004, 3), (9000005, 5)]).ConfigureAwait(false);
+        await this.SeedEpisodesAsync(this.Episode(1, storedFrames: 25)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs the scheduled preparation of the rig's day as the scheduler does: takes the programme gate, once playout has released it
+    /// after its start-up scan, and calls the runner.
+    /// </summary>
+    /// <returns>A task that completes when the preparation has ended.</returns>
+    public async Task PrepareScheduledAsync()
+    {
+        await this.Services.GetRequiredService<ProgrammeGate>().TakeAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await this.Services.GetRequiredService<PreparationRunner>().PrepareScheduledAsync(DateOnly.FromDateTime(Now.UtcDateTime), TestContext.Current.CancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Starts the scheduled preparation and blocks it where a step sets the timer of its budget: the state on disk is that of a kill
+    /// there, with the checkpoints of the steps before it.
+    /// </summary>
+    /// <param name="budget">The budget of the step, a due time that no other timer has.</param>
+    /// <returns>The hold; declare it after this rig, so that the run goes on and ends before the host stops.</returns>
+    public async Task<TimerHold> KillAtAsync(TimeSpan budget)
+    {
+        TimerHold hold = this.Time.HoldNextTimer(budget);
+        Task preparation = this.PrepareScheduledAsync();
+        Task blocked = hold.WaitForTimerAsync();
+        if (await Task.WhenAny(blocked, preparation).ConfigureAwait(false) == preparation)
+        {
+            hold.Dispose();
+            await preparation.ConfigureAwait(false);
+            Assert.Fail("The preparation ended before the step.");
+        }
+
+        await blocked.ConfigureAwait(false);
+        return hold;
+    }
+
+    /// <summary>
+    /// Stops this host and waits for the end of its preparation, which is blocked in a download: the end closes the file of the cut
+    /// download, so that the state root can be deleted.
+    /// </summary>
+    /// <param name="preparation">The preparation.</param>
+    /// <returns>A task that completes when the preparation has ended.</returns>
+    public async Task StopInTheDownloadAsync(Task preparation)
+    {
+        await this.Host.StopAsync().ConfigureAwait(false);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preparation).ConfigureAwait(false);
+    }
+
+    /// <summary>Checks that this host resumed the scheduled preparation once, after a superstep, and refused no resume.</summary>
+    /// <param name="step">The superstep of the checkpoint.</param>
+    public void AssertResumed(int step) =>
+        Assert.Equal([$"Preparation of 2026-12-15 resumed after step {step}."], this.Host.Logs.Messages.Where(m => m.Contains("resumed", StringComparison.Ordinal)));
+
+    /// <summary>Reads the running-order file of the scheduled programme.</summary>
+    /// <returns>The JSON text.</returns>
+    public Task<string> OrderTextAsync() => File.ReadAllTextAsync(this.OrderPath, TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// Runs some work and reads which executors of the programme workflow handled a message in it, from the activities of the workflow
+    /// package. The work runs under an activity of its own, so the runs of other tests and of another host are not read.
+    /// </summary>
+    /// <param name="work">The work.</param>
+    /// <returns>The executor ids, one per handled message, in the order in which the executors ended; one that has not ended with the work is not listed.</returns>
+    public static async Task<IReadOnlyList<string>> ExecutorsOfAsync(Func<Task> work)
+    {
+        ConcurrentQueue<string> executors = new();
+        using Activity trace = new Activity("test").Start();
+        ActivityTraceId id = trace.TraceId;
+        using ActivityListener listener = new()
+        {
+            ShouldListenTo = source => source.Name == "Microsoft.Agents.AI.Workflows",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = activity =>
+            {
+                if (activity.TraceId == id && activity.GetTagItem("executor.id") is string executor)
+                {
+                    executors.Enqueue(executor);
+                }
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        await work().ConfigureAwait(false);
+        return [.. executors];
+    }
+
+    /// <summary>Creates an executor with its dependencies from the host; the news executor as in a run that is not resumed.</summary>
     /// <typeparam name="T">The executor type.</typeparam>
     /// <param name="id">The executor id.</param>
     /// <returns>The executor.</returns>
-    public T Create<T>(string id) => ActivatorUtilities.CreateInstance<T>(this.Services, id);
+    public T Create<T>(string id) =>
+        ActivatorUtilities.CreateInstance<T>(this.Services, typeof(T) == typeof(NewsExecutor) ? [id, false] : [id]);
 
     /// <summary>
     /// Sends a news result, a pairs result and a podcast result to one new <see cref="RunningOrderExecutor"/> through one context, in
@@ -234,9 +373,13 @@ internal sealed class ProgrammeRig : IDisposable
     public void Dispose()
     {
         this.Host.Dispose();
-        this.Model.Dispose();
-        this.Enclosures.Dispose();
-        this.Speech.Dispose();
+        if (this._ownsServers)
+        {
+            this.Model.Dispose();
+            this.Enclosures.Dispose();
+            this.Speech.Dispose();
+        }
+
         this.Time.Dispose();
     }
 
@@ -262,7 +405,7 @@ internal sealed class ProgrammeRig : IDisposable
         /// <inheritdoc/>
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (formatter(state, exception).StartsWith("Pairs chosen", StringComparison.Ordinal))
+            if (formatter(state, exception).StartsWith(PairsExecutor.ChosenLogPrefix, StringComparison.Ordinal))
             {
                 fail();
             }

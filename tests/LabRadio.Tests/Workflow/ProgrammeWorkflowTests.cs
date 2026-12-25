@@ -7,6 +7,7 @@ using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Agents.AI.Workflows;
+using Microsoft.Agents.AI.Workflows.Checkpointing;
 
 namespace LabRadio.Tests.Workflow;
 
@@ -31,7 +32,7 @@ public sealed class ProgrammeWorkflowTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The hall opens."));
-        Microsoft.Agents.AI.Workflows.Workflow workflow = rig.Services.GetRequiredService<Microsoft.Agents.AI.Workflows.Workflow>();
+        Microsoft.Agents.AI.Workflows.Workflow workflow = ProgrammeWorkflow.Build(rig.Services, resumed: false);
 
         // Act
         IReadOnlyList<object> first = await RunAsync(workflow, ProgrammeRig.Window(programmeId: "2026-12-15.1"));
@@ -54,7 +55,7 @@ public sealed class ProgrammeWorkflowTests
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
-        Microsoft.Agents.AI.Workflows.Workflow workflow = rig.Services.GetRequiredService<Microsoft.Agents.AI.Workflows.Workflow>();
+        Microsoft.Agents.AI.Workflows.Workflow workflow = ProgrammeWorkflow.Build(rig.Services, resumed: false);
 
         // Act
         IReadOnlyList<object> outputs = await RunAsync(workflow, ProgrammeRig.Window());
@@ -64,10 +65,10 @@ public sealed class ProgrammeWorkflowTests
     }
 
     /// <summary>
-    /// The graph holds four distinct edges: select to news, a fan-out from news to the pairs executor and the podcast candidate, news
-    /// to the running order, and a fan-in barrier from the two branches to the running order. The news result reaches neither the
-    /// pairs executor nor the running order through an edge of its own branch, and the podcast candidate, id <c>podcast</c>, has the
-    /// fan-out as its only input.
+    /// The graph holds five distinct edges: select to news; the switch on the news result, a fan-out edge that selects its targets, to
+    /// the pairs executor, the podcast candidate, the running order and the loader of the last good bulletin; a fan-out from the loader
+    /// to the first three; and one direct edge from each of the two branches to the running order. No edge joins its sources. A news
+    /// result reaches the pairs executor and the podcast candidate, id <c>podcast</c>, only through the switch or from the loader.
     /// </summary>
     [Fact]
     public async Task Build_Graph_FansOutFromNewsAndFansInToTheRunningOrderAsync()
@@ -76,7 +77,7 @@ public sealed class ProgrammeWorkflowTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
 
         // Act
-        Microsoft.Agents.AI.Workflows.Workflow workflow = rig.Services.GetRequiredService<Microsoft.Agents.AI.Workflows.Workflow>();
+        Microsoft.Agents.AI.Workflows.Workflow workflow = ProgrammeWorkflow.Build(rig.Services, resumed: false);
 
         // Assert
         HashSet<(EdgeKind Kind, string Sources, string Sinks)> edges =
@@ -87,14 +88,16 @@ public sealed class ProgrammeWorkflowTests
         Assert.Equal(
             [
                 (EdgeKind.Direct, "select", "news"),
-                (EdgeKind.FanOut, "news", "pairs,podcast"),
-                (EdgeKind.Direct, "news", "running-order"),
-                (EdgeKind.FanIn, "pairs,podcast", "running-order"),
+                (EdgeKind.FanOut, "news", "pairs,podcast,running-order,last-good-bulletin"),
+                (EdgeKind.FanOut, "last-good-bulletin", "pairs,podcast,running-order"),
+                (EdgeKind.Direct, "pairs", "running-order"),
+                (EdgeKind.Direct, "podcast", "running-order"),
             ],
             edges);
         Assert.DoesNotContain((EdgeKind.Direct, "news", "pairs"), edges);
-        Assert.DoesNotContain((EdgeKind.Direct, "pairs", "running-order"), edges);
-        Assert.Equal((EdgeKind.FanOut, "news", "pairs,podcast"), Assert.Single(edges, e => e.Sinks.Split(',').Contains("podcast")));
+        Assert.DoesNotContain(edges, e => e.Kind == EdgeKind.FanIn);
+        Assert.Equal(["last-good-bulletin", "news"], edges.Where(e => e.Sinks.Split(',').Contains("podcast")).Select(e => e.Sources).Order(StringComparer.Ordinal));
+        Assert.Equal(["news"], workflow.ReflectEdges().Values.SelectMany(e => e).OfType<FanOutEdgeInfo>().Where(e => e.HasAssigner).SelectMany(e => e.Connection.SourceIds));
     }
 
     /// <summary>
@@ -110,7 +113,7 @@ public sealed class ProgrammeWorkflowTests
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The hall opens."));
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_pool);
-        Microsoft.Agents.AI.Workflows.Workflow workflow = rig.Services.GetRequiredService<Microsoft.Agents.AI.Workflows.Workflow>();
+        Microsoft.Agents.AI.Workflows.Workflow workflow = ProgrammeWorkflow.Build(rig.Services, resumed: false);
 
         foreach (string programmeId in new[] { "2026-12-15.1", "2026-12-15.2" })
         {
@@ -139,7 +142,7 @@ public sealed class ProgrammeWorkflowTests
         await rig.SeedEpisodesAsync(rig.Episode(1));
         TaskCompletionSource reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Enclosures.Script(EnclosurePath, new ClipAnswer(Body: GeneratedMp3.Build(25), Hold: reply.Task));
-        Microsoft.Agents.AI.Workflows.Workflow workflow = rig.Services.GetRequiredService<Microsoft.Agents.AI.Workflows.Workflow>();
+        Microsoft.Agents.AI.Workflows.Workflow workflow = ProgrammeWorkflow.Build(rig.Services, resumed: false);
 
         // Act
         WatchedRun watched = await WatchAsync(workflow, ProgrammeRig.Window(), evt =>
@@ -169,7 +172,7 @@ public sealed class ProgrammeWorkflowTests
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_pool);
         await rig.SeedEpisodesAsync(rig.Episode(1));
         rig.Enclosures.Script(EnclosurePath, ClipAnswer.Bytes(GeneratedMp3.Build(25)));
-        Microsoft.Agents.AI.Workflows.Workflow workflow = rig.Services.GetRequiredService<Microsoft.Agents.AI.Workflows.Workflow>();
+        Microsoft.Agents.AI.Workflows.Workflow workflow = ProgrammeWorkflow.Build(rig.Services, resumed: false);
 
         // Act
         WatchedRun watched = await WatchAsync(workflow, ProgrammeRig.Window(), evt =>

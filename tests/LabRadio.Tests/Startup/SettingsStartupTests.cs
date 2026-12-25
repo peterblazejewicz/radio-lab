@@ -16,6 +16,7 @@ public sealed class SettingsStartupTests : IDisposable
 {
     private const string PreparationLeadKey = "LabRadio:Programme:PreparationLead";
     private const string NewsBudgetKey = "LabRadio:Programme:NewsBudget";
+    private const string LastGoodBudgetKey = "LabRadio:Programme:LastGoodBudget";
     private const string PairsBudgetKey = "LabRadio:Programme:PairsBudget";
     private const string PodcastBudgetKey = "LabRadio:Programme:PodcastBudget";
     private const string RunningOrderBudgetKey = "LabRadio:Programme:RunningOrderBudget";
@@ -107,13 +108,16 @@ public sealed class SettingsStartupTests : IDisposable
         Assert.Contains(PodcastGainKey, Assert.Single(errors), StringComparison.Ordinal);
     }
 
-    /// <summary>A preparation lead below or equal to the news budget, the larger branch budget and the running-order budget together stops start-up.</summary>
+    /// <summary>
+    /// A preparation lead below or equal to the news budget, the last-good-bulletin budget, the larger branch budget and the running-order
+    /// budget together stops start-up.
+    /// </summary>
     /// <param name="pairsBudget">The pairs budget.</param>
     /// <param name="preparationLead">The preparation lead.</param>
     [Theory]
     [InlineData("00:02:00", "00:15:00")]
-    [InlineData("00:02:00", "00:18:00")]
-    [InlineData("00:04:00", "00:19:00")]
+    [InlineData("00:02:00", "00:18:10")]
+    [InlineData("00:04:00", "00:19:10")]
     public async Task Start_PreparationLeadNotAboveBudgetSum_Exits78AndNamesKeyAsync(string pairsBudget, string preparationLead)
     {
         // Arrange
@@ -128,13 +132,16 @@ public sealed class SettingsStartupTests : IDisposable
         Assert.Contains(PreparationLeadKey, Assert.Single(errors), StringComparison.Ordinal);
     }
 
-    /// <summary>A preparation lead one second above the news budget, the larger branch budget and the running-order budget together starts.</summary>
+    /// <summary>
+    /// A preparation lead one second above the news budget, the last-good-bulletin budget, the larger branch budget and the running-order
+    /// budget together starts.
+    /// </summary>
     /// <param name="pairsBudget">The pairs budget.</param>
     /// <param name="preparationLead">The preparation lead.</param>
     /// <param name="expectedSeconds">The expected preparation lead in seconds.</param>
     [Theory]
-    [InlineData("00:02:00", "00:18:01", (18 * 60) + 1)]
-    [InlineData("00:04:00", "00:19:01", (19 * 60) + 1)]
+    [InlineData("00:02:00", "00:18:11", (18 * 60) + 11)]
+    [InlineData("00:04:00", "00:19:11", (19 * 60) + 11)]
     public async Task Start_PreparationLeadAboveBudgetSum_StartsAsync(string pairsBudget, string preparationLead, int expectedSeconds)
     {
         // Arrange
@@ -169,6 +176,7 @@ public sealed class SettingsStartupTests : IDisposable
     private static void SetBudgets(IDictionary<string, string?> values, string pairsBudget, string preparationLead)
     {
         values[NewsBudgetKey] = "00:10:00";
+        values[LastGoodBudgetKey] = "00:00:10";
         values[PairsBudgetKey] = pairsBudget;
         values[PodcastBudgetKey] = "00:03:00";
         values[RunningOrderBudgetKey] = "00:05:00";

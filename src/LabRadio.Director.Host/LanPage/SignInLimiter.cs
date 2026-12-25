@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Net;
+using LabRadio.Director.Host.Configuration;
 
 namespace LabRadio.Director.Host.LanPage;
 
@@ -67,11 +68,7 @@ internal sealed class SignInLimiter(int attempts, TimeSpan window, TimeProvider 
     /// <summary>The window key: the IPv4 form of an IPv4 or IPv4-mapped address, else the /64 prefix of an IPv6 address.</summary>
     private static IPAddress Key(IPAddress address)
     {
-        if (address.IsIPv4MappedToIPv6)
-        {
-            return address.MapToIPv4();
-        }
-
+        address = DirectorSettings.Unmapped(address);
         if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6)
         {
             return address;

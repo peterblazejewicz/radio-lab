@@ -8,8 +8,8 @@ using LabRadio.Shared.Storage;
 namespace LabRadio.Director.Host.Playout;
 
 /// <summary>
-/// The only writer of <c>as-run/as-run.jsonl</c>: one <c>ended</c> line per call, under one lock.
-/// A programme has either one record per entry or one programme-level record, never both.
+/// The only writer of <c>as-run/as-run.jsonl</c>: one line per call, under one lock. A programme has either records of its entries or
+/// one programme-level record, never both.
 /// </summary>
 /// <param name="paths">The state-root paths.</param>
 /// <param name="reader">The as-run reader, for the one-or-the-other check.</param>
@@ -21,11 +21,29 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
     /// <inheritdoc/>
     public void Dispose() => this._lock.Dispose();
 
-    /// <summary>Writes the record of one entry; <c>scheduled_at</c> is the programme start.</summary>
+    /// <summary>Writes the <c>started</c> record of an entry that is about to play; <c>scheduled_at</c> is the programme start.</summary>
+    /// <param name="order">The running order of the entry.</param>
+    /// <param name="entry">The entry.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A task that completes when the line is on disk.</returns>
+    public async Task RecordStartedAsync(RunningOrder order, RunningOrderEntry entry, CancellationToken cancellationToken)
+    {
+        await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await this.AppendAsync(order.ProgrammeId, entry.Index, AsRunEvent.Started, entry.Kind, entry.RefIds, order.StartAt, null, null, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this._lock.Release();
+        }
+    }
+
+    /// <summary>Writes the <c>ended</c> record of one entry; <c>scheduled_at</c> is the programme start.</summary>
     /// <param name="order">The running order of the entry.</param>
     /// <param name="entry">The entry.</param>
     /// <param name="outcome">The outcome.</param>
-    /// <param name="reason">The reason; null when played.</param>
+    /// <param name="reason">The reason; null when played or interrupted.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A task that completes when the line is on disk.</returns>
     public async Task RecordEntryAsync(RunningOrder order, RunningOrderEntry entry, AsRunOutcome outcome, AsRunReason? reason, CancellationToken cancellationToken)
@@ -33,7 +51,7 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await this.AppendAsync(order.ProgrammeId, entry.Index, entry.Kind, entry.RefIds, order.StartAt, outcome, reason, cancellationToken).ConfigureAwait(false);
+            await this.AppendAsync(order.ProgrammeId, entry.Index, AsRunEvent.Ended, entry.Kind, entry.RefIds, order.StartAt, outcome, reason, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -57,7 +75,7 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
                 return false;
             }
 
-            await this.AppendAsync(programmeId, null, EntryKind.Programme, [], scheduledAt, AsRunOutcome.Skipped, reason, cancellationToken).ConfigureAwait(false);
+            await this.AppendAsync(programmeId, null, AsRunEvent.Ended, EntryKind.Programme, [], scheduledAt, AsRunOutcome.Skipped, reason, cancellationToken).ConfigureAwait(false);
             return true;
         }
         finally
@@ -66,9 +84,9 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
         }
     }
 
-    private Task AppendAsync(string programmeId, int? entryIndex, EntryKind kind, IReadOnlyList<string> refIds, DateTimeOffset scheduledAt, AsRunOutcome outcome, AsRunReason? reason, CancellationToken cancellationToken) =>
+    private Task AppendAsync(string programmeId, int? entryIndex, AsRunEvent asRunEvent, EntryKind kind, IReadOnlyList<string> refIds, DateTimeOffset scheduledAt, AsRunOutcome? outcome, AsRunReason? reason, CancellationToken cancellationToken) =>
         JsonLines.AppendAsync(
             paths.AsRun,
-            new AsRunEntry(programmeId, entryIndex, AsRunEvent.Ended, kind, refIds, scheduledAt, time.GetUtcNow(), outcome, reason),
+            new AsRunEntry(programmeId, entryIndex, asRunEvent, kind, refIds, scheduledAt, time.GetUtcNow(), outcome, reason),
             cancellationToken);
 }

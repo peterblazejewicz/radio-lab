@@ -135,7 +135,7 @@ internal sealed class SpeechClient
 
         if (reply.Result is not { } result)
         {
-            return new SpeechCallResult(SpeechCallStatus.Error, Detail: JsonNamingPolicy.SnakeCaseLower.ConvertName(reply.Error!.Code.ToString()));
+            return new SpeechCallResult(SpeechCallStatus.Error, Detail: RecordJson.NameOf(reply.Error!.Code));
         }
 
         // Every speak use passes here, so audio longer than the limit is neither downloaded nor indexed.

@@ -14,7 +14,7 @@ internal static class SpeechCalls
 {
     /// <summary>Builds an A2A client agent for <c>/speech</c> on the client's base address.</summary>
     public static AIAgent CreateAgent(HttpClient client) =>
-        new A2AAgent(new A2AHttpJsonClient(new Uri(client.BaseAddress!, "speech"), client));
+        new A2AAgent(new A2AHttpJsonClient(new Uri(client.BaseAddress!, SpeechEnvelope.AgentPath), client));
 
     /// <summary>Sends one text part with the given metadata and returns the text of the reply.</summary>
     public static async Task<string> SendAsync(AIAgent agent, string textPart, AdditionalPropertiesDictionary? metadata)
@@ -32,7 +32,7 @@ internal static class SpeechCalls
     public static async Task<SpeechEnvelope> SpeakAsync(AIAgent agent, string text, string key = "test-key-1")
     {
         string json = SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Request(key, text));
-        AdditionalPropertiesDictionary metadata = new() { ["op"] = SpeechEnvelope.SpeakOp, ["version"] = SpeechEnvelope.CurrentVersion };
+        AdditionalPropertiesDictionary metadata = new() { [SpeechEnvelope.OpMetadataKey] = SpeechEnvelope.SpeakOp, [SpeechEnvelope.VersionMetadataKey] = SpeechEnvelope.CurrentVersion };
         string reply = await SendAsync(agent, json, metadata).ConfigureAwait(false);
         Assert.True(SpeechEnvelopeCodec.TryParseReply(reply, out SpeechEnvelope? envelope), reply);
         return envelope;

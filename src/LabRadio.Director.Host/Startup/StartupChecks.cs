@@ -1,7 +1,6 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
@@ -63,7 +62,7 @@ internal sealed class StartupChecks(
                 "Episode meter {Meter} ({Library}) not available: the podcast is omitted, {Reason}, before any request.",
                 meter.GetType().Name,
                 SndfileEpisodeMeter.LibraryName,
-                JsonNamingPolicy.SnakeCaseLower.ConvertName(nameof(SegmentReason.EpisodeUnreadable)));
+                RecordJson.NameOf(SegmentReason.EpisodeUnreadable));
         }
         else if (logger.IsEnabled(LogLevel.Information))
         {

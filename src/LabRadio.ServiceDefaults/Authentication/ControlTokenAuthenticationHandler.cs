@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Logging;
@@ -28,8 +26,11 @@ public sealed class ControlTokenAuthenticationHandler(
     /// <summary>The authentication scheme name.</summary>
     public const string SchemeName = "ControlToken";
 
+    /// <summary>The <c>Authorization</c> scheme under which a caller presents the control token.</summary>
+    public const string BearerScheme = "Bearer";
+
     private const string CredentialName = "ControlToken";
-    private const string BearerPrefix = "Bearer ";
+    private const string BearerPrefix = BearerScheme + " ";
 
     /// <inheritdoc/>
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -50,9 +51,7 @@ public sealed class ControlTokenAuthenticationHandler(
             return Task.FromResult(AuthenticateResult.Fail("The token is missing."));
         }
 
-        byte[] presentedHash = SHA256.HashData(Encoding.UTF8.GetBytes(presented));
-        byte[] expectedHash = SHA256.HashData(Encoding.UTF8.GetBytes(this.Options.ExpectedToken));
-        if (!CryptographicOperations.FixedTimeEquals(presentedHash, expectedHash))
+        if (!SecretCompare.FixedTimeEquals(presented, this.Options.ExpectedToken))
         {
             this.Logger.LogWarning("Credential {Credential} present but not accepted; request refused.", CredentialName);
             return Task.FromResult(AuthenticateResult.Fail("The token is not accepted."));

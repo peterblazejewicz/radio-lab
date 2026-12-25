@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using LabRadio.Director.Host.Source;
+using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
@@ -90,7 +91,18 @@ internal sealed class FeedListSettings
     /// <param name="index">The entry index.</param>
     /// <param name="field">The field.</param>
     /// <returns>The key <c>LabRadio:Feeds:&lt;index&gt;:&lt;field&gt;</c>.</returns>
-    public static string Key(int index, string field) => string.Create(CultureInfo.InvariantCulture, $"{FeedsKey}:{index}:{field}");
+    public static string Key(int index, string field) => $"{EntryKey(index)}:{field}";
+
+    /// <summary>Returns the configuration key of a list entry.</summary>
+    /// <param name="index">The entry index.</param>
+    /// <returns>The key <c>LabRadio:Feeds:&lt;index&gt;</c>.</returns>
+    public static string EntryKey(int index) => string.Create(CultureInfo.InvariantCulture, $"{FeedsKey}:{index}");
+
+    /// <summary>Returns the configuration key of one enclosure host of a list entry.</summary>
+    /// <param name="index">The entry index.</param>
+    /// <param name="host">The host index.</param>
+    /// <returns>The key <c>LabRadio:Feeds:&lt;index&gt;:EnclosureHosts:&lt;host&gt;</c>.</returns>
+    public static string EnclosureHostKey(int index, int host) => string.Create(CultureInfo.InvariantCulture, $"{Key(index, EnclosureHostsField)}:{host}");
 
     /// <summary>Reads the feed list from configuration and returns the keys that are missing or invalid.</summary>
     /// <param name="configuration">The configuration; the fetch-lead check also reads the request timeout.</param>
@@ -102,7 +114,7 @@ internal sealed class FeedListSettings
         SortedSet<int> indices = ReadIndices(configuration, failures);
         if (indices.Count == 0)
         {
-            failures.Add($"{FeedsKey}:0 is missing; the feed list starts at entry 0.");
+            failures.Add($"{EntryKey(0)} is missing; the feed list starts at entry 0.");
             return failures;
         }
 
@@ -110,7 +122,7 @@ internal sealed class FeedListSettings
         {
             if (!indices.Contains(index))
             {
-                failures.Add(string.Create(CultureInfo.InvariantCulture, $"{FeedsKey}:{index} is missing; the feed list is numbered from 0 with no gap."));
+                failures.Add($"{EntryKey(index)} is missing; the feed list is numbered from 0 with no gap.");
             }
         }
 
@@ -135,7 +147,7 @@ internal sealed class FeedListSettings
                 failures.Add($"{Key(index, IdField)} repeats the id of an earlier feed.");
             }
 
-            if (!FeedSettings.TryHttps(configuration[Key(index, UrlField)], out Uri? url))
+            if (!SettingParser.TryHttpsUrl(configuration[Key(index, UrlField)], out Uri? url))
             {
                 failures.Add($"{Key(index, UrlField)} is missing or not an absolute https URL.");
             }
@@ -145,7 +157,7 @@ internal sealed class FeedListSettings
             }
 
             string? sourceName = ReadText(configuration, Key(index, SourceNameField), failures);
-            TimeSpan? maxItemAge = DirectorSettings.ReadDuration(configuration, Key(index, MaxItemAgeField), s_minItemAge, s_maxItemAge, failures);
+            TimeSpan? maxItemAge = SettingParser.ReadDuration(configuration, Key(index, MaxItemAgeField), s_minItemAge, s_maxItemAge, failures);
             FeedDefinition? feed = null;
             switch (configuration[Key(index, RoleField)])
             {
@@ -188,23 +200,25 @@ internal sealed class FeedListSettings
         SortedSet<int> indices = [];
         foreach (IConfigurationSection entry in configuration.GetSection(FeedsKey).GetChildren())
         {
-            if (int.TryParse(entry.Key, NumberStyles.None, CultureInfo.InvariantCulture, out int index)
-                && index.ToString(CultureInfo.InvariantCulture) == entry.Key)
+            if (SettingParser.TryListIndex(entry.Key, out int index))
             {
                 indices.Add(index);
             }
             else
             {
-                failures.Add($"{FeedsKey}:{entry.Key} is not an entry index (0, 1, 2, ...).");
+                AddNotAnIndex(FeedsKey, entry.Key, failures);
             }
         }
 
         return indices;
     }
 
+    private static void AddNotAnIndex(string listKey, string entryKey, List<string> failures) =>
+        failures.Add($"{listKey}:{entryKey} is not an entry index (0, 1, 2, ...).");
+
     private static FeedDefinition ReadNews(IConfiguration configuration, int index, bool takesEnabled, List<string> failures)
     {
-        TimeSpan? interval = DirectorSettings.ReadDuration(configuration, Key(index, IntervalField), s_minInterval, s_maxInterval, failures);
+        TimeSpan? interval = SettingParser.ReadDuration(configuration, Key(index, IntervalField), s_minInterval, s_maxInterval, failures);
         bool? wireDrop = ReadBool(configuration, Key(index, WireDropField), failures);
         string? ownCredit = configuration[Key(index, OwnCreditField)];
         if (wireDrop == true && string.IsNullOrWhiteSpace(ownCredit))
@@ -236,7 +250,7 @@ internal sealed class FeedListSettings
     {
         RejectSet(configuration, Key(index, IntervalField), "the podcast feed is fetched once per programme day and takes no interval", failures);
         RejectSet(configuration, Key(index, EnabledField), EnabledReason, failures);
-        TimeSpan? fetchLead = DirectorSettings.ReadDuration(configuration, Key(index, FetchLeadField), s_minFetchLead, s_maxFetchLead, failures);
+        TimeSpan? fetchLead = SettingParser.ReadDuration(configuration, Key(index, FetchLeadField), s_minFetchLead, s_maxFetchLead, failures);
         if (fetchLead is { } lead && requestTimeout is { } timeout && lead <= timeout * FetchLeadRequestTimeouts)
         {
             failures.Add($"{Key(index, FetchLeadField)} must be greater than {FetchLeadRequestTimeouts} times {FeedSettings.RequestTimeoutKey}.");
@@ -252,20 +266,24 @@ internal sealed class FeedListSettings
 
         foreach (IConfigurationSection host in hostEntries)
         {
-            if (IsBareHost(host.Value))
+            if (!SettingParser.TryListIndex(host.Key, out int hostIndex))
+            {
+                AddNotAnIndex(hostsKey, host.Key, failures);
+            }
+            else if (IsBareHost(host.Value))
             {
                 enclosureHosts.Add(host.Value);
             }
             else
             {
-                failures.Add($"{hostsKey}:{host.Key} is not a bare lower-case host name (no scheme, port or path).");
+                failures.Add($"{EnclosureHostKey(index, hostIndex)} is not a bare lower-case host name (no scheme, port or path).");
             }
         }
 
         string? showTitle = ReadText(configuration, Key(index, ShowTitleField), failures);
         string? publisher = ReadText(configuration, Key(index, PublisherField), failures);
         string? credit = ReadText(configuration, Key(index, CreditField), failures);
-        if (!FeedSettings.TryHttps(configuration[Key(index, PublisherLinkField)], out Uri? publisherLink))
+        if (!SettingParser.TryHttpsUrl(configuration[Key(index, PublisherLinkField)], out Uri? publisherLink))
         {
             failures.Add($"{Key(index, PublisherLinkField)} is missing or not an absolute https URL.");
         }

@@ -179,15 +179,18 @@ internal sealed class RunningOrderExecutor(
     }
 
     /// <summary>The pairs link: the count as an English word, the singular form for one pair.</summary>
-    private static string PairsLink(int count) =>
+    internal static string PairsLink(int count) =>
         $"Now, {s_numberWords[count - 1]} {(count == 1 ? "sentence" : "sentences")} in Japanese.";
 
     /// <summary>The podcast link from the podcast feed's show title and publisher.</summary>
     private string PodcastLink()
     {
         FeedDefinition feed = this._feeds.Feeds.First(f => f.Role == FeedRole.Podcast);
-        return $"And now, {feed.ShowTitle}, from {feed.Publisher}.";
+        return PodcastLink(feed.ShowTitle!, feed.Publisher!);
     }
+
+    /// <summary>The wording of the podcast link.</summary>
+    internal static string PodcastLink(string showTitle, string publisher) => $"And now, {showTitle}, from {publisher}.";
 
     /// <summary>The unit's entries with the link first; a link neither rendered nor in the phrase index is left out.</summary>
     private async Task<IReadOnlyList<SegmentEntry>> WithLinkAsync(string text, IReadOnlyList<SegmentEntry> entries, bool speechReady, CancellationToken cancellationToken)

@@ -269,7 +269,7 @@ public sealed class FeedSourceServiceTests
         IReadOnlyList<EpisodeRecord>? stored = await episodes.ReadAsync(PodcastFeedId, TestContext.Current.CancellationToken);
         Assert.Equal(["https://podcast.example/episodes/20261214"], stored!.Select(e => e.EpisodeId));
         Assert.False(File.Exists(new StateRootPaths(stateRoot).Items(PodcastFeedId)));
-        Assert.Equal([(PodcastHost, FakeFeedServer.RobotsPath), (PodcastHost, FakeFeedServer.PodcastPath)], server.Requests.Select(r => (r.Host, r.Path)));
+        Assert.Equal([(PodcastHost, "/robots.txt"), (PodcastHost, FakeFeedServer.PodcastPath)], server.Requests.Select(r => (r.Host, r.Path)));
     }
 
     /// <summary>
@@ -300,7 +300,7 @@ public sealed class FeedSourceServiceTests
         // Assert
         Assert.Equal(count, ItemCount(stateRoot, feedId));
         Assert.False(File.Exists(new StateRootPaths(stateRoot).EpisodeStore(feedId)));
-        Assert.Equal([(feedHost, FakeFeedServer.RobotsPath), (feedHost, path)], server.Requests.Select(r => (r.Host, r.Path)));
+        Assert.Equal([(feedHost, "/robots.txt"), (feedHost, path)], server.Requests.Select(r => (r.Host, r.Path)));
     }
 
     /// <summary>

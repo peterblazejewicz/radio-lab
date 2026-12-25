@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
-using LabRadio.Contracts;
-using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
 
@@ -29,13 +27,9 @@ internal sealed class PhraseIndex(StateRootPaths paths, ILogger<PhraseIndex> log
     public async Task<PhraseEntry?> LookupAsync(string text, CancellationToken cancellationToken)
     {
         IndexFile? index = await this.ReadAsync(cancellationToken).ConfigureAwait(false);
-        if (index is null || !index.Phrases.TryGetValue(text, out PhraseEntry? entry) || !SpeechEnvelopeCodec.IsValidId(entry.Id))
-        {
-            return null;
-        }
-
-        string wav = paths.AudioFile(entry.Id);
-        return File.Exists(wav) && AudioDownloader.HasValidRiffSize(wav) ? entry : null;
+        return index is not null && index.Phrases.TryGetValue(text, out PhraseEntry? entry) && paths.ValidAudioFile(entry.Id) is not null
+            ? entry
+            : null;
     }
 
     /// <summary>Stores the rendering of a text, atomically.</summary>

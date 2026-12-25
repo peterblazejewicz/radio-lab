@@ -8,6 +8,8 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using LabRadio.Pairs.Import;
+using LabRadio.Pairs.Import.Fetch;
+using LabRadio.Shared.Fetch;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;
@@ -97,10 +99,10 @@ internal sealed record ClipRequest(string Scheme, string Path, IReadOnlyDictiona
 internal sealed class FakeClipServer : IDisposable
 {
     /// <summary>The path of robots.txt.</summary>
-    public const string RobotsPath = "/robots.txt";
+    public const string RobotsPath = RobotsPolicy.RobotsPath;
 
     /// <summary>The path of a clip without its audio id.</summary>
-    public const string ClipPathPrefix = "/audio/download/";
+    public const string ClipPathPrefix = ClipFetchPolicy.ClipPath;
 
     /// <summary>The default robots.txt: everything allowed, a crawl delay of 8 s.</summary>
     public const string DefaultRobots = "User-agent: *\nCrawl-delay: 8\nAllow: /\n";

@@ -96,6 +96,7 @@ public sealed class ImportRunTests
         // Assert
         Assert.Equal(0, result.ExitCode);
         Assert.Equal([rig.StateRoot], Directory.GetFileSystemEntries(rig.Parent));
+        Assert.True(File.Exists(rig.Under("pairs/pool.jsonl")));
     }
 
     /// <summary>The pool is rewritten whole after each stored clip: before each clip's decode it holds every clip stored before, and no temporary file is left.</summary>

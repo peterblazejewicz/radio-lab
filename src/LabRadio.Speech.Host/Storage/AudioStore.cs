@@ -4,6 +4,8 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
+using LabRadio.Contracts;
+using LabRadio.Shared.Storage;
 
 namespace LabRadio.Speech.Host.Storage;
 
@@ -13,11 +15,6 @@ namespace LabRadio.Speech.Host.Storage;
 /// </summary>
 internal sealed class AudioStore
 {
-    /// <summary>The sample rate of the model output and of every stored file.</summary>
-    public const int SampleRate = 24_000;
-
-    private const int HeaderSize = 44;
-
     private readonly string _folder;
 
     /// <summary>Initializes a new instance of the <see cref="AudioStore"/> class and creates its folder.</summary>
@@ -38,7 +35,7 @@ internal sealed class AudioStore
     public int DeletePartFiles()
     {
         int count = 0;
-        foreach (string part in Directory.EnumerateFiles(this._folder, "*.part"))
+        foreach (string part in Directory.EnumerateFiles(this._folder, "*" + StateRootLayout.PartExtension))
         {
             File.Delete(part);
             count++;
@@ -56,7 +53,7 @@ internal sealed class AudioStore
     }
 
     /// <summary>
-    /// Reads the duration of a stored file from its WAV header. A file whose header or size does not validate (a
+    /// Reads the duration of a stored file. A file that is not a valid WAV (a
     /// truncated write, a damaged disk) is deleted and treated as absent, so the caller synthesises it again.
     /// </summary>
     /// <param name="id">A validated audio id.</param>
@@ -71,20 +68,9 @@ internal sealed class AudioStore
             return false;
         }
 
-        using (FileStream stream = File.OpenRead(path))
+        if (StoredWav.TryReadSeconds(path, out seconds))
         {
-            Span<byte> header = stackalloc byte[HeaderSize];
-            if (stream.ReadAtLeast(header, HeaderSize, throwOnEndOfStream: false) == HeaderSize
-                && header[..4].SequenceEqual("RIFF"u8)
-                && BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) + 8L == stream.Length
-                && BinaryPrimitives.ReadUInt32LittleEndian(header[40..]) is uint dataBytes and > 0
-                && dataBytes + (long)HeaderSize == stream.Length
-                && BinaryPrimitives.ReadInt32LittleEndian(header[24..]) is int rate and > 0
-                && BinaryPrimitives.ReadInt16LittleEndian(header[32..]) is short blockAlign and > 0)
-            {
-                seconds = (double)dataBytes / blockAlign / rate;
-                return true;
-            }
+            return true;
         }
 
         File.Delete(path);
@@ -96,31 +82,21 @@ internal sealed class AudioStore
     /// returns the duration.
     /// </summary>
     /// <param name="id">A validated audio id.</param>
-    /// <param name="samples">Mono samples at <see cref="SampleRate"/>, from -1 to 1.</param>
+    /// <param name="samples">Mono samples at <see cref="StoredWav.SampleRate"/>, from -1 to 1.</param>
     /// <returns>The duration in seconds.</returns>
     public double Save(string id, ReadOnlySpan<float> samples)
     {
-        byte[] wav = new byte[HeaderSize + (samples.Length * 2)];
+        int dataLength = samples.Length * StoredWav.BytesPerSample;
+        byte[] wav = new byte[StoredWav.HeaderLength + dataLength];
         Span<byte> span = wav;
-        Encoding.ASCII.GetBytes("RIFF", span);
-        BinaryPrimitives.WriteInt32LittleEndian(span[4..], wav.Length - 8);
-        Encoding.ASCII.GetBytes("WAVEfmt ", span[8..]);
-        BinaryPrimitives.WriteInt32LittleEndian(span[16..], 16);
-        BinaryPrimitives.WriteInt16LittleEndian(span[20..], 1);
-        BinaryPrimitives.WriteInt16LittleEndian(span[22..], 1);
-        BinaryPrimitives.WriteInt32LittleEndian(span[24..], SampleRate);
-        BinaryPrimitives.WriteInt32LittleEndian(span[28..], SampleRate * 2);
-        BinaryPrimitives.WriteInt16LittleEndian(span[32..], 2);
-        BinaryPrimitives.WriteInt16LittleEndian(span[34..], 16);
-        Encoding.ASCII.GetBytes("data", span[36..]);
-        BinaryPrimitives.WriteInt32LittleEndian(span[40..], samples.Length * 2);
+        StoredWav.WriteHeader(span, dataLength);
         for (int i = 0; i < samples.Length; i++)
         {
             short pcm = (short)Math.Round(Math.Clamp(samples[i], -1f, 1f) * short.MaxValue);
-            BinaryPrimitives.WriteInt16LittleEndian(span[(HeaderSize + (i * 2))..], pcm);
+            BinaryPrimitives.WriteInt16LittleEndian(span[(StoredWav.HeaderLength + (i * StoredWav.BytesPerSample))..], pcm);
         }
 
-        string part = Path.Combine(this._folder, id + ".part");
+        string part = Path.Combine(this._folder, id + StateRootLayout.PartExtension);
         using (FileStream file = new(part, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             file.Write(wav);
@@ -128,8 +104,8 @@ internal sealed class AudioStore
         }
 
         File.Move(part, this.PathOf(id), overwrite: true);
-        return (double)samples.Length / SampleRate;
+        return (double)samples.Length / StoredWav.SampleRate;
     }
 
-    private string PathOf(string id) => Path.Combine(this._folder, id + ".wav");
+    private string PathOf(string id) => Path.Combine(this._folder, StateRootLayout.WavFile(id));
 }

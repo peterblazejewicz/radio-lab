@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Security.Cryptography;
 using LabRadio.Contracts;
 using LabRadio.Pairs.Import.Exports;
 using LabRadio.Shared.Storage;
@@ -17,6 +18,11 @@ namespace LabRadio.Pairs.Import.Pool;
 internal sealed class PoolStore(ImportPaths paths, Uri clipHost)
 {
     private readonly SortedDictionary<long, PairRecord> _records = [];
+
+    /// <summary>The audio key of a clip: the SHA-256 of the WAV, 64 lower hex.</summary>
+    /// <param name="wav">The file bytes.</param>
+    /// <returns>The key.</returns>
+    internal static string AudioKeyOf(ReadOnlySpan<byte> wav) => Convert.ToHexStringLower(SHA256.HashData(wav));
 
     /// <summary>Whether the pool holds a record of a pair.</summary>
     /// <param name="pairId">The pair id.</param>

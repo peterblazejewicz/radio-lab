@@ -60,7 +60,7 @@ internal sealed record WriterReply(WriterReplyStatus Status, string? Text, Write
 /// No SDK retries and no SDK or transport timeout; each call ends at <c>Writer:CallTimeout</c> on the time provider; one project retry
 /// after <c>Writer:RetryDelay</c> on a timeout or a failure with no HTTP response; every attempt inside <c>Writer:ItemBudget</c>.
 /// The chat client is chosen by <c>Writer:Mode</c>: <c>live</c> records each answered call through <see
-/// cref="RecordingChatClient"/> over the adapter;
+/// cref="RecordingChatClient"/> over the adapter, and in a resumed run answers a recorded call from the corpus first;
 /// <c>replay</c> answers from the corpus through <see cref="ReplayChatClient"/> and builds no adapter.
 /// </summary>
 internal sealed class WriterAgent
@@ -81,6 +81,7 @@ internal sealed class WriterAgent
     private const int Attempts = 2;
 
     private readonly AIAgent _agent;
+    private readonly AIAgent _resumedAgent;
     private readonly string _promptHash;
     private readonly WriterSettings _settings;
     private readonly TimeProvider _time;
@@ -89,7 +90,7 @@ internal sealed class WriterAgent
     /// <summary>Initializes a new instance of the <see cref="WriterAgent"/> class.</summary>
     /// <param name="http">The writer HTTP client.</param>
     /// <param name="prompt">The frozen prompt.</param>
-    /// <param name="corpus">The replay corpus: recorded in <c>live</c> mode, read in <c>replay</c> mode.</param>
+    /// <param name="corpus">The replay corpus: recorded in <c>live</c> mode, read in <c>replay</c> mode and in a resumed run.</param>
     /// <param name="settings">The writer settings.</param>
     /// <param name="time">The clock of the call timeout, the item budget, the retry delay and the record time.</param>
     /// <param name="loggerFactory">The logger factory.</param>
@@ -101,9 +102,11 @@ internal sealed class WriterAgent
         this._logger = loggerFactory.CreateLogger<WriterAgent>();
 
         IChatClient chat;
+        IChatClient resumedChat;
         if (this._settings.Mode == WriterSettings.ReplayMode)
         {
             chat = new ReplayChatClient(corpus, this._promptHash, this._settings.ModelFile);
+            resumedChat = chat;
         }
         else
         {
@@ -116,21 +119,32 @@ internal sealed class WriterAgent
             };
             IChatClient adapter = new ChatClient(this._settings.ModelFile, new ApiKeyCredential(this._settings.ApiKey), options).AsIChatClient();
             chat = new RecordingChatClient(adapter, corpus, this._promptHash, this._settings.ModelFile, time);
+
+            // The corpus sits outside the recording client, so a reply it gives is not recorded again.
+            resumedChat = new ReplayChatClient(corpus, this._promptHash, this._settings.ModelFile, chat);
         }
 
-        this._agent = new ChatClientAgent(chat, instructions: prompt.Instructions, name: AgentName, loggerFactory: loggerFactory)
-            .AsBuilder()
-            .UseOpenTelemetry()
-            .Build();
+        this._agent = BuildAgent(chat);
+        this._resumedAgent = BuildAgent(resumedChat);
+
+        AIAgent BuildAgent(IChatClient client) =>
+            new ChatClientAgent(client, instructions: prompt.Instructions, name: AgentName, loggerFactory: loggerFactory)
+                .AsBuilder()
+                .UseOpenTelemetry()
+                .Build();
     }
 
     /// <summary>Writes the brief text of one item, in a new session.</summary>
     /// <param name="input">The writer input.</param>
+    /// <param name="resumed">
+    /// Whether the run takes up a preparation that an earlier process began: in <c>live</c> mode a request with a record is then
+    /// answered from the corpus and not sent. It changes nothing in <c>replay</c> mode.
+    /// </param>
     /// <param name="cancellationToken">The caller's token (the news budget); its cancellation propagates.</param>
     /// <returns>The reply; timeouts, transport faults, HTTP errors and reasoning replies are results, not exceptions.</returns>
     /// <exception cref="ReplayMissException">In <c>replay</c> mode, the corpus has no record for the input; it is never retried.</exception>
     /// <remarks>In <c>live</c> mode a corpus write that fails propagates, so the news executor ends with <c>executor_failed</c>.</remarks>
-    public async Task<WriterReply> WriteAsync(WriterInput input, CancellationToken cancellationToken)
+    public async Task<WriterReply> WriteAsync(WriterInput input, bool resumed, CancellationToken cancellationToken)
     {
         // The replay key is the call's idempotency key: every attempt reuses it; it is logged, never sent.
         string key = ReplayCorpus.Key(this._promptHash, input.UserMessage, this._settings.ModelFile);
@@ -151,7 +165,7 @@ internal sealed class WriterAgent
                     this._logger.LogInformation("Writer call attempt {Attempt} for item {ItemId}, replay key {ReplayKey}.", attempt, input.ItemId, key);
                 }
 
-                return await this.CallAsync(input, bounded.Token).ConfigureAwait(false);
+                return await this.CallAsync(resumed ? this._resumedAgent : this._agent, input, bounded.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -186,7 +200,7 @@ internal sealed class WriterAgent
         return WriterReply.Failed(error);
     }
 
-    private async Task<WriterReply> CallAsync(WriterInput input, CancellationToken cancellationToken)
+    private async Task<WriterReply> CallAsync(AIAgent agent, WriterInput input, CancellationToken cancellationToken)
     {
         ChatClientAgentRunOptions options = new(new ChatOptions
         {
@@ -199,7 +213,7 @@ internal sealed class WriterAgent
         using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, callTimeout.Token);
 
         // A null session makes a new session per item: no history.
-        AgentResponse response = await this._agent.RunAsync(input.UserMessage, session: null, options, bounded.Token).ConfigureAwait(false);
+        AgentResponse response = await agent.RunAsync(input.UserMessage, session: null, options, bounded.Token).ConfigureAwait(false);
         string? finishReason = response.FinishReason?.Value;
         if (ReasoningCheck.HasReasoning(response))
         {

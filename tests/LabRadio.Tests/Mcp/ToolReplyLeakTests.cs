@@ -17,6 +17,7 @@ namespace LabRadio.Tests.Mcp;
 public sealed class ToolReplyLeakTests
 {
     private const string FaultHost = "board-a.example";
+    private const string InternalErrorReply = """{"schema_version":2,"error":"internal_error"}""";
 
     /// <summary>
     /// A speech probe that throws with a state-root path and a host name in its message gives <c>internal_error</c> and none of that
@@ -42,8 +43,8 @@ public sealed class ToolReplyLeakTests
 
         // Assert
         Assert.True(reply.IsError);
-        Assert.Equal("""{"schema_version":1,"error":"internal_error"}""", reply.Structured!.Value.GetRawText());
-        Assert.Equal("""{"schema_version":1,"error":"internal_error"}""", reply.Text);
+        Assert.Equal(InternalErrorReply, reply.Structured!.Value.GetRawText());
+        Assert.Equal(InternalErrorReply, reply.Text);
         Assert.DoesNotContain(FaultHost, reply.Text, StringComparison.Ordinal);
     }
 

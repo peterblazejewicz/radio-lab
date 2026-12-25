@@ -16,6 +16,7 @@ namespace LabRadio.Tests.News;
 public sealed class LastGoodBulletinTests : IDisposable
 {
     private const string StoredDateLine = "Here is the news from Japan of Sunday, December thirteenth.";
+    private const string LoaderId = "last-good-bulletin";
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-last-good-").FullName;
 
@@ -198,11 +199,11 @@ public sealed class LastGoodBulletinTests : IDisposable
     }
 
     /// <summary>
-    /// A fallback run (speech not ready, a fresh stored bulletin) and an omitted run (a stored bulletin 49 h old) of the
-    /// news executor leave the stored bulletin byte for byte unchanged.
+    /// A run without fresh news (speech not ready) ends omitted in the news executor and, in the loader, as the fallback with a fresh
+    /// stored bulletin and omitted with one 49 h old; both leave the stored bulletin byte for byte unchanged.
     /// </summary>
     /// <param name="hours">The age of the stored bulletin in hours.</param>
-    /// <param name="status">The expected segment status.</param>
+    /// <param name="status">The expected segment status of the loader.</param>
     [Theory]
     [InlineData(1, SegmentStatus.Fallback)]
     [InlineData(49, SegmentStatus.Omitted)]
@@ -213,21 +214,24 @@ public sealed class LastGoodBulletinTests : IDisposable
         await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(hours));
         string path = new StateRootPaths(rig.Host.StateRoot).LastGoodBulletin;
         byte[] before = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
+        FakeWorkflowContext context = new(ProgrammeRig.Window(speechReady: false));
 
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(
+        SegmentResult news = await rig.Create<NewsExecutor>("news").HandleAsync(
             new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId),
-            new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)),
+            context,
             TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<LastGoodBulletinExecutor>(LoaderId).HandleAsync(news, context, TestContext.Current.CancellationToken);
 
         // Assert
+        Assert.Equal((SegmentStatus.Omitted, SegmentReason.SpeechUnavailable), (news.Status, news.Reason));
         Assert.Equal(status, result.Status);
         Assert.Equal(SegmentReason.SpeechUnavailable, result.Reason);
         Assert.Equal(before, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
     }
 
     /// <summary>
-    /// A ready scheduled nippon.com bulletin is stored with its source, and a later run whose fresh news fails airs it with its own
+    /// A ready scheduled nippon.com bulletin is stored with its source, and in a later run whose fresh news fails the loader airs it with its own
     /// date line and the attribution "From nippon.com.", although that run was given the first feed's items.
     /// </summary>
     [Fact]
@@ -242,17 +246,21 @@ public sealed class LastGoodBulletinTests : IDisposable
             new FakeWorkflowContext(ProgrammeRig.Window()),
             TestContext.Current.CancellationToken);
 
+        FakeWorkflowContext context = new(ProgrammeRig.Window(speechReady: false, programmeId: "2026-12-16"));
+
         // Act
-        SegmentResult result = await rig.Create<NewsExecutor>("news").HandleAsync(
+        SegmentResult news = await rig.Create<NewsExecutor>("news").HandleAsync(
             new SelectedItems([ProgrammeRig.Item("b", "Dock opens")], DirectorTestHost.MainichiFeedId),
-            new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false, programmeId: "2026-12-16")),
+            context,
             TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<LastGoodBulletinExecutor>(LoaderId).HandleAsync(news, context, TestContext.Current.CancellationToken);
 
         // Assert
         LastGoodBulletin? stored = await rig.Services.GetRequiredService<LastGoodBulletinStore>().ReadAsync(TestContext.Current.CancellationToken);
         Assert.NotNull(stored);
         Assert.Equal(("nippon.com", DateLine), (stored.Source, stored.DateLine));
         Assert.Equal(SegmentStatus.Ready, ready.Status);
+        Assert.Equal((SegmentStatus.Omitted, SegmentReason.SpeechUnavailable), (news.Status, news.Reason));
         Assert.Equal((SegmentStatus.Fallback, SegmentReason.SpeechUnavailable), (result.Status, result.Reason));
         Assert.Equal([DateLine, "From nippon.com.", "The hall opens."], result.Entries.Select(e => e.DisplayText));
         Assert.Equal(ready.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));

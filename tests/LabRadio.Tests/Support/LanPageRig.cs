@@ -5,8 +5,12 @@ using System.Net;
 using System.Xml.Linq;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.LanPage;
+using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Pairs.Import.Exports;
+using LabRadio.Pairs.Import.Pool;
+using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.Tests.Fakes;
 using Microsoft.Extensions.Time.Testing;
 
@@ -37,7 +41,7 @@ internal static class LanPageRig
     public const string FirstEnglish = "I like cats.";
 
     /// <summary>The credit line of the first pair.</summary>
-    public const string FirstPairCredit = "Tatoeba, https://tatoeba.example/sentences/1001; audio: one contributor, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR";
+    public static readonly string FirstPairCredit = Credit(1001);
 
     /// <summary>The display text of the episode: show title and episode title.</summary>
     public const string EpisodeText = "Example Show: Episode one";
@@ -77,18 +81,18 @@ internal static class LanPageRig
         DateTimeOffset start = startAt ?? PlayoutRig.StartAt;
         RunningOrderEntry[] entries =
         [
-            Entry(0, 0, EntryKind.Ident, "This is Lab Radio calling.", null, []),
-            Entry(1, 1, EntryKind.DateLine, "Here is the news of Tuesday, December fifteenth.", null, []),
-            Entry(2, 1, EntryKind.Attribution, "From " + NewsSource + ".", null, []),
+            Entry(0, 0, EntryKind.Ident, RunningOrderExecutor.Ident, null, []),
+            Entry(1, 1, EntryKind.DateLine, DateLine.For(start, TimeZoneInfo.Utc), null, []),
+            Entry(2, 1, EntryKind.Attribution, DateLine.Attribution(NewsSource), null, []),
             Entry(3, 1, EntryKind.NewsItem, NewsItemText, NewsSource, ["https://news.example/1"]),
-            Entry(4, 2, EntryKind.Link, "Now, two sentences in Japanese.", null, []),
+            Entry(4, 2, EntryKind.Link, RunningOrderExecutor.PairsLink(2), null, []),
             Entry(5, 2, EntryKind.PairJapanese, FirstJapanese, FirstPairCredit, ["1001"]),
             Entry(6, 2, EntryKind.PairEnglish, FirstEnglish, FirstPairCredit, ["1001"]),
-            Entry(7, 2, EntryKind.PairJapanese, "雨です。", "Tatoeba, https://tatoeba.example/sentences/1002; audio: one contributor, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR", ["1002"]),
-            Entry(8, 2, EntryKind.PairEnglish, "It is raining.", "Tatoeba, https://tatoeba.example/sentences/1002; audio: one contributor, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR", ["1002"]),
-            Entry(9, 3, EntryKind.Link, "And now, Example Show, from Example Publisher.", null, []),
+            Entry(7, 2, EntryKind.PairJapanese, "雨です。", Credit(1002), ["1002"]),
+            Entry(8, 2, EntryKind.PairEnglish, "It is raining.", Credit(1002), ["1002"]),
+            Entry(9, 3, EntryKind.Link, RunningOrderExecutor.PodcastLink("Example Show", "Example Publisher"), null, []),
             Entry(10, 3, EntryKind.Episode, EpisodeText, EpisodeCredit, ["https://podcast.example/episodes/1"]) with { PublisherLink = publisherLink },
-            Entry(11, 4, EntryKind.SignOff, "This is Lab Radio. That is the end of today's programme.", null, []),
+            Entry(11, 4, EntryKind.SignOff, RunningOrderExecutor.SignOff, null, []),
         ];
         return new RunningOrder(programmeId, start, start + TimeSpan.FromHours(1), entries);
     }
@@ -156,7 +160,7 @@ internal static class LanPageRig
     /// <returns>The file bytes.</returns>
     public static byte[] Wav(string stateRoot, string key)
     {
-        byte[] wav = TestClips.Build(1, 24000, 480);
+        byte[] wav = TestClips.Build(1, StoredWav.SampleRate, 480);
         string path = new StateRootPaths(stateRoot).AudioFile(key);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, wav);
@@ -180,7 +184,7 @@ internal static class LanPageRig
 
         if (bearer is not null)
         {
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearer);
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(ControlTokenAuthenticationHandler.BearerScheme, bearer);
         }
 
         return await host.Client.SendAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(false);
@@ -213,7 +217,13 @@ internal static class LanPageRig
     /// <summary>The <c>data-state</c> of the page's <c>main</c> element.</summary>
     /// <param name="page">The page.</param>
     /// <returns>The state.</returns>
-    public static string State(XDocument page) => Assert.Single(page.Descendants("main")).Attribute("data-state")!.Value;
+    public static string State(XDocument page) => Assert.Single(page.Descendants("main")).Attribute(PageRenderer.StateAttribute)!.Value;
+
+    // Only the id, the contributor and the two licences reach the credit line.
+    private static string Credit(long pairId) =>
+        PairCredit.Credit(
+            PairCredit.SourceUrl(new Uri(PairPoolSeed.ClipHost), pairId),
+            new JoinedPair(pairId, string.Empty, string.Empty, 0, 0, "one contributor", "CC BY 4.0", 0, TextLicence.CcBy));
 
     private static RunningOrderEntry Entry(int index, int unit, EntryKind kind, string text, string? credit, IReadOnlyList<string> refIds) =>
         new(index, unit, kind, new string("0123456789ab"[index], 64), 2, index == 11 ? 0 : 0.5, 0, text, credit, refIds);

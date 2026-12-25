@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
-using System.Net;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -99,7 +97,6 @@ internal sealed class FakeSpeechServer : IDisposable
 {
     /// <summary>The agent card route of the speech agent: the A2A well-known path under the agent path.</summary>
     public const string AgentCardPath = "/speech/.well-known/agent-card.json";
-    private const string AgentName = "labradio.speech";
 
     private readonly WebApplication _app;
     private readonly ConcurrentQueue<SpeechStep> _script = new();
@@ -161,8 +158,8 @@ internal sealed class FakeSpeechServer : IDisposable
         WebApplication app = builder.Build();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.MapA2AHttpJson(agent, "/speech").RequireAuthorization();
-        app.MapGet("/audio/{id}", (string id, HttpContext context) => holder.Server!.ServeAudioAsync(id, context)).RequireAuthorization();
+        app.MapA2AHttpJson(agent, SpeechEnvelope.AgentPath).RequireAuthorization();
+        app.MapGet(SpeechEnvelope.AudioRoute, (string id, HttpContext context) => holder.Server!.ServeAudioAsync(id, context)).RequireAuthorization();
         app.MapGet(AgentCardPath, (CancellationToken requestAborted) => holder.Server!.ServeCardAsync(requestAborted)).RequireAuthorization();
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -172,15 +169,12 @@ internal sealed class FakeSpeechServer : IDisposable
         return server;
     }
 
-    /// <summary>Gives a base URL on which nothing listens (connection refused).</summary>
+    /// <summary>
+    /// Gives a base URL on which nothing listens (connection refused). Its port is outside the range from which the system gives a server
+    /// its free port, so no other test server can take it.
+    /// </summary>
     /// <returns>The URL.</returns>
-    public static Uri ClosedPortUrl()
-    {
-        using TcpListener listener = new(IPAddress.Loopback, 0);
-        listener.Start();
-        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        return new Uri($"http://127.0.0.1:{port}/");
-    }
+    public static Uri ClosedPortUrl() => new("http://127.0.0.1:1/");
 
     /// <summary>Queues behaviours for the next calls; when the queue is empty a call succeeds.</summary>
     /// <param name="steps">The behaviours, one per call.</param>
@@ -233,31 +227,6 @@ internal sealed class FakeSpeechServer : IDisposable
         this._stallSignal.Dispose();
     }
 
-    /// <summary>Builds a silent 24 kHz mono 16-bit PCM WAV.</summary>
-    /// <param name="samples">The number of samples.</param>
-    /// <returns>The file bytes.</returns>
-    internal static byte[] BuildWav(int samples)
-    {
-        int dataLength = samples * 2;
-        using MemoryStream stream = new();
-        using BinaryWriter writer = new(stream, Encoding.ASCII);
-        writer.Write("RIFF"u8);
-        writer.Write(36 + dataLength);
-        writer.Write("WAVEfmt "u8);
-        writer.Write(16);
-        writer.Write((short)1);
-        writer.Write((short)1);
-        writer.Write(24000);
-        writer.Write(48000);
-        writer.Write((short)2);
-        writer.Write((short)16);
-        writer.Write("data"u8);
-        writer.Write(dataLength);
-        writer.Write(new byte[dataLength]);
-        writer.Flush();
-        return stream.ToArray();
-    }
-
     private async Task<IResult> ServeCardAsync(CancellationToken requestAborted)
     {
         Interlocked.Increment(ref this._cardRequests);
@@ -268,7 +237,7 @@ internal sealed class FakeSpeechServer : IDisposable
 
         return this.CardFails
             ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
-            : Results.Json(new Dictionary<string, string> { ["name"] = AgentName, ["version"] = "1.0.0" });
+            : Results.Json(new Dictionary<string, string> { ["name"] = SpeechEnvelope.AgentName, ["version"] = "1.0.0" });
     }
 
     private async Task ServeAudioAsync(string id, HttpContext context)
@@ -334,7 +303,7 @@ internal sealed class FakeSpeechServer : IDisposable
     private string Store(string text, int samples)
     {
         string id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-        this._audio[id] = BuildWav(samples);
+        this._audio[id] = TestClips.Build(1, StoredWav.SampleRate, samples);
         return id;
     }
 
@@ -345,7 +314,7 @@ internal sealed class FakeSpeechServer : IDisposable
 
     private sealed class FakeSpeechAgent(FakeSpeechAgentHolder holder, IHttpContextAccessor accessor) : AIAgent
     {
-        public override string? Name => AgentName;
+        public override string? Name => SpeechEnvelope.AgentName;
 
         protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken = default) => new(new EmptySession());
 
@@ -402,8 +371,8 @@ internal sealed class FakeSpeechServer : IDisposable
             server.Record(new SpeechCall(
                 request.IdempotencyKey,
                 request.Payload!.Text,
-                Metadata(options, "op"),
-                Metadata(options, "version"),
+                Metadata(options, SpeechEnvelope.OpMetadataKey),
+                Metadata(options, SpeechEnvelope.VersionMetadataKey),
                 System.Diagnostics.Activity.Current?.TraceId.ToHexString()));
 
             SpeechStep step = server.NextStep();

@@ -1,7 +1,6 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.News;
@@ -37,6 +36,9 @@ internal sealed class PairsExecutor(
     TimeProvider time,
     ILogger<PairsExecutor> logger) : Executor<SegmentResult, SegmentResult>(id)
 {
+    /// <summary>The start of the log line that names the chosen pairs.</summary>
+    internal const string ChosenLogPrefix = "Pairs chosen";
+
     private readonly ProgrammeSettings _programme = programme.Value;
 
     /// <inheritdoc/>
@@ -69,7 +71,7 @@ internal sealed class PairsExecutor(
                 chosen = PairSelection.Choose(window.ProgrammeId, read.Candidates, airings);
                 if (logger.IsEnabled(LogLevel.Information))
                 {
-                    logger.LogInformation("Pairs chosen from {Count} candidate(s): {PairIds}.", read.Candidates.Count, string.Join(", ", chosen.Select(p => RefId(p))));
+                    logger.LogInformation(ChosenLogPrefix + " from {Count} candidate(s): {PairIds}.", read.Candidates.Count, string.Join(", ", chosen.Select(p => PairRecord.RefId(p.PairId))));
                 }
 
                 result = window.SpeechReady
@@ -105,9 +107,7 @@ internal sealed class PairsExecutor(
     private static SegmentResult JapaneseOnly(IReadOnlyList<PairRecord> chosen, SegmentReason reason) =>
         new(SegmentKind.Pairs, SegmentStatus.Fallback, reason, [.. chosen.Select(Japanese)]);
 
-    private static SegmentEntry Japanese(PairRecord pair) => new(EntryKind.PairJapanese, pair.AudioKey, pair.Seconds, pair.Ja, pair.Credit, [RefId(pair)]);
-
-    private static string RefId(PairRecord pair) => pair.PairId.ToString(CultureInfo.InvariantCulture);
+    private static SegmentEntry Japanese(PairRecord pair) => new(EntryKind.PairJapanese, pair.AudioKey, pair.Seconds, pair.Ja, pair.Credit, [PairRecord.RefId(pair.PairId)]);
 
     /// <summary>Renders the English sentence of each pair in air order; one failure makes the whole segment Japanese only.</summary>
     private async Task<SegmentResult> RenderAsync(IReadOnlyList<PairRecord> chosen, CancellationToken cancellationToken)
@@ -123,7 +123,7 @@ internal sealed class PairsExecutor(
             }
 
             entries.Add(Japanese(pair));
-            entries.Add(new SegmentEntry(EntryKind.PairEnglish, english.Id, english.Seconds, pair.En, pair.Credit, [RefId(pair)]));
+            entries.Add(new SegmentEntry(EntryKind.PairEnglish, english.Id, english.Seconds, pair.En, pair.Credit, [PairRecord.RefId(pair.PairId)]));
         }
 
         return new SegmentResult(SegmentKind.Pairs, SegmentStatus.Ready, null, entries);

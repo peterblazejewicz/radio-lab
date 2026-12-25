@@ -25,12 +25,12 @@ public sealed class PlayoutServiceTests
     private static readonly DateTimeOffset s_lateHardOut = PlayoutRig.StartAt + TimeSpan.FromHours(15);
 
     /// <summary>The records of the standard running order found after its hard out with the ident and the date line played.</summary>
-    private static readonly (int? EntryIndex, AsRunOutcome Outcome, AsRunReason? Reason)[] s_afterHardOutWithIdentAndDateLine =
+    private static readonly (int? EntryIndex, AsRunOutcome? Outcome, AsRunReason? Reason)[] s_afterHardOutWithIdentAndDateLine =
     [
         (0, AsRunOutcome.Played, null),
         (1, AsRunOutcome.Played, null),
-        (2, AsRunOutcome.Skipped, AsRunReason.UnitIncomplete),
-        (3, AsRunOutcome.Skipped, AsRunReason.UnitIncomplete),
+        (2, AsRunOutcome.Skipped, AsRunReason.HardOut),
+        (3, AsRunOutcome.Skipped, AsRunReason.HardOut),
         (4, AsRunOutcome.Skipped, AsRunReason.HardOut),
         (5, AsRunOutcome.Skipped, AsRunReason.HardOut),
         (6, AsRunOutcome.Skipped, AsRunReason.HardOut),
@@ -533,6 +533,32 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
+    /// A programme with an <c>ended</c> record for every entry, found before its start: nothing plays, no record is added, playout ends
+    /// without the wait for the start, and the programme never holds the gate.
+    /// </summary>
+    [Fact]
+    public async Task AirAsync_EveryEntryEnded_EndsWithNoWaitAndNoPlayAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - TimeSpan.FromMinutes(1));
+        RunningOrder order = PlayoutRig.Order(s_lateHardOut);
+        await rig.WriteAsync(order);
+        foreach (RunningOrderEntry entry in order.Entries)
+        {
+            await rig.Log.RecordEntryAsync(order, entry, AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        IReadOnlyList<TimeSpan> waits = await rig.AirAsync();
+
+        // Assert
+        Assert.Empty(waits);
+        Assert.Empty(rig.Scripted.Plays);
+        Assert.Equal(7, rig.Records().Count);
+        Assert.Null(rig.Gate.Current);
+    }
+
+    /// <summary>
     /// The start-up scan finds a running order that parses but is incomplete (no <c>start_at</c>): it is unreadable, so nothing airs,
     /// one programme-level <c>running_order_unreadable</c> record at the time of the read ends the programme, and the gate is free.
     /// </summary>
@@ -566,8 +592,7 @@ public sealed class PlayoutServiceTests
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
-        await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(15)));
-        await File.WriteAllTextAsync(rig.Paths.RunningOrder(PlayoutRig.ProgrammeId), "not json", TestContext.Current.CancellationToken);
+        await rig.WriteUnreadableOrderAsync();
 
         // Act
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
@@ -585,6 +610,30 @@ public sealed class PlayoutServiceTests
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+
+        // Act
+        await rig.AirAsync();
+
+        // Assert
+        Assert.Empty(rig.Scripted.Plays);
+        AssertUnreadable(rig, PlayoutRig.StartAt);
+    }
+
+    /// <summary>A unit of only a link has no kind: nothing airs, one programme-level <c>running_order_unreadable</c>.</summary>
+    [Fact]
+    public async Task AirAsync_UnitOfOnlyALink_RecordsProgrammeUnreadableAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await rig.WriteAsync(new RunningOrder(
+            PlayoutRig.ProgrammeId,
+            PlayoutRig.StartAt,
+            s_lateHardOut,
+            [
+                PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5),
+                PlayoutRig.Entry(1, 1, EntryKind.Link, 4, 0.5),
+                PlayoutRig.Entry(2, 2, EntryKind.SignOff, 3, 0),
+            ]));
 
         // Act
         await rig.AirAsync();
@@ -630,8 +679,8 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
-    /// A running order found after its hard out with the ident and the date line played: the rest of that unit gets
-    /// <c>unit_incomplete</c>, every further entry <c>hard_out</c>; the earlier records stay, no programme-level record, nothing plays.
+    /// A running order found after its hard out with the ident and the date line played: every further entry gets <c>hard_out</c>, the
+    /// rest of that unit too, because nothing broke it; the earlier records stay, no programme-level record, nothing plays.
     /// </summary>
     [Fact]
     public async Task AirAsync_RunningOrderWithRecordsFoundAfterHardOut_SkipsEachUnrecordedEntryAsync()
@@ -663,7 +712,7 @@ public sealed class PlayoutServiceTests
         await rig.WriteAsync(order);
         await rig.Log.RecordEntryAsync(order, order.Entries[0], AsRunOutcome.Failed, AsRunReason.PlayerFailed, TestContext.Current.CancellationToken);
         string earlier = Assert.Single(await File.ReadAllLinesAsync(rig.Paths.AsRun, TestContext.Current.CancellationToken));
-        (int? EntryIndex, AsRunOutcome Outcome, AsRunReason? Reason)[] expected =
+        (int? EntryIndex, AsRunOutcome? Outcome, AsRunReason? Reason)[] expected =
         [
             (0, AsRunOutcome.Failed, AsRunReason.PlayerFailed),
             (1, AsRunOutcome.Skipped, AsRunReason.IdentUnavailable),
@@ -731,8 +780,8 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
-    /// A stop while the player runs, where the player returns false instead of throwing, records the entry <c>failed</c>,
-    /// <c>shutdown</c>, not <c>player_failed</c>, and nothing after it.
+    /// A stop while the player runs the first news item, where the player returns false instead of throwing, records the item
+    /// <c>failed</c>, <c>shutdown</c>, not <c>player_failed</c>, and nothing after it.
     /// </summary>
     [Fact]
     public async Task StopAsync_PlayerReturnsFalseOnStop_RecordsEntryShutdownAsync()
@@ -740,17 +789,17 @@ public sealed class PlayoutServiceTests
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
         await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
-        rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.FalseOnStop);
+        rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.Played, ScriptedResult.Played, ScriptedResult.Played, ScriptedResult.FalseOnStop);
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Scripted.WaitForBlockedAsync(TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimersUntilAsync(rig.Scripted.WaitForBlockedAsync(TestContext.Current.CancellationToken));
 
         // Act
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(2, rig.Scripted.Plays.Count);
-        AsRunEntry record = Assert.Single(rig.Records());
-        Assert.Equal((0, AsRunOutcome.Failed, AsRunReason.Shutdown), (record.EntryIndex, record.Outcome, record.Reason));
+        Assert.Equal(5, rig.Scripted.Plays.Count);
+        AsRunEntry record = Assert.Single(rig.Records().Skip(3));
+        Assert.Equal((3, AsRunOutcome.Failed, AsRunReason.Shutdown), (record.EntryIndex, record.Outcome, record.Reason));
     }
 
     /// <summary>The air of a programme is one <c>air_programme</c> activity on the director source, tagged with its <c>programme_id</c>.</summary>

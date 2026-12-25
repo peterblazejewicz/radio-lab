@@ -56,7 +56,7 @@ repository Apache-2.0; no endpoint depends on the LAN for its security.
   no `Workflow.AsAIAgent` for typed workflows; no `AsAIFunction` for audio; no A2A tasks.
 - Every workflow branch emits exactly one result. It catches its own exceptions, including an
   `OperationCanceledException` that does not come from the run's token, and stops on its own
-  budget, so no fan-in barrier waits forever (lab-radio §3.5, "Workflow shape"; gate K4).
+  budget, so no join of branches waits forever (lab-radio §3.5, "Workflow shape"; gate K4).
 - Every agent HTTP call has an explicit configured timeout, applied on `TimeProvider` and shorter
   than its branch budget; the transport's own timeout is infinite.
   The 100 s default is never used. Retries and idempotency keys follow lab-radio §3.5
@@ -294,4 +294,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.7.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-23
+**Version**: 1.7.1 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-24

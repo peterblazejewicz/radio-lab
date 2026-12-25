@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
-using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -32,7 +31,7 @@ internal sealed record PoolRead(PoolStatus Status, IReadOnlyList<PairRecord> Can
 
 /// <summary>
 /// Reads the pair pool of the state root: one record per line, an unreadable record skipped and counted, then the candidates for
-/// the listener's level whose clip exists with a valid RIFF size. Logs carry counts only, never sentence text or a credit line.
+/// the listener's level whose clip is a valid WAV. Logs carry counts only, never sentence text or a credit line.
 /// </summary>
 /// <param name="paths">The state-root paths.</param>
 /// <param name="logger">The logger.</param>
@@ -74,7 +73,7 @@ internal sealed class PairPool(StateRootPaths paths, ILogger<PairPool> logger)
         }
 
         List<PairRecord> level = [.. readable.Where(r => r.JaLength <= PairRecord.LevelFilter)];
-        List<PairRecord> candidates = [.. level.Where(r => HasValidClip(paths.AudioFile(r.AudioKey)))];
+        List<PairRecord> candidates = [.. level.Where(r => paths.ValidAudioFile(r.AudioKey) is not null)];
         if (level.Count > candidates.Count)
         {
             logger.LogWarning("{File}: {Count} record(s) without a valid clip.", file, level.Count - candidates.Count);
@@ -106,6 +105,4 @@ internal sealed class PairPool(StateRootPaths paths, ILogger<PairPool> logger)
 
     private static bool IsReadable(PairRecord record) =>
         record.Ja.Length > 0 && record.En.Length > 0 && record.JaLength >= 1 && record.Seconds > 0 && SpeechEnvelopeCodec.IsValidId(record.AudioKey);
-
-    private static bool HasValidClip(string path) => File.Exists(path) && AudioDownloader.HasValidRiffSize(path);
 }

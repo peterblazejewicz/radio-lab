@@ -1,7 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
+using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
@@ -77,7 +77,7 @@ internal sealed class FeedSettings
         string? info = configuration[InfoUrlKey];
         if (!string.IsNullOrEmpty(info))
         {
-            if (TryHttps(info, out Uri? infoUrl))
+            if (SettingParser.TryHttpsUrl(info, out Uri? infoUrl))
             {
                 this.InfoUrl = infoUrl;
             }
@@ -87,10 +87,10 @@ internal sealed class FeedSettings
             }
         }
 
-        this.RequestTimeout = DirectorSettings.ReadDuration(configuration, RequestTimeoutKey, s_minRequestTimeout, s_maxRequestTimeout, failures) ?? default;
-        this.JoinWindow = DirectorSettings.ReadDuration(configuration, JoinWindowKey, s_minJoinWindow, s_maxJoinWindow, failures) ?? default;
+        this.RequestTimeout = SettingParser.ReadDuration(configuration, RequestTimeoutKey, s_minRequestTimeout, s_maxRequestTimeout, failures) ?? default;
+        this.JoinWindow = SettingParser.ReadDuration(configuration, JoinWindowKey, s_minJoinWindow, s_maxJoinWindow, failures) ?? default;
 
-        if (TryInt(configuration[RedirectLimitKey], out int redirects) && redirects is >= MinRedirectLimit and <= MaxRedirectLimit)
+        if (SettingParser.TryWholeNumber(configuration[RedirectLimitKey], out int redirects) && redirects is >= MinRedirectLimit and <= MaxRedirectLimit)
         {
             this.RedirectLimit = redirects;
         }
@@ -99,7 +99,7 @@ internal sealed class FeedSettings
             failures.Add($"{RedirectLimitKey} is missing or not a whole number from {MinRedirectLimit} to {MaxRedirectLimit}.");
         }
 
-        if (TryInt(configuration[MaxBodyBytesKey], out int bytes) && bytes is >= MinBodyBytes and <= MaxBodyBytesLimit)
+        if (SettingParser.TryWholeNumber(configuration[MaxBodyBytesKey], out int bytes) && bytes is >= MinBodyBytes and <= MaxBodyBytesLimit)
         {
             this.MaxBodyBytes = bytes;
         }
@@ -110,14 +110,4 @@ internal sealed class FeedSettings
 
         return failures;
     }
-
-    /// <summary>Parses an absolute <c>https</c> URL.</summary>
-    /// <param name="text">The text.</param>
-    /// <param name="url">The URL, or null when the text is not one.</param>
-    /// <returns>Whether the text is an absolute <c>https</c> URL.</returns>
-    internal static bool TryHttps(string? text, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? url) =>
-        Uri.TryCreate(text, UriKind.Absolute, out url) && url.Scheme == Uri.UriSchemeHttps;
-
-    private static bool TryInt(string? text, out int value) =>
-        int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
 }

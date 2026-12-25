@@ -44,6 +44,15 @@ public sealed record RobotsDecision(RobotsReply Reply, RobotsCache? GoodRead, Da
 /// </summary>
 public static class RobotsPolicy
 {
+    /// <summary>The path of robots.txt on a host.</summary>
+    public const string RobotsPath = "/robots.txt";
+
+    /// <summary>The failure of a request that is not sent because robots.txt disallows its path or allows no request now.</summary>
+    public const string DisallowedFailure = "robots_disallowed";
+
+    /// <summary>The log warning of a <c>Crawl-delay</c> that is ignored.</summary>
+    public const string InvalidCrawlDelayWarning = "robots.txt gives a Crawl-delay that is not a non-negative number of seconds; it is ignored.";
+
     /// <summary>The pause after the first server error on robots.txt, 12 h (policy value).</summary>
     public static readonly TimeSpan ServerErrorPause = TimeSpan.FromHours(12);
 
@@ -53,6 +62,17 @@ public static class RobotsPolicy
     /// <summary>The highest <c>Crawl-delay</c> obeyed, 24 h (policy value).</summary>
     public static readonly TimeSpan CrawlDelayCap = TimeSpan.FromHours(24);
 
+    /// <summary>The wait between requests under rules: their <c>Crawl-delay</c>, at most <see cref="CrawlDelayCap"/> and at least the floor.</summary>
+    /// <param name="rules">The rules in use, or null when none restrict.</param>
+    /// <param name="floor">The lowest wait, also when the rules give none.</param>
+    /// <returns>The wait.</returns>
+    public static TimeSpan CrawlDelay(RobotsTxt? rules, TimeSpan floor)
+    {
+        TimeSpan delay = rules?.CrawlDelay(UserAgent.ProductToken) ?? floor;
+        delay = delay < CrawlDelayCap ? delay : CrawlDelayCap;
+        return delay > floor ? delay : floor;
+    }
+
     /// <summary>Decides on one robots.txt reply; a request that the hook refused is no reply and is handled by the caller first.</summary>
     /// <param name="reply">The exchange of the robots.txt request.</param>
     /// <param name="goodRead">The stored last good read, or null.</param>
@@ -61,7 +81,7 @@ public static class RobotsPolicy
     /// <returns>The decision.</returns>
     public static RobotsDecision Decide(FetchExchange reply, RobotsCache? goodRead, DateTimeOffset? failedAt, DateTimeOffset now)
     {
-        DateTimeOffset? holdUntil = reply.RetryAfter is { } wait ? now + (wait < RetryAfter.Cap ? wait : RetryAfter.Cap) : null;
+        DateTimeOffset? holdUntil = reply.RetryAfter is { } wait ? now + RetryAfter.Capped(wait) : null;
         switch (Classify(reply))
         {
             case RobotsReply.Rules:
@@ -92,7 +112,7 @@ public static class RobotsPolicy
 
     private static RobotsReply Classify(FetchExchange reply) => reply.Failure is not null ? RobotsReply.Unreachable : reply.Status switch
     {
-        HttpStatusCode.Forbidden or HttpStatusCode.UnavailableForLegalReasons => RobotsReply.Stopped,
+        _ when StopReasons.Of(reply.Status) is not null => RobotsReply.Stopped,
         HttpStatusCode.TooManyRequests => RobotsReply.ServerError,
         _ => (int)reply.Status switch
         {

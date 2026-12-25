@@ -7,6 +7,7 @@ using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Agents.AI.Workflows;
@@ -42,7 +43,7 @@ public sealed class PreparationRunnerTests
         Assert.Empty(reader.RecordsOf("2026-12-15.2"));
     }
 
-    /// <summary>A written outcome puts its programme id on the playout channel, and playout airs that programme: one <c>played</c> record per entry.</summary>
+    /// <summary>A written outcome puts its programme id on the playout channel, and playout airs that programme: a <c>started</c> and a <c>played</c> record per entry.</summary>
     [Fact]
     public async Task RunAsync_WrittenOutcome_IsAiredByPlayoutAsync()
     {
@@ -65,13 +66,14 @@ public sealed class PreparationRunnerTests
             await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(entry.GapAfter));
         }
 
-        await Eventually.HoldsAsync(() => reader.RecordsOf("2026-12-15").Count == order.Entries.Count);
+        await Eventually.HoldsAsync(() => reader.RecordsOf("2026-12-15").Count(r => r.Event == AsRunEvent.Ended) == order.Entries.Count);
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
         IReadOnlyList<AsRunEntry> records = reader.RecordsOf("2026-12-15");
-        Assert.Equal(order.Entries.Select(e => (int?)e.Index), records.Select(r => r.EntryIndex));
-        Assert.All(records, r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+        Assert.Equal(
+            order.Entries.SelectMany(e => new (int?, AsRunEvent, AsRunOutcome?)[] { (e.Index, AsRunEvent.Started, null), (e.Index, AsRunEvent.Ended, AsRunOutcome.Played) }),
+            records.Select(r => (r.EntryIndex, r.Event, r.Outcome)));
     }
 
     /// <summary>The runner holds the gate as <c>preparing</c> from its start, here while the writer call hangs.</summary>
@@ -140,7 +142,7 @@ public sealed class PreparationRunnerTests
         // Arrange
         ExecutorBinding only = throws ? new ThrowingExecutor().BindExecutor() : new SilentExecutor().BindExecutor();
         Microsoft.Agents.AI.Workflows.Workflow broken = new WorkflowBuilder(only).WithOutputFrom(only).Build();
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(broken));
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(_ => broken));
 
         // Act
         ProgrammeOutcome outcome = await rig.RunAsync();
@@ -159,7 +161,7 @@ public sealed class PreparationRunnerTests
     public async Task RunAsync_RunningOrderWithoutWindow_RecordsRunningOrderFailedAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(sp =>
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(sp => _ =>
         {
             ExecutorBinding start = new ReadySegmentExecutor().BindExecutor();
             ExecutorBinding pairs = new OmittedPairsExecutor().BindExecutor();
@@ -194,10 +196,10 @@ public sealed class PreparationRunnerTests
     public async Task RunAsync_PairsResultWithheld_RecordsWorkflowFailedWithoutErrorEventAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(sp =>
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(sp => _ =>
         {
             ExecutorBinding select = Factory<SelectExecutor>(sp).BindExecutor("select");
-            ExecutorBinding news = Factory<NewsExecutor>(sp).BindExecutor("news");
+            ExecutorBinding news = Factory<NewsExecutor>(sp, false).BindExecutor("news");
             ExecutorBinding pairs = new SilentPairsExecutor().BindExecutor();
             ExecutorBinding podcast = new OmittedPodcastExecutor().BindExecutor();
             ExecutorBinding runningOrder = Factory<RunningOrderExecutor>(sp).BindExecutor("running-order");
@@ -255,7 +257,7 @@ public sealed class PreparationRunnerTests
     public async Task RunAsync_PastItsBackstop_IsCancelledAndRecordsPreparationTimeoutAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(Single((id, _) => new HangingExecutor(id))));
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(_ => Single((id, _) => new HangingExecutor(id))));
         List<ProgrammeOutcome> outcomes = [];
 
         // Act
@@ -287,7 +289,7 @@ public sealed class PreparationRunnerTests
     public async Task RunAsync_BackstopFiresWhileLastExecutorFails_RecordsOnlyPreparationTimeoutAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(Single((id, _) => new FailsOnCancelExecutor(id))));
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(_ => Single((id, _) => new FailsOnCancelExecutor(id))));
 
         // Act
         Task<ProgrammeOutcome> run = rig.RunAsync();
@@ -320,7 +322,7 @@ public sealed class PreparationRunnerTests
         // Assert
         Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
         Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
-        Assert.Equal("""{"programme_id":"2026-12-15","starts":1}""", await File.ReadAllTextAsync(Path.Combine(rig.Host.StateRoot, "programmes", "2026-12-15.preparation.json"), TestContext.Current.CancellationToken));
+        Assert.Equal("""{"programme_id":"2026-12-15","starts":1}""", await File.ReadAllTextAsync(rig.CounterPath, TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -400,6 +402,101 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
+    /// A preparation that throws while the host runs on (the start count of the scheduled one cannot be written, the workflow of the
+    /// development one cannot be built) ends its programme: one <c>workflow_failed</c> record, on disk before the programme gate is
+    /// released, and one log line.
+    /// </summary>
+    /// <param name="development">Whether the preparation is a development run.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Prepare_ThrowsWhileTheHostRuns_RecordsWorkflowFailedBeforeTheGateIsReleasedAsync(bool development)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b =>
+        {
+            BlockTheStartCount(b);
+            if (development)
+            {
+                b.Services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(_ => _ => throw new InvalidOperationException("no workflow"));
+            }
+        });
+        string programmeId = development ? "2026-12-15.1" : "2026-12-15";
+        AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
+        TaskCompletionSource<IReadOnlyList<AsRunEntry>> atRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Services.GetRequiredService<ProgrammeGate>().OnHolderChanged(holder =>
+        {
+            // The gate gives this notice inside its release.
+            if (holder is null)
+            {
+                atRelease.TrySetResult(reader.RecordsOf(programmeId));
+            }
+        });
+
+        // Act
+        if (development)
+        {
+            using HttpResponseMessage response = await rig.Host.PostAsync(Route);
+        }
+        else
+        {
+            await rig.PrepareScheduledAsync();
+            Assert.True(atRelease.Task.IsCompleted, "The gate was released with no notice.");
+        }
+
+        AsRunEntry record = Assert.Single(await atRelease.Task.WaitAsync(TestContext.Current.CancellationToken));
+
+        // Assert
+        Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.WorkflowFailed), (record.Kind, record.Outcome, record.Reason));
+        Assert.Equal(development ? ProgrammeRig.Now : ProgrammeRig.Window().StartAt, record.ScheduledAt);
+        Assert.Single(reader.RecordsOf(programmeId));
+        Assert.Single(rig.Host.Logs.Messages, m => m.StartsWith($"Preparation of {programmeId} failed.", StringComparison.Ordinal));
+    }
+
+    /// <summary>Mute kept on across a restart ends with the programme whose preparation then throws.</summary>
+    [Fact]
+    public async Task PrepareScheduledAsync_ThrowsWithMuteOn_EndsMuteAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b =>
+        {
+            BlockTheStartCount(b);
+            string playout = Path.Combine(b.Configuration[HostSettings.StateRootKey]!, "playout");
+            Directory.CreateDirectory(playout);
+            File.WriteAllText(Path.Combine(playout, "mute.json"), """{"on":true,"programme_id":"2026-12-15","changed_at":"2026-12-15T06:40:00+00:00"}""");
+        });
+        MuteControl mute = rig.Services.GetRequiredService<MuteControl>();
+        bool onBefore = mute.State.On;
+
+        // Act
+        await rig.PrepareScheduledAsync();
+        await mute.WaitForGateWorkAsync();
+
+        // Assert
+        Assert.True(onBefore);
+        Assert.False(mute.State.On);
+    }
+
+    /// <summary>A scheduled preparation that the host stop ends writes no record, while the token of its caller is not cancelled.</summary>
+    [Fact]
+    public async Task PrepareScheduledAsync_HostStops_ThrowsAndWritesNoRecordAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        rig.Model.Script(ModelStep.Hang);
+        Task preparation = rig.PrepareScheduledAsync();
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.Host.StopAsync();
+
+        // Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preparation.WaitAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+    }
+
+    /// <summary>
     /// The host stop waits for a triggered run's task. An executor that, once cancelled, blocks until the test releases it keeps
     /// the host stop and the runner's own stop from completing; after the release the stop completes. The run cannot end before the
     /// release, so a stop that is complete before it did not wait for the run.
@@ -411,7 +508,7 @@ public sealed class PreparationRunnerTests
         TaskCompletionSource cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(Single((id, _) => new BlockingExecutor(id, started, cancelled, release))));
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(_ => Single((id, _) => new BlockingExecutor(id, started, cancelled, release))));
         using HttpResponseMessage response = await rig.Host.PostAsync(Route);
         await started.Task.WaitAsync(TestContext.Current.CancellationToken);
         PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
@@ -432,8 +529,8 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// Barrier never releases, hanging branch: with the edges of the programme workflow and a podcast branch that never answers, the run
-    /// ends at the backstop, <c>preparation_timeout</c>, writes no running order and has cancelled the branch.
+    /// Slots never fill, hanging branch: with the edges that a ready news result takes in the programme workflow and a podcast branch
+    /// that never answers, the run ends at the backstop, <c>preparation_timeout</c>, writes no running order and has cancelled the branch.
     /// </summary>
     [Fact]
     public async Task RunAsync_PodcastBranchHangs_EndsAtTheBackstopWithPreparationTimeoutAsync()
@@ -441,7 +538,7 @@ public sealed class PreparationRunnerTests
         // Arrange
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(sp => ProgrammeEdges(sp, new HangingPodcastExecutor(started, cancelled).BindExecutor())));
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(sp => _ => ProgrammeEdges(sp, new HangingPodcastExecutor(started, cancelled).BindExecutor())));
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."));
         Task<ProgrammeOutcome> run = rig.RunAsync();
@@ -462,14 +559,14 @@ public sealed class PreparationRunnerTests
     }
 
     /// <summary>
-    /// Barrier never releases, silent branch: with the edges of the programme workflow and a podcast branch that returns without sending,
-    /// the run ends idle at once, <c>workflow_failed</c>, without the backstop, and writes no running order.
+    /// Slots never fill, silent branch: with the edges that a ready news result takes in the programme workflow and a podcast branch
+    /// that returns without sending, the run ends idle at once, <c>workflow_failed</c>, without the backstop, and writes no running order.
     /// </summary>
     [Fact]
     public async Task RunAsync_PodcastBranchReturnsWithoutSending_EndsIdleWithWorkflowFailedAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton(sp => ProgrammeEdges(sp, new SilentPodcastExecutor().BindExecutor())));
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(sp => _ => ProgrammeEdges(sp, new SilentPodcastExecutor().BindExecutor())));
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."));
 
@@ -483,6 +580,10 @@ public sealed class PreparationRunnerTests
         Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
     }
 
+    /// <summary>Puts a folder at the path of the day's start count before the host starts, so the count cannot be written.</summary>
+    private static void BlockTheStartCount(WebApplicationBuilder builder) =>
+        Directory.CreateDirectory(Path.Combine(builder.Configuration[HostSettings.StateRootKey]!, "programmes", "2026-12-15.preparation.json"));
+
     /// <summary>A workflow of one executor, bound by a factory so that it can run more than once.</summary>
     private static Microsoft.Agents.AI.Workflows.Workflow Single<T>(Func<string, string, T> create)
         where T : Executor
@@ -492,22 +593,26 @@ public sealed class PreparationRunnerTests
         return new WorkflowBuilder(only).WithOutputFrom(only).Build();
     }
 
-    private static Func<string, string, ValueTask<T>> Factory<T>(IServiceProvider services)
+    private static Func<string, string, ValueTask<T>> Factory<T>(IServiceProvider services, params object[] arguments)
         where T : Executor =>
-        (id, _) => ValueTask.FromResult(ActivatorUtilities.CreateInstance<T>(services, id));
+        (id, _) => ValueTask.FromResult(ActivatorUtilities.CreateInstance<T>(services, [id, .. arguments]));
 
-    /// <summary>The edges of the programme workflow with the given podcast branch: fan-out from news, news to running order, a barrier from both branches.</summary>
+    /// <summary>
+    /// The edges that a ready news result takes in the programme workflow, with the given podcast branch: fan-out from news; news and
+    /// both branches to the running order.
+    /// </summary>
     private static Microsoft.Agents.AI.Workflows.Workflow ProgrammeEdges(IServiceProvider services, ExecutorBinding podcast)
     {
         ExecutorBinding select = Factory<SelectExecutor>(services).BindExecutor("select");
-        ExecutorBinding news = Factory<NewsExecutor>(services).BindExecutor("news");
+        ExecutorBinding news = Factory<NewsExecutor>(services, false).BindExecutor("news");
         ExecutorBinding pairs = new OmittedPairsExecutor().BindExecutor();
         ExecutorBinding runningOrder = Factory<RunningOrderExecutor>(services).BindExecutor("running-order");
         return new WorkflowBuilder(select)
             .AddEdge(select, news)
             .AddFanOutEdge(news, [pairs, podcast])
             .AddEdge(news, runningOrder)
-            .AddFanInBarrierEdge([pairs, podcast], runningOrder)
+            .AddEdge(pairs, runningOrder)
+            .AddEdge(podcast, runningOrder)
             .WithOutputFrom(runningOrder)
             .Build();
     }

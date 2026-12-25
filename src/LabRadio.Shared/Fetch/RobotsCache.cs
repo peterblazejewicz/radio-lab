@@ -24,4 +24,8 @@ public sealed record RobotsCache(DateTimeOffset FetchedAt, RobotsStatus Status, 
 {
     /// <summary>The age at which robots.txt is read again, 24 h (policy value).</summary>
     public static readonly TimeSpan ReadAge = TimeSpan.FromHours(24);
+
+    /// <summary>The rules of this read.</summary>
+    /// <returns>The rules of a body, or null for a read that restricts nothing.</returns>
+    public RobotsTxt? Rules() => this.Status == RobotsStatus.Rules ? RobotsTxt.Parse(this.Body ?? string.Empty) : null;
 }

@@ -10,7 +10,7 @@ namespace LabRadio.Tests.Support;
 internal static class HostTestConfig
 {
     public const string ControlToken = "unit-test-control-token-0123456789-abcdef";
-    public const string OtlpHeaders = "x-otlp-api-key=test-key";
+    public const string OtlpHeaders = HostSettings.OtlpApiKeyHeader + "=test-key";
 
     /// <summary>A complete, valid set of the shared settings; the state root is an existing temporary folder.</summary>
     public static Dictionary<string, string?> Valid(string stateRoot, int port = 18080) => new()

@@ -23,7 +23,7 @@ public sealed class FetchLimitsTests
     [InlineData(6, "Failed", 6)]
     [InlineData(5, "Fetched", 6)]
     [InlineData(0, "Fetched", 1)]
-    public async Task FetchFeedAsync_RedirectChain_IsRefusedOverTheLimitAsync(int redirects, string expected, int feedRequests)
+    public async Task FetchNewsFeedAsync_RedirectChain_IsRefusedOverTheLimitAsync(int redirects, string expected, int feedRequests)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[RedirectLimitKey] = "5");
@@ -38,7 +38,7 @@ public sealed class FetchLimitsTests
         rig.Server.Script(from, FeedAnswer.Feed());
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(expected, fetch.Kind.ToString());
@@ -54,7 +54,7 @@ public sealed class FetchLimitsTests
     [Theory]
     [InlineData(false, "redirect_limit")]
     [InlineData(true, "body_too_large")]
-    public async Task FetchFeedAsync_OverALimit_StoresTheSenderCodeAsync(bool overCap, string expected)
+    public async Task FetchNewsFeedAsync_OverALimit_StoresTheSenderCodeAsync(bool overCap, string expected)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values =>
@@ -65,7 +65,7 @@ public sealed class FetchLimitsTests
         rig.Server.Script(Feed, overCap ? new FeedAnswer(Body: FeedBodies.OfSize(MaxBodyBytes + 1), Gzip: true) : FeedAnswer.Redirect(RedirectHop));
 
         // Act
-        await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(expected, (await rig.StateAsync()).LastOutcome);
@@ -73,14 +73,14 @@ public sealed class FetchLimitsTests
 
     /// <summary>A limit of 0 refuses the first redirect.</summary>
     [Fact]
-    public async Task FetchFeedAsync_RedirectWithLimitZero_IsRefusedAsync()
+    public async Task FetchNewsFeedAsync_RedirectWithLimitZero_IsRefusedAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[RedirectLimitKey] = "0");
         rig.Server.Script(Feed, FeedAnswer.Redirect(RedirectHop));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Failed, fetch.Kind);
@@ -91,14 +91,14 @@ public sealed class FetchLimitsTests
     [Theory]
     [InlineData(MaxBodyBytes + 1, "Failed")]
     [InlineData(MaxBodyBytes, "Fetched")]
-    public async Task FetchFeedAsync_BodySize_IsRejectedOverTheCapAsync(int bytes, string expected)
+    public async Task FetchNewsFeedAsync_BodySize_IsRejectedOverTheCapAsync(int bytes, string expected)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[MaxBodyBytesKey] = "524288");
         rig.Server.Script(Feed, new FeedAnswer(Body: FeedBodies.OfSize(bytes), Gzip: true));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(expected, fetch.Kind.ToString());
@@ -106,14 +106,14 @@ public sealed class FetchLimitsTests
 
     /// <summary>A robots.txt body over the cap counts as unreachable: no feed request.</summary>
     [Fact]
-    public async Task FetchFeedAsync_RobotsOverTheCap_SendsNoFeedRequestAsync()
+    public async Task FetchNewsFeedAsync_RobotsOverTheCap_SendsNoFeedRequestAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[MaxBodyBytesKey] = "524288");
         rig.Server.Script(Robots, FeedAnswer.Text(FakeFeedServer.AllowAll + "#" + new string('x', MaxBodyBytes)));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Disallowed, fetch.Kind);
@@ -125,13 +125,13 @@ public sealed class FetchLimitsTests
     /// the failure. The first 20 s timer is the robots.txt request, the second the feed request.
     /// </summary>
     [Fact]
-    public async Task FetchFeedAsync_BodyStalls_FailsAfterTheRequestTimeoutAsync()
+    public async Task FetchNewsFeedAsync_BodyStalls_FailsAfterTheRequestTimeoutAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[RequestTimeoutKey] = "00:00:20");
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Server.Script(Feed, FeedAnswer.Feed() with { HoldBody = release.Task });
-        Task<FeedFetch> fetch = rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        Task<FeedFetch> fetch = rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Act
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
@@ -142,6 +142,7 @@ public sealed class FetchLimitsTests
         // Assert
         Assert.Equal(FeedFetchKind.Failed, result.Kind);
         Assert.Equal(FeedRig.Start.AddSeconds(20).AddMinutes(360), result.NextFetchAt);
+        Assert.Equal("transport_error", (await rig.StateAsync()).LastOutcome);
     }
 
     /// <summary>
@@ -149,13 +150,13 @@ public sealed class FetchLimitsTests
     /// doubles from the failure. The first 20 s timer is the robots.txt request, the second the feed request.
     /// </summary>
     [Fact]
-    public async Task FetchFeedAsync_HeadersNeverArrive_FailsAfterTheRequestTimeoutAsync()
+    public async Task FetchNewsFeedAsync_HeadersNeverArrive_FailsAfterTheRequestTimeoutAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[RequestTimeoutKey] = "00:00:20");
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Server.Script(Feed, FeedAnswer.Feed() with { Hold = release.Task });
-        Task<FeedFetch> fetch = rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        Task<FeedFetch> fetch = rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Act
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
@@ -166,5 +167,6 @@ public sealed class FetchLimitsTests
         // Assert
         Assert.Equal(FeedFetchKind.Failed, result.Kind);
         Assert.Equal(FeedRig.Start.AddSeconds(20).AddMinutes(360), result.NextFetchAt);
+        Assert.Equal("transport_error", (await rig.StateAsync()).LastOutcome);
     }
 }

@@ -80,7 +80,7 @@ internal sealed class PlayoutRig : IDisposable
     /// <summary>Gets the error lines of the mute control and of its file.</summary>
     public ListLoggerProvider Errors { get; } = new(LogLevel.Error);
 
-    /// <summary>Gets the state root folder (deleted on dispose).</summary>
+    /// <summary>Gets the state root folder (deleted on dispose by the rig that owns it).</summary>
     public string StateRoot { get; }
 
     /// <summary>Gets the fake clock.</summary>
@@ -127,6 +127,15 @@ internal sealed class PlayoutRig : IDisposable
     /// <returns>The rig after the restart.</returns>
     public PlayoutRig Restart(DateTimeOffset now) =>
         new(this.StateRoot, new TrackingTimeProvider(now), this._director, this._playout, runner: null, ownsStateRoot: false);
+
+    /// <summary>
+    /// Creates a rig as <see cref="Restart"/> does, over a copy of the state root as it is on disk now, so this rig's session, held in
+    /// a play for example, cannot write into the root of the new one; the new rig owns the copy.
+    /// </summary>
+    /// <param name="now">The fake time of the restart.</param>
+    /// <returns>The rig after the restart.</returns>
+    public PlayoutRig RestartOnCopy(DateTimeOffset now) =>
+        new(StateRootCopy.Create(this.StateRoot), new TrackingTimeProvider(now), this._director, this._playout, runner: null, ownsStateRoot: true);
 
     /// <summary>
     /// The standard running order: the ident (unit 0); the date line, the attribution and the first item (unit 1); two further
@@ -176,6 +185,27 @@ internal sealed class PlayoutRig : IDisposable
                 Entry(6, 3, EntryKind.SignOff, 3, 0, -6),
             ]);
 
+    /// <summary>
+    /// A running order whose only content is a podcast unit: the ident (unit 0, 3 s); the link and the episode (unit 1:
+    /// <paramref name="linkSeconds"/> and <paramref name="episodeSeconds"/>); the sign-off (unit 2, 3 s). Every gap 0.5 s except 0 on
+    /// the last entry.
+    /// </summary>
+    /// <param name="hardOutAt">The hard out.</param>
+    /// <param name="linkSeconds">The length of the link.</param>
+    /// <param name="episodeSeconds">The length of the episode.</param>
+    /// <returns>The running order.</returns>
+    public static RunningOrder LinkAndEpisode(DateTimeOffset hardOutAt, double linkSeconds, double episodeSeconds) =>
+        new(
+            ProgrammeId,
+            StartAt,
+            hardOutAt,
+            [
+                Entry(0, 0, EntryKind.Ident, 3, 0.5),
+                Entry(1, 1, EntryKind.Link, linkSeconds, 0.5),
+                Entry(2, 1, EntryKind.Episode, episodeSeconds, 0.5),
+                Entry(3, 2, EntryKind.SignOff, 3, 0),
+            ]);
+
     /// <summary>One running-order entry; its audio key is its index digit 64 times.</summary>
     /// <param name="index">The index.</param>
     /// <param name="unit">The unit.</param>
@@ -207,16 +237,31 @@ internal sealed class PlayoutRig : IDisposable
     /// <returns>A task that completes when the file is written.</returns>
     public Task WriteAsync(RunningOrder order) => new RunningOrderStore(this.Paths).WriteAsync(order, TestContext.Current.CancellationToken);
 
+    /// <summary>Writes a running-order file that is not JSON.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>A task that completes when the file is written.</returns>
+    public async Task WriteUnreadableOrderAsync(string programmeId = ProgrammeId)
+    {
+        await this.WriteAsync(Order(StartAt + TimeSpan.FromHours(1)) with { ProgrammeId = programmeId }).ConfigureAwait(false);
+        await File.WriteAllTextAsync(this.Paths.RunningOrder(programmeId), "not json", TestContext.Current.CancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Airs one programme through the playout service, advancing each timer that playout creates.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>The due times of the timers that playout waited on, in order.</returns>
     public Task<IReadOnlyList<TimeSpan>> AirAsync(string programmeId = ProgrammeId) =>
         this.Time.AdvanceTimersUntilAsync(this.Service.AirAsync(programmeId, TestContext.Current.CancellationToken));
 
-    /// <summary>Gets the as-run records of a programme.</summary>
+    /// <summary>Gets the <c>ended</c> records of a programme.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>The records, in file order.</returns>
-    public IReadOnlyList<AsRunEntry> Records(string programmeId = ProgrammeId) => this.Reader.RecordsOf(programmeId);
+    public IReadOnlyList<AsRunEntry> Records(string programmeId = ProgrammeId) =>
+        [.. this.AllRecords(programmeId).Where(r => r.Event == AsRunEvent.Ended)];
+
+    /// <summary>Gets every as-run record of a programme, whatever its event.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The records, in file order.</returns>
+    public IReadOnlyList<AsRunEntry> AllRecords(string programmeId = ProgrammeId) => this.Reader.RecordsOf(programmeId);
 
     /// <inheritdoc/>
     public void Dispose()

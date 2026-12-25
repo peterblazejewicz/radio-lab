@@ -94,4 +94,18 @@ public sealed class StateRootPathsTests
         // Assert
         Assert.Equal(("playout/mute.json", "programmes/2026-12-15.segments.json", "keys"), relative);
     }
+
+    /// <summary>The checkpoints of a programme lie in a folder of their own, named by the programme id.</summary>
+    [Fact]
+    public void ProgrammeCheckpoints_ProgrammeId_IsAFolderUnderCheckpoints()
+    {
+        // Arrange
+        StateRootPaths paths = new(Path.Combine(Path.GetTempPath(), "labradio-state-root"));
+
+        // Act
+        (string All, string One) relative = (paths.Relative(paths.Checkpoints), paths.Relative(paths.ProgrammeCheckpoints("2026-12-15")));
+
+        // Assert
+        Assert.Equal(("checkpoints", "checkpoints/2026-12-15"), relative);
+    }
 }

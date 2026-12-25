@@ -78,7 +78,7 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>
     /// The exchange; before any enclosure request a refusal of the cap, or a failure of <see cref="FetchEtiquette.HostStoppedFailure"/>,
-    /// <see cref="FetchEtiquette.HostHeldFailure"/> or <see cref="FetchEtiquette.RobotsDisallowedFailure"/>.
+    /// <see cref="FetchEtiquette.HostHeldFailure"/> or <see cref="RobotsPolicy.DisallowedFailure"/>.
     /// </returns>
     public async Task<FetchExchange> DownloadEnclosureAsync(
         Uri url,
@@ -113,7 +113,7 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
                 return refusal;
             }
 
-            if (exchange.Failure is nameof(OperationCanceledException) or nameof(TaskCanceledException))
+            if (exchange.FailureKind == FetchFailureKind.Timeout)
             {
                 throw new OperationCanceledException("The enclosure request was cancelled by no token of the caller.");
             }
@@ -139,7 +139,7 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
                 }
                 else if (host.Rules?.IsAllowed(UserAgent.ProductToken, next.PathAndQuery) == false)
                 {
-                    refusal = FetchExchange.Fail(FetchEtiquette.RobotsDisallowedFailure);
+                    refusal = FetchExchange.Fail(RobotsPolicy.DisallowedFailure);
                     return false;
                 }
 

@@ -225,7 +225,7 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
             return;
         }
 
-        foreach (string part in Directory.EnumerateFiles(paths.Episodes, "*" + StateRootPaths.PartExtension))
+        foreach (string part in Directory.EnumerateFiles(paths.Episodes, "*" + StateRootLayout.PartExtension))
         {
             File.Delete(part);
         }

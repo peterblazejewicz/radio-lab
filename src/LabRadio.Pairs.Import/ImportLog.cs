@@ -83,6 +83,9 @@ internal sealed record ClipRecord(
 /// <param name="time">The clock of the record times.</param>
 internal sealed class ImportLog(string path, TimeProvider time)
 {
+    /// <summary>The event name of the record of one clip.</summary>
+    public const string ClipEvent = "clip";
+
     /// <summary>The result of a clip whose WAV entered the pool.</summary>
     public const string Stored = "stored";
 
@@ -132,7 +135,7 @@ internal sealed class ImportLog(string path, TimeProvider time)
     /// <summary>Appends <c>clip</c>.</summary>
     /// <param name="record">The record; its event and time are set here.</param>
     /// <returns>A task that completes when the line is on disk.</returns>
-    public Task ClipAsync(ClipRecord record) => this.AppendAsync(record with { Event = "clip", At = time.GetUtcNow() });
+    public Task ClipAsync(ClipRecord record) => this.AppendAsync(record with { Event = ClipEvent, At = time.GetUtcNow() });
 
     /// <summary>Appends <c>run_ended</c>.</summary>
     /// <param name="counts">The counts of the run.</param>

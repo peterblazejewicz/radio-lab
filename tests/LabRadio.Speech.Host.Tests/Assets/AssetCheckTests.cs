@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.Speech.Host.Assets;
+using LabRadio.Speech.Host.Storage;
 
 namespace LabRadio.Speech.Host.Tests.Assets;
 
@@ -126,6 +127,22 @@ public sealed class AssetCheckTests : IDisposable
         Assert.Equal(expected, actual);
     }
 
+    /// <summary>The synthesis profile takes the model, voices and token hashes from the files of these names.</summary>
+    [Fact]
+    public void SynthesisProfile_From_TakesEachHashFromItsFile()
+    {
+        // Arrange
+        AssetManifest manifest = this.Manifest();
+
+        // Act
+        SynthesisProfile profile = SynthesisProfile.From(manifest, "1.6.1", 0, 1.0);
+
+        // Assert
+        Assert.Equal(
+            (this.ModelHash("model.onnx"), this.ModelHash("voices.bin"), this.ModelHash("tokens.txt")),
+            (profile.ModelSha256, profile.VoicesSha256, profile.TokensSha256));
+    }
+
     /// <summary>The embedded manifest is the tracked one: four model files and a tree hash, all pinned.</summary>
     [Fact]
     public void LoadEmbedded_EmbeddedManifest_HoldsPinnedModelFilesAndTree()
@@ -148,6 +165,8 @@ public sealed class AssetCheckTests : IDisposable
     private static string Sha256Hex(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
 
     private string FileHash(string relative) => Sha256Hex(File.ReadAllBytes(Path.Combine(this._espeakDir, relative)));
+
+    private string ModelHash(string name) => Sha256Hex(File.ReadAllBytes(Path.Combine(this._modelDir, name)));
 
     private AssetManifest Manifest()
     {

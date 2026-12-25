@@ -25,7 +25,7 @@ public sealed class FetchEtiquetteRobotsTests
 
     /// <summary>A 404 means no robots.txt: the feed is fetched, the 404 is the new good read and the failure time is cleared.</summary>
     [Fact]
-    public async Task FetchFeedAsync_Robots404_FetchesWithNoRestrictionsAsync()
+    public async Task FetchNewsFeedAsync_Robots404_FetchesWithNoRestrictionsAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
@@ -33,7 +33,7 @@ public sealed class FetchEtiquetteRobotsTests
         rig.Server.Script(Robots, FeedAnswer.Status(404));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Fetched, fetch.Kind);
@@ -47,7 +47,7 @@ public sealed class FetchEtiquetteRobotsTests
 
     /// <summary>A 429 starts the 12 h pause: up to its last minute each attempt sends robots.txt alone, with a good read stored, and the failure time stays the first one.</summary>
     [Fact]
-    public async Task FetchFeedAsync_Robots429WithinThePause_SendsOnlyRobotsAsync()
+    public async Task FetchNewsFeedAsync_Robots429WithinThePause_SendsOnlyRobotsAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
@@ -55,11 +55,11 @@ public sealed class FetchEtiquetteRobotsTests
         await SeedAsync(rig, goodRead, failedAt: null);
         rig.Server.Script(Robots, FeedAnswer.Status(429), FeedAnswer.Status(429));
         FetchEtiquette etiquette = rig.Etiquette();
-        FeedFetch first = await etiquette.FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch first = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         rig.Time.SetUtcNow(s_start.AddHours(12).AddMinutes(-1));
 
         // Act
-        FeedFetch second = await etiquette.FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch second = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Disallowed, first.Kind);
@@ -73,7 +73,7 @@ public sealed class FetchEtiquetteRobotsTests
 
     /// <summary>A 503 starts the 12 h pause: up to its last minute each attempt sends robots.txt alone, with a good read stored.</summary>
     [Fact]
-    public async Task FetchFeedAsync_Robots5xxWithinThePause_SendsOnlyRobotsAsync()
+    public async Task FetchNewsFeedAsync_Robots5xxWithinThePause_SendsOnlyRobotsAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
@@ -81,11 +81,11 @@ public sealed class FetchEtiquetteRobotsTests
         await SeedAsync(rig, goodRead, failedAt: null);
         rig.Server.Script(Robots, FeedAnswer.Status(503), FeedAnswer.Status(503));
         FetchEtiquette etiquette = rig.Etiquette();
-        FeedFetch first = await etiquette.FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch first = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         rig.Time.SetUtcNow(s_start.AddHours(12).AddMinutes(-1));
 
         // Act
-        FeedFetch second = await etiquette.FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch second = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Disallowed, first.Kind);
@@ -105,7 +105,7 @@ public sealed class FetchEtiquetteRobotsTests
     [Theory]
     [InlineData(1, "2026-12-14T06:00:00.0000000+00:00")]
     [InlineData(30, "2026-11-15T06:00:00.0000000+00:00")]
-    public async Task FetchFeedAsync_Robots5xxAfterThePauseWithRecentGoodRead_FetchesUnderStoredRulesAndAsksForReviewAsync(int goodReadAgeDays, string goodReadAt)
+    public async Task FetchNewsFeedAsync_Robots5xxAfterThePauseWithRecentGoodRead_FetchesUnderStoredRulesAndAsksForReviewAsync(int goodReadAgeDays, string goodReadAt)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
@@ -114,7 +114,7 @@ public sealed class FetchEtiquetteRobotsTests
         rig.Server.Script(Robots, FeedAnswer.Status(503));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Fetched, fetch.Kind);
@@ -130,7 +130,7 @@ public sealed class FetchEtiquetteRobotsTests
     [Theory]
     [InlineData(721)]
     [InlineData(null)]
-    public async Task FetchFeedAsync_Robots5xxAfterThePauseWithoutRecentGoodRead_SendsOnlyRobotsAsync(int? goodReadAgeHours)
+    public async Task FetchNewsFeedAsync_Robots5xxAfterThePauseWithoutRecentGoodRead_SendsOnlyRobotsAsync(int? goodReadAgeHours)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
@@ -139,7 +139,7 @@ public sealed class FetchEtiquetteRobotsTests
         rig.Server.Script(Robots, FeedAnswer.Status(503));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Disallowed, fetch.Kind);
@@ -149,7 +149,7 @@ public sealed class FetchEtiquetteRobotsTests
 
     /// <summary>A network error on robots.txt sends robots.txt alone although a good read is stored; the good read stays and no failure time starts.</summary>
     [Fact]
-    public async Task FetchFeedAsync_RobotsNetworkError_SendsOnlyRobotsAsync()
+    public async Task FetchNewsFeedAsync_RobotsNetworkError_SendsOnlyRobotsAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
@@ -158,7 +158,7 @@ public sealed class FetchEtiquetteRobotsTests
         rig.Server.Script(Robots, new FeedAnswer(Abort: true));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Disallowed, fetch.Kind);
@@ -171,7 +171,7 @@ public sealed class FetchEtiquetteRobotsTests
 
     /// <summary>A robots.txt request that ends at the request timeout sends robots.txt alone although a good read is stored; the good read stays.</summary>
     [Fact]
-    public async Task FetchFeedAsync_RobotsTimeout_SendsOnlyRobotsAsync()
+    public async Task FetchNewsFeedAsync_RobotsTimeout_SendsOnlyRobotsAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[RequestTimeoutKey] = "00:00:20");
@@ -179,7 +179,7 @@ public sealed class FetchEtiquetteRobotsTests
         await SeedAsync(rig, goodRead, failedAt: null);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Server.Script(Robots, FeedAnswer.Text(FakeFeedServer.AllowAll) with { Hold = release.Task });
-        Task<FeedFetch> attempt = rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        Task<FeedFetch> attempt = rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         await rig.Server.WaitForRequestsAsync(1);
 
         // Act
@@ -200,20 +200,20 @@ public sealed class FetchEtiquetteRobotsTests
     /// 12 h a new instance fetches under the good read.
     /// </summary>
     [Fact]
-    public async Task FetchFeedAsync_RestartAfterServerError_KeepsTheFailureTimeAndTheGoodReadAsync()
+    public async Task FetchNewsFeedAsync_RestartAfterServerError_KeepsTheFailureTimeAndTheGoodReadAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
-        FeedFetch good = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch good = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         rig.Server.Script(Robots, FeedAnswer.Status(503), FeedAnswer.Status(503), FeedAnswer.Status(503));
         rig.Time.SetUtcNow(s_start.AddHours(24));
-        FeedFetch failed = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch failed = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         rig.Time.SetUtcNow(s_start.AddHours(33));
 
         // Act
-        FeedFetch paused = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch paused = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         rig.Time.SetUtcNow(s_start.AddHours(36));
-        FeedFetch stored = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch stored = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Fetched, good.Kind);
@@ -228,16 +228,16 @@ public sealed class FetchEtiquetteRobotsTests
 
     /// <summary>A 403 on robots.txt stops the source: no feed request, and none after a restart two days later.</summary>
     [Fact]
-    public async Task FetchFeedAsync_Robots403_StopsTheSourceAsync()
+    public async Task FetchNewsFeedAsync_Robots403_StopsTheSourceAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
         rig.Server.Script(Robots, FeedAnswer.Status(403));
-        FeedFetch first = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch first = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         rig.Time.Advance(TimeSpan.FromDays(2));
 
         // Act
-        FeedFetch afterRestart = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch afterRestart = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Stopped, first.Kind);
@@ -248,16 +248,16 @@ public sealed class FetchEtiquetteRobotsTests
 
     /// <summary>A 451 on robots.txt stops the source: no feed request, and none after a restart two days later.</summary>
     [Fact]
-    public async Task FetchFeedAsync_Robots451_StopsTheSourceAsync()
+    public async Task FetchNewsFeedAsync_Robots451_StopsTheSourceAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
         rig.Server.Script(Robots, FeedAnswer.Status(451));
-        FeedFetch first = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch first = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         rig.Time.Advance(TimeSpan.FromDays(2));
 
         // Act
-        FeedFetch afterRestart = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch afterRestart = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Stopped, first.Kind);
@@ -271,21 +271,21 @@ public sealed class FetchEtiquetteRobotsTests
     /// one minute before it the feed is not due; at its end robots.txt is read again.
     /// </summary>
     [Fact]
-    public async Task FetchFeedAsync_Robots429WithRetryAfterPastThePause_SendsNothingBeforeItsEndAsync()
+    public async Task FetchNewsFeedAsync_Robots429WithRetryAfterPastThePause_SendsNothingBeforeItsEndAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
         await SeedAsync(rig, new RobotsCache(s_start.AddDays(-2), RobotsStatus.Rules, FakeFeedServer.AllowAll), failedAt: null);
         rig.Server.Script(Robots, FeedAnswer.Status(429) with { RetryAfter = "64800" });
         FetchEtiquette etiquette = rig.Etiquette();
-        FeedFetch held = await etiquette.FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch held = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         rig.Time.SetUtcNow(s_start.AddHours(18).AddMinutes(-1));
 
         // Act
-        FeedFetch early = await etiquette.FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch early = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         int requestsBeforeTheEnd = rig.Server.Requests.Count;
         rig.Time.SetUtcNow(s_start.AddHours(18));
-        FeedFetch atTheEnd = await etiquette.FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch atTheEnd = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Disallowed, held.Kind);
@@ -301,16 +301,16 @@ public sealed class FetchEtiquetteRobotsTests
     /// hold still waits the <c>Crawl-delay</c> from the robots.txt request: one second before its end no feed request is sent.
     /// </summary>
     [Fact]
-    public async Task FetchFeedAsync_RobotsHoldShorterThanCrawlDelay_SpacesTheFeedRequestFromRobotsAsync()
+    public async Task FetchNewsFeedAsync_RobotsHoldShorterThanCrawlDelay_SpacesTheFeedRequestFromRobotsAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
         const string Body = "User-agent: *\nCrawl-delay: 86400\nAllow: /\n";
         rig.Server.Script(Robots, FeedAnswer.Text(Body) with { RetryAfter = "10800" });
         FetchEtiquette etiquette = rig.Etiquette();
-        FeedFetch held = await etiquette.FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch held = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         rig.Time.SetUtcNow(s_start.AddHours(3));
-        Task<FeedFetch> attempt = etiquette.FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        Task<FeedFetch> attempt = etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         Task spacing = rig.Time.WaitForTimerAsync(TimeSpan.FromHours(21), TestContext.Current.CancellationToken);
 
         // Act
@@ -334,13 +334,13 @@ public sealed class FetchEtiquetteRobotsTests
     /// time and the hold count from the reply, not from the start of the attempt.
     /// </summary>
     [Fact]
-    public async Task FetchFeedAsync_RobotsReplyAfterTheSpacingWait_CountsTheHoldFromTheReplyAsync()
+    public async Task FetchNewsFeedAsync_RobotsReplyAfterTheSpacingWait_CountsTheHoldFromTheReplyAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
         await SeedAsync(rig, new RobotsCache(s_start.AddDays(-2), RobotsStatus.Rules, FakeFeedServer.AllowAll), failedAt: null, nextRequestAt: s_start.AddHours(3));
         rig.Server.Script(Robots, FeedAnswer.Status(429) with { RetryAfter = "36000" });
-        Task<FeedFetch> attempt = rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        Task<FeedFetch> attempt = rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
         await rig.Time.WaitForTimerAsync(TimeSpan.FromHours(3), TestContext.Current.CancellationToken);
 
         // Act
@@ -360,7 +360,7 @@ public sealed class FetchEtiquetteRobotsTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task FetchFeedAsync_RobotsRedirectOffTheHostOrOverTheLimit_SendsOnlyRobotsAsync(bool otherHost)
+    public async Task FetchNewsFeedAsync_RobotsRedirectOffTheHostOrOverTheLimit_SendsOnlyRobotsAsync(bool otherHost)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[RedirectLimitKey] = otherHost ? "5" : "0");
@@ -370,7 +370,7 @@ public sealed class FetchEtiquetteRobotsTests
         rig.Server.Script(Robots, FeedAnswer.Redirect(target));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Disallowed, fetch.Kind);
@@ -380,7 +380,7 @@ public sealed class FetchEtiquetteRobotsTests
 
     /// <summary>A 204 with an empty body is a read with no restrictions: the feed is fetched although the stored read disallowed it.</summary>
     [Fact]
-    public async Task FetchFeedAsync_Robots204EmptyBody_FetchesWithNoRestrictionsAsync()
+    public async Task FetchNewsFeedAsync_Robots204EmptyBody_FetchesWithNoRestrictionsAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
@@ -388,7 +388,7 @@ public sealed class FetchEtiquetteRobotsTests
         rig.Server.Script(Robots, FeedAnswer.Status(204));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Fetched, fetch.Kind);
@@ -398,7 +398,7 @@ public sealed class FetchEtiquetteRobotsTests
 
     /// <summary>A robots.txt body over the size cap sends robots.txt alone although a good read is stored; the good read stays.</summary>
     [Fact]
-    public async Task FetchFeedAsync_RobotsBodyOverTheCap_SendsOnlyRobotsAsync()
+    public async Task FetchNewsFeedAsync_RobotsBodyOverTheCap_SendsOnlyRobotsAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[MaxBodyBytesKey] = "524288");
@@ -407,7 +407,7 @@ public sealed class FetchEtiquetteRobotsTests
         rig.Server.Script(Robots, FeedAnswer.Text(FakeFeedServer.AllowAll + "#" + new string('x', MaxBodyBytes)));
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Disallowed, fetch.Kind);
@@ -417,7 +417,7 @@ public sealed class FetchEtiquetteRobotsTests
 
     /// <summary>A robots.txt reply with a status that the rules do not name (100) sends no feed request although a good read is stored; the good read stays.</summary>
     [Fact]
-    public async Task FetchFeedAsync_RobotsInformationalStatus_SendsNoFeedRequestAsync()
+    public async Task FetchNewsFeedAsync_RobotsInformationalStatus_SendsNoFeedRequestAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(handler: () => new InformationalRobotsHandler());
@@ -425,7 +425,7 @@ public sealed class FetchEtiquetteRobotsTests
         await SeedAsync(rig, goodRead, failedAt: null);
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Disallowed, fetch.Kind);

@@ -109,26 +109,106 @@ public sealed class ReplayChatClientTests : IDisposable
         Assert.Equal(FerryKey, miss.Key);
     }
 
-    /// <summary>Through the writer agent in <c>replay</c> mode: the recorded reply, and 0 requests reach the model server.</summary>
+    /// <summary>With an inner client, a recorded key is still answered from the corpus: the inner client gets no call.</summary>
     [Fact]
-    public async Task WriteAsync_ReplayModeRecordedKey_SendsNoRequestAsync()
+    public async Task GetResponseAsync_RecordedKeyWithInnerClient_MakesNoInnerCallAsync()
+    {
+        // Arrange
+        ReplayCorpus corpus = this.Corpus();
+        await corpus.AppendAsync(Record(FerryKey, "Title: Ferry adds a late run", "The ferry adds a late run."), TestContext.Current.CancellationToken);
+        using CountingChatClient inner = new();
+        using ReplayChatClient client = new(corpus, PromptSha256, ModelFile, inner);
+
+        // Act
+        ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Title: Ferry adds a late run")], cancellationToken: TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal("The ferry adds a late run.", response.Text);
+        Assert.Empty(inner.Calls);
+    }
+
+    /// <summary>With an inner client, a key with no record goes to it once, with the same messages and options, and its response comes back.</summary>
+    [Fact]
+    public async Task GetResponseAsync_KeyWithNoRecordWithInnerClient_GivesTheInnerResponseAsync()
+    {
+        // Arrange
+        ReplayCorpus corpus = this.Corpus();
+        await corpus.AppendAsync(Record(HallKey, "Title: Hall opens", "The hall opens."), TestContext.Current.CancellationToken);
+        using CountingChatClient inner = new();
+        using ReplayChatClient client = new(corpus, PromptSha256, ModelFile, inner);
+        ChatMessage[] messages = [new(ChatRole.User, "Title: Ferry adds a late run")];
+        ChatOptions options = new() { MaxOutputTokens = 128 };
+
+        // Act
+        ChatResponse response = await client.GetResponseAsync(messages, options, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Same(inner.Answer, response);
+        (IEnumerable<ChatMessage> sentMessages, ChatOptions? sentOptions) = Assert.Single(inner.Calls);
+        Assert.Same(messages, sentMessages);
+        Assert.Same(options, sentOptions);
+    }
+
+    /// <summary>With an inner client, a service lookup reaches it, so the spans of the calls name the same provider and model as without the corpus.</summary>
+    [Fact]
+    public void GetService_InnerClient_GivesTheMetadataOfTheInnerClient()
+    {
+        // Arrange
+        using CountingChatClient inner = new();
+        using ReplayChatClient client = new(this.Corpus(), PromptSha256, ModelFile, inner);
+
+        // Act
+        ChatClientMetadata? metadata = client.GetService<ChatClientMetadata>();
+
+        // Assert
+        Assert.Same(inner.Metadata, metadata);
+    }
+
+    /// <summary>
+    /// Through the writer agent in <c>replay</c> mode, in a resumed run as in any other: the recorded reply, and 0 requests reach the
+    /// model server.
+    /// </summary>
+    /// <param name="resumed">Whether the run is a resumed one.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WriteAsync_ReplayModeRecordedKey_SendsNoRequestAsync(bool resumed)
     {
         // Arrange
         using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
         ReplayCorpus corpus = this.Corpus();
         await corpus.AppendAsync(Record(HallKey, "Title: Hall opens", "The hall opens."), TestContext.Current.CancellationToken);
-        IOptions<WriterSettings> settings = TestSettings.Writer(TestSettings.Configuration(this._stateRoot, server.BaseUrl, values => values[WriterSettings.ModeKey] = WriterSettings.ReplayMode));
         using HttpClient http = new();
-        WriterAgent writer = new(http, WriterPrompt.LoadEmbedded(), corpus, settings, new FakeTimeProvider(), NullLoggerFactory.Instance);
+        WriterAgent writer = this.ReplayWriter(server, corpus, http);
 
         // Act
-        WriterReply reply = await writer.WriteAsync(new WriterInput("item-1", "Hall opens", "Title: Hall opens"), TestContext.Current.CancellationToken);
+        WriterReply reply = await writer.WriteAsync(new WriterInput("item-1", "Hall opens", "Title: Hall opens"), resumed, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new WriterReply(WriterReplyStatus.Ok, "The hall opens.", null, "stop"), reply);
         Assert.Empty(server.Requests);
         Assert.Empty(server.HealthRequests);
         Assert.Single(await File.ReadAllLinesAsync(Path.Combine(this._stateRoot, "replay", "writer.jsonl"), TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// In a resumed run in <c>replay</c> mode a key with no record is a miss as in any other run: it does not go to the model server.
+    /// </summary>
+    [Fact]
+    public async Task WriteAsync_ReplayModeResumedKeyWithNoRecord_ThrowsReplayMissWithNoRequestAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        using HttpClient http = new();
+        WriterAgent writer = this.ReplayWriter(server, this.Corpus(), http);
+
+        // Act
+        ReplayMissException miss = await Assert.ThrowsAsync<ReplayMissException>(
+            () => writer.WriteAsync(new WriterInput("item-1", "Hall opens", "Title: Hall opens"), resumed: true, TestContext.Current.CancellationToken));
+
+        // Assert
+        Assert.Equal(HallKey, miss.Key);
+        Assert.Empty(server.Requests);
     }
 
     /// <summary>In <c>replay</c> mode the news executor waits for no model server health check.</summary>
@@ -178,5 +258,37 @@ public sealed class ReplayChatClientTests : IDisposable
     private static ReplayRecord Record(string key, string input, string response, string? reasoning = null, string? finishReason = "stop") =>
         new(key, PromptSha256, input, response, reasoning, finishReason, ModelFile, s_at);
 
+    /// <summary>A writer agent in <c>replay</c> mode, with the address of a model server that it may not call.</summary>
+    private WriterAgent ReplayWriter(FakeModelServer server, ReplayCorpus corpus, HttpClient http)
+    {
+        IOptions<WriterSettings> settings = TestSettings.Writer(TestSettings.Configuration(this._stateRoot, server.BaseUrl, values => values[WriterSettings.ModeKey] = WriterSettings.ReplayMode));
+        return new WriterAgent(http, WriterPrompt.LoadEmbedded(), corpus, settings, new FakeTimeProvider(), NullLoggerFactory.Instance);
+    }
+
     private ReplayCorpus Corpus() => new(new StateRootPaths(this._stateRoot), NullLogger<ReplayCorpus>.Instance);
+
+    /// <summary>An inner client that keeps each call and answers every one with the same response.</summary>
+    private sealed class CountingChatClient : IChatClient
+    {
+        public List<(IEnumerable<ChatMessage> Messages, ChatOptions? Options)> Calls { get; } = [];
+
+        public ChatResponse Answer { get; } = new(new ChatMessage(ChatRole.Assistant, "An inner reply."));
+
+        public ChatClientMetadata Metadata { get; } = new("inner-provider");
+
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            this.Calls.Add((messages, options));
+            return Task.FromResult(this.Answer);
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            AsyncEnumerable.Empty<ChatResponseUpdate>();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => serviceType == typeof(ChatClientMetadata) ? this.Metadata : null;
+
+        public void Dispose()
+        {
+        }
+    }
 }

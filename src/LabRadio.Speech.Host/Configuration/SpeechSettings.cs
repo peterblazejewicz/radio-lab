@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
-using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.Shared.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Speech.Host.Configuration;
@@ -18,6 +18,9 @@ internal sealed class SpeechSettings
     public const string NumThreadsKey = "LabRadio:Synthesis:NumThreads";
     public const string HardLimitKey = "LabRadio:Synthesis:HardLimit";
     public const string MaxCharactersKey = "LabRadio:Synthesis:MaxCharacters";
+
+    private static readonly TimeSpan s_minHardLimit = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_maxHardLimit = TimeSpan.FromSeconds(300);
 
     /// <summary>Gets the base URL written into the agent card.</summary>
     public Uri PublicBaseUrl { get; private set; } = null!;
@@ -50,19 +53,19 @@ internal sealed class SpeechSettings
     {
         List<string> failures = [];
 
-        if (Uri.TryCreate(configuration[PublicBaseUrlKey], UriKind.Absolute, out Uri? url) && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps))
+        if (SettingParser.TryHttpOrHttpsUrl(configuration[PublicBaseUrlKey], out Uri? url) && SettingParser.HasNoPath(url))
         {
             this.PublicBaseUrl = url;
         }
         else
         {
-            failures.Add($"{PublicBaseUrlKey} is missing or not an http or https URL.");
+            failures.Add($"{PublicBaseUrlKey} is missing or not an http or https URL without a path.");
         }
 
-        this.ModelDir = Folder(configuration, ModelDirKey, failures);
-        this.EspeakDataDir = Folder(configuration, EspeakDataDirKey, failures);
+        this.ModelDir = ReadAssetFolder(configuration, ModelDirKey, failures);
+        this.EspeakDataDir = ReadAssetFolder(configuration, EspeakDataDirKey, failures);
 
-        if (int.TryParse(configuration[SidKey], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int sid) && sid is >= 0 and <= 10)
+        if (SettingParser.TryWholeNumber(configuration[SidKey], out int sid) && sid <= 10)
         {
             this.Sid = sid;
         }
@@ -80,7 +83,7 @@ internal sealed class SpeechSettings
             failures.Add($"{SpeedKey} is missing or not a speed from 0.5 to 2.0.");
         }
 
-        if (int.TryParse(configuration[NumThreadsKey], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int threads) && threads is >= 1 and <= 16)
+        if (SettingParser.TryWholeNumber(configuration[NumThreadsKey], out int threads) && threads is >= 1 and <= 16)
         {
             this.NumThreads = threads;
         }
@@ -89,16 +92,9 @@ internal sealed class SpeechSettings
             failures.Add($"{NumThreadsKey} is missing or not a thread count from 1 to 16.");
         }
 
-        if (HostSettings.TryParseDuration(configuration[HardLimitKey], out TimeSpan limit) && limit >= TimeSpan.FromSeconds(5) && limit <= TimeSpan.FromSeconds(300))
-        {
-            this.HardLimit = limit;
-        }
-        else
-        {
-            failures.Add($"{HardLimitKey} is missing or not a duration ({HostSettings.DurationForm}) from 5 s to 300 s.");
-        }
+        this.HardLimit = SettingParser.ReadDuration(configuration, HardLimitKey, s_minHardLimit, s_maxHardLimit, failures) ?? default;
 
-        if (int.TryParse(configuration[MaxCharactersKey], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int max) && max is >= 50 and <= 2000)
+        if (SettingParser.TryWholeNumber(configuration[MaxCharactersKey], out int max) && max is >= 50 and <= 2000)
         {
             this.MaxCharacters = max;
         }
@@ -110,10 +106,10 @@ internal sealed class SpeechSettings
         return failures;
     }
 
-    private static string Folder(IConfiguration configuration, string key, List<string> failures)
+    private static string ReadAssetFolder(IConfiguration configuration, string key, List<string> failures)
     {
         string? path = configuration[key];
-        if (!string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && Directory.Exists(path))
+        if (SettingParser.IsExistingFolder(path))
         {
             return path;
         }

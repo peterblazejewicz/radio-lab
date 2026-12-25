@@ -1,7 +1,6 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Buffers.Binary;
 using System.Net;
 using LabRadio.Contracts;
 using LabRadio.Shared.Storage;
@@ -14,8 +13,6 @@ internal sealed class AudioDownloader
     /// <summary>The name of the HTTP client that carries the token and the download timeout.</summary>
     public const string HttpClientName = "speech-download";
 
-    private const int RiffHeaderLength = 12;
-    private const string PartExtension = ".part";
     private readonly HttpClient _http;
     private readonly string _directory;
     private readonly TimeSpan _timeout;
@@ -45,7 +42,7 @@ internal sealed class AudioDownloader
             return;
         }
 
-        foreach (string part in Directory.EnumerateFiles(this._directory, "*" + PartExtension))
+        foreach (string part in Directory.EnumerateFiles(this._directory, "*" + StateRootLayout.PartExtension))
         {
             File.Delete(part);
         }
@@ -63,19 +60,19 @@ internal sealed class AudioDownloader
         }
 
         Directory.CreateDirectory(this._directory);
-        string final = Path.Combine(this._directory, id + StateRootLayout.WavExtension);
+        string final = Path.Combine(this._directory, StateRootLayout.WavFile(id));
         if (File.Exists(final))
         {
-            if (HasValidRiffSize(final))
+            if (StoredWav.TryReadSeconds(final, out _))
             {
                 return final;
             }
 
-            this._logger.LogWarning("Stored audio copy rejected: RIFF size does not match the file size; downloading again.");
+            this._logger.LogWarning("Stored audio copy rejected: not a valid WAV; downloading again.");
             File.Delete(final);
         }
 
-        string part = Path.Combine(this._directory, id + PartExtension);
+        string part = Path.Combine(this._directory, id + StateRootLayout.PartExtension);
         for (int attempt = 1; attempt <= 2; attempt++)
         {
             try
@@ -100,19 +97,6 @@ internal sealed class AudioDownloader
         return null;
     }
 
-    /// <summary>Whether a file starts with <c>RIFF</c> and its RIFF size matches the file size.</summary>
-    /// <param name="path">The file path.</param>
-    /// <returns>True for a valid WAV copy.</returns>
-    internal static bool HasValidRiffSize(string path)
-    {
-        // Delete sharing: a rename into place holds a handle with delete access for a moment after the new name appears.
-        using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        Span<byte> header = stackalloc byte[RiffHeaderLength];
-        return file.ReadAtLeast(header, RiffHeaderLength, throwOnEndOfStream: false) == RiffHeaderLength
-            && header[..4].SequenceEqual("RIFF"u8)
-            && BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) + 8L == file.Length;
-    }
-
     private static void DeleteQuietly(string path)
     {
         try
@@ -127,9 +111,9 @@ internal sealed class AudioDownloader
 
     private async Task<bool> TryFetchAsync(string id, string part, CancellationToken cancellationToken)
     {
-        using HttpResponseMessage response = await this._http.GetAsync(new Uri(SpeechEnvelope.AudioRoutePrefix.TrimStart('/') + id, UriKind.Relative), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this._http.GetAsync(new Uri(SpeechEnvelope.AudioRoutePrefix + id, UriKind.Relative), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         long? declared = response.Content.Headers.ContentLength;
-        if (response.StatusCode != HttpStatusCode.OK || declared is null or < RiffHeaderLength)
+        if (response.StatusCode != HttpStatusCode.OK || declared is null or < StoredWav.HeaderLength)
         {
             this._logger.LogWarning("Audio download refused: status {Status}, length declared {Declared}.", (int)response.StatusCode, declared is not null);
             return false;
@@ -141,9 +125,9 @@ internal sealed class AudioDownloader
             file.Flush(flushToDisk: true);
         }
 
-        if (new FileInfo(part).Length != declared || !HasValidRiffSize(part))
+        if (new FileInfo(part).Length != declared || !StoredWav.TryReadSeconds(part, out _))
         {
-            this._logger.LogWarning("Audio download rejected: size or RIFF header does not match.");
+            this._logger.LogWarning("Audio download rejected: wrong size or not a valid WAV.");
             return false;
         }
 

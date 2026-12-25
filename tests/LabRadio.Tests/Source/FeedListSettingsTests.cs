@@ -63,6 +63,7 @@ public sealed class FeedListSettingsTests : IDisposable
     [InlineData(Feed2EnclosureHost0Key, "media.example/audio")]
     [InlineData(Feed2EnclosureHost0Key, "Media.Example")]
     [InlineData(Feed2EnclosureHost0Key, "127.0.0.1")]
+    [InlineData("LabRadio:Feeds:2:EnclosureHosts:1", "Media.Example")]
     [InlineData("LabRadio:Feeds:2:PublisherLink", "http://publisher.example/show")]
     [InlineData(Feed2TermsCheckedOnKey, "2026/12/13")]
     public async Task Start_EachInvalidFeedValue_Exits78AndNamesOnlyKeyAsync(string key, string value)
@@ -79,6 +80,44 @@ public sealed class FeedListSettingsTests : IDisposable
         string line = Assert.Single(errors);
         Assert.Contains(key, line, StringComparison.Ordinal);
         Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>A feed list with no entry stops start-up with exit 78 and names the first entry.</summary>
+    [Fact]
+    public async Task Start_NoFeedEntry_Exits78AndNamesFirstEntryAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        RemoveEntry(values, "LabRadio:Feeds:");
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains("LabRadio:Feeds:0", Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>An enclosure host under a key that is not a list index in canonical form stops start-up with exit 78 and names the key.</summary>
+    /// <param name="hostKey">The key of the host, after the list of enclosure hosts.</param>
+    [Theory]
+    [InlineData("00")]
+    [InlineData("x")]
+    public async Task Start_EnclosureHostKeyNotAListIndex_Exits78AndNamesKeyAsync(string hostKey)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        string key = "LabRadio:Feeds:2:EnclosureHosts:" + hostKey;
+        values[key] = "other.example";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(key, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("other.example", line, StringComparison.Ordinal);
     }
 
     /// <summary>An entry key that is not a whole-number list index in canonical form stops start-up with exit 78 and names the key.</summary>

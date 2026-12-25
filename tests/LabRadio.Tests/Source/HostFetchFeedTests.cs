@@ -17,7 +17,7 @@ namespace LabRadio.Tests.Source;
 public sealed class HostFetchFeedTests
 {
     private const string InfoUrlKey = "LabRadio:Feed:InfoUrl";
-    private const string Robots = FakeFeedServer.RobotsPath;
+    private const string Robots = "/robots.txt";
     private const string RedirectTarget = "/rss2";
     private static readonly DateTimeOffset s_start = FeedRig.Start;
     private static readonly TimeSpan s_slotTime = TimeSpan.FromHours(7);
@@ -29,7 +29,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Mainichi)]
     [InlineData(FeedRig.Nippon)]
     [InlineData(FeedRig.Podcast)]
-    public async Task FetchFeedAsync_InfoUrlSet_SendsUserAgentWithCommentAsync(int feed)
+    public async Task FetchFeed_InfoUrlSet_SendsUserAgentWithCommentAsync(int feed)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(values => values[InfoUrlKey] = "https://info.example/radio", feed: feed);
@@ -53,7 +53,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Mainichi, 10800, 30)]
     [InlineData(FeedRig.Nippon, 43200, 30)]
     [InlineData(FeedRig.Podcast, 86400, 1452)]
-    public async Task FetchFeedAsync_ShortRetryAfter_WaitsTheFloorAsync(int feed, int intervalSeconds, int nextMinutes)
+    public async Task FetchFeed_ShortRetryAfter_WaitsTheFloorAsync(int feed, int intervalSeconds, int nextMinutes)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: feed);
@@ -82,7 +82,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Mainichi, 240, 240)]
     [InlineData(FeedRig.Nippon, 900, 900)]
     [InlineData(FeedRig.Podcast, 1800, 1800)]
-    public async Task FetchFeedAsync_TtlFloor_RaisesTheNextFetchAsync(int feed, int ttl, int nextMinutes)
+    public async Task FetchFeed_TtlFloor_RaisesTheNextFetchAsync(int feed, int ttl, int nextMinutes)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: feed);
@@ -108,7 +108,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Mainichi, "daily", 8, 180)]
     [InlineData(FeedRig.Nippon, "daily", 1, 1440)]
     [InlineData(FeedRig.Podcast, "weekly", 4, 2520)]
-    public async Task FetchFeedAsync_SynPeriodFloor_RaisesTheNextFetchAsync(int feed, string period, int frequency, int nextMinutes)
+    public async Task FetchFeed_SynPeriodFloor_RaisesTheNextFetchAsync(int feed, string period, int frequency, int nextMinutes)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: feed);
@@ -137,7 +137,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Nippon, 0.5, 720)]
     [InlineData(FeedRig.Podcast, 0.0, 1452)]
     [InlineData(FeedRig.Podcast, 0.5, 1455)]
-    public async Task FetchFeedAsync_NoTtlNorSyn_WaitsTheJitteredIntervalAsync(int feed, double sample, int nextMinutes)
+    public async Task FetchFeed_NoTtlNorSyn_WaitsTheJitteredIntervalAsync(int feed, double sample, int nextMinutes)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: feed);
@@ -162,7 +162,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Mainichi)]
     [InlineData(FeedRig.Nippon)]
     [InlineData(FeedRig.Podcast)]
-    public async Task FetchFeedAsync_TwoAttemptsAtOnce_SendsOneRequestAtATimeAsync(int feed)
+    public async Task FetchFeed_TwoAttemptsAtOnce_SendsOneRequestAtATimeAsync(int feed)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: feed);
@@ -193,7 +193,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Mainichi, 10)]
     [InlineData(FeedRig.Nippon, 3)]
     [InlineData(FeedRig.Podcast, 1)]
-    public async Task FetchFeedAsync_GzipBody_AsksForGzipAndReadsItAsync(int feed, int items)
+    public async Task FetchFeed_GzipBody_AsksForGzipAndReadsItAsync(int feed, int items)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: feed);
@@ -219,7 +219,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Mainichi, 162)]
     [InlineData(FeedRig.Nippon, 648)]
     [InlineData(FeedRig.Podcast, 1440)]
-    public async Task FetchFeedAsync_StoredValidators_SendsThemAndA304ChangesNothingAsync(int feed, int nextMinutes)
+    public async Task FetchFeed_StoredValidators_SendsThemAndA304ChangesNothingAsync(int feed, int nextMinutes)
     {
         // Arrange
         const string ETag = "\"v1\"";
@@ -268,7 +268,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Podcast, "7200", 120, 1452, 86400)]
     [InlineData(FeedRig.Podcast, "Tue, 15 Dec 2026 09:00:00 GMT", 180, 1452, 86400)]
     [InlineData(FeedRig.Podcast, "172800", 1440, 1452, 86400)]
-    public async Task FetchFeedAsync_RetryAfter_HoldsItCappedAsync(int feed, string retryAfter, int backoffMinutes, int nextMinutes, int intervalSeconds)
+    public async Task FetchFeed_RetryAfter_HoldsItCappedAsync(int feed, string retryAfter, int backoffMinutes, int nextMinutes, int intervalSeconds)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: feed);
@@ -297,7 +297,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Mainichi, new[] { 360, 720, 1440, 1440, 162, 360, 162 }, new[] { 21600, 43200, 86400, 86400, 10800, 21600, 10800 })]
     [InlineData(FeedRig.Nippon, new[] { 1440, 1440, 1440, 1440, 648, 1440, 648 }, new[] { 86400, 86400, 86400, 86400, 43200, 86400, 43200 })]
     [InlineData(FeedRig.Podcast, new[] { 1452, 1440, 1440, 1440, 1440, 1440, 1440 }, new[] { 86400, 86400, 86400, 86400, 86400, 86400, 86400 })]
-    public async Task FetchFeedAsync_ErrorsThenSuccess_DoublesUpTo24HoursThenResetsAsync(int feed, int[] waitMinutes, int[] intervalSeconds)
+    public async Task FetchFeed_ErrorsThenSuccess_DoublesUpTo24HoursThenResetsAsync(int feed, int[] waitMinutes, int[] intervalSeconds)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: feed);
@@ -332,7 +332,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Nippon, 451, "http_451")]
     [InlineData(FeedRig.Podcast, 403, "http_403")]
     [InlineData(FeedRig.Podcast, 451, "http_451")]
-    public async Task FetchFeedAsync_StopStatus_StopsAndStaysStoppedAfterRestartAsync(int feed, int status, string reason)
+    public async Task FetchFeed_StopStatus_StopsAndStaysStoppedAfterRestartAsync(int feed, int status, string reason)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: feed);
@@ -365,7 +365,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Mainichi, 1080, 2)]
     [InlineData(FeedRig.Nippon, 1080, 2)]
     [InlineData(FeedRig.Podcast, 1452, 3)]
-    public async Task FetchFeedAsync_TwentyRequestsToday_SendsNoMoreUntilTheNextUtcDayAsync(int feed, int nextMinutes, int nextDayRequests)
+    public async Task FetchFeed_TwentyRequestsToday_SendsNoMoreUntilTheNextUtcDayAsync(int feed, int nextMinutes, int nextDayRequests)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: feed);
@@ -408,7 +408,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Podcast, "User-agent: *\nDisallow: {path}\n", 1452)]
     [InlineData(FeedRig.Podcast, "User-agent: *\nAllow: /\n\nUser-agent: LabRadio\nDisallow: /\n", 1452)]
     [InlineData(FeedRig.Podcast, "\uFEFFUser-agent: *\nDisallow: /\n", 1452)]
-    public async Task FetchFeedAsync_RobotsDisallows_SendsNoFeedRequestAsync(int feed, string robots, int nextMinutes)
+    public async Task FetchFeed_RobotsDisallows_SendsNoFeedRequestAsync(int feed, string robots, int nextMinutes)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: feed);
@@ -436,7 +436,7 @@ public sealed class HostFetchFeedTests
     [InlineData(FeedRig.Nippon, "10", 10)]
     [InlineData(FeedRig.Nippon, "172800", 86400)]
     [InlineData(FeedRig.Podcast, "10", 10)]
-    public async Task FetchFeedAsync_RobotsCrawlDelay_SpacesTheRequestsAsync(int feed, string crawlDelay, int expectedSeconds)
+    public async Task FetchFeed_RobotsCrawlDelay_SpacesTheRequestsAsync(int feed, string crawlDelay, int expectedSeconds)
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: feed);
@@ -468,7 +468,7 @@ public sealed class HostFetchFeedTests
     /// with no 24 h spacing timer.
     /// </summary>
     [Fact]
-    public async Task FetchFeedAsync_PodcastCrawlDelayPastThePreparationStart_SendsNoFeedRequestAsync()
+    public async Task FetchPodcastFeedAsync_PodcastCrawlDelayPastThePreparationStart_SendsNoFeedRequestAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: FeedRig.Podcast);
@@ -496,7 +496,7 @@ public sealed class HostFetchFeedTests
     /// 10:15 UTC, 23 h after the fetch at 11:15 UTC.
     /// </summary>
     [Fact]
-    public async Task FetchFeedAsync_PodcastAcrossSpringForward_NextFetchIs23HoursLaterAsync()
+    public async Task FetchPodcastFeedAsync_PodcastAcrossSpringForward_NextFetchIs23HoursLaterAsync()
     {
         // Arrange
         DateTimeOffset fetchAt = new(2027, 3, 13, 11, 15, 0, TimeSpan.Zero);
@@ -507,7 +507,7 @@ public sealed class HostFetchFeedTests
         rig.Time.SetUtcNow(fetchAt);
 
         // Act
-        FeedFetch fetch = await rig.Etiquette(new FixedRandom(0.5)).FetchFeedAsync(rig.Feed, preparationStart, nextPreparationStart, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette(new FixedRandom(0.5)).FetchPodcastFeedAsync(rig.Feed, preparationStart, nextPreparationStart, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Fetched, fetch.Kind);
@@ -516,27 +516,27 @@ public sealed class HostFetchFeedTests
 
     /// <summary>The news-feed call refuses the podcast feed, which needs the next programme day's preparation start; no request is sent.</summary>
     [Fact]
-    public async Task FetchFeedAsync_PodcastWithoutTheNextPreparationStart_ThrowsAsync()
+    public async Task FetchNewsFeedAsync_PodcastFeed_ThrowsAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: FeedRig.Podcast);
         FetchEtiquette etiquette = rig.Etiquette();
 
         // Act & Assert
-        await Assert.ThrowsAsync<ArgumentException>(() => etiquette.FetchFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken));
         Assert.Empty(rig.Server.Requests);
     }
 
     /// <summary>The podcast-feed call refuses a news feed, which has its own interval and no programme day; no request is sent.</summary>
     [Fact]
-    public async Task FetchFeedAsync_NewsFeedWithANextPreparationStart_ThrowsAsync()
+    public async Task FetchPodcastFeedAsync_NewsFeed_ThrowsAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync();
         FetchEtiquette etiquette = rig.Etiquette();
 
         // Act & Assert
-        await Assert.ThrowsAsync<ArgumentException>(() => etiquette.FetchFeedAsync(rig.Feed, FeedRig.Start, FeedRig.Start.AddDays(1), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => etiquette.FetchPodcastFeedAsync(rig.Feed, FeedRig.Start, FeedRig.Start.AddDays(1), TestContext.Current.CancellationToken));
         Assert.Empty(rig.Server.Requests);
     }
 
@@ -546,8 +546,8 @@ public sealed class HostFetchFeedTests
     /// </summary>
     private static Task<FeedFetch> FetchAsync(FeedRig rig, FetchEtiquette etiquette) =>
         rig.Feed.Role == FeedRole.Podcast
-            ? etiquette.FetchFeedAsync(rig.Feed, EndBy(rig), EndBy(rig).AddDays(1), TestContext.Current.CancellationToken)
-            : etiquette.FetchFeedAsync(rig.Feed, EndBy(rig), TestContext.Current.CancellationToken);
+            ? etiquette.FetchPodcastFeedAsync(rig.Feed, EndBy(rig), EndBy(rig).AddDays(1), TestContext.Current.CancellationToken)
+            : etiquette.FetchNewsFeedAsync(rig.Feed, EndBy(rig), TestContext.Current.CancellationToken);
 
     /// <summary>No bound for a news feed; for the podcast feed the next preparation start (the UTC slot minus the preparation lead).</summary>
     private static DateTimeOffset EndBy(FeedRig rig)

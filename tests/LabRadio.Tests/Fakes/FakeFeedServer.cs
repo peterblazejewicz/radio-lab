@@ -9,6 +9,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using LabRadio.Director.Host.Source;
+using LabRadio.Shared.Fetch;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;
@@ -104,7 +105,7 @@ internal sealed class FakeFeedServer : IDisposable
     public const string HtmlContentType = "text/html; charset=utf-8";
 
     /// <summary>The path of robots.txt.</summary>
-    public const string RobotsPath = "/robots.txt";
+    public const string RobotsPath = RobotsPolicy.RobotsPath;
 
     /// <summary>The default robots.txt: everything allowed.</summary>
     public const string AllowAll = "User-agent: *\nAllow: /\n";

@@ -58,7 +58,7 @@ public sealed class ProgrammeTraceTests
         Assert.Contains(runLogs, r => r.Category == "LabRadio.Director.Host.Workflow.PairsExecutor");
     }
 
-    /// <summary>The run's trace holds the workflow, the writer <c>invoke_agent</c> and <c>chat</c>
+    /// <summary>The run's trace holds the build of its workflow, the workflow, the writer <c>invoke_agent</c> and <c>chat</c>
     /// spans and the <c>speak</c> spans as children.</summary>
     [Fact]
     public async Task RunAsync_OneRun_TraceHoldsWriterAndSpeakSpansAsync()
@@ -76,6 +76,7 @@ public sealed class ProgrammeTraceTests
         Activity root = Assert.Single(spans, a => a.ParentSpanId == default);
         Assert.All(spans, s => Assert.True(IsUnder(s, root, spans), s.DisplayName));
         string names = string.Join(", ", spans.Select(s => s.Source.Name + ":" + s.DisplayName));
+        Assert.Single(spans, a => a.DisplayName == "workflow.build");
         Assert.True(spans.Any(a => a.Source.Name == "Microsoft.Agents.AI.Workflows"), names);
         Assert.True(spans.Any(a => a.DisplayName.StartsWith("invoke_agent labradio.writer", StringComparison.Ordinal)), names);
         Assert.True(spans.Any(a => a.DisplayName.StartsWith("chat", StringComparison.Ordinal)), names);

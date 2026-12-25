@@ -1,7 +1,9 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Net;
 using System.Net.Http.Headers;
+using LabRadio.Contracts;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -32,25 +34,6 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         return ValueTask.CompletedTask;
     }
 
-    /// <summary>
-    /// The WAV check reads a file while another handle with delete access is open on it, as the handle of a rename into place is for a
-    /// moment after the new name appears (Windows sharing rules).
-    /// </summary>
-    [Fact]
-    public async Task HasValidRiffSize_HandleWithDeleteAccessOpen_ReadsTheFileAsync()
-    {
-        // Arrange
-        string path = Path.Combine(this._audioDir, "a.wav");
-        await File.WriteAllBytesAsync(path, FakeSpeechServer.BuildWav(24_000), TestContext.Current.CancellationToken);
-        using Microsoft.Win32.SafeHandles.SafeFileHandle renaming = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, FileOptions.DeleteOnClose);
-
-        // Act
-        bool valid = AudioDownloader.HasValidRiffSize(path);
-
-        // Assert
-        Assert.True(valid);
-    }
-
     /// <summary>A valid download is renamed to its final name and leaves no part file.</summary>
     [Fact]
     public async Task Download_ValidDownload_RenamesToFinalNameAndLeavesNoPartFileAsync()
@@ -76,7 +59,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         // Arrange
         string id = this._server.Seed("cached");
         string final = Path.Combine(this._audioDir, id + WavExtension);
-        await File.WriteAllBytesAsync(final, FakeSpeechServer.BuildWav(100), TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(final, TestClips.Build(1, StoredWav.SampleRate, 100), TestContext.Current.CancellationToken);
         AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl);
 
         // Act
@@ -87,22 +70,24 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         Assert.Equal(0, this._server.AudioRequests);
     }
 
-    /// <summary>An existing final file whose RIFF size does not match its length is deleted and downloaded again.</summary>
+    /// <summary>An existing final file that is not a valid WAV is deleted and downloaded again.</summary>
     /// <param name="damage">How the existing file is damaged.</param>
     [Theory]
     [InlineData("truncated")]
     [InlineData("empty")]
     [InlineData("riff-size")]
+    [InlineData("no-data")]
     public async Task Download_ExistingFinalFileThatDoesNotValidate_DownloadsAgainAsync(string damage)
     {
         // Arrange
         string id = this._server.Seed("damaged");
         string final = Path.Combine(this._audioDir, id + WavExtension);
-        byte[] wav = FakeSpeechServer.BuildWav(100);
+        byte[] wav = TestClips.Build(1, StoredWav.SampleRate, 100);
         byte[] existing = damage switch
         {
             "truncated" => wav[..(wav.Length - 10)],
             "empty" => [],
+            "no-data" => TestClips.Build(1, StoredWav.SampleRate, 0),
             _ => [.. wav[..4], 1, 0, 0, 0, .. wav[8..]],
         };
         await File.WriteAllBytesAsync(final, existing, TestContext.Current.CancellationToken);
@@ -199,6 +184,25 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         Assert.Equal(2, this._server.AudioRequests);
     }
 
+    /// <summary>A declared length below the 44 bytes of a WAV header is refused before the body is stored.</summary>
+    [Fact]
+    public async Task Download_DeclaredLengthBelowTheWavHeader_IsRefusedAsync()
+    {
+        // Arrange
+        using ListLoggerProvider logs = new();
+        using LoggerFactory loggers = new([logs]);
+        using HttpClient http = new(new FixedBodyHandler(new byte[43])) { BaseAddress = new Uri("http://speech.example") };
+        AudioDownloader downloader = new(http, this._audioDir, s_downloadTimeout, new FakeTimeProvider(), loggers.CreateLogger<AudioDownloader>());
+
+        // Act
+        string? path = await downloader.DownloadAsync(new string('e', 64), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Null(path);
+        Assert.Contains(logs.Messages, message => message.Contains("Audio download refused", StringComparison.Ordinal));
+        Assert.Empty(Directory.GetFiles(this._audioDir));
+    }
+
     /// <summary>A bad first download followed by a good one gives the file.</summary>
     [Fact]
     public async Task Download_BadFirstDownloadThenGoodOne_GivesFileAsync()
@@ -271,5 +275,11 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", HostTestConfig.ControlToken);
         this._clients.Add(http);
         return new AudioDownloader(http, this._audioDir, s_downloadTimeout, time ?? new FakeTimeProvider(), NullLogger<AudioDownloader>.Instance);
+    }
+
+    private sealed class FixedBodyHandler(byte[] body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) });
     }
 }

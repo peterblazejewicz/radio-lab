@@ -15,6 +15,13 @@ public static class RecordJson
     /// <summary>Gets the shared read-only options.</summary>
     public static JsonSerializerOptions Options { get; } = CreateOptions();
 
+    /// <summary>Gets the name of an enum value as the records and state files write it: snake_case.</summary>
+    /// <typeparam name="TEnum">The enum type.</typeparam>
+    /// <param name="value">The value.</param>
+    /// <returns>The name.</returns>
+    public static string NameOf<TEnum>(TEnum value)
+        where TEnum : struct, Enum => JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString());
+
     private static JsonSerializerOptions CreateOptions()
     {
         JsonSerializerOptions options = new()

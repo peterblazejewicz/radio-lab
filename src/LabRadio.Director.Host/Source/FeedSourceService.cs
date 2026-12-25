@@ -58,7 +58,7 @@ internal sealed class FeedSourceService(
             DateTimeOffset next;
             try
             {
-                FeedFetch fetch = await etiquette.FetchFeedAsync(feed, DateTimeOffset.MaxValue, stoppingToken).ConfigureAwait(false);
+                FeedFetch fetch = await etiquette.FetchNewsFeedAsync(feed, DateTimeOffset.MaxValue, stoppingToken).ConfigureAwait(false);
                 if (fetch.Kind == FeedFetchKind.Stopped)
                 {
                     return;
@@ -113,7 +113,7 @@ internal sealed class FeedSourceService(
                     await this.WaitUntilAsync(fetchAt, stoppingToken).ConfigureAwait(false);
                     // The next programme day by the programme clock, so a daylight-saving change moves its preparation start.
                     DateTimeOffset nextPreparationStart = clock.Day(day.AddDays(1)).StartAt - preparationLead;
-                    FeedFetch fetch = await etiquette.FetchFeedAsync(feed, preparationStart, nextPreparationStart, stoppingToken).ConfigureAwait(false);
+                    FeedFetch fetch = await etiquette.FetchPodcastFeedAsync(feed, preparationStart, nextPreparationStart, stoppingToken).ConfigureAwait(false);
                     if (fetch.Kind == FeedFetchKind.Stopped)
                     {
                         return;

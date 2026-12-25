@@ -10,10 +10,10 @@ using LabRadio.Director.Host.Workflow;
 namespace LabRadio.Director.Host.Playout;
 
 /// <summary>The result of a <c>mute</c> or <c>unmute</c> call.</summary>
-/// <param name="Outcome">The outcome; null when the sink command failed and nothing changed.</param>
+/// <param name="Outcome">The outcome; <see cref="MuteControl.SinkControlFailed"/> when the sink command failed and nothing changed.</param>
 /// <param name="State">The mute state after the call.</param>
 /// <param name="Saved">False when the state changed but the mute file could not be written or removed.</param>
-internal sealed record MuteChange(string? Outcome, MuteState State, bool Saved);
+internal sealed record MuteChange(string Outcome, MuteState State, bool Saved);
 
 /// <summary>
 /// The mute control of the room-speaker output: it mutes and unmutes the default audio sink and never changes playout. Mute belongs
@@ -39,6 +39,9 @@ internal sealed class MuteControl
 
     /// <summary>The outcome of an <c>unmute</c> while mute is off.</summary>
     public const string NotMuted = "not_muted";
+
+    /// <summary>The outcome of a <c>mute</c> or <c>unmute</c> whose sink command failed: nothing changed.</summary>
+    public const string SinkControlFailed = "sink_control_failed";
 
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly Lock _queue = new();
@@ -103,7 +106,7 @@ internal sealed class MuteControl
 
             if (!await this.SetSinkAsync(muted: true, CancellationToken.None).ConfigureAwait(false))
             {
-                return new MuteChange(null, state, Saved: true);
+                return new MuteChange(SinkControlFailed, state, Saved: true);
             }
 
             MuteState on = new(On: true, holder.ProgrammeId, this._time.GetUtcNow());
@@ -140,7 +143,7 @@ internal sealed class MuteControl
 
             if (!await this.SetSinkAsync(muted: false, CancellationToken.None).ConfigureAwait(false))
             {
-                return new MuteChange(null, state, Saved: true);
+                return new MuteChange(SinkControlFailed, state, Saved: true);
             }
 
             MuteState off = new(On: false, ProgrammeId: null, this._time.GetUtcNow());
@@ -258,16 +261,11 @@ internal sealed class MuteControl
         }
     }
 
-    /// <summary>Whether a programme has ended: a programme-level record, or a record for every entry of its running order.</summary>
+    /// <summary>Whether a programme has ended, by its as-run records and its running order.</summary>
     private async Task<bool> HasEndedAsync(string programmeId, CancellationToken cancellationToken)
     {
         IReadOnlyList<AsRunEntry> records = this._reader.RecordsOf(programmeId);
-        if (records.Any(r => r.EntryIndex is null))
-        {
-            return true;
-        }
-
-        RunningOrder? order;
+        RunningOrder? order = null;
         try
         {
             order = await this._orders.ReadAsync(programmeId, cancellationToken).ConfigureAwait(false);
@@ -275,10 +273,9 @@ internal sealed class MuteControl
         catch (JsonException)
         {
             // Playout gives an unreadable running order a programme-level record; until then the programme has not ended.
-            return false;
         }
 
-        return order?.Entries.All(e => records.Any(r => r.EntryIndex == e.Index)) == true;
+        return AsRunReader.HasEnded(records, order);
     }
 
     /// <summary>Tries the pending sink unmute and file removal again; the caller holds the lock.</summary>

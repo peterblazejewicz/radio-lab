@@ -237,16 +237,7 @@ public sealed class PodcastPlayoutTests
             + LeadInMilliseconds + IdentMilliseconds + MarginMilliseconds + GapMilliseconds
             + LinkMilliseconds + MarginMilliseconds + GapMilliseconds
             + EpisodeMilliseconds + MarginMilliseconds + GapMilliseconds);
-        RunningOrder order = new(
-            PlayoutRig.ProgrammeId,
-            PlayoutRig.StartAt,
-            hardOut,
-            [
-                PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5),
-                PlayoutRig.Entry(1, 1, EntryKind.Link, 4, 0.5),
-                PlayoutRig.Entry(2, 1, EntryKind.Episode, 60, 0.5),
-                PlayoutRig.Entry(3, 2, EntryKind.SignOff, 3, 0),
-            ]);
+        RunningOrder order = PlayoutRig.LinkAndEpisode(hardOut, linkSeconds: 4, episodeSeconds: 60);
         await rig.WriteAsync(order);
         rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.PlayedAtLimit, ScriptedResult.Hang, ScriptedResult.PlayedAtLimit);
 
@@ -324,7 +315,7 @@ public sealed class PodcastPlayoutTests
         Assert.Equal([(AsRunOutcome.Played, null), (AsRunOutcome.Skipped, AsRunReason.SinkUnavailable)], Outcomes(rig, 5, 6));
     }
 
-    private static List<(AsRunOutcome Outcome, AsRunReason? Reason)> Outcomes(PlayoutRig rig, params int[] indexes) =>
+    private static List<(AsRunOutcome? Outcome, AsRunReason? Reason)> Outcomes(PlayoutRig rig, params int[] indexes) =>
         [.. indexes.Select(i => rig.Records().Single(r => r.EntryIndex == i)).Select(r => (r.Outcome, r.Reason))];
 
     private static void AssertEndsByHardOut(PlayoutRig rig, RunningOrder order) =>

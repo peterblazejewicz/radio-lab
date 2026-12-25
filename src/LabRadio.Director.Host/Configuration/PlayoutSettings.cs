@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
@@ -56,8 +57,8 @@ internal sealed class PlayoutSettings
     {
         List<string> failures = [];
 
-        this.ProbeInterval = DirectorSettings.ReadDuration(configuration, ProbeIntervalKey, s_minProbeInterval, s_maxProbeInterval, failures) ?? default;
-        this.IdleGapLimit = DirectorSettings.ReadDuration(configuration, IdleGapLimitKey, s_minIdleGapLimit, s_maxIdleGapLimit, failures) ?? default;
+        this.ProbeInterval = SettingParser.ReadDuration(configuration, ProbeIntervalKey, s_minProbeInterval, s_maxProbeInterval, failures) ?? default;
+        this.IdleGapLimit = SettingParser.ReadDuration(configuration, IdleGapLimitKey, s_minIdleGapLimit, s_maxIdleGapLimit, failures) ?? default;
 
         this.SpeechGainDb = ReadGain(configuration, SpeechGainKey, failures) ?? default;
         this.TatoebaGainDb = ReadGain(configuration, TatoebaGainKey, failures) ?? default;

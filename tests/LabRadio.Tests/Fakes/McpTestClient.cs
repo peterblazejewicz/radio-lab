@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Mcp;
+using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol.Client;
@@ -52,7 +53,7 @@ internal sealed class McpTestClient : IDisposable
             Endpoint = new Uri(host.Client.BaseAddress!, StationTools.Route),
             TransportMode = HttpTransportMode.StreamableHttp,
             ConnectionTimeout = Timeout.InfiniteTimeSpan,
-            AdditionalHeaders = new Dictionary<string, string>(StringComparer.Ordinal) { ["Authorization"] = "Bearer " + credential },
+            AdditionalHeaders = new Dictionary<string, string>(StringComparer.Ordinal) { ["Authorization"] = ControlTokenAuthenticationHandler.BearerScheme + " " + credential },
         };
         HttpClientTransport transport = new(options, host.Client, NullLoggerFactory.Instance, ownsHttpClient: false);
         McpClient client = await McpClient.CreateAsync(

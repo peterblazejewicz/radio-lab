@@ -76,7 +76,10 @@ public sealed class DevelopmentTriggerTests
         await AirAsync(rig, "2026-12-15");
 
         // Assert
-        Assert.All(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+        IReadOnlyList<AsRunEntry> records = rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15");
+        AsRunEntry[] ended = [.. records.Where(r => r.Event == AsRunEvent.Ended)];
+        Assert.All(ended, r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+        Assert.Equal(ended.Select(r => r.EntryIndex), records.Where(r => r.Event == AsRunEvent.Started).Select(r => r.EntryIndex));
     }
 
     /// <summary>

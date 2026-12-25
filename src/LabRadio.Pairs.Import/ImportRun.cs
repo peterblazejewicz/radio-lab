@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Pairs.Import.Audio;
@@ -31,7 +30,6 @@ namespace LabRadio.Pairs.Import;
 internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, HttpClient http, TimeProvider time, TextWriter console, ILogger logger)
 {
     private const string Interrupted = "interrupted";
-    private const string HttpStatusReason = "http_status";
 
     private readonly ImportPaths _paths = new(settings.StateRoot);
     private readonly RunCounts _counts = new();
@@ -80,7 +78,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
 
         JoinResult join = PairJoin.Join(rows);
         ImportLog log = new(this._paths.Log, time);
-        string importVersion = Version(typeof(ImportRun).Assembly.GetName().Version);
+        string importVersion = UserAgent.VersionText(typeof(ImportRun).Assembly.GetName().Version);
         await log.RunStartedAsync(importVersion, ffmpegVersion, TextLicence.Source(rows.Cc0), join.Counts).ConfigureAwait(false);
         PoolStore pool = new(this._paths, settings.ClipHost);
         (this._counts.Kept, this._counts.Removed) = pool.Refresh(join.Pairs, logger);
@@ -105,7 +103,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
             }
 
             RobotsLogStatus robots = await policy.ReadRobotsAsync(cancellationToken).ConfigureAwait(false);
-            await console.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"robots.txt: {JsonNamingPolicy.SnakeCaseLower.ConvertName(robots.ToString())}; crawl delay {policy.Delay.TotalSeconds} s")).ConfigureAwait(false);
+            await console.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"robots.txt: {RecordJson.NameOf(robots)}; crawl delay {policy.Delay.TotalSeconds} s")).ConfigureAwait(false);
             if (policy.RunStop is null)
             {
                 await this.FetchAllAsync(fetch, pool, log, policy, progress, cancellationToken).ConfigureAwait(false);
@@ -138,9 +136,6 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
 
     private static ClipRecord Record(JoinedPair pair) =>
         new(string.Empty, default, pair.AudioId, pair.PairId, ImportLog.Failed, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
-
-    private static string Version(Version? version) =>
-        version is null ? "0.0.0" : string.Create(CultureInfo.InvariantCulture, $"{version.Major}.{version.Minor}.{Math.Max(version.Build, 0)}");
 
     /// <summary>Fetches each pair's clip, one at a time; after a stop of the source the rest fail with no request.</summary>
     private async Task FetchAllAsync(List<JoinedPair> pairs, PoolStore pool, ImportLog log, ClipFetchPolicy policy, Progress progress, CancellationToken cancellationToken)
@@ -183,7 +178,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
     {
         this._counts.Failed++;
         await log.ClipAsync(record).ConfigureAwait(false);
-        string status = record.Reason == HttpStatusReason && record.HttpStatus is { } code ? string.Create(CultureInfo.InvariantCulture, $" {code}") : string.Empty;
+        string status = record.Reason == ClipFetchPolicy.HttpStatusFailure && record.HttpStatus is { } code ? string.Create(CultureInfo.InvariantCulture, $" {code}") : string.Empty;
         TimeSpan backoff = policy.BackoffUntil is { } until ? until - time.GetUtcNow() : TimeSpan.Zero;
         string wait = backoff > TimeSpan.Zero && record.Reason != ClipFetchPolicy.SourceStopped ? string.Create(CultureInfo.InvariantCulture, $"; backoff {backoff.TotalSeconds:0} s") : string.Empty;
         await this.ProgressAsync(progress, record, $"failed ({record.Reason}{status}){wait}").ConfigureAwait(false);
@@ -212,7 +207,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
             return;
         }
 
-        string audioKey = Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(wav, CancellationToken.None).ConfigureAwait(false)));
+        string audioKey = PoolStore.AudioKeyOf(await File.ReadAllBytesAsync(wav, CancellationToken.None).ConfigureAwait(false));
         Directory.CreateDirectory(this._paths.Audio);
         File.Move(wav, this._paths.Wav(audioKey), overwrite: true);
         await pool.AddAsync(pool.Create(pair, audioKey, seconds, after.ILufs, after.TpDbtp), CancellationToken.None).ConfigureAwait(false);
@@ -239,7 +234,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
     private void Sweep()
     {
         AtomicFile.DeleteTempFiles(this._paths.Root);
-        foreach (string part in Directory.EnumerateFiles(this._paths.Root, "*" + ImportPaths.PartExtension, SearchOption.AllDirectories))
+        foreach (string part in Directory.EnumerateFiles(this._paths.Root, "*" + StateRootLayout.PartExtension, SearchOption.AllDirectories))
         {
             File.Delete(part);
         }

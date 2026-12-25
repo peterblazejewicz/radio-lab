@@ -48,6 +48,10 @@ with exit code 78 (`EX_CONFIG`) and one error log line that names the key or the
 do not restart on 78 (`RestartPreventExitStatus=78`). Fix the cause, then
 `systemctl --user reset-failed <unit>` and start the unit again.
 
+After any other failure the unit starts again after 5 s, every time (`RestartSec=5`): the delay keeps
+it below the default start limit of 5 starts in 10 s, after which it would stay down. A changed unit
+file is copied as in step 4, then step 5 and a restart of the unit.
+
 Required director setting: `LabRadio__Speech__SegmentLimit` (00:00:01–00:10:00); recommended value
 00:01:00.
 
@@ -191,7 +195,8 @@ both builds.
 - Set `LabRadio__Programme__RunningOrderBudget=00:05:00` in the board's untracked environment file.
   With `LabRadio__Programme__PreparationLead` it must satisfy the rule of the sample: the lead is greater
   than the news budget plus the larger of the pairs budget and the podcast budget, plus the running-order
-  budget; otherwise start-up ends with exit 78 and names the keys.
+  budget (from M5 also plus the last-good-bulletin budget, section 11); otherwise start-up ends with
+  exit 78 and names the keys.
 - The podcast feed's enclosure host, `LabRadio__Feeds__2__EnclosureHosts__0`, is required at start-up: a
   missing value ends start-up with exit 78. Start with the feed's own host. If the first feed read skips
   the item as `host_not_configured` (M3 quickstart §6 step 1), set the host that the log names as the bare
@@ -262,3 +267,42 @@ a default that changed after the replug is itself a finding. Record the result, 
 `unmute` once each during an entry, in that state, and listen. If the default changed or the room speaker
 keeps playing after `mute`, record it as a finding for the milestone review: mute must then act on the
 configured sink, not on the default one. Only after the record, set the default back for the other checks.
+
+## 11. M5: resume and news routing
+
+### Before the update
+
+- Add the new required key `LabRadio__Programme__LastGoodBudget=<duration>` (00:00:01–00:01:00; start
+  value 00:00:10) to the director board's untracked environment file, and check the lead rule with its
+  value: `LabRadio__Programme__PreparationLead` is greater than the news budget plus this budget plus the
+  larger of the pairs budget and the podcast budget, plus the running-order budget. A missing or invalid
+  value, or a broken rule, ends start-up with exit 78.
+- Check the environment file of both hosts, and the workstation's environment of the import: M5 refuses
+  these values at start-up, and M4 accepted them.
+
+| Refused | Where | Example |
+|---|---|---|
+| a whole number that is not digits only | counts, sizes and ports; a gain such as `-9` stays valid | `+64` |
+| a list index other than 0, 1, 2 and so on, with no leading zero | every list key | `LabRadio__Director__BindAddresses__00` |
+| a speech host base URL with a path | director: `LabRadio__Speech__BaseUrl`; speech host: `LabRadio__PublicBaseUrl` | `http://speech.example:PORT/radio` |
+| an import state root without write permission | `LabRadio__Import__StateRoot` | a read-only folder |
+
+- M5 changes the restart delay: replace the unit files as section 4 says.
+
+### Deploy and rollback
+
+- Deploy outside the time from the preparation lead to the sign-off. A stop during a preparation uses
+  one of its five starts, and a changed build starts that preparation from the beginning; a stop on air
+  cuts the entry under way.
+- Change `LabRadio__Programme__TimeZone`, `SlotTime`, `OnAirStart` or `OnAirEnd` only when no preparation
+  is unfinished: `checkpoints/` under the state root then has no folder of the day.
+- Before the update, keep a copy of the installed builds and unit files: `rsync --delete` replaces them.
+- Roll back to M4 only after the day's hard out: an M4 build can play a cut entry again that day. Deploy
+  the M4 builds and unit files as section 4 says; the environment files can stay.
+
+### Checkpoints
+
+The director writes `checkpoints/<programme_id>/` under the state root during a preparation, and deletes
+it when the preparation has its result, before a run from the beginning, and at start-up when it can no
+longer be resumed. You may delete `checkpoints/` while the director is stopped: an unfinished preparation
+then starts from the beginning.

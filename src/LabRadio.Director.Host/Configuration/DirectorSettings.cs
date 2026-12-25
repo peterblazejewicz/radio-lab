@@ -5,7 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
-using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
@@ -103,32 +103,34 @@ internal sealed class DirectorSettings
     {
         List<string> failures = [];
 
-        if (Uri.TryCreate(configuration[SpeechBaseUrlKey], UriKind.Absolute, out Uri? baseUrl) && baseUrl.Scheme == Uri.UriSchemeHttp)
+        if (Uri.TryCreate(configuration[SpeechBaseUrlKey], UriKind.Absolute, out Uri? baseUrl)
+            && baseUrl.Scheme == Uri.UriSchemeHttp
+            && SettingParser.HasNoPath(baseUrl))
         {
-            this.SpeechBaseUrl = new Uri(baseUrl.GetLeftPart(UriPartial.Path).TrimEnd('/') + "/");
+            this.SpeechBaseUrl = SettingParser.BaseUrl(baseUrl);
         }
         else
         {
-            failures.Add($"{SpeechBaseUrlKey} is missing or not an http URL.");
+            failures.Add($"{SpeechBaseUrlKey} is missing or not an http URL without a path.");
         }
 
-        bool callTimeoutValid = HostSettings.TryParseDuration(configuration[CallTimeoutKey], out TimeSpan callTimeout) && callTimeout > TimeSpan.Zero;
-        bool budgetValid = HostSettings.TryParseDuration(configuration[CallBudgetKey], out TimeSpan budget) && budget > TimeSpan.Zero && budget <= s_maxBudget;
-        bool downloadValid = HostSettings.TryParseDuration(configuration[DownloadTimeoutKey], out TimeSpan download) && download > TimeSpan.Zero && download <= s_maxDownloadTimeout;
+        bool callTimeoutValid = SettingParser.TryDuration(configuration[CallTimeoutKey], out TimeSpan callTimeout) && callTimeout > TimeSpan.Zero;
+        bool budgetValid = SettingParser.TryDuration(configuration[CallBudgetKey], out TimeSpan budget) && budget > TimeSpan.Zero && budget <= s_maxBudget;
+        bool downloadValid = SettingParser.TryDuration(configuration[DownloadTimeoutKey], out TimeSpan download) && download > TimeSpan.Zero && download <= s_maxDownloadTimeout;
 
         if (!callTimeoutValid)
         {
-            failures.Add($"{CallTimeoutKey} is missing or not a duration ({HostSettings.DurationForm}) above 0.");
+            failures.Add($"{CallTimeoutKey} is missing or not a duration ({SettingParser.DurationForm}) above 0.");
         }
 
         if (!budgetValid)
         {
-            failures.Add($"{CallBudgetKey} is missing or not a duration ({HostSettings.DurationForm}) above 0 and at most {s_maxBudget.TotalSeconds:0} s.");
+            failures.Add($"{CallBudgetKey} is missing or not a duration ({SettingParser.DurationForm}) above 0 and at most {s_maxBudget.TotalSeconds:0} s.");
         }
 
         if (!downloadValid)
         {
-            failures.Add($"{DownloadTimeoutKey} is missing or not a duration ({HostSettings.DurationForm}) above 0 and at most {s_maxDownloadTimeout.TotalSeconds:0} s.");
+            failures.Add($"{DownloadTimeoutKey} is missing or not a duration ({SettingParser.DurationForm}) above 0 and at most {s_maxDownloadTimeout.TotalSeconds:0} s.");
         }
 
         if (callTimeoutValid && budgetValid && callTimeout >= budget)
@@ -141,9 +143,9 @@ internal sealed class DirectorSettings
             failures.Add($"{DownloadTimeoutKey} must be less than {CallBudgetKey}.");
         }
 
-        this.LeadIn = ReadDuration(configuration, LeadInKey, s_minLeadIn, s_maxLeadIn, failures) ?? default;
-        this.Margin = ReadDuration(configuration, MarginKey, s_minMargin, s_maxMargin, failures) ?? default;
-        this.SinkControlTimeout = ReadDuration(configuration, SinkControlTimeoutKey, s_minSinkControlTimeout, s_maxSinkControlTimeout, failures) ?? default;
+        this.LeadIn = SettingParser.ReadDuration(configuration, LeadInKey, s_minLeadIn, s_maxLeadIn, failures) ?? default;
+        this.Margin = SettingParser.ReadDuration(configuration, MarginKey, s_minMargin, s_maxMargin, failures) ?? default;
+        this.SinkControlTimeout = SettingParser.ReadDuration(configuration, SinkControlTimeoutKey, s_minSinkControlTimeout, s_maxSinkControlTimeout, failures) ?? default;
 
         if (IsNodeName(configuration[SinkKey]))
         {
@@ -154,13 +156,16 @@ internal sealed class DirectorSettings
             failures.Add($"{SinkKey} is missing or not a node name (1 to {MaxSinkLength} letters, digits, '.', '_', '-' or ':', not starting with '-').");
         }
 
-        this.SegmentLimit = ReadDuration(configuration, SegmentLimitKey, s_minSegmentLimit, s_maxSegmentLimit, failures) ?? default;
+        this.SegmentLimit = SettingParser.ReadDuration(configuration, SegmentLimitKey, s_minSegmentLimit, s_maxSegmentLimit, failures) ?? default;
         this.CallTimeout = callTimeout;
         this.CallBudget = budget;
         this.DownloadTimeout = download;
         this.BindAddresses = ReadBindAddresses(configuration, failures);
         return failures;
     }
+
+    /// <summary>The IPv4 form of an IPv4 address mapped to IPv6; any other address unchanged.</summary>
+    internal static IPAddress Unmapped(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
 
     /// <summary>
     /// Reads the bind list: entries 0, 1, … with no gap, each an IP literal that is not loopback (always bound), not unspecified
@@ -177,7 +182,7 @@ internal sealed class DirectorSettings
         Dictionary<int, string?> entries = [];
         foreach (IConfigurationSection entry in configuration.GetSection(BindAddressesKey).GetChildren())
         {
-            if (int.TryParse(entry.Key, NumberStyles.None, CultureInfo.InvariantCulture, out int index))
+            if (SettingParser.TryListIndex(entry.Key, out int index))
             {
                 entries[index] = entry.Value;
             }
@@ -204,7 +209,7 @@ internal sealed class DirectorSettings
             {
                 failures.Add($"{key} is not an IP address that is not loopback, unspecified or multicast.");
             }
-            else if (!seen.Add(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address))
+            else if (!seen.Add(Unmapped(address)))
             {
                 failures.Add($"{key} repeats an earlier entry of {BindAddressesKey}.");
             }
@@ -226,7 +231,7 @@ internal sealed class DirectorSettings
             return false;
         }
 
-        IPAddress checkedAs = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        IPAddress checkedAs = Unmapped(address);
         return !IPAddress.IsLoopback(checkedAs)
             && !checkedAs.Equals(IPAddress.Any)
             && !checkedAs.Equals(IPAddress.IPv6Any)
@@ -239,22 +244,4 @@ internal sealed class DirectorSettings
         text is { Length: > 0 and <= MaxSinkLength }
         && text[0] != '-'
         && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or ':');
-
-    /// <summary>Reads a duration (<c>[d.]hh:mm:ss[.fff]</c>, invariant culture) within an inclusive range, or adds a failure that names the key.</summary>
-    /// <param name="configuration">The configuration.</param>
-    /// <param name="key">The key.</param>
-    /// <param name="min">The smallest valid value.</param>
-    /// <param name="max">The largest valid value.</param>
-    /// <param name="failures">The failure messages.</param>
-    /// <returns>The value, or null when it is missing or invalid.</returns>
-    internal static TimeSpan? ReadDuration(IConfiguration configuration, string key, TimeSpan min, TimeSpan max, List<string> failures)
-    {
-        if (HostSettings.TryParseDuration(configuration[key], out TimeSpan value) && value >= min && value <= max)
-        {
-            return value;
-        }
-
-        failures.Add($"{key} is missing or not a duration ({HostSettings.DurationForm}) from {min.TotalSeconds:0.###} to {max.TotalSeconds:0.###} s.");
-        return null;
-    }
 }

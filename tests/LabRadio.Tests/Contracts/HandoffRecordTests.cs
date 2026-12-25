@@ -331,6 +331,44 @@ public sealed class HandoffRecordTests
         Assert.Equal(Expected, JsonSerializer.Serialize(back, RecordJson.Options));
     }
 
+    /// <summary>A <c>started</c> as-run record round-trips with no outcome and no reason, also through the strict read of the state root.</summary>
+    [Fact]
+    public void AsRunEntry_StartedRecord_RoundTripsWithNullOutcomeAndReason()
+    {
+        // Arrange
+        DateTimeOffset scheduled = new(2026, 12, 24, 7, 0, 0, TimeSpan.Zero);
+        AsRunEntry entry = new("2026-12-24", 3, AsRunEvent.Started, EntryKind.NewsItem, [ItemId], scheduled, scheduled.AddSeconds(31), null, null);
+        const string Expected = """{"programme_id":"2026-12-24","entry_index":3,"event":"started","kind":"news_item","ref_ids":["https://news.example/articles/1"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:00:31+00:00","outcome":null,"reason":null}""";
+
+        // Act
+        string json = JsonSerializer.Serialize(entry, RecordJson.Options);
+        AsRunEntry back = JsonSerializer.Deserialize<AsRunEntry>(json, StateJson.Options)!;
+
+        // Assert
+        Assert.Equal(Expected, json);
+        Assert.Equal((AsRunEvent.Started, null, null), (back.Event, back.Outcome, back.Reason));
+        Assert.Equal(Expected, JsonSerializer.Serialize(back, RecordJson.Options));
+    }
+
+    /// <summary>An <c>interrupted</c> as-run record is an <c>ended</c> line with no reason and round-trips.</summary>
+    [Fact]
+    public void AsRunEntry_InterruptedRecord_RoundTripsWithNullReason()
+    {
+        // Arrange
+        DateTimeOffset scheduled = new(2026, 12, 24, 7, 0, 0, TimeSpan.Zero);
+        AsRunEntry entry = new("2026-12-24", 4, AsRunEvent.Ended, EntryKind.NewsItem, ["https://news.example/articles/2"], scheduled, scheduled.AddSeconds(80), AsRunOutcome.Interrupted, null);
+        const string Expected = """{"programme_id":"2026-12-24","entry_index":4,"event":"ended","kind":"news_item","ref_ids":["https://news.example/articles/2"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:01:20+00:00","outcome":"interrupted","reason":null}""";
+
+        // Act
+        string json = JsonSerializer.Serialize(entry, RecordJson.Options);
+        AsRunEntry back = JsonSerializer.Deserialize<AsRunEntry>(json, StateJson.Options)!;
+
+        // Assert
+        Assert.Equal(Expected, json);
+        Assert.Equal((AsRunEvent.Ended, AsRunOutcome.Interrupted, null), (back.Event, back.Outcome, back.Reason));
+        Assert.Equal(Expected, JsonSerializer.Serialize(back, RecordJson.Options));
+    }
+
     /// <summary>A programme-level as-run record round-trips.</summary>
     [Fact]
     public void AsRunEntry_ProgrammeRecord_RoundTripsAsContractExample()
@@ -355,6 +393,7 @@ public sealed class HandoffRecordTests
     [InlineData(AsRunOutcome.Skipped, "\"skipped\"")]
     [InlineData(AsRunOutcome.Failed, "\"failed\"")]
     [InlineData(AsRunOutcome.Muted, "\"muted\"")]
+    [InlineData(AsRunOutcome.Interrupted, "\"interrupted\"")]
     public void AsRunOutcome_EachValue_HasContractText(AsRunOutcome outcome, string expected)
     {
         // Arrange

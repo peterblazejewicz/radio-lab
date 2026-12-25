@@ -1,9 +1,9 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using LabRadio.Contracts;
 using LabRadio.Speech.Host.Assets;
 using LabRadio.Speech.Host.Configuration;
-using LabRadio.Speech.Host.Storage;
 using SherpaOnnx;
 
 namespace LabRadio.Speech.Host.Synthesis;
@@ -29,9 +29,9 @@ internal sealed class KokoroSynthesiser : ISynthesiser, IDisposable
         this._tts = new OfflineTts(config);
         this._sid = settings.Sid;
         this._speed = (float)settings.Speed;
-        if (this._tts.SampleRate != AudioStore.SampleRate)
+        if (this._tts.SampleRate != StoredWav.SampleRate)
         {
-            throw new InvalidOperationException($"The model sample rate is {this._tts.SampleRate} Hz, not {AudioStore.SampleRate} Hz.");
+            throw new InvalidOperationException($"The model sample rate is {this._tts.SampleRate} Hz, not {StoredWav.SampleRate} Hz.");
         }
     }
 

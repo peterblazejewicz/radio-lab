@@ -12,6 +12,17 @@ namespace LabRadio.Director.Host.Playout;
 /// <param name="logger">The logger of skipped lines.</param>
 internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> logger)
 {
+    /// <summary>
+    /// Whether a programme has ended: it has a programme-level record, or each entry of its running order has an <c>ended</c> record,
+    /// whatever its outcome. With no running order only a programme-level record ends it.
+    /// </summary>
+    /// <param name="records">The records of the programme.</param>
+    /// <param name="order">The running order of the programme; null when it is missing or unreadable.</param>
+    /// <returns>True when the programme has ended.</returns>
+    public static bool HasEnded(IReadOnlyList<AsRunEntry> records, RunningOrder? order) =>
+        records.Any(r => r.IsProgrammeLevel)
+        || order?.Entries.All(e => records.Any(r => r.EntryIndex == e.Index && r.Event == AsRunEvent.Ended)) == true;
+
     /// <summary>Gets every record, in file order.</summary>
     /// <returns>The records.</returns>
     public IReadOnlyList<AsRunEntry> Records() => JsonLines.Read<AsRunEntry>(paths.AsRun, logger);
@@ -25,7 +36,7 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
     /// <summary>Gets the programmes made terminal by a programme-level record.</summary>
     /// <returns>The programme ids.</returns>
     public IReadOnlySet<string> TerminalProgrammes() =>
-        this.Records().Where(r => r.EntryIndex is null).Select(r => r.ProgrammeId).ToHashSet(StringComparer.Ordinal);
+        this.Records().Where(r => r.IsProgrammeLevel).Select(r => r.ProgrammeId).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Gets the ids of every programme with a record.</summary>
     /// <returns>The programme ids.</returns>

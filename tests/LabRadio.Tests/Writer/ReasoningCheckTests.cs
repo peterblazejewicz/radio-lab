@@ -28,7 +28,7 @@ public sealed class ReasoningCheckTests : IDisposable
         WriterAgent writer = this.Create(server.BaseUrl);
 
         // Act
-        WriterReply reply = await writer.WriteAsync(new WriterInput("item-1", "Hall opens", "Title: Hall opens"), TestContext.Current.CancellationToken);
+        WriterReply reply = await writer.WriteAsync(new WriterInput("item-1", "Hall opens", "Title: Hall opens"), resumed: false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new WriterReply(WriterReplyStatus.WriterError, null, WriterError.Reasoning, "stop"), reply);
@@ -44,7 +44,7 @@ public sealed class ReasoningCheckTests : IDisposable
         WriterAgent writer = this.Create(server.BaseUrl);
 
         // Act
-        WriterReply reply = await writer.WriteAsync(new WriterInput("item-1", "Hall opens", "Title: Hall opens"), TestContext.Current.CancellationToken);
+        WriterReply reply = await writer.WriteAsync(new WriterInput("item-1", "Hall opens", "Title: Hall opens"), resumed: false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(WriterReplyStatus.Ok, reply.Status);
@@ -74,7 +74,7 @@ public sealed class ReasoningCheckTests : IDisposable
         WriterAgent writer = this.Create(server.BaseUrl);
 
         // Act
-        WriterReply reply = await writer.WriteAsync(new WriterInput("item-1", "Hall opens", "Title: Hall opens"), TestContext.Current.CancellationToken);
+        WriterReply reply = await writer.WriteAsync(new WriterInput("item-1", "Hall opens", "Title: Hall opens"), resumed: false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(WriterReplyStatus.WriterError, reply.Status);

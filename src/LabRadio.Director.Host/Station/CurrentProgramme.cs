@@ -37,15 +37,15 @@ internal enum StatusPhase
     Preparing,
 
     /// <summary>
-    /// The running order is written and has an entry without a record: playout holds it before or during its start, or no one holds it
-    /// and it has no programme-level record, also past its hard out.
+    /// The running order is written and has an entry without an <c>ended</c> record: playout holds it before or during its start, or no
+    /// one holds it and it has no programme-level record, also past its hard out.
     /// </summary>
     WaitingToAir,
 
     /// <summary>Playout airs the programme.</summary>
     Airing,
 
-    /// <summary>Every entry has a record.</summary>
+    /// <summary>Every entry has an <c>ended</c> record.</summary>
     Ended,
 
     /// <summary>The programme has a programme-level record.</summary>
@@ -105,7 +105,7 @@ internal sealed class CurrentProgrammeResolver(
         string day = ProgrammeIds.Scheduled(now);
         IReadOnlyList<AsRunEntry> records = reader.Records();
         Dictionary<string, AsRunReason?> skipped = records
-            .Where(r => r.EntryIndex is null)
+            .Where(r => r.IsProgrammeLevel)
             .GroupBy(r => r.ProgrammeId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Last().Reason, StringComparer.Ordinal);
         ProgrammeGateHolder? holder = gate.Current;
@@ -153,7 +153,7 @@ internal sealed class CurrentProgrammeResolver(
 
     /// <summary>
     /// A current programme: skipped with a programme-level record; else the phase of the gate while it holds the programme; else ended
-    /// when every entry has a record, waiting to air when not.
+    /// when every entry has an <c>ended</c> record, waiting to air when not.
     /// </summary>
     private async Task<CurrentProgramme> CurrentAsync(
         RunningOrder order,
@@ -163,10 +163,9 @@ internal sealed class CurrentProgrammeResolver(
         CancellationToken cancellationToken)
     {
         string id = order.ProgrammeId;
-        HashSet<int> recorded = [.. records.Where(r => r.ProgrammeId == id && r.EntryIndex is not null).Select(r => r.EntryIndex!.Value)];
         StatusPhase phase = skipped.ContainsKey(id) ? StatusPhase.Skipped
             : holder?.ProgrammeId == id ? PhaseOf(holder.Phase)
-            : order.Entries.All(e => recorded.Contains(e.Index)) ? StatusPhase.Ended
+            : AsRunReader.HasEnded([.. records.Where(r => r.ProgrammeId == id)], order) ? StatusPhase.Ended
             : StatusPhase.WaitingToAir;
         SegmentSummary? summary = await segments.ReadAsync(id, cancellationToken).ConfigureAwait(false);
         return new CurrentProgramme(ProgrammeDayState.Current, id, order, phase, skipped.GetValueOrDefault(id), order.StartAt, order.HardOutAt, summary);

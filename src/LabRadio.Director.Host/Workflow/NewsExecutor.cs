@@ -16,9 +16,11 @@ namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
 /// The news executor: writer, reasoning check, gate, then <c>speak</c> and download per item, under
-/// <c>Programme:NewsBudget</c>. It ends with exactly one <see cref="SegmentResult"/>; only a cancelled run token propagates.
+/// <c>Programme:NewsBudget</c>. It ends with exactly one <see cref="SegmentResult"/>, ready or omitted with the reason of the
+/// failure; only a cancelled run token propagates.
 /// </summary>
 /// <param name="id">The executor id.</param>
+/// <param name="resumed">Whether the run continues or replaces an interrupted one: the writer then answers a recorded request from the corpus.</param>
 /// <param name="writer">The writer agent.</param>
 /// <param name="prompt">The frozen prompt.</param>
 /// <param name="health">The model server health wait.</param>
@@ -27,7 +29,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="speech">The speech client.</param>
 /// <param name="downloader">The audio downloader.</param>
 /// <param name="phrases">The phrase index.</param>
-/// <param name="lastGood">The last-good-bulletin store and the one fallback function.</param>
+/// <param name="lastGood">The last-good-bulletin store, which keeps the ready bulletin of a scheduled run.</param>
 /// <param name="programme">The programme settings.</param>
 /// <param name="feeds">The feed list: the feed of the selected items gives the gate, the attribution and the stored source name.</param>
 /// <param name="writerSettings">The writer settings: the health wait runs in <c>live</c> mode only.</param>
@@ -35,6 +37,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="logger">The logger.</param>
 internal sealed class NewsExecutor(
     string id,
+    bool resumed,
     WriterAgent writer,
     WriterPrompt prompt,
     ModelServerHealth health,
@@ -83,27 +86,17 @@ internal sealed class NewsExecutor(
             }
 
             return reason is { } failed
-                ? await this.FallbackAsync(failed, cancellationToken).ConfigureAwait(false)
+                ? Omitted(failed)
                 : await this.ReadyAsync(bulletin, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError("News executor failed ({Failure}).", ex.GetType().Name);
-            return await this.FallbackAsync(SegmentReason.ExecutorFailed, cancellationToken).ConfigureAwait(false);
+            return Omitted(SegmentReason.ExecutorFailed);
         }
     }
 
-    /// <summary>The fallback path: every fresh-news failure goes through the one last-good-bulletin function.</summary>
-    private async Task<SegmentResult> FallbackAsync(SegmentReason reason, CancellationToken cancellationToken)
-    {
-        SegmentResult result = await lastGood.ResolveAsync(reason, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
-        if (logger.IsEnabled(LogLevel.Information))
-        {
-            logger.LogInformation("Fresh news failed ({Reason}); news is {Status}.", reason, result.Status);
-        }
-
-        return result;
-    }
+    private static SegmentResult Omitted(SegmentReason reason) => new(SegmentKind.News, SegmentStatus.Omitted, reason, []);
 
     private async Task<SegmentReason?> BuildAsync(SelectedItems selected, Bulletin bulletin, CancellationToken cancellationToken)
     {
@@ -174,7 +167,7 @@ internal sealed class NewsExecutor(
         WriterReply reply;
         try
         {
-            reply = await writer.WriteAsync(WriterInput.Build(item, prompt), cancellationToken).ConfigureAwait(false);
+            reply = await writer.WriteAsync(WriterInput.Build(item, prompt), resumed, cancellationToken).ConfigureAwait(false);
         }
         catch (ReplayMissException)
         {

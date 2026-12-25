@@ -1,7 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
+using LabRadio.Contracts;
 using LabRadio.Pairs.Import.Exports;
 
 namespace LabRadio.Pairs.Import.Pool;
@@ -17,7 +17,7 @@ internal static class PairCredit
     /// <param name="pairId">The pair id.</param>
     /// <returns>The URL.</returns>
     public static string SourceUrl(Uri clipHost, long pairId) =>
-        clipHost.GetLeftPart(UriPartial.Authority) + SentencePath + pairId.ToString(CultureInfo.InvariantCulture);
+        clipHost.GetLeftPart(UriPartial.Authority) + SentencePath + PairRecord.RefId(pairId);
 
     /// <summary>The credit line of a pair.</summary>
     /// <param name="sourceUrl">The public sentence URL.</param>

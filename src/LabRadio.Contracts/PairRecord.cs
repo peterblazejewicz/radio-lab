@@ -1,6 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
+
 namespace LabRadio.Contracts;
 
 /// <summary>One Japanese–English sentence pair of the pool, with its normalised Japanese clip.</summary>
@@ -36,4 +38,9 @@ public sealed record PairRecord(
 {
     /// <summary>The most code points of a Japanese sentence for the listener's level; a longer pair is neither imported nor chosen (policy value).</summary>
     public const int LevelFilter = 20;
+
+    /// <summary>Gets a pair id as text: decimal digits, as the ref id of an entry and in the sentence URL.</summary>
+    /// <param name="pairId">The pair id.</param>
+    /// <returns>The text.</returns>
+    public static string RefId(long pairId) => pairId.ToString(CultureInfo.InvariantCulture);
 }

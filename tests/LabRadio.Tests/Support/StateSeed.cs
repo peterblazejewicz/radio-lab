@@ -16,7 +16,7 @@ namespace LabRadio.Tests.Support;
 internal static class StateSeed
 {
     /// <summary>The date line of the stored bulletin: an earlier day than any programme of the tests.</summary>
-    public const string StoredDateLine = "Here is the news from Japan of Sunday, December thirteenth.";
+    public static readonly string StoredDateLine = DateLine.For(new DateTimeOffset(2026, 12, 13, 0, 0, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
 
     /// <summary>Stores a last good bulletin of three entries (date line, attribution, one item) with their WAVs.</summary>
     /// <param name="stateRoot">The state root.</param>
@@ -28,7 +28,7 @@ internal static class StateSeed
         SegmentEntry[] entries =
         [
             new(EntryKind.DateLine, new string('a', 64), 3.5, StoredDateLine, null, []),
-            new(EntryKind.Attribution, new string('b', 64), 1.5, "From The Mainichi.", null, []),
+            new(EntryKind.Attribution, new string('b', 64), 1.5, DateLine.Attribution("The Mainichi"), null, []),
             new(EntryKind.NewsItem, new string('c', 64), 4.25, "The ferry adds a late run.", "The Mainichi", ["https://feed.example/old"]),
         ];
         foreach (SegmentEntry entry in entries)
@@ -64,6 +64,6 @@ internal static class StateSeed
     private static async Task WavAsync(StateRootPaths paths, string id)
     {
         Directory.CreateDirectory(paths.Audio);
-        await File.WriteAllBytesAsync(paths.AudioFile(id), FakeSpeechServer.BuildWav(samples: 2400), TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(paths.AudioFile(id), TestClips.Build(1, StoredWav.SampleRate, 2400), TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 }

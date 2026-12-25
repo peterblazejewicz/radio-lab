@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using LabRadio.Contracts;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Fakes;
@@ -31,7 +32,7 @@ public sealed class PhraseIndexTests : IDisposable
     {
         // Arrange
         StateRootPaths paths = new(this._stateRoot);
-        this.WriteWav(FakeSpeechServer.BuildWav(12_000));
+        this.WriteWav(TestClips.Build(1, StoredWav.SampleRate, 12_000));
         Directory.CreateDirectory(Path.GetDirectoryName(paths.PhraseIndex)!);
         await File.WriteAllTextAsync(paths.PhraseIndex, json, TestContext.Current.CancellationToken);
         PhraseIndex index = new(paths, NullLogger<PhraseIndex>.Instance);
@@ -52,7 +53,7 @@ public sealed class PhraseIndexTests : IDisposable
     {
         // Arrange
         StateRootPaths paths = new(this._stateRoot);
-        this.WriteWav(FakeSpeechServer.BuildWav(12_000));
+        this.WriteWav(TestClips.Build(1, StoredWav.SampleRate, 12_000));
         await new PhraseIndex(paths, NullLogger<PhraseIndex>.Instance).UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
 
         // Act
@@ -87,7 +88,7 @@ public sealed class PhraseIndexTests : IDisposable
     {
         // Arrange
         PhraseIndex index = new(new StateRootPaths(this._stateRoot), NullLogger<PhraseIndex>.Instance);
-        byte[] wav = FakeSpeechServer.BuildWav(12_000);
+        byte[] wav = TestClips.Build(1, StoredWav.SampleRate, 12_000);
         this.WriteWav(wav[..^10]);
         await index.UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
 
@@ -104,7 +105,7 @@ public sealed class PhraseIndexTests : IDisposable
     {
         // Arrange
         PhraseIndex index = new(new StateRootPaths(this._stateRoot), NullLogger<PhraseIndex>.Instance);
-        this.WriteWav(FakeSpeechServer.BuildWav(12_000));
+        this.WriteWav(TestClips.Build(1, StoredWav.SampleRate, 12_000));
         await index.UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
 
         // Act

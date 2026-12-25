@@ -931,7 +931,7 @@ public sealed class RunningOrderExecutorTests
     {
         string audio = Path.Combine(rig.Host.StateRoot, "audio");
         Directory.CreateDirectory(audio);
-        await File.WriteAllBytesAsync(Path.Combine(audio, id + ".wav"), FakeSpeechServer.BuildWav(12000), TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(Path.Combine(audio, id + ".wav"), TestClips.Build(1, StoredWav.SampleRate, 12000), TestContext.Current.CancellationToken).ConfigureAwait(false);
         await rig.Services.GetRequiredService<PhraseIndex>().UpdateAsync(text, id, seconds, TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 

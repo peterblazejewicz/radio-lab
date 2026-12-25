@@ -33,7 +33,7 @@ internal sealed class StationTools(
     public const string Route = "/mcp";
 
     /// <summary>The schema version of every reply.</summary>
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     private const string StatusTool = "status";
     private const string HistoryTool = "history";
@@ -60,7 +60,7 @@ internal sealed class StationTools(
         }
 
         ToolLog.Ended(logger, StatusTool, ReadOutcome, reply.Programme?.ProgrammeId);
-        return ToolErrors.Result(reply, isError: false);
+        return ToolReply.Of(reply, isError: false);
     }
 
     /// <summary>Reports the as-run history, one page at a time.</summary>
@@ -97,7 +97,7 @@ internal sealed class StationTools(
         }
 
         ToolLog.Ended(logger, HistoryTool, ReadOutcome, logged);
-        return ToolErrors.Result(page, isError: false);
+        return ToolReply.Of(page, isError: false);
     }
 
     /// <summary>Mutes the room speaker for the programme in progress; the programme plays on.</summary>
@@ -130,7 +130,8 @@ internal sealed class StationTools(
         }
 
         string? programmeId = result.State.ProgrammeId ?? before;
-        if (result.Outcome is not { } outcome)
+        string outcome = result.Outcome;
+        if (outcome == MuteControl.SinkControlFailed)
         {
             ToolLog.Ended(logger, tool, ToolErrors.SinkControlFailed, programmeId);
             return ToolErrors.Reply(ToolErrors.SinkControlFailed);
@@ -139,11 +140,11 @@ internal sealed class StationTools(
         if (!result.Saved)
         {
             ToolLog.Ended(logger, tool, ToolErrors.StateNotSaved, programmeId);
-            return ToolErrors.Result(new MuteErrorReply(SchemaVersion, ToolErrors.StateNotSaved, outcome, result.State), isError: true);
+            return ToolReply.Of(new MuteErrorReply(SchemaVersion, ToolErrors.StateNotSaved, outcome, result.State), isError: true);
         }
 
         ToolLog.Ended(logger, tool, outcome, programmeId);
-        return ToolErrors.Result(new MuteReply(SchemaVersion, outcome, result.State), isError: false);
+        return ToolReply.Of(new MuteReply(SchemaVersion, outcome, result.State), isError: false);
     }
 
     /// <summary>Logs the failure's type and the end of the call, and gives the <c>internal_error</c> reply.</summary>

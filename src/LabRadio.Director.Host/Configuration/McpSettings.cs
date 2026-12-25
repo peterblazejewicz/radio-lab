@@ -1,7 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
+using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
@@ -23,7 +23,7 @@ internal sealed class McpSettings
     internal List<string> Populate(IConfiguration configuration)
     {
         List<string> failures = [];
-        if (int.TryParse(configuration[HistoryMaxPageSizeKey], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int size)
+        if (SettingParser.TryWholeNumber(configuration[HistoryMaxPageSizeKey], out int size)
             && size is >= MinPageSize and <= MaxPageSize)
         {
             this.HistoryMaxPageSize = size;

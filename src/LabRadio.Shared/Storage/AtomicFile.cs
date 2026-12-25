@@ -10,7 +10,7 @@ namespace LabRadio.Shared.Storage;
 public static class AtomicFile
 {
     /// <summary>The extension of the temporary file; such files are deleted at start-up.</summary>
-    internal const string TempExtension = ".tmp";
+    public const string TempExtension = ".tmp";
 
     /// <summary>Writes a file through a temporary file; a write cut before the rename leaves the old file whole.</summary>
     /// <param name="path">The file path; its folder is created when missing.</param>
