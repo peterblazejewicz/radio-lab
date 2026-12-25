@@ -71,10 +71,12 @@ public sealed class FeedSourceServiceTests
 
         // Act
         using DirectorTestHost host = await StartAsync(server, time, stateRoot);
-        await Eventually.HoldsAsync(() => server.RequestsTo(FakeFeedServer.FeedPath).Count == 1);
-        await Eventually.HoldsAsync(() => ItemCount(stateRoot) == 10);
+
+        // The next attempt is waited for only after the items are stored. A read before that can hold the file while it is replaced.
+        await time.WaitForTimerAsync(s_jitteredInterval, TestContext.Current.CancellationToken);
 
         // Assert
+        Assert.Equal(10, ItemCount(stateRoot));
         Assert.Single(server.RequestsTo(FakeFeedServer.FeedPath));
     }
 
@@ -358,19 +360,8 @@ public sealed class FeedSourceServiceTests
         Assert.Empty(server.Requests);
     }
 
-    private static int ItemCount(string stateRoot, string feedId = DirectorTestHost.MainichiFeedId)
-    {
-        string path = new StateRootPaths(stateRoot).Items(feedId);
-        try
-        {
-            return File.ReadAllText(path).Split("\"item_id\"").Length - 1;
-        }
-        catch (IOException)
-        {
-            // The file is being replaced; the next check reads it.
-            return 0;
-        }
-    }
+    private static int ItemCount(string stateRoot, string feedId = DirectorTestHost.MainichiFeedId) =>
+        File.ReadAllText(new StateRootPaths(stateRoot).Items(feedId)).Split("\"item_id\"").Length - 1;
 
     /// <summary>
     /// Starts a director host whose feed source service is opted in and pinned to the fake feed server, with the jitter factor 0.9,
