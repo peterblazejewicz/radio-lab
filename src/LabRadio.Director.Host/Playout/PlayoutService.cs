@@ -43,6 +43,8 @@ internal sealed class PlayoutService : BackgroundService
     private readonly MuteControl _mute;
     private readonly ILogger<PlayoutService> _logger;
     private IReadOnlyList<string> _adopted = [];
+    // The records of each programme as the start read them, in file order; null when no start-up scan is open.
+    private ILookup<string, AsRunEntry>? _startUpRecords;
     private PlayoutState _state = PlayoutState.Idle;
 
     /// <summary>Initializes a new instance of the <see cref="PlayoutService"/> class.</summary>
@@ -125,7 +127,7 @@ internal sealed class PlayoutService : BackgroundService
 
         // A programme that had ended before this call never holds the gate, so it cannot end the mute of the programme in progress. One
         // that this call ends holds it before the first record, so that its own mute ends with the release.
-        IReadOnlyList<AsRunEntry> records = this._reader.RecordsOf(programmeId);
+        IReadOnlyList<AsRunEntry> records = this._startUpRecords is { } startUp ? [.. startUp[programmeId]] : this._reader.RecordsOf(programmeId);
         if (order is null ? records.Count > 0 : AsRunReader.HasEnded(records, order))
         {
             return;
@@ -171,8 +173,9 @@ internal sealed class PlayoutService : BackgroundService
 
     /// <summary>
     /// Applies the saved mute state to the sink, then runs the start-up scan before the background air starts: it adopts each running
-    /// order whose programme is not terminal. The gate starts held, so no preparation starts before those programmes are aired or
-    /// ended; with none adopted, or when the scan fails, the gate is released here, before this call returns.
+    /// order whose programme is not terminal, and keeps the records of its one read of the as-run log until the scan ends. The gate starts
+    /// held, so no preparation starts before those programmes are aired or ended; with none adopted, or when the scan fails, the gate is
+    /// released here, before this call returns.
     /// </summary>
     /// <param name="cancellationToken">The host's start token.</param>
     /// <returns>A task that completes when the background air has started.</returns>
@@ -181,8 +184,9 @@ internal sealed class PlayoutService : BackgroundService
         await this._mute.StartUpAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            IReadOnlySet<string> terminal = this._reader.TerminalProgrammes();
-            this._adopted = [.. this._store.ProgrammeIds().Where(id => !terminal.Contains(id))];
+            ILookup<string, AsRunEntry> records = this._reader.Records().ToLookup(r => r.ProgrammeId, StringComparer.Ordinal);
+            this._adopted = [.. this._store.ProgrammeIds().Where(id => !records[id].Any(r => r.IsProgrammeLevel))];
+            this._startUpRecords = this._adopted.Count > 0 ? records : null;
         }
         finally
         {
@@ -211,6 +215,8 @@ internal sealed class PlayoutService : BackgroundService
                 }
                 finally
                 {
+                    // Before the channel is served: its programmes need a fresh read.
+                    this._startUpRecords = null;
                     await this.ReleaseGateAsync().ConfigureAwait(false);
                 }
             }

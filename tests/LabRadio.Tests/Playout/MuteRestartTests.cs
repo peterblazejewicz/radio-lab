@@ -444,10 +444,7 @@ public sealed class MuteRestartTests
     private static async Task WritePlayedAsync(PlayoutRig rig, RunningOrder order, int played)
     {
         await rig.WriteAsync(order).ConfigureAwait(false);
-        foreach (RunningOrderEntry entry in order.Entries.Take(played))
-        {
-            await rig.Log.RecordEntryAsync(order, entry, AsRunOutcome.Played, null, TestContext.Current.CancellationToken).ConfigureAwait(false);
-        }
+        await rig.RecordPlayedAsync(order, played).ConfigureAwait(false);
     }
 
     private static async Task WriteMuteFileAsync(PlayoutRig rig, string text)
