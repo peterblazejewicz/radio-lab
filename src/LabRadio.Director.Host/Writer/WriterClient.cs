@@ -7,7 +7,6 @@ using System.Text.Json;
 using A2A;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.ServiceDefaults.Telemetry;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.A2A;
 using Microsoft.Extensions.AI;
@@ -52,7 +51,7 @@ internal sealed class WriterClient
 
         // No card fetch: the interface URL comes from configuration.
         A2AAgent a2a = new(new A2AHttpJsonClient(new Uri(this._settings.BaseUrl, WriteEnvelope.AgentPath), http));
-        this._agent = a2a.AsBuilder().UseLabRadioTelemetry().Use(RunWithoutRemoteMessageAsync, runStreamingFunc: null).Build();
+        this._agent = a2a.WithCallTelemetry();
     }
 
     /// <summary>Asks the writer agent for the text of one item.</summary>
@@ -132,22 +131,6 @@ internal sealed class WriterClient
             {
                 return new WriterCallResult(null, failure);
             }
-        }
-    }
-
-    /// <summary>
-    /// Runs the call and keeps only the code of an A2A error: its message can hold the body that the other side sent, and the telemetry
-    /// writes the message of a failed call into the span.
-    /// </summary>
-    private static async Task<AgentResponse> RunWithoutRemoteMessageAsync(IEnumerable<ChatMessage> messages, AgentSession? session, AgentRunOptions? options, AIAgent agent, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await agent.RunAsync(messages, session, options, cancellationToken).ConfigureAwait(false);
-        }
-        catch (A2AException ex)
-        {
-            throw new A2AException("The writer host answered with an A2A error.", ex.ErrorCode);
         }
     }
 

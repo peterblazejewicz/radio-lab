@@ -7,7 +7,6 @@ using System.Text.Json;
 using A2A;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.ServiceDefaults.Telemetry;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.A2A;
 using Microsoft.Extensions.AI;
@@ -65,7 +64,7 @@ internal sealed class SpeechClient
 
         // No card fetch: the interface URL comes from configuration.
         A2AAgent a2a = new(new A2AHttpJsonClient(new Uri(this._settings.SpeechBaseUrl, SpeechEnvelope.AgentPath), http));
-        this._agent = a2a.AsBuilder().UseLabRadioTelemetry().Build();
+        this._agent = a2a.WithCallTelemetry();
     }
 
     /// <summary>Asks the speech agent to render a text.</summary>
@@ -99,7 +98,9 @@ internal sealed class SpeechClient
             }
             catch (A2AException ex)
             {
-                return new SpeechCallResult(SpeechCallStatus.Error, Detail: "a2a_" + ex.ErrorCode);
+                string detail = "a2a_" + ex.ErrorCode;
+                this._logger.LogError("Speech call failed ({Failure}); counted as a failed speak.", detail);
+                return new SpeechCallResult(SpeechCallStatus.Error, Detail: detail);
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException)
             {

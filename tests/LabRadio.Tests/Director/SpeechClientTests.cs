@@ -219,6 +219,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(SpeechCallStatus.Error, result.Status);
+        Assert.Equal("a2a_InternalError", result.Detail);
         Assert.Single(this._server.Calls);
     }
 
