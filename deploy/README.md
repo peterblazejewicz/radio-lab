@@ -1,7 +1,8 @@
 # Deploy
 
 The real environment files are untracked and live outside the repository. `deploy/labradio.env.example`
-lists every key; make one real copy per host (both-hosts group plus that host's group).
+lists every key; make one real copy per host (all-hosts group plus that host's group; the writer
+host's copy leaves out `LabRadio__StateRoot`, section 12).
 Names `deploy/labradio.env` and `deploy/.env` are ignored by git.
 
 ## 1. Dashboard (workstation)
@@ -35,7 +36,8 @@ dotnet publish src/LabRadio.Director.Host -r linux-arm64 -c Release --self-conta
 3. `rsync --delete` `<publish-root>/speech`, `<publish-root>/director` and `<asset-root>` (with `--exclude cache/`) to `<install-root>`.
    A copy that does not keep file modes (for example from Windows) needs `chmod +x` on
    `<install-root>/speech/LabRadio.Speech.Host` and `<install-root>/director/LabRadio.Director.Host`.
-4. Copy `deploy/systemd/*.service` to the user unit folder (`%h/.config/systemd/user/`); set
+4. Copy `deploy/systemd/labradio-director.service` and `deploy/systemd/labradio-speech.service` to the
+   user unit folder (`%h/.config/systemd/user/`; the writer host's unit is a system unit, section 12); set
    `<install-root>` and `<env-file>`. When a host's state root is on a separate volume, add a
    drop-in `<unit>.service.d/state-root.conf` with `[Unit]` and `RequiresMountsFor=<state-root>`
    to each unit, so the unit starts only after that volume is mounted.
@@ -55,7 +57,7 @@ file is copied as in step 4, then step 5 and a restart of the unit.
 Required director setting: `LabRadio__Speech__SegmentLimit` (00:00:01–00:10:00); recommended value
 00:01:00.
 
-Durations of both hosts use `[d.]hh:mm:ss[.fff]`; fractions are valid (for example `00:00:00.5`). A bare
+Durations of all hosts use `[d.]hh:mm:ss[.fff]`; fractions are valid (for example `00:00:00.5`). A bare
 number, `hh:mm` or 24 hours and more without the day part (`36:00:00`, written `1.12:00:00`) stops start-up
 with exit 78 naming the key, so check each host's env file before deploying this release (`0` becomes
 `00:00:00`).
@@ -74,21 +76,23 @@ On the board, read the sink name with `wpctl inspect @DEFAULT_AUDIO_SINK@` (prop
 
 ## 5. Model server (GPU board)
 
-The writer calls a llama.cpp server (`LabRadio__Writer__BaseUrl`). Start it with:
+The writer host calls a llama.cpp server (`LabRadio__Model__BaseUrl`). Start it with:
 
 ```text
 <llama-server> -m <model-root>/<model-file>.gguf --host <bind-address> --port PORT \
   --reasoning off --reasoning-format deepseek --n-predict <MaxOutputTokens> -np 1
 ```
 
-- `<model-file>.gguf` equals `LabRadio__Writer__ModelFile`; the replay key holds it.
-- `--n-predict` equals `LabRadio__Writer__MaxOutputTokens`: the server-side output cap. The
+- `<bind-address>` is a loopback address while the writer host runs on the same board. With the writer
+  host on the director board it is the GPU board's LAN address (section 12).
+- `<model-file>.gguf` equals `LabRadio__Model__File`; the replay key holds it.
+- `--n-predict` equals `LabRadio__Model__MaxOutputTokens`: the server-side output cap. The
   request field is the second layer.
 - `--reasoning off` sets thinking off for the whole server; `--reasoning-format deepseek` puts
   any thoughts in `reasoning_content`, which the writer treats as an error.
 - `-np 1`: one slot, so each request has the full context.
 - The API key comes from the server's environment, never from the command line; it equals
-  `LabRadio__Writer__ApiKey`. `--help` names the environment variable of `--api-key`.
+  `LabRadio__Model__ApiKey`. `--help` names the environment variable of `--api-key`.
 
 Confirm each flag with `--help` on the board's build first (M1 quickstart §3). If `--reasoning`
 is missing, use `--chat-template-kwargs '{"enable_thinking":false}'` and run the render
@@ -111,10 +115,10 @@ each count in the M1 exit record under `docs/experiments/` (redacted, AGENTS.md 
 | Check | Quickstart | Pass |
 |---|---|---|
 | Model server flags | §3, `--help` on the GPU board | `--reasoning`, `--reasoning-format`, `--n-predict`, `-np`, `--api-key` listed |
-| Model file | §3, `GET /v1/models` and `GET /props` | the file name equals `LabRadio__Writer__ModelFile`, 1 of 1; record the field |
+| Model file | §3, `GET /v1/models` and `GET /props` | the file name equals `LabRadio__Model__File`, 1 of 1; record the field |
 | Thinking off | §3, `/apply-template` without and with `enable_thinking=false` | byte-identical renders, no `<\|think\|>` |
 | Reasoning replies | §3, 10 writer calls | 0 of 10 replies with reasoning content |
-| Output-token cap | §4, one request that asks for a long reply | `finish_reason` `length`, `completion_tokens` equal to `LabRadio__Writer__MaxOutputTokens` |
+| Output-token cap | §4, one request that asks for a long reply | `finish_reason` `length`, `completion_tokens` equal to `LabRadio__Model__MaxOutputTokens` |
 | Clock sync | §5, `timedatectl show --property=NTPSynchronized --value` | `yes`; the director log shows the sync check passed before the source and the scheduler started |
 | Three programmes | §6, room speaker | 3 of 3 whole before the hard out; every writer call within 20 s; the first word of every entry after the first audible. On a miss, set `LabRadio__Playback__IdleGapLimit=00:00:00` and run the 3 again |
 | Speakerphone unplugged during an entry | §7, development run | entry `failed`, `player_failed`, within its play limit; rest of the unit `skipped`, `unit_incomplete`; the sink probed at the probe interval; the next unit plays when the speakerphone is back; record whether `pw-play` exited non-zero or was ended by the margin |
@@ -306,3 +310,144 @@ The director writes `checkpoints/<programme_id>/` under the state root during a 
 it when the preparation has its result, before a run from the beginning, and at start-up when it can no
 longer be resumed. You may delete `checkpoints/` while the director is stopped: an unfinished preparation
 then starts from the beginning.
+
+## 12. M6: writer host
+
+The writer host takes the prompt, the model call and the replay corpus from the director. It runs on the
+GPU board as a system unit (`deploy/systemd/labradio-writer.service`); the director calls it over the LAN.
+Deploy and roll back outside the time from the preparation lead to the sign-off (section 11).
+
+### Publish and copy
+
+```text
+dotnet publish src/LabRadio.Writer.Host -r linux-arm64 -c Release --self-contained -p:PublishSingleFile=false -o <publish-root>/writer
+```
+
+Copy `<publish-root>/writer` to `<install-root>/writer` on the GPU board with `rsync --delete`. A copy
+that does not keep file modes needs `chmod +x` on `<install-root>/writer/LabRadio.Writer.Host`.
+The self-contained build needs the ICU library of the operating system on the GPU board.
+The unit runs as a dynamic user: `<install-root>` is readable by every user and is outside home folders.
+
+### Install
+
+The unit needs systemd 236 or later (`systemctl --version`).
+
+1. Make the writer host's environment file (settings below), owned by root and readable by root only
+   (`chown root:root`, `chmod 600`). systemd reads it; the host's user does not.
+2. Copy `deploy/systemd/labradio-writer.service` to the system unit folder. Set `<install-root>`,
+   `<env-file>` and `<model-server-unit>` (the unit of the model server).
+3. `sudo systemctl daemon-reload`, then `sudo systemctl enable --now labradio-writer`.
+
+The unit restarts by the rules of section 4. After exit code 78, fix the cause, then
+`sudo systemctl reset-failed labradio-writer` and start it. Logs: `journalctl -u labradio-writer`.
+The state root is the unit's state directory (`%S/labradio-writer`); the corpus is
+`replay/writer.jsonl` in it. The director's old corpus is neither read nor changed.
+
+### Writer host settings
+
+All are required unless marked optional. A missing or invalid value ends start-up with exit 78 and one
+log line that names the key.
+
+| Key | Value |
+|---|---|
+| `LabRadio__ControlToken` | the director's control token |
+| `LabRadio__Port` | the port of the writer host |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | section 1 |
+| `LabRadio__PublicBaseUrl` | `http://gpu-board.example:PORT`; no query, fragment or user information |
+| `LabRadio__WriterHost__BindAddresses__0` | optional; the GPU board's LAN address (rules of the director's bind list, section 10). Unset: loopback only, and the director board cannot reach the host |
+| `LabRadio__BindAddress` | optional; a loopback address, IPv4 loopback when unset |
+| `LabRadio__Model__Mode` | `live` |
+| `LabRadio__Model__BaseUrl` | the model server: http or https, a path allowed, no query, fragment or user information |
+| `LabRadio__Model__ApiKey` | the model server's API key; 16 to 512 characters, no white space; secret |
+| `LabRadio__Model__File` | the model file name, ending `.gguf` |
+| `LabRadio__Model__MaxOutputTokens` | 16 to 512; start value `128`; equal to `--n-predict` (section 5) |
+| `LabRadio__Model__CallTimeout` | 00:00:01 to 00:00:20; start value `00:00:07` |
+| `LabRadio__Model__ProbeTimeout` | 00:00:00.5 to 00:00:10; start value `00:00:03` |
+
+Do not set `LabRadio__StateRoot` in this file: the unit sets it, and a value in the environment file
+would win.
+
+### Limits
+
+The writer host handles one call at a time. Its limit covers the wait and the model call.
+
+```text
+LabRadio__Model__CallTimeout  < LabRadio__Writer__CallTimeout < LabRadio__Writer__ItemBudget
+LabRadio__Model__ProbeTimeout < LabRadio__Writer__CallTimeout
+```
+
+The values in use are 7 s, 8 s and 20 s; the probe limit is 3 s. The limits are on two boards, so no
+host checks these relations: check them after each change.
+
+### Director settings
+
+- `LabRadio__Writer__BaseUrl` is now the writer host (`http://gpu-board.example:PORT`): http or https,
+  no path.
+- Remove `LabRadio__Writer__Mode`, `LabRadio__Writer__ApiKey`, `LabRadio__Writer__ModelFile` and
+  `LabRadio__Writer__MaxOutputTokens`. The director does not start while one of them is set (exit 78).
+- `ItemBudget`, `CallTimeout`, `RetryDelay`, `HealthWait` and `HealthPollInterval` stay.
+- M6 refuses a query, a fragment (also an empty one) and user information in a base URL:
+  `LabRadio__Speech__BaseUrl` and `LabRadio__Writer__BaseUrl` of the director,
+  `LabRadio__PublicBaseUrl` of the speech host. Check both environment files before the update.
+
+### Order of the update
+
+Before: keep a copy of the installed builds, unit files and environment files outside the repository.
+
+1. Writer host (publish, copy and install above). `LabRadio__Model__BaseUrl` is still the model server's
+   LAN address, and the M5 director runs on.
+   Checks: `systemctl is-active labradio-writer` prints `active`, and `systemctl show -p NRestarts
+   labradio-writer` shows 0. `ss -ltn` lists its port on loopback and on the listed address only.
+   `GET /health` with `Authorization: Bearer <control token>` answers 200 with
+   `{"model_server":"ready"}`, without the header 401. Pass the token from a file
+   (`curl -H @<header-file>`), never on the command line.
+2. Speech host. Stop the director, then the speech host. Copy the new speech build (section 4 step 3).
+   Start the speech host. The director stays stopped until step 3.
+   Check: `systemctl --user is-active labradio-speech` prints `active`.
+3. Director. Change its environment file first (the new base URL, the four keys removed), then copy the
+   build and start it.
+   Checks: the unit is `active`; MCP `status` shows `writer` `ready` and `model_server` `ready`; after a
+   programme, the as-run log shows news entries and the sign-off `played`, and news is `ready`, not the
+   last good bulletin.
+4. Model server on loopback. Change the model server's `--host` to a loopback address and
+   `LabRadio__Model__BaseUrl` with it. Restart the model server, then the writer host.
+   Checks: the model server's health route answers on the GPU board and refuses the connection from the
+   director board; `GET /health` of the writer host answers `ready`; a preparation gets fresh news.
+
+Write each change to the change log of the board.
+
+### Rollback to M5
+
+The reverse order. An M5 director cannot reach a model server on loopback, so its address goes back first.
+
+1. Set the model server's `--host` back to the GPU board's LAN address; restart it.
+2. Stop the director. Put its M5 environment file and build back; start it. It uses its old corpus.
+3. `sudo systemctl disable --now labradio-writer`.
+4. The M6 speech host can stay: `speak` keeps its wire form. To restore the M5 one, stop the director and
+   the speech host, copy the M5 build back, then start the speech host and the director.
+5. Write the change to the change log of each board.
+
+### Fallback: writer host on the director board
+
+The GPU board keeps only the model server, on its LAN address: step 4 of the update is not done.
+
+- Install the writer host on the director board as above, with the same system unit. Remove
+  `<model-server-unit>` from the unit's `After=` and `Wants=` lines, and keep `network-online.target`:
+  the model server is on the other board.
+- Writer host: its own `LabRadio__Port`, no `LabRadio__WriterHost__BindAddresses__<n>`,
+  `LabRadio__PublicBaseUrl=http://localhost:PORT`, `LabRadio__Model__BaseUrl=http://gpu-board.example:PORT`.
+- Director: `LabRadio__Writer__BaseUrl=http://localhost:PORT`.
+
+### M6 board checks
+
+The M6 quickstart (`specs/007-writer-across-boards/quickstart.md`) §3–§8 gives the steps. Record each
+result in the M6 exit record under `docs/experiments/` (redacted, AGENTS.md 5.8).
+
+| Check | Quickstart | Pass |
+|---|---|---|
+| Install and memory | §3 | unit active, no restart, no file written outside the state directory; at least 0.5 GB of memory available at every reading of 20 calls, 0 new out-of-memory kills, the model server's process id unchanged |
+| Same writer | §4 | 20 of 20 in the item budget, with the recorded replay key and the same gate verdict |
+| Abandoned call | §4 | the next call takes no longer than the slowest of the 20 |
+| Fresh news and one trace | §5 | news and sign-off `played`; one trace holds the news step, the call, the writer host and the `chat` span |
+| Writer host stopped | §6 | the last good bulletin airs, the sign-off is `played`, `status` shows `writer` `unreachable` |
+| Model server on loopback | §7 | as step 4 above |

@@ -42,7 +42,7 @@ Outcome of one `write` call, first match:
 
 | Type | Change |
 |---|---|
-| `WriterSettings` | keeps `BaseUrl` (now the writer host), `ItemBudget`, `CallTimeout`, `RetryDelay`, `HealthWait`, `HealthPollInterval` |
+| `WriterClientSettings` (replaces `WriterSettings`) | keeps `BaseUrl` (now the writer host), `ItemBudget`, `CallTimeout`, `RetryDelay`, `HealthWait`, `HealthPollInterval` |
 | `WriterClient` | new: `WriteAsync(itemId, title, resumed)`; the item budget, one retry |
 | `WriterReadiness` | new, replaces `ModelServerHealth`: `CheckAsync`, `WaitReadyAsync` |
 | `WriterHealth` | `ready`, `not_ready`, `unreachable` |

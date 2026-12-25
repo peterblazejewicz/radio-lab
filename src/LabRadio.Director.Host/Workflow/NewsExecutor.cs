@@ -15,15 +15,14 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
-/// The news executor: writer, reasoning check, gate, then <c>speak</c> and download per item, under
+/// The news executor: writer, gate, then <c>speak</c> and download per item, under
 /// <c>Programme:NewsBudget</c>. It ends with exactly one <see cref="SegmentResult"/>, ready or omitted with the reason of the
 /// failure; only a cancelled run token propagates.
 /// </summary>
 /// <param name="id">The executor id.</param>
-/// <param name="resumed">Whether the run continues or replaces an interrupted one: the writer then answers a recorded request from the corpus.</param>
-/// <param name="writer">The writer agent.</param>
-/// <param name="prompt">The frozen prompt.</param>
-/// <param name="health">The model server health wait.</param>
+/// <param name="resumed">Whether the run continues or replaces an interrupted one: the writer host may then answer an item from its record.</param>
+/// <param name="writer">The client of the writer agent.</param>
+/// <param name="readiness">The readiness wait of the writer.</param>
 /// <param name="gateData">The stop list and the alias table of the restatement gate, which is built for the chosen feed.</param>
 /// <param name="gateLog">The gate result log.</param>
 /// <param name="speech">The speech client.</param>
@@ -32,15 +31,13 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="lastGood">The last-good-bulletin store, which keeps the ready bulletin of a scheduled run.</param>
 /// <param name="programme">The programme settings.</param>
 /// <param name="feeds">The feed list: the feed of the selected items gives the gate, the attribution and the stored source name.</param>
-/// <param name="writerSettings">The writer settings: the health wait runs in <c>live</c> mode only.</param>
 /// <param name="time">The clock of the news budget and the time stamps.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class NewsExecutor(
     string id,
     bool resumed,
-    WriterAgent writer,
-    WriterPrompt prompt,
-    ModelServerHealth health,
+    WriterClient writer,
+    WriterReadiness readiness,
     GateData gateData,
     GateResultLog gateLog,
     SpeechClient speech,
@@ -49,7 +46,6 @@ internal sealed class NewsExecutor(
     LastGoodBulletinStore lastGood,
     IOptions<ProgrammeSettings> programme,
     IOptions<FeedListSettings> feeds,
-    IOptions<WriterSettings> writerSettings,
     TimeProvider time,
     ILogger<NewsExecutor> logger) : Executor<SelectedItems, SegmentResult>(id)
 {
@@ -60,7 +56,6 @@ internal sealed class NewsExecutor(
     public static readonly TimeSpan BulletinLimit = TimeSpan.FromSeconds(60);
 
     private readonly ProgrammeSettings _programme = programme.Value;
-    private readonly WriterSettings _writer = writerSettings.Value;
     private readonly IReadOnlyList<FeedDefinition> _feeds = feeds.Value.Feeds;
 
     /// <inheritdoc/>
@@ -107,8 +102,7 @@ internal sealed class NewsExecutor(
             return SegmentReason.SpeechUnavailable;
         }
 
-        // Replay mode has no model server to wait for.
-        if (this._writer.Mode != WriterSettings.ReplayMode && !await health.WaitHealthyAsync(cancellationToken).ConfigureAwait(false))
+        if (!await readiness.WaitReadyAsync(cancellationToken).ConfigureAwait(false))
         {
             return SegmentReason.WriterUnavailable;
         }
@@ -164,25 +158,15 @@ internal sealed class NewsExecutor(
 
     private async Task<string?> WriteAsync(FeedItem item, RestatementGate gate, string programmeId, CancellationToken cancellationToken)
     {
-        WriterReply reply;
-        try
+        WriterCallResult written = await writer.WriteAsync(item.ItemId, item.Title, resumed, cancellationToken).ConfigureAwait(false);
+        if (written.Text is not { } text)
         {
-            reply = await writer.WriteAsync(WriterInput.Build(item, prompt), resumed, cancellationToken).ConfigureAwait(false);
-        }
-        catch (ReplayMissException)
-        {
-            // A replay miss is a writer error; it never falls back to a live call.
-            reply = WriterReply.Failed(WriterError.ReplayMiss);
-        }
-
-        if (reply.Status != WriterReplyStatus.Ok)
-        {
-            logger.LogWarning("Item {ItemId} dropped: writer error {Error}.", item.ItemId, reply.Error);
+            logger.LogWarning("Item {ItemId} dropped: writer error {Error}.", item.ItemId, written.Failure);
             return null;
         }
 
         // The host stamps the item id; the gate's only source text is the title.
-        Brief brief = new(item.ItemId, reply.Text ?? string.Empty);
+        Brief brief = new(item.ItemId, text);
         GateCheck check = gate.Check(brief, [item.Title]);
         await gateLog.AppendAsync(check.ToResult(programmeId, item.FeedId, time.GetUtcNow()), cancellationToken).ConfigureAwait(false);
         if (check.Verdict == GateVerdict.Drop)

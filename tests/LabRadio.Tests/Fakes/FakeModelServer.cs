@@ -24,18 +24,27 @@ internal enum ModelStepKind
 
     /// <summary>Closes the connection with no response.</summary>
     Abort,
+
+    /// <summary>Answers with a status and a body as given.</summary>
+    Raw,
+
+    /// <summary>Sends the start of a reply, then closes the connection.</summary>
+    Cut,
 }
 
 /// <summary>One scripted chat answer.</summary>
 /// <param name="Kind">The behaviour.</param>
-/// <param name="Text">The reply text.</param>
+/// <param name="Text">The reply text, or the whole body of a <see cref="ModelStepKind.Raw"/> step.</param>
 /// <param name="Reasoning">The <c>reasoning_content</c> of the reply, or null for none.</param>
-/// <param name="StatusCode">The HTTP status of a <see cref="ModelStepKind.Status"/> step.</param>
+/// <param name="StatusCode">The HTTP status of a <see cref="ModelStepKind.Status"/> or <see cref="ModelStepKind.Raw"/> step.</param>
 /// <param name="FinishReason">The finish reason of the reply.</param>
 internal sealed record ModelStep(ModelStepKind Kind, string Text = "", string? Reasoning = null, int StatusCode = 200, string FinishReason = "stop")
 {
     /// <summary>Gets a step that closes the connection.</summary>
     public static ModelStep Abort { get; } = new(ModelStepKind.Abort);
+
+    /// <summary>Gets a step that closes the connection in the middle of the reply.</summary>
+    public static ModelStep Cut { get; } = new(ModelStepKind.Cut);
 
     /// <summary>Gets a step that never answers.</summary>
     public static ModelStep Hang { get; } = new(ModelStepKind.Hang);
@@ -50,6 +59,12 @@ internal sealed record ModelStep(ModelStepKind Kind, string Text = "", string? R
     /// <param name="statusCode">The status.</param>
     /// <returns>The step.</returns>
     public static ModelStep Status(int statusCode) => new(ModelStepKind.Status, StatusCode: statusCode);
+
+    /// <summary>A status with a body as given, for example an error text or a reply that does not parse.</summary>
+    /// <param name="statusCode">The status.</param>
+    /// <param name="body">The body.</param>
+    /// <returns>The step.</returns>
+    public static ModelStep Raw(int statusCode, string body) => new(ModelStepKind.Raw, body, StatusCode: statusCode);
 }
 
 /// <summary>One request that reached the fake model server.</summary>
@@ -91,6 +106,9 @@ internal sealed class FakeModelServer : IDisposable
 
     /// <summary>Gets or sets a value indicating whether the health route never answers until the client gives up.</summary>
     public bool HealthHangs { get; set; }
+
+    /// <summary>Gets or sets another server, to which every request is redirected with status 307, or null for none.</summary>
+    public Uri? RedirectTo { get; set; }
 
     /// <summary>Starts a server on a free loopback port.</summary>
     /// <param name="cancellationToken">The caller's token.</param>
@@ -175,6 +193,11 @@ internal sealed class FakeModelServer : IDisposable
         string body = await reader.ReadToEndAsync(context.RequestAborted).ConfigureAwait(false);
         this._requests.Enqueue(new ModelRequest(context.Request.Path, body, context.Request.Headers.Authorization.FirstOrDefault()));
         this._chatSignal.Release();
+        if (this.Redirects(context))
+        {
+            return;
+        }
+
         ModelStep step = this._script.TryDequeue(out ModelStep? next) ? next : ModelStep.Reply(DefaultReply);
         switch (step.Kind)
         {
@@ -195,11 +218,34 @@ internal sealed class FakeModelServer : IDisposable
                 }
 
                 return;
+            case ModelStepKind.Raw:
+                context.Response.StatusCode = step.StatusCode;
+                await context.Response.WriteAsync(step.Text, context.RequestAborted).ConfigureAwait(false);
+                return;
+            case ModelStepKind.Cut:
+                // An abort would reset the connection, and the client could then lose the status and the headers too.
+                context.Response.ContentLength = 1000;
+                context.Response.Headers.Connection = "close";
+                await context.Response.WriteAsync("{", context.RequestAborted).ConfigureAwait(false);
+                await context.Response.CompleteAsync().ConfigureAwait(false);
+                return;
         }
 
         context.Response.StatusCode = (int)HttpStatusCode.OK;
         context.Response.ContentType = "application/json";
         await context.Response.WriteAsync(ReplyBody(step), context.RequestAborted).ConfigureAwait(false);
+    }
+
+    private bool Redirects(HttpContext context)
+    {
+        if (this.RedirectTo is null)
+        {
+            return false;
+        }
+
+        context.Response.StatusCode = StatusCodes.Status307TemporaryRedirect;
+        context.Response.Headers.Location = new Uri(this.RedirectTo, context.Request.Path).ToString();
+        return true;
     }
 
     private async Task HealthAsync(HttpContext context)
@@ -208,6 +254,11 @@ internal sealed class FakeModelServer : IDisposable
         if (this.HealthHangs)
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted).ConfigureAwait(false);
+        }
+
+        if (this.Redirects(context))
+        {
+            return;
         }
 
         context.Response.StatusCode = this._healthScript.TryDequeue(out int next) ? next : (int)HttpStatusCode.OK;

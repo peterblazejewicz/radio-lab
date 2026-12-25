@@ -351,7 +351,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
         // Act
         TimeSpan[] timeouts =
         [
-            .. new[] { SpeechClient.HttpClientName, AudioDownloader.HttpClientName, FetchEtiquette.HttpClientName, FetchEtiquette.EnclosureHttpClientName, WriterAgent.HttpClientName }
+            .. new[] { SpeechClient.HttpClientName, AudioDownloader.HttpClientName, FetchEtiquette.HttpClientName, FetchEtiquette.EnclosureHttpClientName, WriterClient.HttpClientName }
                 .Select(name => factory.CreateClient(name).Timeout),
         ];
 

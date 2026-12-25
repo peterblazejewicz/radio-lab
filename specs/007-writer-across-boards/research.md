@@ -128,7 +128,7 @@ fake model server), **Inferred**, **Board check** (verified at the M6 exit, plan
 
 ## R10. Director after the move
 
-- `WriterClient`, `WriterReadiness` and the smaller `WriterSettings` stay in `Writer/`. `NewsExecutor` loses the mode
+- `WriterClient`, `WriterReadiness` and the smaller `WriterClientSettings` stay in `Writer/`. `NewsExecutor` loses the mode
   check and `ReplayMissException`. The start-up check of the prompt moves. `status` gets `health.writer`, schema
   version 3.
 - **Fake writer server**: `FakeWriterServer` has the script members of `FakeModelServer` that the tests use

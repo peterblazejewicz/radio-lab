@@ -7,7 +7,7 @@
 *.cmd  text eol=crlf
 
 # The frozen writer prompt is hashed over its raw bytes: LF only, on every checkout.
-src/LabRadio.Director.Host/Writer/*.txt text eol=lf
+src/LabRadio.Writer.Host/Model/*.txt text eol=lf
 
 # Binary files: no line-ending conversion, no textual diff.
 *.png   binary

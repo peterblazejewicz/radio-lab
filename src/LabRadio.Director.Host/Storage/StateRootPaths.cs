@@ -76,9 +76,6 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the phrase index.</summary>
     public string PhraseIndex => Path.Combine(this.Root, "phrases", "index.json");
 
-    /// <summary>Gets the writer replay corpus (JSONL, one writer: the recording client).</summary>
-    public string WriterReplay => Path.Combine(this.Root, "replay", "writer.jsonl");
-
     /// <summary>Gets the as-run log (JSONL, one writer: the as-run log service).</summary>
     public string AsRun => Path.Combine(this.Root, "as-run", "as-run.jsonl");
 

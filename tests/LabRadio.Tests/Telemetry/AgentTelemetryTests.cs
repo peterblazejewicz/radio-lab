@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using LabRadio.ServiceDefaults.Telemetry;
+using LabRadio.Tests.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using OpenTelemetry;
@@ -26,42 +27,15 @@ public sealed class AgentTelemetryTests
     [Fact]
     public async Task UseLabRadioTelemetry_ProcessWithCaptureVariable_CapturesNoTextAsync()
     {
-        // Arrange
-        string program = Environment.ProcessPath!;
-        ProcessStartInfo start = new(program)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-        };
-        if (Path.GetFileNameWithoutExtension(program).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-        {
-            start.ArgumentList.Add(typeof(AgentTelemetryTests).Assembly.Location);
-        }
-
-        foreach (string argument in new[] { "-explicit", "only", "-method", typeof(AgentTelemetryTests).FullName + "." + nameof(this.UseLabRadioTelemetry_EnvironmentAsksForText_CapturesNoTextAsync) })
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        start.Environment[CaptureVariable] = "true";
-
-        // Act
-        using Process process = Process.Start(start)!;
-        string output;
-        try
-        {
-            output = await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
-            await process.WaitForExitAsync(TestContext.Current.CancellationToken);
-        }
-        finally
-        {
-            // Does nothing when the process has ended; a cancelled test must not leave it running.
-            process.Kill(entireProcessTree: true);
-        }
+        // Arrange & Act
+        (int exitCode, string output) = await ChildTestProcess.RunAsync(
+            typeof(AgentTelemetryTests),
+            nameof(this.UseLabRadioTelemetry_EnvironmentAsksForText_CapturesNoTextAsync),
+            CaptureVariable,
+            "true");
 
         // Assert
-        Assert.True(process.ExitCode == 0, output);
+        Assert.True(exitCode == 0, output);
         Assert.Contains("Total: 1, Errors: 0, Failed: 0, Skipped: 0", output);
     }
 

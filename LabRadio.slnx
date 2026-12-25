@@ -6,6 +6,7 @@
     <Project Path="src/LabRadio.ServiceDefaults/LabRadio.ServiceDefaults.csproj" />
     <Project Path="src/LabRadio.Shared/LabRadio.Shared.csproj" />
     <Project Path="src/LabRadio.Speech.Host/LabRadio.Speech.Host.csproj" />
+    <Project Path="src/LabRadio.Writer.Host/LabRadio.Writer.Host.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/LabRadio.Speech.Host.Tests/LabRadio.Speech.Host.Tests.csproj" />

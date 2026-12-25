@@ -75,17 +75,17 @@ public sealed class StatusHealthTests
         Assert.Equal("unreachable", Health(reply).GetProperty("speech").GetString());
     }
 
-    /// <summary>A model server health route answered 200 gives the model server ready.</summary>
+    /// <summary>A writer host whose health route says that its model server is ready gives the model server ready.</summary>
     [Fact]
     public async Task Status_ModelServerAnswers200_ModelServerIsReadyAsync()
     {
         // Arrange
-        using FakeModelServer model = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        using FakeWriterServer writer = await FakeWriterServer.StartAsync(TestContext.Current.CancellationToken);
         using DirectorTestHost host = await DirectorTestHost.StartAsync(
             StationRig.SpeechPlaceholder,
             new FakeAudioPlayer(),
             new FakeTimeProvider(PlayoutRig.StartAt),
-            adjust: v => v[WriterSettings.BaseUrlKey] = model.BaseUrl.ToString());
+            adjust: v => v[WriterClientSettings.BaseUrlKey] = writer.BaseUrl.ToString());
         using McpTestClient client = await McpTestClient.ConnectAsync(host);
 
         // Act
@@ -93,25 +93,25 @@ public sealed class StatusHealthTests
 
         // Assert
         Assert.Equal("ready", Health(reply).GetProperty("model_server").GetString());
-        Assert.Single(model.HealthRequests);
+        Assert.Single(writer.HealthRequests);
     }
 
-    /// <summary>A model server health route with no answer gives the model server unreachable once the call timeout passes on the fake clock.</summary>
+    /// <summary>A writer host whose health route gives no answer gives the model server unreachable once the call timeout passes on the fake clock.</summary>
     [Fact]
     public async Task Status_ModelServerHangs_ModelServerIsUnreachableAtTheCallTimeoutAsync()
     {
         // Arrange
-        using FakeModelServer model = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
-        model.HealthHangs = true;
+        using FakeWriterServer writer = await FakeWriterServer.StartAsync(TestContext.Current.CancellationToken);
+        writer.HealthHangs = true;
         using TrackingTimeProvider time = new(PlayoutRig.StartAt);
         using DirectorTestHost host = await DirectorTestHost.StartAsync(
             StationRig.SpeechPlaceholder,
             new FakeAudioPlayer(),
             time,
-            adjust: v => v[WriterSettings.BaseUrlKey] = model.BaseUrl.ToString());
+            adjust: v => v[WriterClientSettings.BaseUrlKey] = writer.BaseUrl.ToString());
         using McpTestClient client = await McpTestClient.ConnectAsync(host);
         Task<McpReply> call = client.CallAsync("status");
-        await Eventually.HoldsAsync(() => model.HealthRequests.Count == 1);
+        await Eventually.HoldsAsync(() => writer.HealthRequests.Count == 1);
 
         // Act
         await time.AdvanceTimerAsync(s_callTimeout);

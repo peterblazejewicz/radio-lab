@@ -179,10 +179,10 @@ internal sealed class ProgrammeSettings
         }
 
         // The cross-checks read the other settings only when they are valid; their own validators report them otherwise.
-        WriterSettings writer = new();
+        WriterClientSettings writer = new();
         if (news is { } n2 && writer.Populate(configuration).Count == 0 && (writer.HealthWait >= n2 || writer.ItemBudget >= n2))
         {
-            failures.Add($"{NewsBudgetKey} must be greater than {WriterSettings.HealthWaitKey} and {WriterSettings.ItemBudgetKey}.");
+            failures.Add($"{NewsBudgetKey} must be greater than {WriterClientSettings.HealthWaitKey} and {WriterClientSettings.ItemBudgetKey}.");
         }
 
         DirectorSettings director = new();

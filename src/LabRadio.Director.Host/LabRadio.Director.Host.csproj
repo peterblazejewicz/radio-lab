@@ -10,7 +10,6 @@ SPDX-License-Identifier: Apache-2.0
   <ItemGroup>
     <PackageReference Include="Microsoft.Agents.AI" />
     <PackageReference Include="Microsoft.Agents.AI.Workflows" />
-    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
     <PackageReference Include="Microsoft.Agents.AI.A2A" />
     <PackageReference Include="A2A" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
@@ -24,7 +23,6 @@ SPDX-License-Identifier: Apache-2.0
     <EmbeddedResource Include="Gate/Data/stop-list.txt" LogicalName="LabRadio.Director.Host.Gate.Data.stop-list.txt" />
     <EmbeddedResource Include="Gate/Data/alias-table.txt" LogicalName="LabRadio.Director.Host.Gate.Data.alias-table.txt" />
     <EmbeddedResource Include="Source/Data/wire-credits.txt" LogicalName="LabRadio.Director.Host.Source.Data.wire-credits.txt" />
-    <EmbeddedResource Include="Writer/writer-v2-title.txt" LogicalName="LabRadio.Director.Host.Writer.writer-v2-title.txt" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LabRadio.Tests" />

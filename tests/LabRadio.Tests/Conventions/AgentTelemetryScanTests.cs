@@ -28,7 +28,7 @@ public sealed class AgentTelemetryScanTests
     [Theory]
     [InlineData("src/LabRadio.Director.Host/Speech/SpeechClient.cs", "a2a.AsBuilder().UseOpenTelemetry().Build();", true)]
     [InlineData("src/LabRadio.Speech.Host/Program.cs", "agent.AsBuilder().UseOpenTelemetry(sourceName: null).Build();", true)]
-    [InlineData("src/LabRadio.Director.Host/Writer/WriterAgent.cs", "new OpenTelemetryAgent(agent);", true)]
+    [InlineData("src/LabRadio.Writer.Host/Agent/WriterAgent.cs", "new OpenTelemetryAgent(agent);", true)]
     [InlineData("src/LabRadio.Director.Host/Speech/SpeechClient.cs", "a2a.AsBuilder().UseLabRadioTelemetry().Build();", false)]
     [InlineData("src/LabRadio.ServiceDefaults/Telemetry/TelemetryExtensions.cs", "builder.Services.AddOpenTelemetry();", false)]
     [InlineData("src/LabRadio.ServiceDefaults/Telemetry/AgentTelemetryExtensions.cs", "builder.UseOpenTelemetry();", false)]

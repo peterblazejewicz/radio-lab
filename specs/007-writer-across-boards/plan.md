@@ -97,7 +97,7 @@ src/LabRadio.Writer.Host/            # new
 └── Replay/                          # moved: ReplayCorpus, RecordingChatClient, ReplayChatClient
 src/LabRadio.Director.Host/
 ├── Writer/                          # WriterClient, WriterReadiness (new); the rest moves out
-├── Configuration/WriterSettings.cs, DirectorSettings.cs
+├── Configuration/WriterClientSettings.cs, DirectorSettings.cs
 ├── Workflow/NewsExecutor.cs
 ├── Station/StationStatus.cs, Mcp/StatusReply.cs, Mcp/StationTools.cs
 └── DirectorApp.cs, Startup/StartupChecks.cs, Storage/StateRootPaths.cs
@@ -145,6 +145,7 @@ settings cases of the speech host, which stay in its own (L.2).
 |---|---|---|
 | tests of the classes that move | namespace and set-up; same assertions | FR-001 |
 | `Writer/WriterAgentTests`, `ModelServerHealthTests`, `Director/WriterSettingsTests` | split between the two hosts; a poll asks the writer host; the moved keys are refused | FR-001, FR-011, FR-017 |
+| `Fakes/McpTestClient`, `Programme/ResumeTests` (the secrets that no reply and no record may hold) | without the model server's key, which the director does not have | FR-001, FR-017 |
 | `Workflow/NewsExecutorTests` (the corpus that cannot be written) | the text is used; the bulletin does not end | FR-013 |
 | `Workflow/ReplayPreparationTests`, `Support/ReplaySeed`, `EndToEnd/ReplaySeedTests`, `Writer/ReplayChatClientTests` (two `replay` runs) | the corpus is on the writer host | FR-012, FR-014 |
 | `Startup/StartupChecksTests` (the prompt) | on the writer host | FR-003 |

@@ -67,7 +67,7 @@ internal static class DirectorApp
         AddSettings<FeedSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<FeedListSettings>(services, (settings, configuration, time) => settings.Populate(configuration, time));
         AddSettings<PodcastSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
-        AddSettings<WriterSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<WriterClientSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<PlayoutSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<LanPageSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<McpSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
@@ -104,7 +104,6 @@ internal static class DirectorApp
             services.AddSingleton<ITimeSyncProbe, UncheckedTimeSyncProbe>();
         }
 
-        services.AddSingleton(_ => WriterPrompt.LoadEmbedded());
         services.AddSingleton(_ => GateData.LoadEmbedded());
         services.AddSingleton(_ => GateData.LoadWireCredits());
         services.AddHostedService<StartupChecks>();
@@ -158,7 +157,7 @@ internal static class DirectorApp
         services.AddSingleton<PlayoutService>();
         services.AddHostedService(sp => sp.GetRequiredService<PlayoutService>());
 
-        // The model-server probe of the status is a typed HTTP client, which is built per use, so the status is too.
+        // The writer readiness check of the status is a typed HTTP client, which is built per use, so the status is too.
         services.AddSingleton<CurrentProgrammeResolver>();
         services.AddSingleton<FetchHealth>();
         services.AddSingleton<GateDropRates>();
@@ -204,6 +203,24 @@ internal static class DirectorApp
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.None, AllowAutoRedirect = false });
 
     /// <summary>
+    /// Registers the writer client and the writer readiness check on one named client, which carries the control token and has no timeout
+    /// of its own (each call takes its configured timeout on the time provider).
+    /// </summary>
+    /// <param name="services">The services.</param>
+    internal static void AddWriterClients(IServiceCollection services) =>
+        services.AddHttpClient(WriterClient.HttpClientName, (sp, http) =>
+        {
+            http.Timeout = Timeout.InfiniteTimeSpan;
+            http.DefaultRequestHeaders.Authorization = Bearer(sp);
+        }).ConfigureNoRedirect().AddTypedClient<WriterClient>().AddTypedClient<WriterReadiness>();
+
+    /// <summary>Gives a named client a primary handler that follows no redirect, so that a request reaches only the configured address.</summary>
+    /// <param name="client">The client builder.</param>
+    /// <returns>The client builder.</returns>
+    internal static IHttpClientBuilder ConfigureNoRedirect(this IHttpClientBuilder client) =>
+        client.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+
+    /// <summary>
     /// Registers the feed source: its client, the enclosure client, the fetch state, the etiquette providers and the hosted service,
     /// after the start-up checks and the clean-up.
     /// </summary>
@@ -224,15 +241,12 @@ internal static class DirectorApp
     }
 
     /// <summary>
-    /// Registers the writer, the gate result log, the stores, the enclosure download, the episode meter, the builder of the programme
+    /// Registers the writer clients, the gate result log, the stores, the enclosure download, the episode meter, the builder of the programme
     /// workflow, its runner, the programme gate and clock, and the daily scheduler.
     /// </summary>
     private static void AddPreparation(IServiceCollection services)
     {
-        services.AddSingleton<ReplayCorpus>();
-        services.AddHttpClient(WriterAgent.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
-            .AddTypedClient<WriterAgent>()
-            .AddTypedClient<ModelServerHealth>();
+        AddWriterClients(services);
         services.AddSingleton<GateResultLog>();
         services.AddSingleton<ItemStore>();
         services.AddSingleton<EpisodeStore>();

@@ -8,7 +8,6 @@ using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Startup;
-using LabRadio.Director.Host.Writer;
 using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -288,25 +287,6 @@ public sealed class StartupChecksTests : IDisposable
         Assert.True(host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStarted.IsCancellationRequested);
     }
 
-    /// <summary>A writer prompt changed by one byte stops start-up with exit 78.</summary>
-    [Fact]
-    public async Task RunStartup_PromptChangedByOneByte_Exits78Async()
-    {
-        // Arrange
-        byte[] bytes = WriterPrompt.ReadEmbeddedBytes();
-        bytes[^3] ^= 0x01;
-        WriterPrompt changed = WriterPrompt.FromBytes(bytes);
-
-        // Act
-        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(
-            DirectorTestHost.ValidConfig(this._stateRoot, s_speech),
-            builder => builder.Services.AddSingleton(changed));
-
-        // Assert
-        Assert.Equal(ConfigExitCode, exitCode);
-        Assert.Contains(errors, line => line.StartsWith("Start-up check failed", StringComparison.Ordinal) && line.Contains("prompt", StringComparison.Ordinal));
-    }
-
     /// <summary>
     /// Advances the clock one sync poll at a time until <paramref name="work"/> completes. Each probe is cut at the time left to the
     /// sync wait, so each poll first creates that cut timer and then the poll timer; the clock moves only after both exist. When the
@@ -398,7 +378,7 @@ public sealed class StartupChecksTests : IDisposable
         values[SyncPollIntervalKey] = SyncPollInterval;
         ProgrammeSettings settings = new();
         Assert.Empty(settings.Populate(new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
-        return new StartupChecks(probe, Options.Create(settings), WriterPrompt.LoadEmbedded(), GateData.LoadEmbedded(), GateData.LoadWireCredits(), new FakeEpisodeMeter(), this._time, NullLogger<StartupChecks>.Instance);
+        return new StartupChecks(probe, Options.Create(settings), GateData.LoadEmbedded(), GateData.LoadWireCredits(), new FakeEpisodeMeter(), this._time, NullLogger<StartupChecks>.Instance);
     }
 
     /// <summary>A probe that never completes until its token is cancelled.</summary>

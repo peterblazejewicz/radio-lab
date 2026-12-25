@@ -11,34 +11,18 @@ namespace LabRadio.Tests.Support;
 /// <summary>Settings objects read from the valid test configuration, for tests that build services by hand.</summary>
 internal static class TestSettings
 {
-    /// <summary>The placeholder speech base URL: the writer tests have no speech server.</summary>
+    /// <summary>The placeholder speech base URL: these tests have no speech server.</summary>
     private static readonly Uri s_speechPlaceholder = new("http://127.0.0.1:18081/");
 
-    /// <summary>The valid configuration, with the writer base URL and more changes applied.</summary>
+    /// <summary>The valid configuration, with changes applied.</summary>
     /// <param name="stateRoot">The state root folder.</param>
-    /// <param name="writerBaseUrl">The writer base URL, or null for the default.</param>
-    /// <param name="change">More changes to the values.</param>
+    /// <param name="change">Changes to the values.</param>
     /// <returns>The configuration.</returns>
-    public static IConfiguration Configuration(string stateRoot, Uri? writerBaseUrl = null, Action<Dictionary<string, string?>>? change = null)
+    public static IConfiguration Configuration(string stateRoot, Action<Dictionary<string, string?>>? change = null)
     {
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(stateRoot, s_speechPlaceholder);
-        if (writerBaseUrl is not null)
-        {
-            values[WriterSettings.BaseUrlKey] = writerBaseUrl.ToString();
-        }
-
         change?.Invoke(values);
         return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
-    }
-
-    /// <summary>Reads the writer settings; values out of range stay unset, as <c>Populate</c> leaves them.</summary>
-    /// <param name="configuration">The configuration.</param>
-    /// <returns>The settings.</returns>
-    public static IOptions<WriterSettings> Writer(IConfiguration configuration)
-    {
-        WriterSettings settings = new();
-        settings.Populate(configuration);
-        return Options.Create(settings);
     }
 
     /// <summary>Reads the programme settings and asserts that they are valid.</summary>

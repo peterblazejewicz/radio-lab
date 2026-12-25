@@ -5,7 +5,7 @@ A2A, no streaming. No route redirects.
 
 ## `POST /writer/message:send`
 
-One user message with one text part, which holds the envelope as JSON. The message metadata holds `op` and `version`
+One user message with one text part, which holds the envelope as JSON. The metadata of the send request (in MAF the run options, not `message.metadata`) holds `op` and `version`
 with the values of the envelope; a difference, or a missing one, is `invalid_envelope`.
 
 Request:

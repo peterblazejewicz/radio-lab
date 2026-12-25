@@ -16,6 +16,12 @@ internal enum ModelServerState
 
     /// <summary>Any other answer, a transport failure or no answer within the call timeout.</summary>
     Unreachable,
+
+    /// <summary>The writer host answers from its corpus only and asks no model server.</summary>
+    NotUsed,
+
+    /// <summary>The writer host is not ready, so it did not say.</summary>
+    Unknown,
 }
 
 /// <summary>The reply of <c>status</c>.</summary>

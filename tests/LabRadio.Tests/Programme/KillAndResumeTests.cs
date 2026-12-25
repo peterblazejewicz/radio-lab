@@ -16,7 +16,7 @@ namespace LabRadio.Tests.Programme;
 /// <summary>
 /// A kill in each step of a scheduled preparation, or two kills in one preparation, and the next start on the state root as it was on
 /// disk at the kill. The killed host stays blocked in its step on its own root until the test has ended. The programme has two news
-/// items, five pairs and an episode that is not stored yet; a second, older episode is the next eligible one.
+/// items, written by a writer host that runs through every kill, five pairs and an episode that is not stored yet; a second, older episode is the next eligible one.
 /// </summary>
 public sealed class KillAndResumeTests
 {
@@ -43,7 +43,7 @@ public sealed class KillAndResumeTests
         // Arrange
         using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Reply(SecondBrief));
         Task killed = first.PrepareScheduledAsync();
-        await first.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
+        await first.WriterHost.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
         using ProgrammeRig second = await first.RestartOnCopyAsync();
 
         // Act
@@ -52,7 +52,7 @@ public sealed class KillAndResumeTests
         // Assert
         await AssertResumedRunAsync(second, step: 0, executors, ["news", "pairs", "podcast", "running-order", "running-order", "running-order"]);
         Assert.Equal(await UninterruptedOrderAsync(), await second.OrderTextAsync());
-        Assert.Equal(3, first.Model.Requests.Count);
+        Assert.Equal(3, first.WriterHost.Model.Requests.Count);
         Assert.False(killed.IsCompleted);
     }
 
@@ -74,7 +74,7 @@ public sealed class KillAndResumeTests
         Assert.Equal((NewsSpeakCalls, 0), (speakCalls, enclosureRequests));
         await AssertResumedRunAsync(second, step: 1, executors, ["pairs", "podcast", "running-order", "running-order", "running-order"]);
         Assert.Equal(await UninterruptedOrderAsync(), await second.OrderTextAsync());
-        Assert.Equal(2, first.Model.Requests.Count);
+        Assert.Equal(2, first.WriterHost.Model.Requests.Count);
     }
 
     /// <summary>
@@ -160,13 +160,13 @@ public sealed class KillAndResumeTests
         // Arrange
         using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Hang, ModelStep.Reply(SecondBrief));
         Task killed = first.PrepareScheduledAsync();
-        await first.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
+        await first.WriterHost.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
         using ProgrammeRig second = await first.RestartOnCopyAsync();
         Task killedAgain = Task.CompletedTask;
         IReadOnlyList<string> executorsOfTheSecond = await ProgrammeRig.ExecutorsOfAsync(() =>
         {
             killedAgain = second.PrepareScheduledAsync();
-            return first.Model.WaitForRequestsAsync(3, TestContext.Current.CancellationToken);
+            return first.WriterHost.Model.WaitForRequestsAsync(3, TestContext.Current.CancellationToken);
         });
         using ProgrammeRig third = await second.RestartOnCopyAsync();
 
@@ -179,7 +179,7 @@ public sealed class KillAndResumeTests
         await AssertResumedRunAsync(third, step: 0, executors, ["news", "pairs", "podcast", "running-order", "running-order", "running-order"]);
         Assert.Equal(await UninterruptedOrderAsync(), await third.OrderTextAsync());
         Assert.Equal(3, await third.Services.GetRequiredService<PreparationCounter>().ReadAsync(ProgrammeId, TestContext.Current.CancellationToken));
-        Assert.Equal(4, first.Model.Requests.Count);
+        Assert.Equal(4, first.WriterHost.Model.Requests.Count);
         AssertAudioRequestedOnce(first);
         Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
         Assert.False(killed.IsCompleted || killedAgain.IsCompleted);
@@ -197,7 +197,7 @@ public sealed class KillAndResumeTests
         using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Reply(SecondBrief));
         first.Enclosures.Script(NewestEpisodePath, new ClipAnswer(Body: GeneratedMp3.Build(40), HoldBody: new TaskCompletionSource().Task, BodyBeforeHold: 100));
         Task killed = first.PrepareScheduledAsync();
-        await first.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
+        await first.WriterHost.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
         using ProgrammeRig second = await first.RestartOnCopyAsync();
         Task killedAgain = Task.CompletedTask;
         IReadOnlyList<string> executorsOfTheSecond = await ProgrammeRig.ExecutorsOfAsync(() =>
@@ -218,7 +218,7 @@ public sealed class KillAndResumeTests
         Assert.Equal(["https://podcast.example/episodes/2"], EpisodesOf(resumed));
         Assert.Equal(WithoutThePodcastUnit(Parse(await UninterruptedOrderAsync())), WithoutThePodcastUnit(resumed));
         Assert.Equal(3, await third.Services.GetRequiredService<PreparationCounter>().ReadAsync(ProgrammeId, TestContext.Current.CancellationToken));
-        Assert.Equal(3, first.Model.Requests.Count);
+        Assert.Equal(3, first.WriterHost.Model.Requests.Count);
         Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
         Assert.Single(first.Enclosures.RequestsTo(NextEpisodePath));
         AssertAudioRequestedOnce(first);
@@ -226,20 +226,22 @@ public sealed class KillAndResumeTests
         await second.StopInTheDownloadAsync(killedAgain);
     }
 
-    /// <summary>Starts a host with the content of the programme and the answers of the model server.</summary>
+    /// <summary>Starts both hosts with the content of the programme and the answers of the model server.</summary>
     private static async Task<ProgrammeRig> StartAsync(params ModelStep[] replies)
     {
-        ProgrammeRig rig = await ProgrammeRig.StartAsync(adjust: values =>
-        {
-            values[ProgrammeSettings.PairsBudgetKey] = s_pairsBudget.ToString();
-            values[ProgrammeSettings.RunningOrderBudgetKey] = s_runningOrderBudget.ToString();
-        }).ConfigureAwait(false);
+        ProgrammeRig rig = await ProgrammeRig.StartAsync(
+            adjust: values =>
+            {
+                values[ProgrammeSettings.PairsBudgetKey] = s_pairsBudget.ToString();
+                values[ProgrammeSettings.RunningOrderBudgetKey] = s_runningOrderBudget.ToString();
+            },
+            writerHost: await WriterHostRig.StartAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await rig.SeedEverySegmentAsync().ConfigureAwait(false);
         await rig.StoreAsync(ProgrammeRig.Item("b", "Bridge gets lights")).ConfigureAwait(false);
         EpisodeRecord older = rig.Episode(2);
         await rig.SeedEpisodesAsync(rig.Episode(1), older with { PublishedAt = older.PublishedAt?.AddMinutes(-30) }).ConfigureAwait(false);
         rig.Enclosures.Script(NextEpisodePath, ClipAnswer.Bytes(GeneratedMp3.Build(25, "next")));
-        rig.Model.Script(replies);
+        rig.WriterHost.Model.Script(replies);
         return rig;
     }
 

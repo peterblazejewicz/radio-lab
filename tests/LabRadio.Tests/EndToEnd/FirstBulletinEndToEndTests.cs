@@ -14,7 +14,7 @@ namespace LabRadio.Tests.EndToEnd;
 
 /// <summary>
 /// The first bulletin end to end: the feed source reads the fake
-/// feed, a development trigger prepares through the fake model and speech servers, and playout airs it on a scripted player; a
+/// feed, a development trigger prepares through the writer host with a fake model server and the fake speech server, and playout airs it on a scripted player; a
 /// <see cref="TrackingTimeProvider"/> that moves only for playout's entry gaps and the scripted plays is the only clock.
 /// </summary>
 public sealed class FirstBulletinEndToEndTests
@@ -30,7 +30,7 @@ public sealed class FirstBulletinEndToEndTests
     {
         // Arrange
         using FakeFeedServer feed = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
-        using FakeModelServer model = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        using WriterHostRig writer = await WriterHostRig.StartAsync();
         using FakeSpeechServer speech = await FakeSpeechServer.StartAsync(TestContext.Current.CancellationToken);
         using TrackingTimeProvider time = new(s_start);
         using DirectorTestHost host = await DirectorTestHost.StartAsync(
@@ -40,7 +40,7 @@ public sealed class FirstBulletinEndToEndTests
             adjust: values =>
             {
                 DirectorTestHost.ServeOnlyFirstFeed(values, feed.FeedUrl);
-                values[WriterSettings.BaseUrlKey] = model.BaseUrl.ToString();
+                values[WriterClientSettings.BaseUrlKey] = writer.BaseUrl.ToString();
             },
             configure: builder =>
             {

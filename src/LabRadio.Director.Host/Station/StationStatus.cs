@@ -14,7 +14,7 @@ namespace LabRadio.Director.Host.Station;
 /// <param name="playout">The playout service.</param>
 /// <param name="mute">The mute control.</param>
 /// <param name="speech">The speech readiness check.</param>
-/// <param name="model">The model server health check.</param>
+/// <param name="writer">The writer readiness check, which also gives the state of the model server.</param>
 /// <param name="fetch">The fetch health.</param>
 /// <param name="drops">The gate drop rates.</param>
 internal sealed class StationStatus(
@@ -22,7 +22,7 @@ internal sealed class StationStatus(
     PlayoutService playout,
     MuteControl mute,
     SpeechReadiness speech,
-    ModelServerHealth model,
+    WriterReadiness writer,
     FetchHealth fetch,
     GateDropRates drops)
 {
@@ -33,11 +33,14 @@ internal sealed class StationStatus(
     {
         // Both probes run at once, so the reply waits at most the longer of their two timeouts.
         Task<SpeechHealth> speechHealth = speech.CheckAsync(cancellationToken);
-        Task<bool> modelReady = model.ProbeOnceAsync(cancellationToken);
-        await Task.WhenAll(speechHealth, modelReady).ConfigureAwait(false);
+        Task<(WriterHealth Writer, ModelServerState ModelServer)> writerHealth = writer.CheckAsync(cancellationToken);
+        await Task.WhenAll(speechHealth, writerHealth).ConfigureAwait(false);
         CurrentProgramme programme = await current.ResolveAsync(cancellationToken).ConfigureAwait(false);
         (IReadOnlyList<FeedHealth> feeds, IReadOnlyList<EnclosureHostHealth> hosts) = await fetch.ReadAsync(cancellationToken).ConfigureAwait(false);
-        HealthReply health = new(await speechHealth.ConfigureAwait(false), await modelReady.ConfigureAwait(false) ? ModelServerState.Ready : ModelServerState.Unreachable, feeds, hosts);
+
+        // This version of the reply has no field for the writer host, so a model server that is not known to be ready is unreachable.
+        ModelServerState modelServer = (await writerHealth.ConfigureAwait(false)).ModelServer == ModelServerState.Ready ? ModelServerState.Ready : ModelServerState.Unreachable;
+        HealthReply health = new(await speechHealth.ConfigureAwait(false), modelServer, feeds, hosts);
         return new StatusReply(StationTools.SchemaVersion, ProgrammeOf(programme), playout.State, mute.State, health, drops.Read());
     }
 

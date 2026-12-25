@@ -117,12 +117,9 @@ internal sealed class McpTestClient : IDisposable
     {
         IConfiguration configuration = host.Services.GetRequiredService<IConfiguration>();
         List<string> secrets = [host.StateRoot, HostTestConfig.ControlToken, "localhost"];
-        foreach (string key in new[] { LanPageSettings.TokenKey, WriterSettings.ApiKeyKey })
+        if (configuration[LanPageSettings.TokenKey] is { Length: > 0 } token)
         {
-            if (configuration[key] is { Length: > 0 } token)
-            {
-                secrets.Add(token);
-            }
+            secrets.Add(token);
         }
 
         foreach ((string key, string? value) in configuration.AsEnumerable())
