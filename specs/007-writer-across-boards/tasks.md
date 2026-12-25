@@ -128,11 +128,11 @@ items and replies.
 
 - [X] T043 [P] SC-013 case 8: a test in `tests/LabRadio.Tests/Deploy/` that the unit file has the restart rules of the other units, the dynamic user, the state directory and no address or account; then `deploy/systemd/labradio-writer.service` (research.md R11) (FR-020)
 - [X] T044 [P] `deploy/labradio.env.example`: the part of the writer host, the smaller part of the director; `deploy/README.md`: M6 section with publish, install, settings, the relations of the limits, the order of the update (writer host, speech host, director, model server's address), rollback, board checks; the model server section names the new keys; the comment on the bind address in the example file names no milestone (FR-009, FR-020)
-- [ ] T045 [P] `README.md` status and project list; `docs/ideas/lab-radio.md` agrees with what is built (SC-012)
-- [ ] T046 Publish check: `dotnet publish src/LabRadio.Writer.Host -c Release -r linux-arm64 --self-contained` holds no speech assembly, no GPL package and no absolute path; quickstart §2 runs on the workstation
-- [ ] T047 Delivery gate of Polish (as T009)
-- [ ] T048 Review gate of Polish (as T010)
-- [ ] T049 Commit of Polish (as T011)
+- [X] T045 [P] `README.md` status and project list; `docs/ideas/lab-radio.md` agrees with what is built (SC-012)
+- [X] T046 Publish check: `dotnet publish src/LabRadio.Writer.Host -c Release -r linux-arm64 --self-contained` holds no speech assembly, no GPL package and no absolute path; quickstart §2 runs on the workstation
+- [X] T047 Delivery gate of Polish (as T009)
+- [X] T048 Review gate of Polish (as T010)
+- [X] T049 Commit of Polish (as T011)
 
 ---
 

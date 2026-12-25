@@ -16,8 +16,8 @@ Start a model server or the fake one, the writer host with `LabRadio__Model__*`,
 `LabRadio__Writer__BaseUrl` of the writer host, and start a development run (M3 quickstart). Pass: the running order holds
 `news_item` entries; the director's log names the prompt hash, the model file and `model` for each item.
 
-`replay`: set `LabRadio__Model__Mode=replay` and copy a corpus into the writer host's state root. Pass: the same bulletin
-with the model server stopped.
+`replay`: set `LabRadio__Model__Mode=replay` and copy a corpus into the writer host's state root. The director must select the
+same items again: give it a new state root with the same item store. Pass: the same bulletin with the model server stopped.
 
 ## 3. GPU board: install and memory (SC-001)
 

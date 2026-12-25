@@ -353,7 +353,7 @@ log line that names the key.
 | `LabRadio__ControlToken` | the director's control token |
 | `LabRadio__Port` | the port of the writer host |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | section 1 |
-| `LabRadio__PublicBaseUrl` | `http://gpu-board.example:PORT`; no query, fragment or user information |
+| `LabRadio__PublicBaseUrl` | `http://gpu-board.example:PORT`; no path, query, fragment or user information |
 | `LabRadio__WriterHost__BindAddresses__0` | optional; the GPU board's LAN address (rules of the director's bind list, section 10). Unset: loopback only, and the director board cannot reach the host |
 | `LabRadio__BindAddress` | optional; a loopback address, IPv4 loopback when unset |
 | `LabRadio__Model__Mode` | `live` |
@@ -376,8 +376,9 @@ LabRadio__Model__CallTimeout  < LabRadio__Writer__CallTimeout < LabRadio__Writer
 LabRadio__Model__ProbeTimeout < LabRadio__Writer__CallTimeout
 ```
 
-The values in use are 7 s, 8 s and 20 s; the probe limit is 3 s. The limits are on two boards, so no
-host checks these relations: check them after each change.
+The values in use are 7 s, 8 s and 20 s; the probe limit is 3 s. The director checks that
+its call timeout is below its item budget. The two relations with `LabRadio__Model__*` are across two
+boards, so no host checks them: check them after each change.
 
 ### Director settings
 

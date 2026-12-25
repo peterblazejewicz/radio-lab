@@ -23,7 +23,7 @@ Content rules: only offered feeds, the resources they link to, official APIs and
 ## Architecture
 
 - **Orchestrator** — a typed MAF `Workflow` in the director host: `Select`, news executor, a switch on the news result (with `LastGoodBulletinExecutor` when there is no fresh news), pairs executor, podcast candidate, `RunningOrderExecutor`; checkpointed and resumed after a crash. The LLM writes only the spoken wording.
-- **Writer** — a `ChatClientAgent` over a llama.cpp server on the GPU board; in process until M6, then behind A2A.
+- **Writer** — a `ChatClientAgent` over a llama.cpp server, behind A2A in its own host on the GPU board. The director sends the title and checks the text; without the writer, only the fresh news is missing.
 - **Speech** — a custom `AIAgent` behind A2A in its own executable (sherpa-onnx, Kokoro English voice, CPU). It isolates the native stack and the GPL-3.0-or-later G2P package.
 - **Playout** — a hosted service in the director host (`pw-play`, PipeWire), the only component that opens the speaker: air clock, hard out, gain, as-run log.
 - **Controls and observability** — MCP tools (`status`, `history`, `mute`, `unmute`), OpenTelemetry from every host, record and replay of model responses for local tests.
@@ -32,7 +32,7 @@ A 1940s radio newsroom is the role view ([role map](docs/grounding/radio-lab-rol
 
 ## Status
 
-Milestones M0–M5 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice. Open: M6 (writer behind A2A on the GPU board), M7 (a question that is answered or expires), M8 (touch display, stretch), and the nippon.com wording check; until it passes, no scheduled programme uses that feed.
+Milestones M0–M5 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice. M6 (the writer in its own host, behind A2A) is built; its board checks are open. Also open: M7 (a question that is answered or expires), M8 (touch display, stretch), and the nippon.com wording check; until it passes, no scheduled programme uses that feed.
 
 ## Documents
 

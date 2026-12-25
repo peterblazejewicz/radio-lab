@@ -32,7 +32,8 @@ the reader of `DirectorSettings`.
 | `LabRadio:Writer:ItemBudget`, `CallTimeout`, `RetryDelay`, `HealthWait`, `HealthPollInterval` | unchanged |
 | `LabRadio:Writer:Mode`, `ApiKey`, `ModelFile`, `MaxOutputTokens` | refused when set: they are settings of the writer host |
 
-Relations that no host can check, because they are on two boards (deploy guide):
+Relations of the limits (deploy guide). The director checks the last one of the first line; no host can check the two with
+`LabRadio:Model:*`, because they are across two boards:
 
 ```text
 LabRadio:Model:CallTimeout  < LabRadio:Writer:CallTimeout  < LabRadio:Writer:ItemBudget
