@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using LabRadio.Contracts;
@@ -15,7 +16,7 @@ namespace LabRadio.Writer.Host.Agent;
 /// exception into HTTP 500. It keeps no state, so its sessions are empty.
 /// </summary>
 /// <param name="service">The service that writes the text.</param>
-/// <param name="logger">The logger of a refused request.</param>
+/// <param name="logger">The logger of a refused request and of the scope that holds the key of a request.</param>
 internal sealed class WriterAgent(WriterService service, ILogger<WriterAgent> logger) : AIAgent
 {
     /// <summary>The detail of a request whose metadata does not repeat the operation and the version of its envelope.</summary>
@@ -82,14 +83,28 @@ internal sealed class WriterAgent(WriterService service, ILogger<WriterAgent> lo
     {
         // Any other content than one text part is no envelope, as an empty text is none.
         string json = messages.SelectMany(m => m.Contents).ToList() is [TextContent text] ? text.Text : string.Empty;
-        if (!WriteEnvelopeCodec.TryParseRequest(json, out WriteEnvelope? request, out WriteEnvelope? errorReply))
+        _ = WriteEnvelopeCodec.TryParseRequest(json, out WriteEnvelope? request, out WriteEnvelope? errorReply);
+        using IDisposable? scope = this.CarryKey((request ?? errorReply)!.IdempotencyKey);
+        if (request is null)
         {
-            return this.Refused(errorReply);
+            return this.Refused(errorReply!);
         }
 
         return MetadataMatches(options, request)
             ? await service.WriteAsync(request.IdempotencyKey!, request.Payload!, cancellationToken).ConfigureAwait(false)
             : this.Refused(WriteEnvelope.Failure(request.IdempotencyKey, WriteErrorCode.InvalidEnvelope, MetadataDetail));
+    }
+
+    /// <summary>Puts the key of a request on the span of the agent and, until the scope ends, on every log line; a request without a valid key has none.</summary>
+    private IDisposable? CarryKey(string? key)
+    {
+        if (key is null)
+        {
+            return null;
+        }
+
+        Activity.Current?.SetTag(SpeechEnvelopeCodec.IdempotencyKeyField, key);
+        return logger.BeginScope(new Dictionary<string, object> { [SpeechEnvelopeCodec.IdempotencyKeyField] = key });
     }
 
     /// <summary>Logs a refused request without the detail of its error, which can repeat text that the caller sent.</summary>

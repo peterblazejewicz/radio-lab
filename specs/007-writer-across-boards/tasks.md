@@ -161,3 +161,9 @@ items and replies.
 
 MVP: phases 1 and 2, the same programme with the writer behind A2A. Phases 3 and 4 prove the failures and the resume. If time runs
 out, the writer host runs on the director board and T054 drops.
+
+## Phase 7: Convergence
+
+- [X] T057 Put the `idempotency_key` of a `write` request on the span of the writer agent and in a log scope, so that every log line of the call carries it; test first in `tests/LabRadio.Tests/WriterHost/WriterTraceTests.cs` per FR-022 (partial)
+- [X] T058 Name user information in the comment of `LabRadio__Import__ClipHost` in `deploy/labradio.env.example`, as the import refuses it per T005 (unrequested: the rule is kept)
+- [X] T059 Delivery gate, review gate and commit of phase 7 (as T009 to T011); before phase 6 (plan: delivery cadence)

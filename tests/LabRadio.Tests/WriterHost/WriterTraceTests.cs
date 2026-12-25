@@ -7,6 +7,7 @@ using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using LabRadio.Writer.Host.Configuration;
 using Microsoft.Agents.AI;
+using OpenTelemetry.Logs;
 using OpenTelemetry.Trace;
 
 namespace LabRadio.Tests.WriterHost;
@@ -20,6 +21,9 @@ public sealed class WriterTraceTests : IDisposable
     private const string CaptureVariable = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT";
     private const string AspNetCoreSource = "Microsoft.AspNetCore";
     private const string HttpClientSource = "System.Net.Http";
+    private const string CorpusFile = "writer.jsonl";
+    private const string KeyField = "idempotency_key";
+    private const string Key = "k1";
     private const string Title = "Title-marker opens a hall";
     private const string Reply = "Reply-marker of the model.";
     private const string Reasoning = "Reasoning-marker of the model.";
@@ -77,6 +81,55 @@ public sealed class WriterTraceTests : IDisposable
             chain);
     }
 
+    /// <summary>
+    /// The span of the writer agent and every log line of the call carry the key of the request, by which they are joined with the log
+    /// line of the director. The corpus is locked, so the classes below the agent write their log lines too.
+    /// </summary>
+    [Fact]
+    public async Task Write_OneCall_CarriesTheKeyOnTheAgentSpanAndEveryLogLineAsync()
+    {
+        // Arrange
+        string folder = Directory.CreateDirectory(Path.Combine(this._stateRoot, "replay")).FullName;
+        using FileStream locked = new(Path.Combine(folder, CorpusFile), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        List<LogRecord> logs = [];
+        using WriterTestHost host = await this.StartAsync(server.BaseUrl, logs: logs);
+
+        // Act
+        (_, ActivityContext caller) = await WriteAsync(host, allowRecorded: true);
+        Activity[] spans = await this.WaitForSpansAsync(caller, modelAnswers: true);
+
+        // Assert
+        Assert.Equal(Key, AgentSpan(spans).GetTagItem(KeyField));
+        LogRecord[] lines = [.. logs.Where(l => l.TraceId == caller.TraceId && l.CategoryName!.StartsWith("LabRadio.Writer.Host.", StringComparison.Ordinal))];
+        Assert.Equal(["ReplayCorpus", "RecordingChatClient", "WriterService"], lines.Select(l => l.CategoryName!.Split('.')[^1]));
+        Assert.All(lines, l => Assert.Contains(new KeyValuePair<string, object?>(KeyField, Key), LogScopes.AttributesOf(l)));
+    }
+
+    /// <summary>A refused request carries its key in both places too; one whose key is not valid has none in either.</summary>
+    /// <param name="key">The key of the request.</param>
+    /// <param name="title">The title of the request.</param>
+    /// <param name="carried">The key on the span and the log line, or null.</param>
+    [Theory]
+    [InlineData(Key, " ", Key)]
+    [InlineData("a b", Title, null)]
+    public async Task Write_RefusedRequest_CarriesOnlyAValidKeyAsync(string key, string title, string? carried)
+    {
+        // Arrange
+        List<LogRecord> logs = [];
+        using WriterTestHost host = await this.StartAsync(FakeSpeechServer.ClosedPortUrl(), logs: logs);
+
+        // Act
+        (WriteEnvelope reply, ActivityContext caller) = await WriteAsync(host, title: title, key: key);
+        Activity[] spans = await this.WaitForSpansAsync(caller, modelAnswers: false);
+
+        // Assert
+        Assert.NotNull(reply.Error);
+        Assert.Equal(carried, AgentSpan(spans).GetTagItem(KeyField));
+        LogRecord line = Assert.Single(logs, l => l.TraceId == caller.TraceId);
+        Assert.Equal(carried, LogScopes.AttributesOf(line).SingleOrDefault(a => a.Key == KeyField).Value);
+    }
+
     /// <summary>An answered call and each fault of the model server leave no text and no secret in a span, a log line, an error or the card.</summary>
     [Fact]
     public async Task Write_AnswersAndFaults_LeaveNoTextAndNoSecretAsync()
@@ -97,7 +150,7 @@ public sealed class WriterTraceTests : IDisposable
     {
         // Arrange
         string folder = Directory.CreateDirectory(Path.Combine(this._stateRoot, "replay")).FullName;
-        using FileStream locked = new(Path.Combine(folder, "writer.jsonl"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        using FileStream locked = new(Path.Combine(folder, CorpusFile), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
         using WriterTestHost host = await this.StartAsync(server.BaseUrl, mode);
 
@@ -109,7 +162,7 @@ public sealed class WriterTraceTests : IDisposable
         Assert.Equal(mode == ModelSettings.LiveMode ? null : WriteErrorCode.ReplayMiss, reply.Error?.Code);
         Assert.Contains(spans, s => s.DisplayName.StartsWith("chat", StringComparison.Ordinal));
         string[] exposed = [.. spans.Select(SpanRecorder.Describe), WriteEnvelopeCodec.Serialize(reply), .. host.Logs.Messages];
-        Assert.All(exposed, text => Assert.DoesNotContain("writer.jsonl", text, StringComparison.Ordinal));
+        Assert.All(exposed, text => Assert.DoesNotContain(CorpusFile, text, StringComparison.Ordinal));
         Assert.All(exposed, text => Assert.DoesNotContain(Path.GetFileName(this._stateRoot), text, StringComparison.Ordinal));
     }
 
@@ -146,14 +199,18 @@ public sealed class WriterTraceTests : IDisposable
     }
 
     /// <summary>Sends one call with a trace context of its own, so that the spans of a call are found by its trace.</summary>
-    private static async Task<(WriteEnvelope Reply, ActivityContext Caller)> WriteAsync(WriterTestHost host, bool allowRecorded = false)
+    private static async Task<(WriteEnvelope Reply, ActivityContext Caller)> WriteAsync(WriterTestHost host, bool allowRecorded = false, string title = Title, string key = Key)
     {
         ActivityContext caller = new(ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded);
         using HttpClient client = host.CreateClient();
         client.DefaultRequestHeaders.Add("traceparent", $"00-{caller.TraceId}-{caller.SpanId}-01");
-        WriteEnvelope reply = await WriterTestHost.WriteAsync(client, WriteEnvelope.Request("k1", Title, allowRecorded), TestContext.Current.CancellationToken).ConfigureAwait(false);
+        WriteEnvelope reply = await WriterTestHost.WriteAsync(client, WriteEnvelope.Request(key, title, allowRecorded), TestContext.Current.CancellationToken).ConfigureAwait(false);
         return (reply, caller);
     }
+
+    /// <summary>The span of the agent that the writer host serves.</summary>
+    private static Activity AgentSpan(Activity[] spans) =>
+        spans.Single(s => s.DisplayName.Split('(')[0] == "invoke_agent labradio.writer");
 
     /// <summary>The span of the fake model server, which runs in this process and joins the trace by the header that it gets.</summary>
     private static Activity? ModelServerSpan(Activity[] spans, ActivityContext caller) =>
@@ -210,12 +267,18 @@ public sealed class WriterTraceTests : IDisposable
         return new CallRecord(replies, spans, [.. host.Logs.Messages, .. down.Logs.Messages, card, health]);
     }
 
-    private Task<WriterTestHost> StartAsync(Uri modelBaseUrl, string mode = ModelSettings.LiveMode) => WriterTestHost.StartAsync(
+    private Task<WriterTestHost> StartAsync(Uri modelBaseUrl, string mode = ModelSettings.LiveMode, List<LogRecord>? logs = null) => WriterTestHost.StartAsync(
         new Dictionary<string, string?>(WriterTestHost.ValidConfig(this._stateRoot, modelBaseUrl)) { [ModelSettings.ModeKey] = mode },
         configure: builder =>
         {
             builder.Logging.SetMinimumLevel(LogLevel.Trace);
             builder.Services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(this._spans));
+            if (logs is not null)
+            {
+                // The test host sends no log line to telemetry; this test needs those of the writer host.
+                builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("LabRadio.Writer.Host", LogLevel.Information);
+                builder.Services.ConfigureOpenTelemetryLoggerProvider(logging => logging.AddInMemoryExporter(logs));
+            }
         });
 
     /// <summary>Waits until the outermost span of the writer host and, when it answers, the span of the model server have ended.</summary>
