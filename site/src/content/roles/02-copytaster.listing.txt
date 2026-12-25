@@ -20,12 +20,12 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
             DateTimeOffset oldest = _time.GetUtcNow() - feed.MaxItemAge;
             HashSet<string> seen = new(StringComparer.Ordinal);
             List<FeedItem> kept = [.. items.Where(i => seen.Add(i.ItemId)
-                && (i.PublishedAt ?? i.FetchedAt) >= oldest
+                && EffectiveTime.Of(i.PublishedAt, i.FetchedAt) >= oldest
                 && (dev || !played.Contains(i.ItemId))
                 && !(feed.WireDrop && IsWireCopy(i, ownCredit)))];
             if (kept.Count > 0)
                 return new SelectedItems([.. kept.OrderBy(i => played.Contains(i.ItemId))
-                    .ThenByDescending(i => i.PublishedAt ?? i.FetchedAt)
+                    .ThenByDescending(i => EffectiveTime.Of(i.PublishedAt, i.FetchedAt))
                     .Take(MaxItems)], feed.Id);
         }
         return new SelectedItems([], null);

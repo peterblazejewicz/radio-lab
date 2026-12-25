@@ -95,8 +95,7 @@ fit a picture, a drawing or a line stay in px.
 
 - `src/lib/repository.ts` takes the repository address from `GITHUB_REPOSITORY` (`owner/name`) or, without it, from the
   `origin` remote. The address of the site follows from it, so the build and `npm run test:site` need the same value.
-- The site describes the radio at the checkpoint in `src/lib/repository.ts`; source links point at its tag. Some texts
-  name milestones too: when you change the checkpoint, search `src/` for `M` and a digit.
+- The site describes the radio at the checkpoint in `src/lib/repository.ts`; source links point at its tag.
 
 ## Audio
 

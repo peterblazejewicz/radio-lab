@@ -79,7 +79,7 @@ export const story = {
 
 export const about = {
     title: 'About this newsroom',
-    text: 'The roles are real; the building is ours. We joined desks from several wartime BBC services into one. The pictures are drawings, not archive photographs.',
+    text: 'The roles are real; the building is ours. We joined desks from several wartime BBC services into one.',
 };
 
 export const newsroom = {

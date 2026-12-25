@@ -8,7 +8,7 @@ componentNote: Deterministic code check
 facts:
   - Chief Sub-Editor
   - MAF .NET 1.29.0 · Workflow
-  - Live in M3
+  - Live
   - Apache-2.0 · Zero LLM
 portrait:
   alt: Chief Sub-Editor checking copy against the tape, 1940s
@@ -34,7 +34,7 @@ ledger:
     detail: GateVerdict.Drop logged to gate-results.jsonl
     match: gateLog.AppendAsync
   - title: Builds the bulletin to fit the slot
-    detail: 'NewsExecutor caps: ≤5 items, <60 s, ≤48 h fallback'
+    detail: 'NewsExecutor caps: ≤5 items, <60 s'
     match: BulletinLimit = 60 s
     pin:
       spot: [57.2, 95.6]
@@ -44,3 +44,4 @@ listing:
   intro: 'Order: empty, number, name, overlap. The first failure drops the brief.'
   files:
     - src/LabRadio.Director.Host/Gate/RestatementGate.cs
+    - NewsExecutor.cs

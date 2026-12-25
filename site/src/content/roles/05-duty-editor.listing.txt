@@ -13,7 +13,7 @@ internal sealed class LastGoodBulletinStore(
         LastGoodBulletin? bulletin = await ReadAsync(ct);
         if (bulletin is not null
             && now - bulletin.BuildTime <= MaxAge
-            && bulletin.Entries.All(HasValidWav)      // audio/ + valid RIFF
+            && bulletin.Entries.All(e => paths.ValidAudioFile(e.AudioKey) is not null)
             && AllEntriesAllowed(bulletin.Entries))  // (0 s, segment limit]
         {
             return new SegmentResult(
@@ -26,5 +26,4 @@ internal sealed class LastGoodBulletinStore(
     }
 }
 
-// RunningOrderExecutor: if all 3 segments fail, programme ends with
-// AsRunReason.ContentOmitted (air or silence).
+// RunningOrderExecutor: all 3 omitted → AsRunReason.ContentOmitted (air or silence).

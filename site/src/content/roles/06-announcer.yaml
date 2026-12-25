@@ -8,8 +8,8 @@ componentNote: Stateful fan-in executor
 facts:
   - Programme Announcer
   - MAF .NET 1.29.0 · Stateful
-  - Live in M3
-  - Apache-2.0 · Fan-in barrier
+  - Live
+  - Apache-2.0 · Joins three results
 portrait:
   alt: Programme Announcer in the presentation booth, 1940s
   caption: The Programme Announcer in the presentation booth, the studio clock and cue lamps beside him.
@@ -32,8 +32,8 @@ ledger:
       spot: [52.8, 89.4]
       label: [47.2, 100]
   - title: Waits until every studio is ready
-    detail: AddFanInBarrierEdge + StatefulExecutor<Slots>
-    match: AddFanInBarrierEdge
+    detail: StatefulExecutor<Slots> joins three results
+    match: filled.IsFull
     pin:
       spot: [71.7, 25.6]
       label: [71.7, 0]
@@ -48,3 +48,4 @@ listing:
   intro: 'Stateful fan-in: collects News, Pairs and Podcast, adds ident, links and sign-off.'
   files:
     - src/LabRadio.Director.Host/Workflow/RunningOrderExecutor.cs
+    - ProgrammeWorkflow.cs

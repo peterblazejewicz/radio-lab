@@ -15,6 +15,6 @@ if (!parts) {
 export const [, owner, name] = parts;
 
 /** The state of the radio that the site describes. Its tag has the same name in small letters. */
-export const checkpoint = 'M3';
+export const checkpoint = 'M5';
 
 export const sourceUrl = `https://github.com/${owner}/${name}/tree/${checkpoint.toLowerCase()}`;

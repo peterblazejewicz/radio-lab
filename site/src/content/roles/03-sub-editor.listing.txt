@@ -12,7 +12,8 @@ internal sealed class WriterAgent
     _agent = new ChatClientAgent(chat, instructions: prompt.Instructions, name: AgentName)
         .AsBuilder().UseOpenTelemetry().Build();
 
-    private async Task<WriterReply> CallAsync(WriterInput input, CancellationToken ct)
+    private async Task<WriterReply> CallAsync(
+        AIAgent agent, WriterInput input, CancellationToken ct)
     {
         var opts = new ChatClientAgentRunOptions(new ChatOptions {
             Temperature = Temperature, Seed = Seed,
@@ -22,7 +23,7 @@ internal sealed class WriterAgent
         using var bounded =
             CancellationTokenSource.CreateLinkedTokenSource(ct, callTimeout.Token);
         // session: null gives every item a fresh context (zero cross-item memory).
-        AgentResponse resp = await _agent.RunAsync(
+        AgentResponse resp = await agent.RunAsync(
             input.UserMessage, session: null, opts, bounded.Token);
         if (ReasoningCheck.HasReasoning(resp))
             return WriterReply.Failed(WriterError.Reasoning, resp.FinishReason?.Value);

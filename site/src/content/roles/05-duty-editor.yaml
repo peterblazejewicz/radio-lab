@@ -8,7 +8,7 @@ componentNote: Air or silence
 facts:
   - Duty Editor
   - Fallback policy · air-or-silence
-  - Live in M3
+  - Live
   - Apache-2.0
 portrait:
   alt: Duty Editor at his glass-partitioned desk, 1940s
@@ -26,8 +26,8 @@ ledger:
       spot: [53.3, 88.3]
       label: [59.7, 100]
   - title: Script and disc verification
-    detail: HasValidWav (RIFF) + AllowsSegment limit
-    match: All(HasValidWav)
+    detail: ValidAudioFile (RIFF) + AllowsSegment limit
+    match: paths.ValidAudioFile
     pin:
       spot: [41.7, 77.8]
       label: [30.6, 100]
@@ -35,8 +35,8 @@ ledger:
     detail: SegmentStatus.Omitted → ContentOmitted
     match: SegmentStatus.Omitted, freshFailureReason
   - title: The shift routing decision
-    detail: 'Fixed pipeline: the news step falls back itself'
-    match: air or silence
+    detail: 'AddSwitch: ready news, or the last good bulletin'
+    note: Wired on Role 06
     pin:
       spot: [94.4, 79.2]
       label: [100, 70.8]

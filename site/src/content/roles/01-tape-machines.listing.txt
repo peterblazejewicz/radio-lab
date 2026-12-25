@@ -12,7 +12,7 @@ internal sealed class FeedSourceService(…) : BackgroundService
         FetchEtiquette etiquette = providers.For(feed.Url.Host);
         while (true)
         {
-            FeedFetch fetch = await etiquette.FetchFeedAsync(
+            FeedFetch fetch = await etiquette.FetchNewsFeedAsync(
                 feed, DateTimeOffset.MaxValue, ct);
             if (fetch.Kind == FeedFetchKind.Stopped) return; // 403/451 stops 1 host
             if (fetch.Document is { } doc)

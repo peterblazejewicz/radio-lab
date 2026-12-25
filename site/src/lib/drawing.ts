@@ -75,7 +75,7 @@ export const arrows: Arrow[] = [
     // The operator to the building.
     {
         points: [[operatorX, 0], [operatorX, walls.top]],
-        word: { text: '“prepare the programme”', at: [operatorX, aboveWalls] },
+        word: { text: 'status, mute', at: [operatorX, aboveWalls] },
     },
     // The control cubicle to the listener.
     {

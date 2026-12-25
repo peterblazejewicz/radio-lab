@@ -1,10 +1,10 @@
-// Single writer of as-run/as-run.jsonl: one record per entry OR one skip.
+// Single writer of as-run/as-run.jsonl: entry records OR one programme skip.
 internal sealed class AsRunLog(
     StateRootPaths paths, AsRunReader reader, TimeProvider time) : IDisposable
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
 
-    // RecordEntryAsync(…): writes one ended line per played/failed entry.
+    // RecordStartedAsync(…): a started line before each play; RecordEntryAsync(…): ended.
     public async Task<bool> RecordProgrammeSkipAsync(
         string programmeId, DateTimeOffset scheduledAt,
         AsRunReason reason, CancellationToken ct)
@@ -13,8 +13,8 @@ internal sealed class AsRunLog(
         try
         {
             if (reader.RecordsOf(programmeId).Count > 0) return false;
-            await AppendAsync(programmeId, null, EntryKind.Programme, [],
-                scheduledAt, AsRunOutcome.Skipped, reason, ct);
+            await AppendAsync(programmeId, null, AsRunEvent.Ended, EntryKind.Programme,
+                [], scheduledAt, AsRunOutcome.Skipped, reason, ct);
             return true;
         }
         finally { _lock.Release(); }

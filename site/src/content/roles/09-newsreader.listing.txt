@@ -1,7 +1,7 @@
 // Code-only AIAgent: zero LLM inside. Isolates GPL piper.phonemize & sherpa-onnx.
 internal sealed class SpeechAgent(SpeechService speech) : AIAgent
 {
-    public const string AgentName = "labradio.speech";
+    public override string? Name => SpeechEnvelope.AgentName; // "labradio.speech"
     private async Task<string> ReplyAsync(
         IEnumerable<ChatMessage> msgs, AgentRunOptions? opts, CancellationToken ct)
     {
@@ -29,6 +29,6 @@ internal sealed class SpeechAgent(SpeechService speech) : AIAgent
 }
 
 // Hosted in its own executable (Program.cs): every route requires Bearer auth:
-app.MapA2AHttpJson(SpeechAgent.AgentName, "/speech").RequireAuthorization();
+app.MapA2AHttpJson(SpeechEnvelope.AgentName, "/speech").RequireAuthorization();
 app.MapWellKnownAgentCard(AgentCardFactory.Create(url), "/speech").RequireAuthorization();
 app.MapGet("/audio/{id}", (string id, AudioStore store) => …).RequireAuthorization();
