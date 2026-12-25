@@ -8,7 +8,7 @@ componentNote: Artifact and registry
 facts:
   - Programme as Broadcast Record
   - Artifact & registry · JSONL
-  - Live in M3 · MCP in M4
+  - Live in M3
   - Apache-2.0
 portrait:
   alt: A clerk filing a stamped script in the As Broadcast cabinets, 1940s
@@ -34,7 +34,7 @@ ledger:
     detail: Scheduled() excludes dev runs from aired sets
     match: Scheduled() excludes
   - title: The permanent record for review
-    detail: Feeds Roles 2 & 8 today; MCP history in M4
+    detail: Feeds Roles 2 & 8
     match: PairAirings(
     pin:
       spot: [41.7, 70.6]

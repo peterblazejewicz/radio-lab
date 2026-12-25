@@ -114,7 +114,6 @@ const pageOnly: Record<string, string[]> = {
 /** What only a text version says, because the page shows it by the place of a text. */
 const labels: Record<string, string[]> = {
     'floor-plan/': ['Code', 'What arrives'],
-    ...Object.fromEntries(desks.map(({ path }) => [path, ['File']])),
 };
 
 /** The sentences of a text version and the lines of its code, without its masthead and its lists of links. */

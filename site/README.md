@@ -22,6 +22,7 @@ Run them in `site/`, with Node 24 or later.
   that must occur in exactly one line of the listing, or `note`, the words that stand in place of a line number. It has
   a `pin` (`spot` and `label`, in percent of the picture) only if the picture shows it.
   A line of a listing has at most 90 characters, so that it fits from the tablet width on; the build checks it.
+  A listing is condensed from the files that `listing.files` names; the page says so.
   The listings of roles 07 and 09 are excerpts of the speech agent host and keep its licence, GPL-3.0-or-later.
 - `src/lib/front-page.ts`: the texts of the front page. The notes of its picture have a `pin` too. A label that only one
   component shows stands in that component.
@@ -94,7 +95,8 @@ fit a picture, a drawing or a line stay in px.
 
 - `src/lib/repository.ts` takes the repository address from `GITHUB_REPOSITORY` (`owner/name`) or, without it, from the
   `origin` remote. The address of the site follows from it, so the build and `npm run test:site` need the same value.
-- The site describes the radio at the checkpoint in `src/lib/repository.ts`; source links point at its tag.
+- The site describes the radio at the checkpoint in `src/lib/repository.ts`; source links point at its tag. Some texts
+  name milestones too: when you change the checkpoint, search `src/` for `M` and a digit.
 
 ## Audio
 

@@ -8,7 +8,7 @@ componentNote: Air or silence
 facts:
   - Duty Editor
   - Fallback policy · air-or-silence
-  - Live in M3 · AddSwitch in M5
+  - Live in M3
   - Apache-2.0
 portrait:
   alt: Duty Editor at his glass-partitioned desk, 1940s
@@ -35,8 +35,8 @@ ledger:
     detail: SegmentStatus.Omitted → ContentOmitted
     match: SegmentStatus.Omitted, freshFailureReason
   - title: The shift routing decision
-    detail: Fixed pipeline today; MAF AddSwitch in M5
-    match: Dynamic AddSwitch
+    detail: 'Fixed pipeline: the news step falls back itself'
+    match: air or silence
     pin:
       spot: [94.4, 79.2]
       label: [100, 70.8]

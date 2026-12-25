@@ -34,12 +34,15 @@ const longest = Math.max(...listing.code.split('\n').map((line) => line.length))
             </div>
             <figure>
                 <figcaption class="bar">
-                    <span class="path wide-only">{listing.files.join(' & ')}</span>
-                    <span class="path below-wide">{fileNames.join(' & ')}</span>
+                    <span class="path">
+                        Condensed from
+                        <span class="wide-only">{listing.files.join(' & ')}</span>
+                        <span class="below-wide">{fileNames.join(' & ')}</span>
+                    </span>
                     <span class="from-tablet">{lines.length} lines</span>
                     <span class="phone-only">swipe to read</span>
                 </figcaption>
-                <div class="scroll" role="region" aria-label="Source listing" tabindex="0">
+                <div class="scroll" role="region" aria-label="Code listing" tabindex="0">
                     <pre class="code"><code>{lines.map((spans, index) => (
                         <ListingLine
                             number={index + 1}

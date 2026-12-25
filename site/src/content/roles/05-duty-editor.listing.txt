@@ -27,4 +27,4 @@ internal sealed class LastGoodBulletinStore(
 }
 
 // RunningOrderExecutor: if all 3 segments fail, programme ends with
-// AsRunReason.ContentOmitted (air or silence). Dynamic AddSwitch is M5.
+// AsRunReason.ContentOmitted (air or silence).

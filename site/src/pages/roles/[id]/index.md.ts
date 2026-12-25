@@ -30,7 +30,7 @@ export const GET: APIRoute<Role> = async ({ props: role }) => {
         ]),
         `## ${escapeMarkdown(listing.title)}`,
         escapeMarkdown(listing.intro),
-        `File: \`${listing.files.join(' & ')}\``,
+        `Condensed from \`${listing.files.join(' & ')}\``,
         `\`\`\`csharp\n${listing.code}\n\`\`\``,
         '## Desks',
         list([
