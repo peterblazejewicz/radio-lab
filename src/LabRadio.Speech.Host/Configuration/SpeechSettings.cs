@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
+using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Shared.Configuration;
 using Microsoft.Extensions.Options;
 
@@ -10,7 +11,6 @@ namespace LabRadio.Speech.Host.Configuration;
 /// <summary>The settings of the speech host. Failures name the key, never the value.</summary>
 internal sealed class SpeechSettings
 {
-    public const string PublicBaseUrlKey = "LabRadio:PublicBaseUrl";
     public const string ModelDirKey = "LabRadio:Assets:ModelDir";
     public const string EspeakDataDirKey = "LabRadio:Assets:EspeakDataDir";
     public const string SidKey = "LabRadio:Synthesis:Sid";
@@ -53,13 +53,15 @@ internal sealed class SpeechSettings
     {
         List<string> failures = [];
 
-        if (SettingParser.TryHttpOrHttpsUrl(configuration[PublicBaseUrlKey], out Uri? url) && SettingParser.HasNoPath(url))
+        if (SettingParser.TryHttpOrHttpsUrl(configuration[HostSettings.PublicBaseUrlKey], out Uri? url)
+            && SettingParser.HasNoPath(url)
+            && SettingParser.HasNoQueryFragmentOrUserInfo(url))
         {
             this.PublicBaseUrl = url;
         }
         else
         {
-            failures.Add($"{PublicBaseUrlKey} is missing or not an http or https URL without a path.");
+            failures.Add($"{HostSettings.PublicBaseUrlKey} is missing or not an http or https URL without a path, query, fragment or user information.");
         }
 
         this.ModelDir = ReadAssetFolder(configuration, ModelDirKey, failures);

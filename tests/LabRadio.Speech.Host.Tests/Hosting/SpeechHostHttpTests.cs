@@ -6,6 +6,7 @@ using System.Text.Json;
 using A2A;
 using LabRadio.Contracts;
 using LabRadio.Speech.Host.Tests.Support;
+using Microsoft.AspNetCore.DataProtection;
 using OpenTelemetry;
 using OpenTelemetry.Trace;
 
@@ -27,6 +28,20 @@ public sealed class SpeechHostHttpTests : IDisposable
 
     /// <inheritdoc/>
     public void Dispose() => this._factory.Dispose();
+
+    /// <summary>The host has no data protection, whose start-up would write a key file into the home folder of the account.</summary>
+    [Fact]
+    public void Services_SpeechHost_HoldNoDataProtectionProvider()
+    {
+        // Arrange
+        IServiceProvider services = this._factory.Services;
+
+        // Act
+        IDataProtectionProvider? provider = services.GetService<IDataProtectionProvider>();
+
+        // Assert
+        Assert.Null(provider);
+    }
 
     /// <summary>The card and audio routes with a missing or a wrong token give 401.</summary>
     [Theory]

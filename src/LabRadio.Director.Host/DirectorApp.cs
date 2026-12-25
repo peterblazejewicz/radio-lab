@@ -75,12 +75,7 @@ internal static class DirectorApp
         // Loopback is bound by the shared host settings; the director also listens on each listed address, on the same port.
         services.AddOptions<KestrelServerOptions>()
             .Configure<IOptions<DirectorSettings>, IOptions<HostSettings>>((kestrel, director, host) =>
-            {
-                foreach (IPAddress address in director.Value.BindAddresses)
-                {
-                    kestrel.Listen(address, host.Value.Port);
-                }
-            });
+                BindAddressList.Listen(kestrel, director.Value.BindAddresses, host.Value.Port));
         services.AddControlTokenAuthentication();
         services.AddLanPageAuthentication();
         services.AddSingleton(sp =>

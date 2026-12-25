@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Contracts;
 using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
@@ -111,13 +112,13 @@ internal sealed class WriterSettings
             failures.Add($"{ModeKey} is missing or not {LiveMode} or {ReplayMode}.");
         }
 
-        if (SettingParser.TryHttpOrHttpsUrl(configuration[BaseUrlKey], out Uri? baseUrl))
+        if (SettingParser.TryHttpOrHttpsUrl(configuration[BaseUrlKey], out Uri? baseUrl) && SettingParser.HasNoQueryFragmentOrUserInfo(baseUrl))
         {
             this.BaseUrl = SettingParser.BaseUrl(baseUrl);
         }
         else
         {
-            failures.Add($"{BaseUrlKey} is missing or not an absolute http or https URL.");
+            failures.Add($"{BaseUrlKey} is missing or not an absolute http or https URL without a query, fragment or user information.");
         }
 
         string? apiKey = configuration[ApiKeyKey];
@@ -135,10 +136,9 @@ internal sealed class WriterSettings
         }
 
         string? modelFile = configuration[ModelFileKey];
-        if (modelFile is not null
+        if (WriteResult.IsModelFileName(modelFile)
             && modelFile.Length > ModelFileExtension.Length
-            && modelFile.EndsWith(ModelFileExtension, StringComparison.Ordinal)
-            && modelFile.IndexOfAny(['/', '\\']) < 0)
+            && modelFile.EndsWith(ModelFileExtension, StringComparison.Ordinal))
         {
             this.ModelFile = modelFile;
         }

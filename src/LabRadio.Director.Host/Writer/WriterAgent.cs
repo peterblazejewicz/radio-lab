@@ -4,6 +4,7 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.ServiceDefaults.Telemetry;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
@@ -130,7 +131,7 @@ internal sealed class WriterAgent
         AIAgent BuildAgent(IChatClient client) =>
             new ChatClientAgent(client, instructions: prompt.Instructions, name: AgentName, loggerFactory: loggerFactory)
                 .AsBuilder()
-                .UseOpenTelemetry()
+                .UseLabRadioTelemetry()
                 .Build();
     }
 

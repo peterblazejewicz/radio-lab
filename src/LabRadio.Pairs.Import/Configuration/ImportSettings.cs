@@ -73,13 +73,13 @@ internal sealed class ImportSettings
     public List<string> Populate(IConfiguration configuration)
     {
         List<string> failures = [];
-        if (SettingParser.TryHttpsUrl(configuration[ClipHostKey], out Uri? host) && SettingParser.HasNoPath(host) && host.Query.Length == 0 && host.Fragment.Length == 0)
+        if (SettingParser.TryHttpsUrl(configuration[ClipHostKey], out Uri? host) && SettingParser.HasNoPath(host) && SettingParser.HasNoQueryFragmentOrUserInfo(host))
         {
             this.ClipHost = host;
         }
         else
         {
-            failures.Add($"{ClipHostKey} is missing or not an https origin without path, query or fragment.");
+            failures.Add($"{ClipHostKey} is missing or not an https origin without path, query, fragment or user information.");
         }
 
         if (SettingParser.TryWholeNumber(configuration[RedirectLimitKey], out int redirects) && redirects is >= MinRedirectLimit and <= MaxRedirectLimit)

@@ -471,24 +471,31 @@ public sealed class DirectorSettingsTests : IDisposable
         Assert.DoesNotContain("speech-host.example", line, StringComparison.Ordinal);
     }
 
-    /// <summary>A query and a fragment of the speech host base URL are dropped.</summary>
-    [Fact]
-    public async Task Start_SpeechBaseUrlWithAQueryAndAFragment_DropsBothAsync()
+    /// <summary>
+    /// A speech host base URL with a query, a fragment (also an empty one) or user information stops start-up with exit 78 and one
+    /// line that names the key, never the value.
+    /// </summary>
+    /// <param name="value">The refused base URL.</param>
+    [Theory]
+    [InlineData("http://speech-host.example:1234/?q=1")]
+    [InlineData("http://speech-host.example:1234/#f")]
+    [InlineData("http://user:placeholder@speech-host:1234/")]
+    [InlineData("http://speech-host.example:1234/?")]
+    [InlineData("http://speech-host.example:1234/#")]
+    public async Task Start_SpeechBaseUrlWithQueryFragmentOrUserInformation_Exits78AndNamesOnlyKeyAsync(string value)
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
-        values[SpeechBaseUrlKey] = "http://speech-host.example:1234/?q=1#f";
-        WebApplication app = Build(values);
-        await app.StartAsync(TestContext.Current.CancellationToken);
+        values[SpeechBaseUrlKey] = value;
 
         // Act
-        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
 
         // Assert
-        Assert.Equal(new Uri("http://speech-host.example:1234/"), settings.SpeechBaseUrl);
-        Assert.Equal("http://speech-host.example:1234/", settings.SpeechBaseUrl.AbsoluteUri);
-        await app.StopAsync(TestContext.Current.CancellationToken);
-        await app.DisposeAsync();
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(SpeechBaseUrlKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("speech-host", line, StringComparison.Ordinal);
     }
 
     /// <summary>A documentation-range address is accepted and read as the one bind-list entry.</summary>

@@ -1,10 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Net;
-using System.Net.Sockets;
+using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
@@ -43,12 +41,6 @@ internal sealed class DirectorSettings
     public const string BindAddressesKey = "LabRadio:Director:BindAddresses";
 
     private const int MaxSinkLength = 256;
-
-    /// <summary>The first octet of the IPv4 multicast range 224.0.0.0/4.</summary>
-    private const byte FirstMulticastOctet = 224;
-
-    /// <summary>The first octet of the last /8 of the IPv4 multicast range.</summary>
-    private const byte LastMulticastOctet = 239;
 
     private static readonly TimeSpan s_maxBudget = TimeSpan.FromSeconds(300);
     private static readonly TimeSpan s_maxDownloadTimeout = TimeSpan.FromSeconds(60);
@@ -105,13 +97,14 @@ internal sealed class DirectorSettings
 
         if (Uri.TryCreate(configuration[SpeechBaseUrlKey], UriKind.Absolute, out Uri? baseUrl)
             && baseUrl.Scheme == Uri.UriSchemeHttp
-            && SettingParser.HasNoPath(baseUrl))
+            && SettingParser.HasNoPath(baseUrl)
+            && SettingParser.HasNoQueryFragmentOrUserInfo(baseUrl))
         {
             this.SpeechBaseUrl = SettingParser.BaseUrl(baseUrl);
         }
         else
         {
-            failures.Add($"{SpeechBaseUrlKey} is missing or not an http URL without a path.");
+            failures.Add($"{SpeechBaseUrlKey} is missing or not an http URL without a path, query, fragment or user information.");
         }
 
         bool callTimeoutValid = SettingParser.TryDuration(configuration[CallTimeoutKey], out TimeSpan callTimeout) && callTimeout > TimeSpan.Zero;
@@ -160,84 +153,8 @@ internal sealed class DirectorSettings
         this.CallTimeout = callTimeout;
         this.CallBudget = budget;
         this.DownloadTimeout = download;
-        this.BindAddresses = ReadBindAddresses(configuration, failures);
+        this.BindAddresses = BindAddressList.Read(configuration, BindAddressesKey, failures);
         return failures;
-    }
-
-    /// <summary>The IPv4 form of an IPv4 address mapped to IPv6; any other address unchanged.</summary>
-    internal static IPAddress Unmapped(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
-
-    /// <summary>
-    /// Reads the bind list: entries 0, 1, … with no gap, each an IP literal that is not loopback (always bound), not unspecified
-    /// (every interface), not multicast and not repeated; an IPv4 address mapped to IPv6 is checked as IPv4. A failure names the
-    /// entry's key, never its value.
-    /// </summary>
-    private static List<IPAddress> ReadBindAddresses(IConfiguration configuration, List<string> failures)
-    {
-        if (configuration[BindAddressesKey] is not null)
-        {
-            failures.Add($"{BindAddressesKey} must be a list of entries {BindAddressesKey}:0, :1, …, not one value.");
-        }
-
-        Dictionary<int, string?> entries = [];
-        foreach (IConfigurationSection entry in configuration.GetSection(BindAddressesKey).GetChildren())
-        {
-            if (SettingParser.TryListIndex(entry.Key, out int index))
-            {
-                entries[index] = entry.Value;
-            }
-            else
-            {
-                failures.Add($"{entry.Path} is not an index of {BindAddressesKey}.");
-            }
-        }
-
-        List<IPAddress> addresses = [];
-
-        // An IPv4 address and the same address mapped to IPv6 name one interface.
-        HashSet<IPAddress> seen = [];
-
-        // With every index from 0 to the count less one present, no other index can be: the indices have no gap.
-        for (int index = 0; index < entries.Count; index++)
-        {
-            string key = BindAddressesKey + ConfigurationPath.KeyDelimiter + index.ToString(CultureInfo.InvariantCulture);
-            if (!entries.TryGetValue(index, out string? text))
-            {
-                failures.Add($"{key} is missing: the indices of {BindAddressesKey} have a gap.");
-            }
-            else if (!IsBindable(text, out IPAddress? address))
-            {
-                failures.Add($"{key} is not an IP address that is not loopback, unspecified or multicast.");
-            }
-            else if (!seen.Add(Unmapped(address)))
-            {
-                failures.Add($"{key} repeats an earlier entry of {BindAddressesKey}.");
-            }
-            else
-            {
-                addresses.Add(address);
-            }
-        }
-
-        return addresses;
-    }
-
-    /// <summary>An IPv4 literal in its dotted form, or an IPv6 literal, that names one interface other than loopback.</summary>
-    private static bool IsBindable(string? text, [NotNullWhen(true)] out IPAddress? address)
-    {
-        if (!IPAddress.TryParse(text, out address)
-            || (address.AddressFamily == AddressFamily.InterNetwork && address.ToString() != text))
-        {
-            return false;
-        }
-
-        IPAddress checkedAs = Unmapped(address);
-        return !IPAddress.IsLoopback(checkedAs)
-            && !checkedAs.Equals(IPAddress.Any)
-            && !checkedAs.Equals(IPAddress.IPv6Any)
-            && !(checkedAs.AddressFamily == AddressFamily.InterNetwork
-                ? checkedAs.GetAddressBytes()[0] is >= FirstMulticastOctet and <= LastMulticastOctet
-                : checkedAs.IsIPv6Multicast);
     }
 
     private static bool IsNodeName(string? text) =>

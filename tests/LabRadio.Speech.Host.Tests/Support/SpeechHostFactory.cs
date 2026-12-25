@@ -47,7 +47,7 @@ internal sealed class SpeechHostFactory : WebApplicationFactory<Program>
             [HostSettings.StateRootKey] = this.StateRoot,
             [HostSettings.OtlpEndpointKey] = "http://127.0.0.1:4317",
             [HostSettings.OtlpHeadersKey] = HostSettings.OtlpApiKeyHeader + "=test-key",
-            [SpeechSettings.PublicBaseUrlKey] = PublicBaseUrl,
+            [HostSettings.PublicBaseUrlKey] = PublicBaseUrl,
             [SpeechSettings.ModelDirKey] = modelDir,
             [SpeechSettings.EspeakDataDirKey] = TestAssets.EspeakDataDir,
             [SpeechSettings.SidKey] = "0",

@@ -76,6 +76,21 @@ public sealed class HostSettingsTests : IDisposable
         Assert.DoesNotContain(value, ex.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>The message for a bind address that is not loopback gives the rule and nothing else.</summary>
+    [Fact]
+    public async Task Start_NonLoopbackBindAddress_MessageGivesTheRuleOnlyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
+        values[BindAddressKey] = "192.0.2.10";
+
+        // Act
+        OptionsValidationException ex = await StartExpectingFailureAsync(values);
+
+        // Assert
+        Assert.Equal("LabRadio:BindAddress is not a loopback IP address.", ex.Message);
+    }
+
     /// <summary>The API key header may sit among other headers.</summary>
     [Fact]
     public async Task Start_ApiKeyHeaderAmongOtherHeaders_IsAcceptedAsync()

@@ -11,29 +11,23 @@ namespace LabRadio.Contracts;
 /// <summary>Reads, validates and writes the speech envelope; used by both sides of the A2A hop.</summary>
 public static partial class SpeechEnvelopeCodec
 {
-    /// <summary>The JSON name of the idempotency key, also the detail of an invalid key. It must match the name the snake-case naming policy derives from the property.</summary>
-    public const string IdempotencyKeyField = "idempotency_key";
+    /// <summary>The JSON name of the idempotency key, also the detail of an invalid key.</summary>
+    public const string IdempotencyKeyField = EnvelopeHeader.IdempotencyKeyField;
 
-    /// <summary>The JSON name of the operation, also the detail of an invalid operation. It must match the name the snake-case naming policy derives from the property.</summary>
-    public const string OpField = "op";
+    /// <summary>The JSON name of the operation, also the detail of an invalid operation.</summary>
+    public const string OpField = EnvelopeHeader.OpField;
 
-    /// <summary>The JSON name of the version, also the detail of an invalid version. It must match the name the snake-case naming policy derives from the property.</summary>
-    public const string VersionField = "version";
+    /// <summary>The JSON name of the version, also the detail of an invalid version.</summary>
+    public const string VersionField = EnvelopeHeader.VersionField;
 
-    /// <summary>The JSON name of the payload, also the detail of an invalid payload. It must match the name the snake-case naming policy derives from the property.</summary>
-    public const string PayloadField = "payload";
+    /// <summary>The JSON name of the payload, also the detail of an invalid payload.</summary>
+    public const string PayloadField = EnvelopeHeader.PayloadField;
 
     /// <summary>The detail of an envelope that is not a JSON object.</summary>
-    public const string EnvelopeField = "envelope";
+    public const string EnvelopeField = EnvelopeHeader.EnvelopeField;
 
     // The JSON name of the speech text inside the payload; an invalid text is reported by its path from the envelope root.
     private const string TextField = "text";
-
-    private static readonly JsonSerializerOptions s_options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false) },
-    };
 
     /// <summary>Writes the envelope as snake_case JSON; null result, error and payload are omitted, a null key is written.</summary>
     /// <param name="envelope">The envelope.</param>
@@ -41,13 +35,13 @@ public static partial class SpeechEnvelopeCodec
     public static string Serialize(SpeechEnvelope envelope)
     {
         ArgumentNullException.ThrowIfNull(envelope);
-        return JsonSerializer.Serialize(new Wire(envelope.Op, envelope.Version, envelope.IdempotencyKey, envelope.Payload, envelope.Result, envelope.Error), s_options);
+        return JsonSerializer.Serialize(new Wire(envelope.Op, envelope.Version, envelope.IdempotencyKey, envelope.Payload, envelope.Result, envelope.Error), EnvelopeHeader.Options);
     }
 
     /// <summary>Checks an idempotency key: 1-128 characters of <c>[A-Za-z0-9._:-]</c>.</summary>
     /// <param name="key">The key.</param>
     /// <returns>True when the key is valid.</returns>
-    public static bool IsValidIdempotencyKey([NotNullWhen(true)] string? key) => key is not null && KeyPattern().IsMatch(key);
+    public static bool IsValidIdempotencyKey([NotNullWhen(true)] string? key) => EnvelopeHeader.IsValidIdempotencyKey(key);
 
     /// <summary>Checks an audio id: 64 lower-case hexadecimal characters.</summary>
     /// <param name="id">The id.</param>
@@ -69,72 +63,30 @@ public static partial class SpeechEnvelopeCodec
         try
         {
             using JsonDocument doc = JsonDocument.Parse(json);
-            JsonElement root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
+            if (!EnvelopeHeader.TryRead(doc.RootElement, SpeechEnvelope.SpeakOp, SpeechEnvelope.CurrentVersion, out string? key, out JsonElement payload, out EnvelopeFailure? failure))
             {
-                errorReply = Invalid(EnvelopeField);
+                SpeechErrorCode code = failure.Kind switch
+                {
+                    EnvelopeFailureKind.UnsupportedOp => SpeechErrorCode.UnsupportedOp,
+                    EnvelopeFailureKind.UnsupportedVersion => SpeechErrorCode.UnsupportedVersion,
+                    _ => SpeechErrorCode.InvalidEnvelope,
+                };
+                errorReply = SpeechEnvelope.Failure(failure.IdempotencyKey, code, failure.Detail);
                 return false;
             }
 
-            if (!TryString(root, OpField, out string? op))
+            if (!EnvelopeHeader.TryString(payload, TextField, out string? text))
             {
-                errorReply = Invalid(OpField);
+                errorReply = SpeechEnvelope.Failure(key, SpeechErrorCode.InvalidEnvelope, PayloadField + "." + TextField);
                 return false;
             }
 
-            if (!root.TryGetProperty(VersionField, out JsonElement versionElement)
-                || versionElement.ValueKind != JsonValueKind.Number
-                || !versionElement.TryGetInt32(out int version))
-            {
-                errorReply = Invalid(VersionField);
-                return false;
-            }
-
-            if (!TryString(root, IdempotencyKeyField, out string? key))
-            {
-                errorReply = Invalid(IdempotencyKeyField);
-                return false;
-            }
-
-            // Order: op and version before the payload; the key before the payload, so that a
-            // payload error echoes a valid key.
-            string? echoKey = IsValidIdempotencyKey(key) ? key : null;
-            if (op != SpeechEnvelope.SpeakOp)
-            {
-                errorReply = SpeechEnvelope.Failure(echoKey, SpeechErrorCode.UnsupportedOp, op);
-                return false;
-            }
-
-            if (version != SpeechEnvelope.CurrentVersion)
-            {
-                errorReply = SpeechEnvelope.Failure(echoKey, SpeechErrorCode.UnsupportedVersion, version.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                return false;
-            }
-
-            if (echoKey is null)
-            {
-                errorReply = Invalid(IdempotencyKeyField);
-                return false;
-            }
-
-            if (!root.TryGetProperty(PayloadField, out JsonElement payload) || payload.ValueKind != JsonValueKind.Object)
-            {
-                errorReply = SpeechEnvelope.Failure(echoKey, SpeechErrorCode.InvalidEnvelope, PayloadField);
-                return false;
-            }
-
-            if (!TryString(payload, TextField, out string? text))
-            {
-                errorReply = SpeechEnvelope.Failure(echoKey, SpeechErrorCode.InvalidEnvelope, PayloadField + "." + TextField);
-                return false;
-            }
-
-            request = SpeechEnvelope.Request(echoKey, text);
+            request = SpeechEnvelope.Request(key, text);
             return true;
         }
         catch (JsonException)
         {
-            errorReply = Invalid(EnvelopeField);
+            errorReply = SpeechEnvelope.Failure(null, SpeechErrorCode.InvalidEnvelope, EnvelopeField);
             return false;
         }
     }
@@ -148,7 +100,7 @@ public static partial class SpeechEnvelopeCodec
         reply = null;
         try
         {
-            Wire? wire = JsonSerializer.Deserialize<Wire>(json, s_options);
+            Wire? wire = JsonSerializer.Deserialize<Wire>(json, EnvelopeHeader.Options);
             if (wire is not { Op: SpeechEnvelope.SpeakOp, Version: SpeechEnvelope.CurrentVersion }
                 || (wire.Result is null) == (wire.Error is null)
                 || (wire.IdempotencyKey is not null && !IsValidIdempotencyKey(wire.IdempotencyKey))
@@ -166,30 +118,6 @@ public static partial class SpeechEnvelopeCodec
             return false;
         }
     }
-
-    private static SpeechEnvelope Invalid(string detail) => SpeechEnvelope.Failure(null, SpeechErrorCode.InvalidEnvelope, detail);
-
-    /// <summary>Reads a string property; a missing property, another type or invalid UTF-16 (a lone surrogate) gives false.</summary>
-    private static bool TryString(JsonElement element, string name, [NotNullWhen(true)] out string? value)
-    {
-        value = null;
-        if (element.TryGetProperty(name, out JsonElement property) && property.ValueKind == JsonValueKind.String)
-        {
-            try
-            {
-                value = property.GetString();
-            }
-            catch (InvalidOperationException)
-            {
-                // GetString throws on an escaped lone surrogate; the field is invalid, not the server.
-            }
-        }
-
-        return value is not null;
-    }
-
-    [GeneratedRegex(@"^[A-Za-z0-9._:-]{1,128}\z", RegexOptions.CultureInvariant)]
-    private static partial Regex KeyPattern();
 
     [GeneratedRegex(@"^[0-9a-f]{64}\z", RegexOptions.CultureInvariant)]
     private static partial Regex IdPattern();
