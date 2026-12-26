@@ -114,13 +114,13 @@ public sealed class PendingQuestionsTests
         List<string> closed = [];
         for (int i = 0; i < ClosedKept; i++)
         {
-            closed.Add(await CloseAsync(rig));
+            closed.Add(await rig.CloseAsync());
         }
 
         string firstWhenFull = await rig.AnswerAsync(closed[0], Yes);
 
         // Act
-        await CloseAsync(rig);
+        await rig.CloseAsync();
 
         // Assert
         Assert.Equal(Accepted, firstWhenFull);
@@ -146,15 +146,6 @@ public sealed class PendingQuestionsTests
         Assert.Single(rig.SpansOf(id), s => s.DisplayName == SessionSpan);
         Assert.Empty(rig.EndsOf(id));
         Assert.Equal(UnknownQuestion, await rig.AnswerAsync(id, Yes));
-    }
-
-    /// <summary>Asks a question, answers it with yes and waits for its end.</summary>
-    private static async Task<string> CloseAsync(QuestionRig rig)
-    {
-        string id = await rig.AskAsync().ConfigureAwait(false);
-        Assert.Equal(Accepted, await rig.AnswerAsync(id, Yes).ConfigureAwait(false));
-        await rig.EndedAsync(id).ConfigureAwait(false);
-        return id;
     }
 
     /// <summary>Starts a rig whose questions, and nothing else in the host, read this clock.</summary>

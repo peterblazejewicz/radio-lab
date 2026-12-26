@@ -112,6 +112,27 @@ internal sealed class QuestionRig : IDisposable
     public Task<string> AnswerAsync(string? questionId, string? choice) =>
         this.Questions.AnswerAsync(questionId, choice, TestContext.Current.CancellationToken);
 
+    /// <summary>Asks a question, answers it with yes and waits for its end.</summary>
+    /// <returns>The question id.</returns>
+    public async Task<string> CloseAsync()
+    {
+        string id = await this.AskAsync().ConfigureAwait(false);
+        Assert.Equal("accepted", await this.AnswerAsync(id, "yes").ConfigureAwait(false));
+        await this.EndedAsync(id).ConfigureAwait(false);
+        return id;
+    }
+
+    /// <summary>Closes a number of questions, one after the other.</summary>
+    /// <param name="count">The number.</param>
+    /// <returns>A task that completes when the last one has ended.</returns>
+    public async Task CloseAsync(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            await this.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Waits for the log line of the end of a question. Its session has ended then and its run is released.</summary>
     /// <param name="questionId">The question id.</param>
     /// <returns>The end, as <see cref="EndsOf"/> gives it.</returns>

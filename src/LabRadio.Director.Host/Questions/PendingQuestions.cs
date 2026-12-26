@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Reflection;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Mcp;
 using Microsoft.Agents.AI.Workflows;
@@ -13,6 +14,12 @@ internal enum AskOutcome
 {
     /// <summary>The question is open.</summary>
     Asked,
+
+    /// <summary>No place is free, so no session was started.</summary>
+    TooManyOpen,
+
+    /// <summary>The session failed or ended before its question was open; its error line is written.</summary>
+    Failed,
 }
 
 /// <summary>The result of the start of a question.</summary>
@@ -54,6 +61,9 @@ internal sealed class PendingQuestions(
     /// <summary>The type of a failure without an exception.</summary>
     private const string NoException = "none";
 
+    /// <summary>The number of questions that can start or be open at the same time.</summary>
+    private const int Places = 8;
+
     /// <summary>The number of closed questions that stay known.</summary>
     private const int ClosedKept = 64;
 
@@ -74,7 +84,8 @@ internal sealed class PendingQuestions(
     }
 
     /// <summary>
-    /// Starts a session with the stub question and waits until the question is open. It takes no token: a client that leaves changes nothing.
+    /// Starts a session with the stub question, when a place is free, and waits until the question is open or its session has ended without
+    /// it. It takes no token: a client that leaves changes nothing.
     /// </summary>
     /// <returns>The result.</returns>
     /// <exception cref="OperationCanceledException">The host stops.</exception>
@@ -86,8 +97,14 @@ internal sealed class PendingQuestions(
         {
             lifetime.ApplicationStopping.ThrowIfCancellationRequested();
 
+            if (this._sessions.Count(s => s.Closed is null) >= Places)
+            {
+                return new AskResult(AskOutcome.TooManyOpen, null);
+            }
+
             // The start only queues the question. It runs in the caller's activity, so the spans and the log lines of the session are in the caller's trace.
-            session = new Session(await InProcessExecution.RunStreamingAsync(workflow(), Question.Stub, cancellationToken: CancellationToken.None).ConfigureAwait(false));
+            StreamingRun run = await InProcessExecution.RunStreamingAsync(workflow(), Question.Stub, cancellationToken: CancellationToken.None).ConfigureAwait(false);
+            session = new Session(run, CancellationTokenSource.CreateLinkedTokenSource(this._stop.Token));
             this._sessions.Add(session);
             session.Watch = this.WatchAsync(session);
         }
@@ -96,7 +113,8 @@ internal sealed class PendingQuestions(
             this._lock.Release();
         }
 
-        return new AskResult(AskOutcome.Asked, await session.Opened.Task.WaitAsync(this._stop.Token).ConfigureAwait(false));
+        string? questionId = await session.Opened.Task.WaitAsync(this._stop.Token).ConfigureAwait(false);
+        return new AskResult(questionId is null ? AskOutcome.Failed : AskOutcome.Asked, questionId);
     }
 
     /// <summary>Answers a question. Both texts are untrusted and only compared.</summary>
@@ -115,7 +133,7 @@ internal sealed class PendingQuestions(
                 {
                     Answered => choice == closed.Choice ? Accepted : ToolErrors.AlreadyAnswered,
                     Expired => ToolErrors.Expired,
-                    _ => ToolErrors.InternalError,
+                    _ => ToolErrors.QuestionFailed,
                 };
             }
 
@@ -134,8 +152,7 @@ internal sealed class PendingQuestions(
                 return ToolErrors.InvalidAnswer;
             }
 
-            await this.SendAsync(session, new Answer(choice, Expired: false)).ConfigureAwait(false);
-            return Accepted;
+            return await this.SendAsync(session, new Answer(choice, Expired: false)).ConfigureAwait(false) ? Accepted : ToolErrors.QuestionFailed;
         }
         finally
         {
@@ -171,7 +188,7 @@ internal sealed class PendingQuestions(
 
     /// <summary>Ends each open question whose lifetime has passed with its default.</summary>
     /// <param name="cancellationToken">Ends only the wait for the lock.</param>
-    /// <returns>A task that completes when the responses are sent.</returns>
+    /// <returns>A task that completes when each of them is closed.</returns>
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -181,6 +198,7 @@ internal sealed class PendingQuestions(
             {
                 if (session is { Request: not null, Closed: null } && this.TimeLeft(session) <= TimeSpan.Zero)
                 {
+                    // A send that fails has closed its question too, and its watch task writes the line.
                     await this.SendAsync(session, new Answer(session.Question!.Default, Expired: true)).ConfigureAwait(false);
                 }
             }
@@ -217,12 +235,27 @@ internal sealed class PendingQuestions(
 
     /// <summary>
     /// The only path of a response into a session: sends it and closes the question. The caller holds the lock and has checked under it that
-    /// the question is open. The send only queues the response.
+    /// the question is open. The send only queues the response. When it throws, the question is closed as failed and its session ends.
     /// </summary>
-    private async Task SendAsync(Session session, Answer answer)
+    /// <returns>Whether the session took the response.</returns>
+    private async Task<bool> SendAsync(Session session, Answer answer)
     {
-        await session.Run.SendResponseAsync(session.Request!.CreateResponse(answer)).ConfigureAwait(false);
+        try
+        {
+            await session.Run.SendResponseAsync(session.Request!.CreateResponse(answer)).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            session.SendFailure = ex;
+            this.Close(session, Failed, choice: null);
+
+            // The watch task releases the session outside the lock. It disposes the source only after it has taken the session off the list.
+            await session.Ending.CancelAsync().ConfigureAwait(false);
+            return false;
+        }
+
         this.Close(session, answer.Expired ? Expired : Answered, answer.Choice);
+        return true;
     }
 
     /// <summary>Moves a question to the closed ones; the caller holds the lock.</summary>
@@ -236,31 +269,43 @@ internal sealed class PendingQuestions(
         }
     }
 
-    /// <summary>Reads the events of a session to its output, its first error, the end of the events or the stop, then releases it and settles its question.</summary>
+    /// <summary>
+    /// Reads the events of a session to its output, its first error, the end of the events, a failed send or the stop, then releases it and
+    /// settles its question. An exception on the way makes the session a failed one, so the session is always settled.
+    /// </summary>
     private async Task WatchAsync(Session session)
     {
+        using CancellationTokenSource ending = session.Ending;
         bool output = false;
         Exception? failure = null;
-        await using (session.Run.ConfigureAwait(false))
+        try
         {
-            await foreach (WorkflowEvent evt in session.Run.WatchStreamAsync(this._stop.Token).ConfigureAwait(false))
+            await using (session.Run.ConfigureAwait(false))
             {
-                if (evt is RequestInfoEvent seen)
+                await foreach (WorkflowEvent evt in session.Run.WatchStreamAsync(ending.Token).ConfigureAwait(false))
                 {
-                    await this.OpenAsync(session, seen.Request).ConfigureAwait(false);
-                }
-                else if (evt is WorkflowOutputEvent)
-                {
-                    output = true;
-                    break;
-                }
-                else if (evt is ExecutorFailedEvent or WorkflowErrorEvent)
-                {
-                    // The event of the executor comes first and holds the original exception.
-                    failure = evt.Data as Exception;
-                    break;
+                    if (evt is RequestInfoEvent seen)
+                    {
+                        await this.OpenAsync(session, seen.Request).ConfigureAwait(false);
+                    }
+                    else if (evt is WorkflowOutputEvent)
+                    {
+                        output = true;
+                        break;
+                    }
+                    else if (evt is ExecutorFailedEvent or WorkflowErrorEvent)
+                    {
+                        // The event of the executor comes first and holds the original exception.
+                        failure = evt.Data as Exception;
+                        break;
+                    }
                 }
             }
+        }
+        catch (Exception ex)
+        {
+            // A failure of the release does not hide the one that ended the session.
+            failure ??= ex;
         }
 
         await this.SettleAsync(session, output, failure).ConfigureAwait(false);
@@ -287,14 +332,24 @@ internal sealed class PendingQuestions(
         session.Opened.SetResult(request.RequestId);
     }
 
-    /// <summary>Takes an ended session off the list and writes the end of its question. A session that the stop has forgotten gets no line.</summary>
+    /// <summary>
+    /// Takes an ended session off the list and writes the end of its question, or that it never had one, which the caller of the start waits
+    /// for. A session that the stop has forgotten gets no line.
+    /// </summary>
     private async Task SettleAsync(Session session, bool output, Exception? failure)
     {
         await this._lock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
-            if (!this._sessions.Remove(session) || session.Request is not { } request)
+            if (!this._sessions.Remove(session))
             {
+                return;
+            }
+
+            if (session.Request is not { } request)
+            {
+                logger.LogError("Question session {SessionId} failed before its request ({Failure})", session.Run.SessionId, TypeOf(failure));
+                session.Opened.SetResult(null);
                 return;
             }
 
@@ -317,14 +372,21 @@ internal sealed class PendingQuestions(
                 session.Closed.End = Failed;
             }
 
-            // Only the type: the text of an exception can hold anything.
-            logger.LogError("Question {QuestionId} ended: {End} ({Failure})", request.RequestId, Failed, failure?.GetType().Name ?? NoException);
+            // A session that failed first also refuses the send that comes later, so its own failure counts.
+            logger.LogError("Question {QuestionId} ended: {End} ({Failure})", request.RequestId, Failed, TypeOf(failure ?? session.SendFailure));
         }
         finally
         {
             this._lock.Release();
         }
     }
+
+    /// <summary>
+    /// The type of a failure for a log line, that of the original exception when it comes in the wrapper of a reflection call. Only the
+    /// type, because the text of an exception can hold anything.
+    /// </summary>
+    private static string TypeOf(Exception? failure) =>
+        ((failure as TargetInvocationException)?.InnerException ?? failure)?.GetType().Name ?? NoException;
 
     /// <summary>A question that takes no answer any more.</summary>
     private sealed class ClosedQuestion(string questionId, string? choice)
@@ -339,12 +401,15 @@ internal sealed class PendingQuestions(
     }
 
     /// <summary>The session of one question; every member that can be set is set under the lock.</summary>
-    private sealed class Session(StreamingRun run)
+    private sealed class Session(StreamingRun run, CancellationTokenSource ending)
     {
         public StreamingRun Run { get; } = run;
 
-        /// <summary>Gets the signal that the question is open; its result is the question id.</summary>
-        public TaskCompletionSource<string> Opened { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>Gets the source that ends the reading of the events: at the stop, or after a failed send. The watch task disposes it.</summary>
+        public CancellationTokenSource Ending { get; } = ending;
+
+        /// <summary>Gets the signal that the question is open, with its id, or that the session ended before that, with null.</summary>
+        public TaskCompletionSource<string?> Opened { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task Watch { get; set; } = Task.CompletedTask;
 
@@ -357,6 +422,9 @@ internal sealed class PendingQuestions(
 
         /// <summary>Gets or sets the timestamp at which the lifetime starts.</summary>
         public long Start { get; set; }
+
+        /// <summary>Gets or sets the exception of the send; null when none was thrown.</summary>
+        public Exception? SendFailure { get; set; }
 
         /// <summary>Gets or sets the closed question; null while the question is open.</summary>
         public ClosedQuestion? Closed { get; set; }

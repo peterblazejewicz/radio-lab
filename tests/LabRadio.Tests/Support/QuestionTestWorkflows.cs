@@ -2,20 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
+using System.Reflection;
 using LabRadio.Director.Host.Questions;
 using Microsoft.Agents.AI.Workflows;
 
 namespace LabRadio.Tests.Support;
 
 /// <summary>
-/// Workflows that stand in for the question workflow and wait, fail or end at one point of a session. Each failure is an
-/// <see cref="InvalidOperationException"/>.
+/// Workflows that stand in for the question workflow and wait, fail or end at one point of a session. A failure is an
+/// <see cref="InvalidOperationException"/>, unless the workflow says another one.
 /// </summary>
 internal static class QuestionTestWorkflows
 {
+    /// <summary>The text of each failure.</summary>
+    public const string FailureText = "The test workflow fails here.";
+
     private const string StartId = "start";
     private const string StepId = "step";
-    private const string FailureText = "The test workflow fails here.";
 
     /// <summary>The question workflow with a first executor that waits before it sends the question to the port.</summary>
     /// <param name="hold">The hold of the first executor.</param>
@@ -65,14 +68,52 @@ internal static class QuestionTestWorkflows
         return new WorkflowBuilder(start).AddEdge(start, Port()).AddEdge(start, fail.BindAsExecutor(StepId)).WithOpenTelemetry().Build();
     }
 
-    /// <summary>The question workflow with an end executor that fails.</summary>
+    /// <summary>
+    /// A first executor that sends the question to the port and to a second executor, which waits, fails with a <see cref="TimeoutException"/> and
+    /// waits again in its disposal, so the session has failed and is not released yet.
+    /// </summary>
+    /// <param name="failure">The hold before the failure.</param>
+    /// <param name="release">The hold in the disposal.</param>
     /// <returns>The workflow.</returns>
-    public static Microsoft.Agents.AI.Workflows.Workflow FailsAtTheEnd()
+    public static Microsoft.Agents.AI.Workflows.Workflow FailsAndWaitsInTheRelease(WorkflowHold failure, WorkflowHold release)
     {
-        Func<ExternalResponse, Answer> fail = _ => throw new InvalidOperationException(FailureText);
+        Func<Question, Question> pass = question => question;
+        ExecutorBinding start = pass.BindAsExecutor(StartId);
+        return new WorkflowBuilder(start).AddEdge(start, Port()).AddEdge(start, new SlowReleaseExecutor(failure, release)).WithOpenTelemetry().Build();
+    }
+
+    /// <summary>The question workflow with an end executor that fails.</summary>
+    /// <param name="hold">The hold of that executor before it fails; null for no wait.</param>
+    /// <returns>The workflow.</returns>
+    public static Microsoft.Agents.AI.Workflows.Workflow FailsAtTheEnd(WorkflowHold? hold = null)
+    {
+        Func<ExternalResponse, CancellationToken, ValueTask<Answer>> fail = async (_, cancellationToken) =>
+        {
+            if (hold is not null)
+            {
+                await hold.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            throw new InvalidOperationException(FailureText);
+        };
         RequestPort<Question, Answer> port = Port();
         ExecutorBinding end = fail.BindAsExecutor(QuestionWorkflow.EndId);
         return new WorkflowBuilder(port).AddEdge(port, end).WithOutputFrom(end).WithOpenTelemetry().Build();
+    }
+
+    /// <summary>
+    /// The question workflow with one more executor after the port, and a failure on the edge behind it. No executor fails, so the only
+    /// failure event is that of the workflow, and its exception is a wrapper around the original one.
+    /// </summary>
+    /// <returns>The workflow.</returns>
+    public static Microsoft.Agents.AI.Workflows.Workflow FailsBetweenExecutors()
+    {
+        Func<ExternalResponse, ExternalResponse> pass = response => response;
+        static bool Fail(object? message) => throw new TargetInvocationException(new InvalidOperationException(FailureText));
+        RequestPort<Question, Answer> port = Port();
+        ExecutorBinding step = pass.BindAsExecutor(StepId);
+        QuestionEndExecutor end = new(QuestionWorkflow.EndId);
+        return new WorkflowBuilder(port).AddEdge(port, step).AddEdge<object>(step, end, Fail).WithOutputFrom(end).WithOpenTelemetry().Build();
     }
 
     /// <summary>The question workflow with one more executor between the port and the end executor; it waits before it passes the response on.</summary>
@@ -99,4 +140,18 @@ internal static class QuestionTestWorkflows
         new WorkflowBuilder(RequestPort.Create<Question, string>(QuestionWorkflow.PortId)).WithOpenTelemetry().Build();
 
     private static RequestPort<Question, Answer> Port() => RequestPort.Create<Question, Answer>(QuestionWorkflow.PortId);
+
+    /// <summary>An executor that waits, fails and waits again in its disposal.</summary>
+    /// <param name="failure">The hold before the failure.</param>
+    /// <param name="release">The hold in the disposal.</param>
+    private sealed class SlowReleaseExecutor(WorkflowHold failure, WorkflowHold release) : Executor<Question>(StepId), IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => new(release.WaitAsync(CancellationToken.None));
+
+        public override async ValueTask HandleAsync(Question message, IWorkflowContext context, CancellationToken cancellationToken = default)
+        {
+            await failure.WaitAsync(cancellationToken).ConfigureAwait(false);
+            throw new TimeoutException(FailureText);
+        }
+    }
 }

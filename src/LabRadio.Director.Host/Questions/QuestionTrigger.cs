@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Net;
+using System.Text.Json.Serialization;
 using LabRadio.Contracts;
 
 namespace LabRadio.Director.Host.Questions;
@@ -18,6 +19,9 @@ internal static class QuestionTrigger
 
     /// <summary>The outcome of an open question.</summary>
     public const string AskedOutcome = "asked";
+
+    /// <summary>The outcome when no place for a question is free.</summary>
+    public const string TooManyOpenOutcome = "too_many_open";
 
     /// <summary>Maps the route; it needs the control token through the authorization policy.</summary>
     /// <param name="app">The application.</param>
@@ -35,8 +39,19 @@ internal static class QuestionTrigger
         try
         {
             AskResult result = await questions.AskAsync().ConfigureAwait(false);
+            if (result.Outcome == AskOutcome.TooManyOpen)
+            {
+                return Reply(StatusCodes.Status409Conflict, TooManyOpenOutcome);
+            }
+
+            if (result.Outcome == AskOutcome.Failed)
+            {
+                // The error line of the session is already in the log.
+                return Results.StatusCode(StatusCodes.Status500InternalServerError);
+            }
+
             Activity.Current?.SetTag(QuestionWorkflow.QuestionIdKey, result.QuestionId);
-            return Results.Json(new AskReply(AskedOutcome, result.QuestionId), RecordJson.Options, statusCode: StatusCodes.Status202Accepted);
+            return Reply(StatusCodes.Status202Accepted, AskedOutcome, result.QuestionId);
         }
         catch (Exception ex)
         {
@@ -45,8 +60,13 @@ internal static class QuestionTrigger
         }
     }
 
+    private static IResult Reply(int status, string outcome, string? questionId = null) =>
+        Results.Json(new AskReply(outcome, questionId), RecordJson.Options, statusCode: status);
+
     /// <summary>The reply body.</summary>
     /// <param name="Outcome">The outcome.</param>
     /// <param name="QuestionId">The id of the open question.</param>
-    private sealed record AskReply(string Outcome, string? QuestionId);
+    private sealed record AskReply(
+        string Outcome,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? QuestionId);
 }

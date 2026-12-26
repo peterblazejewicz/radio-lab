@@ -42,6 +42,9 @@ internal static class ToolErrors
     /// <summary>An answer to an open question that is none of its choices.</summary>
     public const string InvalidAnswer = "invalid_answer";
 
+    /// <summary>An answer to a question whose session failed or did not take the response.</summary>
+    public const string QuestionFailed = "question_failed";
+
     /// <summary>Any other failure.</summary>
     public const string InternalError = "internal_error";
 
