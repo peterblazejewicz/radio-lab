@@ -32,7 +32,7 @@ A 1940s radio newsroom is the role view ([role map](docs/grounding/radio-lab-rol
 
 ## Status
 
-Milestones M0–M5 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice. M6 (the writer in its own host, behind A2A) is built; its board checks are open. Also open: M7 (a question that is answered or expires), M8 (touch display, stretch), and the nippon.com wording check; until it passes, no scheduled programme uses that feed.
+Milestones M0–M6 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A. Open: M7 (a question that is answered or expires), M8 (touch display, stretch), and the nippon.com wording check; until it passes, no scheduled programme uses that feed.
 
 ## Documents
 
@@ -40,7 +40,7 @@ Milestones M0–M5 are built: the director board prepares and airs the daily pro
 - [docs/research/lab-radio-research.md](docs/research/lab-radio-research.md) — research
 - [docs/ideas/after-v1.md](docs/ideas/after-v1.md) — parked features
 - [docs/grounding/](docs/grounding/) — newsroom role view
-- [docs/experiments/](docs/experiments/) — gate records (G1–G4) and milestone exit records (M0–M5)
+- [docs/experiments/](docs/experiments/) — gate records (G1–G4) and milestone exit records (M0–M6)
 - [AGENTS.md](AGENTS.md) — workflow, writing, licence and privacy rules
 
 ## Set-up

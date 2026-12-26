@@ -138,13 +138,13 @@ items and replies.
 
 ## Phase 6: Boards and exit record
 
-- [ ] T050 Board check (stop): quickstart §3, the writer host as a service on the GPU board; SC-001, second run
-- [ ] T051 Board check (stop): quickstart §4, SC-002 and the dropped call
-- [ ] T052 Board check (stop): quickstart §5, the update of the director board; SC-008, SC-009 part 1
-- [ ] T053 Board check (stop): quickstart §6, SC-009 part 2
-- [ ] T054 Board check (stop): quickstart §7, the model server on loopback; SC-013 case 7
-- [ ] T055 Exit record `docs/experiments/<UTC date>-m6-exit.md` and the M6 column of `docs/process-improvements.md`; carried bugs and topics with slug, severity and reason (SC-012)
-- [ ] T056 Commit of the exit record (as T011)
+- [X] T050 Board check (stop): quickstart §3, the writer host as a service on the GPU board; SC-001, second run
+- [X] T051 Board check (stop): quickstart §4, SC-002 and the dropped call
+- [X] T052 Board check (stop): quickstart §5, the update of the director board; SC-008, SC-009 part 1
+- [X] T053 Board check (stop): quickstart §6, SC-009 part 2
+- [X] T054 Board check (stop): quickstart §7, the model server on loopback; SC-013 case 7
+- [X] T055 Exit record `docs/experiments/<UTC date>-m6-exit.md` and the M6 column of `docs/process-improvements.md`; carried bugs and topics with slug, severity and reason (SC-012)
+- [X] T056 Commit of the exit record (as T011)
 
 ---
 

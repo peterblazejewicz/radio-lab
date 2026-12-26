@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Version | 2.9.23 |
-| Date | 2026-12-25 |
+| Version | 2.9.24 |
+| Date | 2026-12-26 |
 | Status | The single decision document. Input to the specification, with the research document. Pre-specification gates: G1, G2, G3 and G4 passed; G3 (20-lead writer measurement) passed with form T at its counted run on 2026-12-17 (section 9.1) |
 | Research | [lab-radio-research.md](../research/lab-radio-research.md) |
 | After v1 | [after-v1.md](after-v1.md): parked content, later milestones, deferred features |
@@ -320,7 +320,7 @@ The consolidation task (one input document for the specification) is done with t
 - [ ] **K6 (as-run join), M3.** 7 programme days, simulated with a fake `TimeProvider` at M3; the same check on 7 real days runs as a soak afterwards and does not block M3. Pass: one `ended` record per running-order entry (or one programme-level record on a skipped day) on 7 of 7 days; 10 of 10 sampled bulletin items join to their source items.
 - [ ] **nippon.com wording check, M3.** 20 nippon.com items fetched by the radio's fetch tool, none in the G3 development set of 2026-12-13 (collected across fetches when one has fewer new items), through the frozen T prompt on the GPU board's writer and the gate; counted per item on a review sheet in the state root, never committed. Pass: at least 14 of 20 pass the gate, and at most 1 passing brief has a wrong subject, an invented actor or a changed tense against the title. Until it passes, no scheduled programme chooses nippon.com. It does not block M3 exit; the exit record states the result or the count so far. Fallback: nippon.com stays disabled (the M1–M2 news fallback chain).
 - [ ] **K5 (hard out and as-run).** Fake `TimeProvider`. M1 (unit tests): on time, 5 and 30 minutes late; M3: episode too long. M5: resume after `start_at`, crash in the middle of an entry. Pass: all cases with no entry ending after `hard_out_at`; from M5, at most one `started` per content entry (none for an entry skipped by the hard out), no content entry played twice, and the programme goes on to its sign-off after a cut entry, the ident included.
-- [x] **GPU memory, M6 entry.** Passed at entry on 2026-12-25 with a disposable host: above the limit at every reading, 0 OOM kills, 10 of 10 calls, the longest 2.5 s (internal lab measurement); measured again with the finished host at the exit. The writer model, the writer host and its KV cache fit, measured before co-loading. Pass: at least 0.5 GB available after co-loading, 0 OOM kills, and 10 of 10 writer calls within the 20 s item budget. Fallback: E2B, or the writer host stays on the director board.
+- [x] **GPU memory, M6 entry.** Passed at entry on 2026-12-25 with a disposable host: above the limit at every reading, 0 OOM kills, 10 of 10 calls, the longest 2.5 s (internal lab measurement); measured again with the finished host on 2026-12-25: passed, 20 of 20 calls, the longest 2.6 s. The writer model, the writer host and its KV cache fit, measured before co-loading. Pass: at least 0.5 GB available after co-loading, 0 OOM kills, and 10 of 10 writer calls within the 20 s item budget. Fallback: E2B, or the writer host stays on the director board.
 - [ ] **K2 (question expiry), M7.** Fake `TimeProvider`, 3 cases × 3 runs: (1) answer before expiry: ends with the answer; (2) no answer: ends `expired` within one sweep interval; (3) answer after expiry: typed "expired" reply, 0 second responses. Pass: 9 of 9.
 - [ ] **Readings, M8 entry.** 20 Tatoeba sentences through the analyser; a judge model marks each wrong reading. Pass: at most 2 of 20 with a wrong reading.
 
@@ -397,6 +397,7 @@ After-v1 items are in [after-v1.md](after-v1.md). This list gives the cuts that 
 
 ## 13. Changelog
 
+- 2.9.24 (2026-12-26): the result of the second GPU memory measurement (M6 exit).
 - 2.9.23 (2026-12-25): §3.5 "Package pinning": M6 does not use card discovery (decided 2026-12-25): the writer client, too, takes its interface URL from the configuration.
 - 2.9.22 (2026-12-25): M6 specification answers (decided 2026-12-25). §5.2: the director sends the title only, and the writer host owns the replay corpus. §3.5 "Placement", "Service lifecycle" and "LAN trust rule": from M6 the writer host is the only client of llama-server, which listens on loopback; the news branch waits on the writer host's health route; the writer host listens on loopback too. §9.2: the GPU memory check passed at entry; the retry row, §6 and §12 follow. §3.5 "Deploy": the writer host is a system unit.
 - 2.9.21 (2026-12-24): §3.5 "Clocks": up to five starts of one preparation in place of two (decided 2026-12-24), so that a deploy and a crash in one preparation no longer cost the day; the count stays, because a crash that always comes in one step would restart the host until a time rule ends the day.
