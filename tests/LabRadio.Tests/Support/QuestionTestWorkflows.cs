@@ -143,12 +143,31 @@ internal static class QuestionTestWorkflows
         return new WorkflowBuilder(port).AddEdge(port, step).AddEdge(step, end).WithOutputFrom(end).WithOpenTelemetry().Build();
     }
 
+    /// <summary>The question workflow with one more executor between the port and the end executor, whose disposal fails: the release fails after the output.</summary>
+    /// <returns>The workflow.</returns>
+    public static Microsoft.Agents.AI.Workflows.Workflow FailsInTheRelease()
+    {
+        RequestPort<Question, Answer> port = Port();
+        FailingReleaseExecutor step = new();
+        QuestionEndExecutor end = new(QuestionWorkflow.EndId);
+        return new WorkflowBuilder(port).AddEdge(port, step).AddEdge(step, end).WithOutputFrom(end).WithOpenTelemetry().Build();
+    }
+
     /// <summary>A port that takes a text as its response, so no response can be made from an <see cref="Answer"/>.</summary>
     /// <returns>The workflow.</returns>
     public static Microsoft.Agents.AI.Workflows.Workflow TakesAnotherResponseType() =>
         new WorkflowBuilder(RequestPort.Create<Question, string>(QuestionWorkflow.PortId)).WithOpenTelemetry().Build();
 
     private static RequestPort<Question, Answer> Port() => RequestPort.Create<Question, Answer>(QuestionWorkflow.PortId);
+
+    /// <summary>An executor that passes the response on and fails in its disposal.</summary>
+    private sealed class FailingReleaseExecutor() : Executor<ExternalResponse, ExternalResponse>(StepId), IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => throw new InvalidOperationException(FailureText);
+
+        public override ValueTask<ExternalResponse> HandleAsync(ExternalResponse message, IWorkflowContext context, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(message);
+    }
 
     /// <summary>An executor that waits, fails and waits again in its disposal.</summary>
     /// <param name="failure">The hold before the failure.</param>

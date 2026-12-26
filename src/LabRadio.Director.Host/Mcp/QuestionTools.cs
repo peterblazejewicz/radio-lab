@@ -39,7 +39,7 @@ internal sealed class QuestionTools(ILogger<QuestionTools> logger, PendingQuesti
         }
 
         QuestionReply[] listed = [.. open.Select(o => new QuestionReply(o.QuestionId, o.Question.Text, o.Question.Choices, o.Question.Default, o.AskedAt, o.SecondsLeft))];
-        ToolLog.Ended(logger, PendingQuestionsTool, StationTools.ReadOutcome, programmeId: null);
+        ToolLog.Ended(logger, PendingQuestionsTool, ToolLog.ReadOutcome, programmeId: null);
         return ToolReply.Of(new PendingQuestionsReply(StationTools.SchemaVersion, listed), isError: false);
     }
 

@@ -92,6 +92,25 @@ public sealed class QuestionFailureTests
         Assert.Equal([ErrorLine(id)], rig.Errors);
     }
 
+    /// <summary>An answered question becomes failed when the release of its session fails after the output, with one error line.</summary>
+    [Fact]
+    public async Task End_ReleaseFailsAfterTheOutput_BecomesFailedAsync()
+    {
+        // Arrange
+        using QuestionRig rig = await QuestionRig.StartAsync(() => QuestionTestWorkflows.FailsInTheRelease());
+        string id = await rig.AskAsync();
+
+        // Act
+        string reply = await rig.AnswerAsync(id, Yes);
+        string end = await rig.EndedAsync(id);
+        string after = await rig.AnswerAsync(id, Yes);
+        await rig.Host.StopAsync();
+
+        // Assert
+        Assert.Equal((Accepted, Failed, QuestionFailed), (reply, end, after));
+        Assert.Equal([ErrorLine(id)], rig.Errors);
+    }
+
     /// <summary>
     /// An answer that comes when the session has failed, but is not released yet, gives <c>question_failed</c>. The one error line has the type of
     /// the failure of the session, not of the send that comes after it.

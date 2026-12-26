@@ -3,7 +3,6 @@
 
 using System.Reflection;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Mcp;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
 
@@ -56,6 +55,21 @@ internal sealed class PendingQuestions(
 {
     /// <summary>The reply to an answer that was handed to the session.</summary>
     public const string Accepted = "accepted";
+
+    /// <summary>The error code of an answer to a question that is not known, or no longer.</summary>
+    public const string UnknownQuestion = "unknown_question";
+
+    /// <summary>The error code of another choice, or none, for a question that has its answer.</summary>
+    public const string AlreadyAnswered = "already_answered";
+
+    /// <summary>The error code of an answer to a question whose lifetime has passed.</summary>
+    public const string AlreadyExpired = "expired";
+
+    /// <summary>The error code of an answer to an open question that is none of its choices.</summary>
+    public const string InvalidAnswer = "invalid_answer";
+
+    /// <summary>The error code of an answer to a question whose session failed or did not take the response.</summary>
+    public const string QuestionFailed = "question_failed";
 
     private const string Answered = "answered";
     private const string Expired = "expired";
@@ -125,7 +139,7 @@ internal sealed class PendingQuestions(
     /// <param name="questionId">The question id.</param>
     /// <param name="choice">The choice.</param>
     /// <param name="cancellationToken">Ends only the wait for the lock.</param>
-    /// <returns><see cref="Accepted"/> or an error code of <see cref="ToolErrors"/>.</returns>
+    /// <returns><see cref="Accepted"/> or one of the error codes of this class.</returns>
     public async Task<string> AnswerAsync(string? questionId, string? choice, CancellationToken cancellationToken)
     {
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -135,28 +149,28 @@ internal sealed class PendingQuestions(
             {
                 return closed.End switch
                 {
-                    Answered => choice == closed.Choice ? Accepted : ToolErrors.AlreadyAnswered,
-                    Expired => ToolErrors.Expired,
-                    _ => ToolErrors.QuestionFailed,
+                    Answered => choice == closed.Choice ? Accepted : AlreadyAnswered,
+                    Expired => AlreadyExpired,
+                    _ => QuestionFailed,
                 };
             }
 
             if (this._sessions.Find(s => s is { Request: { } request, Closed: null } && request.RequestId == questionId) is not { } session)
             {
-                return ToolErrors.UnknownQuestion;
+                return UnknownQuestion;
             }
 
             if (this.TimeLeft(session) <= TimeSpan.Zero)
             {
-                return ToolErrors.Expired;
+                return AlreadyExpired;
             }
 
             if (choice is null || !session.Question!.Choices.Contains(choice))
             {
-                return ToolErrors.InvalidAnswer;
+                return InvalidAnswer;
             }
 
-            return await this.SendAsync(session, new Answer(choice, Expired: false)).ConfigureAwait(false) ? Accepted : ToolErrors.QuestionFailed;
+            return await this.SendAsync(session, new Answer(choice, Expired: false)).ConfigureAwait(false) ? Accepted : QuestionFailed;
         }
         finally
         {
@@ -402,7 +416,7 @@ internal sealed class PendingQuestions(
             {
                 this.Close(session, Failed, choice: null);
             }
-            else if (!output)
+            else if (!output || failure is not null)
             {
                 session.Closed.End = Failed;
             }

@@ -40,9 +40,6 @@ internal sealed class StationTools(
     private const string MuteTool = "mute";
     private const string UnmuteTool = "unmute";
 
-    /// <summary>The log outcome of a read tool that replied.</summary>
-    public const string ReadOutcome = "ok";
-
     /// <summary>Reports the station status.</summary>
     /// <param name="cancellationToken">The request token.</param>
     /// <returns>The reply.</returns>
@@ -59,7 +56,7 @@ internal sealed class StationTools(
             return ToolErrors.Failed(logger, StatusTool, ex);
         }
 
-        ToolLog.Ended(logger, StatusTool, ReadOutcome, reply.Programme?.ProgrammeId);
+        ToolLog.Ended(logger, StatusTool, ToolLog.ReadOutcome, reply.Programme?.ProgrammeId);
         return ToolReply.Of(reply, isError: false);
     }
 
@@ -96,7 +93,7 @@ internal sealed class StationTools(
             return ToolErrors.Reply(result.Error!);
         }
 
-        ToolLog.Ended(logger, HistoryTool, ReadOutcome, logged);
+        ToolLog.Ended(logger, HistoryTool, ToolLog.ReadOutcome, logged);
         return ToolReply.Of(page, isError: false);
     }
 

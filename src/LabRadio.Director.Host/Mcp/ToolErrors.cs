@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Questions;
 using ModelContextProtocol.Protocol;
 
 namespace LabRadio.Director.Host.Mcp;
@@ -31,19 +32,19 @@ internal static class ToolErrors
     public const string StateNotSaved = "state_not_saved";
 
     /// <summary>An answer to a question that is not known, or no longer.</summary>
-    public const string UnknownQuestion = "unknown_question";
+    public const string UnknownQuestion = PendingQuestions.UnknownQuestion;
 
     /// <summary>Another choice, or none, for a question that has its answer.</summary>
-    public const string AlreadyAnswered = "already_answered";
+    public const string AlreadyAnswered = PendingQuestions.AlreadyAnswered;
 
     /// <summary>An answer to a question whose lifetime has passed.</summary>
-    public const string Expired = "expired";
+    public const string Expired = PendingQuestions.AlreadyExpired;
 
     /// <summary>An answer to an open question that is none of its choices.</summary>
-    public const string InvalidAnswer = "invalid_answer";
+    public const string InvalidAnswer = PendingQuestions.InvalidAnswer;
 
     /// <summary>An answer to a question whose session failed or did not take the response.</summary>
-    public const string QuestionFailed = "question_failed";
+    public const string QuestionFailed = PendingQuestions.QuestionFailed;
 
     /// <summary>Any other failure.</summary>
     public const string InternalError = "internal_error";
