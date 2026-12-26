@@ -14,6 +14,7 @@ using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Questions;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Startup;
@@ -71,6 +72,7 @@ internal static class DirectorApp
         AddSettings<PlayoutSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<LanPageSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<McpSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<QuestionSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
 
         // Loopback is bound by the shared host settings; the director also listens on each listed address, on the same port.
         services.AddOptions<KestrelServerOptions>()
@@ -162,6 +164,9 @@ internal static class DirectorApp
         services.AddSingleton<FetchHealth>();
         services.AddSingleton<GateDropRates>();
         services.AddTransient<StationStatus>();
+
+        // A builder with no argument is a type of its own, so it does not replace the builder of the programme workflow.
+        services.AddSingleton(QuestionWorkflow.Build);
         AddPreparation(services);
         return builder;
     }
