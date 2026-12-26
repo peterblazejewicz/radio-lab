@@ -63,7 +63,7 @@ comparable.
 
 | Measure | Definition | M0 | M1 | M2 | M3 | M4 | M5 | M6 |
 |---|---|---|---|---|---|---|---|---|
-| Late-task share | (final tasks − tasks in the first committed `tasks.md`) ÷ final tasks | 61/128 | 54/307 | 22/218 | 6/190 | 1/128 | 21/151 | 3/59 |
+| Late-task share | (final tasks − tasks in the first committed `tasks.md`) ÷ final tasks | 61/128 | 54/307 | 22/218 | 6/190 | 1/128 | 21/151 | 4/60 |
 | Escaped defects | Defects in committed code first found by an exit check, on a board or in a later milestone; counted on the milestone that built them, with the milestone that found them in brackets | 8: speaker fallback, restart loop, build paths in traces, units not enabled, written forms (all M0); malformed JSON in the `speak` parser, text of a failed call in a span, redirects of calls to the speech host (M6) | 6: clock sync (M2), playout idle gap (M2, by the scan test); speech fault, late failure after cancel, future publication time (M4); slow restart with a long history (M5) | 0 | 2 in code: link failure without sink probe (M4), enclosure URL that is never sent (after the M4 exit); 1 spec gap found by the workstation check | 2: mute kept after a refused programme, mute lost at a restart (M5) | 0 in M5 code found by an exit check | 0 in M6 code found by an exit check |
 | Sessions against plan | From the exit record | not recorded | 4 | 3 (plan 2) | 4 (plan 2) | 2 (plan 3) | 2 (plan 2) | 2 (plan 2) |
 

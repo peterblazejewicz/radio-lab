@@ -167,3 +167,7 @@ out, the writer host runs on the director board and T054 drops.
 - [X] T057 Put the `idempotency_key` of a `write` request on the span of the writer agent and in a log scope, so that every log line of the call carries it; test first in `tests/LabRadio.Tests/WriterHost/WriterTraceTests.cs` per FR-022 (partial)
 - [X] T058 Name user information in the comment of `LabRadio__Import__ClipHost` in `deploy/labradio.env.example`, as the import refuses it per T005 (unrequested: the rule is kept)
 - [X] T059 Delivery gate, review gate and commit of phase 7 (as T009 to T011); before phase 6 (plan: delivery cadence)
+
+## Phase 8: Convergence
+
+- [X] T060 Correct the known limit in `docs/experiments/2026-12-26-m6-exit.md` section 6 per SC-012 (contradicts): the message of a JSON parse error stays in the span of the director's call to the writer or the speech host, not in that of the model call, whose errors have a fixed message
