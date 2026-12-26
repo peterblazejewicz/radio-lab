@@ -14,6 +14,7 @@ using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Questions;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Startup;
@@ -71,6 +72,7 @@ internal static class DirectorApp
         AddSettings<PlayoutSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<LanPageSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<McpSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<QuestionSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
 
         // Loopback is bound by the shared host settings; the director also listens on each listed address, on the same port.
         services.AddOptions<KestrelServerOptions>()
@@ -87,7 +89,8 @@ internal static class DirectorApp
         // Stateless Streamable HTTP: no session is kept between requests; the transport's own timer runs on the injected clock.
         services.AddMcpServer()
             .WithHttpTransport(transport => transport.SessionMode = HttpServerSessionMode.Stateless)
-            .WithTools<StationTools>(RecordJson.Options);
+            .WithTools<StationTools>(RecordJson.Options)
+            .WithTools<QuestionTools>(RecordJson.Options);
         services.AddOptions<HttpServerTransportOptions>().Configure<TimeProvider>((transport, time) => transport.TimeProvider = time);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IProcessRunner, ProcessRunner>();
@@ -117,13 +120,13 @@ internal static class DirectorApp
         {
             http.Timeout = Timeout.InfiniteTimeSpan;
             http.DefaultRequestHeaders.Authorization = Bearer(sp);
-        });
+        }).ConfigureNoRedirect();
         services.AddHttpClient(AudioDownloader.HttpClientName, (sp, http) =>
         {
             http.BaseAddress = sp.GetRequiredService<IOptions<DirectorSettings>>().Value.SpeechBaseUrl;
             http.Timeout = Timeout.InfiniteTimeSpan;
             http.DefaultRequestHeaders.Authorization = Bearer(sp);
-        }).AddTypedClient((http, sp) => new AudioDownloader(
+        }).ConfigureNoRedirect().AddTypedClient((http, sp) => new AudioDownloader(
             http,
             sp.GetRequiredService<StateRootPaths>().Audio,
             sp.GetRequiredService<IOptions<DirectorSettings>>().Value.DownloadTimeout,
@@ -162,6 +165,11 @@ internal static class DirectorApp
         services.AddSingleton<FetchHealth>();
         services.AddSingleton<GateDropRates>();
         services.AddTransient<StationStatus>();
+
+        // A builder with no argument is a type of its own, so it does not replace the builder of the programme workflow.
+        services.AddSingleton(QuestionWorkflow.Build);
+        services.AddSingleton<PendingQuestions>();
+        services.AddHostedService<QuestionSweeper>();
         AddPreparation(services);
         return builder;
     }
@@ -175,6 +183,7 @@ internal static class DirectorApp
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapDevelopmentTrigger();
+        app.MapQuestionTrigger();
         app.MapLanPage();
 
         // The default policy names the control-token scheme only, so no other sign-in authenticates an MCP request.

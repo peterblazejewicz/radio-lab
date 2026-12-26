@@ -402,8 +402,8 @@ Before: keep a copy of the installed builds, unit files and environment files ou
    `GET /health` with `Authorization: Bearer <control token>` answers 200 with
    `{"model_server":"ready"}`, without the header 401. Pass the token from a file
    (`curl -H @<header-file>`), never on the command line.
-2. Speech host. Stop the director, then the speech host. Copy the new speech build (section 4 step 3).
-   Start the speech host. The director stays stopped until step 3.
+2. Speech host. Stop the director, then the speech host. Copy only `<publish-root>/speech` to
+   `<install-root>/speech` (`rsync --delete`). Start the speech host. The director stays stopped until step 3.
    Check: `systemctl --user is-active labradio-speech` prints `active`.
 3. Director. Change its environment file first (the new base URL, the four keys removed), then copy the
    build and start it.
@@ -452,3 +452,82 @@ result in the M6 exit record under `docs/experiments/` (redacted, AGENTS.md 5.8)
 | Fresh news and one trace | §5 | news and sign-off `played`; one trace holds the news step, the call, the writer host and the `chat` span |
 | Writer host stopped | §6 | the last good bulletin airs, the sign-off is `played`, `status` shows `writer` `unreachable` |
 | Model server on loopback | §7 | as step 4 above |
+
+## 13. M7: questions
+
+The director asks a question, takes the answer over MCP and ends an unanswered question with its default.
+Only the director board changes.
+
+### Settings
+
+Add both keys to the director board's untracked environment file before the update: without them the new
+build ends at start with exit 78 and one log line that names the key. An M6 build ignores them.
+
+| Key | Value |
+|---|---|
+| `LabRadio__Question__Lifetime` | 00:00:10 to 01:00:00; start value `00:05:00` |
+| `LabRadio__Question__SweepInterval` | 00:00:01 to 00:01:00; start value `00:00:05` |
+
+### Update
+
+Deploy and roll back outside the time from the preparation lead to the sign-off (section 11).
+
+1. Keep a copy of the installed director build and environment file outside the repository.
+2. Add the two settings to the environment file.
+3. Publish the director (section 3), stop it, copy only `<publish-root>/director` to `<install-root>/director`
+   (`rsync --delete`) and start it. Section 4 step 3 also replaces the speech build and the assets.
+4. Checks: `systemctl --user is-active labradio-director` prints `active`, MCP `status` answers, and the
+   MCP server lists six tools: `status`, `history`, `mute`, `unmute`, `pending_questions` and `answer`.
+5. Write the change to the change log of the board.
+
+### Ask
+
+On the director board, from loopback. The header file holds `Authorization: Bearer <control token>`, so the token is
+never on the command line:
+
+```text
+curl -i -X POST -H @<header-file> http://localhost:PORT/control/ask
+```
+
+| Status | Meaning |
+|---|---|
+| 202 | `{"outcome":"asked","question_id":"..."}`: the question is open. Each call asks a new one |
+| 401 | missing or wrong control token |
+| 403 | the caller is not on loopback |
+| 409 | `{"outcome":"too_many_open"}`: 8 questions are open or starting |
+| 500 | the question could not be started; one error log line |
+| 503 | the host stops, also when it stops while the question starts; no error log line |
+
+### Answer
+
+Over MCP (`POST /mcp` with the control token):
+
+1. `pending_questions` lists each open question with its `question_id`, text, choices, default, time of asking and
+   seconds left.
+2. `answer` takes `question_id` and `choice`, both strings. `accepted` means that the answer is handed over;
+   the log has the end. The same choice again is `accepted` while the id is known.
+
+Errors: `unknown_question`, `already_answered`, `expired`, `question_failed`, `invalid_answer`,
+`internal_error`. A restart forgets every question.
+
+### Log
+
+`journalctl --user-unit labradio-director`. No line holds a choice.
+
+| Event | Line |
+|---|---|
+| answered | information: `Question <id> ended: answered` |
+| expired, at most one sweep interval after the lifetime | information: `Question <id> ended: expired` |
+| failed | error: `Question <id> ended: failed (<type of the failure>)`; `none` without an exception |
+| the session failed before its question was open | error: session id and type of the failure |
+| the start itself failed | error: `Question trigger failed (<type of the failure>)` |
+| each call of a tool | information: `MCP tool <tool> ended: <outcome or error code>` |
+| a sweep failed for a question, which stays open for the next one | error: question id and type of the failure |
+| a sweep failed as a whole; the next one comes at the next interval | error: type of the failure |
+| host stop | information: the number of sessions ended without a response, also 0 |
+| host stop failed | error: type of the failure |
+
+### Rollback to M6
+
+Stop the director, put the M6 build back and start it. The two settings can stay. Open questions end with
+the stop. Write the change to the change log of the board.

@@ -31,6 +31,12 @@ internal static class DevelopmentTrigger
     public static IEndpointConventionBuilder MapDevelopmentTrigger(this WebApplication app) =>
         app.MapPost(Route, HandleAsync).RequireAuthorization();
 
+    /// <summary>Tells whether a request comes from this machine; one without a remote address does not.</summary>
+    /// <param name="context">The request.</param>
+    /// <returns>True for a loopback remote address.</returns>
+    public static bool IsFromLoopback(HttpContext context) =>
+        context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote);
+
     private static async Task<IResult> HandleAsync(
         HttpContext context,
         PreparationRunner runner,
@@ -39,7 +45,7 @@ internal static class DevelopmentTrigger
         TimeProvider time,
         ILoggerFactory loggers)
     {
-        if (context.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote))
+        if (!IsFromLoopback(context))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

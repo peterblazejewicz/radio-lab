@@ -9,8 +9,8 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Tests.Startup;
 
 /// <summary>
-/// Start-up fails on each missing podcast, programme, LAN page and MCP setting, on a positive podcast gain, a broken budget sum and an
-/// interval on the podcast feed.
+/// Start-up fails on each missing podcast, programme, LAN page, MCP and question setting, on a question setting out of its range, on a
+/// positive podcast gain, a broken budget sum and an interval on the podcast feed.
 /// </summary>
 public sealed class SettingsStartupTests : IDisposable
 {
@@ -22,6 +22,8 @@ public sealed class SettingsStartupTests : IDisposable
     private const string RunningOrderBudgetKey = "LabRadio:Programme:RunningOrderBudget";
     private const string PodcastGainKey = "LabRadio:Playback:Gain:Podcast";
     private const string PodcastIntervalKey = "LabRadio:Feeds:2:Interval";
+    private const string QuestionLifetimeKey = "LabRadio:Question:Lifetime";
+    private const string QuestionSweepIntervalKey = "LabRadio:Question:SweepInterval";
     private const int ConfigExitCode = 78;
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-settings-startup-").FullName;
@@ -171,6 +173,49 @@ public sealed class SettingsStartupTests : IDisposable
         // Assert
         Assert.Equal(ConfigExitCode, exitCode);
         Assert.Contains(PodcastIntervalKey, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>Each question setting missing stops start-up with exit 78 and one line that names it.</summary>
+    /// <param name="removed">The key removed.</param>
+    [Theory]
+    [InlineData(QuestionLifetimeKey)]
+    [InlineData(QuestionSweepIntervalKey)]
+    public async Task Start_EachQuestionSettingMissing_Exits78AndNamesKeyAsync(string removed)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values.Remove(removed);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(removed, Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>Each question setting below and above its range stops start-up with exit 78 and one line that names the key, never the value.</summary>
+    /// <param name="key">The changed key.</param>
+    /// <param name="value">The invalid value.</param>
+    [Theory]
+    [InlineData(QuestionLifetimeKey, "00:00:09.999")]
+    [InlineData(QuestionLifetimeKey, "01:00:00.001")]
+    [InlineData(QuestionSweepIntervalKey, "00:00:00.999")]
+    [InlineData(QuestionSweepIntervalKey, "00:01:00.001")]
+    public async Task Start_EachQuestionSettingOutOfRange_Exits78AndNamesOnlyKeyAsync(string key, string value)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[key] = value;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(key, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, line, StringComparison.Ordinal);
     }
 
     private static void SetBudgets(IDictionary<string, string?> values, string pairsBudget, string preparationLead)

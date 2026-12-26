@@ -112,6 +112,7 @@ internal sealed class FakeSpeechServer : IDisposable
     private readonly SemaphoreSlim _stallSignal = new(0);
     private int _audioRequests;
     private int _cardRequests;
+    private int _redirects;
 
     private FakeSpeechServer(WebApplication app, Uri baseUrl)
     {
@@ -143,6 +144,12 @@ internal sealed class FakeSpeechServer : IDisposable
     /// <summary>Gets the number of agent card requests that passed the control token check.</summary>
     public int CardRequests => Volatile.Read(ref this._cardRequests);
 
+    /// <summary>Gets or sets the exact address (the request path is not kept) to which every route redirects with status 307, after the control token check; null for no redirect.</summary>
+    public Uri? RedirectTo { get; set; }
+
+    /// <summary>Gets the number of requests that were answered with a redirect.</summary>
+    public int Redirects => Volatile.Read(ref this._redirects);
+
     /// <summary>Starts a server on an ephemeral loopback port.</summary>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The running server.</returns>
@@ -163,6 +170,7 @@ internal sealed class FakeSpeechServer : IDisposable
         WebApplication app = builder.Build();
         app.UseAuthentication();
         app.UseAuthorization();
+        app.Use((context, next) => holder.Server!.RedirectAsync(context, next));
         app.MapA2AHttpJson(agent, SpeechEnvelope.AgentPath).RequireAuthorization();
         app.MapGet(SpeechEnvelope.AudioRoute, (string id, HttpContext context) => holder.Server!.ServeAudioAsync(id, context)).RequireAuthorization();
         app.MapGet(AgentCardPath, (CancellationToken requestAborted) => holder.Server!.ServeCardAsync(requestAborted)).RequireAuthorization();
@@ -230,6 +238,19 @@ internal sealed class FakeSpeechServer : IDisposable
         this._app.DisposeAsync().AsTask().GetAwaiter().GetResult();
         this._callSignal.Dispose();
         this._stallSignal.Dispose();
+    }
+
+    private Task RedirectAsync(HttpContext context, RequestDelegate next)
+    {
+        if (this.RedirectTo is not { } target)
+        {
+            return next(context);
+        }
+
+        Interlocked.Increment(ref this._redirects);
+        context.Response.StatusCode = StatusCodes.Status307TemporaryRedirect;
+        context.Response.Headers.Location = target.ToString();
+        return Task.CompletedTask;
     }
 
     private async Task<IResult> ServeCardAsync(CancellationToken requestAborted)

@@ -8,6 +8,9 @@ namespace LabRadio.Director.Host.Mcp;
 /// <summary>The one log line of each tool call. It holds the tool and the outcome only, never an argument or a header.</summary>
 internal static class ToolLog
 {
+    /// <summary>The log outcome of a read tool that replied.</summary>
+    public const string ReadOutcome = "ok";
+
     /// <summary>Writes the end of a tool call, with the programme id in the log scope when the call concerns one.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="tool">The tool name.</param>
