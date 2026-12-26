@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
-using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Source;
-using LabRadio.Director.Host.Storage;
-using LabRadio.Director.Host.Writer;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Tests.Support;
+using LabRadio.Writer.Host.Configuration;
+using LabRadio.Writer.Host.Model;
+using LabRadio.Writer.Host.Replay;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -15,7 +15,7 @@ namespace LabRadio.Tests.EndToEnd;
 
 /// <summary>
 /// The replay seed of the workstation replay run: invented items in the item store and one replay record per
-/// item, keyed as the <c>replay</c> writer client looks them up. The explicit case seeds the state root of the environment.
+/// item, keyed as the writer host looks them up in <c>replay</c> mode. The explicit case seeds the state root of the environment.
 /// </summary>
 public sealed class ReplaySeedTests : IDisposable
 {
@@ -40,7 +40,6 @@ public sealed class ReplaySeedTests : IDisposable
     {
         // Arrange
         this._stateRoot = Directory.CreateTempSubdirectory("labradio-seed-").FullName;
-        StateRootPaths paths = new(this._stateRoot);
         WriterPrompt prompt = WriterPrompt.LoadEmbedded();
 
         // Act
@@ -51,11 +50,11 @@ public sealed class ReplaySeedTests : IDisposable
         IReadOnlyList<FeedItem> stored = await TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance).LatestItemsAsync(DirectorTestHost.MainichiFeedId, TestContext.Current.CancellationToken);
         Assert.Equal(seeded, stored);
         Assert.All(stored, item => Assert.Equal(s_now, item.FetchedAt));
-        IReadOnlyDictionary<string, ReplayRecord> records = new ReplayCorpus(paths, NullLogger<ReplayCorpus>.Instance).Load();
+        IReadOnlyDictionary<string, ReplayRecord> records = new ReplayCorpus(this._stateRoot, NullLogger<ReplayCorpus>.Instance).Load();
         Assert.Equal(3, records.Count);
         Assert.All(seeded, item =>
         {
-            string input = WriterInput.Build(item, prompt).UserMessage;
+            string input = prompt.RenderUser(item.Title);
             ReplayRecord record = records[ReplayCorpus.Key(WriterPrompt.Sha256, input, ModelFile)];
             Assert.Equal(input, record.Input);
             Assert.Equal(ModelFile, record.ModelFile);
@@ -65,7 +64,7 @@ public sealed class ReplaySeedTests : IDisposable
     }
 
     /// <summary>
-    /// Seeds the state root of <c>LabRadio__StateRoot</c> for the model file of <c>LabRadio__Writer__ModelFile</c>.
+    /// Seeds the state root of <c>LabRadio__StateRoot</c> for the model file of <c>LabRadio__Model__File</c>.
     /// Run only on request: <c>dotnet test --project tests/LabRadio.Tests -- --filter-method *SeedAsync_EnvironmentStateRoot* --explicit only</c>.
     /// </summary>
     [Fact(Explicit = true)]
@@ -73,14 +72,14 @@ public sealed class ReplaySeedTests : IDisposable
     {
         // Arrange
         string stateRoot = ReplaySeed.FromEnvironment(HostSettings.StateRootKey);
-        string modelFile = ReplaySeed.FromEnvironment(WriterSettings.ModelFileKey);
+        string modelFile = ReplaySeed.FromEnvironment(ModelSettings.FileKey);
 
         // Act
         IReadOnlyList<FeedItem> seeded = await ReplaySeed.SeedAsync(stateRoot, modelFile, TimeProvider.System.GetUtcNow(), TestContext.Current.CancellationToken);
 
         // Assert
-        IReadOnlyDictionary<string, ReplayRecord> records = new ReplayCorpus(new StateRootPaths(stateRoot), NullLogger<ReplayCorpus>.Instance).Load();
+        IReadOnlyDictionary<string, ReplayRecord> records = new ReplayCorpus(stateRoot, NullLogger<ReplayCorpus>.Instance).Load();
         WriterPrompt prompt = WriterPrompt.LoadEmbedded();
-        Assert.All(seeded, item => Assert.True(records.ContainsKey(ReplayCorpus.Key(WriterPrompt.Sha256, WriterInput.Build(item, prompt).UserMessage, modelFile))));
+        Assert.All(seeded, item => Assert.True(records.ContainsKey(ReplayCorpus.Key(WriterPrompt.Sha256, prompt.RenderUser(item.Title), modelFile))));
     }
 }

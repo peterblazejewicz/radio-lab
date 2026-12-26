@@ -17,7 +17,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace LabRadio.Tests.Support;
 
 /// <summary>
-/// A director host wired to a fake speech server, a fake model server and a fake enclosure server on a fake clock, for the workflow,
+/// A director host wired to a fake speech server, a writer host, fake unless a test gives one, and a fake enclosure server on a fake clock, for the workflow,
 /// executor, runner and trace tests of the programme preparation. The podcast feed's enclosure host is <c>localhost</c>; the enclosure
 /// client sends every connection to the fake enclosure server, so an enclosure URL names the host on the default HTTPS port, and the
 /// feed client sends there only its connections to the configured enclosure hosts, which read their robots.txt.
@@ -40,11 +40,13 @@ internal sealed class ProgrammeRig : IDisposable
     private readonly IDictionary<string, string?> _values;
     private readonly Action<WebApplicationBuilder> _configure;
     private readonly bool _ownsServers;
+    private readonly WriterHostRig? _writerHost;
 
     private ProgrammeRig(
         DirectorTestHost host,
         FakeSpeechServer speech,
-        FakeModelServer model,
+        FakeWriterServer model,
+        WriterHostRig? writerHost,
         FakeClipServer enclosures,
         FakeEpisodeMeter meter,
         TrackingTimeProvider time,
@@ -60,6 +62,7 @@ internal sealed class ProgrammeRig : IDisposable
         this.Meter = meter;
         this.Speech = speech;
         this.Model = model;
+        this._writerHost = writerHost;
         this.Time = time;
     }
 
@@ -75,8 +78,11 @@ internal sealed class ProgrammeRig : IDisposable
     /// <summary>Gets the fake speech server.</summary>
     public FakeSpeechServer Speech { get; }
 
-    /// <summary>Gets the fake model server.</summary>
-    public FakeModelServer Model { get; }
+    /// <summary>Gets the fake writer host, whose script takes the answers of its model.</summary>
+    public FakeWriterServer Model { get; }
+
+    /// <summary>Gets the writer host of a rig that was started with one.</summary>
+    public WriterHostRig WriterHost => this._writerHost ?? throw new InvalidOperationException("The rig was started without a writer host.");
 
     /// <summary>Gets the fake enclosure server, with no crawl delay in its robots.txt.</summary>
     public FakeClipServer Enclosures { get; }
@@ -128,6 +134,7 @@ internal sealed class ProgrammeRig : IDisposable
     /// neither.
     /// </param>
     /// <param name="meter">The episode meter; null for an available one that answers <see cref="FakeEpisodeMeter.DefaultMeasurement"/>.</param>
+    /// <param name="writerHost">The writer host that the director calls in place of the fake one; the rig owns it.</param>
     /// <returns>The rig.</returns>
     public static async Task<ProgrammeRig> StartAsync(
         Action<IDictionary<string, string?>>? adjust = null,
@@ -135,11 +142,12 @@ internal sealed class ProgrammeRig : IDisposable
         DateTimeOffset? now = null,
         Exception? speechFault = null,
         string? enclosureClientName = FetchEtiquette.EnclosureHttpClientName,
-        FakeEpisodeMeter? meter = null)
+        FakeEpisodeMeter? meter = null,
+        WriterHostRig? writerHost = null)
     {
         TrackingTimeProvider time = new(now ?? Now);
         FakeSpeechServer speech = await FakeSpeechServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-        FakeModelServer model = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        FakeWriterServer model = await FakeWriterServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         FakeClipServer enclosures = await FakeClipServer.StartAsync(time, TestContext.Current.CancellationToken).ConfigureAwait(false);
         enclosures.EnclosurePathPrefix = EnclosurePathPrefix;
         enclosures.Robots = FakeClipServer.RobotsWithoutDelay;
@@ -154,14 +162,14 @@ internal sealed class ProgrammeRig : IDisposable
             time,
             adjust: values =>
             {
-                values[WriterSettings.BaseUrlKey] = model.BaseUrl.ToString();
+                values[WriterClientSettings.BaseUrlKey] = (writerHost?.BaseUrl ?? model.BaseUrl).ToString();
                 values[firstHostKey] = EnclosureHost;
                 adjust?.Invoke(values);
                 enclosureHosts.UnionWith(values.Where(v => v.Key.StartsWith(hostKeyPrefix, StringComparison.Ordinal)).Select(v => v.Value).OfType<string>());
                 used = new(values);
             },
             configure: Configure).ConfigureAwait(false);
-        return new ProgrammeRig(host, speech, model, enclosures, episodeMeter, time, used, Configure, ownsServers: true);
+        return new ProgrammeRig(host, speech, model, writerHost, enclosures, episodeMeter, time, used, Configure, ownsServers: true);
 
         void Configure(WebApplicationBuilder builder)
         {
@@ -184,8 +192,9 @@ internal sealed class ProgrammeRig : IDisposable
 
     /// <summary>
     /// Starts a second host as a restart after a kill finds the state: on a copy of this rig's state root as it is on disk now, with a
-    /// clock of its own, this rig's configuration values and builder changes, and the same fake servers. This rig's host keeps its own
-    /// root, so it can stay blocked where the kill is. The new rig owns its host, clock and copy; this rig keeps the servers.
+    /// clock of its own, this rig's configuration values and builder changes, the present address of the writer host, and the same fake
+    /// servers. This rig's host keeps its own root, so it can stay blocked where the kill is; its open calls to the writer host end, as
+    /// they do with a killed process. The new rig owns its host, clock and copy; this rig keeps the servers.
     /// </summary>
     /// <param name="now">The fake time at the start; null for this rig's time.</param>
     /// <param name="configure">Changes to the host builder after those of this rig.</param>
@@ -194,9 +203,15 @@ internal sealed class ProgrammeRig : IDisposable
     {
         TrackingTimeProvider time = new(now ?? this.Time.GetUtcNow());
         Dictionary<string, string?> values = new(this._values) { [HostSettings.StateRootKey] = StateRootCopy.Create(this.Host.StateRoot) };
+        if (this._writerHost is not null)
+        {
+            this._writerHost.CutOpenRequests();
+            values[WriterClientSettings.BaseUrlKey] = this._writerHost.BaseUrl.ToString();
+        }
+
         Action<WebApplicationBuilder> both = this._configure + configure;
         DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, both).ConfigureAwait(false);
-        return new ProgrammeRig(host, this.Speech, this.Model, this.Enclosures, this.Meter, time, values, both, ownsServers: false);
+        return new ProgrammeRig(host, this.Speech, this.Model, this._writerHost, this.Enclosures, this.Meter, time, values, both, ownsServers: false);
     }
 
     /// <summary>Runs one preparation through the host's runner with the window of <see cref="Window"/> (start 07:00, hard out 22:00).</summary>
@@ -376,6 +391,7 @@ internal sealed class ProgrammeRig : IDisposable
         if (this._ownsServers)
         {
             this.Model.Dispose();
+            this._writerHost?.Dispose();
             this.Enclosures.Dispose();
             this.Speech.Dispose();
         }

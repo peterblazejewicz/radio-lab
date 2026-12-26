@@ -66,7 +66,7 @@ builder.Services.AddSingleton(sp =>
         () => Environment.FailFast("speak: a synthesis call outlived the hard limit."));
 });
 builder.Services.AddKeyedSingleton(SpeechEnvelope.AgentName, (sp, _) =>
-    new SpeechAgent(sp.GetRequiredService<SpeechService>()).AsBuilder().UseOpenTelemetry().Build());
+    new SpeechAgent(sp.GetRequiredService<SpeechService>()).AsBuilder().UseLabRadioTelemetry().Build());
 builder.AddA2AServer(SpeechEnvelope.AgentName, options => options.ServerOptions = new A2AServerOptions { SupportsStreaming = false });
 
 WebApplication app = builder.Build();

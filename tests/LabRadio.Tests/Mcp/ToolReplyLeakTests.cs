@@ -17,7 +17,7 @@ namespace LabRadio.Tests.Mcp;
 public sealed class ToolReplyLeakTests
 {
     private const string FaultHost = "board-a.example";
-    private const string InternalErrorReply = """{"schema_version":2,"error":"internal_error"}""";
+    private const string InternalErrorReply = """{"schema_version":3,"error":"internal_error"}""";
 
     /// <summary>
     /// A speech probe that throws with a state-root path and a host name in its message gives <c>internal_error</c> and none of that

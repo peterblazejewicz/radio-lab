@@ -5,18 +5,9 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Station;
+using LabRadio.Director.Host.Writer;
 
 namespace LabRadio.Director.Host.Mcp;
-
-/// <summary>The health of the writer's model server. On the wire each is its snake_case name.</summary>
-internal enum ModelServerState
-{
-    /// <summary>The health route answered 200.</summary>
-    Ready,
-
-    /// <summary>Any other answer, a transport failure or no answer within the call timeout.</summary>
-    Unreachable,
-}
 
 /// <summary>The reply of <c>status</c>.</summary>
 /// <param name="SchemaVersion">The reply schema version.</param>
@@ -52,7 +43,8 @@ internal sealed record SegmentReply(SegmentKind Kind, SegmentStatus Status, Segm
 
 /// <summary>The dependency health of the status.</summary>
 /// <param name="Speech">The speech host.</param>
+/// <param name="Writer">The writer host.</param>
 /// <param name="ModelServer">The writer's model server.</param>
 /// <param name="Feeds">The fetch state of each feed.</param>
 /// <param name="EnclosureHosts">The fetch state of each enclosure host.</param>
-internal sealed record HealthReply(SpeechHealth Speech, ModelServerState ModelServer, IReadOnlyList<FeedHealth> Feeds, IReadOnlyList<EnclosureHostHealth> EnclosureHosts);
+internal sealed record HealthReply(SpeechHealth Speech, WriterHealth Writer, ModelServerState ModelServer, IReadOnlyList<FeedHealth> Feeds, IReadOnlyList<EnclosureHostHealth> EnclosureHosts);

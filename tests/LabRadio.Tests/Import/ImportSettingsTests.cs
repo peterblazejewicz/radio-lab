@@ -54,6 +54,7 @@ public sealed class ImportSettingsTests
     [InlineData(ClipHostKey, "https://tatoeba.example/audio")]
     [InlineData(ClipHostKey, "https://tatoeba.example/?q=placeholder")]
     [InlineData(ClipHostKey, "https://tatoeba.example/#placeholder")]
+    [InlineData(ClipHostKey, "https://user:placeholder@tatoeba/")]
     [InlineData(RedirectLimitKey, "11")]
     [InlineData(MaxClipBytesKey, "524287")]
     [InlineData(MaxClipBytesKey, "16777217")]

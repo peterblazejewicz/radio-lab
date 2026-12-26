@@ -434,20 +434,7 @@ public sealed class CrashRestartTests
     private static RunningOrder NewsAndPodcast() => PlayoutRig.NewsAndPodcast(s_hardOut, itemSeconds: 10, episodeSeconds: 30);
 
     /// <summary>The ident; one unit of a link and two pairs, each Japanese, the pair pause, English; the sign-off.</summary>
-    private static RunningOrder TwoPairs() =>
-        new(
-            PlayoutRig.ProgrammeId,
-            PlayoutRig.StartAt,
-            s_hardOut,
-            [
-                PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5),
-                PlayoutRig.Entry(1, 1, EntryKind.Link, 4, 0.5),
-                PlayoutRig.Entry(2, 1, EntryKind.PairJapanese, 2, s_pairPause.TotalSeconds),
-                PlayoutRig.Entry(3, 1, EntryKind.PairEnglish, 2, 0.5),
-                PlayoutRig.Entry(4, 1, EntryKind.PairJapanese, 2, s_pairPause.TotalSeconds),
-                PlayoutRig.Entry(5, 1, EntryKind.PairEnglish, 2, 0.5),
-                PlayoutRig.Entry(6, 2, EntryKind.SignOff, 3, 0),
-            ]);
+    private static RunningOrder TwoPairs() => PlayoutRig.TwoPairs(s_hardOut);
 
     /// <summary>The outcomes of a programme of seven entries: each played, except the given ones.</summary>
     private static List<(int Index, AsRunOutcome? Outcome, AsRunReason? Reason)> AllPlayedExcept(params (int Index, AsRunOutcome? Outcome, AsRunReason? Reason)[] others)

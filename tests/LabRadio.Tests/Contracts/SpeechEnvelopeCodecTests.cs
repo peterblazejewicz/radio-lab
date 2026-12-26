@@ -270,6 +270,36 @@ public sealed class SpeechEnvelopeCodecTests
         Assert.Equal(echoedKey, error.IdempotencyKey);
     }
 
+    /// <summary>An escaped lone surrogate in a property name gives invalid envelope, not an exception.</summary>
+    [Fact]
+    public void TryParseRequest_EscapedLoneSurrogateInName_ReturnsInvalidEnvelope()
+    {
+        // Arrange
+        const string Json = "{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k\",\"payload\":{\"text\":\"a\"},\"\\ud800\":1}";
+
+        // Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(Json, out _, out SpeechEnvelope? error);
+
+        // Assert
+        Assert.False(accepted);
+        Assert.Equal(SpeechEnvelope.Failure(null, SpeechErrorCode.InvalidEnvelope, EnvelopeField), error);
+    }
+
+    /// <summary>An unescaped lone surrogate in the text of a request gives invalid envelope, not an exception.</summary>
+    [Fact]
+    public void TryParseRequest_UnescapedLoneSurrogate_ReturnsInvalidEnvelope()
+    {
+        // Arrange
+        const string Json = "{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k\",\"payload\":{\"text\":\"a\"},\"x\":\"\ud800\"}";
+
+        // Act
+        bool accepted = SpeechEnvelopeCodec.TryParseRequest(Json, out _, out SpeechEnvelope? error);
+
+        // Assert
+        Assert.False(accepted);
+        Assert.Equal(SpeechEnvelope.Failure(null, SpeechErrorCode.InvalidEnvelope, EnvelopeField), error);
+    }
+
     /// <summary>Another op without <c>payload.text</c> gives unsupported op: op and version are checked before the payload.</summary>
     [Theory]
     [InlineData("{\"op\":\"sing\",\"version\":1,\"idempotency_key\":\"k1\"}")]
@@ -368,6 +398,34 @@ public sealed class SpeechEnvelopeCodecTests
     {
         // Arrange & Act
         bool accepted = SpeechEnvelopeCodec.TryParseReply(json, out _);
+
+        // Assert
+        Assert.False(accepted);
+    }
+
+    /// <summary>A reply whose error has no code is refused; the code has no default.</summary>
+    [Fact]
+    public void TryParseReply_ErrorWithoutCode_IsRefused()
+    {
+        // Arrange
+        const string Json = "{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k\",\"error\":{\"message\":\"m\"}}";
+
+        // Act
+        bool accepted = SpeechEnvelopeCodec.TryParseReply(Json, out _);
+
+        // Assert
+        Assert.False(accepted);
+    }
+
+    /// <summary>An unescaped lone surrogate in the text of a reply gives a refusal, not an exception.</summary>
+    [Fact]
+    public void TryParseReply_UnescapedLoneSurrogate_IsRefused()
+    {
+        // Arrange
+        const string Json = "{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"k\",\"error\":{\"code\":\"no_phonemes\",\"message\":\"\ud800\"}}";
+
+        // Act
+        bool accepted = SpeechEnvelopeCodec.TryParseReply(Json, out _);
 
         // Assert
         Assert.False(accepted);

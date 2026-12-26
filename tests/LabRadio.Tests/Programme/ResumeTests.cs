@@ -307,7 +307,7 @@ public sealed class ResumeTests
         Assert.Equal(["last-good-bulletin", "news", "pairs", "podcast", "running-order"], executors.Distinct().Order(StringComparer.Ordinal));
         Assert.Equal(SegmentReason.SpeechUnavailable, await SegmentReasonAsync(second, SegmentKind.News));
         Assert.Equal(1, first.Speech.CardRequests);
-        Assert.Empty(first.Model.Requests);
+        Assert.Empty(first.WriterHost.Model.Requests);
     }
 
     /// <summary>
@@ -360,7 +360,7 @@ public sealed class ResumeTests
         // Assert
         Assert.Equal([(true, 2)], runs);
         Assert.Contains("select", executors);
-        Assert.Single(first.Model.Requests);
+        Assert.Single(first.WriterHost.Model.Requests);
         Assert.Equal(await UninterruptedOrderAsync(), await second.OrderTextAsync());
     }
 
@@ -466,14 +466,14 @@ public sealed class ResumeTests
         // Arrange
         using ProgrammeRig rig = await StartRigAsync();
         await LeaveAWholeRunAsync(rig);
-        int health = rig.Model.HealthRequests.Count;
+        int health = rig.WriterHost.Model.HealthRequests.Count;
 
         // Act
         await rig.PrepareScheduledAsync();
 
         // Assert
-        Assert.Single(rig.Model.Requests);
-        Assert.Equal((1, 2), (health, rig.Model.HealthRequests.Count));
+        Assert.Single(rig.WriterHost.Model.Requests);
+        Assert.Equal((1, 2), (health, rig.WriterHost.Model.HealthRequests.Count));
         Assert.Contains(BriefText, await rig.OrderTextAsync(), StringComparison.Ordinal);
     }
 
@@ -901,7 +901,6 @@ public sealed class ResumeTests
         [
             configuration[HostSettings.ControlTokenKey]!,
             configuration[LanPageSettings.TokenKey]!,
-            configuration[WriterSettings.ApiKeyKey]!,
             configuration[HostSettings.OtlpHeadersKey]!.Split('=')[1],
         ];
 
@@ -1030,12 +1029,14 @@ public sealed class ResumeTests
         }
     }
 
-    /// <summary>Starts a rig whose running order holds every segment, with the one writer reply that a run needs.</summary>
+    /// <summary>Starts a rig with a writer host whose running order holds every segment, with the one writer reply that a run needs.</summary>
     private static async Task<ProgrammeRig> StartRigAsync()
     {
-        ProgrammeRig rig = await ProgrammeRig.StartAsync(adjust: v => v[ProgrammeSettings.PairsBudgetKey] = s_pairsBudget.ToString()).ConfigureAwait(false);
+        ProgrammeRig rig = await ProgrammeRig.StartAsync(
+            adjust: v => v[ProgrammeSettings.PairsBudgetKey] = s_pairsBudget.ToString(),
+            writerHost: await WriterHostRig.StartAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await rig.SeedEverySegmentAsync().ConfigureAwait(false);
-        rig.Model.Script(ModelStep.Reply(BriefText));
+        rig.WriterHost.Model.Script(ModelStep.Reply(BriefText));
         return rig;
     }
 

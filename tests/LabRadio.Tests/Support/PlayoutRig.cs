@@ -39,11 +39,11 @@ internal sealed class PlayoutRig : IDisposable
         this.StateRoot = stateRoot;
         this.Time = time;
         this._director = director;
-        this._loggers = new LoggerFactory([this.Errors]);
+        this._loggers = new LoggerFactory([this.Errors, this.Warnings]);
         this._playout = playout;
         this._ownsStateRoot = ownsStateRoot;
         this.Paths = new StateRootPaths(stateRoot);
-        this.Reader = new AsRunReader(this.Paths, NullLogger<AsRunReader>.Instance);
+        this.Reader = new AsRunReader(this.Paths, this._loggers.CreateLogger<AsRunReader>());
         this.Log = new AsRunLog(this.Paths, this.Reader, time);
         this.Scripted = new ScriptedAudioPlayer(time, director.Margin);
         IAudioPlayer player = runner is null
@@ -79,6 +79,9 @@ internal sealed class PlayoutRig : IDisposable
 
     /// <summary>Gets the error lines of the mute control and of its file.</summary>
     public ListLoggerProvider Errors { get; } = new(LogLevel.Error);
+
+    /// <summary>Gets the warning and error lines of the mute control, of its file and of the as-run reader.</summary>
+    public ListLoggerProvider Warnings { get; } = new(LogLevel.Warning);
 
     /// <summary>Gets the state root folder (deleted on dispose by the rig that owns it).</summary>
     public string StateRoot { get; }
@@ -186,6 +189,29 @@ internal sealed class PlayoutRig : IDisposable
             ]);
 
     /// <summary>
+    /// A running order whose only content is a pairs unit: the ident (unit 0); a link and two pairs, each Japanese, the pair pause,
+    /// English (unit 1); the sign-off (unit 2). Entries 0 to 6.
+    /// </summary>
+    /// <param name="hardOutAt">The hard out.</param>
+    /// <param name="programmeId">The programme id.</param>
+    /// <param name="daysBefore">The whole days by which the start and the hard out come earlier.</param>
+    /// <returns>The running order.</returns>
+    public static RunningOrder TwoPairs(DateTimeOffset hardOutAt, string programmeId = ProgrammeId, int daysBefore = 0) =>
+        new(
+            programmeId,
+            StartAt.AddDays(-daysBefore),
+            hardOutAt.AddDays(-daysBefore),
+            [
+                Entry(0, 0, EntryKind.Ident, 3, 0.5),
+                Entry(1, 1, EntryKind.Link, 4, 0.5),
+                Entry(2, 1, EntryKind.PairJapanese, 2, 3),
+                Entry(3, 1, EntryKind.PairEnglish, 2, 0.5),
+                Entry(4, 1, EntryKind.PairJapanese, 2, 3),
+                Entry(5, 1, EntryKind.PairEnglish, 2, 0.5),
+                Entry(6, 2, EntryKind.SignOff, 3, 0),
+            ]);
+
+    /// <summary>
     /// A running order whose only content is a podcast unit: the ident (unit 0, 3 s); the link and the episode (unit 1:
     /// <paramref name="linkSeconds"/> and <paramref name="episodeSeconds"/>); the sign-off (unit 2, 3 s). Every gap 0.5 s except 0 on
     /// the last entry.
@@ -231,6 +257,18 @@ internal sealed class PlayoutRig : IDisposable
     /// <param name="entry">The entry.</param>
     /// <returns>The path.</returns>
     public string AudioOf(RunningOrderEntry entry) => this.Paths.AudioFile(entry.AudioKey);
+
+    /// <summary>Writes the <c>ended</c> record, <c>played</c>, of each of the first <paramref name="count"/> entries.</summary>
+    /// <param name="order">The running order.</param>
+    /// <param name="count">The number of entries.</param>
+    /// <returns>A task that completes when the records are written.</returns>
+    public async Task RecordPlayedAsync(RunningOrder order, int count)
+    {
+        foreach (RunningOrderEntry entry in order.Entries.Take(count))
+        {
+            await this.Log.RecordEntryAsync(order, entry, AsRunOutcome.Played, null, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>Writes the running-order file.</summary>
     /// <param name="order">The running order.</param>

@@ -3,18 +3,17 @@
 
 using System.Text.Json;
 using LabRadio.Contracts;
-using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
-using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using LabRadio.Writer.Host.Configuration;
 
 namespace LabRadio.Tests.Workflow;
 
 /// <summary>
-/// Preparation from a replay corpus (same results): a programme prepared against the fake writer in
-/// <c>live</c> mode records the corpus; 2 preparations in <c>replay</c> mode from the same items and that corpus give the same briefs,
+/// Preparation from a replay corpus (same results): a programme prepared with the writer host in
+/// <c>live</c> mode records the corpus; 2 preparations with a writer host in <c>replay</c> mode from the same items and that corpus give the same briefs,
 /// <c>GateResult</c>s and <c>RunningOrder</c> entries, with no request to the model server.
 /// </summary>
 public sealed class ReplayPreparationTests
@@ -31,19 +30,19 @@ public sealed class ReplayPreparationTests
             ProgrammeRig.Item("c", "Docks open"),
             ProgrammeRig.Item("d", "Parks open"),
         ];
-        using ProgrammeRig live = await ProgrammeRig.StartAsync();
+        using ProgrammeRig live = await ProgrammeRig.StartAsync(writerHost: await WriterHostRig.StartAsync());
         await live.StoreAsync(items);
-        live.Model.Script(
+        live.WriterHost.Model.Script(
             ModelStep.Reply("The hall opens."),
             ModelStep.Reply("Kawa opened 9 halls."),
             ModelStep.Reply("Docks open today.", reasoning: "I should restate it."),
             ModelStep.Reply("The parks are open."));
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15.1"), await live.RunAsync("2026-12-15.1"));
-        using ProgrammeRig replay = await ProgrammeRig.StartAsync(values => values[WriterSettings.ModeKey] = WriterSettings.ReplayMode);
+        using ProgrammeRig replay = await ProgrammeRig.StartAsync(writerHost: await WriterHostRig.StartAsync(ModelSettings.ReplayMode));
         await replay.StoreAsync(items);
-        string corpus = new StateRootPaths(replay.Host.StateRoot).WriterReplay;
+        string corpus = replay.WriterHost.CorpusPath;
         Directory.CreateDirectory(Path.GetDirectoryName(corpus)!);
-        File.Copy(new StateRootPaths(live.Host.StateRoot).WriterReplay, corpus);
+        File.Copy(live.WriterHost.CorpusPath, corpus);
         byte[] copied = await File.ReadAllBytesAsync(corpus, TestContext.Current.CancellationToken);
 
         // Act
@@ -64,8 +63,8 @@ public sealed class ReplayPreparationTests
             Assert.Equal(recorded.Entries, replayed.Entries);
         }
 
-        Assert.Empty(replay.Model.Requests);
-        Assert.Empty(replay.Model.HealthRequests);
+        Assert.Empty(replay.WriterHost.Model.Requests);
+        Assert.Empty(replay.WriterHost.Model.HealthRequests);
         Assert.Equal(copied, await File.ReadAllBytesAsync(corpus, TestContext.Current.CancellationToken));
     }
 

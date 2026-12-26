@@ -8,18 +8,18 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 |---|---|---|---|
 | `Microsoft.Agents.AI`, `Microsoft.Agents.AI.Workflows` | 1.29.0 | MIT | all agents |
 | `Microsoft.Agents.AI.A2A`, `Microsoft.Agents.AI.Hosting.A2A`, `Microsoft.Agents.AI.Hosting.A2A.AspNetCore` | 1.29.0-rc1; 1.29.0-preview.261207.1 (as in lab-radio.md §7.1) | MIT | all agents |
-| `Microsoft.Extensions.AI.OpenAI` | 11.0.1 (the version MAF pins) | MIT | director host (writer `IChatClient`) |
+| `Microsoft.Extensions.AI.OpenAI` | 11.0.1 (the version MAF pins) | MIT | writer host (`IChatClient` of the model server) |
 | `Microsoft.Extensions.AI` | 11.0.1 (transitive, through `Microsoft.Agents.AI`) | MIT | all agents |
-| `OpenAI` | 2.15.0 (transitive, through `Microsoft.Extensions.AI.OpenAI`) | MIT | director host (writer client, in its publish folder) |
-| `System.ClientModel` | 1.16.0 (transitive, through `OpenAI`) | MIT | director host (in its publish folder) |
-| `System.Memory.Data` | 10.0.10 (transitive, through `System.ClientModel`) | MIT | director host (in its publish folder) |
+| `OpenAI` | 2.15.0 (transitive, through `Microsoft.Extensions.AI.OpenAI`) | MIT | writer host (model client, in its publish folder) |
+| `System.ClientModel` | 1.16.0 (transitive, through `OpenAI`) | MIT | writer host (in its publish folder) |
+| `System.Memory.Data` | 10.0.10 (transitive, through `System.ClientModel`) | MIT | writer host (in its publish folder) |
 | `A2A`, `A2A.AspNetCore` | 1.0.0-preview4 | Apache-2.0 | all agents |
 | `ModelContextProtocol`, `ModelContextProtocol.Core`, `ModelContextProtocol.AspNetCore` | 2.4.0 (the version MAF pins) | Apache-2.0 | director host (MCP server) |
 | `org.k2fsa.sherpa.onnx` | 2.0.4 | Apache-2.0 | speech host |
 | ONNX Runtime native library (`libonnxruntime`, inside the `org.k2fsa.sherpa.onnx.runtime.*` packages) | as bundled by sherpa-onnx 2.0.4 | MIT | speech host (published with it) |
 | **`com.github.csukuangfj.piper.phonemize`** | 1.6.1 | **GPL-3.0-or-later** | **speech host only** |
 | `Microsoft.Agents.AI.Abstractions` | 1.29.0 | MIT | all agents |
-| `OpenTelemetry`, `.Extensions.Hosting`, `.Exporter.OpenTelemetryProtocol` | 1.21.0 | Apache-2.0 | both hosts (shared service defaults) |
+| `OpenTelemetry`, `.Extensions.Hosting`, `.Exporter.OpenTelemetryProtocol` | 1.21.0 | Apache-2.0 | all hosts (shared service defaults) |
 | `System.Text.Json` | 11.0.1 (transitive pin, the version MAF needs) | MIT | all projects |
 | `Roslynator.Analyzers` | 5.0.1 | Apache-2.0 | build (analyser, not shipped) |
 | `xunit.v3.mtp-v2` | 4.0.4 | Apache-2.0 | test projects |

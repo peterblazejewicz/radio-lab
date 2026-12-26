@@ -97,14 +97,22 @@ internal sealed class SpeechAgent(SpeechService speech) : AIAgent
             return true;
         }
 
-        string? actual = value switch
+        try
         {
-            JsonElement { ValueKind: JsonValueKind.String } e => e.GetString(),
-            JsonElement e => e.GetRawText(),
-            IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-            _ => value.ToString(),
-        };
-        return string.Equals(actual, expected, StringComparison.Ordinal);
+            string? actual = value switch
+            {
+                JsonElement { ValueKind: JsonValueKind.String } e => e.GetString(),
+                JsonElement e => e.GetRawText(),
+                IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+                _ => value.ToString(),
+            };
+            return string.Equals(actual, expected, StringComparison.Ordinal);
+        }
+        catch (InvalidOperationException)
+        {
+            // GetString throws on an escaped lone surrogate, which equals no envelope value.
+            return false;
+        }
     }
 
     private static string NewId() => Guid.NewGuid().ToString("N");

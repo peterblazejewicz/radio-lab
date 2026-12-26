@@ -9,4 +9,7 @@ namespace LabRadio.Contracts;
 /// <param name="Code">The error code.</param>
 /// <param name="Message">A fixed message for the code.</param>
 /// <param name="Detail">The field name, word or value that caused the error, if any.</param>
-public sealed record SpeechError(SpeechErrorCode Code, string Message, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Detail = null);
+public sealed record SpeechError(
+    [property: JsonRequired] SpeechErrorCode Code,
+    string Message,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Detail = null);

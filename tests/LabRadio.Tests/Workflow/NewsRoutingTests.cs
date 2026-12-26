@@ -81,9 +81,6 @@ public sealed class NewsRoutingTests
         {"programme_id":"2026-12-15","segments":[{"kind":"news","status":"omitted","reason":"no_items","bulletin_built_at":null},{"kind":"pairs","status":"ready","reason":null,"bulletin_built_at":null},{"kind":"podcast","status":"ready","reason":null,"bulletin_built_at":null}]}
         """;
 
-    /// <summary>The executors that wait for the news result, in the order of their ids.</summary>
-    private static readonly string[] s_consumers = ["pairs", "podcast", "running-order"];
-
     /// <summary>A budget of the loader that no other timer of the director has as its due time.</summary>
     private static readonly TimeSpan s_loaderBudget = TimeSpan.FromSeconds(17);
 
@@ -102,10 +99,10 @@ public sealed class NewsRoutingTests
         rig.Model.Script(ModelStep.Reply("The hall opens."));
 
         // Act
-        IReadOnlyList<WorkflowEvent> events = await WatchAsync(rig);
+        IReadOnlyList<WorkflowEvent> events = await ProgrammeRun.WatchAsync(rig);
 
         // Assert
-        AssertOneNewsResultPerConsumer(events, SegmentStatus.Ready, null);
+        ProgrammeRun.AssertOneNewsResultPerConsumer(events, SegmentStatus.Ready, null);
         await AssertDayAsync(rig, ReadyOrder, ReadySummary);
     }
 
@@ -122,10 +119,10 @@ public sealed class NewsRoutingTests
         await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
 
         // Act
-        IReadOnlyList<WorkflowEvent> events = await WatchAsync(rig);
+        IReadOnlyList<WorkflowEvent> events = await ProgrammeRun.WatchAsync(rig);
 
         // Assert
-        AssertOneNewsResultPerConsumer(events, SegmentStatus.Fallback, SegmentReason.NoItems);
+        ProgrammeRun.AssertOneNewsResultPerConsumer(events, SegmentStatus.Fallback, SegmentReason.NoItems);
         await AssertDayAsync(rig, FallbackOrder, FallbackSummary);
     }
 
@@ -141,10 +138,10 @@ public sealed class NewsRoutingTests
         await SeedPairAndEpisodeAsync(rig);
 
         // Act
-        IReadOnlyList<WorkflowEvent> events = await WatchAsync(rig);
+        IReadOnlyList<WorkflowEvent> events = await ProgrammeRun.WatchAsync(rig);
 
         // Assert
-        AssertOneNewsResultPerConsumer(events, SegmentStatus.Omitted, SegmentReason.NoItems);
+        ProgrammeRun.AssertOneNewsResultPerConsumer(events, SegmentStatus.Omitted, SegmentReason.NoItems);
         await AssertDayAsync(rig, OmittedOrder, OmittedSummary);
     }
 
@@ -160,7 +157,7 @@ public sealed class NewsRoutingTests
         rig.Model.Script(ModelStep.Reply("The hall opens."));
 
         // Act
-        IReadOnlyList<WorkflowEvent> events = await WatchAsync(rig);
+        IReadOnlyList<WorkflowEvent> events = await ProgrammeRun.WatchAsync(rig);
 
         // Assert
         Assert.DoesNotContain(LoaderId, events.OfType<ExecutorInvokedEvent>().Select(e => e.ExecutorId));
@@ -186,10 +183,10 @@ public sealed class NewsRoutingTests
         await StoreUnreadableBulletinAsync(rig);
 
         // Act
-        IReadOnlyList<WorkflowEvent> events = await WatchAsync(rig);
+        IReadOnlyList<WorkflowEvent> events = await ProgrammeRun.WatchAsync(rig);
 
         // Assert
-        AssertOneNewsResultPerConsumer(events, SegmentStatus.Omitted, SegmentReason.NoItems);
+        ProgrammeRun.AssertOneNewsResultPerConsumer(events, SegmentStatus.Omitted, SegmentReason.NoItems);
         Assert.Equal([LoaderLinePrefix + $"failed ({name}).", OmittedLine], LoaderLines(rig));
         await AssertDayAsync(rig, OmittedOrder, OmittedSummary);
     }
@@ -208,7 +205,7 @@ public sealed class NewsRoutingTests
 
         // Act
         TimerHold hold = rig.Time.HoldNextTimer(s_loaderBudget);
-        Task<IReadOnlyList<WorkflowEvent>> watching = WatchAsync(rig);
+        Task<IReadOnlyList<WorkflowEvent>> watching = ProgrammeRun.WatchAsync(rig);
         using (hold)
         {
             await WaitForLoaderAsync(hold, watching);
@@ -218,7 +215,7 @@ public sealed class NewsRoutingTests
         IReadOnlyList<WorkflowEvent> events = await watching.ConfigureAwait(true);
 
         // Assert
-        AssertOneNewsResultPerConsumer(events, SegmentStatus.Omitted, SegmentReason.NoItems);
+        ProgrammeRun.AssertOneNewsResultPerConsumer(events, SegmentStatus.Omitted, SegmentReason.NoItems);
         Assert.Equal([BudgetLine, OmittedLine], LoaderLines(rig));
         await AssertDayAsync(rig, OmittedOrder, OmittedSummary);
     }
@@ -238,10 +235,10 @@ public sealed class NewsRoutingTests
         await StoreUnreadableBulletinAsync(rig);
 
         // Act
-        IReadOnlyList<WorkflowEvent> events = await WatchAsync(rig);
+        IReadOnlyList<WorkflowEvent> events = await ProgrammeRun.WatchAsync(rig);
 
         // Assert
-        AssertOneNewsResultPerConsumer(events, SegmentStatus.Omitted, SegmentReason.NoItems);
+        ProgrammeRun.AssertOneNewsResultPerConsumer(events, SegmentStatus.Omitted, SegmentReason.NoItems);
         Assert.Equal([BudgetLine, OmittedLine], LoaderLines(rig));
         await AssertDayAsync(rig, OmittedOrder, OmittedSummary);
     }
@@ -365,35 +362,6 @@ public sealed class NewsRoutingTests
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [(9000001, 4)]).ConfigureAwait(false);
         await rig.SeedEpisodesAsync(rig.Episode(1, storedFrames: 25)).ConfigureAwait(false);
     }
-
-    /// <summary>Watches one run of the workflow to its end. An error event fails the test.</summary>
-    private static async Task<IReadOnlyList<WorkflowEvent>> WatchAsync(ProgrammeRig rig)
-    {
-        PrepareProgramme start = ProgrammeRig.Window();
-        List<WorkflowEvent> events = [];
-        StreamingRun run = await InProcessExecution.RunStreamingAsync(ProgrammeWorkflow.Build(rig.Services, resumed: false), start, sessionId: start.ProgrammeId, TestContext.Current.CancellationToken).ConfigureAwait(false);
-        await using (run.ConfigureAwait(false))
-        {
-            await foreach (WorkflowEvent evt in run.WatchStreamAsync(TestContext.Current.CancellationToken).ConfigureAwait(false))
-            {
-                Assert.False(evt is WorkflowErrorEvent or ExecutorFailedEvent, evt.ToString());
-                events.Add(evt);
-            }
-        }
-
-        return events;
-    }
-
-    /// <summary>Asserts that each of the three consumers was invoked with one news result, of this status and reason.</summary>
-    private static void AssertOneNewsResultPerConsumer(IReadOnlyList<WorkflowEvent> events, SegmentStatus status, SegmentReason? reason) =>
-        Assert.Equal(
-            s_consumers.Select(id => (id, status, reason)),
-            events.OfType<ExecutorInvokedEvent>()
-                .Where(e => s_consumers.Contains(e.ExecutorId))
-                .Select(e => (e.ExecutorId, News: e.Data as SegmentResult))
-                .Where(e => e.News is { Kind: SegmentKind.News })
-                .OrderBy(e => e.ExecutorId, StringComparer.Ordinal)
-                .Select(e => (e.ExecutorId, e.News!.Status, e.News.Reason)));
 
     /// <summary>The log lines of the loader, in order.</summary>
     private static IEnumerable<string> LoaderLines(ProgrammeRig rig) =>

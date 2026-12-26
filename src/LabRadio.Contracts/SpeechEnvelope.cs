@@ -78,9 +78,9 @@ public sealed record SpeechEnvelope(
 
     private static string MessageFor(SpeechErrorCode code) => code switch
     {
-        SpeechErrorCode.InvalidEnvelope => "The envelope is invalid.",
-        SpeechErrorCode.UnsupportedOp => "The operation is not supported.",
-        SpeechErrorCode.UnsupportedVersion => "The envelope version is not supported.",
+        SpeechErrorCode.InvalidEnvelope => EnvelopeHeader.InvalidEnvelopeMessage,
+        SpeechErrorCode.UnsupportedOp => EnvelopeHeader.UnsupportedOpMessage,
+        SpeechErrorCode.UnsupportedVersion => EnvelopeHeader.UnsupportedVersionMessage,
         SpeechErrorCode.InvalidText => "The text is empty or too long.",
         SpeechErrorCode.NoPhonemes => "No phonemes for a word.",
         SpeechErrorCode.VerifyFailed => "The synthesised audio failed its check.",

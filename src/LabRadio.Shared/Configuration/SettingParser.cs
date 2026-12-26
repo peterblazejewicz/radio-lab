@@ -112,6 +112,15 @@ public static class SettingParser
         return url.AbsolutePath == "/";
     }
 
+    /// <summary>Whether a URL has no query, no fragment (an empty one counts) and no user information.</summary>
+    /// <param name="url">An absolute URL.</param>
+    /// <returns>True when the URL has none of them.</returns>
+    public static bool HasNoQueryFragmentOrUserInfo(Uri url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        return url.Query.Length == 0 && url.Fragment.Length == 0 && url.UserInfo.Length == 0;
+    }
+
     /// <summary>Whether a configured path is the absolute path of an existing folder.</summary>
     /// <param name="path">The configured path.</param>
     /// <returns>True when it is.</returns>

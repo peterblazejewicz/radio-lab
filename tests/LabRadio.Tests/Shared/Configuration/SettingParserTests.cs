@@ -64,6 +64,37 @@ public sealed class SettingParserTests
         Assert.False(read);
     }
 
+    /// <summary>A URL with a scheme, a host, a port and a path only is a base URL.</summary>
+    [Theory]
+    [InlineData("http://host.example")]
+    [InlineData("http://host.example:1234/")]
+    [InlineData("https://host.example/root")]
+    public void HasNoQueryFragmentOrUserInfo_PlainUrl_ReturnsTrue(string url)
+    {
+        // Arrange & Act
+        bool accepted = SettingParser.HasNoQueryFragmentOrUserInfo(new Uri(url));
+
+        // Assert
+        Assert.True(accepted);
+    }
+
+    /// <summary>A URL with a query, a fragment (also an empty one) or user information is no base URL.</summary>
+    [Theory]
+    [InlineData("http://host.example/?q=1")]
+    [InlineData("http://host.example/#f")]
+    [InlineData("http://host.example/?")]
+    [InlineData("http://host.example/#")]
+    [InlineData("http://user@host/")]
+    [InlineData("http://user:placeholder@host/")]
+    public void HasNoQueryFragmentOrUserInfo_ExtraPart_ReturnsFalse(string url)
+    {
+        // Arrange & Act
+        bool accepted = SettingParser.HasNoQueryFragmentOrUserInfo(new Uri(url));
+
+        // Assert
+        Assert.False(accepted);
+    }
+
     /// <summary>A duration in one of the documented forms, <c>[d.]hh:mm:ss[.fff]</c>, is read as written.</summary>
     [Theory]
     [InlineData("00:00:05", 0, 0, 0, 5, 0)]

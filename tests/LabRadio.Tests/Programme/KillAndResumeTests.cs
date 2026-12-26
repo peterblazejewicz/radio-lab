@@ -16,7 +16,8 @@ namespace LabRadio.Tests.Programme;
 /// <summary>
 /// A kill in each step of a scheduled preparation, or two kills in one preparation, and the next start on the state root as it was on
 /// disk at the kill. The killed host stays blocked in its step on its own root until the test has ended. The programme has two news
-/// items, five pairs and an episode that is not stored yet; a second, older episode is the next eligible one.
+/// items unless a test adds more, written by a writer host that runs through every kill unless a test restarts it, five pairs and an
+/// episode that is not stored yet; a second, older episode is the next eligible one.
 /// </summary>
 public sealed class KillAndResumeTests
 {
@@ -43,7 +44,7 @@ public sealed class KillAndResumeTests
         // Arrange
         using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Reply(SecondBrief));
         Task killed = first.PrepareScheduledAsync();
-        await first.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
+        await first.WriterHost.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
         using ProgrammeRig second = await first.RestartOnCopyAsync();
 
         // Act
@@ -52,8 +53,55 @@ public sealed class KillAndResumeTests
         // Assert
         await AssertResumedRunAsync(second, step: 0, executors, ["news", "pairs", "podcast", "running-order", "running-order", "running-order"]);
         Assert.Equal(await UninterruptedOrderAsync(), await second.OrderTextAsync());
-        Assert.Equal(3, first.Model.Requests.Count);
+        Assert.Equal(3, first.WriterHost.Model.Requests.Count);
         Assert.False(killed.IsCompleted);
+    }
+
+    /// <summary>
+    /// Killed while the writer waits for its fourth item, and the writer host restarts before the resume, with a last line of its corpus
+    /// that a power loss cut: the records of its state root still answer the first three items, the cut line is skipped and counted, and
+    /// the next record gets a line of its own.
+    /// </summary>
+    [Fact]
+    public async Task PrepareScheduledAsync_WriterHostRestartedWithACutLastLine_SendsNoRecordedRequestAgainAsync()
+    {
+        // Arrange
+        const string CutLine = "{\"key\":\"0f";
+        const string FourthBrief = "The parks are open.";
+        ModelStep[] recorded = [ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief), ModelStep.Reply("The docks are open.")];
+        using ProgrammeRig uninterrupted = await StartWithFourItemsAsync([.. recorded, ModelStep.Reply(FourthBrief)]);
+        await uninterrupted.PrepareScheduledAsync();
+        using ProgrammeRig first = await StartWithFourItemsAsync([.. recorded, ModelStep.Hang, ModelStep.Reply(FourthBrief)]);
+        Task killed = first.PrepareScheduledAsync();
+        await first.WriterHost.Model.WaitForRequestsAsync(4, TestContext.Current.CancellationToken);
+        string[] records = await File.ReadAllLinesAsync(first.WriterHost.CorpusPath, TestContext.Current.CancellationToken);
+        await File.AppendAllTextAsync(first.WriterHost.CorpusPath, CutLine, TestContext.Current.CancellationToken);
+        await first.WriterHost.RestartAsync();
+        using ProgrammeRig second = await first.RestartOnCopyAsync();
+
+        // Act
+        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(second.PrepareScheduledAsync);
+
+        // Assert
+        await AssertResumedRunAsync(second, step: 0, executors, ["news", "pairs", "podcast", "running-order", "running-order", "running-order"], itemKeys: "abcd");
+        Assert.Equal(await uninterrupted.OrderTextAsync(), await second.OrderTextAsync());
+        Assert.Equal(["Hall opens", "Bridge gets lights", "Docks open", "Parks open", "Parks open"], first.WriterHost.Model.Requests.Select(TitleOf));
+        Assert.Equal(3, records.Length);
+        string[] corpus = await File.ReadAllLinesAsync(first.WriterHost.CorpusPath, TestContext.Current.CancellationToken);
+        Assert.Equal([.. records, CutLine], corpus[..^1]);
+        Assert.Equal(FourthBrief, JsonElement.Parse(corpus[^1]).GetProperty("response").GetString());
+        Assert.Contains("writer.jsonl: skipped 1 line(s) that do not parse.", first.WriterHost.Logs.Messages);
+        Assert.False(killed.IsCompleted);
+
+        static async Task<ProgrammeRig> StartWithFourItemsAsync(ModelStep[] replies)
+        {
+            ProgrammeRig rig = await StartAsync(replies).ConfigureAwait(false);
+            await rig.StoreAsync(ProgrammeRig.Item("c", "Docks open"), ProgrammeRig.Item("d", "Parks open")).ConfigureAwait(false);
+            return rig;
+        }
+
+        static string? TitleOf(ModelRequest request) =>
+            JsonElement.Parse(request.Body).GetProperty("messages")[1].GetProperty("content").GetString()?.Replace("Title: ", string.Empty, StringComparison.Ordinal);
     }
 
     /// <summary>Killed after the checkpoint of the news step, before a branch has done any work: both branches run and the news does not.</summary>
@@ -74,7 +122,7 @@ public sealed class KillAndResumeTests
         Assert.Equal((NewsSpeakCalls, 0), (speakCalls, enclosureRequests));
         await AssertResumedRunAsync(second, step: 1, executors, ["pairs", "podcast", "running-order", "running-order", "running-order"]);
         Assert.Equal(await UninterruptedOrderAsync(), await second.OrderTextAsync());
-        Assert.Equal(2, first.Model.Requests.Count);
+        Assert.Equal(2, first.WriterHost.Model.Requests.Count);
     }
 
     /// <summary>
@@ -160,13 +208,13 @@ public sealed class KillAndResumeTests
         // Arrange
         using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Hang, ModelStep.Reply(SecondBrief));
         Task killed = first.PrepareScheduledAsync();
-        await first.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
+        await first.WriterHost.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
         using ProgrammeRig second = await first.RestartOnCopyAsync();
         Task killedAgain = Task.CompletedTask;
         IReadOnlyList<string> executorsOfTheSecond = await ProgrammeRig.ExecutorsOfAsync(() =>
         {
             killedAgain = second.PrepareScheduledAsync();
-            return first.Model.WaitForRequestsAsync(3, TestContext.Current.CancellationToken);
+            return first.WriterHost.Model.WaitForRequestsAsync(3, TestContext.Current.CancellationToken);
         });
         using ProgrammeRig third = await second.RestartOnCopyAsync();
 
@@ -179,7 +227,7 @@ public sealed class KillAndResumeTests
         await AssertResumedRunAsync(third, step: 0, executors, ["news", "pairs", "podcast", "running-order", "running-order", "running-order"]);
         Assert.Equal(await UninterruptedOrderAsync(), await third.OrderTextAsync());
         Assert.Equal(3, await third.Services.GetRequiredService<PreparationCounter>().ReadAsync(ProgrammeId, TestContext.Current.CancellationToken));
-        Assert.Equal(4, first.Model.Requests.Count);
+        Assert.Equal(4, first.WriterHost.Model.Requests.Count);
         AssertAudioRequestedOnce(first);
         Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
         Assert.False(killed.IsCompleted || killedAgain.IsCompleted);
@@ -197,7 +245,7 @@ public sealed class KillAndResumeTests
         using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Reply(SecondBrief));
         first.Enclosures.Script(NewestEpisodePath, new ClipAnswer(Body: GeneratedMp3.Build(40), HoldBody: new TaskCompletionSource().Task, BodyBeforeHold: 100));
         Task killed = first.PrepareScheduledAsync();
-        await first.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
+        await first.WriterHost.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
         using ProgrammeRig second = await first.RestartOnCopyAsync();
         Task killedAgain = Task.CompletedTask;
         IReadOnlyList<string> executorsOfTheSecond = await ProgrammeRig.ExecutorsOfAsync(() =>
@@ -218,7 +266,7 @@ public sealed class KillAndResumeTests
         Assert.Equal(["https://podcast.example/episodes/2"], EpisodesOf(resumed));
         Assert.Equal(WithoutThePodcastUnit(Parse(await UninterruptedOrderAsync())), WithoutThePodcastUnit(resumed));
         Assert.Equal(3, await third.Services.GetRequiredService<PreparationCounter>().ReadAsync(ProgrammeId, TestContext.Current.CancellationToken));
-        Assert.Equal(3, first.Model.Requests.Count);
+        Assert.Equal(3, first.WriterHost.Model.Requests.Count);
         Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
         Assert.Single(first.Enclosures.RequestsTo(NextEpisodePath));
         AssertAudioRequestedOnce(first);
@@ -226,20 +274,22 @@ public sealed class KillAndResumeTests
         await second.StopInTheDownloadAsync(killedAgain);
     }
 
-    /// <summary>Starts a host with the content of the programme and the answers of the model server.</summary>
+    /// <summary>Starts both hosts with the content of the programme and the answers of the model server.</summary>
     private static async Task<ProgrammeRig> StartAsync(params ModelStep[] replies)
     {
-        ProgrammeRig rig = await ProgrammeRig.StartAsync(adjust: values =>
-        {
-            values[ProgrammeSettings.PairsBudgetKey] = s_pairsBudget.ToString();
-            values[ProgrammeSettings.RunningOrderBudgetKey] = s_runningOrderBudget.ToString();
-        }).ConfigureAwait(false);
+        ProgrammeRig rig = await ProgrammeRig.StartAsync(
+            adjust: values =>
+            {
+                values[ProgrammeSettings.PairsBudgetKey] = s_pairsBudget.ToString();
+                values[ProgrammeSettings.RunningOrderBudgetKey] = s_runningOrderBudget.ToString();
+            },
+            writerHost: await WriterHostRig.StartAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await rig.SeedEverySegmentAsync().ConfigureAwait(false);
         await rig.StoreAsync(ProgrammeRig.Item("b", "Bridge gets lights")).ConfigureAwait(false);
         EpisodeRecord older = rig.Episode(2);
         await rig.SeedEpisodesAsync(rig.Episode(1), older with { PublishedAt = older.PublishedAt?.AddMinutes(-30) }).ConfigureAwait(false);
         rig.Enclosures.Script(NextEpisodePath, ClipAnswer.Bytes(GeneratedMp3.Build(25, "next")));
-        rig.Model.Script(replies);
+        rig.WriterHost.Model.Script(replies);
         return rig;
     }
 
@@ -256,7 +306,12 @@ public sealed class KillAndResumeTests
     /// executors handled; one result per segment and one gate result per item; and the programme has its running order and no
     /// record of its own.
     /// </summary>
-    private static async Task AssertResumedRunAsync(ProgrammeRig rig, int step, IReadOnlyList<string> executors, string[] expected)
+    /// <param name="rig">The rig of the last start.</param>
+    /// <param name="step">The superstep of the checkpoint.</param>
+    /// <param name="executors">The executors that handled a message.</param>
+    /// <param name="expected">The expected ones, in ordinal order.</param>
+    /// <param name="itemKeys">The keys of the news items, one character each.</param>
+    private static async Task AssertResumedRunAsync(ProgrammeRig rig, int step, IReadOnlyList<string> executors, string[] expected, string itemKeys = "ab")
     {
         rig.AssertResumed(step);
         Assert.Equal(expected, executors.Order(StringComparer.Ordinal));
@@ -266,7 +321,7 @@ public sealed class KillAndResumeTests
             summary!.Segments.Select(s => (s.Kind, s.Status)));
         Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith("A second ", StringComparison.Ordinal));
         Assert.Equal(
-            [("https://feed.example/a", GateVerdict.Pass), ("https://feed.example/b", GateVerdict.Pass)],
+            itemKeys.Select(key => ("https://feed.example/" + key, GateVerdict.Pass)),
             rig.Services.GetRequiredService<GateResultLog>().ReadLatest().Select(r => (r.ItemId, r.Verdict)));
         Assert.Equal([ProgrammeId], rig.Services.GetRequiredService<RunningOrderStore>().ProgrammeIds());
         Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));

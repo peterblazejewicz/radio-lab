@@ -76,6 +76,11 @@ public sealed class SpeechSettingsTests : IDisposable
     [InlineData(PublicBaseUrlKey, "not-a-url-value")]
     [InlineData(PublicBaseUrlKey, "ftp://speech.example:8080")]
     [InlineData(PublicBaseUrlKey, "http://speech.example:8080/radio")]
+    [InlineData(PublicBaseUrlKey, "http://speech.example:8080/?q=1")]
+    [InlineData(PublicBaseUrlKey, "http://speech.example:8080/#f")]
+    [InlineData(PublicBaseUrlKey, "http://user:placeholder@speech:8080/")]
+    [InlineData(PublicBaseUrlKey, "http://speech.example:8080/?")]
+    [InlineData(PublicBaseUrlKey, "http://speech.example:8080/#")]
     [InlineData(ModelDirKey, "relative-model-folder")]
     [InlineData(EspeakDataDirKey, "relative-data-folder")]
     [InlineData(SidKey, "-1")]
@@ -107,13 +112,20 @@ public sealed class SpeechSettingsTests : IDisposable
         Assert.DoesNotContain(value, ex.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A public base URL with a path ends the start-up run with exit code 78.</summary>
-    [Fact]
-    public async Task Start_PublicBaseUrlWithAPath_Exits78Async()
+    /// <summary>A public base URL with a path, a query, a fragment (also an empty one) or user information ends the start-up run with exit code 78.</summary>
+    /// <param name="value">The refused base URL.</param>
+    [Theory]
+    [InlineData("http://speech.example:8080/radio")]
+    [InlineData("http://speech.example:8080/?q=1")]
+    [InlineData("http://speech.example:8080/#f")]
+    [InlineData("http://user:placeholder@speech:8080/")]
+    [InlineData("http://speech.example:8080/?")]
+    [InlineData("http://speech.example:8080/#")]
+    public async Task Start_PublicBaseUrlWithMoreThanAnOrigin_Exits78Async(string value)
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
-        values[PublicBaseUrlKey] = "http://speech.example:8080/radio";
+        values[PublicBaseUrlKey] = value;
         WebApplication app = this.Build(values);
 
         // Act

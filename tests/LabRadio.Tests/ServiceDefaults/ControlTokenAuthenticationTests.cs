@@ -5,6 +5,7 @@ using System.Net;
 using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Tests.Support;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.TestHost;
 
 namespace LabRadio.Tests.ServiceDefaults;
@@ -106,6 +107,20 @@ public sealed class ControlTokenAuthenticationTests
         Assert.DoesNotContain(Wrong, log, StringComparison.Ordinal);
     }
 
+    /// <summary>The scheme brings no data protection, whose start-up would write a key file into the home folder of the account.</summary>
+    [Fact]
+    public async Task Services_ControlTokenOnly_HoldNoDataProtectionProviderAsync()
+    {
+        // Arrange
+        using Harness harness = await Harness.StartAsync().ConfigureAwait(true);
+
+        // Act
+        IDataProtectionProvider? provider = harness.Services.GetService<IDataProtectionProvider>();
+
+        // Assert
+        Assert.Null(provider);
+    }
+
     private sealed class Harness : IDisposable
     {
         private readonly WebApplication _app;
@@ -118,6 +133,8 @@ public sealed class ControlTokenAuthenticationTests
         }
 
         public ListLoggerProvider Logs { get; }
+
+        public IServiceProvider Services => this._app.Services;
 
         public int EndpointRuns => Volatile.Read(ref this._endpointRuns);
 

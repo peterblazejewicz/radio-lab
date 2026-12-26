@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.ServiceDefaults.Configuration;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace LabRadio.ServiceDefaults.Authentication;
 
@@ -22,8 +24,12 @@ public static class ControlTokenAuthenticationExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services
-            .AddAuthentication(ControlTokenAuthenticationHandler.SchemeName)
+        // Not AddAuthentication: it also adds data protection, which writes a key file into the home folder of the account at start-up.
+        // The handler needs the encoders and the clock that it would have added.
+        services.AddAuthenticationCore(options => options.DefaultScheme = ControlTokenAuthenticationHandler.SchemeName);
+        services.AddWebEncoders();
+        services.TryAddSingleton(TimeProvider.System);
+        new AuthenticationBuilder(services)
             .AddScheme<ControlTokenAuthenticationOptions, ControlTokenAuthenticationHandler>(ControlTokenAuthenticationHandler.SchemeName, _ => { });
         services.AddOptions<ControlTokenAuthenticationOptions>(ControlTokenAuthenticationHandler.SchemeName)
             .Configure<IConfiguration>((options, configuration) => options.ExpectedToken = configuration[HostSettings.ControlTokenKey]);

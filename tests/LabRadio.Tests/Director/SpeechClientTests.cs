@@ -219,6 +219,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(SpeechCallStatus.Error, result.Status);
+        Assert.Equal("a2a_InternalError", result.Detail);
         Assert.Single(this._server.Calls);
     }
 
@@ -351,7 +352,7 @@ public sealed class SpeechClientTests : IAsyncLifetime
         // Act
         TimeSpan[] timeouts =
         [
-            .. new[] { SpeechClient.HttpClientName, AudioDownloader.HttpClientName, FetchEtiquette.HttpClientName, FetchEtiquette.EnclosureHttpClientName, WriterAgent.HttpClientName }
+            .. new[] { SpeechClient.HttpClientName, AudioDownloader.HttpClientName, FetchEtiquette.HttpClientName, FetchEtiquette.EnclosureHttpClientName, WriterClient.HttpClientName }
                 .Select(name => factory.CreateClient(name).Timeout),
         ];
 

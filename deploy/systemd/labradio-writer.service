@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+# System unit (systemd 236 or later). Install in the system unit folder of the board that runs the writer host.
+# Replace <install-root> (readable by every user, outside home folders), <env-file> (untracked,
+# readable by root only) and <model-server-unit> (the unit of the model server).
+[Unit]
+Description=radio-lab writer agent host
+# Order only, no requirement: the listed LAN address must be there before the host binds it; the host also runs
+# while the model server is down, and reports it.
+After=network-online.target <model-server-unit>
+Wants=network-online.target <model-server-unit>
+
+[Service]
+ExecStart=<install-root>/writer/LabRadio.Writer.Host
+WorkingDirectory=<install-root>/writer
+EnvironmentFile=<env-file>
+# A user that exists only while the unit runs; it writes only to its state directory.
+DynamicUser=yes
+# The state root. The environment file does not set it: its value would win over this one.
+StateDirectory=labradio-writer
+Environment=LabRadio__StateRoot=%S/labradio-writer
+Restart=on-failure
+# The default start limit is 5 starts in 10 s; this delay keeps a host that crashes again and again below it.
+RestartSec=5
+# Exit code 78 (EX_CONFIG): a start-up check failed; a restart cannot fix it.
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=multi-user.target

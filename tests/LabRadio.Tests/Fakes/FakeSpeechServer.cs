@@ -39,6 +39,9 @@ internal enum SpeechStepKind
 
     /// <summary>Answer HTTP 200 with a body that is not JSON, so the A2A client cannot read the reply.</summary>
     NotJson,
+
+    /// <summary>Answer HTTP 500 with an A2A error whose message repeats the text and the <c>Authorization</c> header of the request.</summary>
+    EchoError,
 }
 
 /// <summary>One scripted behaviour of the fake speech agent.</summary>
@@ -60,6 +63,8 @@ internal sealed record SpeechStep(SpeechStepKind Kind, SpeechErrorCode ErrorCode
     public static SpeechStep SuccessWithRawSeconds(double seconds) => new(SpeechStepKind.RawSeconds, Seconds: seconds);
 
     public static SpeechStep NotJson { get; } = new(SpeechStepKind.NotJson);
+
+    public static SpeechStep EchoError { get; } = new(SpeechStepKind.EchoError);
 }
 
 /// <summary>What the fake <c>/audio/{id}</c> route sends.</summary>
@@ -393,12 +398,12 @@ internal sealed class FakeSpeechServer : IDisposable
                     string rawId = server.Store(request.Payload.Text, samples: 12000);
                     return SpeechEnvelopeCodec.Serialize(new SpeechEnvelope(SpeechEnvelope.SpeakOp, SpeechEnvelope.CurrentVersion, request.IdempotencyKey, Result: new SpeakResult(rawId, step.Seconds)));
                 case SpeechStepKind.NotJson:
-                    // The response is complete before the A2A server writes its own reply, so the client reads only this body.
-                    HttpResponse response = accessor.HttpContext!.Response;
-                    response.StatusCode = StatusCodes.Status200OK;
-                    response.ContentType = "application/json";
-                    await response.WriteAsync("not json", cancellationToken).ConfigureAwait(false);
-                    await response.CompleteAsync().ConfigureAwait(false);
+                    await this.AnswerAsync(StatusCodes.Status200OK, "not json", cancellationToken).ConfigureAwait(false);
+                    break;
+                case SpeechStepKind.EchoError:
+                    string echo = $"{request.Payload.Text} {accessor.HttpContext!.Request.Headers.Authorization}";
+                    string body = JsonSerializer.Serialize(new { error = new { code = StatusCodes.Status500InternalServerError, message = echo } });
+                    await this.AnswerAsync(StatusCodes.Status500InternalServerError, body, cancellationToken).ConfigureAwait(false);
                     break;
                 default:
                     break;
@@ -406,6 +411,16 @@ internal sealed class FakeSpeechServer : IDisposable
 
             string id = server.Store(request.Payload.Text, samples: 12000);
             return SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Success(request.IdempotencyKey, id, server.Seconds));
+        }
+
+        /// <summary>Completes the response before the A2A server writes its own reply, so the client reads only this body.</summary>
+        private async Task AnswerAsync(int statusCode, string body, CancellationToken cancellationToken)
+        {
+            HttpResponse response = accessor.HttpContext!.Response;
+            response.StatusCode = statusCode;
+            response.ContentType = "application/json";
+            await response.WriteAsync(body, cancellationToken).ConfigureAwait(false);
+            await response.CompleteAsync().ConfigureAwait(false);
         }
 
         /// <summary>Waits until the request is aborted or the agent call is cancelled; ends with <see cref="OperationCanceledException"/>.</summary>

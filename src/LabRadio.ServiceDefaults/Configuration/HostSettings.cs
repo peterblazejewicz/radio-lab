@@ -7,7 +7,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace LabRadio.ServiceDefaults.Configuration;
 
-/// <summary>The settings both hosts share. Failures name the key, never the value.</summary>
+/// <summary>The settings all hosts share. Failures name the key, never the value.</summary>
 public sealed class HostSettings
 {
     /// <summary>Configuration key of the control token.</summary>
@@ -18,6 +18,9 @@ public sealed class HostSettings
 
     /// <summary>Configuration key of the optional bind address.</summary>
     public const string BindAddressKey = "LabRadio:BindAddress";
+
+    /// <summary>Configuration key of the base URL in the agent card; only a host that serves a card reads it, in its own settings.</summary>
+    public const string PublicBaseUrlKey = "LabRadio:PublicBaseUrl";
 
     /// <summary>Configuration key of the state root folder.</summary>
     public const string StateRootKey = "LabRadio:StateRoot";
@@ -93,7 +96,7 @@ public sealed class HostSettings
         }
         else
         {
-            failures.Add($"{BindAddressKey} is not a loopback IP address (only loopback is allowed in M0).");
+            failures.Add($"{BindAddressKey} is not a loopback IP address.");
         }
 
         if (configuration.GetSection(KestrelEndpointsKey).GetChildren().Any())

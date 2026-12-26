@@ -37,16 +37,6 @@ public sealed class TelemetryLogScopeTests : IDisposable
 
         // Assert
         LogRecord record = Assert.Single(exported, r => r.FormattedMessage == Message || r.Body == Message);
-        List<KeyValuePair<string, object?>> scope = [];
-        record.ForEachScope(
-            (s, list) =>
-            {
-                foreach (KeyValuePair<string, object?> item in s)
-                {
-                    list.Add(item);
-                }
-            },
-            scope);
-        Assert.Contains(new KeyValuePair<string, object?>(ProgrammeIdAttribute, "2026-12-15"), scope);
+        Assert.Contains(new KeyValuePair<string, object?>(ProgrammeIdAttribute, "2026-12-15"), LogScopes.AttributesOf(record));
     }
 }

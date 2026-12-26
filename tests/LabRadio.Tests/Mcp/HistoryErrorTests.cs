@@ -12,7 +12,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.Mcp;
 
 /// <summary>
-/// The fixed error codes of <c>history</c>: each error reply is <c>{"schema_version":2,"error":"&lt;code&gt;"}</c> and holds no record
+/// The fixed error codes of <c>history</c>: each error reply is <c>{"schema_version":3,"error":"&lt;code&gt;"}</c> and holds no record
 /// (the page size maximum of the test configuration is 100).
 /// </summary>
 public sealed class HistoryErrorTests
@@ -173,7 +173,7 @@ public sealed class HistoryErrorTests
     private static void AssertError(McpReply reply, string code)
     {
         Assert.True(reply.IsError);
-        Assert.Equal("{\"schema_version\":2,\"error\":\"" + code + "\"}", reply.Structured!.Value.GetRawText());
+        Assert.Equal("{\"schema_version\":3,\"error\":\"" + code + "\"}", reply.Structured!.Value.GetRawText());
     }
 
     private static Dictionary<string, object?> Args(params (string Name, object? Value)[] arguments) =>

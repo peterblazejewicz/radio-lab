@@ -1,8 +1,6 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using A2A;
 using LabRadio.Contracts;
@@ -43,9 +41,6 @@ internal sealed class SpeechClient
     /// <summary>The failure detail of a reply whose seconds are above the segment limit.</summary>
     private const string InvalidSecondsDetail = "invalid_seconds";
 
-    /// <summary>The failure detail of a reply that does not parse, is not a valid A2A reply, fails validation or does not echo the idempotency key.</summary>
-    private const string InvalidReplyDetail = "invalid_reply";
-
     private readonly AIAgent _agent;
     private readonly DirectorSettings _settings;
     private readonly TimeProvider _time;
@@ -64,7 +59,7 @@ internal sealed class SpeechClient
 
         // No card fetch: the interface URL comes from configuration.
         A2AAgent a2a = new(new A2AHttpJsonClient(new Uri(this._settings.SpeechBaseUrl, SpeechEnvelope.AgentPath), http));
-        this._agent = a2a.AsBuilder().UseOpenTelemetry().Build();
+        this._agent = a2a.WithCallTelemetry();
     }
 
     /// <summary>Asks the speech agent to render a text.</summary>
@@ -73,7 +68,7 @@ internal sealed class SpeechClient
     /// <returns>The outcome; while the caller's token is not cancelled, transport faults and agent failures are results, not exceptions.</returns>
     public async Task<SpeechCallResult> SpeakAsync(string text, CancellationToken cancellationToken)
     {
-        string key = BuildKey(text);
+        string key = AgentCalls.NewKey(SpeechEnvelope.SpeakOp, text);
         ChatMessage message = new(ChatRole.User, SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Request(key, text)));
         AgentRunOptions options = new()
         {
@@ -98,7 +93,9 @@ internal sealed class SpeechClient
             }
             catch (A2AException ex)
             {
-                return new SpeechCallResult(SpeechCallStatus.Error, Detail: "a2a_" + ex.ErrorCode);
+                string detail = AgentCalls.FailureOf(ex);
+                this._logger.LogError("Speech call failed ({Failure}); counted as a failed speak.", detail);
+                return new SpeechCallResult(SpeechCallStatus.Error, Detail: detail);
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException)
             {
@@ -113,24 +110,18 @@ internal sealed class SpeechClient
             {
                 // A reply that does not parse or is not a valid A2A reply is not retried; any other fault keeps its type name, so a
                 // director bug stays visible in the log and the segment reason.
-                string detail = ex is JsonException or NotSupportedException or InvalidOperationException ? InvalidReplyDetail : ex.GetType().Name;
+                string detail = ex is JsonException or NotSupportedException or InvalidOperationException ? AgentCalls.InvalidReply : ex.GetType().Name;
                 this._logger.LogError("Speech call failed ({Failure}); counted as a failed speak.", ex.GetType().Name);
                 return new SpeechCallResult(SpeechCallStatus.Error, Detail: detail);
             }
         }
     }
 
-    private static string BuildKey(string text)
-    {
-        string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-        return $"{SpeechEnvelope.SpeakOp}:{hash}:{Guid.NewGuid():N}";
-    }
-
     private SpeechCallResult Interpret(string json, string key)
     {
         if (!SpeechEnvelopeCodec.TryParseReply(json, out SpeechEnvelope? reply) || reply.IdempotencyKey != key)
         {
-            return new SpeechCallResult(SpeechCallStatus.Error, Detail: InvalidReplyDetail);
+            return new SpeechCallResult(SpeechCallStatus.Error, Detail: AgentCalls.InvalidReply);
         }
 
         if (reply.Result is not { } result)

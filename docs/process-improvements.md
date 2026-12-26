@@ -55,17 +55,17 @@ is built: both tools change often.
 
 At each milestone exit, add a "Process" table at the end of the exit record in
 `docs/experiments/`. M0 to M3 were recounted at the M4 exit (2026-12-23) with these
-definitions; the escaped defects of M1, M3 and M4 were updated at the M5 exit (2026-12-25). The table
-below replaces the figures of the earlier exit records. Task counts are
-the task lines of `tasks.md` in its first commit and at the milestone tag (M4 and M5: at the
+definitions; the escaped defects of M1, M3 and M4 were updated at the M5 exit (2026-12-25), those of M0
+at the M6 exit (2026-12-26). The table below replaces the figures of the earlier exit records. Task counts are
+the task lines of `tasks.md` in its first commit and at the milestone tag (M4 to M6: at the
 exit commit). The numbers show a trend, not a pass or fail. M0 built the scaffold and is not
 comparable.
 
-| Measure | Definition | M0 | M1 | M2 | M3 | M4 | M5 |
-|---|---|---|---|---|---|---|---|
-| Late-task share | (final tasks − tasks in the first committed `tasks.md`) ÷ final tasks | 61/128 | 54/307 | 22/218 | 6/190 | 1/128 | 21/151 |
-| Escaped defects | Defects in committed code first found by an exit check, on a board or in a later milestone; counted on the milestone that built them, with the milestone that found them in brackets | 5: speaker fallback, restart loop, build paths in traces, units not enabled, written forms (all M0) | 6: clock sync (M2), playout idle gap (M2, by the scan test); speech fault, late failure after cancel, future publication time (M4); slow restart with a long history (M5) | 0 | 2 in code: link failure without sink probe (M4), enclosure URL that is never sent (after the M4 exit); 1 spec gap found by the workstation check | 2: mute kept after a refused programme, mute lost at a restart (M5) | 0 in M5 code found by an exit check |
-| Sessions against plan | From the exit record | not recorded | 4 | 3 (plan 2) | 4 (plan 2) | 2 (plan 3) | 2 (plan 2) |
+| Measure | Definition | M0 | M1 | M2 | M3 | M4 | M5 | M6 |
+|---|---|---|---|---|---|---|---|---|
+| Late-task share | (final tasks − tasks in the first committed `tasks.md`) ÷ final tasks | 61/128 | 54/307 | 22/218 | 6/190 | 1/128 | 21/151 | 4/60 |
+| Escaped defects | Defects in committed code first found by an exit check, on a board or in a later milestone; counted on the milestone that built them, with the milestone that found them in brackets | 8: speaker fallback, restart loop, build paths in traces, units not enabled, written forms (all M0); malformed JSON in the `speak` parser, text of a failed call in a span, redirects of calls to the speech host (M6) | 6: clock sync (M2), playout idle gap (M2, by the scan test); speech fault, late failure after cancel, future publication time (M4); slow restart with a long history (M5) | 0 | 2 in code: link failure without sink probe (M4), enclosure URL that is never sent (after the M4 exit); 1 spec gap found by the workstation check | 2: mute kept after a refused programme, mute lost at a restart (M5) | 0 in M5 code found by an exit check | 0 in M6 code found by an exit check |
+| Sessions against plan | From the exit record | not recorded | 4 | 3 (plan 2) | 4 (plan 2) | 2 (plan 3) | 2 (plan 2) | 2 (plan 2) |
 
 - A count of blocked commits or pushes is not used: it rises when a gate is added, so it
   measures the gate, not the process.

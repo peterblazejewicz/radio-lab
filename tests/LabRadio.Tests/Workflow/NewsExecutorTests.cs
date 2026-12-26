@@ -8,9 +8,12 @@ using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
-using LabRadio.Director.Host.Writer;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using LabRadio.Writer.Host.Configuration;
+using LabRadio.Writer.Host.Model;
+using LabRadio.Writer.Host.Replay;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.Workflow;
 
@@ -18,6 +21,10 @@ namespace LabRadio.Tests.Workflow;
 public sealed class NewsExecutorTests
 {
     private const string NewsExecutorId = "news";
+
+    /// <summary>The replay key of <c>Title: Hall opens</c>.</summary>
+    private const string HallKey = "7a97c5106116e30151bca9ca4786ac89c1339b210f46d62e188a9a7a42a172d2";
+
     private const string LoaderId = "last-good-bulletin";
     private const string DateLineText = "Here is the news from Japan of Tuesday, December fifteenth.";
     private const string AttributionText = "From The Mainichi.";
@@ -402,7 +409,7 @@ public sealed class NewsExecutorTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
         {
             values[ProgrammeSettings.NewsBudgetKey] = "00:00:30";
-            values[WriterSettings.HealthWaitKey] = "00:00:10";
+            values[WriterClientSettings.HealthWaitKey] = "00:00:10";
         });
         rig.Model.Script(ModelStep.Hang, ModelStep.Hang, ModelStep.Hang);
 
@@ -429,7 +436,7 @@ public sealed class NewsExecutorTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
         {
             values[ProgrammeSettings.NewsBudgetKey] = "00:00:30";
-            values[WriterSettings.HealthWaitKey] = "00:00:10";
+            values[WriterClientSettings.HealthWaitKey] = "00:00:10";
         });
         rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Hang);
 
@@ -486,26 +493,65 @@ public sealed class NewsExecutorTests
         Assert.Equal(["https://feed.example/a"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
     }
 
-    /// <summary>
-    /// In <c>live</c> mode a corpus write that fails is fatal to the segment, as a gate-result write is: one writer call,
-    /// no news item, reason <c>executor_failed</c>.
-    /// </summary>
+    /// <summary>A corpus that the writer host cannot write costs the record only: one model call, the item is in the bulletin, one line of each host says that it is not recorded.</summary>
     [Fact]
-    public async Task HandleAsync_ReplayCorpusNotWritable_EndsExecutorFailedAsync()
+    public async Task HandleAsync_ReplayCorpusNotWritable_EndsReadyWithTheItemAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
-        Directory.CreateDirectory(new StateRootPaths(rig.Host.StateRoot).WriterReplay);
-        rig.Model.Script(ModelStep.Reply("The hall opens."));
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(writerHost: await WriterHostRig.StartAsync());
+        Directory.CreateDirectory(rig.WriterHost.CorpusPath);
+        rig.WriterHost.Model.Script(ModelStep.Reply("The hall opens."));
 
         // Act
         SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
 
         // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal(["The hall opens."], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).Select(e => e.DisplayText));
+        Assert.Single(rig.WriterHost.Model.Requests);
+        Assert.Single(rig.WriterHost.Logs.Messages, m => m.StartsWith("The reply is not recorded: the corpus cannot be written (", StringComparison.Ordinal));
+        Assert.Single(rig.Host.Logs.Messages, m => m.EndsWith("source model, recorded False.", StringComparison.Ordinal));
+    }
+
+    /// <summary>With a writer host in <c>replay</c> mode the news executor waits for no model server, and a recorded item needs none.</summary>
+    [Fact]
+    public async Task HandleAsync_ReplayMode_WaitsForNoHealthCheckAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(writerHost: await WriterHostRig.StartAsync(ModelSettings.ReplayMode));
+        ReplayRecord record = new(HallKey, WriterPrompt.Sha256, "Title: Hall opens", "The hall opens.", null, "stop", "test-model.gguf", ProgrammeRig.Now);
+        await new ReplayCorpus(rig.WriterHost.StateRoot, NullLogger<ReplayCorpus>.Instance).AppendAsync(record, TestContext.Current.CancellationToken);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal(["The hall opens."], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).Select(e => e.DisplayText));
+        Assert.Empty(rig.WriterHost.Model.HealthRequests);
+        Assert.Empty(rig.WriterHost.Model.Requests);
+    }
+
+    /// <summary>With a writer host in <c>replay</c> mode an item with no record is dropped; it never falls back to a live call.</summary>
+    [Fact]
+    public async Task HandleAsync_ReplayModeKeyWithNoRecord_DropsTheItemWithNoLiveCallAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(writerHost: await WriterHostRig.StartAsync(ModelSettings.ReplayMode));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId)
+            .HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
         Assert.Equal(SegmentStatus.Omitted, result.Status);
-        Assert.Equal(SegmentReason.ExecutorFailed, result.Reason);
-        Assert.DoesNotContain(result.Entries, e => e.Kind == EntryKind.NewsItem);
-        Assert.Single(rig.Model.Requests);
+        Assert.Equal(SegmentReason.AllItemsDropped, result.Reason);
+        Assert.Empty(result.Entries);
+        Assert.Contains("Item https://feed.example/a dropped: writer error replay_miss.", rig.Host.Logs.Messages);
+        Assert.Empty(rig.WriterHost.Model.Requests);
+        Assert.Empty(rig.WriterHost.Model.HealthRequests);
+        Assert.False(File.Exists(rig.WriterHost.CorpusPath));
     }
 
     /// <summary>A gate-result write that fails is fatal to the segment: one writer call, no news item, reason <c>executor_failed</c>.</summary>
@@ -527,13 +573,16 @@ public sealed class NewsExecutorTests
         Assert.Single(rig.Model.Requests);
     }
 
-    /// <summary>nippon.com items reach the writer as their titles only, through the frozen title-only prompt; no lead is sent.</summary>
+    /// <summary>
+    /// nippon.com items reach the writer host as their titles only, and the model server through the frozen title-only prompt of the
+    /// writer host; no lead is sent.
+    /// </summary>
     [Fact]
     public async Task HandleAsync_NipponItems_SendsTitlesOnlyThroughTheFrozenPromptAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
-        rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The dock opens."));
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(writerHost: await WriterHostRig.StartAsync());
+        rig.WriterHost.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The dock opens."));
         FeedItem[] items = [ProgrammeRig.NipponItem("a", "Hall opens", "A lead about the hall."), ProgrammeRig.NipponItem("b", "Dock opens", "A lead about the dock.")];
         string instructions = WriterPrompt.LoadEmbedded().Instructions;
 
@@ -544,8 +593,8 @@ public sealed class NewsExecutorTests
         Assert.Equal(SegmentStatus.Ready, result.Status);
         Assert.Equal(
             [("system", instructions), ("user", "Title: Hall opens"), ("system", instructions), ("user", "Title: Dock opens")],
-            rig.Model.Requests.SelectMany(r => Messages(r.Body)));
-        Assert.All(rig.Model.Requests, r => Assert.DoesNotContain("A lead about", r.Body, StringComparison.Ordinal));
+            rig.WriterHost.Model.Requests.SelectMany(r => Messages(r.Body)));
+        Assert.All(rig.WriterHost.Model.Requests, r => Assert.DoesNotContain("A lead about", r.Body, StringComparison.Ordinal));
     }
 
     /// <summary>A nippon.com bulletin opens with the date line of its programme and the attribution of its feed, not of the first feed.</summary>
