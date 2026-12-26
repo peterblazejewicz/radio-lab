@@ -160,7 +160,7 @@ public sealed class QuestionLeakTests
     public async Task Search_SessionFailsBeforeItsRequest_FindsNoLeakAsync()
     {
         // Arrange
-        using SearchedRun run = await SearchedRun.StartAsync(QuestionTestWorkflows.FailsBeforeRequest);
+        using SearchedRun run = await SearchedRun.StartAsync(() => QuestionTestWorkflows.FailsBeforeRequest());
 
         // Act
         HttpStatusCode status = await run.PostAskAsync();

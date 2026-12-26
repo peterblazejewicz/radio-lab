@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Net;
 using LabRadio.Director.Host.Questions;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -116,6 +117,22 @@ public sealed class QuestionFailureTests
         Assert.Equal(QuestionFailed, reply);
         Assert.Equal("failed (TimeoutException)", end);
         Assert.Equal([$"Question {id} ended: failed (TimeoutException)"], rig.Errors);
+    }
+
+    /// <summary>The caller of a start that fails gets its reply also when the error line of the session cannot be written.</summary>
+    [Fact]
+    public async Task PostAsk_ErrorLineOfTheStartCannotBeWritten_Gives500Async()
+    {
+        // Arrange
+        using ThrowingLoggerProvider throwing = new("Question session ");
+        using QuestionRig rig = await QuestionRig.StartAsync(() => QuestionTestWorkflows.FailsBeforeRequest(), builder => builder.Logging.AddProvider(throwing));
+
+        // Act
+        using HttpResponseMessage response = await rig.Host.PostAsync("/control/ask");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
     /// <summary>A failure that comes only as a wrapper, from no executor, is logged with the type of the exception inside it.</summary>

@@ -37,10 +37,19 @@ internal static class QuestionTestWorkflows
     }
 
     /// <summary>A first executor that fails, so the port behind it never gets the question.</summary>
+    /// <param name="hold">The hold of the executor before it fails; null for no wait.</param>
     /// <returns>The workflow.</returns>
-    public static Microsoft.Agents.AI.Workflows.Workflow FailsBeforeRequest()
+    public static Microsoft.Agents.AI.Workflows.Workflow FailsBeforeRequest(WorkflowHold? hold = null)
     {
-        Func<Question, Question> fail = _ => throw new InvalidOperationException(FailureText);
+        Func<Question, CancellationToken, ValueTask<Question>> fail = async (_, cancellationToken) =>
+        {
+            if (hold is not null)
+            {
+                await hold.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            throw new InvalidOperationException(FailureText);
+        };
         ExecutorBinding start = fail.BindAsExecutor(StartId);
         return new WorkflowBuilder(start).AddEdge(start, Port()).WithOpenTelemetry().Build();
     }

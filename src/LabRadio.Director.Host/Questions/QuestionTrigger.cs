@@ -39,6 +39,11 @@ internal static class QuestionTrigger
         try
         {
             AskResult result = await questions.AskAsync().ConfigureAwait(false);
+            if (result.Outcome == AskOutcome.Stopping)
+            {
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+
             if (result.Outcome == AskOutcome.TooManyOpen)
             {
                 return Reply(StatusCodes.Status409Conflict, TooManyOpenOutcome);
