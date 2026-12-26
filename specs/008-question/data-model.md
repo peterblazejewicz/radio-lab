@@ -32,7 +32,7 @@ Closed list: the last 64 of {question id, end}, the oldest leaves first.
 starting --request seen--> open --answer in time--> answered --output--> ended, 1 line
    |                        |---sweep, expired----> expired  --output--> ended, 1 line
    |                        '---send throws-------> failed   --cancelled-> ended, 1 error line
-   |                                                answered / expired --error, no output--> failed, 1 error line
+   |                                                answered / expired --error or no output--> failed, 1 error line
    |                        open --session fails--> failed   ----------> ended, 1 error line
    '--fails, or ends with no request--> removed, 1 error line, status 500
 host stop: starting, open --> removed, counted in the stop line; answered, expired, failed with no end yet --> their line at the stop

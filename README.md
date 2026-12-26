@@ -40,7 +40,7 @@ Milestones M0–M7 are built: the director board prepares and airs the daily pro
 - [docs/research/lab-radio-research.md](docs/research/lab-radio-research.md) — research
 - [docs/ideas/after-v1.md](docs/ideas/after-v1.md) — parked features
 - [docs/grounding/](docs/grounding/) — newsroom role view
-- [docs/experiments/](docs/experiments/) — gate records (G1–G4) and milestone exit records (M0–M6)
+- [docs/experiments/](docs/experiments/) — gate records (G1–G4) and milestone exit records (M0–M7)
 - [AGENTS.md](AGENTS.md) — workflow, writing, licence and privacy rules
 
 ## Set-up

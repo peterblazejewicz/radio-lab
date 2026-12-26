@@ -24,8 +24,8 @@ packages, Windows workstation, loopback; on a newer .NET runtime than the produc
 - **Read (MAF)**: a response is only queued by `SendResponseAsync`; a second response to one request ends the session with an error;
   after an error a further send is silent; the event stream waits at an open request and ends when the workflow has nothing to do;
   after the output the session lives until it is disposed; disposal cancels an executor that runs, also while a request is open.
-- **Decision**: the host starts one watch task per session. It reads the events to the first of: the output (the end is known), an
-  error event, the end of the stream, a cancellation. Then it disposes the run and settles the record under the lock. A send that
+- **Decision**: the host starts one watch task per session. It reads the events to the first of: the output (the end is known,
+  unless the release then fails), an error event, the end of the stream, a cancellation. Then it disposes the run and settles the record under the lock. A send that
   throws leaves the request open in the session, so it also cancels that session: the watch ends, the run is released and the
   error line is written at once. A stream that ends with no request is a session that failed before its request.
 - **No time limit on the start**: the first executor is the port itself, which does no I/O and waits for nothing, so a session

@@ -148,10 +148,10 @@ specification names it, and nothing in the later phases depends on it (research.
 
 ## Phase 7: Board and exit record
 
-- [ ] T049 Board check (stop): quickstart §3, the two settings and then the update of the director board; the present build, unit file and environment file are kept for a rollback
-- [ ] T050 Board check (stop): quickstart §4, SC-009: one question answered over MCP, one expired, the next programme reaches its sign-off
-- [ ] T051 Exit record `docs/experiments/<UTC date>-m7-exit.md` with the results, the carried bugs and topics (slug, severity, reason) and the process table (sessions against the plan of 1, range 1–2; late-task share; escaped defects); the M7 column of `docs/process-improvements.md`; the range of the exit records in `README.md` (SC-011)
-- [ ] T052 Delivery gate, review gate and commit of the exit record (as T005 to T007)
+- [X] T049 Board check (stop): quickstart §3, the two settings and then the update of the director board; the present build, unit file and environment file are kept for a rollback
+- [X] T050 Board check (stop): quickstart §4, SC-009: one question answered over MCP, one expired, the next programme reaches its sign-off
+- [X] T051 Exit record `docs/experiments/<UTC date>-m7-exit.md` with the results, the carried bugs and topics (slug, severity, reason) and the process table (sessions against the plan of 1, range 1–2; late-task share; escaped defects); the M7 column of `docs/process-improvements.md`; the range of the exit records in `README.md` (SC-011)
+- [X] T052 Delivery gate, review gate and commit of the exit record (as T005 to T007)
 
 ---
 
@@ -183,3 +183,7 @@ own. A cut of scope is decided separately.
 - [X] T055 Keep the sweeps and the host running when the error line of a sweep cannot be written, in `src/LabRadio.Director.Host/Questions/QuestionSweeper.cs`, test first in `tests/LabRadio.Tests/Questions/QuestionSweepTests.cs`, per FR-007 and plan: research R4 (partial)
 - [X] T056 Declare the check of the loopback address once, in `src/LabRadio.Director.Host/Programme/DevelopmentTrigger.cs`, and use it in `src/LabRadio.Director.Host/Questions/QuestionTrigger.cs`, per Constitution: Literals and constants (contradicts)
 - [X] T057 Correct the update step of `deploy/README.md` section 13: copy only the director build, per spec Assumptions: only the director board changes, and plan (contradicts)
+
+## Phase 9: Convergence
+
+- [X] T058 Correct the states in `specs/008-question/data-model.md` and the watch in R2 of `specs/008-question/research.md`: an answered or expired question also becomes failed when its session gives its output and then fails in its release, per FR-005 (contradicts)
