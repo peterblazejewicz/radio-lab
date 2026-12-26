@@ -52,6 +52,25 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         Assert.Equal(1, this._server.AudioRequests);
     }
 
+    /// <summary>The director's own client does not follow a redirect: no request reaches the other address, and both attempts fail.</summary>
+    [Fact]
+    public async Task Download_Redirect_SendsNothingToOtherAddressAsync()
+    {
+        // Arrange
+        string id = this._server.Seed("redirected");
+        using FakeModelServer other = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        this._server.RedirectTo = new Uri(other.BaseUrl, "health");
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, new FakeAudioPlayer());
+
+        // Act
+        string? path = await host.Services.GetRequiredService<AudioDownloader>().DownloadAsync(id, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Null(path);
+        Assert.Equal(2, this._server.Redirects);
+        Assert.Empty(other.HealthRequests);
+    }
+
     /// <summary>An existing final file skips the download.</summary>
     [Fact]
     public async Task Download_ExistingFinalFile_SkipsDownloadAsync()

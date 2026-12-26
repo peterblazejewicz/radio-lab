@@ -53,6 +53,25 @@ public sealed class SpeechClientTests : IAsyncLifetime
         Assert.Equal("1", call.MetadataVersion);
     }
 
+    /// <summary>The director's own client does not follow a redirect: no request reaches the other address, and the call fails with no retry.</summary>
+    [Fact]
+    public async Task SpeakAsync_Redirect_SendsNothingToOtherAddressAsync()
+    {
+        // Arrange
+        using FakeModelServer other = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        this._server.RedirectTo = new Uri(other.BaseUrl, "v1/chat/completions");
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, new FakeAudioPlayer());
+
+        // Act
+        SpeechCallResult result = await host.Services.GetRequiredService<SpeechClient>().SpeakAsync(Text, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SpeechCallStatus.Error, result.Status);
+        Assert.Equal("a2a_InternalError", result.Detail);
+        Assert.Equal(1, this._server.Redirects);
+        Assert.Empty(other.Requests);
+    }
+
     /// <summary>A reply whose seconds are 0 or less is an invalid reply, after one call and no retry.</summary>
     [Theory]
     [InlineData(0)]

@@ -117,13 +117,13 @@ internal static class DirectorApp
         {
             http.Timeout = Timeout.InfiniteTimeSpan;
             http.DefaultRequestHeaders.Authorization = Bearer(sp);
-        });
+        }).ConfigureNoRedirect();
         services.AddHttpClient(AudioDownloader.HttpClientName, (sp, http) =>
         {
             http.BaseAddress = sp.GetRequiredService<IOptions<DirectorSettings>>().Value.SpeechBaseUrl;
             http.Timeout = Timeout.InfiniteTimeSpan;
             http.DefaultRequestHeaders.Authorization = Bearer(sp);
-        }).AddTypedClient((http, sp) => new AudioDownloader(
+        }).ConfigureNoRedirect().AddTypedClient((http, sp) => new AudioDownloader(
             http,
             sp.GetRequiredService<StateRootPaths>().Audio,
             sp.GetRequiredService<IOptions<DirectorSettings>>().Value.DownloadTimeout,

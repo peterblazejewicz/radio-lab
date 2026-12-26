@@ -131,6 +131,25 @@ public sealed class SpeechReadinessTests
         Assert.Equal(1, rig.Speech.CardRequests);
     }
 
+    /// <summary>A redirect of the card route is not followed: not ready, and no request reaches the other address, which would answer 200.</summary>
+    [Fact]
+    public async Task CheckAsync_Redirect_SendsNothingToOtherAddressAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        using FakeModelServer other = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        rig.Speech.RedirectTo = new Uri(other.BaseUrl, "health");
+        SpeechReadiness readiness = rig.Services.GetRequiredService<SpeechReadiness>();
+
+        // Act
+        SpeechHealth health = await readiness.CheckAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SpeechHealth.NotReady, health);
+        Assert.Equal(1, rig.Speech.Redirects);
+        Assert.Empty(other.HealthRequests);
+    }
+
     /// <summary>A speech host that does not listen gives unreachable, not an exception.</summary>
     [Fact]
     public async Task CheckAsync_SpeechHostDown_GivesUnreachableAsync()
