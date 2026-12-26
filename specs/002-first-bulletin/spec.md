@@ -478,8 +478,8 @@ Speech and audio:
 
 - **FR-018**: The news executor MUST voice each passing item with `speak`, one call at a time,
   and MUST download the audio into the director's state root under the rules of lab-radio §5.2
-  (temporary file, checks, rename; one retry of the download on a transport error or timeout,
-  never a second `speak`); an item whose `speak` or download fails drops. A `speak` reply whose
+  (temporary file, checks, rename; one retry of the download after any failure, never a second
+  `speak`); an item whose `speak` or download fails drops. A `speak` reply whose
   `seconds` is 0 or less, or above the configured segment limit (a required setting, range
   1–600 s), MUST count as a failed `speak`; for the date line,
   attribution, ident and sign-off it counts as not rendered.

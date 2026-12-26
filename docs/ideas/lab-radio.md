@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 2.9.25 |
+| Version | 2.9.26 |
 | Date | 2026-12-26 |
 | Status | The single decision document. Input to the specification, with the research document. Pre-specification gates: G1, G2, G3 and G4 passed; G3 (20-lead writer measurement) passed with form T at its counted run on 2026-12-17 (section 9.1) |
 | Research | [lab-radio-research.md](../research/lab-radio-research.md) |
@@ -214,7 +214,7 @@ flowchart LR
 **Contract rules.**
 
 - Every A2A call carries an envelope: `op`, `version`, `idempotency_key`, `payload`. Replies carry `result` or a typed `error`. `op` and `version` travel as A2A metadata on requests only; replies carry them in the envelope (G4: reply metadata does not arrive).
-- Audio returns as an `id`, not as bytes: the director builds the route `<speech base URL>/audio/<id>` from its own configuration, so no URL from a reply is followed and the bearer token goes only to the configured host; the route needs the bearer token. The calling executor (the news executor, the pairs executor or `RunningOrderExecutor`) downloads it into the director's state root right after `speak` returns, stored by `id` (the content hash) and skipped if the file is already there; the download goes to `<id>.part` and is renamed only after status 200, a size equal to `Content-Length` and a RIFF size equal to the file size; only the final name counts as already there, and `.part` files are deleted at start-up. The GET has its own configured timeout and one retry (transport error or timeout) inside the branch budget and never triggers a second `speak`; after that the item drops like a failed `speak` call. The podcast enclosure uses the same temp file and rename, with the size cap and no retry (once per URL); a failure omits the podcast. Playout and the LAN page read audio only from the director's state root; no host reads another host's state root by path.
+- Audio returns as an `id`, not as bytes: the director builds the route `<speech base URL>/audio/<id>` from its own configuration, so no URL from a reply is followed and the bearer token goes only to the configured host; the route needs the bearer token. The calling executor (the news executor, the pairs executor or `RunningOrderExecutor`) downloads it into the director's state root right after `speak` returns, stored by `id` (the content hash) and skipped if the file is already there; the download goes to `<id>.part` and is renamed only after status 200, a size equal to `Content-Length` and a RIFF size equal to the file size; only the final name counts as already there, and `.part` files are deleted at start-up. The GET has its own configured timeout and one retry after any failure, a refused reply too, inside the branch budget and never triggers a second `speak`; after that the item drops like a failed `speak` call. The podcast enclosure uses the same temp file and rename, with the size cap and no retry (once per URL); a failure omits the podcast. Playout and the LAN page read audio only from the director's state root; no host reads another host's state root by path.
 - Every operation is idempotent by key, because a checkpoint resume can run a step again.
 - Calls stay short. MAF's A2A server is message-only; task support is postponed upstream.
 
@@ -398,6 +398,7 @@ After-v1 items are in [after-v1.md](after-v1.md). This list gives the cuts that 
 
 ## 13. Changelog
 
+- 2.9.26 (2026-12-26): §5.2: the one retry of an audio download follows any failure, a refused reply too (decided 2026-12-26). The request is a read by content hash on loopback, and without the second request one refused reply can cost the bulletin or all English of the pairs. The writer and `speak` calls keep their narrower rule (§3.5).
 - 2.9.25 (2026-12-26): M7 specification answers (decided 2026-12-26). §3.5 "Human input": a control route starts the stub question. §5.3: the record holds the start of the lifetime on the monotonic clock instead of `expires_at`, and the time of asking; the closed ids keep how a question ended, `failed` among the ends; at most 8 questions at once.
 - 2.9.24 (2026-12-26): the result of the second GPU memory measurement (M6 exit).
 - 2.9.23 (2026-12-25): §3.5 "Package pinning": M6 does not use card discovery (decided 2026-12-25): the writer client, too, takes its interface URL from the configuration.
