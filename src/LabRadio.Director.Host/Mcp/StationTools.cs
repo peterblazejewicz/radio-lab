@@ -41,7 +41,7 @@ internal sealed class StationTools(
     private const string UnmuteTool = "unmute";
 
     /// <summary>The log outcome of a read tool that replied.</summary>
-    private const string ReadOutcome = "ok";
+    public const string ReadOutcome = "ok";
 
     /// <summary>Reports the station status.</summary>
     /// <param name="cancellationToken">The request token.</param>
@@ -56,7 +56,7 @@ internal sealed class StationTools(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            return this.Failed(StatusTool, ex);
+            return ToolErrors.Failed(logger, StatusTool, ex);
         }
 
         ToolLog.Ended(logger, StatusTool, ReadOutcome, reply.Programme?.ProgrammeId);
@@ -85,7 +85,7 @@ internal sealed class StationTools(
         }
         catch (Exception ex)
         {
-            return this.Failed(HistoryTool, ex);
+            return ToolErrors.Failed(logger, HistoryTool, ex);
         }
 
         // The argument enters the log scope only in the form of a programme id.
@@ -126,7 +126,7 @@ internal sealed class StationTools(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            return this.Failed(tool, ex);
+            return ToolErrors.Failed(logger, tool, ex);
         }
 
         string? programmeId = result.State.ProgrammeId ?? before;
@@ -145,14 +145,6 @@ internal sealed class StationTools(
 
         ToolLog.Ended(logger, tool, outcome, programmeId);
         return ToolReply.Of(new MuteReply(SchemaVersion, outcome, result.State), isError: false);
-    }
-
-    /// <summary>Logs the failure's type and the end of the call, and gives the <c>internal_error</c> reply.</summary>
-    private CallToolResult Failed(string tool, Exception failure)
-    {
-        logger.LogError("MCP tool {Tool} failed ({Failure}).", tool, failure.GetType().Name);
-        ToolLog.Ended(logger, tool, ToolErrors.InternalError, programmeId: null);
-        return ToolErrors.Reply(ToolErrors.InternalError);
     }
 
     /// <summary>The reply of <c>mute</c> and <c>unmute</c>.</summary>

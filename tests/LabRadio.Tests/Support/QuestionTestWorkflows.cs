@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using LabRadio.Director.Host.Questions;
 using Microsoft.Agents.AI.Workflows;
 
@@ -76,11 +77,13 @@ internal static class QuestionTestWorkflows
 
     /// <summary>The question workflow with one more executor between the port and the end executor; it waits before it passes the response on.</summary>
     /// <param name="hold">The hold of that executor.</param>
+    /// <param name="responses">Takes the answer in each response that reaches that executor, before the wait; null keeps none.</param>
     /// <returns>The workflow.</returns>
-    public static Microsoft.Agents.AI.Workflows.Workflow WaitsBeforeOutput(WorkflowHold hold)
+    public static Microsoft.Agents.AI.Workflows.Workflow WaitsBeforeOutput(WorkflowHold hold, ConcurrentQueue<Answer>? responses = null)
     {
         Func<ExternalResponse, CancellationToken, ValueTask<ExternalResponse>> wait = async (response, cancellationToken) =>
         {
+            responses?.Enqueue(response.Data.As<Answer>()!);
             await hold.WaitAsync(cancellationToken).ConfigureAwait(false);
             return response;
         };

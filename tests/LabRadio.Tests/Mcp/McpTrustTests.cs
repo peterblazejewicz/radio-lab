@@ -16,6 +16,7 @@ public sealed class McpTrustTests
 {
     private const string Route = "/mcp";
     private const string ToolLogPrefix = "MCP tool ";
+    private const string WrongToken = "wrong-token-wrong-token-wrong-token-0";
     private const string CallBody = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mute","arguments":{}}}""";
     private const string SchemaVersionThree = """{"schema_version":3,""";
     private const string InvalidFilterReply = """{"schema_version":3,"error":"invalid_filter"}""";
@@ -25,7 +26,7 @@ public sealed class McpTrustTests
     /// <param name="credential">The bearer credential, or null for no header.</param>
     [Theory]
     [InlineData(null)]
-    [InlineData("wrong-token-wrong-token-wrong-token-0")]
+    [InlineData(WrongToken)]
     public async Task PostMcp_MissingOrWrongToken_Gives401AndRunsNoToolAsync(string? credential)
     {
         // Arrange
@@ -47,6 +48,45 @@ public sealed class McpTrustTests
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.DoesNotContain(host.Logs.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A call of a question tool with no token or a wrong token gets 401 with no body and no tool runs: no tool log line, and the open
+    /// question is still open and not in the reply.
+    /// </summary>
+    /// <param name="tool">The tool.</param>
+    /// <param name="credential">The bearer credential, or null for no header.</param>
+    [Theory]
+    [InlineData("pending_questions", null)]
+    [InlineData("pending_questions", WrongToken)]
+    [InlineData("answer", null)]
+    [InlineData("answer", WrongToken)]
+    public async Task PostMcp_QuestionToolMissingOrWrongToken_Gives401AndRunsNoToolAsync(string tool, string? credential)
+    {
+        // Arrange
+        using QuestionRig rig = await QuestionRig.StartAsync();
+        string id = await rig.AskAsync();
+        string arguments = tool == "answer" ? $$"""{"question_id":"{{id}}","choice":"yes"}""" : "{}";
+        string call = $$$"""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"{{{tool}}}","arguments":{{{arguments}}}}}""";
+        using HttpRequestMessage request = new(HttpMethod.Post, Route)
+        {
+            Content = new StringContent(call, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Headers.Accept.ParseAdd("text/event-stream");
+        if (credential is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+        }
+
+        // Act
+        using HttpResponseMessage response = await rig.Host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal));
+        Assert.Equal(id, Assert.Single(await rig.Questions.ListAsync(TestContext.Current.CancellationToken)).QuestionId);
     }
 
     /// <summary>A request with the sign-in cookie of a real sign-in and no bearer gets 401 and no tool runs.</summary>
@@ -80,11 +120,10 @@ public sealed class McpTrustTests
     public async Task TrustCases_InOneHost_LogNoSecretAsync()
     {
         // Arrange
-        const string Wrong = "wrong-token-wrong-token-wrong-token-0";
         using DirectorTestHost host = await LanPageRig.StartAsync();
 
         // Act
-        foreach (string? credential in new[] { null, Wrong, HostTestConfig.ControlToken })
+        foreach (string? credential in new[] { null, WrongToken, HostTestConfig.ControlToken })
         {
             using HttpRequestMessage request = new(HttpMethod.Post, Route) { Content = new StringContent(CallBody, Encoding.UTF8, "application/json") };
             request.Headers.Accept.ParseAdd("application/json");
@@ -97,7 +136,7 @@ public sealed class McpTrustTests
             (await host.Client.SendAsync(request, TestContext.Current.CancellationToken)).Dispose();
         }
 
-        (await LanPageRig.SignInAsync(host, Wrong)).Dispose();
+        (await LanPageRig.SignInAsync(host, WrongToken)).Dispose();
         string query = LanPageRig.SignInRoute + "?" + LanPageRig.CredentialField + "=" + Uri.EscapeDataString(DirectorTestHost.LanPageToken);
         (await host.Client.PostAsync(query, new FormUrlEncodedContent([]), TestContext.Current.CancellationToken)).Dispose();
         string cookie = await LanPageRig.CookieAsync(host);
@@ -110,7 +149,7 @@ public sealed class McpTrustTests
 
         // Assert
         Assert.NotEmpty(host.Logs.Messages);
-        foreach (string secret in new[] { HostTestConfig.ControlToken, DirectorTestHost.LanPageToken, Wrong, "Bearer ", cookie[(cookie.IndexOf('=', StringComparison.Ordinal) + 1)..] })
+        foreach (string secret in new[] { HostTestConfig.ControlToken, DirectorTestHost.LanPageToken, WrongToken, "Bearer ", cookie[(cookie.IndexOf('=', StringComparison.Ordinal) + 1)..] })
         {
             Assert.DoesNotContain(host.Logs.Messages, m => m.Contains(secret, StringComparison.OrdinalIgnoreCase));
         }

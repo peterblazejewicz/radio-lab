@@ -30,6 +30,18 @@ internal static class ToolErrors
     /// <summary>A mute change made in memory whose state file could not be written or removed.</summary>
     public const string StateNotSaved = "state_not_saved";
 
+    /// <summary>An answer to a question that is not known, or no longer.</summary>
+    public const string UnknownQuestion = "unknown_question";
+
+    /// <summary>Another choice, or none, for a question that has its answer.</summary>
+    public const string AlreadyAnswered = "already_answered";
+
+    /// <summary>An answer to a question whose lifetime has passed.</summary>
+    public const string Expired = "expired";
+
+    /// <summary>An answer to an open question that is none of its choices.</summary>
+    public const string InvalidAnswer = "invalid_answer";
+
     /// <summary>Any other failure.</summary>
     public const string InternalError = "internal_error";
 
@@ -37,6 +49,18 @@ internal static class ToolErrors
     /// <param name="code">One of the codes of this class.</param>
     /// <returns>The reply.</returns>
     public static CallToolResult Reply(string code) => ToolReply.Of(new ErrorReply(StationTools.SchemaVersion, code), isError: true);
+
+    /// <summary>Logs the failure's type and the end of the call, and builds the <c>internal_error</c> reply.</summary>
+    /// <param name="logger">The logger of the tool class.</param>
+    /// <param name="tool">The tool name.</param>
+    /// <param name="failure">The failure; nothing of it is in the reply.</param>
+    /// <returns>The reply.</returns>
+    public static CallToolResult Failed(ILogger logger, string tool, Exception failure)
+    {
+        logger.LogError("MCP tool {Tool} failed ({Failure}).", tool, failure.GetType().Name);
+        ToolLog.Ended(logger, tool, InternalError, programmeId: null);
+        return Reply(InternalError);
+    }
 
     /// <summary>The structured content of an error reply.</summary>
     /// <param name="SchemaVersion">The reply schema version.</param>

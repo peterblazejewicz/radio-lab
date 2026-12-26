@@ -89,7 +89,8 @@ internal static class DirectorApp
         // Stateless Streamable HTTP: no session is kept between requests; the transport's own timer runs on the injected clock.
         services.AddMcpServer()
             .WithHttpTransport(transport => transport.SessionMode = HttpServerSessionMode.Stateless)
-            .WithTools<StationTools>(RecordJson.Options);
+            .WithTools<StationTools>(RecordJson.Options)
+            .WithTools<QuestionTools>(RecordJson.Options);
         services.AddOptions<HttpServerTransportOptions>().Configure<TimeProvider>((transport, time) => transport.TimeProvider = time);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IProcessRunner, ProcessRunner>();
@@ -167,6 +168,8 @@ internal static class DirectorApp
 
         // A builder with no argument is a type of its own, so it does not replace the builder of the programme workflow.
         services.AddSingleton(QuestionWorkflow.Build);
+        services.AddSingleton<PendingQuestions>();
+        services.AddHostedService<QuestionSweeper>();
         AddPreparation(services);
         return builder;
     }
@@ -180,6 +183,7 @@ internal static class DirectorApp
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapDevelopmentTrigger();
+        app.MapQuestionTrigger();
         app.MapLanPage();
 
         // The default policy names the control-token scheme only, so no other sign-in authenticates an MCP request.
