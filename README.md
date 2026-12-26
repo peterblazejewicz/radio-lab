@@ -26,13 +26,13 @@ Content rules: only offered feeds, the resources they link to, official APIs and
 - **Writer** — a `ChatClientAgent` over a llama.cpp server, behind A2A in its own host on the GPU board. The director sends the title and checks the text; without the writer, only the fresh news is missing.
 - **Speech** — a custom `AIAgent` behind A2A in its own executable (sherpa-onnx, Kokoro English voice, CPU). It isolates the native stack and the GPL-3.0-or-later G2P package.
 - **Playout** — a hosted service in the director host (`pw-play`, PipeWire), the only component that opens the speaker: air clock, hard out, gain, as-run log.
-- **Controls and observability** — MCP tools (`status`, `history`, `mute`, `unmute`), OpenTelemetry from every host, record and replay of model responses for local tests.
+- **Controls and observability** — MCP tools (`status`, `history`, `mute`, `unmute`, `pending_questions`, `answer`), OpenTelemetry from every host, record and replay of model responses for local tests.
 
 A 1940s radio newsroom is the role view ([role map](docs/grounding/radio-lab-role-mapping.md)); code uses modern broadcast terms.
 
 ## Status
 
-Milestones M0–M6 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A. Open: M7 (a question that is answered or expires), M8 (touch display, stretch), and the nippon.com wording check; until it passes, no scheduled programme uses that feed.
+Milestones M0–M7 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a stub question is answered over MCP or expires with its default. Open: M8 (touch display, stretch), and the nippon.com wording check; until it passes, no scheduled programme uses that feed.
 
 ## Documents
 

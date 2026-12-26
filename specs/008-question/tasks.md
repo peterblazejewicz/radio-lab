@@ -137,12 +137,12 @@ specification names it, and nothing in the later phases depends on it (research.
 
 ## Phase 6: Polish
 
-- [ ] T043 [P] `deploy/labradio.env.example`: the two settings with their start values; `deploy/README.md`: M7 section with the settings first, then the update of the director, the six tools, how to ask and answer, rollback (contracts/configuration.md, quickstart.md) (FR-015, SC-011)
-- [ ] T044 [P] `README.md`: the status and the list of the MCP tools; `docs/ideas/lab-radio.md`: §3.5 the control route that starts the stub question, §5.3 the start on the monotonic clock instead of `expires_at`, the time of asking, how a question ended with `failed` among it, and the 8 places; its version and date (FR-017, SC-011)
-- [ ] T045 Quickstart §2 on the workstation, 6 steps; the redacted result goes into the exit record
-- [ ] T046 Delivery gate of Polish (as T005); SC-010: the only changed expectations are the rows of plan.md
-- [ ] T047 Review gate of Polish (as T006)
-- [ ] T048 Commit of Polish (as T007)
+- [X] T043 [P] `deploy/labradio.env.example`: the two settings with their start values; `deploy/README.md`: M7 section with the settings first, then the update of the director, the six tools, how to ask and answer, rollback (contracts/configuration.md, quickstart.md) (FR-015, SC-011)
+- [X] T044 [P] `README.md`: the status and the list of the MCP tools; `docs/ideas/lab-radio.md`: §3.5 the control route that starts the stub question, §5.3 the start on the monotonic clock instead of `expires_at`, the time of asking, how a question ended with `failed` among it, and the 8 places; its version and date (FR-017, SC-011)
+- [X] T045 Quickstart §2 on the workstation, 6 steps; the redacted result goes into the exit record
+- [X] T046 Delivery gate of Polish (as T005); SC-010: the only changed expectations are the rows of plan.md
+- [X] T047 Review gate of Polish (as T006)
+- [X] T048 Commit of Polish (as T007)
 
 ---
 
