@@ -402,8 +402,8 @@ Before: keep a copy of the installed builds, unit files and environment files ou
    `GET /health` with `Authorization: Bearer <control token>` answers 200 with
    `{"model_server":"ready"}`, without the header 401. Pass the token from a file
    (`curl -H @<header-file>`), never on the command line.
-2. Speech host. Stop the director, then the speech host. Copy the new speech build (section 4 step 3).
-   Start the speech host. The director stays stopped until step 3.
+2. Speech host. Stop the director, then the speech host. Copy only `<publish-root>/speech` to
+   `<install-root>/speech` (`rsync --delete`). Start the speech host. The director stays stopped until step 3.
    Check: `systemctl --user is-active labradio-speech` prints `active`.
 3. Director. Change its environment file first (the new base URL, the four keys removed), then copy the
    build and start it.
@@ -474,7 +474,8 @@ Deploy and roll back outside the time from the preparation lead to the sign-off 
 
 1. Keep a copy of the installed director build and environment file outside the repository.
 2. Add the two settings to the environment file.
-3. Publish the director (section 3), stop it, copy the build (section 4 step 3) and start it.
+3. Publish the director (section 3), stop it, copy only `<publish-root>/director` to `<install-root>/director`
+   (`rsync --delete`) and start it. Section 4 step 3 also replaces the speech build and the assets.
 4. Checks: `systemctl --user is-active labradio-director` prints `active`, MCP `status` answers, and the
    MCP server lists six tools: `status`, `history`, `mute`, `unmute`, `pending_questions` and `answer`.
 5. Write the change to the change log of the board.
@@ -522,6 +523,7 @@ Errors: `unknown_question`, `already_answered`, `expired`, `question_failed`, `i
 | the start itself failed | error: `Question trigger failed (<type of the failure>)` |
 | each call of a tool | information: `MCP tool <tool> ended: <outcome or error code>` |
 | a sweep failed for a question, which stays open for the next one | error: question id and type of the failure |
+| a sweep failed as a whole; the next one comes at the next interval | error: type of the failure |
 | host stop | information: the number of sessions ended without a response, also 0 |
 | host stop failed | error: type of the failure |
 

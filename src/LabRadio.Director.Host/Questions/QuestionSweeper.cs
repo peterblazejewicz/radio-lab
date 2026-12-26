@@ -32,7 +32,15 @@ internal sealed class QuestionSweeper(
         {
             while (await timer.WaitForNextTickAsync(stopping).ConfigureAwait(false))
             {
-                await questions.SweepAsync(stopping).ConfigureAwait(false);
+                try
+                {
+                    await questions.SweepAsync(stopping).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                {
+                    // An exception that leaves this method would stop the host. The next sweep looks at each open question again.
+                    logger.LogError("Sweep of the questions failed ({Failure})", ex.GetType().Name);
+                }
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)

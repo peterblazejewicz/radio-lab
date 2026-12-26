@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
-using System.Net;
 using System.Text.Json.Serialization;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Programme;
 
 namespace LabRadio.Director.Host.Questions;
 
@@ -31,7 +31,7 @@ internal static class QuestionTrigger
 
     private static async Task<IResult> HandleAsync(HttpContext context, PendingQuestions questions, ILoggerFactory loggers)
     {
-        if (context.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote))
+        if (!DevelopmentTrigger.IsFromLoopback(context))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

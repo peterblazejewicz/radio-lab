@@ -70,7 +70,9 @@ An argument has no length limit of its own: it is only compared, and the web ser
 | end of a question, `answered` or `expired` | information | question id, end |
 | end of a question, `failed` | error | question id, end, type of the failure |
 | session failed before its request | error | session id, type of the failure |
+| start of a question that fails before it has a session | error | type of the failure |
 | sweep that fails for a question, outside the send; the question stays open for the next sweep | error | question id, type of the failure |
+| sweep that fails as a whole; the next one comes at the next interval | error | type of the failure |
 | host stop | information | number of sessions ended without a response, also 0 |
 | host stop that fails | error | type of the failure |
 | tool call | information | tool and outcome (M4) |
@@ -79,4 +81,6 @@ A send that throws in a sweep gives only the line of the `failed` question. The 
 the inner one of a `TargetInvocationException`, else the exception itself; `none` when a session ended with no exception and no output.
 
 Tag `question_id`: on the request span that asks, on the span of the end executor inside the session, and on the request span that
-answers, there only for an id that the host knows. Never in a log or a trace: a choice, an unknown id, the text of an exception.
+answers, there only for an id that the host knows. Never in a log or a trace: a choice, an unknown id.
+No log line of this project and no reply holds the text of an exception. A library can put it in its own log line or on a span, so no
+exception of this project names a text of a client.

@@ -147,6 +147,25 @@ public sealed class QuestionTraceTests
         Assert.All(SpansOf(rig, trace), s => Assert.DoesNotContain(Unknown, SpanRecorder.Describe(s), StringComparison.Ordinal));
     }
 
+    /// <summary>The id of a question that 64 later ones have pushed out of the list is on no span of the request that sends it.</summary>
+    [Fact]
+    public async Task Answer_IdLeftTheList_LeavesNoTagAsync()
+    {
+        // Arrange
+        const int ClosedKept = 64;
+        using QuestionRig rig = await QuestionRig.StartAsync();
+        string lost = await rig.CloseAsync();
+        await rig.CloseAsync(ClosedKept);
+
+        // Act
+        (string reply, ActivityTraceId trace) = await AnswerAsync(rig, lost);
+
+        // Assert
+        Assert.Contains(UnknownQuestion, reply, StringComparison.Ordinal);
+        Assert.Null((await RequestSpanAsync(rig, trace)).GetTagItem(QuestionIdTag));
+        Assert.All(SpansOf(rig, trace), s => Assert.DoesNotContain(lost, SpanRecorder.Describe(s), StringComparison.Ordinal));
+    }
+
     /// <summary>Asks a question over the control route and gives its id and the trace of the request.</summary>
     private static async Task<(string Id, ActivityTraceId Trace)> AskAsync(QuestionRig rig)
     {

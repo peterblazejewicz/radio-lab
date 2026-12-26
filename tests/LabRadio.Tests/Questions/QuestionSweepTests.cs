@@ -7,8 +7,8 @@ using LabRadio.Tests.Support;
 namespace LabRadio.Tests.Questions;
 
 /// <summary>
-/// Tests for a sweep that fails for one of several expired questions: the others end in the same sweep. Each test starts that sweep itself
-/// at the expiry, so an exception that leaves it fails the test; the sweeper makes the next one.
+/// Tests for a sweep that fails. For one of several expired questions, the others end in the same sweep; these tests start that sweep
+/// themselves at the expiry, so an exception that leaves it fails the test, and the sweeper makes the next one.
 /// </summary>
 public sealed class QuestionSweepTests
 {
@@ -77,6 +77,37 @@ public sealed class QuestionSweepTests
         // Assert
         Assert.Equal([Expired, "failed (InvalidOperationException)", Expired], ends);
         Assert.Equal([$"Question {failed} ended: failed (InvalidOperationException)"], rig.Errors);
+    }
+
+    /// <summary>
+    /// A sweep whose error line cannot be written gives one line with the type of that failure. The host goes on, and the next sweep ends the
+    /// question.
+    /// </summary>
+    [Fact]
+    public async Task Sweeper_ErrorLineOfASweepCannotBeWritten_MakesTheNextSweepAsync()
+    {
+        // Arrange
+        using ThrowingLoggerProvider throwing = new("Sweep of question ");
+        using QuestionRig rig = await QuestionRig.StartAsync(configure: builder =>
+        {
+            builder.Logging.AddProvider(throwing);
+            builder.Services
+                .AddSingleton(services => new FailingOnceClock(services.GetRequiredService<TimeProvider>()))
+                .AddSingleton(services => ActivatorUtilities.CreateInstance<PendingQuestions>(services, services.GetRequiredService<FailingOnceClock>()));
+        });
+        string id = await rig.AskAsync();
+        rig.Host.Services.GetRequiredService<FailingOnceClock>().FailNextRead();
+
+        // Act
+        rig.Time.Advance(QuestionRig.SweepInterval);
+        await Eventually.HoldsAsync(() => rig.Errors.Count == 2);
+        rig.Time.Advance(QuestionRig.SweepInterval);
+        string end = await rig.EndedAsync(id);
+
+        // Assert
+        Assert.Equal(Expired, end);
+        Assert.Equal([$"Sweep of question {id} failed (TimeoutException)", "Sweep of the questions failed (AggregateException)"], rig.Errors);
+        Assert.False(rig.Host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.IsCancellationRequested);
     }
 
     /// <summary>

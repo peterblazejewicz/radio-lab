@@ -85,7 +85,6 @@ public sealed class QuestionErrorTests
         Assert.Equal(before, await ListAsync(client));
         await rig.Host.StopAsync();
         Assert.Equal([$"Question {lost} ended: answered"], rig.Host.Logs.Messages.Where(m => m.Contains(lost, StringComparison.Ordinal)));
-        Assert.DoesNotContain(rig.Spans.Ended, s => s.Source.Name == "Microsoft.AspNetCore" && SpanRecorder.Describe(s).Contains(lost, StringComparison.Ordinal));
     }
 
     /// <summary>After a restart the ids of an answered and of an open question from before it give <c>unknown_question</c>, and the new open question stays as it is.</summary>

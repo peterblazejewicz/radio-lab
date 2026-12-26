@@ -175,3 +175,11 @@ specification names it, and nothing in the later phases depends on it (research.
 
 MVP: phases 1 to 3, a question that is answered or expires. Phases 4 and 5 prove the errors and the isolation; each is a commit of its
 own. A cut of scope is decided separately.
+
+## Phase 8: Convergence
+
+- [X] T053 Search the logs and spans for an id that the host no longer knows, after the request spans have ended: from before a restart in `tests/LabRadio.Tests/Questions/QuestionLeakTests.cs`, pushed out of the list in `tests/LabRadio.Tests/Telemetry/QuestionTraceTests.cs`, per SC-005 (partial)
+- [X] T054 Correct `specs/008-question/contracts/questions.md` and R2 of `research.md`: the log table has the line of a start that fails before it has a session; no log line of this project and no reply holds the text of an exception, a library can put it in its own log line or on a span, per plan: research R2 (contradicts)
+- [X] T055 Keep the sweeps and the host running when the error line of a sweep cannot be written, in `src/LabRadio.Director.Host/Questions/QuestionSweeper.cs`, test first in `tests/LabRadio.Tests/Questions/QuestionSweepTests.cs`, per FR-007 and plan: research R4 (partial)
+- [X] T056 Declare the check of the loopback address once, in `src/LabRadio.Director.Host/Programme/DevelopmentTrigger.cs`, and use it in `src/LabRadio.Director.Host/Questions/QuestionTrigger.cs`, per Constitution: Literals and constants (contradicts)
+- [X] T057 Correct the update step of `deploy/README.md` section 13: copy only the director build, per spec Assumptions: only the director board changes, and plan (contradicts)

@@ -31,9 +31,9 @@ packages, Windows workstation, loopback; on a newer .NET runtime than the produc
 - **No time limit on the start**: the first executor is the port itself, which does no I/O and waits for nothing, so a session
   shows its request or fails. **Read**.
 - **Telemetry**: the run is started inside the asking request, so the session span is in its trace (**Run**). The spans hold type
-  names and ids, no data; an exception puts its text there, so no exception of this project names a choice, and the log holds only
-  the type of a failure. A failing executor gives its own exception in one event and a `TargetInvocationException` around it in the
-  next (**Run**), so the type of the inner one is logged.
+  names and ids, no data; an exception outside a step can put its text there, so no exception of this project names a choice,
+  and the log holds only the type of a failure. A failing executor gives its own exception in one event and a
+  `TargetInvocationException` around it in the next (**Run**), so the type of the inner one is logged.
 
 ## R3. One lock, one path to the session (FR-004, FR-005, FR-010)
 

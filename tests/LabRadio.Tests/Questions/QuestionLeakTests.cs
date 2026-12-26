@@ -15,9 +15,9 @@ using OpenTelemetry.Logs;
 namespace LabRadio.Tests.Questions;
 
 /// <summary>
-/// No text that a client sends as an answer, no unknown id, no token and no text of an exception comes out of the host again: not in a log
-/// line, its attributes or its scopes, not on a span and not in a reply. Each test first shows that the texts that it searches hold the
-/// lines, spans and replies of its calls.
+/// In these runs no text that a client sends as an answer, no unknown id, no token and no text of an exception comes out of the host again:
+/// not in a log line, its attributes or its scopes, not on a span and not in a reply. Each test first shows that the texts that it searches
+/// hold the lines, spans and replies of its calls.
 /// </summary>
 public sealed class QuestionLeakTests
 {
@@ -171,6 +171,33 @@ public sealed class QuestionLeakTests
         Assert.Contains(exposed, e => e.Text.EndsWith(" failed before its request (InvalidOperationException)", StringComparison.Ordinal));
         AssertHoldsSessionSpans(exposed, 1);
         run.AssertNoLeak(exposed);
+    }
+
+    /// <summary>The ids of an answered and of an open question from before a restart, sent to the host that starts after it.</summary>
+    [Fact]
+    public async Task Search_IdsFromBeforeARestart_FindsNoLeakAsync()
+    {
+        // Arrange
+        string answeredBefore;
+        string openBefore;
+        using (QuestionRig stopped = await QuestionRig.StartAsync())
+        {
+            answeredBefore = await stopped.CloseAsync();
+            openBefore = await stopped.AskAsync();
+        }
+
+        using SearchedRun run = await SearchedRun.StartAsync(QuestionWorkflow.Build);
+        await run.AskAsync();
+
+        // Act
+        string?[] outcomes = [await run.AnswerAsync(answeredBefore, Yes), await run.AnswerAsync(openBefore, Yes)];
+        IReadOnlyList<Exposed> exposed = await run.StopAsync();
+
+        // Assert
+        Assert.Equal(["unknown_question", "unknown_question"], outcomes);
+        AssertHoldsLine(exposed, "MCP tool answer ended: unknown_question");
+        run.AssertNoLeak(exposed);
+        Assert.DoesNotContain(exposed, e => e.Text.Contains(answeredBefore, StringComparison.Ordinal) || e.Text.Contains(openBefore, StringComparison.Ordinal));
     }
 
     private static void AssertHoldsLine(IReadOnlyList<Exposed> exposed, string line) => Assert.Contains(new Exposed(Exposed.LogLine, line), exposed);
