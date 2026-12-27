@@ -1,10 +1,10 @@
 # Lab radio: research synthesis
 | | |
 |---|---|
-| Version | 1.6.3 |
-| Date | 2026-12-13 |
+| Version | 1.6.4 |
+| Date | 2026-12-27 |
 | Status | Research synthesis, evidence for the idea document. Milestone numbers in this document are those of the day each finding was made; the current plan is in `lab-radio.md` 2.9.0 |
-| Changelog | 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
+| Changelog | 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
 | Idea | [lab-radio.md](../ideas/lab-radio.md); parked: [after-v1.md](../ideas/after-v1.md) |
 
 This document holds the evidence behind the idea document. It replaces the earlier research reports, their adversarial reviews, and the evidence parts of the earlier Japan-sources idea document. It records findings only. It does not rank the findings and it gives no scores.
@@ -299,7 +299,7 @@ No ARM64 speed has been published for any candidate. Jetson CUDA paths were not 
 
 | Package | Output | Licence | Platform |
 |---|---|---|---|
-| `DotNetG2P` + `DotNetG2P.MeCab` 1.10.0 | `IToken.Reading` exposes the written reading (読み, field 7) and `IToken.Pronunciation` the pronunciation (発音, field 8) (`MeCabTokenizer.cs:131-132`, Re-checked 2026-12-12); G2P `ToKana("音声合成")` = オンセーゴーセー also returns pronunciation | Apache-2.0; Open JTalk naist-jdic dictionary, BSD-style (NAIST and Nagoya Institute of Technology, `COPYING`), fetched at deploy. Corrected 2026-12-12: no UniDic part is in the notices; the "NMeCab: BSD" notice line is an algorithm reference ("no NMeCab code was copied"), not a licence conflict; one maintainer | Pure C# |
+| `DotNetG2P` + `DotNetG2P.MeCab` 1.10.0 | `IToken.Reading` exposes the written reading (読み, field 7) and `IToken.Pronunciation` the pronunciation (発音, field 8) (`MeCabTokenizer.cs:131-132`, Re-checked 2026-12-12); G2P `ToKana("音声合成")` = オンセーゴーセー also returns pronunciation | Apache-2.0; Open JTalk naist-jdic dictionary, BSD-style (NAIST, The UniDic Consortium and Nagoya Institute of Technology: three notices in its `COPYING`), fetched at deploy. Corrected 2026-12-12: the "NMeCab: BSD" notice line is an algorithm reference ("no NMeCab code was copied"), not a licence conflict; one maintainer | Pure C# |
 | MisakiSharp 2.2.0 | `JapaneseTagger` (README: 100 % parity with fugashi on 14,342 parses); its `Reading` is the UniDic `pron` field (発音形), so no furigana | Apache-2.0; UniDic BSD-3-Clause; NOTICE names parts derived from LGPL-2.1 and GPL-3.0 code | netstandard2.0 |
 | `LibNMeCab` 0.10.2 + `LibNMeCab.IpaDicBin` 0.10.0 | MeCab port; IPADIC reading field | `GPL-2.0-or-later OR LGPL-2.1-or-later` (LGPL elected; not permissive) | netstandard2.0; last release 2021-03-31 |
 | `Kawazu` 1.1.4 | Hiragana, katakana, romaji; furigana and okurigana modes; about 50 MB | MIT (plus NMeCab terms) | Last push 2021-10-25 |

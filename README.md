@@ -32,7 +32,7 @@ A 1940s radio newsroom is the role view ([role map](docs/grounding/radio-lab-rol
 
 ## Status
 
-Milestones M0–M7 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a stub question is answered over MCP or expires with its default. Open: M8 (touch display, stretch), and the nippon.com wording check; until it passes, no scheduled programme uses that feed.
+Milestones M0–M8 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a stub question is answered over MCP or expires with its default; a touch display shows the entry on air, with readings above the kanji, and mutes the room speaker. Open: the exit check of M8 on the director board, and the nippon.com wording check; until that one passes, no scheduled programme uses that feed.
 
 ## Documents
 

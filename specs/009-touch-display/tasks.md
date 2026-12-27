@@ -193,12 +193,12 @@ before it runs on a board.
 
 SC-016 has 9 parts: the 6 documents here, the 3 parts of the exit record in T079. Content: plan.md "Documents to change".
 
-- [ ] T071 [P] SC-016, `docs/ideas/lab-radio.md`: the sections that FR-027 names, with version and changelog (FR-027)
-- [ ] T072 [P] SC-016, `deploy/README.md` (new section 14; section 10, the default sink) and `deploy/labradio.env.example` (a block for each of the two programs), with placeholders only; section 14 has the publish, the copy and the execute bit of the display program (FR-007, FR-023, FR-026)
-- [ ] T073 [P] SC-016, `README.md` (status), `docs/research/lab-radio-research.md` §5.6 (the notice of the dictionary) and `THIRD-PARTY-NOTICES.md` (every row of plan.md "New packages" is there, no candidate row is left) (FR-027)
-- [ ] T074 SC-015: delivery gate of Polish (as T011; quickstart.md §1); the only changed expectations since M7 are the rows of plan.md (FR-025)
-- [ ] T075 Review gate of Polish (as T012)
-- [ ] T076 Commit of Polish (as T013)
+- [X] T071 [P] SC-016, `docs/ideas/lab-radio.md`: the sections that FR-027 names, with version and changelog (FR-027)
+- [X] T072 [P] SC-016, `deploy/README.md` (new section 14; section 10, the default sink) and `deploy/labradio.env.example` (a block for each of the two programs), with placeholders only; section 14 has the publish, the copy and the execute bit of the display program (FR-007, FR-023, FR-026)
+- [X] T073 [P] SC-016, `README.md` (status), `docs/research/lab-radio-research.md` §5.6 (the notice of the dictionary) and `THIRD-PARTY-NOTICES.md` (every row of plan.md "New packages" is there, no candidate row is left) (FR-027)
+- [X] T074 SC-015: delivery gate of Polish (as T011; quickstart.md §1); the only changed expectations since M7 are the rows of plan.md (FR-025)
+- [X] T075 Review gate of Polish (as T012)
+- [X] T076 Commit of Polish (as T013)
 
 ---
 

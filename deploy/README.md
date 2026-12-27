@@ -2,7 +2,8 @@
 
 The real environment files are untracked and live outside the repository. `deploy/labradio.env.example`
 lists every key; make one real copy per host (all-hosts group plus that host's group; the writer
-host's copy leaves out `LabRadio__StateRoot`, section 12).
+host's copy leaves out `LabRadio__StateRoot`, section 12). The display program is not a host: its file
+holds only its own block (section 14).
 Names `deploy/labradio.env` and `deploy/.env` are ignored by git.
 
 ## 1. Dashboard (workstation)
@@ -157,7 +158,10 @@ start-up with exit 78); recommended values: `LabRadio__Programme__PairsBudget=00
 1. Check the free space on the board first; the clips take about half a gigabyte or less.
 2. Copy the clips named in `<import-state-root>/pairs/pool.jsonl` from `<import-state-root>/audio/`
    into the director's `<state-root>/audio/`, skipping names that exist.
-3. Then copy `<import-state-root>/pairs/pool.jsonl` to `<state-root>/pairs/pool.jsonl.tmp` and
+3. When the pool has readings (from M8, section 14), copy the notice of their dictionary before the pool:
+   `<import-state-root>/pairs/readings-notice.txt` to `<state-root>/pairs/readings-notice.txt.tmp`, then rename it
+   to `readings-notice.txt`.
+4. Then copy `<import-state-root>/pairs/pool.jsonl` to `<state-root>/pairs/pool.jsonl.tmp` and
    rename it to `pool.jsonl` on the board, so the director never reads a half-copied pool.
 
 ### M2 board checks
@@ -260,17 +264,24 @@ director's LAN address gets 401.
 ### Mute and the default audio sink
 
 `pw-play` plays to the sink named by `LabRadio__Playback__Sink`, but `mute` and `unmute` act on the
-default audio sink. The configured sink must therefore be the default audio sink: check that the
-`node.name` of `wpctl inspect @DEFAULT_AUDIO_SINK@` equals `LabRadio__Playback__Sink` after each deploy and
-after each reconnect of the USB speakerphone. If another sink becomes the default, `mute` replies `muted`
-while the room speaker keeps playing.
+default audio sink. The configured sink must therefore be the default audio sink.
 
-Replug check (M4 board check, outside the counted calls): unplug the USB speakerphone and plug it back,
-then check whether the configured sink is still the default audio sink. Do not correct the default first:
-a default that changed after the replug is itself a finding. Record the result, then call `mute` and
-`unmute` once each during an entry, in that state, and listen. If the default changed or the room speaker
-keeps playing after `mute`, record it as a finding for the milestone review: mute must then act on the
-configured sink, not on the default one. Only after the record, set the default back for the other checks.
+From M8 the director checks this before every change of the sink's mute, by a call or by itself. When the
+default sink is another one or cannot be read, the sink is not changed: `mute` and `unmute` answer
+`sink_control_failed`, the touch display shows "That did not work", and a change by itself is tried again at the
+next entry boundary. The log has a warning line, then the error line of the failed command:
+
+| Warning line | Cause |
+|---|---|
+| `The default audio sink is not the sink of playout; its mute was not changed.` | another sink is the default |
+| `The default audio sink could not be read; its mute was not changed.` | no default sink, or `wpctl` failed or outlived `LabRadio__Playback__SinkControlTimeout` |
+
+An error line without a warning line means that the mute command itself failed.
+
+Check that the `node.name` of `wpctl inspect @DEFAULT_AUDIO_SINK@` equals `LabRadio__Playback__Sink` after each
+deploy, after each reboot and after each reconnect of the USB speakerphone or of the touch display, which can be a
+sound device too. If it differs, `wpctl status` lists the sinks with their ids; `wpctl set-default <id>` sets the
+default. Then read it again.
 
 ## 11. M5: resume and news routing
 
@@ -475,7 +486,8 @@ Deploy and roll back outside the time from the preparation lead to the sign-off 
 1. Keep a copy of the installed director build and environment file outside the repository.
 2. Add the two settings to the environment file.
 3. Publish the director (section 3), stop it, copy only `<publish-root>/director` to `<install-root>/director`
-   (`rsync --delete`) and start it. Section 4 step 3 also replaces the speech build and the assets.
+   (`rsync --delete`; a copy that does not keep file modes: section 4 step 3) and start it. Section 4 step 3 also
+   replaces the speech build and the assets.
 4. Checks: `systemctl --user is-active labradio-director` prints `active`, MCP `status` answers, and the
    MCP server lists six tools: `status`, `history`, `mute`, `unmute`, `pending_questions` and `answer`.
 5. Write the change to the change log of the board.
@@ -531,3 +543,172 @@ Errors: `unknown_question`, `already_answered`, `expired`, `question_failed`, `i
 
 Stop the director, put the M6 build back and start it. The two settings can stay. Open questions end with
 the stop. Write the change to the change log of the board.
+
+## 14. M8: touch display and readings
+
+The display program draws on the touch display of the director board, without a desktop. It asks the director for the
+present state over loopback and has one button, mute and unmute. The readings are made on the workstation and come
+with the pool. Only the director board changes; the director needs no new setting.
+
+### Readings (workstation)
+
+1. Fetch the dictionary of the analyser. Use a folder of its own: section 4 copies all of `<asset-root>` to the board,
+   and nothing on the board uses the dictionary.
+
+   ```text
+   dotnet run tools/fetch-assets.cs -- --manifest deploy/readings-assets.json --dest <readings-asset-root>
+   ```
+
+2. Start a model server with an OpenAI-compatible route on a loopback address of the workstation, with the model that
+   judges the readings. The gate record (`docs/experiments/2026-12-26-m8-readings.md`) names the model of the evidence.
+3. Set the `LabRadio__Readings__*` keys of `deploy/labradio.env.example` and `LabRadio__Import__StateRoot`; the command
+   reads no other `LabRadio__Import__*` key. `LabRadio__Readings__DictionaryPath` is `<readings-asset-root>/dictionary`.
+4. Keep a copy of `pairs/pool.jsonl` and `import/import-log.jsonl` of the import state root, then run:
+
+   ```text
+   dotnet run --project src/LabRadio.Pairs.Import -c Release -- readings
+   ```
+
+The command requests no clip and changes only the readings. The first run over about 1,250 pairs takes about 45 minutes
+(Internal lab measurement). A later run does only sentences that are new, changed or not judged, or all when a version of
+the analyser, dictionary, rules, prompt or model changed. A normal import run (section 8) keeps the readings of a pair
+whose sentence did not change.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | the run ended; the last line counts the sentences that were not judged, and the next run tries them |
+| 75 | the model server does not answer; the sentences not yet done stay as they are |
+| 78 | a setting, the dictionary, a pool line or the model name is wrong, or the argument is unknown; the pool is not changed |
+| 130 | interrupted (Ctrl+C); at most the sentence in work is lost |
+
+Then copy the notice and the pool to the board as section 8, "Copy to the director board", says. The director reads the
+new pool without a restart.
+
+### Publish and copy
+
+```text
+dotnet publish src/LabRadio.Display -r linux-arm64 -c Release --self-contained -p:PublishSingleFile=false -o <publish-root>/display
+```
+
+Copy `<publish-root>/display` to `<install-root>/display` on the director board with `rsync --delete`. A copy that does
+not keep file modes needs `chmod +x` on `<install-root>/display/LabRadio.Display`.
+
+The board needs:
+
+- the system libraries of the display program in `THIRD-PARTY-NOTICES.md` (Mesa, libdrm, libevdev, Fontconfig) and a font with
+  Japanese; `fc-list :lang=ja` lists the fonts;
+- access of the session user's account to the graphics card, the GPU and the input devices, on many systems by the groups
+  `video`, `render` and `input`. A new group counts after a reboot, because the user manager stays on (linger);
+- no desktop or other program that draws on the touch display.
+
+### Display settings
+
+The display program has an environment file of its own, `<display-env-file>`, with these six keys and no other. It holds a
+secret: only the session user may read it (`chmod 600`). All six are required.
+
+| Key | Value |
+|---|---|
+| `LabRadio__Display__DirectorBaseUrl` | `http://localhost:PORT` with the director's `LabRadio__Port`; http or https, a loopback host, no path, query, fragment or user information |
+| `LabRadio__ControlToken` | the director's control token |
+| `LabRadio__Display__Output` | the kernel driver name of the card of the touch display; 1 to 64 letters, digits, `_` or `-` |
+| `LabRadio__Display__TouchDevice` | `/dev/input/by-id/<link>`, the stable link of the touch panel; never an event number, which a replug can change |
+| `LabRadio__Display__PixelsPerMillimetre` | the text size, a decimal number from 2 to 40: pixels of the output per millimetre of the screen |
+| `LabRadio__Display__RequestTimeout` | 00:00:01 to 00:00:10; start value `00:00:06` |
+
+- Driver name: in `/sys/class/drm`, the entry `card<n>-<connector>` of the touch display has `connected` in its file
+  `status`; the line `DRIVER=` in `card<n>/device/uevent` gives the name.
+- Link of the touch panel: `ls -l /dev/input/by-id/` with the touch display plugged in and unplugged. When several
+  links come and go, the one of the touch panel prints `ID_INPUT_TOUCHSCREEN=1` with
+  `udevadm info --query=property --name=/dev/input/by-id/<link>`. The program accepts any link that leads to a device, so a
+  wrong one shows only when a touch does nothing.
+- Text size: measure the width of the picture with a ruler and divide the width of the output in pixels by it (the first
+  line of the file `modes` of the same `card<n>-<connector>`, unless it is empty). Check it when the button shows: it is
+  40 mm wide and 16 mm high. Else the new value is the present one × 40 ÷ the measured width in millimetres.
+- `LabRadio__Display__RequestTimeout` is the limit of a touch and of the lost connection. Keep it above the director's
+  `LabRadio__Playback__SinkControlTimeout` (start value `00:00:05`), which must therefore stay below 10 s here, else a slow mute shows the message first and the change after it. No program
+  checks this relation: check it after each change.
+
+### Update
+
+Deploy and roll back outside the time from the preparation lead to the sign-off (section 11).
+
+1. Keep a copy of the installed director build, the environment files and the pool outside the repository.
+2. Copy the notice and the pool (above).
+3. Publish the director (section 3), stop it, copy only `<publish-root>/director` to `<install-root>/director`
+   (`rsync --delete`; a copy that does not keep file modes: section 4 step 3) and start it.
+   Checks: `systemctl --user is-active labradio-director` prints `active`, MCP `status` answers, and the display route
+   answers 200 on the board, with the header file of section 13:
+
+   ```text
+   curl -i -H @<header-file> http://localhost:PORT/control/display
+   ```
+
+4. Copy the display program and make its environment file. Copy `deploy/systemd/labradio-display.service` to the user
+   unit folder (section 4) and set `<install-root>` and `<display-env-file>`. Then `systemctl --user daemon-reload` and
+   `systemctl --user enable --now labradio-display`. The linger of section 4 step 1 is needed.
+   Checks: `systemctl --user is-active labradio-display` prints `active`; the screen shows the station name and
+   the next start in local time. The button is not there while no programme is in preparation or on air, so the
+   first touch is checked with the next programme.
+5. Read the default audio sink (section 10).
+6. Write the change to the change log of the board.
+
+The display unit has no order after the director: it can start first, and then shows the lost connection.
+
+### Exit codes of the display program
+
+| Code | When | Unit |
+|---|---|---|
+| 78 | a setting is missing or invalid, or no font has Japanese | stays down |
+| 69 | the output or the touch panel is absent at the start or is lost later, the output fails, or a frame is not drawn within 5 s | starts again after 5 s |
+| 143 | the unit manager stopped it | counts as success |
+
+- After 78, fix the cause, then `systemctl --user reset-failed labradio-display` and start it.
+- An `Output` or `TouchDevice` value of the right form that is not found gives 69, not 78: the program cannot tell it from
+  an unplugged touch display. A unit that starts again every 5 s with the touch display plugged in has a wrong value.
+- The first start after a plug-in can end with 69, because the screen can refuse its first frame. The next start works.
+- After a replug the picture comes back without a command, within 60 s.
+
+### What the display shows
+
+| Screen | Meaning |
+|---|---|
+| station name and `Next programme: <date> <time>`, in the time zone of `LabRadio__Programme__TimeZone` | no programme on air |
+| the text or title of an entry with its credit; for a pair the Japanese with readings, then the English | the entry on air. A text that does not fit at the least size ends with "…" |
+| `Mute` or `Unmute` | the button; it shows only while a programme is in preparation or on air, or mute is on |
+| `That did not work`, for 5 s | the touch failed or had no answer; the button shows the state that the director last reported. Section 10 has the log lines of a wrong default sink |
+| `No connection to the radio` | no usable answer for the time of `LabRadio__Display__RequestTimeout`; the display then asks every 5 s and goes on by itself |
+
+### Log
+
+`journalctl --user-unit labradio-display`, times in UTC. No line holds a text of an entry or the token.
+
+| Event | Line |
+|---|---|
+| entry drawn, once per entry | information: `Entry <index> of <programme id> drawn at <time>.` |
+| touch | information: `Touch <mute or unmute> at <time>: <outcome or reason>.` |
+| connection lost, once per loss | warning: `Connection to the director lost (<status or type of the failure>).` |
+| connection back | information: `Connection to the director is back.` |
+| end with 78 or 69 | error: the key of the setting or device, or that no font has Japanese |
+
+`status 401` in the lost line: the control token is not that of the director. `status 404`: the director is older than M8.
+The director writes `Display <mute or unmute> ended: <outcome>` for each touch and no line for an answered state request.
+
+### Rollback to M7
+
+1. `systemctl --user disable --now labradio-display`.
+2. Stop the director, put the M7 build back and start it. The pool with readings can stay: the M7 build ignores them.
+3. Write the change to the change log of the board.
+
+### M8 board checks
+
+The M8 quickstart (`specs/009-touch-display/quickstart.md`) §4 and §5 gives the steps. Record each result in the M8 exit
+record under `docs/experiments/` (redacted, AGENTS.md 5.8).
+
+| Check | Quickstart | Pass |
+|---|---|---|
+| Update | §4 | both units active; the idle screen shows the next start in local time |
+| One daily programme | §5 | every entry `played`, sign-off included; each entry drawn at most 500 ms after its `started` record, without those that start during the stop or the replug below; 5 of 5 pairs with the text and the readings of the pool |
+| Mute and unmute by touch | §5 | each within 1 s, 2 of 2 |
+| Display unit stopped and started during an entry | §5 | the entry shows at most 15 s after the start |
+| Touch display unplugged and plugged in | §5 | the picture is back within 60 s, 1 of 1 |
+| Default sink after the replug and after a reboot | §5 | the sink of playout, 2 of 2 |
