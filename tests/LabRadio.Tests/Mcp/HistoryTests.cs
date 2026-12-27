@@ -165,6 +165,29 @@ public sealed class HistoryTests
         Assert.Equal(JsonValueKind.Null, second.Structured!.Value.GetProperty("continuation").ValueKind);
     }
 
+    /// <summary>An <c>episode</c> record gives its feed id before the development mark; a record that has none leaves the field out.</summary>
+    [Fact]
+    public async Task History_EpisodeRecords_GiveTheFeedIdOnlyWhenStoredAsync()
+    {
+        // Arrange
+        const string WithFeedId = """{"programme_id":"2026-12-24","entry_index":5,"event":"ended","kind":"episode","ref_ids":["https://podcast.example/episodes/1"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:20:00+00:00","outcome":"played","reason":null,"feed_id":"invented-show","development":false}""";
+        const string WithoutFeedId = """{"programme_id":"2026-12-24","entry_index":6,"event":"ended","kind":"episode","ref_ids":["https://podcast.example/episodes/1"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:30:00+00:00","outcome":"played","reason":null,"development":false}""";
+        string[] refIds = ["https://podcast.example/episodes/1"];
+        AsRunEntry[] log =
+        [
+            new("2026-12-24", 5, AsRunEvent.Ended, EntryKind.Episode, refIds, At(24, 7, 0, 0), At(24, 7, 20, 0), AsRunOutcome.Played, null, "invented-show"),
+            new("2026-12-24", 6, AsRunEvent.Ended, EntryKind.Episode, refIds, At(24, 7, 0, 0), At(24, 7, 30, 0), AsRunOutcome.Played, null),
+        ];
+        using DirectorTestHost host = await StationRig.StartAsync(new FakeTimeProvider(At(24, 12, 0, 0)), root => StationRig.RecordsAsync(root, log));
+        using McpTestClient client = await McpTestClient.ConnectAsync(host);
+
+        // Act
+        McpReply reply = await client.CallAsync(HistoryTool, null);
+
+        // Assert
+        Assert.Equal([WithFeedId, WithoutFeedId], RawRecords(reply));
+    }
+
     /// <summary>Each reply holds what the in-process as-run reader returns for the same filter, field by field.</summary>
     /// <param name="filter">The filter: none, a programme or a range.</param>
     [Theory]

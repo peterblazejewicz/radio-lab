@@ -3,6 +3,7 @@
 
 using System.Text;
 using DotNetG2P;
+using LabRadio.Shared.Text;
 
 namespace LabRadio.Pairs.Import.Readings;
 
@@ -146,11 +147,11 @@ internal static class SentenceWords
             : new SentenceWord(start, text, null, false, NoReading);
     }
 
-    private static bool HasKanji(string text) => text.EnumerateRunes().Any(ReadingAlignment.IsKanji);
+    private static bool HasKanji(string text) => text.EnumerateRunes().Any(JapaneseCharacters.IsKanji);
 
     private static bool IsNoun(IToken? token) => token?.POS == "名詞";
 
-    private static bool IsKanjiNoun(IToken? token) => IsNoun(token) && ReadingAlignment.IsKanji(token!.Surface.EnumerateRunes().First());
+    private static bool IsKanjiNoun(IToken? token) => IsNoun(token) && JapaneseCharacters.IsKanji(token!.Surface.EnumerateRunes().First());
 
     /// <summary>Whether 分 after a number is a minute, not a part: 3分の1, 7分咲き, 37度5分, 3割5分 and 5分5分 have another reading.</summary>
     private static bool IsMinute(Context context) =>

@@ -58,7 +58,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         await EpisodeStoreSeed.AsRunAsync(this._stateRoot, "2026-12-15", s_t0, "https://podcast.example/episodes/1");
 
         // Act
-        await EpisodeRetention.SweepAsync(this._store, FeedId, this._asRun.AiredEpisodeIds(), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(File.Exists(this._paths.EpisodeFile(episode.Sha256!)));
@@ -74,9 +74,43 @@ public sealed class EpisodeRetentionTests : IDisposable
         await EpisodeStoreSeed.AsRunAsync(this._stateRoot, "2026-12-15.1", s_t0, "https://podcast.example/episodes/1");
 
         // Act
-        await EpisodeRetention.SweepAsync(this._store, FeedId, this._asRun.AiredEpisodeIds(), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
+        Assert.True(File.Exists(this._paths.EpisodeFile(episode.Sha256!)));
+    }
+
+    /// <summary>
+    /// The file of an episode that failed once in a scheduled programme and has not aired, or whose id aired under another feed only, is
+    /// kept at a candidate start and at start-up.
+    /// </summary>
+    /// <param name="otherFeed">Whether the log has an airing of another feed; else a failed play of this one.</param>
+    /// <param name="startup">Whether the sweep is the start-up sweep.</param>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Sweep_FailedPlayOrAiringOfAnotherFeed_KeepsTheFileAsync(bool otherFeed, bool startup)
+    {
+        // Arrange
+        EpisodeRecord episode = EpisodeStoreSeed.Episode(this._stateRoot, 1, s_enclosure1, s_t0, storedFrames: Frames);
+        await EpisodeStoreSeed.WriteAsync(this._stateRoot, episode);
+        await EpisodeStoreSeed.AsRunShowAsync(this._stateRoot, "2026-12-15", s_t0, otherFeed ? "other-feed" : FeedId, episode.EpisodeId, otherFeed ? AsRunOutcome.Played : AsRunOutcome.Failed);
+        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId);
+
+        // Act
+        if (startup)
+        {
+            await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, airings, TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            await EpisodeRetention.SweepAsync(this._store, FeedId, airings, TestContext.Current.CancellationToken);
+        }
+
+        // Assert
+        Assert.Single(airings);
         Assert.True(File.Exists(this._paths.EpisodeFile(episode.Sha256!)));
     }
 
@@ -93,7 +127,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         await EpisodeStoreSeed.WriteAsync(this._stateRoot, older, newest);
 
         // Act
-        await EpisodeRetention.SweepAsync(this._store, FeedId, this._asRun.AiredEpisodeIds(), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(File.Exists(this._paths.EpisodeFile(newest.Sha256!)));
@@ -109,7 +143,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         await EpisodeStoreSeed.WriteAsync(this._stateRoot, older, newer);
 
         // Act
-        await EpisodeRetention.SweepAsync(this._store, FeedId, this._asRun.AiredEpisodeIds(), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(File.Exists(this._paths.EpisodeFile(older.Sha256!)));
@@ -132,7 +166,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         await EpisodeStoreSeed.WriteAsync(this._stateRoot, older, newer);
 
         // Act
-        await EpisodeRetention.SweepAsync(this._store, FeedId, this._asRun.AiredEpisodeIds(), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(File.Exists(this._paths.EpisodeFile(older.Sha256!)));
@@ -148,7 +182,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         await EpisodeStoreSeed.WriteAsync(this._stateRoot, older, spent);
 
         // Act
-        await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, this._asRun.AiredEpisodeIds(), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(File.Exists(this._paths.EpisodeFile(older.Sha256!)));
@@ -173,11 +207,11 @@ public sealed class EpisodeRetentionTests : IDisposable
         // Act
         if (startup)
         {
-            await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, this._asRun.AiredEpisodeIds(), TestContext.Current.CancellationToken);
+            await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
         }
         else
         {
-            await EpisodeRetention.SweepAsync(this._store, FeedId, this._asRun.AiredEpisodeIds(), TestContext.Current.CancellationToken);
+            await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
         }
 
         // Assert
@@ -264,7 +298,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         string unnamed = await this.WriteUnnamedFileAsync();
 
         // Act
-        await EpisodeRetention.SweepAsync(this._store, FeedId, this._asRun.AiredEpisodeIds(), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(File.Exists(unnamed));
@@ -285,7 +319,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         string unnamed = await this.WriteUnnamedFileAsync();
 
         // Act
-        await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, this._asRun.AiredEpisodeIds(), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(File.Exists(unnamed));
@@ -304,7 +338,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         string unnamed = await this.WriteUnnamedFileAsync();
 
         // Act
-        await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, this._asRun.AiredEpisodeIds(), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(File.Exists(unnamed));

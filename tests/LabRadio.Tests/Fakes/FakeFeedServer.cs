@@ -220,7 +220,7 @@ internal sealed class FakeFeedServer : IDisposable
     }
 
     /// <summary>Queues answers for a path, one per request; an empty queue gives the default answer.</summary>
-    /// <param name="path">The path, for example <see cref="FeedPath"/>.</param>
+    /// <param name="path">The path, for example <see cref="FeedPath"/>, for every host; or a host and a path, for that host only and before the answers of the path. The host has its port when that is not the default one of the scheme.</param>
     /// <param name="answers">The answers.</param>
     public void Script(string path, params FeedAnswer[] answers)
     {
@@ -232,9 +232,9 @@ internal sealed class FakeFeedServer : IDisposable
     }
 
     /// <summary>The requests to one path.</summary>
-    /// <param name="path">The path.</param>
+    /// <param name="path">The path, on any host; or a host and a path. The host has its port when that is not the default one of the scheme.</param>
     /// <returns>The requests in arrival order.</returns>
-    public IReadOnlyList<FeedRequest> RequestsTo(string path) => [.. this._requests.Where(r => r.Path == path)];
+    public IReadOnlyList<FeedRequest> RequestsTo(string path) => [.. this._requests.Where(r => r.Path == path || r.Host + r.Path == path)];
 
     /// <summary>Waits until the given number of requests has arrived.</summary>
     /// <param name="count">The number of requests.</param>
@@ -285,9 +285,10 @@ internal sealed class FakeFeedServer : IDisposable
         return output.ToArray();
     }
 
-    private FeedAnswer Next(string path)
+    private FeedAnswer Next(string host, string path)
     {
-        if (this._scripts.TryGetValue(path, out ConcurrentQueue<FeedAnswer>? queue) && queue.TryDequeue(out FeedAnswer? answer))
+        if ((this._scripts.TryGetValue(host + path, out ConcurrentQueue<FeedAnswer>? queue) && queue.TryDequeue(out FeedAnswer? answer))
+            || (this._scripts.TryGetValue(path, out queue) && queue.TryDequeue(out answer)))
         {
             return answer;
         }
@@ -316,9 +317,10 @@ internal sealed class FakeFeedServer : IDisposable
         {
             string path = context.Request.Path + context.Request.QueryString;
             Dictionary<string, string> headers = context.Request.Headers.ToDictionary(h => h.Key.ToLowerInvariant(), h => h.Value.ToString(), StringComparer.Ordinal);
-            this._requests.Enqueue(new FeedRequest(context.Request.Scheme, context.Request.Host.Value ?? string.Empty, path, headers));
+            string host = context.Request.Host.Value ?? string.Empty;
+            this._requests.Enqueue(new FeedRequest(context.Request.Scheme, host, path, headers));
             this._signal.Release();
-            FeedAnswer answer = this.Next(context.Request.Path);
+            FeedAnswer answer = this.Next(host, context.Request.Path);
             if (answer.Hold is { } hold)
             {
                 await hold.WaitAsync(context.RequestAborted).ConfigureAwait(false);

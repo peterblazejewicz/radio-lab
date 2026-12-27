@@ -24,6 +24,8 @@ public sealed record SegmentResult(
 /// <param name="Credit">The source name on news entries, the credit line on pair and episode entries; else null.</param>
 /// <param name="RefIds">The item id of a news item, the pair id of a pair entry or the episode id of an episode; empty otherwise.</param>
 /// <param name="PublisherLink">The link to the publisher on an <c>episode</c> entry; else null and absent on the wire.</param>
+/// <param name="FeedId">The feed id of the show on an <c>episode</c> entry; else null and absent on the wire.</param>
+/// <param name="Replay">True on an <c>episode</c> entry whose episode has aired before; else false and absent on the wire.</param>
 public sealed record SegmentEntry(
     EntryKind Kind,
     string AudioKey,
@@ -31,7 +33,9 @@ public sealed record SegmentEntry(
     string DisplayText,
     string? Credit,
     IReadOnlyList<string> RefIds,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublisherLink = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublisherLink = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FeedId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Replay = false);
 
 /// <summary>The segment kind. On the wire each is its snake_case name.</summary>
 public enum SegmentKind

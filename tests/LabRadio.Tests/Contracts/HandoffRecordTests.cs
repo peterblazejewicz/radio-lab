@@ -387,6 +387,102 @@ public sealed class HandoffRecordTests
         Assert.Equal(Expected, JsonSerializer.Serialize(back, RecordJson.Options));
     }
 
+    /// <summary>An episode entry of a segment result has <c>feed_id</c> and <c>replay</c> as its last fields and round-trips through the strict read of the state root.</summary>
+    [Fact]
+    public void SegmentResult_EpisodeWithFeedIdAndReplay_RoundTripsWithThemLast()
+    {
+        // Arrange
+        const string Expected = """{"kind":"podcast","status":"ready","reason":null,"entries":[{"kind":"episode","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":2592.4,"display_text":"Invented Show: Invented episode","credit":"Invented credit line","ref_ids":["https://podcast.example/episodes/1"],"publisher_link":"https://podcast.example/","feed_id":"invented-show","replay":true}]}""";
+
+        // Act
+        SegmentResult record = JsonSerializer.Deserialize<SegmentResult>(Expected, StateJson.Options)!;
+        string json = JsonSerializer.Serialize(record, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(("invented-show", true), (record.Entries[0].FeedId, record.Entries[0].Replay));
+        Assert.Equal(Expected, json);
+    }
+
+    /// <summary>An episode entry of a segment result of an earlier build, with no <c>feed_id</c> and <c>replay</c>, is read as an episode with no feed id that is no replay, and written back unchanged.</summary>
+    [Fact]
+    public void SegmentResult_EpisodeOfEarlierBuild_ReadsNoFeedAndNoReplayAndLeavesTheFieldsOut()
+    {
+        // Arrange
+        const string Expected = """{"kind":"podcast","status":"ready","reason":null,"entries":[{"kind":"episode","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":2592.4,"display_text":"Invented Show: Invented episode","credit":"Invented credit line","ref_ids":["https://podcast.example/episodes/1"],"publisher_link":"https://podcast.example/"}]}""";
+
+        // Act
+        SegmentResult record = JsonSerializer.Deserialize<SegmentResult>(Expected, StateJson.Options)!;
+        string json = JsonSerializer.Serialize(record, RecordJson.Options);
+
+        // Assert
+        Assert.Equal((null, false), (record.Entries[0].FeedId, record.Entries[0].Replay));
+        Assert.Equal(Expected, json);
+    }
+
+    /// <summary>An episode entry of a running order has <c>feed_id</c> and <c>replay</c> as its last fields and round-trips through the strict read of the state root.</summary>
+    [Fact]
+    public void RunningOrder_EpisodeWithFeedIdAndReplay_RoundTripsWithThemLast()
+    {
+        // Arrange
+        const string Expected = """{"programme_id":"2027-01-04","start_at":"2027-01-04T07:00:00+00:00","hard_out_at":"2027-01-04T22:00:00+00:00","entries":[{"index":21,"unit":9,"kind":"episode","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":2592.4,"gap_after":0.5,"gain_db":-11,"display_text":"Invented Show: Invented episode","credit":"Invented credit line","ref_ids":["https://podcast.example/episodes/1"],"publisher_link":"https://podcast.example/","feed_id":"invented-show","replay":true}]}""";
+
+        // Act
+        RunningOrder record = JsonSerializer.Deserialize<RunningOrder>(Expected, StateJson.Options)!;
+        string json = JsonSerializer.Serialize(record, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(("invented-show", true), (record.Entries[0].FeedId, record.Entries[0].Replay));
+        Assert.Equal(Expected, json);
+    }
+
+    /// <summary>An episode entry of a running order of an earlier build, with no <c>feed_id</c> and <c>replay</c>, is read as an episode with no feed id that is no replay, and written back unchanged.</summary>
+    [Fact]
+    public void RunningOrder_EpisodeOfEarlierBuild_ReadsNoFeedAndNoReplayAndLeavesTheFieldsOut()
+    {
+        // Arrange
+        const string Expected = """{"programme_id":"2027-01-04","start_at":"2027-01-04T07:00:00+00:00","hard_out_at":"2027-01-04T22:00:00+00:00","entries":[{"index":21,"unit":9,"kind":"episode","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":2592.4,"gap_after":0.5,"gain_db":-11,"display_text":"Invented Show: Invented episode","credit":"Invented credit line","ref_ids":["https://podcast.example/episodes/1"],"publisher_link":"https://podcast.example/"}]}""";
+
+        // Act
+        RunningOrder record = JsonSerializer.Deserialize<RunningOrder>(Expected, StateJson.Options)!;
+        string json = JsonSerializer.Serialize(record, RecordJson.Options);
+
+        // Assert
+        Assert.Equal((null, false), (record.Entries[0].FeedId, record.Entries[0].Replay));
+        Assert.Equal(Expected, json);
+    }
+
+    /// <summary>An as-run record of an episode has <c>feed_id</c> as its last field and round-trips through the strict read of the state root.</summary>
+    [Fact]
+    public void AsRunEntry_EpisodeWithFeedId_RoundTripsWithItLast()
+    {
+        // Arrange
+        const string Expected = """{"programme_id":"2027-01-04","entry_index":21,"event":"ended","kind":"episode","ref_ids":["https://podcast.example/episodes/1"],"scheduled_at":"2027-01-04T07:00:00+00:00","at":"2027-01-04T07:50:00+00:00","outcome":"played","reason":null,"feed_id":"invented-show"}""";
+
+        // Act
+        AsRunEntry record = JsonSerializer.Deserialize<AsRunEntry>(Expected, StateJson.Options)!;
+        string json = JsonSerializer.Serialize(record, RecordJson.Options);
+
+        // Assert
+        Assert.Equal("invented-show", record.FeedId);
+        Assert.Equal(Expected, json);
+    }
+
+    /// <summary>An as-run record of an episode of an earlier build, with no <c>feed_id</c>, is read as null and written back unchanged.</summary>
+    [Fact]
+    public void AsRunEntry_EpisodeOfEarlierBuild_ReadsNullAndLeavesTheFieldOut()
+    {
+        // Arrange
+        const string Expected = """{"programme_id":"2027-01-04","entry_index":21,"event":"ended","kind":"episode","ref_ids":["https://podcast.example/episodes/1"],"scheduled_at":"2027-01-04T07:00:00+00:00","at":"2027-01-04T07:50:00+00:00","outcome":"played","reason":null}""";
+
+        // Act
+        AsRunEntry record = JsonSerializer.Deserialize<AsRunEntry>(Expected, StateJson.Options)!;
+        string json = JsonSerializer.Serialize(record, RecordJson.Options);
+
+        // Assert
+        Assert.Null(record.FeedId);
+        Assert.Equal(Expected, json);
+    }
+
     /// <summary>Every as-run outcome has its contract text.</summary>
     [Theory]
     [InlineData(AsRunOutcome.Played, "\"played\"")]

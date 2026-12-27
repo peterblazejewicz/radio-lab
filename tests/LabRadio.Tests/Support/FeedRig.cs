@@ -11,9 +11,9 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Tests.Support;
 
 /// <summary>
-/// The fetch etiquette against the fake feed server on a fake clock, for one of the three feeds of the test feed list moved onto the
-/// server at its fixture path: the production feed client registration, pinned to the server's certificate, and a state root that
-/// outlives each etiquette instance, so a new instance is a restart.
+/// The fetch etiquette against the fake feed server on a fake clock, for one feed of the test feed list, or a podcast feed that a
+/// test adds to it, moved onto the server at its fixture path: the production feed client registration, pinned to the server's
+/// certificate, and a state root that outlives each etiquette instance, so a new instance is a restart.
 /// </summary>
 internal sealed class FeedRig : IDisposable
 {
@@ -69,9 +69,9 @@ internal sealed class FeedRig : IDisposable
     public string Host => this.Feed.Url.Host;
 
     /// <summary>Starts the server and builds the feed client.</summary>
-    /// <param name="change">Changes to the configuration values.</param>
+    /// <param name="change">Changes to the configuration values. The rig sets the URL of the chosen feed after them.</param>
     /// <param name="handler">Makes a handler that the feed client sends each request through, before the server; null for none.</param>
-    /// <param name="feed">The index of the feed in the test feed list: <see cref="Mainichi"/>, <see cref="Nippon"/> or <see cref="Podcast"/>.</param>
+    /// <param name="feed">The index of the feed in the test feed list: <see cref="Mainichi"/>, <see cref="Nippon"/>, <see cref="Podcast"/>, or a later index for a podcast feed that <paramref name="change"/> adds.</param>
     /// <returns>The rig.</returns>
     public static async Task<FeedRig> StartAsync(Action<Dictionary<string, string?>>? change = null, Func<DelegatingHandler>? handler = null, int feed = Mainichi)
     {
@@ -79,15 +79,15 @@ internal sealed class FeedRig : IDisposable
         {
             Mainichi => FakeFeedServer.FeedPath,
             Nippon => FakeFeedServer.NipponPath,
-            Podcast => FakeFeedServer.PodcastPath,
+            >= Podcast => FakeFeedServer.PodcastPath,
             _ => throw new ArgumentOutOfRangeException(nameof(feed)),
         };
         FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         string stateRoot = Directory.CreateTempSubdirectory("labradio-feed-").FullName;
         IConfiguration configuration = TestSettings.Configuration(stateRoot, change: values =>
         {
-            values[FeedListSettings.Key(feed, FeedListSettings.UrlField)] = new Uri(server.BaseUrl, path).ToString();
             change?.Invoke(values);
+            values[FeedListSettings.Key(feed, FeedListSettings.UrlField)] = new Uri(server.BaseUrl, path).ToString();
         });
         IOptions<FeedSettings> settings = TestSettings.Feed(configuration);
         TrackingTimeProvider time = new(Start);

@@ -127,7 +127,9 @@ public sealed class CompatibilityTests : IDisposable
         Assert.Equal(5, reader.Records().Count);
         Assert.Equal(["https://news.example/articles/7"], reader.AiredItemIds());
         Assert.Equal([("9000007", 1)], reader.PairAirings(scheduledOnly: true).Select(a => (a.Key, a.Value)));
-        Assert.Equal(["episode-7"], reader.AiredEpisodeIds());
+        Assert.Equal(
+            [new EpisodeAiring("first-dated-show", "episode-7", new DateTimeOffset(2026, 12, 23, 7, 10, 50, TimeSpan.Zero), 0, null)],
+            AsRunReader.EpisodeAirings(reader.Records(), "first-dated-show"));
         Assert.Equal(["2026-12-22"], reader.TerminalProgrammes());
         Assert.True(AsRunReader.HasEnded(aired, order));
         Assert.True(AsRunReader.HasEnded(skipped, order: null));

@@ -28,7 +28,7 @@ public sealed class MuteAiredTests
                 PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5),
                 PlayoutRig.Entry(1, 1, EntryKind.NewsItem, 10, 0.5) with { RefIds = ["item-1"] },
                 PlayoutRig.Entry(2, 2, EntryKind.PairJapanese, 3, 0.5) with { RefIds = ["pair-1"] },
-                PlayoutRig.Entry(3, 3, EntryKind.Episode, 30, 0.5) with { RefIds = ["episode-1"] },
+                PlayoutRig.Entry(3, 3, EntryKind.Episode, 30, 0.5) with { RefIds = ["episode-1"], FeedId = "show-a" },
                 PlayoutRig.Entry(4, 4, EntryKind.SignOff, 3, 0),
             ]);
         await rig.WriteAsync(order);
@@ -43,6 +43,8 @@ public sealed class MuteAiredTests
         Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
         Assert.Equal(["item-1"], rig.Reader.AiredItemIds());
         Assert.Equal(["pair-1"], rig.Reader.PairAirings(scheduledOnly: true).Keys);
-        Assert.Equal(["episode-1"], rig.Reader.AiredEpisodeIds());
+        EpisodeAiring airing = Assert.Single(AsRunReader.EpisodeAirings(rig.Reader.Records(), "show-b"));
+        Assert.Equal(("show-a", "episode-1"), (airing.FeedId, airing.EpisodeId));
+        Assert.Equal(rig.Records().Last(r => r.Kind == EntryKind.Episode).At, airing.LastPlayedAt);
     }
 }

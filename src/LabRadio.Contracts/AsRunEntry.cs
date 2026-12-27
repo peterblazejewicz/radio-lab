@@ -22,6 +22,7 @@ namespace LabRadio.Contracts;
 /// </param>
 /// <param name="Outcome">The outcome; null on <c>started</c> only.</param>
 /// <param name="Reason">Null on <c>started</c>, and when played or interrupted.</param>
+/// <param name="FeedId">Copied from the entry: the feed id of the show of an <c>episode</c>; else null and absent on the wire.</param>
 public sealed record AsRunEntry(
     string ProgrammeId,
     int? EntryIndex,
@@ -31,7 +32,8 @@ public sealed record AsRunEntry(
     DateTimeOffset ScheduledAt,
     DateTimeOffset At,
     AsRunOutcome? Outcome,
-    AsRunReason? Reason)
+    AsRunReason? Reason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FeedId = null)
 {
     /// <summary>Gets a value indicating whether the record stands for a whole programme and not for one of its entries; no field on the wire.</summary>
     [JsonIgnore]

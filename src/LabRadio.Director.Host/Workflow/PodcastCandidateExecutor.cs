@@ -103,10 +103,10 @@ internal sealed class PodcastCandidateExecutor(
         }
 
         // One read of the as-run log serves the sweep and the choice, so both see the same aired episodes.
-        IReadOnlySet<string> aired = asRun.AiredEpisodeIds();
-        await EpisodeRetention.SweepAsync(store, feed.Id, aired, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(asRun.Records(), feed.Id);
+        await EpisodeRetention.SweepAsync(store, feed.Id, airings, cancellationToken).ConfigureAwait(false);
         if (await store.ReadAsync(feed.Id, cancellationToken).ConfigureAwait(false) is not { } episodes
-            || EpisodeChoice.Choose(episodes, window.ProgrammeId, aired, time.GetUtcNow(), feed, store.IsStored) is not { } episode)
+            || EpisodeChoice.Choose(episodes, window.ProgrammeId, airings, time.GetUtcNow(), feed, store.IsStored) is not { } episode)
         {
             return Omitted(SegmentReason.NoEpisode);
         }

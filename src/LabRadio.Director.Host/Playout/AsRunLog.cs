@@ -31,7 +31,7 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await this.AppendAsync(order.ProgrammeId, entry.Index, AsRunEvent.Started, entry.Kind, entry.RefIds, order.StartAt, null, null, cancellationToken).ConfigureAwait(false);
+            return await this.AppendAsync(order.ProgrammeId, entry.Index, AsRunEvent.Started, entry.Kind, entry.RefIds, order.StartAt, null, null, entry.FeedId, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -51,7 +51,7 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await this.AppendAsync(order.ProgrammeId, entry.Index, AsRunEvent.Ended, entry.Kind, entry.RefIds, order.StartAt, outcome, reason, cancellationToken).ConfigureAwait(false);
+            await this.AppendAsync(order.ProgrammeId, entry.Index, AsRunEvent.Ended, entry.Kind, entry.RefIds, order.StartAt, outcome, reason, entry.FeedId, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -75,7 +75,7 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
                 return false;
             }
 
-            await this.AppendAsync(programmeId, null, AsRunEvent.Ended, EntryKind.Programme, [], scheduledAt, AsRunOutcome.Skipped, reason, cancellationToken).ConfigureAwait(false);
+            await this.AppendAsync(programmeId, null, AsRunEvent.Ended, EntryKind.Programme, [], scheduledAt, AsRunOutcome.Skipped, reason, null, cancellationToken).ConfigureAwait(false);
             return true;
         }
         finally
@@ -85,12 +85,12 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
     }
 
     /// <summary>Appends one record with the present time and returns that time.</summary>
-    private async Task<DateTimeOffset> AppendAsync(string programmeId, int? entryIndex, AsRunEvent asRunEvent, EntryKind kind, IReadOnlyList<string> refIds, DateTimeOffset scheduledAt, AsRunOutcome? outcome, AsRunReason? reason, CancellationToken cancellationToken)
+    private async Task<DateTimeOffset> AppendAsync(string programmeId, int? entryIndex, AsRunEvent asRunEvent, EntryKind kind, IReadOnlyList<string> refIds, DateTimeOffset scheduledAt, AsRunOutcome? outcome, AsRunReason? reason, string? feedId, CancellationToken cancellationToken)
     {
         DateTimeOffset at = time.GetUtcNow();
         await JsonLines.AppendAsync(
             paths.AsRun,
-            new AsRunEntry(programmeId, entryIndex, asRunEvent, kind, refIds, scheduledAt, at, outcome, reason),
+            new AsRunEntry(programmeId, entryIndex, asRunEvent, kind, refIds, scheduledAt, at, outcome, reason, feedId),
             cancellationToken).ConfigureAwait(false);
         return at;
     }

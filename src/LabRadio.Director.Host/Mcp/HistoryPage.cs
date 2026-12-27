@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Programme;
 
@@ -18,6 +19,7 @@ namespace LabRadio.Director.Host.Mcp;
 /// <param name="At">When the record was written.</param>
 /// <param name="Outcome">The outcome; null on a <c>started</c> record.</param>
 /// <param name="Reason">The reason, or null.</param>
+/// <param name="FeedId">The feed id of the show of an <c>episode</c>; absent on the wire when the record has none.</param>
 /// <param name="Development">Whether the programme is a development run.</param>
 internal sealed record HistoryRecord(
     string ProgrammeId,
@@ -29,6 +31,7 @@ internal sealed record HistoryRecord(
     DateTimeOffset At,
     AsRunOutcome? Outcome,
     AsRunReason? Reason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FeedId,
     bool Development);
 
 /// <summary>The reply of <c>history</c>: one page of the matching records in log order and the continuation of the next page.</summary>
@@ -121,6 +124,7 @@ internal sealed record HistoryPage(int SchemaVersion, IReadOnlyList<HistoryRecor
                 r.At,
                 r.Outcome,
                 r.Reason,
+                r.FeedId,
                 ProgrammeIds.IsDevelopment(r.ProgrammeId))),
         ];
         int next = offset + records.Length;

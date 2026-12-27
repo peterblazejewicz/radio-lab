@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 
@@ -20,15 +21,15 @@ internal static class EpisodeChoice
     /// <summary>Chooses the episode of a programme.</summary>
     /// <param name="episodes">The episodes of the store.</param>
     /// <param name="programmeId">The programme id; a development id skips the aired check.</param>
-    /// <param name="aired">The episode ids that scheduled programmes aired.</param>
+    /// <param name="airings">The airings of the as-run log.</param>
     /// <param name="now">The current time, from which the age is counted.</param>
-    /// <param name="feed">The podcast feed: its age limit, at which an episode is still eligible, and its enclosure hosts.</param>
+    /// <param name="feed">The podcast feed: its id, its age limit, at which an episode is still eligible, and its enclosure hosts.</param>
     /// <param name="isStored">Whether the episode file of a SHA-256 is present.</param>
     /// <returns>The chosen episode; null when none is eligible.</returns>
     public static EpisodeRecord? Choose(
         IEnumerable<EpisodeRecord> episodes,
         string programmeId,
-        IReadOnlySet<string> aired,
+        IReadOnlyList<EpisodeAiring> airings,
         DateTimeOffset now,
         FeedDefinition feed,
         Func<string, bool> isStored)
@@ -37,7 +38,7 @@ internal static class EpisodeChoice
         DateTimeOffset oldest = now - feed.MaxItemAge;
         return Newest(episodes.Where(e =>
             EffectiveTime.Of(e.PublishedAt, e.FetchedAt) >= oldest
-            && (development || !aired.Contains(e.EpisodeId))
+            && (development || !EpisodeAiring.HasAired(airings, feed.Id, e.EpisodeId))
             && ((e.Sha256 is { } sha256 && isStored(sha256)) || (e.RequestedAt is null && MayBeRequested(e)))));
 
         bool MayBeRequested(EpisodeRecord episode) =>

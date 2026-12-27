@@ -63,6 +63,37 @@ public sealed class EpisodeRecordTests
         Assert.Equal(UnrequestedRecord, json);
     }
 
+    /// <summary>The stated size of the enclosure is the last field and round-trips.</summary>
+    [Fact]
+    public void EpisodeRecord_FeedBytes_RoundTripsAsTheLastField()
+    {
+        // Arrange
+        string expected = StoredRecord[..^1] + ",\"feed_bytes\":6034560}";
+
+        // Act
+        EpisodeRecord record = JsonSerializer.Deserialize<EpisodeRecord>(expected, StateJson.Options)!;
+        string json = JsonSerializer.Serialize(record, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(6034560L, record.FeedBytes);
+        Assert.Equal(expected, json);
+    }
+
+    /// <summary>A record of an earlier build, with no stated size, is read as null and written back unchanged.</summary>
+    [Fact]
+    public void EpisodeRecord_NoFeedBytes_ReadsNullAndLeavesTheFieldOut()
+    {
+        // Arrange
+        EpisodeRecord record = JsonSerializer.Deserialize<EpisodeRecord>(StoredRecord, StateJson.Options)!;
+
+        // Act
+        string json = JsonSerializer.Serialize(record, RecordJson.Options);
+
+        // Assert
+        Assert.Null(record.FeedBytes);
+        Assert.Equal(StoredRecord, json);
+    }
+
     /// <summary>A record without one required field does not read through the strict reader.</summary>
     /// <param name="field">The field left out.</param>
     [Theory]

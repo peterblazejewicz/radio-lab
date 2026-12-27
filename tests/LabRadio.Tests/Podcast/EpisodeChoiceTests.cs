@@ -35,7 +35,7 @@ public sealed class EpisodeChoiceTests : IDisposable
     private static readonly TimeSpan s_maxItemAge = TimeSpan.FromHours(24);
     private static readonly string s_storedSha = new('a', 64);
     private static readonly string s_missingSha = new('b', 64);
-    private static readonly HashSet<string> s_noneAired = [];
+    private static readonly EpisodeAiring[] s_noneAired = [];
     private static readonly FeedDefinition s_feed = new()
     {
         Id = "podcast",
@@ -59,13 +59,34 @@ public sealed class EpisodeChoiceTests : IDisposable
     {
         // Arrange
         EpisodeRecord[] episodes = [Episode("aired", s_t0.AddHours(2), s_t0.AddHours(2)), Episode("older", s_t0.AddHours(1), s_t0.AddHours(2))];
-        HashSet<string> aired = ["aired"];
+        EpisodeAiring[] aired = [new(s_feed.Id, "aired", s_t0, 0, null)];
 
         // Act
         EpisodeRecord? chosen = EpisodeChoice.Choose(episodes, ScheduledId, aired, s_now, s_feed, IsStored);
 
         // Assert
         Assert.Equal("older", chosen?.EpisodeId);
+    }
+
+    /// <summary>
+    /// An episode that failed once in a scheduled programme and has not aired, or whose id aired under another feed only, has not aired:
+    /// a scheduled programme chooses it.
+    /// </summary>
+    /// <param name="otherFeed">Whether the log has an airing of another feed; else a failed play of this one.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Choose_FailedPlayOrAiringOfAnotherFeed_StillChoosesIt(bool otherFeed)
+    {
+        // Arrange
+        EpisodeRecord[] episodes = [Episode("newest", s_t0.AddHours(2), s_t0.AddHours(2)), Episode("older", s_t0.AddHours(1), s_t0.AddHours(2))];
+        EpisodeAiring airing = otherFeed ? new("other-feed", "newest", s_t0, 0, null) : new(s_feed.Id, "newest", null, 1, s_t0);
+
+        // Act
+        EpisodeRecord? chosen = EpisodeChoice.Choose(episodes, ScheduledId, [airing], s_now, s_feed, IsStored);
+
+        // Assert
+        Assert.Equal("newest", chosen?.EpisodeId);
     }
 
     /// <summary>
@@ -79,10 +100,10 @@ public sealed class EpisodeChoiceTests : IDisposable
         EpisodeRecord[] episodes = [Episode("newest", s_t0.AddHours(2), s_t0.AddHours(2)), Episode("older", s_t0.AddHours(1), s_t0.AddHours(2))];
         await EpisodeStoreSeed.AsRunAsync(this._stateRoot, "2026-12-15.1", s_t0, "newest");
         AsRunReader reader = new(new StateRootPaths(this._stateRoot), NullLogger<AsRunReader>.Instance);
-        HashSet<string> airedInScheduled = ["newest"];
+        EpisodeAiring[] airedInScheduled = [new(s_feed.Id, "newest", s_t0, 0, null)];
 
         // Act
-        EpisodeRecord? scheduled = EpisodeChoice.Choose(episodes, ScheduledId, reader.AiredEpisodeIds(), s_now, s_feed, IsStored);
+        EpisodeRecord? scheduled = EpisodeChoice.Choose(episodes, ScheduledId, AsRunReader.EpisodeAirings(reader.Records(), s_feed.Id), s_now, s_feed, IsStored);
         EpisodeRecord? development = EpisodeChoice.Choose(episodes, DevelopmentId, airedInScheduled, s_now, s_feed, IsStored);
 
         // Assert

@@ -40,7 +40,7 @@ internal sealed class TempFileCleanup(
         {
             try
             {
-                await EpisodeRetention.SweepAtStartupAsync(episodes, podcast.Id, asRun.AiredEpisodeIds(), cancellationToken).ConfigureAwait(false);
+                await EpisodeRetention.SweepAtStartupAsync(episodes, podcast.Id, AsRunReader.EpisodeAirings(asRun.Records(), podcast.Id), cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

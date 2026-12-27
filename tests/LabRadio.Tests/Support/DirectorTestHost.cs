@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Source;
 using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Hosting;
@@ -76,6 +77,26 @@ internal sealed class DirectorTestHost : IDisposable
     public const string NipponSourceName = "nippon.com";
 
     /// <summary>
+    /// The podcast feed, entry 2 of the test feed list. Its terms date is the start of the default fake clock, so it is not after today
+    /// on any test clock.
+    /// </summary>
+    public static readonly FeedDefinition PodcastShow = new()
+    {
+        Id = EpisodeStoreSeed.FeedId,
+        Url = new Uri("https://podcast.example/feed.xml"),
+        SourceName = "Example Radio",
+        Role = FeedRole.Podcast,
+        MaxItemAge = TimeSpan.FromHours(6),
+        FetchLead = TimeSpan.FromMinutes(30),
+        EnclosureHosts = ["media.example"],
+        ShowTitle = EpisodeStoreSeed.Show,
+        Publisher = "Example Publisher",
+        Credit = EpisodeStoreSeed.Credit,
+        PublisherLink = new Uri(EpisodeStoreSeed.PublisherLink),
+        TermsCheckedOn = EpisodeStoreSeed.TermsCheckedOn,
+    };
+
+    /// <summary>
     /// The sink-control timeout of the test configuration: a due time that no other timer
     /// of the host has, so a test of timers takes the timeout timer of the start-up sink
     /// command by it.
@@ -144,7 +165,7 @@ internal sealed class DirectorTestHost : IDisposable
 
     /// <summary>
     /// Adds a valid feed list on <c>example</c> hosts: the first news feed with the wire drop, the second news feed with the enabled
-    /// flag, and the podcast feed. Its terms date is the start of the default fake clock, so it is not after today on any test clock.
+    /// flag, and the podcast feed.
     /// </summary>
     private static void AddFeedList(Dictionary<string, string?> values)
     {
@@ -164,18 +185,49 @@ internal sealed class DirectorTestHost : IDisposable
         values[FeedListSettings.Key(1, FeedListSettings.IntervalField)] = "12:00:00";
         values[FeedListSettings.Key(1, FeedListSettings.WireDropField)] = "false";
         values[FeedListSettings.Key(1, FeedListSettings.EnabledField)] = "true";
-        values[FeedListSettings.Key(2, FeedListSettings.IdField)] = "radio-podcast-en";
-        values[FeedListSettings.Key(2, FeedListSettings.UrlField)] = "https://podcast.example/feed.xml";
-        values[FeedListSettings.Key(2, FeedListSettings.SourceNameField)] = "Example Radio";
-        values[FeedListSettings.Key(2, FeedListSettings.RoleField)] = FeedListSettings.PodcastRole;
-        values[FeedListSettings.Key(2, FeedListSettings.MaxItemAgeField)] = "06:00:00";
-        values[FeedListSettings.Key(2, FeedListSettings.FetchLeadField)] = "00:30:00";
-        values[FeedListSettings.EnclosureHostKey(2, 0)] = "media.example";
-        values[FeedListSettings.Key(2, FeedListSettings.ShowTitleField)] = "Example Show";
-        values[FeedListSettings.Key(2, FeedListSettings.PublisherField)] = "Example Publisher";
-        values[FeedListSettings.Key(2, FeedListSettings.CreditField)] = "Example credit line";
-        values[FeedListSettings.Key(2, FeedListSettings.PublisherLinkField)] = "https://publisher.example/show";
-        values[FeedListSettings.Key(2, FeedListSettings.TermsCheckedOnField)] = "2000-01-01";
+        AddShow(values, 2, PodcastShow);
+    }
+
+    /// <summary>
+    /// A podcast feed that is not in the test feed list, on hosts of its own and with a source name, title, publisher, credit line and
+    /// publisher link of its own; the other values are those of <see cref="PodcastShow"/>.
+    /// </summary>
+    /// <param name="id">The feed id, also a label of its host names.</param>
+    /// <returns>The feed.</returns>
+    public static FeedDefinition Show(string id) => PodcastShow with
+    {
+        Id = id,
+        Url = new Uri("https://" + id + ".example/feed.xml"),
+        SourceName = "Source of " + id,
+        EnclosureHosts = ["media." + id + ".example"],
+        ShowTitle = "Title of " + id,
+        Publisher = "Publisher of " + id,
+        Credit = "Credit line of " + id,
+        PublisherLink = new Uri("https://publisher." + id + ".example/show"),
+    };
+
+    /// <summary>Writes a podcast feed as one entry of the feed list.</summary>
+    /// <param name="values">The configuration values.</param>
+    /// <param name="index">The index of the entry; entries 0 to 2 are those of the test feed list.</param>
+    /// <param name="show">The feed.</param>
+    public static void AddShow(IDictionary<string, string?> values, int index, FeedDefinition show)
+    {
+        values[FeedListSettings.Key(index, FeedListSettings.IdField)] = show.Id;
+        values[FeedListSettings.Key(index, FeedListSettings.UrlField)] = show.Url.ToString();
+        values[FeedListSettings.Key(index, FeedListSettings.SourceNameField)] = show.SourceName;
+        values[FeedListSettings.Key(index, FeedListSettings.RoleField)] = FeedListSettings.PodcastRole;
+        values[FeedListSettings.Key(index, FeedListSettings.MaxItemAgeField)] = show.MaxItemAge.ToString("c", CultureInfo.InvariantCulture);
+        values[FeedListSettings.Key(index, FeedListSettings.FetchLeadField)] = show.FetchLead?.ToString("c", CultureInfo.InvariantCulture);
+        for (int host = 0; host < show.EnclosureHosts.Count; host++)
+        {
+            values[FeedListSettings.EnclosureHostKey(index, host)] = show.EnclosureHosts[host];
+        }
+
+        values[FeedListSettings.Key(index, FeedListSettings.ShowTitleField)] = show.ShowTitle;
+        values[FeedListSettings.Key(index, FeedListSettings.PublisherField)] = show.Publisher;
+        values[FeedListSettings.Key(index, FeedListSettings.CreditField)] = show.Credit;
+        values[FeedListSettings.Key(index, FeedListSettings.PublisherLinkField)] = show.PublisherLink?.ToString();
+        values[FeedListSettings.Key(index, FeedListSettings.TermsCheckedOnField)] = show.TermsCheckedOn?.ToString("O", CultureInfo.InvariantCulture);
     }
 
     /// <summary>
