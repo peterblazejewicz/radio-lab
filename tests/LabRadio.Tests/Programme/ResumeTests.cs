@@ -762,7 +762,7 @@ public sealed class ResumeTests
         AssertSkipped(second, Enum.Parse<AsRunReason>(reason));
         Assert.True(onBefore);
         Assert.False(mute.State.On);
-        Assert.Equal(["set-mute", "@DEFAULT_AUDIO_SINK@", "0"], player.SinkStarts[^1].Arguments);
+        Assert.Equal(["set-mute", "47", "0"], player.SinkStarts[^1].Arguments);
         Assert.False(File.Exists(second.Services.GetRequiredService<StateRootPaths>().Mute));
     }
 

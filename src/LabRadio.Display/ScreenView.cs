@@ -3,6 +3,7 @@
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Rendering.Composition;
@@ -12,15 +13,21 @@ using Microsoft.Extensions.Logging;
 namespace LabRadio.Display;
 
 /// <summary>
-/// The picture of a screen: a large text, a second one under it, the credit, and a free row at the bottom. One unit is one millimetre. An
-/// entry stands at the top left, and a Japanese sentence keeps its place and size when the English is added; the lines of the display's own stand in the
-/// middle. Use it on the UI thread.
+/// The picture of a screen: a large text, a second one under it, the credit, and a row with the message and the button at the bottom. One
+/// unit is one millimetre. An entry stands at the top left, and a Japanese sentence keeps its place and size when the English is added; the
+/// lines of the display's own stand in the middle. Use it on the UI thread.
 /// </summary>
 internal sealed class ScreenView : Grid
 {
     private const double Edge = 4;
     private const double Gap = 2;
     private const double BottomRowHeight = 20;
+
+    /// <summary>One more than a finger needs, because rounding to whole pixels can take a part of a millimetre off.</summary>
+    private const double ButtonHeight = 16;
+
+    /// <summary>Wide enough for the longer one of its two texts, so that the button keeps its size.</summary>
+    private const double ButtonWidth = 40;
 
     /// <summary>Room for three lines of the least size; a longer credit must not take the room of the text.</summary>
     private const double CreditHeight = 22;
@@ -30,10 +37,19 @@ internal sealed class ScreenView : Grid
     private readonly ReadingText _main;
     private readonly ReadingText _second;
     private readonly ReadingText _credit;
+    private readonly ReadingText _message;
+    private readonly ReadingText _buttonText;
+    private readonly Border _button;
     private readonly RowDefinition _secondRow = new();
 
     /// <summary>The entries that were drawn, or are being drawn, since the start of the program.</summary>
     private readonly HashSet<(string ProgrammeId, int EntryIndex)> _drawnEntries = [];
+
+    /// <summary>The mute state of the screen that shows; null without a button.</summary>
+    private bool? _muted;
+
+    /// <summary>The finger on the button with the change that the button named when it was put down; null without one.</summary>
+    private (IPointer Finger, bool Mute)? _press;
 
     /// <summary>Initializes a new instance of the <see cref="ScreenView"/> class; it is empty.</summary>
     /// <param name="face">The font of every text.</param>
@@ -46,6 +62,34 @@ internal sealed class ScreenView : Grid
         this._main = new ReadingText(face, largestSize: 12);
         this._second = new ReadingText(face, largestSize: 8) { Margin = new Thickness(0, Gap, 0, 0), VerticalAlignment = VerticalAlignment.Top };
         this._credit = new ReadingText(face, ReadingText.LeastSize) { Margin = new Thickness(0, Gap, 0, 0), MaxHeight = CreditHeight, HorizontalAlignment = HorizontalAlignment.Left };
+
+        // The rest of the row keeps the button away from the text above it.
+        const double Top = BottomRowHeight - ButtonHeight;
+        this._message = new ReadingText(face, largestSize: 8)
+        {
+            Margin = new Thickness(0, Top, ButtonWidth + Gap, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        this._buttonText = new ReadingText(face, largestSize: 8) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        this._button = new Border
+        {
+            Width = ButtonWidth,
+            Height = ButtonHeight,
+            Margin = new Thickness(0, Top, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            BorderThickness = new Thickness(0.5),
+            CornerRadius = new CornerRadius(2),
+            BorderBrush = DisplayApp.Ink,
+
+            // Without a background only the edge and the letters would take a touch.
+            Background = DisplayApp.Background,
+            Child = this._buttonText,
+            IsVisible = false,
+        };
+        this._button.PointerPressed += this.OnPressed;
+        this._button.PointerReleased += this.OnReleased;
+        this._button.PointerCaptureLost += this.OnCaptureLost;
         this.Margin = new Thickness(Edge);
         this.RowDefinitions =
         [
@@ -56,8 +100,13 @@ internal sealed class ScreenView : Grid
         ];
         SetRow(this._second, 1);
         SetRow(this._credit, 2);
-        this.Children.AddRange([this._main, this._second, this._credit]);
+        SetRow(this._message, 3);
+        SetRow(this._button, 3);
+        this.Children.AddRange([this._main, this._second, this._credit, this._message, this._button]);
     }
+
+    /// <summary>Occurs on the UI thread when the button was touched, with the change that it names: true for mute, false for unmute.</summary>
+    public event Action<bool>? Touched;
 
     /// <summary>Shows a screen. What is equal to the screen before stays untouched. The first frame with an entry writes its log line.</summary>
     /// <param name="screen">The screen.</param>
@@ -68,6 +117,10 @@ internal sealed class ScreenView : Grid
         this._main.Parts = screen.Entry?.Japanese ?? Plain(isEntry ? screen.Entry!.Text : screen.Heading ?? screen.Line);
         this._second.Parts = Plain(second);
         this._credit.Parts = Plain(screen.Entry?.Credit);
+        this._message.Parts = Plain(screen.Message);
+        this._buttonText.Parts = Plain(screen.Button);
+        this._button.IsVisible = screen.Button is not null;
+        this._muted = screen.Muted;
 
         // The first text gets the whole height when no second one is there or can follow, as the English can follow the Japanese.
         this._secondRow.Height = second is null && screen.Entry?.Japanese is null ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
@@ -82,6 +135,40 @@ internal sealed class ScreenView : Grid
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
+        }
+    }
+
+    /// <summary>Of several fingers on the button the first one counts; one that rests elsewhere on the screen does not matter.</summary>
+    private void OnPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (this._press is null && this._muted is { } muted)
+        {
+            this._press = (e.Pointer, !muted);
+        }
+    }
+
+    /// <summary>
+    /// A touch counts when the finger is lifted, so that one put down by mistake can still slide off the button. The library gives the whole
+    /// touch to the control where it began, so a swipe that comes from beside the button never counts.
+    /// </summary>
+    private void OnReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (this._press is { } press && press.Finger == e.Pointer)
+        {
+            this._press = null;
+            if (this._muted is not null && new Rect(this._button.Bounds.Size).Contains(e.GetPosition(this._button)))
+            {
+                this.Touched?.Invoke(press.Mute);
+            }
+        }
+    }
+
+    /// <summary>The panel gave the touch up; the next one counts again.</summary>
+    private void OnCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (this._press?.Finger == e.Pointer)
+        {
+            this._press = null;
         }
     }
 

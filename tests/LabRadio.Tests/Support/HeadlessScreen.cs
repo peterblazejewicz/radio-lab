@@ -88,9 +88,15 @@ internal sealed class DisplayWindow : IDisposable
     /// <summary>Gets the texts on the screen, from top to bottom.</summary>
     public IReadOnlyList<DrawnText> Texts =>
         [.. this._window.GetVisualDescendants().OfType<ReadingText>()
-            .Where(text => text.Placed.Count > 0)
+            .Where(text => text.Placed.Count > 0 && text.IsEffectivelyVisible)
             .Select(text => new DrawnText(new Rect(text.TranslatePoint(default, this._window)!.Value, text.Bounds.Size), [.. text.Placed]))
             .OrderBy(text => text.Area.Y)];
+
+    /// <summary>Gets the place of the button on the screen, in millimetres; null without a button.</summary>
+    public Rect? Button =>
+        this.Content.GetVisualDescendants().OfType<Border>().SingleOrDefault(button => button.IsEffectivelyVisible) is { } button
+            ? new Rect(button.TranslatePoint(default, this._window)!.Value, button.Bounds.Size)
+            : null;
 
     /// <summary>Gets the number of frames that were drawn.</summary>
     public int Frames => this._frames.Count;
@@ -110,6 +116,20 @@ internal sealed class DisplayWindow : IDisposable
         ((ScreenView)this.Content).Show(screen);
         this.Draw();
         return this.Texts;
+    }
+
+    /// <summary>Puts a finger on the screen.</summary>
+    /// <param name="at">The place in millimetres.</param>
+    /// <returns>The finger; disposing it before it is lifted cancels its touch.</returns>
+    public IHeadlessTouchPointer Press(Point at) => this._window.TouchBegin(at);
+
+    /// <summary>Moves a finger to a place and lifts it there.</summary>
+    /// <param name="finger">The finger.</param>
+    /// <param name="at">The place in millimetres.</param>
+    public void Lift(IHeadlessTouchPointer finger, Point at)
+    {
+        this._window.TouchMove(finger, at);
+        this._window.TouchEnd(finger, at);
     }
 
     /// <summary>Lets the library do its work until it draws nothing more.</summary>

@@ -15,6 +15,7 @@ public sealed class ScreenTests
     private const string LostText = "No connection to the radio";
     private const string NextStartText = "Next programme: 2026-12-16 07:00 UTC";
     private const string IdleState = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_at":"2026-12-16T07:00:00+00:00"}""";
+    private static readonly DateTimeOffset s_nextStart = new(2026, 12, 16, 7, 0, 0, TimeSpan.Zero);
     private static readonly CueEvent s_cue = new("2026-12-15", 8, new DateTimeOffset(2026, 12, 15, 7, 3, 12, TimeSpan.Zero));
 
     /// <summary>Before the first answer the screen is empty.</summary>
@@ -22,7 +23,7 @@ public sealed class ScreenTests
     public void Of_NoStateYet_IsEmpty()
     {
         // Arrange & Act
-        Screen screen = Screen.Of(state: null, lost: false);
+        Screen screen = Screen.Of(state: null, lost: false, failedTouch: false);
 
         // Assert
         Assert.Null(screen.Heading);
@@ -39,7 +40,7 @@ public sealed class ScreenTests
         DisplayEntry entry = Pair("いぬ");
 
         // Act
-        Screen screen = Screen.Of(OnAir(entry), lost: false);
+        Screen screen = Screen.Of(OnAir(entry), lost: false, failedTouch: false);
 
         // Assert
         Assert.Null(screen.Heading);
@@ -60,7 +61,7 @@ public sealed class ScreenTests
         DisplayState state = Idle(DateTimeOffset.Parse(nextStart, CultureInfo.InvariantCulture));
 
         // Act
-        Screen screen = Screen.Of(state, lost: false);
+        Screen screen = Screen.Of(state, lost: false, failedTouch: false);
 
         // Assert
         Assert.Equal("Lab Radio", screen.Heading);
@@ -86,13 +87,76 @@ public sealed class ScreenTests
         };
 
         // Act
-        Screen screen = Screen.Of(state, lost: true);
+        Screen screen = Screen.Of(state, lost: true, failedTouch: false);
 
         // Assert
         Assert.Null(screen.Heading);
         Assert.Equal(LostText, screen.Line);
         Assert.Null(screen.Cue);
         Assert.Null(screen.Entry);
+    }
+
+    /// <summary>The button shows when a mute is possible or mute is on, and names the change from the reported state.</summary>
+    /// <param name="onAir">Whether an entry is on air.</param>
+    /// <param name="muted">The reported mute state.</param>
+    /// <param name="canMute">Whether a mute is possible.</param>
+    /// <param name="button">The text on the button; null without one.</param>
+    [Theory]
+    [InlineData(true, false, true, "Mute")]
+    [InlineData(true, true, true, "Unmute")]
+    [InlineData(true, true, false, "Unmute")]
+    [InlineData(true, false, false, null)]
+    [InlineData(false, false, true, "Mute")]
+    [InlineData(false, true, true, "Unmute")]
+    [InlineData(false, true, false, "Unmute")]
+    [InlineData(false, false, false, null)]
+    public void Of_MuteState_HoldsButton(bool onAir, bool muted, bool canMute, string? button)
+    {
+        // Arrange
+        DisplayState state = (onAir ? OnAir(Pair("いぬ")) : Idle(s_nextStart)) with { Muted = muted, CanMute = canMute };
+
+        // Act
+        Screen screen = Screen.Of(state, lost: false, failedTouch: false);
+
+        // Assert
+        Assert.Equal(button, screen.Button);
+        Assert.Equal(button is null ? null : muted, screen.Muted);
+        Assert.Null(screen.Message);
+    }
+
+    /// <summary>After a failed touch the message is on the screen beside everything else.</summary>
+    /// <param name="onAir">Whether an entry is on air.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Of_FailedTouch_AddsMessage(bool onAir)
+    {
+        // Arrange
+        DisplayState state = (onAir ? OnAir(Pair("いぬ")) : Idle(s_nextStart)) with { CanMute = true };
+
+        // Act
+        Screen screen = Screen.Of(state, lost: false, failedTouch: true);
+
+        // Assert
+        Assert.Equal("That did not work", screen.Message);
+        Assert.Equal(Screen.Of(state, lost: false, failedTouch: false), screen with { Message = null });
+    }
+
+    /// <summary>The lost connection wins over the button and the message, also while mute is on.</summary>
+    [Fact]
+    public void Of_ConnectionLostWhileMuted_HoldsNoButtonAndNoMessage()
+    {
+        // Arrange
+        DisplayState state = OnAir(Pair("いぬ")) with { Muted = true };
+
+        // Act
+        Screen screen = Screen.Of(state, lost: true, failedTouch: true);
+
+        // Assert
+        Assert.Equal(LostText, screen.Line);
+        Assert.Null(screen.Entry);
+        Assert.Null(screen.Button);
+        Assert.Null(screen.Message);
     }
 
     /// <summary>The lost connection shows when the timeout has passed since the last answer, not before, whatever comes in place of an answer.</summary>
@@ -128,8 +192,8 @@ public sealed class ScreenTests
     public void Equals_EqualParts_IsTrue()
     {
         // Arrange
-        Screen first = Screen.Of(OnAir(Pair("いぬ")), lost: false);
-        Screen second = Screen.Of(OnAir(Pair("いぬ")), lost: false);
+        Screen first = Screen.Of(OnAir(Pair("いぬ")), lost: false, failedTouch: false);
+        Screen second = Screen.Of(OnAir(Pair("いぬ")), lost: false, failedTouch: false);
 
         // Act
         bool equal = first == second;
@@ -145,7 +209,7 @@ public sealed class ScreenTests
     {
         // Arrange
         DisplayEntry entry = Pair("いぬ");
-        Screen screen = Screen.Of(OnAir(entry), lost: false);
+        Screen screen = Screen.Of(OnAir(entry), lost: false, failedTouch: false);
         DisplayState[] others =
         [
             OnAir(Pair("けん")),
@@ -162,7 +226,7 @@ public sealed class ScreenTests
         ];
 
         // Act
-        bool[] equal = [.. others.Select(state => Screen.Of(state, lost: false) == screen)];
+        bool[] equal = [.. others.Select(state => Screen.Of(state, lost: false, failedTouch: false) == screen)];
 
         // Assert
         Assert.All(equal, Assert.False);
@@ -173,14 +237,35 @@ public sealed class ScreenTests
     public void Equals_OtherNextStart_IsFalse()
     {
         // Arrange
-        Screen first = Screen.Of(Idle(new DateTimeOffset(2026, 12, 16, 7, 0, 0, TimeSpan.Zero)), lost: false);
-        Screen second = Screen.Of(Idle(new DateTimeOffset(2026, 12, 17, 7, 0, 0, TimeSpan.Zero)), lost: false);
+        Screen first = Screen.Of(Idle(new DateTimeOffset(2026, 12, 16, 7, 0, 0, TimeSpan.Zero)), lost: false, failedTouch: false);
+        Screen second = Screen.Of(Idle(new DateTimeOffset(2026, 12, 17, 7, 0, 0, TimeSpan.Zero)), lost: false, failedTouch: false);
 
         // Act
         bool equal = first == second;
 
         // Assert
         Assert.False(equal);
+    }
+
+    /// <summary>A change of the button or the message alone makes two screens different.</summary>
+    [Fact]
+    public void Equals_OtherButtonOrMessage_IsFalse()
+    {
+        // Arrange
+        DisplayState state = Idle(s_nextStart) with { CanMute = true };
+        Screen screen = Screen.Of(state, lost: false, failedTouch: false);
+        Screen[] others =
+        [
+            Screen.Of(state with { Muted = true }, lost: false, failedTouch: false),
+            Screen.Of(state with { CanMute = false }, lost: false, failedTouch: false),
+            Screen.Of(state, lost: false, failedTouch: true),
+        ];
+
+        // Act
+        bool[] equal = [.. others.Select(other => other == screen)];
+
+        // Assert
+        Assert.All(equal, Assert.False);
     }
 
     private static DisplayEntry Pair(string? reading) =>

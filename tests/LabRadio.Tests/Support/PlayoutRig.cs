@@ -48,7 +48,7 @@ internal sealed class PlayoutRig : IDisposable
         this.Scripted = new ScriptedAudioPlayer(time, director.Margin);
         IAudioPlayer player = runner is null
             ? this.Scripted
-            : new PwPlayPlayer(runner, this.Paths.Audio, director.Sink, director.Margin, director.SinkControlTimeout, time, NullLogger<PwPlayPlayer>.Instance);
+            : new PwPlayPlayer(runner, this.Paths.Audio, director.Sink, director.Margin, director.SinkControlTimeout, time, this._loggers.CreateLogger<PwPlayPlayer>());
         this.Mute = new MuteControl(
             this.Gate,
             player,
@@ -80,7 +80,7 @@ internal sealed class PlayoutRig : IDisposable
     /// <summary>Gets the error lines of the mute control and of its file.</summary>
     public ListLoggerProvider Errors { get; } = new(LogLevel.Error);
 
-    /// <summary>Gets the warning and error lines of the mute control, of its file and of the as-run reader.</summary>
+    /// <summary>Gets the warning and error lines of the mute control, of its file, of the as-run reader and of the PipeWire player.</summary>
     public ListLoggerProvider Warnings { get; } = new(LogLevel.Warning);
 
     /// <summary>Gets the state root folder (deleted on dispose by the rig that owns it).</summary>

@@ -13,6 +13,13 @@ public sealed class DirectorClientTests
     private const string NewsState = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":1,"started_at":"2026-12-15T07:00:00+00:00"},"entry":{"kind":"news_item","text":"First invented text.","japanese":null,"english":null,"credit":null},"muted":false,"can_mute":true,"next_start_at":null}""";
     private const string PairState = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":2,"started_at":"2026-12-15T07:01:00+00:00"},"entry":{"kind":"pair_japanese","text":null,"japanese":[{"text":"犬","reading":"いぬ"},{"text":"がいる。"}],"english":null,"credit":"Invented credit"},"muted":false,"can_mute":true,"next_start_at":null}""";
     private const string PairStateWithoutReading = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":2,"started_at":"2026-12-15T07:01:00+00:00"},"entry":{"kind":"pair_japanese","text":null,"japanese":[{"text":"犬"},{"text":"がいる。"}],"english":null,"credit":"Invented credit"},"muted":false,"can_mute":true,"next_start_at":null}""";
+    private const string MutedNewsState = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":1,"started_at":"2026-12-15T07:00:00+00:00"},"entry":{"kind":"news_item","text":"First invented text.","japanese":null,"english":null,"credit":null},"muted":true,"can_mute":true,"next_start_at":null}""";
+    private const string IdleState = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_at":"2026-12-16T07:00:00+00:00"}""";
+    private const string MutedReply = """{"outcome":"muted","muted":true}""";
+    private const string SinkFailedReply = """{"outcome":"sink_control_failed","muted":false}""";
+    private const string MutePath = "/control/display/mute";
+    private const string UnmutePath = "/control/display/unmute";
+    private const string FailedTouchText = "That did not work";
     private const string LostText = "No connection to the radio";
     private const string BackLine = "Connection to the director is back.";
     private static readonly TimeSpan s_requestTimeout = TimeSpan.FromSeconds(6);
@@ -275,5 +282,394 @@ public sealed class DirectorClientTests
         Assert.True(rig.Run.IsCanceled);
         Assert.Single(rig.Requests);
         Assert.Empty(rig.Log);
+    }
+
+    /// <summary>A touch sends one request without a body, takes the mute state of the reply at once and shows no message, also when nothing changed.</summary>
+    /// <param name="mute">Whether the button said mute.</param>
+    /// <param name="path">The path of the request.</param>
+    /// <param name="outcome">The outcome in the reply.</param>
+    /// <param name="muted">The mute state in the reply.</param>
+    /// <param name="buttons">The text on the button in each screen, joined by a space.</param>
+    [Theory]
+    [InlineData(true, MutePath, "muted", true, "Mute Unmute")]
+    [InlineData(false, UnmutePath, "unmuted", false, "Unmute Mute")]
+    [InlineData(true, MutePath, "already_muted", true, "Mute Unmute")]
+    [InlineData(false, UnmutePath, "not_muted", false, "Unmute Mute")]
+    [InlineData(true, MutePath, "nothing_to_mute", false, "Mute")]
+    public async Task Touch_Reply_ShowsReportedStateAsync(bool mute, string path, string outcome, bool muted, string buttons)
+    {
+        // Arrange
+        string reply = $$"""{"outcome":"{{outcome}}","muted":{{(muted ? "true" : "false")}}}""";
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(mute ? NewsState : MutedNewsState), TouchAnswer = DirectorClientRig.Reply(reply) };
+        await rig.StartAndSettleAsync();
+        rig.Time.Advance(TimeSpan.FromMilliseconds(100));
+
+        // Act
+        bool failed = await rig.TouchFailedAsync(rig.TouchAsync(mute));
+
+        // Assert
+        Assert.False(failed);
+        Assert.Equal(buttons, string.Join(' ', rig.Screens.Select(s => s.Button)));
+        Assert.All(rig.Screens, s => Assert.Null(s.Message));
+        DirectorRequest request = Assert.Single(rig.Requests, r => r.Method == HttpMethod.Post);
+        Assert.Equal("http://localhost:1234" + path, request.Url.AbsoluteUri);
+        Assert.Equal("Authorization: Bearer placeholder-control-token-of-the-tests", request.Headers.Trim());
+        Assert.False(request.HasBody);
+        Assert.Equal([$"Touch {(mute ? "mute" : "unmute")} at 2026-12-15T07:00:00.1000000+00:00: {outcome}."], rig.Log);
+        Assert.Empty(rig.Warnings);
+    }
+
+    /// <summary>A failed touch shows the message for 5 s beside the reported state; it goes away while the director sends no new state.</summary>
+    /// <param name="status">The status of the reply, or null for a refused connection.</param>
+    /// <param name="body">The body of the reply.</param>
+    /// <param name="reason">The outcome or the reason in the log line.</param>
+    [Theory]
+    [InlineData(500, SinkFailedReply, "sink_control_failed")]
+    [InlineData(500, "", "status 500")]
+    [InlineData(null, "", "HttpRequestException")]
+    [InlineData(302, "", "status 302")]
+    [InlineData(401, "", "status 401")]
+    [InlineData(403, MutedReply, "status 403")]
+    [InlineData(429, "", "status 429")]
+    [InlineData(200, "First invented text.", "JsonException")]
+    [InlineData(200, "null", "JsonException")]
+    [InlineData(200, """{"muted":true}""", "JsonException")]
+    [InlineData(200, """{"outcome":"muted"}""", "JsonException")]
+    public async Task Touch_Fails_ShowsMessageFor5SecondsAsync(int? status, string body, string reason)
+    {
+        // Arrange
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(NewsState) };
+        await rig.StartAndSettleAsync();
+        rig.Answer = DirectorClientRig.HangAsync;
+        rig.TouchAnswer = status is { } code ? DirectorClientRig.Reply(body, (HttpStatusCode)code) : DirectorClientRig.RefuseAsync;
+
+        // Act
+        Task touch = rig.TouchAsync(mute: true);
+        bool failed = await rig.TouchFailedAsync(touch);
+        rig.Time.Advance(TimeSpan.FromMilliseconds(4999));
+        string?[] before = [.. rig.Screens.Select(s => s.Message)];
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        bool failedAgain = await rig.TouchFailedAsync(touch);
+
+        // Assert
+        Assert.True(failed);
+        Assert.False(failedAgain);
+        Assert.Equal([null, FailedTouchText], before);
+        Assert.Equal([null, FailedTouchText, null], rig.Screens.Select(s => s.Message));
+        Assert.All(rig.Screens, s => Assert.Equal("Mute", s.Button));
+        Assert.All(rig.Screens, s => Assert.Equal(1, s.Cue?.EntryIndex));
+        Assert.Equal([$"Touch mute at 2026-12-15T07:00:00.0000000+00:00: {reason}."], rig.Log);
+    }
+
+    /// <summary>A failed sink command is a report of the director too: the message shows, with the mute state of that reply.</summary>
+    [Fact]
+    public async Task Touch_SinkControlFailsAfterChangeElsewhere_ShowsStateOfTheReplyAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new()
+        {
+            Answer = DirectorClientRig.Reply(NewsState),
+            TouchAnswer = DirectorClientRig.Reply("""{"outcome":"sink_control_failed","muted":true}""", HttpStatusCode.InternalServerError),
+        };
+        await rig.StartAndSettleAsync();
+
+        // Act
+        bool failed = await rig.TouchFailedAsync(rig.TouchAsync(mute: true));
+
+        // Assert
+        Assert.True(failed);
+        Assert.Equal([("Mute", null), ("Unmute", FailedTouchText)], rig.Screens.Select(s => (s.Button, s.Message)));
+    }
+
+    /// <summary>
+    /// A touch without a reply ends at the timeout, with the message and the state that the director last reported. The touch is between two
+    /// requests for the state, so nothing else happens at the time of its timeout.
+    /// </summary>
+    [Fact]
+    public async Task Touch_NoReplyWithinTimeout_ShowsMessageAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(NewsState) };
+        await rig.StartAndSettleAsync();
+        CancellationToken request = default;
+        rig.TouchAnswer = token =>
+        {
+            request = token;
+            return DirectorClientRig.HangAsync(token);
+        };
+
+        // Act
+        rig.Time.Advance(TimeSpan.FromMilliseconds(100));
+        Task touch = rig.TouchAsync(mute: true);
+        rig.Time.Advance(TimeSpan.FromMilliseconds(150));
+        await rig.SettleAsync();
+        await rig.StepUntilAsync(s_requestTimeout);
+        rig.Time.Advance(TimeSpan.FromMilliseconds(99));
+        bool endedEarly = request.IsCancellationRequested;
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+
+        // Assert
+        Assert.False(endedEarly);
+        Assert.True(request.IsCancellationRequested);
+        Assert.True(await rig.TouchFailedAsync(touch));
+        Assert.Equal([null, FailedTouchText], rig.Screens.Select(s => s.Message));
+        Assert.Equal(["Mute", "Mute"], rig.Screens.Select(s => s.Button));
+        Assert.Equal(["Touch mute at 2026-12-15T07:00:00.1000000+00:00: TaskCanceledException."], rig.Log);
+    }
+
+    /// <summary>A second touch before the reply to the first is dropped; after the reply the button takes the next one.</summary>
+    [Fact]
+    public async Task Touch_SecondBeforeReply_IsDroppedAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(NewsState) };
+        await rig.StartAndSettleAsync();
+        TaskCompletionSource<HttpResponseMessage> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.TouchAnswer = _ => reply.Task;
+
+        // Act
+        Task first = rig.TouchAsync(mute: true);
+        bool secondTaken = !rig.TouchAsync(mute: true).IsCompleted;
+        string[] beforeReply = [.. rig.Touches];
+        reply.SetResult(await DirectorClientRig.Reply(MutedReply)(TestContext.Current.CancellationToken));
+        bool firstFailed = await rig.TouchFailedAsync(first);
+        rig.TouchAnswer = DirectorClientRig.Reply("""{"outcome":"unmuted","muted":false}""");
+        bool thirdFailed = await rig.TouchFailedAsync(rig.TouchAsync(mute: false));
+
+        // Assert
+        Assert.False(secondTaken);
+        Assert.Equal([MutePath], beforeReply);
+        Assert.False(firstFailed);
+        Assert.False(thirdFailed);
+        Assert.Equal([MutePath, UnmutePath], rig.Touches);
+        Assert.Equal(["Mute", "Unmute", "Mute"], rig.Screens.Select(s => s.Button));
+        Assert.Equal(2, rig.Log.Count);
+    }
+
+    /// <summary>A second failure shows the message for 5 s of its own; the end of the first one does not cut it.</summary>
+    [Fact]
+    public async Task Touch_FailsAgain_ShowsMessageFor5MoreSecondsAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(NewsState), TouchAnswer = DirectorClientRig.Reply(SinkFailedReply, HttpStatusCode.InternalServerError) };
+        await rig.StartAndSettleAsync();
+        Task first = rig.TouchAsync(mute: true);
+        Assert.True(await rig.TouchFailedAsync(first));
+
+        // Act
+        await rig.StepUntilAsync(TimeSpan.FromSeconds(3));
+        Task second = rig.TouchAsync(mute: true);
+        bool secondFailed = await rig.TouchFailedAsync(second);
+        await rig.StepUntilAsync(TimeSpan.FromSeconds(5));
+        await rig.TouchFailedAsync(first);
+        await rig.StepUntilAsync(TimeSpan.FromMilliseconds(7750));
+        string?[] afterFirst = [.. rig.Screens.Select(s => s.Message)];
+        await rig.StepAsync();
+        await rig.TouchFailedAsync(second);
+
+        // Assert
+        Assert.True(secondFailed);
+        Assert.Equal([null, FailedTouchText], afterFirst);
+        Assert.Equal([null, FailedTouchText, null], rig.Screens.Select(s => s.Message));
+    }
+
+    /// <summary>A touch that works takes the message of the failed one before it away.</summary>
+    [Fact]
+    public async Task Touch_WorksAfterFailure_EndsMessageAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(NewsState) };
+        await rig.StartAndSettleAsync();
+        Assert.True(await rig.TouchFailedAsync(rig.TouchAsync(mute: true)));
+        rig.TouchAnswer = DirectorClientRig.Reply(MutedReply);
+
+        // Act
+        bool failed = await rig.TouchFailedAsync(rig.TouchAsync(mute: true));
+
+        // Assert
+        Assert.False(failed);
+        Assert.Equal([null, FailedTouchText, null], rig.Screens.Select(s => s.Message));
+        Assert.Equal(["Mute", "Mute", "Unmute"], rig.Screens.Select(s => s.Button));
+    }
+
+    /// <summary>A state that was asked for before the reply of a touch came does not change the button, but its entry shows; the next state counts in full.</summary>
+    [Fact]
+    public async Task Run_StateAskedBeforeTouchReply_KeepsButtonAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(NewsState), TouchAnswer = DirectorClientRig.Reply(MutedReply) };
+        await rig.StartAndSettleAsync();
+        TaskCompletionSource<HttpResponseMessage> state = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Answer = _ =>
+        {
+            asked.SetResult();
+            return state.Task;
+        };
+        rig.Time.Advance(rig.Wait);
+        await Task.WhenAny(asked.Task, rig.Run);
+
+        // Act
+        bool failed = await rig.TouchFailedAsync(rig.TouchAsync(mute: true));
+        rig.Answer = DirectorClientRig.Reply(PairState);
+        state.SetResult(await rig.Answer(TestContext.Current.CancellationToken));
+        await rig.SettleAsync();
+        (int?, string?)[] afterOldState = [.. rig.Screens.Select(s => (s.Cue?.EntryIndex, s.Button))];
+        await rig.StepAsync();
+
+        // Assert
+        Assert.False(failed);
+        Assert.Equal([(1, "Mute"), (1, "Unmute"), (2, "Unmute")], afterOldState);
+        Assert.Equal([(1, "Mute"), (1, "Unmute"), (2, "Unmute"), (2, "Mute")], rig.Screens.Select(s => (s.Cue?.EntryIndex, s.Button)));
+    }
+
+    /// <summary>A touch that got no reply does not hold back the mute state of a state that was asked for before.</summary>
+    [Fact]
+    public async Task Run_StateAskedBeforeTouchWithoutReply_ChangesButtonAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(NewsState) };
+        await rig.StartAndSettleAsync();
+        TaskCompletionSource<HttpResponseMessage> state = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Answer = _ =>
+        {
+            asked.SetResult();
+            return state.Task;
+        };
+        rig.Time.Advance(rig.Wait);
+        await Task.WhenAny(asked.Task, rig.Run);
+
+        // Act
+        bool failed = await rig.TouchFailedAsync(rig.TouchAsync(mute: true));
+        state.SetResult(await DirectorClientRig.Reply(MutedNewsState)(TestContext.Current.CancellationToken));
+        await rig.SettleAsync();
+
+        // Assert
+        Assert.True(failed);
+        Assert.Equal(["Mute", "Mute", "Unmute"], rig.Screens.Select(s => s.Button));
+    }
+
+    /// <summary>A change of the mute state that came by another way is on the button within 1 s.</summary>
+    [Fact]
+    public async Task Run_MuteChangesElsewhere_ShowsItWithin1SecondAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(NewsState) };
+        await rig.StartAndSettleAsync();
+
+        // Act
+        rig.Answer = DirectorClientRig.Reply(MutedNewsState);
+        await rig.StepUntilAsync(TimeSpan.FromSeconds(1));
+        string?[] afterMute = [.. rig.Screens.Select(s => s.Button)];
+        rig.Answer = DirectorClientRig.Reply(NewsState);
+        await rig.StepUntilAsync(TimeSpan.FromSeconds(2));
+
+        // Assert
+        Assert.Equal(["Mute", "Unmute"], afterMute);
+        Assert.Equal(["Mute", "Unmute", "Mute"], rig.Screens.Select(s => s.Button));
+    }
+
+    /// <summary>When the director is lost while mute is on and a touch waits, only the lost connection shows; a touch while lost sends nothing.</summary>
+    [Fact]
+    public async Task Touch_NoReplyWhileConnectionLost_ShowsLostConnectionAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(MutedNewsState), TouchAnswer = DirectorClientRig.HangAsync };
+        await rig.StartAndSettleAsync();
+        rig.Answer = DirectorClientRig.RefuseAsync;
+
+        // Act
+        rig.Time.Advance(TimeSpan.FromMilliseconds(100));
+        Task touch = rig.TouchAsync(mute: false);
+        rig.Time.Advance(TimeSpan.FromMilliseconds(150));
+        await rig.SettleAsync();
+        await rig.StepUntilAsync(s_requestTimeout);
+        rig.Time.Advance(TimeSpan.FromMilliseconds(100));
+        bool failed = await rig.TouchFailedAsync(touch);
+        bool takenWhileLost = !rig.TouchAsync(mute: false).IsCompleted;
+
+        // Assert
+        Assert.True(failed);
+        Assert.False(takenWhileLost);
+        Assert.Equal([UnmutePath], rig.Touches);
+        Assert.Equal([null, LostText], rig.Screens.Select(s => s.Line));
+        Assert.Equal(["Unmute", null], rig.Screens.Select(s => s.Button));
+        Assert.All(rig.Screens, s => Assert.Null(s.Message));
+    }
+
+    /// <summary>The reply to a touch is no answer to a request for the state, so it does not put off the lost connection.</summary>
+    [Fact]
+    public async Task Touch_ReplyWithoutStates_DoesNotPutOffTheLossAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(NewsState), TouchAnswer = DirectorClientRig.Reply(MutedReply) };
+        await rig.StartAndSettleAsync();
+        rig.Answer = DirectorClientRig.RefuseAsync;
+        await rig.StepUntilAsync(TimeSpan.FromMilliseconds(5750));
+
+        // Act
+        bool failed = await rig.TouchFailedAsync(rig.TouchAsync(mute: true));
+        await rig.StepAsync();
+
+        // Assert
+        Assert.False(failed);
+        Assert.Equal(s_requestTimeout, rig.Elapsed);
+        Assert.Equal([null, null, LostText], rig.Screens.Select(s => s.Line));
+    }
+
+    /// <summary>Without a button on the screen a touch sends nothing and writes no line.</summary>
+    [Fact]
+    public async Task Touch_NoButton_SendsNothingAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(IdleState), TouchAnswer = DirectorClientRig.Reply(MutedReply) };
+
+        // Act
+        bool failedBeforeStart = await rig.TouchFailedAsync(rig.TouchAsync(mute: true));
+        await rig.StartAndSettleAsync();
+        bool failedWhileIdle = await rig.TouchFailedAsync(rig.TouchAsync(mute: true));
+
+        // Assert
+        Assert.False(failedBeforeStart);
+        Assert.False(failedWhileIdle);
+        Assert.Empty(rig.Touches);
+        Assert.Empty(rig.Log);
+    }
+
+    /// <summary>No log line and no URL holds the token or a text of an entry, whatever the director answers.</summary>
+    [Fact]
+    public async Task Run_StatesTouchesAndFailures_LeakNoTokenAndNoTextAsync()
+    {
+        // Arrange
+        string[] secrets = ["placeholder-control-token-of-the-tests", "First invented text.", "犬", "いぬ", "がいる。", "Invented credit"];
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(NewsState) };
+        await rig.StartAndSettleAsync();
+
+        // Act
+        foreach (Func<CancellationToken, Task<HttpResponseMessage>> answer in new[]
+        {
+            DirectorClientRig.Reply(MutedReply),
+            DirectorClientRig.Reply(SinkFailedReply, HttpStatusCode.InternalServerError),
+            DirectorClientRig.Reply(PairState),
+            DirectorClientRig.Reply(NewsState, HttpStatusCode.InternalServerError),
+            DirectorClientRig.RefuseAsync,
+        })
+        {
+            rig.TouchAnswer = answer;
+            await rig.TouchFailedAsync(rig.TouchAsync(mute: true));
+        }
+
+        rig.Answer = DirectorClientRig.Reply(PairState);
+        await rig.StepAsync();
+        rig.Answer = DirectorClientRig.Reply(PairState, HttpStatusCode.InternalServerError);
+        await rig.StepUntilAsync(s_requestTimeout + s_requestTimeout);
+        rig.Answer = DirectorClientRig.Reply(NewsState);
+        await rig.StepAsync();
+
+        // Assert
+        Assert.Equal(7, rig.Log.Count);
+        string[] written = [.. rig.Log, .. rig.Requests.Select(r => Uri.UnescapeDataString(r.Url.AbsoluteUri))];
+        Assert.All(secrets, secret => Assert.DoesNotContain(written, line => line.Contains(secret, StringComparison.Ordinal)));
     }
 }

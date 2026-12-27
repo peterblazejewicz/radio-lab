@@ -45,7 +45,7 @@ public sealed class MuteToolTests
         Assert.Equal("muted", structured.GetProperty("outcome").GetString());
         Assert.True(structured.GetProperty("mute").GetProperty("on").GetBoolean());
         Assert.Equal(PlayoutRig.ProgrammeId, structured.GetProperty("mute").GetProperty("programme_id").GetString());
-        Assert.Equal(["set-mute", "@DEFAULT_AUDIO_SINK@", "1"], runner.SinkStarts[^1].Arguments);
+        Assert.Equal(["set-mute", "47", "1"], runner.SinkStarts[^1].Arguments);
         Assert.Equal(2, runner.SinkStarts.Count);
         Assert.False(runner.Starts[^1].Token.IsCancellationRequested);
     }
@@ -73,7 +73,7 @@ public sealed class MuteToolTests
         // Assert
         Assert.Equal("unmuted", reply.Structured!.Value.GetProperty("outcome").GetString());
         Assert.False(reply.Structured.Value.GetProperty("mute").GetProperty("on").GetBoolean());
-        Assert.Equal(["set-mute", "@DEFAULT_AUDIO_SINK@", "0"], runner.SinkStarts[^1].Arguments);
+        Assert.Equal(["set-mute", "47", "0"], runner.SinkStarts[^1].Arguments);
         Assert.Equal(3, runner.SinkStarts.Count);
         Assert.Equal(startsAtUnmute, runner.Starts.Count);
         Assert.Equal([(AsRunEvent.Started, null), (AsRunEvent.Ended, AsRunOutcome.Played)], Records(host).Select(r => (r.Event, r.Outcome)));
@@ -237,7 +237,7 @@ public sealed class MuteToolTests
         Assert.Equal("state_not_saved", structured.GetProperty("error").GetString());
         Assert.Equal("muted", structured.GetProperty("outcome").GetString());
         Assert.True(structured.GetProperty("mute").GetProperty("on").GetBoolean());
-        Assert.Equal(["set-mute", "@DEFAULT_AUDIO_SINK@", "1"], runner.SinkStarts[^1].Arguments);
+        Assert.Equal(["set-mute", "47", "1"], runner.SinkStarts[^1].Arguments);
     }
 
     /// <summary>The development trigger while muted is refused as busy: the muted programme holds the gate.</summary>

@@ -82,6 +82,19 @@ internal static class Program
         return null;
     }
 
+    /// <summary>
+    /// Starts the client: its screens go to the view, and the touches of the view go to it. An unexpected error of either leaves the
+    /// application loop and ends the program.
+    /// </summary>
+    /// <param name="view">The view.</param>
+    /// <param name="client">The client.</param>
+    internal static void Connect(ScreenView view, DirectorClient client)
+    {
+        view.Touched += async mute => await client.TouchAsync(mute, CancellationToken.None).ConfigureAwait(true);
+        Dispatcher.UIThread.Post(async () =>
+            await client.RunAsync(screen => Dispatcher.UIThread.Post(() => view.Show(screen)), CancellationToken.None).ConfigureAwait(true));
+    }
+
     /// <summary>Sets the log up: one line for each entry on the standard output, with the time in UTC.</summary>
     /// <param name="logging">The log.</param>
     internal static void ConfigureLog(ILoggingBuilder logging) => logging.AddSimpleConsole(options =>
@@ -117,10 +130,7 @@ internal static class Program
                 if (CreateView(((IControlledApplicationLifetime)lifetime).Shutdown, logger, TimeProvider.System) is { } view)
                 {
                     ((ISingleViewApplicationLifetime)lifetime).MainView = view;
-
-                    // An unexpected error of the client leaves the application loop here and ends the program.
-                    Dispatcher.UIThread.Post(async () =>
-                        await client.RunAsync(screen => Dispatcher.UIThread.Post(() => view.Show(screen)), CancellationToken.None).ConfigureAwait(true));
+                    Connect(view, client);
                 }
             })
             .StartLinuxDrm(

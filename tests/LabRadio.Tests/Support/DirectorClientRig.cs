@@ -11,17 +11,19 @@ namespace LabRadio.Tests.Support;
 
 /// <summary>
 /// The director client of the display program against a scripted director on a fake clock. Between two steps the client waits for its next
-/// request, so everything that the last reply caused has happened.
+/// request, so everything that the last reply caused has happened. The timer of a message has the length of the wait while the connection is
+/// lost: take it with <see cref="TouchFailedAsync"/> before the next step.
 /// </summary>
 internal sealed class DirectorClientRig : IDisposable
 {
+    private static readonly TimeSpan s_messageTime = TimeSpan.FromSeconds(5);
+
     private readonly DateTimeOffset _start = new(2026, 12, 15, 7, 0, 0, TimeSpan.Zero);
     private readonly DisplaySettings _settings = new();
     private readonly ListLoggerProvider _log = new();
     private readonly ListLoggerProvider _warnings = new(LogLevel.Warning);
     private readonly ILoggerFactory _loggers;
     private readonly ScriptedDirector _director;
-    private readonly DirectorClient _client;
     private readonly CancellationTokenSource _stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
     public DirectorClientRig()
@@ -30,16 +32,25 @@ internal sealed class DirectorClientRig : IDisposable
         this.Time = new TrackingTimeProvider(this._start);
         this._loggers = LoggerFactory.Create(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(this._log).AddProvider(this._warnings));
         this._director = new ScriptedDirector(this);
-        this._client = new DirectorClient(this._settings, this._director, this.Time, this._loggers.CreateLogger("display"));
+        this.Client = new DirectorClient(this._settings, this._director, this.Time, this._loggers.CreateLogger("display"));
     }
 
     public TrackingTimeProvider Time { get; }
 
-    /// <summary>Gets or sets what the director does with a request.</summary>
+    /// <summary>Gets the client, for a test that runs it itself.</summary>
+    public DirectorClient Client { get; }
+
+    /// <summary>Gets or sets what the director does with a request for the state.</summary>
     public Func<CancellationToken, Task<HttpResponseMessage>> Answer { get; set; } = RefuseAsync;
+
+    /// <summary>Gets or sets what the director does with a touch.</summary>
+    public Func<CancellationToken, Task<HttpResponseMessage>> TouchAnswer { get; set; } = RefuseAsync;
 
     /// <summary>Gets the requests in order.</summary>
     public ConcurrentQueue<DirectorRequest> Requests { get; } = new();
+
+    /// <summary>Gets the paths of the touches that reached the director, in order.</summary>
+    public IEnumerable<string> Touches => this.Requests.Where(r => r.Method == HttpMethod.Post).Select(r => r.Url.AbsolutePath);
 
     /// <summary>Gets the highest number of requests that were open at the same time.</summary>
     public int MostOpen { get; private set; }
@@ -85,7 +96,7 @@ internal sealed class DirectorClientRig : IDisposable
         _ => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
 
     /// <summary>Starts the client; its first request is sent at once.</summary>
-    public void Start() => this.Run = this._client.RunAsync(this.Screens.Enqueue, this._stop.Token);
+    public void Start() => this.Run = this.Client.RunAsync(this.Screens.Enqueue, this._stop.Token);
 
     /// <summary>Starts the client and waits until it waits for its second request.</summary>
     /// <returns>A task that completes at that wait.</returns>
@@ -119,6 +130,31 @@ internal sealed class DirectorClientRig : IDisposable
         }
     }
 
+    /// <summary>Touches the button.</summary>
+    /// <param name="mute">Whether the button said mute.</param>
+    /// <returns>The touch, which ends after its message.</returns>
+    public Task TouchAsync(bool mute) => this.Client.TouchAsync(mute, this._stop.Token);
+
+    /// <summary>Waits until a touch, whose answer is there or on its way, has ended or has started the timer of its message. The client must be between two requests or in one.</summary>
+    /// <param name="touch">The touch.</param>
+    /// <returns>True when the message shows.</returns>
+    public async Task<bool> TouchFailedAsync(Task touch)
+    {
+        TaskCompletionSource noMessage = new();
+        Task<TimeSpan> message = this.Time.NextTimerAsync(this._settings.RequestTimeout, noMessage.Task);
+        if (await Task.WhenAny(message, touch).ConfigureAwait(false) == message)
+        {
+            Assert.Equal(s_messageTime, await message.ConfigureAwait(false));
+            return true;
+        }
+
+        // The touch ended first. This ends the wait too, so it takes no timer of a later step.
+        noMessage.SetResult();
+        await ((Task)message).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await touch.ConfigureAwait(false);
+        return false;
+    }
+
     /// <summary>Stops the client.</summary>
     /// <returns>A task that completes when the client has ended.</returns>
     public async Task StopAsync()
@@ -131,14 +167,14 @@ internal sealed class DirectorClientRig : IDisposable
     public void Dispose()
     {
         this._stop.Cancel();
-        this._client.Dispose();
+        this.Client.Dispose();
         this._director.Dispose();
         this._loggers.Dispose();
         this._stop.Dispose();
         this.Time.Dispose();
     }
 
-    /// <summary>Notes each request and gives it to <see cref="Answer"/>.</summary>
+    /// <summary>Notes each request and gives it to <see cref="Answer"/> or <see cref="TouchAnswer"/>.</summary>
     private sealed class ScriptedDirector(DirectorClientRig rig) : HttpMessageHandler
     {
         private int _open;
@@ -149,7 +185,7 @@ internal sealed class DirectorClientRig : IDisposable
             rig.Requests.Enqueue(new DirectorRequest(rig.Elapsed, request.Method, request.RequestUri!, request.Headers.ToString(), request.Content is not null));
             try
             {
-                return await rig.Answer(cancellationToken).ConfigureAwait(false);
+                return await (request.Method == HttpMethod.Post ? rig.TouchAnswer : rig.Answer)(cancellationToken).ConfigureAwait(false);
             }
             finally
             {

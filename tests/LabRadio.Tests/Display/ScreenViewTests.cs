@@ -4,6 +4,7 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Media;
 using LabRadio.Contracts;
 using LabRadio.Display;
@@ -16,7 +17,7 @@ namespace LabRadio.Tests.Display;
 
 /// <summary>
 /// Tests for the picture of each screen, computed from the places of the drawn texts at two scales, for the frames and the log line of an
-/// entry, and for the font of the machine. The sentences are invented.
+/// entry, for the touches of the button, and for the font of the machine. The sentences are invented.
 /// </summary>
 public sealed class ScreenViewTests
 {
@@ -27,6 +28,7 @@ public sealed class ScreenViewTests
     private const double LeastReadingSize = 4;
     private const double LeastTextSize = 5;
     private const double LeastContrast = 4.5;
+    private const double LeastButtonSize = 15;
 
     /// <summary>The font size of a sentence that is short enough.</summary>
     private const double LargestSize = 12;
@@ -35,6 +37,8 @@ public sealed class ScreenViewTests
 
     private const string English = "Today the student went to the library.";
     private const string Credit = "Invented credit line; readings added";
+    private const string Message = "That did not work";
+    private const string IdleState = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_at":"2026-12-16T07:00:00+00:00"}""";
     private static readonly ReadingPart[] s_sentence =
         [new("今日", "きょう"), new("は"), new("大学生", "だいがくせい"), new("が「"), new("図書館", "としょかん"), new("」へ"), new("行", "い"), new("きました。")];
 
@@ -53,6 +57,8 @@ public sealed class ScreenViewTests
         { "phrase", ["Next, a sentence."] },
         { "idle", ["Lab Radio", "Next programme: 2026-12-16 07:00 UTC"] },
         { "lost", ["No connection to the radio"] },
+        { "pair_with_mute", ["今日は大学生が「図書館」へ行きました。", Credit, "Mute"] },
+        { "idle_with_unmute", ["Lab Radio", "Next programme: 2026-12-16 07:00 UTC", "Unmute"] },
     };
 
     /// <summary>Each screen holds its texts whole, each one inside its own area, and no area leaves the screen or covers another.</summary>
@@ -75,18 +81,21 @@ public sealed class ScreenViewTests
         Assert.All(drawn.Zip(drawn.Skip(1)), pair => Assert.True(pair.First.Area.Bottom <= pair.Second.Area.Top, $"{pair.First.Area} {pair.Second.Area}"));
     }
 
-    /// <summary>After another screen nothing of the one before is left.</summary>
+    /// <summary>After another screen nothing of the one before is left, the button included.</summary>
     [Fact]
     public async Task Show_ScreenAfterScreen_LeavesNothingOfTheFirstAsync()
     {
         // Arrange
-        string[] order = ["pair_with_english", "news", "phrase", "idle", "pair", "lost", "empty"];
+        string[] order = ["pair_with_english", "news", "phrase", "idle_with_unmute", "idle", "pair_with_mute", "pair", "lost", "empty"];
 
         // Act
-        List<string[]> drawn = await HeadlessScreen.RunAsync(Coarse, window => order.Select(name => window.Show(ScreenOf(name)).Select(text => text.Text).ToArray()).ToList());
+        List<(string[] Texts, bool HasButton)> drawn = await HeadlessScreen.RunAsync(
+            Coarse,
+            window => order.Select(name => (window.Show(ScreenOf(name)).Select(text => text.Text).ToArray(), window.Button is not null)).ToList());
 
         // Assert
-        Assert.Equal(order.Select(name => Screens.Single(row => row.Data.Item1 == name).Data.Item2), drawn);
+        Assert.Equal(order.Select(name => Screens.Single(row => row.Data.Item1 == name).Data.Item2), drawn.Select(screen => screen.Texts));
+        Assert.Equal([false, false, false, true, false, true, false, false, false], drawn.Select(screen => screen.HasButton));
     }
 
     /// <summary>Each reading stands above its own part, with the same middle, also when it is the wider one, and a part without a reading has none.</summary>
@@ -279,8 +288,8 @@ public sealed class ScreenViewTests
     public async Task Show_EqualScreen_DrawsNoFrameAsync()
     {
         // Arrange
-        Screen first = Entry(Pair([.. s_sentence]));
-        Screen equal = Entry(Pair([.. s_sentence]));
+        Screen first = Entry(Pair([.. s_sentence])) with { Muted = false, Message = Message };
+        Screen equal = Entry(Pair([.. s_sentence])) with { Muted = false, Message = Message };
 
         // Act
         (int before, int afterEqual, int afterOther) = await HeadlessScreen.RunAsync(Coarse, window =>
@@ -300,7 +309,7 @@ public sealed class ScreenViewTests
 
     /// <summary>
     /// Each entry has one log line with its programme, its index and the time at which its frame was drawn, not the time at which it was
-    /// asked for. A change inside the entry, a screen without an entry and the return to the same entry add no line.
+    /// asked for. A change inside the entry, of the button or of the message, a screen without an entry and the return to the same entry add no line.
     /// </summary>
     [Fact]
     public async Task Show_Entries_LogsEachOnceWhenItIsDrawnAsync()
@@ -322,7 +331,7 @@ public sealed class ScreenViewTests
                 window.Draw();
                 window.OnFrame = null;
                 time.Advance(TimeSpan.FromSeconds(5));
-                foreach (Screen screen in new[] { ScreenOf("pair_with_english"), ScreenOf("lost"), ScreenOf("pair"), next, nextDay })
+                foreach (Screen screen in new[] { ScreenOf("pair_with_english"), ScreenOf("pair_with_mute") with { Muted = true, Message = Message }, ScreenOf("lost"), ScreenOf("pair"), next, nextDay })
                 {
                     window.Show(screen);
                 }
@@ -341,6 +350,266 @@ public sealed class ScreenViewTests
                 "Entry 9 of 2026-12-16 drawn at 2026-12-15T07:03:17.0300000+00:00.",
             ],
             log.Messages);
+    }
+
+    /// <summary>The button is at least 15 mm high and wide with either text, which is inside it, and is the same size with both.</summary>
+    /// <param name="scale">The scale.</param>
+    [Theory]
+    [InlineData(Coarse)]
+    [InlineData(Fine)]
+    public async Task Show_Button_HasItsLeastSizeAsync(double scale)
+    {
+        // Arrange
+        Screen[] screens = [ScreenOf("pair_with_mute"), ScreenOf("idle_with_unmute")];
+
+        // Act
+        (Rect Button, DrawnText Label)[] drawn = await HeadlessScreen.RunAsync(scale, window => screens.Select(screen =>
+        {
+            DrawnText label = window.Show(screen)[^1];
+            return (window.Button!.Value, label);
+        }).ToArray());
+
+        // Assert
+        Assert.Equal(["Mute", "Unmute"], drawn.Select(screen => screen.Label.Text));
+        Assert.All(drawn, screen =>
+        {
+            Assert.InRange(screen.Button.Width, LeastButtonSize, double.MaxValue);
+            Assert.InRange(screen.Button.Height, LeastButtonSize, double.MaxValue);
+            Assert.True(screen.Button.Contains(screen.Label.Area), $"{screen}");
+        });
+        Assert.Equal(drawn[0].Button, drawn[1].Button);
+    }
+
+    /// <summary>The message and the button share the bottom row, the message at the left, and leave every other text where it is without them.</summary>
+    /// <param name="screen">The screen without them.</param>
+    [Theory]
+    [InlineData("pair_with_english")]
+    [InlineData("idle")]
+    public async Task Show_ButtonAndMessage_StandInTheBottomRowAsync(string screen)
+    {
+        // Arrange
+        Screen without = ScreenOf(screen);
+        Screen with = without with { Muted = false, Message = Message };
+
+        // Act
+        (IReadOnlyList<DrawnText> before, IReadOnlyList<DrawnText> after, Rect button) = await HeadlessScreen.RunAsync(
+            Coarse,
+            window => (window.Show(without), window.Show(with), window.Button!.Value));
+
+        // Assert
+        Assert.Equal(before.Select(text => (text.Text, text.Area)), after.SkipLast(2).Select(text => (text.Text, text.Area)));
+        DrawnText message = Assert.Single(after, text => text.Text == Message);
+        message.AssertInside();
+        Assert.All(message.FontSizes(readings: false), size => Assert.InRange(size, LeastTextSize - Tolerance, double.MaxValue));
+        Assert.Equal(4, message.Area.Left);
+        Assert.InRange(message.Area.Right, 4, button.Left);
+        Assert.Equal(button.Center.Y, message.Area.Center.Y, 1 / Coarse);
+        Assert.InRange(message.Area.Top, after[^3].Area.Bottom, 125);
+        Assert.InRange(button.Top, after[^3].Area.Bottom, 125);
+        Assert.Equal(new Point(176 - 4, 125 - 4), button.BottomRight);
+    }
+
+    /// <summary>The text of the button, its edge and the message have the least contrast with what is behind them, in the pixels of the screen.</summary>
+    /// <param name="scale">The scale.</param>
+    [Theory]
+    [InlineData(Coarse)]
+    [InlineData(Fine)]
+    public async Task Show_ButtonAndMessage_HaveTheLeastContrastAsync(double scale)
+    {
+        // Arrange
+        Screen screen = ScreenOf("idle") with { Muted = false, Message = Message };
+
+        // Act
+        (string Part, double Contrast)[] contrasts = await HeadlessScreen.RunAsync(scale, window =>
+        {
+            DrawnText[] texts = [.. window.Show(screen).TakeLast(2)];
+            Picture picture = window.Draw();
+            Rect button = window.Button!.Value;
+            return texts.SelectMany(text => text.Placed.Select(piece => (piece.Text, picture.ContrastIn(piece.Bounds.Translate(text.Area.Position)))))
+                .Append(("left edge", picture.ContrastIn(new Rect(button.Left - 1, button.Center.Y, 2, 1))))
+                .Append(("top edge", picture.ContrastIn(new Rect(button.Center.X, button.Top - 1, 1, 2))))
+                .ToArray();
+        });
+
+        // Assert
+        Assert.Equal(["That ", "did ", "not ", "work", "Mute", "left edge", "top edge"], contrasts.Select(part => part.Part));
+        Assert.All(contrasts, part => Assert.InRange(part.Contrast, LeastContrast, 21));
+    }
+
+    /// <summary>
+    /// A touch counts once, when the finger is lifted, and only when it was put down and lifted on the button. It asks for the change that the
+    /// button names. The places are given from the middle of the button, in halves of its size.
+    /// </summary>
+    /// <param name="muted">Whether mute is on; null for a screen without a button.</param>
+    /// <param name="fromX">The place where the finger is put down, from left to right.</param>
+    /// <param name="fromY">The same, from top to bottom.</param>
+    /// <param name="toX">The place where it is lifted, from left to right.</param>
+    /// <param name="toY">The same, from top to bottom.</param>
+    /// <param name="expected">What the touch asks for: true for mute; null for nothing.</param>
+    [Theory]
+    [InlineData(false, 0, 0, 0, 0, true)]
+    [InlineData(true, 0, 0, 0, 0, false)]
+    [InlineData(false, -0.9, -0.9, 0.9, 0.9, true)]
+    [InlineData(false, -1.05, 0, -1.05, 0, null)]
+    [InlineData(false, 1.05, 0, 1.05, 0, null)]
+    [InlineData(false, 0, -1.05, 0, -1.05, null)]
+    [InlineData(false, 0, 1.05, 0, 1.05, null)]
+    [InlineData(false, -1.05, 0, 0, 0, null)]
+    [InlineData(false, 0, 0, 0, -1.05, null)]
+    [InlineData(false, -1.05, 0, 1.05, 0, null)]
+    [InlineData(null, 0, 0, 0, 0, null)]
+    public async Task Touch_FromPlaceToPlace_CountsOnlyOnTheButtonAsync(bool? muted, double fromX, double fromY, double toX, double toY, bool? expected)
+    {
+        // Arrange
+        List<bool> touches = [];
+
+        // Act
+        int whilePressed = await HeadlessScreen.RunAsync(Coarse, window =>
+        {
+            ((ScreenView)window.Content).Touched += touches.Add;
+            window.Show(ScreenOf("pair_with_mute"));
+            Rect button = window.Button!.Value;
+            Point Place(double x, double y) => button.Center + new Point(x * button.Width / 2, y * button.Height / 2);
+            window.Show(ScreenOf("pair") with { Muted = muted });
+            using IHeadlessTouchPointer finger = window.Press(Place(fromX, fromY));
+            int count = touches.Count;
+            window.Lift(finger, Place(toX, toY));
+            return count;
+        });
+
+        // Assert
+        Assert.Equal(0, whilePressed);
+        Assert.Equal(expected is { } mute ? [mute] : [], touches);
+    }
+
+    /// <summary>The button names the other change before the finger is lifted: the touch asks for what the button said when it was touched.</summary>
+    [Fact]
+    public async Task Touch_ButtonChangesBeforeTheLift_AsksForWhatItSaidAsync()
+    {
+        // Arrange
+        List<bool> touches = [];
+
+        // Act
+        await HeadlessScreen.RunAsync(Coarse, window =>
+        {
+            ((ScreenView)window.Content).Touched += touches.Add;
+            window.Show(ScreenOf("pair_with_mute"));
+            Point middle = window.Button!.Value.Center;
+            IHeadlessTouchPointer finger = window.Press(middle);
+            window.Show(ScreenOf("pair_with_mute") with { Muted = true });
+            window.Lift(finger, middle);
+            return 0;
+        });
+
+        // Assert
+        Assert.Equal([true], touches);
+    }
+
+    /// <summary>A hand that rests beside the button does not stop a touch of the button.</summary>
+    [Fact]
+    public async Task Touch_HandRestsBesideTheButton_CountsAsync()
+    {
+        // Arrange
+        List<bool> touches = [];
+
+        // Act
+        await HeadlessScreen.RunAsync(Coarse, window =>
+        {
+            ((ScreenView)window.Content).Touched += touches.Add;
+            window.Show(ScreenOf("pair_with_mute"));
+            window.Press(new Point(20, 20));
+            Point middle = window.Button!.Value.Center;
+            window.Lift(window.Press(middle), middle);
+            return 0;
+        });
+
+        // Assert
+        Assert.Equal([true], touches);
+    }
+
+    /// <summary>Two fingers on the button at the same time are one touch, whichever is lifted first; a touch that the panel gives up is none.</summary>
+    /// <param name="firstUp">Whether the finger that came first is lifted first.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Touch_TwoFingers_CountOnceAsync(bool firstUp)
+    {
+        // Arrange
+        List<bool> touches = [];
+
+        // Act
+        int afterCancel = await HeadlessScreen.RunAsync(Coarse, window =>
+        {
+            ((ScreenView)window.Content).Touched += touches.Add;
+            window.Show(ScreenOf("pair_with_mute"));
+            Point middle = window.Button!.Value.Center;
+            window.Press(middle).Dispose();
+            int count = touches.Count;
+            IHeadlessTouchPointer first = window.Press(middle);
+            IHeadlessTouchPointer second = window.Press(middle + new Point(5, 0));
+            foreach (IHeadlessTouchPointer finger in firstUp ? new[] { first, second } : [second, first])
+            {
+                window.Lift(finger, middle);
+            }
+
+            return count;
+        });
+
+        // Assert
+        Assert.Equal(0, afterCancel);
+        Assert.Equal([true], touches);
+    }
+
+    /// <summary>In the program each touch goes to the director, and the button then names the other change.</summary>
+    [Fact]
+    public async Task Connect_TouchesOfTheButton_GoToTheDirectorAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(IdleState), TouchAnswer = DirectorClientRig.Reply("""{"outcome":"muted","muted":true}""") };
+
+        // Act
+        string[] labels = await HeadlessScreen.RunAsync(Coarse, window =>
+        {
+            DisplayProgram.Connect((ScreenView)window.Content, rig.Client);
+            window.Draw();
+            string before = window.Texts[^1].Text;
+            Point middle = window.Button!.Value.Center;
+            window.Lift(window.Press(middle), middle);
+            string between = window.Texts[^1].Text;
+            rig.TouchAnswer = DirectorClientRig.Reply("""{"outcome":"unmuted","muted":false}""");
+            window.Lift(window.Press(middle), middle);
+            return new[] { before, between, window.Texts[^1].Text };
+        });
+
+        // Assert
+        Assert.Equal(["Mute", "Unmute", "Mute"], labels);
+        Assert.Equal(["/control/display/mute", "/control/display/unmute"], rig.Touches);
+    }
+
+    /// <summary>An unexpected error of a touch leaves the loop of the application, which ends the program.</summary>
+    [Fact]
+    public async Task Connect_TouchFailsUnexpectedly_LeavesTheLoopAsync()
+    {
+        // Arrange
+        using DirectorClientRig rig = new()
+        {
+            Answer = DirectorClientRig.Reply(IdleState),
+            TouchAnswer = _ => Task.FromException<HttpResponseMessage>(new InvalidOperationException("Invented error.")),
+        };
+
+        // Act
+        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => HeadlessScreen.RunAsync(Coarse, window =>
+        {
+            DisplayProgram.Connect((ScreenView)window.Content, rig.Client);
+            window.Draw();
+            Point middle = window.Button!.Value.Center;
+            window.Lift(window.Press(middle), middle);
+            return true;
+        }));
+
+        // Assert
+        Assert.Equal("Invented error.", error.Message);
+        Assert.Single(rig.Touches);
     }
 
     /// <summary>A machine whose fonts have no Japanese ends the start-up with 78 and one line, without a view.</summary>
@@ -408,6 +677,8 @@ public sealed class ScreenViewTests
         "phrase" => Entry(new DisplayEntry(EntryKind.Link, "Next, a sentence.", Japanese: null, English: null, Credit: null)),
         "idle" => Screen.Empty with { Heading = "Lab Radio", Line = "Next programme: 2026-12-16 07:00 UTC" },
         "lost" => Screen.Empty with { Line = "No connection to the radio" },
+        "pair_with_mute" => ScreenOf("pair") with { Muted = false },
+        "idle_with_unmute" => ScreenOf("idle") with { Muted = true },
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
 
