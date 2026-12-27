@@ -36,7 +36,7 @@ internal sealed class DisplayStateBuilder(
     private (string ProgrammeId, int EntryIndex)? _pairCue;
     private PairRecord? _pair;
     private (DateOnly Day, long LogLength)? _nextStartKey;
-    private DateTimeOffset _nextStart;
+    private DateTime _nextStart;
 
     /// <summary>Builds the present state. The cue is read once, so the content is that of the cue.</summary>
     /// <returns>The state.</returns>
@@ -47,7 +47,7 @@ internal sealed class DisplayStateBuilder(
             // Read inside the lock: a request that waited for the read of an earlier one takes the cue of now.
             if (playout.Cue is not { } cue)
             {
-                DateTimeOffset nextStart = this.NextStart();
+                DateTime nextStart = this.NextStart();
                 return new DisplayState(DisplayPhase.Idle, Cue: null, Entry: null, mute.State.On, mute.ProgrammeToMute is not null, nextStart);
             }
 
@@ -55,7 +55,7 @@ internal sealed class DisplayStateBuilder(
                 ? this.PairEntry(cue)
                 : new DisplayEntry(cue.Entry.Kind, cue.Entry.DisplayText, Japanese: null, English: null, cue.Entry.Credit);
             CueEvent cueEvent = new(cue.Order.ProgrammeId, cue.Entry.Index, cue.StartedAt);
-            return new DisplayState(DisplayPhase.OnAir, cueEvent, entry, mute.State.On, mute.ProgrammeToMute is not null, NextStartAt: null);
+            return new DisplayState(DisplayPhase.OnAir, cueEvent, entry, mute.State.On, mute.ProgrammeToMute is not null, NextStartLocal: null);
         }
     }
 
@@ -93,11 +93,11 @@ internal sealed class DisplayStateBuilder(
     }
 
     /// <summary>
-    /// The next scheduled start: that of the local day of now until its scheduled programme has an as-run record, then that of the next
+    /// The next scheduled start in local time: that of the local day of now until its scheduled programme has an as-run record, then that of the next
     /// day. The log only grows, so an equal length is an equal log; the length is taken before the read, so a record written during the
     /// read is read again.
     /// </summary>
-    private DateTimeOffset NextStart()
+    private DateTime NextStart()
     {
         DateOnly day = clock.LocalDay(time.GetUtcNow());
         FileInfo log = new(paths.AsRun);
@@ -105,7 +105,8 @@ internal sealed class DisplayStateBuilder(
         if (this._nextStartKey != key)
         {
             ProgrammeDay today = clock.Day(day);
-            this._nextStart = reader.RecordsOf(today.ProgrammeId).Count == 0 ? today.StartAt : clock.Day(day.AddDays(1)).StartAt;
+            ProgrammeDay next = reader.RecordsOf(today.ProgrammeId).Count == 0 ? today : clock.Day(day.AddDays(1));
+            this._nextStart = clock.LocalTime(next.StartAt);
             this._nextStartKey = key;
         }
 

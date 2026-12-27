@@ -61,7 +61,7 @@ public sealed class QuestionLimitTests
             }
 
             return QuestionWorkflow.Build();
-        });
+        }, builder => builder.Logging.AddFilter("Microsoft.AspNetCore.Routing.EndpointMiddleware", LogLevel.Information));
 
         // Act
         Task<HttpResponseMessage>[] requests = [.. Enumerable.Range(0, Limit + 1).Select(_ => rig.Host.PostAsync(Route))];

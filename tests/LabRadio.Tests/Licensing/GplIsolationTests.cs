@@ -94,7 +94,9 @@ public sealed class GplIsolationTests
     private static bool IsGplPackage(string library) =>
         library.StartsWith(GplPackage + "/", StringComparison.OrdinalIgnoreCase);
 
-    private static string FindRepositoryRoot()
+    /// <summary>The folder of the solution, above the test output.</summary>
+    /// <returns>The path.</returns>
+    internal static string FindRepositoryRoot()
     {
         DirectoryInfo? dir = new(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "LabRadio.slnx")))
@@ -105,13 +107,20 @@ public sealed class GplIsolationTests
         return dir?.FullName ?? throw new InvalidOperationException("LabRadio.slnx not found above the test output folder.");
     }
 
-    private static List<string> ReadProjectPaths(string root) =>
+    /// <summary>The projects of the solution.</summary>
+    /// <param name="root">The folder of the solution.</param>
+    /// <returns>The project files, relative to the root.</returns>
+    internal static List<string> ReadProjectPaths(string root) =>
         XDocument.Load(Path.Combine(root, "LabRadio.slnx"))
             .Descendants("Project")
             .Select(p => (string)p.Attribute("Path")!)
             .ToList();
 
-    private static List<string> LibrariesOf(string root, string project)
+    /// <summary>The resolved packages and projects of a project, those that others bring in too.</summary>
+    /// <param name="root">The folder of the solution.</param>
+    /// <param name="project">The project file, relative to the root.</param>
+    /// <returns>The libraries, each as name and version.</returns>
+    internal static List<string> LibrariesOf(string root, string project)
     {
         string assets = Path.Combine(root, Path.GetDirectoryName(project)!, "obj", "project.assets.json");
         if (!File.Exists(assets))

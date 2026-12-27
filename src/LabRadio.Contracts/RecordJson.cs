@@ -8,7 +8,7 @@ namespace LabRadio.Contracts;
 
 /// <summary>
 /// The JSON options of the handoff records and state files: snake_case names, snake_case string enums, times in
-/// UTC with offset <c>+00:00</c>, unknown fields ignored.
+/// UTC with offset <c>+00:00</c> (a <see cref="DateTime"/> is a local time without one), unknown fields ignored.
 /// </summary>
 public static class RecordJson
 {

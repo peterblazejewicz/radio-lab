@@ -198,9 +198,9 @@ public sealed class DisplayStateTests
         string released = await ReadAsync(host);
 
         // Assert
-        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_at":"2026-12-15T07:00:00+00:00"}""", before);
-        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":true,"can_mute":true,"next_start_at":"2026-12-15T07:00:00+00:00"}""", muted);
-        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":true,"can_mute":false,"next_start_at":"2026-12-15T07:00:00+00:00"}""", released);
+        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_local":"2026-12-15T07:00:00"}""", before);
+        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":true,"can_mute":true,"next_start_local":"2026-12-15T07:00:00"}""", muted);
+        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":true,"can_mute":false,"next_start_local":"2026-12-15T07:00:00"}""", released);
     }
 
     /// <summary>A missing or wrong control token gives 401 with no body, and the pool is not read.</summary>
@@ -272,7 +272,7 @@ public sealed class DisplayStateTests
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.Empty(await failed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("Display state failed (IOException)", Assert.Single(errors.Messages));
-        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_at":"2026-12-15T07:00:00+00:00"}""", next);
+        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_local":"2026-12-15T07:00:00"}""", next);
     }
 
     /// <summary>
@@ -301,6 +301,61 @@ public sealed class DisplayStateTests
 
         // Assert
         Assert.Equal((1, 2), (first, reads.CountOf(PairId)));
+    }
+
+    /// <summary>A second programme airs another pair at the same index as the first one: it gets the readings of its own pair.</summary>
+    [Fact]
+    public async Task GetDisplay_NextProgrammeHasAPairAtTheSameIndex_GivesItsOwnReadingsAsync()
+    {
+        // Arrange
+        const string SecondReadings = """[{"text":"青い"},{"text":"犬","reading":"いぬ"},{"text":"が砂を読んだ。"}]""";
+        RunningOrder first = Order(PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5), Pair(1, EntryKind.PairJapanese, Sentence, 0));
+        RunningOrder second = Order(PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5), Pair(1, EntryKind.PairJapanese, OtherSentence, 0) with { RefIds = ["900002"] }) with { ProgrammeId = "2026-12-16" };
+        TaskCompletionSource end = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeAudioPlayer runner = new();
+        foreach (Task? firstEnds in new[] { end.Task, null })
+        {
+            runner.ExitWith(0);
+            runner.ExitWith(0);
+            if (firstEnds is not null)
+            {
+                runner.HangUntil(firstEnds);
+            }
+            else
+            {
+                runner.Hang();
+            }
+        }
+
+        using DirectorTestHost host = await StationRig.StartAsync(
+            new TrackingTimeProvider(PlayoutRig.StartAt),
+            async root =>
+            {
+                await StateSeed.RunningOrderAsync(root, first).ConfigureAwait(false);
+                await StationRig.RecordsAsync(root, StationRig.Played(first, 0, PlayoutRig.StartAt), StationRig.Played(second, 0, PlayoutRig.StartAt)).ConfigureAwait(false);
+                await PairPoolSeed.WritePoolAsync(root, new[] { (PairId, Sentence, Readings), ("900002", OtherSentence, SecondReadings) }.Select(r => JsonSerializer.Serialize(
+                    PairPoolSeed.Record(long.Parse(r.Item1, System.Globalization.CultureInfo.InvariantCulture), r.Item2.Length, new string('a', 64), 2) with
+                    {
+                        Ja = r.Item2,
+                        Readings = JsonSerializer.Deserialize<ReadingPart[]>(r.Item3, RecordJson.Options),
+                    },
+                    RecordJson.Options))).ConfigureAwait(false);
+            },
+            runner);
+        PlayoutService playout = host.Services.GetRequiredService<PlayoutService>();
+        await Eventually.HoldsAsync(() => playout.Cue?.Order.ProgrammeId == first.ProgrammeId);
+
+        // Act
+        string firstState = await ReadAsync(host);
+        await StateSeed.RunningOrderAsync(host.StateRoot, second);
+        end.SetResult();
+        playout.Enqueue(second.ProgrammeId);
+        await Eventually.HoldsAsync(() => playout.Cue?.Order.ProgrammeId == second.ProgrammeId);
+        string secondState = await ReadAsync(host);
+
+        // Assert
+        Assert.Contains($"\"japanese\":{Readings}", firstState, StringComparison.Ordinal);
+        Assert.Contains($"\"japanese\":{SecondReadings}", secondState, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -413,7 +468,7 @@ public sealed class DisplayStateTests
 
     /// <summary>The body on air for an entry that started at the start of the programme.</summary>
     private static string OnAir(int index, string entry) =>
-        $$$"""{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":{{{index}}},"started_at":"2026-12-15T07:00:00+00:00"},"entry":{{{entry}}},"muted":false,"can_mute":true,"next_start_at":null}""";
+        $$$"""{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":{{{index}}},"started_at":"2026-12-15T07:00:00+00:00"},"entry":{{{entry}}},"muted":false,"can_mute":true,"next_start_local":null}""";
 
     /// <summary>The ident, a news item, a link and one pair, a link and an episode, the sign-off.</summary>
     private static RunningOrder Mixed(string japanese = Sentence) => Order(
@@ -518,11 +573,11 @@ public sealed class DisplayStateTests
         private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _release = new();
 
-        public string? HeldId { get; init; }
+        public string? HeldId { get; set; }
 
         public bool HoldAll { get; init; }
 
-        public bool Fails { get; init; }
+        public bool Fails { get; set; }
 
         public int Count => this._ids.Count;
 

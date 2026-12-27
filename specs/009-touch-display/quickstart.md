@@ -61,7 +61,7 @@ Before step 3, two models have looked at each row of the closed table (SC-005, c
    [deploy/README.md](../../deploy/README.md) says (temporary name, then rename).
 2. Copy the director build and start it. Pass: the unit is active, MCP `status` answers, no new setting is needed.
 3. Publish and install the display program (deploy/README.md, section 14), its environment file and `labradio-display.service`; enable and start it. Pass: the idle
-   screen shows the next start in UTC.
+   screen shows the next start in local time.
 4. Write the change to the board's change log.
 
 ## 5. Director board: exit check (SC-014)
@@ -88,7 +88,8 @@ Not measured: the time from the hand-over of a frame to the light of the screen 
 
 `docs/experiments/<UTC date>-m8-exit.md`: the results of §1 to §5, the carried bugs and topics with slug, severity and
 reason, the process table (sessions against the plan of 3, range 2–3; late-task share; escaped defects), and its M8
-column in `docs/process-improvements.md`.
+column in `docs/process-improvements.md`. The record holds no picture and no text of the idle screen and no value of
+`next_start_local`: beside the UTC log they show the time zone of the lab (AGENTS.md 2.2, 10.1).
 
 ## 7. Rollback
 

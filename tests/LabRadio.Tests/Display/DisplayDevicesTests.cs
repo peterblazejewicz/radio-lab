@@ -251,7 +251,7 @@ public sealed class DisplayDevicesTests : IDisposable
     }
 
     private int Run(ListLoggerProvider log, Func<DisplaySettings, string, int>? draw = null) =>
-        DisplayProgram.Run(DisplaySettingsTests.Configuration(DisplaySettingsTests.ValidValues()), this._root, log.CreateLogger("display"), draw ?? ((_, _) => 0));
+        DisplayProgram.Run(DisplaySettingsTests.Configuration(DisplaySettingsTests.ValidValues()), this._root, log.CreateLogger("display"), TimeProvider.System, (settings, card, _) => draw?.Invoke(settings, card) ?? 0);
 
     /// <summary>Adds a card with one connector per state, in the files of the kernel.</summary>
     private void AddCard(int number, string driver, params string[] connectorStates)

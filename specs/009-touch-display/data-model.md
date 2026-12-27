@@ -10,7 +10,7 @@ Wire forms: [contracts/display-routes.md](contracts/display-routes.md) and
 | `ReadingPart` (new) | `Text`, `Reading?` | `TextOf(parts)` joins the texts; import and director use it for the join check |
 | `PairRecord` (extended) | + `Readings?`, last parameter | null: not done or not judged; else a list whose texts are `Ja` |
 | `CueEvent` (new) | `ProgrammeId`, `EntryIndex`, `StartedAt` | `StartedAt` is the `at` of the `started` record |
-| `DisplayState` (new) | `Phase`, `Cue?`, `Entry?`, `Muted`, `CanMute`, `NextStartAt?` | one reply; holds the three route constants |
+| `DisplayState` (new) | `Phase`, `Cue?`, `Entry?`, `Muted`, `CanMute`, `NextStartLocal?` | one reply; holds the three route constants |
 | `DisplayPhase` (new) | `OnAir`, `Idle` | derived from the cue |
 | `DisplayEntry` (new) | `Kind`, `Text?`, `Japanese?`, `English?`, `Credit?` | content of the cue's entry |
 | `DisplayMuteReply` (new) | `Outcome`, `Muted` | reply of a touch |
@@ -73,7 +73,7 @@ One singleton builds the reply. It keeps two values under a private lock that on
 - Readings: the pool's Japanese equals the running order's (ordinal) and the join holds; else one part.
 - English on a Japanese entry: the running order has no `pair_english` with the same pair id, the cue has `Ended`, and
   the Japanese is equal.
-- Next start: today's `ProgrammeDay.StartAt` until the as-run log has a record with today's `ProgrammeDay.ProgrammeId`;
+- Next start, in the time zone of the programme (`ProgrammeClock.LocalTime`): today's `ProgrammeDay.StartAt` until the as-run log has a record with today's `ProgrammeDay.ProgrammeId`;
   then the next day's. A development run has another id and does not count.
 - `CanMute`: a property of `MuteControl` (the programme gate has a holder), which `MuteControl.MuteAsync` uses too.
 
@@ -93,7 +93,7 @@ A pure function gives the screen. The first match wins:
 | a request had no answer, and the last answer is at least the time-out ago | "No connection to the radio"; no entry, no button, no message |
 | no state yet | empty and dark |
 | `on_air` | entry, credit; button when `CanMute` or `Muted`; message for 5 s |
-| `idle` | station name (one constant in `LabRadio.Shared`, which the LAN page uses too), "Next programme: 2026-12-16 07:00 UTC"; button when `CanMute` or `Muted`; message for 5 s |
+| `idle` | station name (one constant in `LabRadio.Shared`, which the LAN page uses too), "Next programme: 2026-12-16 07:00", the local time of the reply as it is; button when `CanMute` or `Muted`; message for 5 s |
 
 - "No answer" to a request for the state is a refused connection, a time-out, a status other than 200 or a body that
   cannot be read. The reason is logged once per loss. A reply to a touch does not count for the time since the last

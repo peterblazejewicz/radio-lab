@@ -168,7 +168,7 @@ public sealed class DisplayLeakTests
     }
 
     /// <summary>Sends one request in the trace of the run, with the control token unless another credential or none is given.</summary>
-    private static async Task<(HttpStatusCode Status, string Body)> SendAsync(DirectorTestHost host, ActivityTraceId trace, HttpMethod method, string route, string? credential = HostTestConfig.ControlToken)
+    internal static async Task<(HttpStatusCode Status, string Body)> SendAsync(DirectorTestHost host, ActivityTraceId trace, HttpMethod method, string route, string? credential = HostTestConfig.ControlToken)
     {
         using HttpRequestMessage request = new(method, route);
         request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");

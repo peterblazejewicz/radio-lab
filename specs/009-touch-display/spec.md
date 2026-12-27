@@ -44,7 +44,7 @@ change on the GPU board; a MAF version change; non-stop radio; suspected defects
 - Q: When does the mute button show? → A: when a mute is possible (from the start of a preparation to the end of the programme) or mute is on.
 - Q: What does a failed touch show? → A: the button is closed until the reply or the time-out; then a short message and the state that the director last reported.
 - Q: What happens without the director, the screen or the touch panel? → A: "No connection to the radio" after the time-out; without a screen or panel the program ends and its unit starts it again.
-- Q: What does the idle screen show? → A: the station name and the next scheduled start in UTC, also after today's programme; always on, dark, no clock and no health sign.
+- Q: What does the idle screen show? → A: the station name and the next scheduled start, also after today's programme; always on, dark, no clock and no health sign.
 - Q: Where do the readings live, and who is credited? → A: in the state root with the pool, never committed; the dictionary notice beside them; the display reply adds "readings added" to the credit; the stored credit does not change.
 - Q: Do the readings go on the LAN page? → A: no.
 - Q: A touch display can be a sound device; what if the default sink is not the sink of playout? → A: the director checks this before it changes the sink, and answers `sink_control_failed`; a board check covers a plug-in and a reboot.
@@ -90,6 +90,8 @@ change on the GPU board; a MAF version change; non-stop radio; suspected defects
   line of M4.
 - Q: Does anything check the rows of the closed table before the run over the pool? → A: yes; two models look at each
   row once, with an example sentence. A row can then only be removed or narrowed.
+- Q: In which time does the idle screen show the next start? → A: in the local time of the programme, as the spoken date
+  line has the local date; without a zone name.
 - Q: How often does the display ask while the connection counts as lost? → A: every 5 s, so that a director that refuses
   does not log each refusal four times a second.
 - Q: What happens when the model server goes away in the middle of a readings run? → A: the run ends; the sentences not
@@ -291,7 +293,7 @@ Cue and display routes:
   text, that of a pair too, that does not fit at the least size MUST be cut at its end with "…", never inside a part
   with a reading; the reply of the director carries it whole.
 - **FR-016**: With no programme on air it MUST show a dark idle screen, always on, with the name of the station and the
-  next scheduled start as date and time to the minute with "UTC": today's until its programme has a `started` record or
+  next scheduled start as date and time to the minute, in the time zone of the programme, without a zone name: today's until its programme has a `started` record or
   has ended, also by a skip, else that of the next day, also before the first programme. It shows no clock and no health
   sign. When the director gives no answer for the time-out of FR-023, it MUST show "No connection to the radio", no
   button and no entry, and MUST go back to the present state by itself when the director answers. A refusal, an error
@@ -449,4 +451,4 @@ Changes to earlier requirements:
 - The next daily programme is the only next start that the display knows; a development run has none.
 - Contingency: M8 is the stretch milestone. A useful stop is after User Story 2, with mute still over MCP. A cut is
   decided separately.
-- Lab times are UTC (AGENTS.md 2.3).
+- Lab times in tracked files are written in UTC (AGENTS.md 2.3); the local time of FR-016 exists only at run time.

@@ -232,7 +232,7 @@ internal sealed class DirectorClient : IDisposable
         }
 
         DisplayState state = Read<DisplayState>(body);
-        return state is { Phase: DisplayPhase.OnAir, Cue: not null, Entry: not null } or { Phase: DisplayPhase.Idle, NextStartAt: not null }
+        return state is { Phase: DisplayPhase.OnAir, Cue: not null, Entry: not null } or { Phase: DisplayPhase.Idle, NextStartLocal: not null }
             ? state
             : throw new JsonException("The reply lacks what its phase needs.");
     }

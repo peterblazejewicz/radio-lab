@@ -38,7 +38,7 @@ public sealed class ScreenViewTests
     private const string English = "Today the student went to the library.";
     private const string Credit = "Invented credit line; readings added";
     private const string Message = "That did not work";
-    private const string IdleState = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_at":"2026-12-16T07:00:00+00:00"}""";
+    private const string IdleState = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_local":"2026-12-16T07:00:00"}""";
     private static readonly ReadingPart[] s_sentence =
         [new("今日", "きょう"), new("は"), new("大学生", "だいがくせい"), new("が「"), new("図書館", "としょかん"), new("」へ"), new("行", "い"), new("きました。")];
 
@@ -55,10 +55,10 @@ public sealed class ScreenViewTests
         { "pair_with_english", ["今日は大学生が「図書館」へ行きました。", English, Credit] },
         { "news", ["The ferry adds a late run.", "Invented Source"] },
         { "phrase", ["Next, a sentence."] },
-        { "idle", ["Lab Radio", "Next programme: 2026-12-16 07:00 UTC"] },
+        { "idle", ["Lab Radio", "Next programme: 2026-12-16 07:00"] },
         { "lost", ["No connection to the radio"] },
         { "pair_with_mute", ["今日は大学生が「図書館」へ行きました。", Credit, "Mute"] },
-        { "idle_with_unmute", ["Lab Radio", "Next programme: 2026-12-16 07:00 UTC", "Unmute"] },
+        { "idle_with_unmute", ["Lab Radio", "Next programme: 2026-12-16 07:00", "Unmute"] },
     };
 
     /// <summary>Each screen holds its texts whole, each one inside its own area, and no area leaves the screen or covers another.</summary>
@@ -570,7 +570,7 @@ public sealed class ScreenViewTests
         // Act
         string[] labels = await HeadlessScreen.RunAsync(Coarse, window =>
         {
-            DisplayProgram.Connect((ScreenView)window.Content, rig.Client);
+            DisplayProgram.Connect((ScreenView)window.Content, rig.Client, _ => { });
             window.Draw();
             string before = window.Texts[^1].Text;
             Point middle = window.Button!.Value.Center;
@@ -600,7 +600,7 @@ public sealed class ScreenViewTests
         // Act
         InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => HeadlessScreen.RunAsync(Coarse, window =>
         {
-            DisplayProgram.Connect((ScreenView)window.Content, rig.Client);
+            DisplayProgram.Connect((ScreenView)window.Content, rig.Client, _ => { });
             window.Draw();
             Point middle = window.Button!.Value.Center;
             window.Lift(window.Press(middle), middle);
@@ -675,7 +675,7 @@ public sealed class ScreenViewTests
         "pair_with_english" => Entry(Pair(s_sentence) with { English = English }),
         "news" => Entry(new DisplayEntry(EntryKind.NewsItem, "The ferry adds a late run.", Japanese: null, English: null, "Invented Source")),
         "phrase" => Entry(new DisplayEntry(EntryKind.Link, "Next, a sentence.", Japanese: null, English: null, Credit: null)),
-        "idle" => Screen.Empty with { Heading = "Lab Radio", Line = "Next programme: 2026-12-16 07:00 UTC" },
+        "idle" => Screen.Empty with { Heading = "Lab Radio", Line = "Next programme: 2026-12-16 07:00" },
         "lost" => Screen.Empty with { Line = "No connection to the radio" },
         "pair_with_mute" => ScreenOf("pair") with { Muted = false },
         "idle_with_unmute" => ScreenOf("idle") with { Muted = true },

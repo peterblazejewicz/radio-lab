@@ -123,7 +123,7 @@ redacted results go into the exit record (T079).
 - [X] T035 [US2] `RecordStartedAsync` in `src/LabRadio.Director.Host/Playout/AsRunLog.cs` returns its time; new `PlayoutCue.cs`; `PlayoutService.cs` sets, ends and clears the cue; `PlayoutService.State` does not change. T034 passes (research.md R6; data-model.md `PlayoutCue.Ended`) (FR-009, FR-012)
 - [X] T036 [P] [US2] New `tests/LabRadio.Tests/Display/DisplayStateTests.cs`, literal bodies of `GET /control/display`: SC-010 (1) to (9) and (15) to (17); SC-009 (9), the first request in the middle of an entry; SC-008 for the state route, 3 of 9; a failure gives 500, no body and one error line with the type. The pool is read once per cue, also when it is missing and with requests at once; parts that do not join give no readings; the start of the host calls `Find` once, and a missing pool or a read that takes long does not hold the start (contracts/display-routes.md; research.md R6) (FR-007, FR-009 to FR-011, FR-014)
 - [X] T037 [P] [US2] New `tests/LabRadio.Tests/Display/NextStartTests.cs`: SC-010 (10) to (13) and (18); the next start on a day of a clock change; a development run does not count (data-model.md "Display state") (FR-016)
-- [X] T038 [US2] `Find` in `src/LabRadio.Director.Host/Pairs/PairPool.cs`, called once in the background at the start of the host; the property for `can_mute` in `Playout/MuteControl.cs`, used by `MuteAsync` too; the state and its route in a new folder `src/LabRadio.Director.Host/Display/`, mapped in `DirectorApp.cs` with the token, then loopback by `DevelopmentTrigger.IsFromLoopback`. T036 and T037 pass (research.md R6, R7; data-model.md `DisplayState.CanMute`, `DisplayState.NextStartAt`, `DisplayState.Cue`, `DisplayState.Entry`, `DisplayEntry.Text`, `DisplayEntry.Japanese`, `DisplayEntry.English`, `DisplayEntry.Credit`) (FR-009 to FR-011, FR-016)
+- [X] T038 [US2] `Find` in `src/LabRadio.Director.Host/Pairs/PairPool.cs`, called once in the background at the start of the host; the property for `can_mute` in `Playout/MuteControl.cs`, used by `MuteAsync` too; the state and its route in a new folder `src/LabRadio.Director.Host/Display/`, mapped in `DirectorApp.cs` with the token, then loopback by `DevelopmentTrigger.IsFromLoopback`. T036 and T037 pass (research.md R6, R7; data-model.md `DisplayState.CanMute`, `DisplayState.NextStartLocal`, `DisplayState.Cue`, `DisplayState.Entry`, `DisplayEntry.Text`, `DisplayEntry.Japanese`, `DisplayEntry.English`, `DisplayEntry.Credit`) (FR-009 to FR-011, FR-016)
 
 ### Tests and code of the display
 
@@ -174,17 +174,18 @@ before it runs on a board.
 
 **Independent Test**: the same programme without a display, with one that stops and with a slow one gives the same files.
 
-- [ ] T060 [P] [US4] SC-012, 3 cases in a new `tests/LabRadio.Tests/Display/DisplayIsolationTests.cs`: running order and as-run log are equal byte for byte to those without a display (FR-022)
-- [ ] T061 [P] [US4] New `tests/LabRadio.Tests/Display/DisplayLimitTests.cs`: SC-017 (3), the request above the bound gets 429, `/control/ask` is not limited and the programme airs on; SC-017 (4), state requests give 0 spans and 0 lines, a refused one keeps its span. The set-up change of `tests/LabRadio.Tests/Questions/QuestionLimitTests.cs` (plan.md) goes here (FR-022, FR-024)
-- [ ] T062 [P] [US4] New `tests/LabRadio.Tests/Licensing/AnalyserIsolationTests.cs`: SC-017 (6), the display project has no key of the state root and no path of it; SC-017 (7), no radio host and not the display has the analyser in its resolved packages (as `GplIsolationTests`) and none names the dictionary (FR-001, FR-013)
-- [ ] T063 [P] [US4] Loss while the program runs, in a new `tests/LabRadio.Tests/Display/DeviceLossTests.cs`: the screen or the panel goes away; a frame that is not drawn within 5 s, on the fake clock; an error of the library: one error line and 69 each (research.md R9) (FR-021)
-- [ ] T064 [P] [US4] New `tests/LabRadio.Tests/Deploy/DisplayUnitTests.cs`, as `WriterUnitTests`: restart rules, 78, 143, its own environment file, no order after the director (FR-013, FR-021)
-- [ ] T065 [P] [US4] The concurrency policy of the three routes and the two category filters in `src/LabRadio.Director.Host/DirectorApp.cs`; the state handler in `Display/` clears the recorded flag of its span. T060 and T061 pass (research.md R7) (FR-022, FR-024)
-- [ ] T066 [P] [US4] The watch in `src/LabRadio.Display/DisplayDevices.cs` and the exits in `Program.cs`; the limit of a drawn frame and the errors of the library in `ScreenView.cs` and `DisplayApp.cs`; the end of the process is the one that T015 found not to hang. T063 passes (research.md R9) (FR-021)
-- [ ] T067 [P] [US4] `deploy/systemd/labradio-display.service`. T064 passes (research.md R9) (FR-013, FR-021)
-- [ ] T068 [US4] Delivery gate of US4 (as T011)
-- [ ] T069 [US4] Review gate of US4 (as T012)
-- [ ] T070 [US4] Commit of US4 (as T013)
+- [X] T060 [P] [US4] SC-012, 3 cases in a new `tests/LabRadio.Tests/Display/DisplayIsolationTests.cs`: running order and as-run log are equal byte for byte to those without a display (FR-022)
+- [X] T061 [P] [US4] New `tests/LabRadio.Tests/Display/DisplayLimitTests.cs`: SC-017 (3), the request above the bound gets 429, `/control/ask` is not limited and the programme airs on; SC-017 (4), state requests give 0 spans and 0 lines, a refused one keeps its span. The set-up change of `tests/LabRadio.Tests/Questions/QuestionLimitTests.cs` (plan.md) goes here (FR-022, FR-024)
+- [X] T062 [P] [US4] New `tests/LabRadio.Tests/Licensing/AnalyserIsolationTests.cs`: SC-017 (6), the display project has no key of the state root and no path of it; SC-017 (7), no radio host and not the display has the analyser in its resolved packages (as `GplIsolationTests`) and none names the dictionary (FR-001, FR-013)
+- [X] T063 [P] [US4] Loss while the program runs, in a new `tests/LabRadio.Tests/Display/DeviceLossTests.cs`: the screen or the panel goes away; a frame that is not drawn within 5 s, on the fake clock; an error of the library: one error line and 69 each (research.md R9) (FR-021)
+- [X] T064 [P] [US4] New `tests/LabRadio.Tests/Deploy/DisplayUnitTests.cs`, as `WriterUnitTests`: restart rules, 78, 143, its own environment file, no order after the director (FR-013, FR-021)
+- [X] T065 [P] [US4] The concurrency policy of the three routes and the two category filters in `src/LabRadio.Director.Host/DirectorApp.cs`; the state handler in `Display/` clears the recorded flag of its span. T060 and T061 pass (research.md R7) (FR-022, FR-024)
+- [X] T066 [P] [US4] The watch in `src/LabRadio.Display/DisplayDevices.cs` and the exits in `Program.cs`; the limit of a drawn frame and the errors of the library in `ScreenView.cs` and `DisplayApp.cs`; the end of the process is the one that T015 found not to hang. T063 passes (research.md R9) (FR-021)
+- [X] T067 [P] [US4] `deploy/systemd/labradio-display.service`. T064 passes (research.md R9) (FR-013, FR-021)
+- [X] T082 [US4] The idle screen shows the next start in local time: `NextStartLocal` in `DisplayState.cs`, `Display/DisplayStateBuilder.cs` with `ProgrammeClock`, `Screen.cs`; the expected values of T036, T037, T039, T040 and T042 change (Clarifications 2026-12-27) (FR-016)
+- [X] T068 [US4] Delivery gate of US4 (as T011)
+- [X] T069 [US4] Review gate of US4 (as T012)
+- [X] T070 [US4] Commit of US4 (as T013)
 
 ---
 
@@ -233,7 +234,7 @@ It needs the committed build of T076 and follows the convergence and the review 
 | FR-013 (own program, 250 ms) | T002, T015, T039, T041, T045, T062, T064, T067, T077 |
 | FR-014 (pair on the screen) | T036, T040 to T042, T044, T045, T078 |
 | FR-015 (other entries, whole text) | T040 to T044 |
-| FR-016 (idle, lost connection) | T037 to T041, T045, T054 |
+| FR-016 (idle, lost connection) | T037 to T041, T045, T054, T082 |
 | FR-017 (500 ms, drawn line) | T016, T036, T038, T042, T045, T078 |
 | FR-018 (button) | T051, T053 to T056, T078 |
 | FR-019 (touch, message) | T051, T054, T056, T078 |

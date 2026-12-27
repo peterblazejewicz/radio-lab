@@ -39,7 +39,7 @@ public sealed class DisplaySettingsTests
         using ListLoggerProvider log = new();
 
         // Act
-        int exitCode = DisplayProgram.Run(Configuration(values), "no-device-tree", log.CreateLogger("display"), NoDrawing);
+        int exitCode = DisplayProgram.Run(Configuration(values), "no-device-tree", log.CreateLogger("display"), TimeProvider.System, NoDrawing);
 
         // Assert
         Assert.Equal(ConfigExitCode, exitCode);
@@ -64,7 +64,7 @@ public sealed class DisplaySettingsTests
         using ListLoggerProvider log = new();
 
         // Act
-        int exitCode = DisplayProgram.Run(Configuration(values), "no-device-tree", log.CreateLogger("display"), NoDrawing);
+        int exitCode = DisplayProgram.Run(Configuration(values), "no-device-tree", log.CreateLogger("display"), TimeProvider.System, NoDrawing);
 
         // Assert
         Assert.Equal(ConfigExitCode, exitCode);
@@ -169,5 +169,5 @@ public sealed class DisplaySettingsTests
         new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 
     /// <summary>Stands for the drawing, which a failed start-up must not reach.</summary>
-    private static int NoDrawing(DisplaySettings settings, string card) => throw new InvalidOperationException("The start-up went on.");
+    private static int NoDrawing(DisplaySettings settings, string card, Action<string> fail) => throw new InvalidOperationException("The start-up went on.");
 }

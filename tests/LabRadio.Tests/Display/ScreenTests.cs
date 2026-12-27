@@ -13,9 +13,9 @@ namespace LabRadio.Tests.Display;
 public sealed class ScreenTests
 {
     private const string LostText = "No connection to the radio";
-    private const string NextStartText = "Next programme: 2026-12-16 07:00 UTC";
-    private const string IdleState = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_at":"2026-12-16T07:00:00+00:00"}""";
-    private static readonly DateTimeOffset s_nextStart = new(2026, 12, 16, 7, 0, 0, TimeSpan.Zero);
+    private const string NextStartText = "Next programme: 2026-12-16 07:00";
+    private const string IdleState = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_local":"2026-12-16T07:00:00"}""";
+    private static readonly DateTime s_nextStart = new(2026, 12, 16, 7, 0, 0);
     private static readonly CueEvent s_cue = new("2026-12-15", 8, new DateTimeOffset(2026, 12, 15, 7, 3, 12, TimeSpan.Zero));
 
     /// <summary>Before the first answer the screen is empty.</summary>
@@ -49,16 +49,15 @@ public sealed class ScreenTests
         Assert.Same(entry, screen.Entry);
     }
 
-    /// <summary>The idle screen names the station and the next start, to the minute in UTC.</summary>
+    /// <summary>The idle screen names the station and the next start, to the minute, in the local time of the reply.</summary>
     /// <param name="nextStart">The next start in the reply.</param>
     [Theory]
-    [InlineData("2026-12-16T07:00:00+00:00")]
-    [InlineData("2026-12-16T07:00:59+00:00")]
-    [InlineData("2026-12-16T16:00:00+09:00")]
+    [InlineData("2026-12-16T07:00:00")]
+    [InlineData("2026-12-16T07:00:59")]
     public void Of_Idle_NamesStationAndNextStart(string nextStart)
     {
         // Arrange
-        DisplayState state = Idle(DateTimeOffset.Parse(nextStart, CultureInfo.InvariantCulture));
+        DisplayState state = Idle(DateTime.Parse(nextStart, CultureInfo.InvariantCulture));
 
         // Act
         Screen screen = Screen.Of(state, lost: false, failedTouch: false);
@@ -83,7 +82,7 @@ public sealed class ScreenTests
         {
             null => null,
             "on_air" => OnAir(Pair("いぬ")),
-            _ => Idle(new DateTimeOffset(2026, 12, 16, 7, 0, 0, TimeSpan.Zero)),
+            _ => Idle(new DateTime(2026, 12, 16, 7, 0, 0)),
         };
 
         // Act
@@ -222,7 +221,7 @@ public sealed class ScreenTests
             OnAir(entry with { English = "Invented English" }),
             OnAir(entry with { Credit = null }),
             OnAir(entry) with { Cue = s_cue with { EntryIndex = 9 } },
-            Idle(new DateTimeOffset(2026, 12, 16, 7, 0, 0, TimeSpan.Zero)),
+            Idle(new DateTime(2026, 12, 16, 7, 0, 0)),
         ];
 
         // Act
@@ -237,8 +236,8 @@ public sealed class ScreenTests
     public void Equals_OtherNextStart_IsFalse()
     {
         // Arrange
-        Screen first = Screen.Of(Idle(new DateTimeOffset(2026, 12, 16, 7, 0, 0, TimeSpan.Zero)), lost: false, failedTouch: false);
-        Screen second = Screen.Of(Idle(new DateTimeOffset(2026, 12, 17, 7, 0, 0, TimeSpan.Zero)), lost: false, failedTouch: false);
+        Screen first = Screen.Of(Idle(new DateTime(2026, 12, 16, 7, 0, 0)), lost: false, failedTouch: false);
+        Screen second = Screen.Of(Idle(new DateTime(2026, 12, 17, 7, 0, 0)), lost: false, failedTouch: false);
 
         // Act
         bool equal = first == second;
@@ -271,7 +270,7 @@ public sealed class ScreenTests
     private static DisplayEntry Pair(string? reading) =>
         new(EntryKind.PairJapanese, Text: null, [new ReadingPart("犬", reading), new ReadingPart("がいる。")], English: null, "Invented credit");
 
-    private static DisplayState OnAir(DisplayEntry entry) => new(DisplayPhase.OnAir, s_cue, entry, Muted: false, CanMute: true, NextStartAt: null);
+    private static DisplayState OnAir(DisplayEntry entry) => new(DisplayPhase.OnAir, s_cue, entry, Muted: false, CanMute: true, NextStartLocal: null);
 
-    private static DisplayState Idle(DateTimeOffset nextStart) => new(DisplayPhase.Idle, Cue: null, Entry: null, Muted: false, CanMute: false, nextStart);
+    private static DisplayState Idle(DateTime nextStart) => new(DisplayPhase.Idle, Cue: null, Entry: null, Muted: false, CanMute: false, nextStart);
 }

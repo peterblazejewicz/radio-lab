@@ -9,14 +9,14 @@ namespace LabRadio.Contracts;
 /// <param name="Entry">The content of the cue's entry; null when idle.</param>
 /// <param name="Muted">Whether mute is on.</param>
 /// <param name="CanMute">Whether a programme is in preparation or on air, so that a mute takes effect.</param>
-/// <param name="NextStartAt">The next scheduled start; null on air.</param>
+/// <param name="NextStartLocal">The date and time of the next scheduled start in the time zone of the programme, without an offset; null on air.</param>
 public sealed record DisplayState(
     DisplayPhase Phase,
     CueEvent? Cue,
     DisplayEntry? Entry,
     bool Muted,
     bool CanMute,
-    DateTimeOffset? NextStartAt)
+    DateTime? NextStartLocal)
 {
     /// <summary>The state route of the director host.</summary>
     public const string Route = "/control/display";

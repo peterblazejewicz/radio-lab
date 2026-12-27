@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Rendering.Composition;
+using Avalonia.Threading;
 using LabRadio.Contracts;
 using Microsoft.Extensions.Logging;
 
@@ -32,6 +33,8 @@ internal sealed class ScreenView : Grid
     /// <summary>Room for three lines of the least size; a longer credit must not take the room of the text.</summary>
     private const double CreditHeight = 22;
 
+    private static readonly TimeSpan s_frameLimit = TimeSpan.FromSeconds(5);
+
     private readonly ILogger _logger;
     private readonly TimeProvider _time;
     private readonly ReadingText _main;
@@ -45,6 +48,9 @@ internal sealed class ScreenView : Grid
     /// <summary>The entries that were drawn, or are being drawn, since the start of the program.</summary>
     private readonly HashSet<(string ProgrammeId, int EntryIndex)> _drawnEntries = [];
 
+    /// <summary>Whether a frame failed; from then on none counts as drawn.</summary>
+    private volatile bool _failed;
+
     /// <summary>The mute state of the screen that shows; null without a button.</summary>
     private bool? _muted;
 
@@ -54,7 +60,7 @@ internal sealed class ScreenView : Grid
     /// <summary>Initializes a new instance of the <see cref="ScreenView"/> class; it is empty.</summary>
     /// <param name="face">The font of every text.</param>
     /// <param name="logger">The log.</param>
-    /// <param name="time">The clock of the log line of an entry.</param>
+    /// <param name="time">The clock of the log line of an entry and of the limit of a frame.</param>
     public ScreenView(Typeface face, ILogger logger, TimeProvider time)
     {
         this._logger = logger;
@@ -108,7 +114,13 @@ internal sealed class ScreenView : Grid
     /// <summary>Occurs on the UI thread when the button was touched, with the change that it names: true for mute, false for unmute.</summary>
     public event Action<bool>? Touched;
 
-    /// <summary>Shows a screen. What is equal to the screen before stays untouched. The first frame with an entry writes its log line.</summary>
+    /// <summary>Occurs on any thread when a frame was not drawn, with the error for the log. It can occur again for the next frame.</summary>
+    public event Action<string>? Failed;
+
+    /// <summary>
+    /// Shows a screen. What is equal to the screen before stays untouched. The first frame with an entry writes its log line. A frame that
+    /// is not drawn in time is a failure.
+    /// </summary>
     /// <param name="screen">The screen.</param>
     public void Show(Screen screen)
     {
@@ -127,16 +139,32 @@ internal sealed class ScreenView : Grid
         this._main.HorizontalAlignment = this._second.HorizontalAlignment = isEntry ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         this._main.VerticalAlignment = isEntry ? VerticalAlignment.Top : second is null ? VerticalAlignment.Center : VerticalAlignment.Bottom;
 
-        if (screen.Cue is { } cue && this._drawnEntries.Add((cue.ProgrammeId, cue.EntryIndex)))
-        {
-            // The batch holds the changes above; it is rendered when their frame was handed to the screen. The time is read right then.
-            _ = ElementComposition.GetElementVisual(this)!.Compositor.RequestCompositionBatchCommitAsync().Rendered.ContinueWith(
-                _ => this.LogDrawn(cue, this._time.GetUtcNow()),
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
-        }
+        CueEvent? newEntry = screen.Cue is { } cue && this._drawnEntries.Add((cue.ProgrammeId, cue.EntryIndex)) ? cue : null;
+
+        // The batch holds the changes above; it is rendered when their frame was handed to the screen, or when there was nothing to draw. The
+        // time is read right then.
+        Compositor compositor = ElementComposition.GetElementVisual(this)!.Compositor;
+        _ = compositor.RequestCompositionBatchCommitAsync().Rendered.WaitAsync(s_frameLimit, this._time).ContinueWith(
+            frame =>
+            {
+                DateTimeOffset drawnAt = this._time.GetUtcNow();
+                if (frame.Exception is not null)
+                {
+                    this.Fail($"a frame was not drawn within {s_frameLimit.TotalSeconds} s");
+                }
+                else if (newEntry is not null)
+                {
+                    Dispatcher.UIThread.Post(() => this.LogDrawnAfterNextBatch(compositor, newEntry, drawnAt));
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
+
+    /// <summary>Takes an error of the library while it drew.</summary>
+    /// <param name="reason">The type of the error.</param>
+    public void FailDrawing(string reason) => this.Fail($"the drawing failed ({reason})");
 
     /// <summary>Of several fingers on the button the first one counts; one that rests elsewhere on the screen does not matter.</summary>
     private void OnPressed(object? sender, PointerPressedEventArgs e)
@@ -172,13 +200,28 @@ internal sealed class ScreenView : Grid
         }
     }
 
-    private void LogDrawn(CueEvent cue, DateTimeOffset drawnAt)
+    private void Fail(string reason)
     {
-        if (this._logger.IsEnabled(LogLevel.Information))
-        {
-            this._logger.LogInformation("Entry {EntryIndex} of {ProgrammeId} drawn at {DrawnAt:O}.", cue.EntryIndex, cue.ProgrammeId, drawnAt);
-        }
+        this._failed = true;
+        this.Failed?.Invoke($"{DisplaySettings.OutputKey}: {reason}.");
     }
+
+    /// <summary>
+    /// Writes the log line of an entry, unless its frame failed. The library calls a frame rendered before it reports the error of that
+    /// frame; it takes a later batch only after both.
+    /// </summary>
+    private void LogDrawnAfterNextBatch(Compositor compositor, CueEvent cue, DateTimeOffset drawnAt) =>
+        compositor.RequestCommitAsync().ContinueWith(
+            _ =>
+            {
+                if (!this._failed && this._logger.IsEnabled(LogLevel.Information))
+                {
+                    this._logger.LogInformation("Entry {EntryIndex} of {ProgrammeId} drawn at {DrawnAt:O}.", cue.EntryIndex, cue.ProgrammeId, drawnAt);
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
 
     private static ReadingPart[] Plain(string? text) => string.IsNullOrEmpty(text) ? [] : [new ReadingPart(text.ReplaceLineEndings(" "))];
 }

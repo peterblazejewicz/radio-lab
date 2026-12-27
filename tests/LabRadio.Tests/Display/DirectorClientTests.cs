@@ -10,11 +10,11 @@ namespace LabRadio.Tests.Display;
 /// <summary>Tests for the questions of the display program to the director: when it asks, what it sends, and what it logs when no answer comes.</summary>
 public sealed class DirectorClientTests
 {
-    private const string NewsState = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":1,"started_at":"2026-12-15T07:00:00+00:00"},"entry":{"kind":"news_item","text":"First invented text.","japanese":null,"english":null,"credit":null},"muted":false,"can_mute":true,"next_start_at":null}""";
-    private const string PairState = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":2,"started_at":"2026-12-15T07:01:00+00:00"},"entry":{"kind":"pair_japanese","text":null,"japanese":[{"text":"犬","reading":"いぬ"},{"text":"がいる。"}],"english":null,"credit":"Invented credit"},"muted":false,"can_mute":true,"next_start_at":null}""";
-    private const string PairStateWithoutReading = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":2,"started_at":"2026-12-15T07:01:00+00:00"},"entry":{"kind":"pair_japanese","text":null,"japanese":[{"text":"犬"},{"text":"がいる。"}],"english":null,"credit":"Invented credit"},"muted":false,"can_mute":true,"next_start_at":null}""";
-    private const string MutedNewsState = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":1,"started_at":"2026-12-15T07:00:00+00:00"},"entry":{"kind":"news_item","text":"First invented text.","japanese":null,"english":null,"credit":null},"muted":true,"can_mute":true,"next_start_at":null}""";
-    private const string IdleState = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_at":"2026-12-16T07:00:00+00:00"}""";
+    private const string NewsState = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":1,"started_at":"2026-12-15T07:00:00+00:00"},"entry":{"kind":"news_item","text":"First invented text.","japanese":null,"english":null,"credit":null},"muted":false,"can_mute":true,"next_start_local":null}""";
+    private const string PairState = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":2,"started_at":"2026-12-15T07:01:00+00:00"},"entry":{"kind":"pair_japanese","text":null,"japanese":[{"text":"犬","reading":"いぬ"},{"text":"がいる。"}],"english":null,"credit":"Invented credit"},"muted":false,"can_mute":true,"next_start_local":null}""";
+    private const string PairStateWithoutReading = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":2,"started_at":"2026-12-15T07:01:00+00:00"},"entry":{"kind":"pair_japanese","text":null,"japanese":[{"text":"犬"},{"text":"がいる。"}],"english":null,"credit":"Invented credit"},"muted":false,"can_mute":true,"next_start_local":null}""";
+    private const string MutedNewsState = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":1,"started_at":"2026-12-15T07:00:00+00:00"},"entry":{"kind":"news_item","text":"First invented text.","japanese":null,"english":null,"credit":null},"muted":true,"can_mute":true,"next_start_local":null}""";
+    private const string IdleState = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_local":"2026-12-16T07:00:00"}""";
     private const string MutedReply = """{"outcome":"muted","muted":true}""";
     private const string SinkFailedReply = """{"outcome":"sink_control_failed","muted":false}""";
     private const string MutePath = "/control/display/mute";
@@ -194,9 +194,9 @@ public sealed class DirectorClientTests
     [InlineData(200, "First invented text.", "JsonException")]
     [InlineData(200, "null", "JsonException")]
     [InlineData(200, """{"phase":"First invented text."}""", "JsonException")]
-    [InlineData(200, """{"phase":"on_air","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_at":null}""", "JsonException")]
-    [InlineData(200, """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":1,"started_at":"2026-12-15T07:00:00+00:00"},"entry":null,"muted":false,"can_mute":true,"next_start_at":null}""", "JsonException")]
-    [InlineData(200, """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_at":null}""", "JsonException")]
+    [InlineData(200, """{"phase":"on_air","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_local":null}""", "JsonException")]
+    [InlineData(200, """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":1,"started_at":"2026-12-15T07:00:00+00:00"},"entry":null,"muted":false,"can_mute":true,"next_start_local":null}""", "JsonException")]
+    [InlineData(200, """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_local":null}""", "JsonException")]
     public async Task Run_NoAnswer_LogsReasonOncePerLossAsync(int? status, string body, string reason)
     {
         // Arrange

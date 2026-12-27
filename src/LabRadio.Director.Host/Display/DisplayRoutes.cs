@@ -1,24 +1,32 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 
 namespace LabRadio.Director.Host.Display;
 
-/// <summary>The routes of the display: behind the control token and from a loopback remote address only.</summary>
+/// <summary>The routes of the display: behind the control token, within one bound of requests served at once, and from a loopback remote address only.</summary>
 internal static class DisplayRoutes
 {
-    /// <summary>Maps the routes; they need the control token through the authorization policy.</summary>
+    /// <summary>The name of the rate limiter policy that the routes share.</summary>
+    public const string LimiterPolicy = "display";
+
+    /// <summary>Maps the routes; they need the control token through the authorization policy and a place of the limiter policy.</summary>
     /// <param name="app">The application.</param>
     public static void MapDisplay(this WebApplication app)
     {
-        app.MapGet(DisplayState.Route, GetState).RequireAuthorization();
-        app.MapPost(DisplayState.MuteRoute, (HttpContext context, MuteControl mute, ILoggerFactory loggers) => ChangeMuteAsync(context, mute, "mute", mute.MuteAsync, loggers)).RequireAuthorization();
-        app.MapPost(DisplayState.UnmuteRoute, (HttpContext context, MuteControl mute, ILoggerFactory loggers) => ChangeMuteAsync(context, mute, "unmute", mute.UnmuteAsync, loggers)).RequireAuthorization();
+        app.MapGet(DisplayState.Route, GetState).RequireAuthorization().RequireRateLimiting(LimiterPolicy);
+        app.MapPost(DisplayState.MuteRoute, (HttpContext context, MuteControl mute, ILoggerFactory loggers) => ChangeMuteAsync(context, mute, "mute", mute.MuteAsync, loggers)).RequireAuthorization().RequireRateLimiting(LimiterPolicy);
+        app.MapPost(DisplayState.UnmuteRoute, (HttpContext context, MuteControl mute, ILoggerFactory loggers) => ChangeMuteAsync(context, mute, "unmute", mute.UnmuteAsync, loggers)).RequireAuthorization().RequireRateLimiting(LimiterPolicy);
     }
 
+    /// <summary>
+    /// Gives the present state. The display asks for it several times a second, so the span of an answered request is not exported; that of a
+    /// refused or failed one is.
+    /// </summary>
     private static IResult GetState(HttpContext context, DisplayStateBuilder state, ILoggerFactory loggers)
     {
         if (!DevelopmentTrigger.IsFromLoopback(context))
@@ -28,7 +36,9 @@ internal static class DisplayRoutes
 
         try
         {
-            return Results.Json(state.Build(), RecordJson.Options);
+            DisplayState present = state.Build();
+            Activity.Current?.ActivityTraceFlags &= ~ActivityTraceFlags.Recorded;
+            return Results.Json(present, RecordJson.Options);
         }
         catch (Exception ex)
         {

@@ -10,9 +10,9 @@ namespace LabRadio.Tests.Contracts;
 /// <summary>Wire tests of the display routes and replies. The values are invented; the expected JSON and routes are literals.</summary>
 public sealed class DisplayRecordTests
 {
-    private const string OnAirReply = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":8,"started_at":"2026-12-15T07:03:12.3456789+00:00"},"entry":{"kind":"pair_japanese","text":null,"japanese":[{"text":"first","reading":"reading placeholder"},{"text":" second"}],"english":null,"credit":"Invented credit line; readings added"},"muted":false,"can_mute":true,"next_start_at":null}""";
+    private const string OnAirReply = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":8,"started_at":"2026-12-15T07:03:12.3456789+00:00"},"entry":{"kind":"pair_japanese","text":null,"japanese":[{"text":"first","reading":"reading placeholder"},{"text":" second"}],"english":null,"credit":"Invented credit line; readings added"},"muted":false,"can_mute":true,"next_start_local":null}""";
 
-    private const string IdleReply = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_at":"2026-12-16T07:00:00+00:00"}""";
+    private const string IdleReply = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_local":"2026-12-16T07:00:00"}""";
 
     /// <summary>A reply on air round-trips with every field, and the strict reader reads it.</summary>
     [Fact]
@@ -35,7 +35,7 @@ public sealed class DisplayRecordTests
         Assert.Equal("Invented credit line; readings added", state.Entry.Credit);
         Assert.False(state.Muted);
         Assert.True(state.CanMute);
-        Assert.Null(state.NextStartAt);
+        Assert.Null(state.NextStartLocal);
     }
 
     /// <summary>An idle reply writes its null fields.</summary>
@@ -43,7 +43,7 @@ public sealed class DisplayRecordTests
     public void DisplayState_Idle_WritesNullFields()
     {
         // Arrange
-        DisplayState state = new(DisplayPhase.Idle, Cue: null, Entry: null, Muted: false, CanMute: false, new DateTimeOffset(2026, 12, 16, 7, 0, 0, TimeSpan.Zero));
+        DisplayState state = new(DisplayPhase.Idle, Cue: null, Entry: null, Muted: false, CanMute: false, new DateTime(2026, 12, 16, 7, 0, 0));
 
         // Act
         string json = JsonSerializer.Serialize(state, RecordJson.Options);

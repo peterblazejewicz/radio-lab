@@ -28,7 +28,7 @@ public sealed class NextStartTests
         string body = await DisplayStateTests.ReadAsync(host);
 
         // Assert
-        Assert.Equal(Idle("2026-12-15T07:00:00+00:00"), body);
+        Assert.Equal(Idle("2026-12-15T07:00:00"), body);
     }
 
     /// <summary>An empty state root, before the first programme of all: today's start.</summary>
@@ -42,7 +42,7 @@ public sealed class NextStartTests
         string body = await DisplayStateTests.ReadAsync(host);
 
         // Assert
-        Assert.Equal(Idle("2026-12-15T07:00:00+00:00"), body);
+        Assert.Equal(Idle("2026-12-15T07:00:00"), body);
     }
 
     /// <summary>After today's programme, and on a day whose programme was skipped: the start of the next day.</summary>
@@ -59,7 +59,7 @@ public sealed class NextStartTests
         string body = await DisplayStateTests.ReadAsync(host);
 
         // Assert
-        Assert.Equal(Idle("2026-12-16T07:00:00+00:00"), body);
+        Assert.Equal(Idle("2026-12-16T07:00:00"), body);
     }
 
     /// <summary>Five seconds after the start time the sink probe still runs and no entry has started: today's start.</summary>
@@ -79,7 +79,7 @@ public sealed class NextStartTests
         string body = await DisplayStateTests.ReadAsync(host);
 
         // Assert
-        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_at":"2026-12-15T07:00:00+00:00"}""", body);
+        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_local":"2026-12-15T07:00:00"}""", body);
     }
 
     /// <summary>
@@ -91,14 +91,14 @@ public sealed class NextStartTests
     /// <param name="slot">The local slot.</param>
     /// <param name="now">The time of the request.</param>
     /// <param name="programmeId">The programme with a <c>started</c> record.</param>
-    /// <param name="next">The expected start.</param>
+    /// <param name="next">The expected start in the time zone of the slot.</param>
     [Theory]
-    [InlineData("Etc/UTC", "07:00", "2026-12-15T06:30:00Z", "2026-12-15.1", "2026-12-15T07:00:00+00:00")]
-    [InlineData("Etc/UTC", "07:00", "2026-12-15T07:30:00Z", "2026-12-15", "2026-12-16T07:00:00+00:00")]
-    [InlineData("Asia/Tokyo", "07:00", "2026-12-15T23:00:00Z", "2026-12-15", "2026-12-16T22:00:00+00:00")]
-    [InlineData("America/New_York", "07:00", "2026-03-07T13:00:00Z", "2026-03-07", "2026-03-08T11:00:00+00:00")]
-    [InlineData("America/New_York", "07:00", "2026-10-31T13:00:00Z", "2026-10-31", "2026-11-01T12:00:00+00:00")]
-    [InlineData("America/New_York", "02:30", "2026-03-08T06:30:00Z", "2026-03-07", "2026-03-08T07:30:00+00:00")]
+    [InlineData("Etc/UTC", "07:00", "2026-12-15T06:30:00Z", "2026-12-15.1", "2026-12-15T07:00:00")]
+    [InlineData("Etc/UTC", "07:00", "2026-12-15T07:30:00Z", "2026-12-15", "2026-12-16T07:00:00")]
+    [InlineData("Asia/Tokyo", "07:00", "2026-12-15T23:00:00Z", "2026-12-15", "2026-12-17T07:00:00")]
+    [InlineData("America/New_York", "07:00", "2026-03-07T13:00:00Z", "2026-03-07", "2026-03-08T07:00:00")]
+    [InlineData("America/New_York", "07:00", "2026-10-31T13:00:00Z", "2026-10-31", "2026-11-01T07:00:00")]
+    [InlineData("America/New_York", "02:30", "2026-03-08T06:30:00Z", "2026-03-07", "2026-03-08T03:30:00")]
     public async Task GetDisplay_OneProgrammeStarted_GivesTheNextLocalSlotAsync(string zone, string slot, string now, string programmeId, string next)
     {
         // Arrange
@@ -137,7 +137,7 @@ public sealed class NextStartTests
 
         // Assert
         Assert.Equal(
-            [Idle("2026-12-15T07:00:00+00:00"), Idle("2026-12-16T07:00:00+00:00"), Idle("2026-12-17T07:00:00+00:00")],
+            [Idle("2026-12-15T07:00:00"), Idle("2026-12-16T07:00:00"), Idle("2026-12-17T07:00:00")],
             [before, recorded, later]);
     }
 
@@ -170,7 +170,7 @@ public sealed class NextStartTests
 
     /// <summary>The body of an idle display with no programme in progress.</summary>
     private static string Idle(string next) =>
-        $$"""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_at":"{{next}}"}""";
+        $$"""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_local":"{{next}}"}""";
 
     /// <summary>The <c>started</c> record of the ident of a programme.</summary>
     private static AsRunEntry Started(string programmeId, DateTimeOffset at) =>

@@ -19,7 +19,7 @@ internal sealed record Screen(string? Heading, string? Line, CueEvent? Cue, Disp
     /// <summary>The screen before the first answer: empty and dark.</summary>
     public static readonly Screen Empty = new(null, null, null, null, null, null);
 
-    private const string NextStartFormat = "'Next programme: 'yyyy-MM-dd HH:mm' UTC'";
+    private const string NextStartFormat = "'Next programme: 'yyyy-MM-dd HH:mm";
     private const string FailedTouchText = "That did not work";
     private static readonly Screen s_lost = Empty with { Line = "No connection to the radio" };
 
@@ -50,7 +50,7 @@ internal sealed record Screen(string? Heading, string? Line, CueEvent? Cue, Disp
 
         Screen content = state.Phase == DisplayPhase.OnAir
             ? Empty with { Cue = state.Cue, Entry = state.Entry }
-            : Empty with { Heading = StationIdentity.Name, Line = state.NextStartAt?.UtcDateTime.ToString(NextStartFormat, CultureInfo.InvariantCulture) };
+            : Empty with { Heading = StationIdentity.Name, Line = state.NextStartLocal?.ToString(NextStartFormat, CultureInfo.InvariantCulture) };
         return content with
         {
             Muted = state.CanMute || state.Muted ? state.Muted : null,

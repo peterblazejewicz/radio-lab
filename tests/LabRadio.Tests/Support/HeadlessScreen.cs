@@ -12,6 +12,7 @@ using Avalonia.Rendering.SceneGraph;
 using Avalonia.VisualTree;
 using LabRadio.Display;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Screen = LabRadio.Display.Screen;
 
 namespace LabRadio.Tests.Support;
@@ -55,7 +56,7 @@ internal static class HeadlessScreen
     public static Task<T> RunAsync<T>(double pixelsPerMillimetre, Func<DisplayWindow, T> body, ILogger? logger = null, TimeProvider? time = null) =>
         RunAsync(() =>
         {
-            using DisplayWindow window = new(new ScreenView(DisplayApp.JapaneseFace()!.Value, logger ?? NullLogger.Instance, time ?? TimeProvider.System), pixelsPerMillimetre);
+            using DisplayWindow window = new(new ScreenView(DisplayApp.JapaneseFace()!.Value, logger ?? NullLogger.Instance, time ?? new FakeTimeProvider()), pixelsPerMillimetre);
             return body(window);
         });
 }

@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Logging;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Styling;
@@ -49,4 +50,22 @@ internal sealed class DisplayApp : Application
             })),
         },
     });
+}
+
+/// <summary>The log of the library, for one purpose: an error while it draws is not thrown but only written there.</summary>
+/// <param name="fail">Takes the type of each such error, on the thread that draws.</param>
+internal sealed class DrawingErrors(Action<string> fail) : ILogSink
+{
+    /// <inheritdoc/>
+    public bool IsEnabled(LogEventLevel level, string area) => level >= LogEventLevel.Error && area == LogArea.Visual;
+
+    /// <inheritdoc/>
+    public void Log(LogEventLevel level, string area, object? source, string messageTemplate) => this.Log(level, area, source, messageTemplate, []);
+
+    /// <inheritdoc/>
+    public void Log(LogEventLevel level, string area, object? source, string messageTemplate, params object?[] propertyValues)
+    {
+        // The library asks IsEnabled before each entry. The type only: a message can hold a path.
+        fail(propertyValues.OfType<Exception>().FirstOrDefault()?.GetType().Name ?? level.ToString());
+    }
 }

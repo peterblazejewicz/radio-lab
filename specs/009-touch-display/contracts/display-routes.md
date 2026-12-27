@@ -1,7 +1,7 @@
 # Contract: display routes (M8)
 
 Adds to the control routes of M1 and M7, whose rules stay in force: JSON of `RecordJson.Options` (snake_case, UTC times
-with `+00:00`). Values below are invented. Contract tests pin every route, name, code and status as a literal.
+with `+00:00`; only `next_start_local` is a local time without an offset). Values below are invented. Contract tests pin every route, name, code and status as a literal.
 
 ## Routes
 
@@ -29,7 +29,7 @@ No route has a body, a query or a parameter. The checks run in this order, befor
    "japanese":[{"text":"犬","reading":"いぬ"},{"text":"が"},{"text":"水","reading":"みず"},{"text":"を"},
      {"text":"飲","reading":"の"},{"text":"む。"}],
    "english":null,"credit":"<credit line of the pair>; readings added"},
- "muted":false,"can_mute":true,"next_start_at":null}
+ "muted":false,"can_mute":true,"next_start_local":null}
 ```
 
 | Field | Rule |
@@ -43,11 +43,11 @@ No route has a body, a query or a parameter. The checks run in this order, befor
 | `entry.credit` | the credit of the running order, or null. `; readings added` follows only when the reply gives a reading |
 | `muted` | `MuteControl.State` |
 | `can_mute` | true while a programme holds the programme gate: from the start of a preparation to the end of the programme |
-| `next_start_at` | the next scheduled start; null on air |
+| `next_start_local` | date and time of the next scheduled start in the time zone of the programme, without an offset: it is only shown; null on air |
 
-Null fields are written. `muted`, `can_mute` and `next_start_at` are values of their own and can be one reply newer or
+Null fields are written. `muted`, `can_mute` and `next_start_local` are values of their own and can be one reply newer or
 older than the cue. Idle:
-`{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_at":"2026-12-16T07:00:00+00:00"}`.
+`{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_local":"2026-12-16T07:00:00"}`.
 
 The reply has no schema version: no control route has one, and director and display are deployed together.
 

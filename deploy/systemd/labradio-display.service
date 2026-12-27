@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+# User unit of the touch display. Install in the user unit folder of the PipeWire session user (linger on), whose account may
+# use the graphics card and the input devices.
+# Replace <install-root> and <display-env-file> (untracked, outside the repository, not the file of the director).
+[Unit]
+Description=radio-lab touch display
+# No order after the director: the program shows a lost connection and goes on asking.
+
+[Service]
+ExecStart=<install-root>/display/LabRadio.Display
+WorkingDirectory=<install-root>/display
+EnvironmentFile=<display-env-file>
+# Exit code 69 (EX_UNAVAILABLE): the screen or the touch panel is not there, or the screen refused its first frame, as it can do
+# after a plug-in. The next start finds the device again.
+Restart=on-failure
+# The default start limit is 5 starts in 10 s; this delay keeps a program that waits for its device below it.
+RestartSec=5
+# Exit code 78 (EX_CONFIG): a start-up check failed; a restart cannot fix it.
+RestartPreventExitStatus=78
+# The program ends with this code when the unit manager stops it.
+SuccessExitStatus=143
+
+[Install]
+WantedBy=default.target
