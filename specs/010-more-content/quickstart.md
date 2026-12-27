@@ -1,0 +1,91 @@
+# Quickstart: M9 more content
+
+Commands use placeholders (AGENTS.md 9.2). Secrets come from the environment files, never from a command line. Raw output
+stays in the untracked state root; the exit record gets the redacted results. Deploy, restart and roll back outside the time
+from the preparation lead to the sign-off of the daily programme, and not while the stock is filled (`status`, log).
+
+## 1. Gate on the workstation
+
+```text
+scripts/verify.sh
+```
+
+Pass: every step; it needs no board, audio device or live model.
+
+## 2. Show check (SC-001; before the entry of each show)
+
+For each show, with a check tool under `spikes/` that applies the fetch etiquette:
+
+1. Read the terms of the show and of its host; record both with the date in the research document.
+2. Hear one minute of the newest, a middle and the oldest episode. Pass: 3 of 3 human-voiced and in the stated language.
+3. One HEAD for the newest episode, redirects included. Pass: `audio/mpeg` over HTTPS. Note each host.
+4. Read the feed: size, stated episode sizes and lengths, hours in total, the host of every enclosure. Pass: within the limits
+   of [contracts/configuration.md](contracts/configuration.md). More than one audio host, or a feed host that another show has:
+   the show waits for Story 3.
+5. A host family: pass only when its domain gives no hosts to unrelated customers.
+6. Write the notices row (AGENTS.md L.7).
+
+Pass for M9: at least 4 shows at the start of M9, at least 8 at the exit.
+
+## 3. Japanese headlines gate (SC-013; before any code of Story 4)
+
+1. Read the terms of the Japanese feed; record them with the date. A term that forbids the use ends the story.
+2. Look at the titles of one fetch: do they mark wire copy? If not, the gate stops for a decision (research.md R16).
+3. Probe the model server: a prompt that does not mention JSON, with the schema. Pass: 5 of 5 answers match the schema.
+4. Write prompt, name table and gate rules in the spike on at least 20 development headlines. Count passes, and drops for each rule
+   and each word. **Stop point:** fewer than 16 of 20 (80 %) goes to a decision before the freeze (research.md R14). Then freeze prompt,
+   schema, table and rules by SHA-256; nothing of them changes after that.
+5. Collect 20 own headlines, none used in step 4, with the fetch tool. Run each once, on the GPU board over
+   loopback, outside the preparation; stop the spike after it. Fill the review sheet in the state root.
+   Pass: at least 14 of 20 pass the rules; 0 passing items with a claim, name or number that is not in the headline; 20 of 20
+   calls within 20 s.
+6. Write the gate record under `docs/experiments/` with counts and hashes, without a headline.
+
+A miss drops the story: no code, SC-014 and SC-015 fall away, the exit record says so.
+
+## 4. Director board: update
+
+1. Check the free space of the state root against `LabRadio__Archive__MaxBytes`. Keep a copy of the installed build, the
+   environment file and the state root without `episodes/`.
+2. Add the new keys and the shows to the environment file, `Kind` of the NHK entry included. Copy the build and start it. Pass:
+   the unit is active; `status` answers with schema version 4, the archive and each show. A new show stays off the air until §5.
+3. Pass: the last airing of the NHK show is that of the as-run log before the update.
+4. With Story 4: update the writer host first, then the director.
+5. Write the change to the board's change log.
+
+## 5. Each show once (SC-011, first part)
+
+A new show has episodes only after its first daily fetch, so this starts on the day after §4. Until its run has played to the end, a show
+takes no turn and gets no stock (`has_played` in `status`). Code does not hold back a new dated show: configure one only while
+lasting shows can play, so that the reserve is not needed before its run.
+
+For each show: `POST /control/prepare?feed=<feed-id>` with the control token, inside the on-air hours. A run takes as long as the
+episode. Pass: the episode plays to its end; link, page, display and credit name the show. Set `Gain` by ear, then restart.
+
+## 6. Exit checks on the director board
+
+1. **Three days (SC-012).** Pass: 3 of 3 scheduled programmes in a row play an episode, each of another show; every entry ends
+   before the hard out; at most 20 requests to any host on each day (`status`, fetch state).
+2. **Stock.** After one of these programmes. Pass: at most `StockDownloadsPerDay` downloads, none before the sign-off.
+3. **Replay (SC-011).** A development run that names a show whose stored episode has aired, with a configuration in which it is
+   the only episode that can play. Pass: it plays with 0 requests and "Repeat" on page and display.
+4. **Limit (SC-011).** After the programme of a day; the stock service sends the requests. Set `Podcast:MaxEnclosureBytes` just above the
+   size of the episodes of a show with short ones. The stored episodes of lasting shows that have aired must hold at least 3 times that
+   size together; if not, wait for more programmes. Then 3 rounds, on one day or several. In each: set `Archive:MaxBytes` just
+   above the used size, `Archive:StockHours` above the present stock and `Archive:StockDownloadsPerDay` to one more than the
+   downloads since the programme; restart; wait for the download. Pass: an aired episode is removed first and the used size stays within
+   the limit, 3 of 3; a round that sends no request does not count. Set the four values back.
+5. **Hours (SC-011).** Sum of the hours of the shows that passed §2. Pass: at least 1,000.
+6. **Story 4 (SC-015).** On a day with few English items. Pass: 1 bulletin with the phrase and at least 1 item from Japanese.
+
+## 7. Exit record
+
+`docs/experiments/<UTC date>-m9-exit.md`: the results of §1 to §6, the carried topics with slug, severity and reason, the process
+table (sessions against the plan of 6, range 4–9; late-task share; escaped defects), and the M9 column in
+`docs/process-improvements.md`. It holds no episode title, no headline, no size of a disk and no local time.
+
+## 8. Rollback
+
+Stop the director. Put back the M8 build **and** its environment file: that build refuses a second podcast entry. The state root
+stays: the M8 build reads every file. It deletes the archive at its start, because its clean-up keeps one episode file; keep a copy
+of `episodes/` first when the archive must survive. A removed episode is not requested again.
