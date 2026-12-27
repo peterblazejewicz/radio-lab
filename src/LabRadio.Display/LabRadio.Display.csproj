@@ -1,0 +1,20 @@
+<!--
+SPDX-FileCopyrightText: The radio-lab contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.LinuxFramebuffer" />
+    <PackageReference Include="Avalonia.HarfBuzz" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LabRadio.Contracts\LabRadio.Contracts.csproj" />
+    <ProjectReference Include="..\LabRadio.Shared\LabRadio.Shared.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="LabRadio.Tests" />
+  </ItemGroup>
+</Project>

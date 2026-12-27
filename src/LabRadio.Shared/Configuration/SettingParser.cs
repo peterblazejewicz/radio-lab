@@ -94,6 +94,24 @@ public static class SettingParser
         return false;
     }
 
+    /// <summary>
+    /// Reads the base URL of a service on the same machine: <c>http</c> or <c>https</c>, a loopback host, and no path, query, fragment or
+    /// user information.
+    /// </summary>
+    /// <param name="text">The configured text.</param>
+    /// <param name="url">The URL, or null when the text is not one.</param>
+    /// <returns>True when the text is such a URL.</returns>
+    public static bool TryLoopbackBaseUrl(string? text, [NotNullWhen(true)] out Uri? url)
+    {
+        if (TryHttpOrHttpsUrl(text, out url) && url.IsLoopback && HasNoPath(url) && HasNoQueryFragmentOrUserInfo(url))
+        {
+            return true;
+        }
+
+        url = null;
+        return false;
+    }
+
     /// <summary>The form a base URL is used in: no query, no fragment and one trailing slash.</summary>
     /// <param name="url">An absolute URL.</param>
     /// <returns>The base URL.</returns>

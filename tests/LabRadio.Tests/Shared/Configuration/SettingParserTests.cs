@@ -95,6 +95,49 @@ public sealed class SettingParserTests
         Assert.False(accepted);
     }
 
+    /// <summary>The base URL of a service on the same machine: a scheme, a loopback host and a port, with or without the final slash.</summary>
+    [Theory]
+    [InlineData("http://localhost:1234", "http://localhost:1234/")]
+    [InlineData("http://localhost:1234/", "http://localhost:1234/")]
+    [InlineData("https://localhost:1234", "https://localhost:1234/")]
+    [InlineData("http://127.0.0.1:1234", "http://127.0.0.1:1234/")]
+    [InlineData("http://[::1]:1234", "http://[::1]:1234/")]
+    public void TryLoopbackBaseUrl_LoopbackHost_ReadsUrl(string text, string expected)
+    {
+        // Arrange & Act
+        bool read = SettingParser.TryLoopbackBaseUrl(text, out Uri? url);
+
+        // Assert
+        Assert.True(read);
+        Assert.Equal(expected, url?.AbsoluteUri);
+    }
+
+    /// <summary>
+    /// Another host, also one whose name only begins like a loopback one, another scheme, any part after the port, user information and text
+    /// that is no URL are refused, and no URL is given.
+    /// </summary>
+    [Theory]
+    [InlineData("http://host.example:1234")]
+    [InlineData("http://192.0.2.1:1234")]
+    [InlineData("http://localhost.example:1234")]
+    [InlineData("ftp://localhost:1234")]
+    [InlineData("http://localhost:1234/display")]
+    [InlineData("http://localhost:1234/?q=1")]
+    [InlineData("http://localhost:1234/#f")]
+    [InlineData("http://user@localhost:1234/")]
+    [InlineData("localhost:1234")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void TryLoopbackBaseUrl_OtherText_IsRefused(string? text)
+    {
+        // Arrange & Act
+        bool read = SettingParser.TryLoopbackBaseUrl(text, out Uri? url);
+
+        // Assert
+        Assert.False(read);
+        Assert.Null(url);
+    }
+
     /// <summary>A duration in one of the documented forms, <c>[d.]hh:mm:ss[.fff]</c>, is read as written.</summary>
     [Theory]
     [InlineData("00:00:05", 0, 0, 0, 5, 0)]

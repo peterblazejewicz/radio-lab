@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace LabRadio.Tests.Deploy;
 
-/// <summary>Format of the tracked asset manifest <c>deploy/assets.json</c>.</summary>
+/// <summary>Format of the tracked asset manifests under <c>deploy/</c>.</summary>
 public sealed class AssetManifestFormatTests
 {
     private const string AssetsField = "assets";
@@ -16,16 +16,19 @@ public sealed class AssetManifestFormatTests
     private const string FilesField = "files";
     private const string TreeField = "tree";
     private const string FromField = "from";
-    private static readonly string s_text = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "deploy", "assets.json"));
+    private const string SpeechManifest = "assets.json";
+    private const string ReadingsManifest = "readings-assets.json";
 
     private static readonly string[] s_assetFields = ["name", UrlField, Sha256Field, "format", TargetField];
 
     /// <summary>The manifest parses: version 1, each asset with its fields and either files or a tree.</summary>
-    [Fact]
-    public void Manifest_Parses_HasVersionAndAssetFields()
+    [Theory]
+    [InlineData(SpeechManifest)]
+    [InlineData(ReadingsManifest)]
+    public void Manifest_Parses_HasVersionAndAssetFields(string manifest)
     {
         // Arrange & Act
-        using JsonDocument doc = JsonDocument.Parse(s_text);
+        using JsonDocument doc = JsonDocument.Parse(Text(manifest));
         JsonElement root = doc.RootElement;
         JsonElement[] assets = [.. root.GetProperty(AssetsField).EnumerateArray()];
 
@@ -44,27 +47,31 @@ public sealed class AssetManifestFormatTests
     }
 
     /// <summary>Every SHA-256 value is 64 lower-case hexadecimal characters.</summary>
-    [Fact]
-    public void Manifest_EverySha256_Is64LowerCaseHex()
+    [Theory]
+    [InlineData(SpeechManifest, 7)]
+    [InlineData(ReadingsManifest, 6)]
+    public void Manifest_EverySha256_Is64LowerCaseHex(string manifest, int least)
     {
         // Arrange
-        using JsonDocument doc = JsonDocument.Parse(s_text);
+        using JsonDocument doc = JsonDocument.Parse(Text(manifest));
         List<string> hashes = [];
 
         // Act
         Collect(doc.RootElement, hashes);
 
         // Assert
-        Assert.True(hashes.Count >= 7, $"found {hashes.Count} sha256 values");
+        Assert.True(hashes.Count >= least, $"found {hashes.Count} sha256 values");
         Assert.All(hashes, h => Assert.Matches("^[0-9a-f]{64}$", h));
     }
 
     /// <summary>No placeholder value is left.</summary>
-    [Fact]
-    public void Manifest_Text_HasNoPlaceholderValue()
+    [Theory]
+    [InlineData(SpeechManifest)]
+    [InlineData(ReadingsManifest)]
+    public void Manifest_Text_HasNoPlaceholderValue(string manifest)
     {
         // Arrange & Act
-        string text = s_text;
+        string text = Text(manifest);
 
         // Assert
         Assert.DoesNotContain("<", text, StringComparison.Ordinal);
@@ -72,11 +79,13 @@ public sealed class AssetManifestFormatTests
     }
 
     /// <summary>Every URL is https on a public host name (not an address, not a local name).</summary>
-    [Fact]
-    public void Manifest_EveryUrl_IsHttpsOnPublicHost()
+    [Theory]
+    [InlineData(SpeechManifest)]
+    [InlineData(ReadingsManifest)]
+    public void Manifest_EveryUrl_IsHttpsOnPublicHost(string manifest)
     {
         // Arrange & Act
-        using JsonDocument doc = JsonDocument.Parse(s_text);
+        using JsonDocument doc = JsonDocument.Parse(Text(manifest));
 
         // Assert
         Assert.All(doc.RootElement.GetProperty(AssetsField).EnumerateArray(), asset =>
@@ -90,14 +99,17 @@ public sealed class AssetManifestFormatTests
     }
 
     /// <summary>No lab value: no absolute path, no user folder; extracted paths are relative to the archive.</summary>
-    [Fact]
-    public void Manifest_Text_HasNoLabValue()
+    [Theory]
+    [InlineData(SpeechManifest)]
+    [InlineData(ReadingsManifest)]
+    public void Manifest_Text_HasNoLabValue(string manifest)
     {
         // Arrange & Act
-        using JsonDocument doc = JsonDocument.Parse(s_text);
+        string text = Text(manifest);
+        using JsonDocument doc = JsonDocument.Parse(text);
 
         // Assert
-        Assert.DoesNotMatch(@"(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|/home/|/Users/|~/", s_text);
+        Assert.DoesNotMatch(@"(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|/home/|/Users/|~/", text);
         foreach (JsonElement asset in doc.RootElement.GetProperty(AssetsField).EnumerateArray())
         {
             string target = asset.GetProperty(TargetField).GetString()!;
@@ -108,6 +120,8 @@ public sealed class AssetManifestFormatTests
             Assert.All(froms, from => Assert.False(from.StartsWith('/') || from.Contains("..", StringComparison.Ordinal), from));
         }
     }
+
+    private static string Text(string manifest) => File.ReadAllText(Path.Combine(FindRepositoryRoot(), "deploy", manifest));
 
     private static void Collect(JsonElement element, List<string> hashes)
     {

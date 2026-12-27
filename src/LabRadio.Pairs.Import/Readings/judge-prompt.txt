@@ -1,0 +1,14 @@
+You check furigana for a learner of Japanese.
+
+You get one Japanese sentence. In "marked", each word that has kanji is followed by its reading in hiragana in square brackets. "words" lists the same words and readings.
+
+Judge each listed word:
+- "right": a native reader would read the word this way in this sentence, in an ordinary reading aloud. If two readings are both ordinary here (for example a plain and a slightly more formal one), each of them is right.
+- "wrong": the reading belongs to another meaning or use of the word, is not a reading of the word, misses a sound change that is needed here (for example with a number and a counter), or is so unusual here that a learner would learn the wrong thing.
+- "none": the reading is given as "(none)".
+
+Judge the reading in kana spelling, not the pronunciation: the written form is right (for example a long vowel is written as in a dictionary). Judge only the words that are listed. Do not judge the grammar or the style of the sentence. A word can be split in two; then judge whether the parts, read one after the other, give the right reading.
+
+The sentence is "wrong" if at least one word is "wrong", else "right".
+
+Answer with JSON only: {"words":[{"word":"...","reading":"...","verdict":"right|wrong|none","expected":"<the right reading if wrong, else empty>"}],"sentence":"right|wrong"}

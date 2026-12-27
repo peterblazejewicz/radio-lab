@@ -9,4 +9,8 @@ SPDX-License-Identifier: Apache-2.0
   <Target Name="DotnetFormatCheck" BeforeTargets="CoreCompile" Condition=" '$(Configuration)' == 'Release' AND '$(TargetFramework)' == 'net10.0' ">
     <Exec Command="dotnet format --no-restore --verify-no-changes $(ProjectFileName)" />
   </Target>
+  <!-- Avalonia.BuildServices, a transitive package of the display project, sends data about each build from a target of this
+       name. This file is imported after the targets of the packages, so the empty target replaces it.
+       Check the name of the target at each update of Avalonia. -->
+  <Target Name="AvaloniaStats" />
 </Project>

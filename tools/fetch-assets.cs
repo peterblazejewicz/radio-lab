@@ -105,7 +105,12 @@ try
                 throw new InvalidOperationException($"unsafe path {entryName}");
             }
 
-            string path = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
+            string path = Path.GetFullPath(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)));
+            if (!path.StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"unsafe path {entryName}");
+            }
+
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             using (var o = File.Create(path))
             {
@@ -117,9 +122,11 @@ try
 
         switch (asset.Format)
         {
-            case "tar.bz2":
-                using (var bz = new BZip2InputStream(File.OpenRead(archive)))
-                using (var tar = new TarReader(bz))
+            case "tar.bz2" or "tar.gz":
+                using (Stream unpacked = asset.Format == "tar.gz"
+                    ? new GZipStream(File.OpenRead(archive), CompressionMode.Decompress)
+                    : new BZip2InputStream(File.OpenRead(archive)))
+                using (var tar = new TarReader(unpacked))
                 {
                     while (tar.GetNextEntry(copyData: false) is { } e)
                     {

@@ -224,7 +224,7 @@ the check). Counts, times and sizes from a run are Internal lab measurements, on
 
 - **Decision**: `Avalonia.Headless` with a session that the test code starts, real drawing on. `Avalonia.Headless.XUnit`
   12.2.2 needs an xUnit v3 below 4.0.0 and does not restore beside `xunit.v3.mtp-v2` 4.0.4 (**Run**).
-- **Test font**: a subset, 36 KB, of the Chinese face of an open CJK font (OFL-1.1): Latin, hiragana, 13 kanji and the
+- **Test font**: a subset, 47 KB, of the Chinese face of an open CJK font (OFL-1.1): Latin, hiragana, katakana, 13 kanji and the
   table of regional forms. The test draws 直骨 and compares pixels: equal to the `ja-JP` form, not to the `zh-CN` form. It
   passes with and without a CJK font on the machine (**Run**). With a Japanese face the test could not fail.
 - **Name of the subset**: "LabRadio Test Glyphs", set in its name table. Clause 3 of OFL-1.1 forbids a reserved font
