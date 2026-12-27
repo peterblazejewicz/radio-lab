@@ -327,3 +327,10 @@ SC-001 (readings gate) passed at entry.
 MVP: phases 1 and 3, a pool with checked readings, which needs no board. The first result in the room is User Story 2; plan.md names it
 as a useful stop, with mute still over MCP, and T061 to T067 are then needed before the board. Each phase is a commit of its own with a
 green gate. A cut of scope is decided separately.
+
+## Phase 9: Convergence
+
+- [X] T083 Add ちかく and のち to the words that make 月 a count of months in `src/LabRadio.Pairs.Import/Readings/SentenceWords.cs`, test first in `tests/LabRadio.Tests/Import/SentenceWordsTests.cs`; no sentence of the pool has 月 before one of them, so the version of the rules stays 1, per FR-004 (contradicts)
+- [X] T084 Wait for the work that a release of the programme gate starts before `GetDisplay_ProgrammeInPreparation_GivesTheMuteStateAsync` ends, in `tests/LabRadio.Tests/Display/DisplayStateTests.cs`, per SC-015 (partial)
+- [X] T085 Correct quickstart.md §3 (the dictionary in a folder of its own, the measured time of the run) and have its sentence on the idle screen in §6 checked, with a fact-check, per T072 (contradicts)
+- [X] T086 State the result of the early board check in the assumptions of spec.md, and in research.md R9 which replug between two looks is seen, with a fact-check, per FR-021 (contradicts)

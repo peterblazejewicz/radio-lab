@@ -192,10 +192,12 @@ public sealed class DisplayStateTests
 
         // Act
         string before = await ReadAsync(host);
-        await host.Services.GetRequiredService<MuteControl>().MuteAsync(TestContext.Current.CancellationToken);
+        MuteControl mute = host.Services.GetRequiredService<MuteControl>();
+        await mute.MuteAsync(TestContext.Current.CancellationToken);
         string muted = await ReadAsync(host);
         host.Services.GetRequiredService<ProgrammeGate>().Release();
         string released = await ReadAsync(host);
+        await mute.WaitForGateWorkAsync();
 
         // Assert
         Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_local":"2026-12-15T07:00:00"}""", before);

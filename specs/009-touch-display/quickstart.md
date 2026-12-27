@@ -39,13 +39,12 @@ before the check of the default sink, a miss in 8 before the routes. The reading
 Before step 3, two models have looked at each row of the closed table (SC-005, contracts/readings-table.md).
 
 1. Place the dictionary: `dotnet run tools/fetch-assets.cs -- --manifest deploy/readings-assets.json --dest
-   <asset-root>`.
+   <readings-asset-root>`, a folder of its own: `<asset-root>` is copied to the board.
 2. Start the judge on loopback with the model of the gate record.
 3. Work on a copy of the whole import state root (exports, fetch state, audio, pool and log), so that step 6 finds the
    clips and asks for none. Set the keys of [contracts/configuration.md](contracts/configuration.md), run the command
    `readings`. Pass (SC-002): exit 0; each word with a kanji has a reading or a reason; the joins hold; no other field
-   changed; `readings-notice.txt` is there. The run takes about 50 minutes (Internal lab measurement of one call,
-   projected).
+   changed; `readings-notice.txt` is there. The run takes about 45 minutes (Internal lab measurement, 1,251 sentences).
 4. Run it again. Pass: 0 requests. It holds only when no sentence stayed `not_judged`. If one did, run again until none is
    left; a count that does not reach 0 is a miss of SC-002 and goes to a decision.
 5. SC-003: pin the sample rule and the judge prompt by SHA-256 before the run; 20 sentences with a shown reading, none

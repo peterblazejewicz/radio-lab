@@ -41,7 +41,7 @@ One per finished sentence, after the pool write.
 |---|---|
 | `versions.analyser` | assembly version of the analyser package |
 | `versions.dictionary`, `versions.prompt` | SHA-256 of the file, computed at run time |
-| `versions.rules` | a constant that covers table, word building and alignment; raised by hand with each change of them |
+| `versions.rules` | a constant that covers table, word building and alignment; raised by hand with each change of them, except one that changes no sentence of a pool made with this version |
 | `versions.model` | `LabRadio:Readings:JudgeModel` |
 | `without` | each word with a kanji that has no reading, in order; empty when there is none |
 | `without[].start` | UTF-16 index of the word in the sentence |

@@ -144,6 +144,8 @@ public sealed class SentenceWordsTests
         ["たら"] = "タラ 助動詞 * た",
         ["あいだ"] = "アイダ 名詞 副詞可能 あいだ",
         ["あと"] = "アト 名詞 副詞可能 あと",
+        ["のち"] = "ノチ 名詞 副詞可能 のち",
+        ["ちかく"] = "チカク 名詞 副詞可能 ちかく",
         ["まえ"] = "マエ 名詞 副詞可能 まえ",
         ["近く"] = "チカク 名詞 副詞可能 近く",
         ["強"] = "キョウ 名詞 接尾 強",
@@ -369,6 +371,8 @@ public sealed class SentenceWordsTests
     [InlineData("1 月 弱 休む", "月")]
     [InlineData("1 月 強 休む", "月")]
     [InlineData("1 月 近く 休む", "月")]
+    [InlineData("1 月 ちかく 休む", "月")]
+    [InlineData("1 月 のち 休む", "月")]
     [InlineData("1 月 まえ 休む", "月")]
     [InlineData("1 月 あと 休む", "月")]
     [InlineData("1 月 あいだ 休む", "月")]

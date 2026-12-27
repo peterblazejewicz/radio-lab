@@ -28,7 +28,10 @@ internal sealed class ReadingsRun(ReadingSettings settings, ITokenizer analyser,
     /// <summary>The reason of every word of a sentence for which the model gave no usable answer.</summary>
     private const string NotJudged = "not_judged";
 
-    /// <summary>The version of the closed table, the finding of words and the alignment. Raise it with each change of them: the next run then does every sentence again.</summary>
+    /// <summary>
+    /// The version of the closed table, the finding of words and the alignment. Raise it with each change of them, except one that changes no
+    /// sentence of a pool made with this version: the next run then does every sentence again.
+    /// </summary>
     private const int RulesVersion = 1;
 
     private readonly ImportPaths _paths = new(settings.StateRoot);

@@ -444,9 +444,9 @@ Changes to earlier requirements:
 - Internal lab measurement, 2026-12-26 (gate record): the analyser is wrong in 8 of 150 sentences; the rules of FR-004
   are expected to cover 6 of the 8; Gemma 4 12B found the other 2 and rejected 0 of 40 right sentences. SC-003 checks
   both.
-- A picture and a touch without a desktop, and the return of the picture after a replug, are not yet checked on the
-  director board; the first board check of the implementation verifies picture and touch, before the screen is built on
-  them; SC-014 verifies the replug.
+- A picture and a touch without a desktop, and the return of the picture after a replug, passed a check on the director
+  board with a trial program, before the screen was built on them (2026-12-27); SC-014 verifies them with the finished
+  program.
 - Only the director board changes. The import runs on the workstation.
 - The next daily programme is the only next start that the display knows; a development run has none.
 - Contingency: M8 is the stretch milestone. A useful stop is after User Story 2, with mute still over MCP. A cut is

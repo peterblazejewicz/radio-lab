@@ -159,7 +159,12 @@ the check). Counts, times and sizes from a run are Internal lab measurements, on
   an error (**Read**).
 - **Decision, loss**: each second, on `PeriodicTimer` with `TimeProvider` and away from the UI thread: the connector is
   still `connected`, and the link still points at the same device. Else one error line and exit 69. Two more triggers: a
-  frame that is not `Rendered` within 5 s, and an error of the library while drawing.
+  frame that is not `Rendered` within 5 s, and an error of the library while drawing. **A replug between two
+  looks** of the whole display is seen by the panel: its kernel folder has a number that is given once (**Read**,
+  `torvalds/linux` v6.8, `drivers/input/input.c`). A card that its driver removes gets another number while this program
+  holds the old one open (**Read**, `drivers/gpu/drm/drm_drv.c`). **Limit**: with a driver that keeps its cards, a screen
+  that alone goes away and comes back between two looks is not seen. The picture then returns without a new start
+  (**Inferred** from the source of such a driver; no check covers it).
 - **Reason** (**Run**): without its device the input thread of the library spins at a full core and the program goes on.
   A lost screen may give the library no error at all (**Read**). **Board check**: the look each second saw the loss, after
   at most 0.9 s, before any other trigger.

@@ -163,7 +163,7 @@ internal static class SentenceWords
     private static bool IsMonthCount(IToken? next) => next?.Surface is
         "あたり" or "当たり" or "当り" or "辺り" or "ごと" or "毎" or "ぶん" or "分" or "おき" or "置き" or "ずつ" or "半" or "はん"
         or "ほど" or "程" or "くらい" or "ぐらい" or "位" or "ぶり" or "振り" or "余り" or "あまり" or "以上" or "以内" or "以下" or "未満" or "前" or "後"
-        or "ばかり" or "弱" or "強" or "近く" or "まえ" or "あと" or "あいだ" or "たら";
+        or "ばかり" or "弱" or "強" or "近く" or "ちかく" or "まえ" or "あと" or "のち" or "あいだ" or "たら";
 
     /// <summary>One row of the table.</summary>
     /// <param name="Word">The word as it stands in the sentence.</param>
