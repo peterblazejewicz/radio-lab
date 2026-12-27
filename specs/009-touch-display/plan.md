@@ -231,6 +231,8 @@ Set-up only, same expectation:
 | `Fakes/FakeAudioPlayer` | answers `inspect` with the configured sink, apart from the counted sink commands | FR-026 |
 | `Support/PlayoutRig` | gives `PwPlayPlayer` the logger of the rig, not a null logger | FR-026 |
 | `Deploy/AssetManifestFormatTests` | runs over both manifests; the least number of hashes is per file | FR-001 |
+| `Support/HostTestConfig` | the telemetry of a test host goes to a local listener, not to a closed port, which Windows takes 2 s to refuse | speed of the tests |
+| `Support/ProgrammeRig` | its end waits for a preparation that the test cut off, before the state root is deleted | speed of the tests |
 
 A run of the present tests on a copy with these changes showed no other failure; three slow classes were stopped before
 their end, so the full gate of the phase decides.

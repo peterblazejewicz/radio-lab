@@ -38,6 +38,50 @@ public sealed class DisplayDevicesTests : IDisposable
         Assert.Empty(log.Messages);
     }
 
+    /// <summary>The drawing gets the settings and the card that was found, and the program ends with its exit code.</summary>
+    [Fact]
+    public void Run_BothDevicesPresent_DrawsOnTheCardFound()
+    {
+        // Arrange
+        this.AddCard(3, Driver, "connected");
+        this.AddTouchPanel();
+        using ListLoggerProvider log = new(LogLevel.Error);
+        List<(string, string)> drawn = [];
+
+        // Act
+        int exitCode = this.Run(log, (settings, card) =>
+        {
+            drawn.Add((settings.TouchDevice, card));
+            return 5;
+        });
+
+        // Assert
+        Assert.Equal(5, exitCode);
+        Assert.Equal([(TouchDevice, Path.Combine(this._root, "dev", "dri", "card3"))], drawn);
+        Assert.Empty(log.Messages);
+    }
+
+    /// <summary>A screen that refuses its first picture ends the program with 69 and one error that names the keys and the type of the failure only.</summary>
+    [Fact]
+    public void Run_OutputFailsAtTheStart_Exits69AndNamesTheKeys()
+    {
+        // Arrange
+        this.AddCard(0, Driver, "connected");
+        this.AddTouchPanel();
+        using ListLoggerProvider log = new(LogLevel.Error);
+
+        // Act
+        int exitCode = this.Run(log, (_, _) => throw new InvalidOperationException(TouchDevice));
+
+        // Assert
+        Assert.Equal(DeviceExitCode, exitCode);
+        string message = Assert.Single(log.Messages);
+        Assert.Contains(OutputKey, message, StringComparison.Ordinal);
+        Assert.Contains(TouchDeviceKey, message, StringComparison.Ordinal);
+        Assert.Contains(nameof(InvalidOperationException), message, StringComparison.Ordinal);
+        Assert.DoesNotContain(TouchDevice, message, StringComparison.Ordinal);
+    }
+
     /// <summary>A machine without any graphics card ends the start-up with 69 and one error that names the key of the output.</summary>
     [Fact]
     public void Run_NoCard_Exits69AndNamesOutputKey()
@@ -206,8 +250,8 @@ public sealed class DisplayDevicesTests : IDisposable
         }
     }
 
-    private int Run(ListLoggerProvider log) =>
-        DisplayProgram.Run(DisplaySettingsTests.Configuration(DisplaySettingsTests.ValidValues()), this._root, log.CreateLogger("display"));
+    private int Run(ListLoggerProvider log, Func<DisplaySettings, string, int>? draw = null) =>
+        DisplayProgram.Run(DisplaySettingsTests.Configuration(DisplaySettingsTests.ValidValues()), this._root, log.CreateLogger("display"), draw ?? ((_, _) => 0));
 
     /// <summary>Adds a card with one connector per state, in the files of the kernel.</summary>
     private void AddCard(int number, string driver, params string[] connectorStates)

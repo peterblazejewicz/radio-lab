@@ -88,6 +88,16 @@ internal sealed class PlayoutService : BackgroundService
     /// <summary>Gets what playout does with the sink now.</summary>
     public PlayoutState State => Volatile.Read(ref this._state);
 
+    /// <summary>
+    /// Gets the entry that started last in the programme on air, also in the gap and the sink probe after it; null before the first entry
+    /// of this session starts and when no programme airs.
+    /// </summary>
+    public PlayoutCue? Cue
+    {
+        get => Volatile.Read(ref field);
+        private set => Volatile.Write(ref field, value);
+    }
+
     /// <summary>Puts a programme with a written running order on the playout channel.</summary>
     /// <param name="programmeId">The programme id.</param>
     public void Enqueue(string programmeId) => this._programmes.Writer.TryWrite(programmeId);
@@ -168,7 +178,14 @@ internal sealed class PlayoutService : BackgroundService
 
         this._gate.Hold(programmeId, ProgrammePhase.Airing);
 
-        await new ProgrammeAir(this, order, records).RunAsync(stoppingToken).ConfigureAwait(false);
+        try
+        {
+            await new ProgrammeAir(this, order, records).RunAsync(stoppingToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this.Cue = null;
+        }
     }
 
     /// <summary>
@@ -584,7 +601,9 @@ internal sealed class PlayoutService : BackgroundService
                 string path = entry.Kind == EntryKind.Episode ? this._playout._paths.EpisodeFile(entry.AudioKey) : this._playout._paths.AudioFile(entry.AudioKey);
                 await this._playout._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
                 TimeSpan leadIn = this.LeadInDue() ? this.LeadIn : TimeSpan.Zero;
-                await this._playout._asRun.RecordStartedAsync(this._order, entry, CancellationToken.None).ConfigureAwait(false);
+                DateTimeOffset startedAt = await this._playout._asRun.RecordStartedAsync(this._order, entry, CancellationToken.None).ConfigureAwait(false);
+                PlayoutCue cue = new(this._order, entry, startedAt, Ended: false);
+                this._playout.Cue = cue;
                 this._anyRecord = true;
                 bool played;
                 this._playout.Publish(PlayoutState.Airing(entry));
@@ -605,7 +624,7 @@ internal sealed class PlayoutService : BackgroundService
                 {
                     if (IsContentKind(entry.Kind))
                     {
-                        await this.RecordAsync(entry, AsRunOutcome.Failed, AsRunReason.Shutdown).ConfigureAwait(false);
+                        await this.RecordAsync(cue, AsRunOutcome.Failed, AsRunReason.Shutdown).ConfigureAwait(false);
                     }
 
                     stoppingToken.ThrowIfCancellationRequested();
@@ -613,11 +632,11 @@ internal sealed class PlayoutService : BackgroundService
 
                 if (played)
                 {
-                    await this.RecordAsync(entry, AsRunOutcome.Played, null).ConfigureAwait(false);
+                    await this.RecordAsync(cue, AsRunOutcome.Played, null).ConfigureAwait(false);
                 }
                 else
                 {
-                    await this.RecordAsync(entry, AsRunOutcome.Failed, AsRunReason.PlayerFailed).ConfigureAwait(false);
+                    await this.RecordAsync(cue, AsRunOutcome.Failed, AsRunReason.PlayerFailed).ConfigureAwait(false);
                     this._needProbe = true;
                     if (entry.Kind != EntryKind.Link)
                     {
@@ -655,9 +674,15 @@ internal sealed class PlayoutService : BackgroundService
             }
         }
 
-        /// <summary>Records an entry that was on air; the write is not cancellable, so its outcome lands also during shutdown.</summary>
-        private Task RecordAsync(RunningOrderEntry entry, AsRunOutcome outcome, AsRunReason? reason) =>
-            this._playout._asRun.RecordEntryAsync(this._order, entry, outcome, reason, CancellationToken.None);
+        /// <summary>
+        /// Records the entry of the cue, which was on air, then marks the cue ended; the write is not cancellable, so its outcome lands also
+        /// during shutdown.
+        /// </summary>
+        private async Task RecordAsync(PlayoutCue cue, AsRunOutcome outcome, AsRunReason? reason)
+        {
+            await this._playout._asRun.RecordEntryAsync(this._order, cue.Entry, outcome, reason, CancellationToken.None).ConfigureAwait(false);
+            this._playout.Cue = cue with { Ended = true };
+        }
 
         /// <summary>Ends open entries that do not play.</summary>
         private async Task SkipAsync(IEnumerable<RunningOrderEntry> entries, AsRunReason reason)

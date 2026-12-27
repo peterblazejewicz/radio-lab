@@ -81,6 +81,12 @@ internal sealed class MuteControl
     public MuteState State => Volatile.Read(ref this._state);
 
     /// <summary>
+    /// Gets the programme that a <c>mute</c> would belong to: the holder of the programme gate, from the start of a preparation to the end
+    /// of the programme; null when there is nothing to mute.
+    /// </summary>
+    public ProgrammeGateHolder? ProgrammeToMute => this._gate.Current;
+
+    /// <summary>
     /// Turns mute on for the programme that holds the gate, after the work of the last gate change: the sink mute, then the file.
     /// Mute already on, or no programme in progress, changes nothing and runs no command; a failed command changes nothing. Once
     /// started, the command runs to its end or its timeout, so the state always matches the sink.
@@ -99,7 +105,7 @@ internal sealed class MuteControl
                 return new MuteChange(AlreadyMuted, state, Saved: true);
             }
 
-            if (this._gate.Current is not { } holder)
+            if (this.ProgrammeToMute is not { } holder)
             {
                 return new MuteChange(NothingToMute, state, Saved: true);
             }

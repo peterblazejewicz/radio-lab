@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.LanPage;
 using LabRadio.Director.Host.Mcp;
@@ -160,6 +161,11 @@ internal static class DirectorApp
         services.AddSingleton<PlayoutService>();
         services.AddHostedService(sp => sp.GetRequiredService<PlayoutService>());
 
+        // The one read of the pool that the display state and the first read at the start share.
+        services.AddSingleton<Func<string, PairRecord?>>(sp => sp.GetRequiredService<PairPool>().Find);
+        services.AddSingleton<DisplayStateBuilder>();
+        services.AddHostedService<PairPoolWarmUp>();
+
         // The writer readiness check of the status is a typed HTTP client, which is built per use, so the status is too.
         services.AddSingleton<CurrentProgrammeResolver>();
         services.AddSingleton<FetchHealth>();
@@ -184,6 +190,7 @@ internal static class DirectorApp
         app.UseAuthorization();
         app.MapDevelopmentTrigger();
         app.MapQuestionTrigger();
+        app.MapDisplay();
         app.MapLanPage();
 
         // The default policy names the control-token scheme only, so no other sign-in authenticates an MCP request.

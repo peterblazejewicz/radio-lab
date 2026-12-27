@@ -1,21 +1,27 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.LinuxFramebuffer;
+using Avalonia.LinuxFramebuffer.Input.EvDev;
+using Avalonia.Threading;
 using LabRadio.Shared.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace LabRadio.Display;
 
-/// <summary>The display program: the settings check, the search for the devices and the exit codes. No telemetry is exported.</summary>
+/// <summary>The display program: the settings check, the search for the devices, the drawing and the exit codes. No telemetry is exported.</summary>
 internal static class Program
 {
-    /// <summary>Runs the start-up check.</summary>
+    /// <summary>Checks the settings and the devices, then draws until the program ends.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <param name="root">The folder that holds the device folders of the system.</param>
     /// <param name="logger">The log.</param>
+    /// <param name="draw">Draws with the settings on the card at a device path, and gives the exit code.</param>
     /// <returns>The exit code.</returns>
-    internal static int Run(IConfiguration configuration, string root, ILogger logger)
+    internal static int Run(IConfiguration configuration, string root, ILogger logger, Func<DisplaySettings, string, int> draw)
     {
         DisplaySettings settings = new();
         List<string> failures = settings.Populate(configuration);
@@ -30,8 +36,8 @@ internal static class Program
         }
 
         DisplayDevices devices = new(root);
-        bool hasOutput = devices.FindCard(settings.Output) is not null;
-        if (!hasOutput)
+        string? card = devices.FindCard(settings.Output);
+        if (card is null)
         {
             logger.LogError("{Key}: no card of this driver has a connected screen.", DisplaySettings.OutputKey);
         }
@@ -42,19 +48,88 @@ internal static class Program
             logger.LogError("{Key}: the touch panel is not there.", DisplaySettings.TouchDeviceKey);
         }
 
-        return hasOutput && hasTouchPanel ? 0 : ExitCodes.DeviceUnavailable;
+        if (card is null || !hasTouchPanel)
+        {
+            return ExitCodes.DeviceUnavailable;
+        }
+
+        try
+        {
+            return draw(settings, card);
+        }
+        catch (Exception ex)
+        {
+            // The screen can refuse its first frame after it was plugged in; the next start works. The type only: a message can hold a path.
+            logger.LogError("{OutputKey} or {TouchDeviceKey}: the drawing failed ({Reason}).", DisplaySettings.OutputKey, DisplaySettings.TouchDeviceKey, ex.GetType().Name);
+            return ExitCodes.DeviceUnavailable;
+        }
     }
 
-    private static int Main()
+    /// <summary>Creates the view, or ends the program when the machine has no font with Japanese.</summary>
+    /// <param name="end">Ends the program with an exit code.</param>
+    /// <param name="logger">The log.</param>
+    /// <param name="time">The clock.</param>
+    /// <returns>The view, or null when the program ends.</returns>
+    internal static ScreenView? CreateView(Action<int> end, ILogger logger, TimeProvider time)
+    {
+        if (DisplayApp.JapaneseFace() is { } face)
+        {
+            return new ScreenView(face, logger, time);
+        }
+
+        logger.LogError("No font of this machine has Japanese.");
+        end(ExitCodes.ConfigurationError);
+        return null;
+    }
+
+    /// <summary>Sets the log up: one line for each entry on the standard output, with the time in UTC.</summary>
+    /// <param name="logging">The log.</param>
+    internal static void ConfigureLog(ILoggingBuilder logging) => logging.AddSimpleConsole(options =>
+    {
+        options.SingleLine = true;
+        options.UseUtcTimestamp = true;
+        options.TimestampFormat = "yyyy-MM-dd'T'HH':'mm':'ss.fff'Z' ";
+    });
+
+    private static void Main()
     {
         // Every value comes from the environment. Disposing the logger factory writes out the lines that are still queued.
         IConfiguration configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
-        using ILoggerFactory loggers = LoggerFactory.Create(logging => logging.AddSimpleConsole(options =>
+        int exitCode;
+        using (ILoggerFactory loggers = LoggerFactory.Create(ConfigureLog))
         {
-            options.SingleLine = true;
-            options.UseUtcTimestamp = true;
-            options.TimestampFormat = "yyyy-MM-dd'T'HH':'mm':'ss.fff'Z' ";
-        }));
-        return Run(configuration, "/", loggers.CreateLogger(typeof(Program).FullName!));
+            ILogger logger = loggers.CreateLogger(typeof(Program).FullName!);
+            exitCode = Run(configuration, "/", logger, (settings, card) => Draw(settings, card, logger));
+        }
+
+        // Not a return: a thread of the library may still wait for a device.
+        Environment.Exit(exitCode);
+    }
+
+    private static int Draw(DisplaySettings settings, string card, ILogger logger)
+    {
+        using DirectorClient client = new(settings, DirectorClient.CreateHandler(), TimeProvider.System, logger);
+        return AppBuilder.Configure<DisplayApp>()
+            .UseHarfBuzz()
+            .AfterSetup(builder =>
+            {
+                IApplicationLifetime lifetime = builder.Instance!.ApplicationLifetime!;
+                if (CreateView(((IControlledApplicationLifetime)lifetime).Shutdown, logger, TimeProvider.System) is { } view)
+                {
+                    ((ISingleViewApplicationLifetime)lifetime).MainView = view;
+
+                    // An unexpected error of the client leaves the application loop here and ends the program.
+                    Dispatcher.UIThread.Post(async () =>
+                        await client.RunAsync(screen => Dispatcher.UIThread.Post(() => view.Show(screen)), CancellationToken.None).ConfigureAwait(true));
+                }
+            })
+            .StartLinuxDrm(
+                [],
+                card,
+
+                // The list of modes that the system keeps can be empty for a connected screen, so the connector is asked.
+                connectorsForceProbe: true,
+                new DrmOutputOptions { Scaling = settings.PixelsPerMillimetre },
+                new EvDevBackend([new EvDevTouchScreenDeviceDescription { Path = settings.TouchDevice }]));
     }
 }

@@ -11,6 +11,9 @@ public static class ControlTokenSetting
     /// <summary>Configuration key of the control token.</summary>
     public const string Key = "LabRadio:ControlToken";
 
+    /// <summary>The <c>Authorization</c> scheme under which a caller presents the control token.</summary>
+    public const string BearerScheme = "Bearer";
+
     private const int MinLength = 32;
 
     /// <summary>Reads the control token, or adds a failure that names the key when it is missing or too short.</summary>
