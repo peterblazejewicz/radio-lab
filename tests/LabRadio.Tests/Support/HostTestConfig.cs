@@ -48,7 +48,14 @@ internal static class HostTestConfig
         {
             while (true)
             {
-                using TcpClient connection = await listener.AcceptTcpClientAsync().ConfigureAwait(false);
+                try
+                {
+                    using TcpClient connection = await listener.AcceptTcpClientAsync().ConfigureAwait(false);
+                }
+                catch (SocketException)
+                {
+                    // One connection failed; the next one must still be taken.
+                }
             }
         });
         return $"http://{listener.LocalEndpoint}";

@@ -60,7 +60,9 @@ The reply has no schema version: no control route has one, and director and disp
 | `sink_control_failed` | 500 | `{"outcome":"sink_control_failed","muted":false}` |
 
 `muted` is the state after the call. A repeat changes nothing more. The command goes on when the caller leaves, as in
-M4.
+M4. As in M4 too, an entry that is about to start waits for each sink command that runs or is queued before it, then for its
+own: the mute applied again while mute is on, or an unmute that is still pending. A command that hangs is killed after
+`DirectorSettings.SinkControlTimeout`, which includes the check of the default sink.
 
 What the display shows:
 

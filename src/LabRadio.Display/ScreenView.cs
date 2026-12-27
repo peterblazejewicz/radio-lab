@@ -45,8 +45,8 @@ internal sealed class ScreenView : Grid
     private readonly Border _button;
     private readonly RowDefinition _secondRow = new();
 
-    /// <summary>The entries that were drawn, or are being drawn, since the start of the program.</summary>
-    private readonly HashSet<(string ProgrammeId, int EntryIndex)> _drawnEntries = [];
+    /// <summary>The last entry that was drawn or is being drawn; null before the first one. A return to it after a lost connection is not a new entry.</summary>
+    private (string ProgrammeId, int EntryIndex)? _lastEntry;
 
     /// <summary>Whether a frame failed; from then on none counts as drawn.</summary>
     private volatile bool _failed;
@@ -139,7 +139,11 @@ internal sealed class ScreenView : Grid
         this._main.HorizontalAlignment = this._second.HorizontalAlignment = isEntry ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         this._main.VerticalAlignment = isEntry ? VerticalAlignment.Top : second is null ? VerticalAlignment.Center : VerticalAlignment.Bottom;
 
-        CueEvent? newEntry = screen.Cue is { } cue && this._drawnEntries.Add((cue.ProgrammeId, cue.EntryIndex)) ? cue : null;
+        CueEvent? newEntry = screen.Cue is { } cue && this._lastEntry != (cue.ProgrammeId, cue.EntryIndex) ? cue : null;
+        if (newEntry is not null)
+        {
+            this._lastEntry = (newEntry.ProgrammeId, newEntry.EntryIndex);
+        }
 
         // The batch holds the changes above; it is rendered when their frame was handed to the screen, or when there was nothing to draw. The
         // time is read right then.

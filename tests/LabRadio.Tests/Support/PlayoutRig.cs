@@ -9,7 +9,6 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Processes;
 using LabRadio.Tests.Fakes;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Support;
@@ -33,6 +32,9 @@ internal sealed class PlayoutRig : IDisposable
     private readonly PlayoutSettings _playout;
     private readonly bool _ownsStateRoot;
     private readonly LoggerFactory _loggers;
+
+    /// <summary>The errors that playout only logs, such as a failed write of a record; they name the cause when a test fails for want of a record.</summary>
+    private readonly ListLoggerProvider _playoutErrors = new(LogLevel.Error);
 
     private PlayoutRig(string stateRoot, TrackingTimeProvider time, DirectorSettings director, PlayoutSettings playout, IProcessRunner? runner, bool ownsStateRoot)
     {
@@ -68,7 +70,7 @@ internal sealed class PlayoutRig : IDisposable
             time,
             this.Gate,
             this.Mute,
-            NullLogger<PlayoutService>.Instance);
+            new LoggerFactory([this._playoutErrors]).CreateLogger<PlayoutService>());
     }
 
     /// <summary>Gets the programme gate of the service.</summary>
@@ -304,14 +306,27 @@ internal sealed class PlayoutRig : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
+        // The dispose only cancels playout, and a record is written to its end: a file of the state root can still be open.
+        Task playout = this.Service.ExecuteTask ?? Task.CompletedTask;
         this.Service.Dispose();
+        Task.WhenAll(playout, this.Mute.WaitForGateWorkAsync())
+            .ContinueWith(_ => { }, TaskScheduler.Default)
+            .Wait(TestContext.Current.CancellationToken);
         this._loggers.Dispose();
         this.Gate.Dispose();
         this.Log.Dispose();
         this.Time.Dispose();
         if (this._ownsStateRoot)
         {
-            Directory.Delete(this.StateRoot, recursive: true);
+            try
+            {
+                Directory.Delete(this.StateRoot, recursive: true);
+            }
+            catch (IOException ex)
+            {
+                // This error hides the one that ended the test, so it carries what playout logged.
+                throw new IOException($"{ex.Message} Errors of playout: {string.Join(" | ", this._playoutErrors.Messages)}", ex);
+            }
         }
     }
 }

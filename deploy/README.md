@@ -569,6 +569,7 @@ with the pool. Only the director board changes; the director needs no new settin
    dotnet run --project src/LabRadio.Pairs.Import -c Release -- readings
    ```
 
+Do not run it and an import run (section 8) at the same time: each writes the whole pool, so one result would be lost.
 The command requests no clip and changes only the readings. The first run over about 1,250 pairs takes about 45 minutes
 (Internal lab measurement). A later run does only sentences that are new, changed or not judged, or all when a version of
 the analyser, dictionary, rules, prompt or model changed. A normal import run (section 8) keeps the readings of a pair
