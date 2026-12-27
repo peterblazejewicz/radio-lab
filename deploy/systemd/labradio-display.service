@@ -18,7 +18,7 @@ Restart=on-failure
 RestartSec=5
 # Exit code 78 (EX_CONFIG): a start-up check failed; a restart cannot fix it.
 RestartPreventExitStatus=78
-# The program ends with this code when the unit manager stops it.
+# 128 + SIGTERM: a program that turns the stop signal into this code also counts as stopped, not as failed.
 SuccessExitStatus=143
 
 [Install]

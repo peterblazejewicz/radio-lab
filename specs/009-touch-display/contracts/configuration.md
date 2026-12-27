@@ -30,7 +30,7 @@ All six are required.
 |---|---|---|
 | 78 | a missing or invalid setting; no font of the machine has Japanese | stays down |
 | 69 | the output or the touch panel is not found, at the start or later; a frame is not drawn; the output fails | starts again after 5 s |
-| 143 | stopped by the unit manager | counts as success |
+| 143, or ended by the stop signal | stopped by the unit manager | counts as success |
 
 A well-formed driver name or link that is not found cannot be told from an absent device: 69.
 

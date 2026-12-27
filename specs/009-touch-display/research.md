@@ -3,7 +3,7 @@
 Plan research for [spec.md](spec.md). Sources, in the order of AGENTS.md 5.7, A.3 and A.5: the local knowledge base
 (facts in own words, marked "Internal lab note"); the source, package files and documentation of the pinned packages;
 the M0 to M7 design and code. No MAF API is new. Evidence marks: **Read** (source, package or code read), **Run** (small
-run on the pinned packages), **Inferred**, **Board check** (open, verified on the director board; the last table names
+run on the pinned packages), **Inferred**, **Board check** (verified on the director board; the last table names
 the check). Counts, times and sizes from a run are Internal lab measurements, on the workstation unless marked.
 
 ## R1. Words and parts (FR-002, FR-003)
@@ -258,10 +258,10 @@ the check). Counts, times and sizes from a run are Internal lab measurements, on
 | A picture with Japanese forms, and touch at the right place, without a desktop on the director board | early board check, quickstart §2 (1), (2): met |
 | The program at rest takes little CPU on the board | quickstart §2 (3): 0.23 % of one core |
 | An unplugged screen shows as not `connected`, and the exit does not hang | quickstart §2 (4): met |
-| Picture and touch are back within 60 s; the output's driver name and the device link stay the same; the start limit is not reached | quickstart §2 (5): met, back within 20 s, 2 of 2; SC-014 |
+| Picture and touch are back within 60 s; the output's driver name and the device link stay the same; the start limit is not reached | quickstart §2 (5): met, back within 20 s, 2 of 2; SC-014: met, 20 s |
 | `wpctl set-mute` takes an id; the output of `inspect` fits the limit | quickstart §2 (6): met |
 | One pool read with readings and warm code takes at most 150 ms on the board | quickstart §2 (8): met, at most 106 ms |
-| Pool read, drawing and polling stay under 500 ms on the board | SC-014 |
-| The default sink is that of playout after a replug and a reboot | SC-014 |
+| Pool read, drawing and polling stay under 500 ms on the board | SC-014: met, at most 362 ms |
+| The default sink is that of playout after a replug and a reboot | SC-014: met |
 | The real analyser gives the fields that the table expects, as in the run | the readings run, SC-003 |
 | The start-value text length (tokens to characters) | not verified; it only sets the size of a test |

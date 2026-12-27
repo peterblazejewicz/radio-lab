@@ -206,10 +206,10 @@ SC-016 has 9 parts: the 6 documents here, the 3 parts of the exit record in T079
 
 It needs the committed build of T076 and follows the convergence and the review of the whole branch.
 
-- [ ] T077 (stop) Quickstart.md §4 on the director board: the builds, environment files and pool are kept for a rollback; pool and notice, the director build, then the display unit. It starts when the board is free; the operator then looks at the idle screen; no touch is needed (FR-007, FR-013)
-- [ ] T078 (stop) SC-014: quickstart.md §5, one full daily programme. It starts when the board is free and the operator is at the display (watch, two touches, unplug and plug in, reboot). The entries that start during the stop or the replug of this check are left out of the 500 ms and listed (FR-014, FR-017 to FR-019, FR-021, FR-026)
-- [ ] T079 SC-016, exit record `docs/experiments/<UTC date>-m8-exit.md` in its 3 parts: the redacted results of T015, T016, T081, T029, T030, T074, T077 and T078; the carried bugs and topics (slug, severity, reason); the process table (sessions against the plan of 3, range 2–3; late-task share; escaped defects). Also the M8 column of `docs/process-improvements.md` and the range of the exit records in `README.md`
-- [ ] T080 Delivery gate, review gate and commit of the exit record (as T011 to T013)
+- [X] T077 (stop) Quickstart.md §4 on the director board: the builds, environment files and pool are kept for a rollback; pool and notice, the director build, then the display unit. It starts when the board is free; the operator then looks at the idle screen; no touch is needed (FR-007, FR-013)
+- [X] T078 (stop) SC-014: quickstart.md §5, one full daily programme. It starts when the board is free and the operator is at the display (watch, two touches, unplug and plug in, reboot). The entries that start during the stop or the replug of this check are left out of the 500 ms and listed (FR-014, FR-017 to FR-019, FR-021, FR-026)
+- [X] T079 SC-016, exit record `docs/experiments/<UTC date>-m8-exit.md` in its 3 parts: the redacted results of T015, T016, T081, T029, T030, T074, T077 and T078; the carried bugs and topics (slug, severity, reason); the process table (sessions against the plan of 3, range 2–3; late-task share; escaped defects). Also the M8 column of `docs/process-improvements.md` and the range of the exit records in `README.md`
+- [X] T080 Delivery gate, review gate and commit of the exit record (as T011 to T013)
 
 ---
 

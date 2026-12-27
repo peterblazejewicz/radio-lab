@@ -661,7 +661,7 @@ The display unit has no order after the director: it can start first, and then s
 |---|---|---|
 | 78 | a setting is missing or invalid, or no font has Japanese | stays down |
 | 69 | the output or the touch panel is absent at the start or is lost later, the output fails, or a frame is not drawn within 5 s | starts again after 5 s |
-| 143 | the unit manager stopped it | counts as success |
+| 143, or ended by the stop signal | the unit manager stopped it | counts as success |
 
 - After 78, fix the cause, then `systemctl --user reset-failed labradio-display` and start it.
 - An `Output` or `TouchDevice` value of the right form that is not found gives 69, not 78: the program cannot tell it from
