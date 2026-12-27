@@ -40,6 +40,9 @@ internal sealed class ProgrammeRig : IDisposable
     private readonly IDictionary<string, string?> _values;
     private readonly Action<WebApplicationBuilder> _configure;
     private readonly bool _ownsServers;
+
+    /// <summary>The preparation that <see cref="KillAtAsync"/> blocked; null without one.</summary>
+    private Task? _killed;
     private readonly WriterHostRig? _writerHost;
 
     private ProgrammeRig(
@@ -249,11 +252,12 @@ internal sealed class ProgrammeRig : IDisposable
     /// there, with the checkpoints of the steps before it.
     /// </summary>
     /// <param name="budget">The budget of the step, a due time that no other timer has.</param>
-    /// <returns>The hold; declare it after this rig, so that the run goes on and ends before the host stops.</returns>
+    /// <returns>The hold; declare it after this rig, whose end stops the host and waits for the run.</returns>
     public async Task<TimerHold> KillAtAsync(TimeSpan budget)
     {
         TimerHold hold = this.Time.HoldNextTimer(budget);
         Task preparation = this.PrepareScheduledAsync();
+        this._killed = preparation;
         Task blocked = hold.WaitForTimerAsync();
         if (await Task.WhenAny(blocked, preparation).ConfigureAwait(false) == preparation)
         {
@@ -387,6 +391,13 @@ internal sealed class ProgrammeRig : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
+        if (this._killed is { } killed)
+        {
+            // The run goes on when its hold is released, and it writes into the state root that the host deletes.
+            this.Host.StopAsync().GetAwaiter().GetResult();
+            Task.WhenAny(killed).GetAwaiter().GetResult();
+        }
+
         this.Host.Dispose();
         if (this._ownsServers)
         {

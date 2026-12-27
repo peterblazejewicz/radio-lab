@@ -11,7 +11,7 @@ namespace LabRadio.ServiceDefaults.Configuration;
 public sealed class HostSettings
 {
     /// <summary>Configuration key of the control token.</summary>
-    public const string ControlTokenKey = "LabRadio:ControlToken";
+    public const string ControlTokenKey = ControlTokenSetting.Key;
 
     /// <summary>Configuration key of the listen port.</summary>
     public const string PortKey = "LabRadio:Port";
@@ -37,7 +37,6 @@ public sealed class HostSettings
     /// <summary>The header of the OTLP API key, one pair of <see cref="OtlpHeadersKey"/>.</summary>
     public const string OtlpApiKeyHeader = "x-otlp-api-key";
 
-    private const int MinTokenLength = 32;
     private const int MinPort = 1024;
     private const int MaxPort = 65535;
 
@@ -66,15 +65,7 @@ public sealed class HostSettings
     {
         List<string> failures = [];
 
-        string? token = configuration[ControlTokenKey];
-        if (token is { Length: >= MinTokenLength })
-        {
-            this.ControlToken = token;
-        }
-        else
-        {
-            failures.Add($"{ControlTokenKey} is missing or shorter than {MinTokenLength} characters.");
-        }
+        this.ControlToken = ControlTokenSetting.Read(configuration, failures) ?? string.Empty;
 
         if (SettingParser.TryWholeNumber(configuration[PortKey], out int port) && port is >= MinPort and <= MaxPort)
         {

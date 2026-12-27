@@ -10,6 +10,7 @@ using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Configuration;
+using LabRadio.Shared.Hosting;
 
 namespace LabRadio.Director.Host.LanPage;
 
@@ -55,7 +56,7 @@ internal static class PageRenderer
     public static string SignIn(bool failed)
     {
         StringBuilder html = Start();
-        html.Append("<main><h1>Lab Radio</h1>");
+        html.Append("<main><h1>" + StationIdentity.Name + "</h1>");
         if (failed)
         {
             html.Append("<p role=\"alert\">").Append(SignInFailed).Append("</p>");
@@ -79,7 +80,7 @@ internal static class PageRenderer
         switch (current.State)
         {
             case ProgrammeDayState.BeforeFirstProgramme:
-                html.Append("<h1>Lab Radio</h1><p>No programme has been prepared yet.</p>");
+                html.Append("<h1>" + StationIdentity.Name + "</h1><p>No programme has been prepared yet.</p>");
                 break;
             case ProgrammeDayState.SkippedDay:
                 Heading(html, current.ProgrammeId!);
@@ -266,7 +267,7 @@ internal static class PageRenderer
     private static string Encode(string text) => s_encoder.Encode(text);
 
     private static StringBuilder Start() =>
-        new("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\" /><title>Lab Radio</title></head><body>");
+        new("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\" /><title>" + StationIdentity.Name + "</title></head><body>");
 
     private static string End(StringBuilder html) => html.Append("</body></html>\n").ToString();
 }

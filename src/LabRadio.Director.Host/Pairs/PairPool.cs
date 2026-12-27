@@ -103,6 +103,25 @@ internal sealed class PairPool(StateRootPaths paths, ILogger<PairPool> logger)
         }
     }
 
+    /// <summary>
+    /// Reads one pair from the pool file, with no clip check and no log line. A missing or unreadable pool, or a pair that is not in it,
+    /// gives null.
+    /// </summary>
+    /// <param name="pairId">The pair id, as the ref id of an entry.</param>
+    /// <returns>The record, or null.</returns>
+    public PairRecord? Find(string pairId)
+    {
+        try
+        {
+            return JsonLines.Read<PairRecord>(paths.PairPool, NullLogger.Instance)
+                .FirstOrDefault(r => PairRecord.RefId(r.PairId) == pairId && IsReadable(r));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private static bool IsReadable(PairRecord record) =>
         record.Ja.Length > 0 && record.En.Length > 0 && record.JaLength >= 1 && record.Seconds > 0 && SpeechEnvelopeCodec.IsValidId(record.AudioKey);
 }

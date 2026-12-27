@@ -19,6 +19,9 @@ internal sealed class PoolStore(ImportPaths paths, Uri clipHost)
 {
     private readonly SortedDictionary<long, PairRecord> _records = [];
 
+    /// <summary>Every record that the refresh read, also a removed one: a pair that gets a new record takes its readings from here.</summary>
+    private readonly Dictionary<long, PairRecord> _stored = [];
+
     /// <summary>The audio key of a clip: the SHA-256 of the WAV, 64 lower hex.</summary>
     /// <param name="wav">The file bytes.</param>
     /// <returns>The key.</returns>
@@ -42,6 +45,7 @@ internal sealed class PoolStore(ImportPaths paths, Uri clipHost)
         int removed = 0;
         foreach (PairRecord stored in JsonLines.Read<PairRecord>(paths.Pool, logger))
         {
+            this._stored[stored.PairId] = stored;
             if (joined.TryGetValue(stored.PairId, out JoinedPair? pair) && pair.AudioId == stored.AudioId && File.Exists(paths.Wav(stored.AudioKey)))
             {
                 this._records[pair.PairId] = this.Create(pair, stored.AudioKey, stored.Seconds, stored.LoudnessLufs, stored.TruePeakDbtp);
@@ -55,7 +59,7 @@ internal sealed class PoolStore(ImportPaths paths, Uri clipHost)
         return (this._records.Count, removed);
     }
 
-    /// <summary>The pool record of a pair with its stored clip.</summary>
+    /// <summary>The pool record of a pair with its stored clip; it keeps the readings that the refresh read for an equal sentence.</summary>
     /// <param name="pair">The pair.</param>
     /// <param name="audioKey">The SHA-256 of the WAV, 64 lower hex.</param>
     /// <param name="seconds">The length of the WAV.</param>
@@ -65,6 +69,7 @@ internal sealed class PoolStore(ImportPaths paths, Uri clipHost)
     public PairRecord Create(JoinedPair pair, string audioKey, double seconds, double loudness, double truePeak)
     {
         string sourceUrl = PairCredit.SourceUrl(clipHost, pair.PairId);
+        PairRecord? stored = this._stored.GetValueOrDefault(pair.PairId);
         return new PairRecord(
             pair.PairId,
             pair.Ja,
@@ -79,7 +84,8 @@ internal sealed class PoolStore(ImportPaths paths, Uri clipHost)
             pair.TextLicence,
             pair.AudioLicence,
             loudness,
-            truePeak);
+            truePeak,
+            stored?.Ja == pair.Ja ? stored.Readings : null);
     }
 
     /// <summary>Adds a record and rewrites the pool.</summary>

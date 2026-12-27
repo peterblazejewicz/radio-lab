@@ -3,6 +3,7 @@
 
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using LabRadio.Shared.Configuration;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -27,7 +28,7 @@ public sealed class ControlTokenAuthenticationHandler(
     public const string SchemeName = "ControlToken";
 
     /// <summary>The <c>Authorization</c> scheme under which a caller presents the control token.</summary>
-    public const string BearerScheme = "Bearer";
+    public const string BearerScheme = ControlTokenSetting.BearerScheme;
 
     private const string CredentialName = "ControlToken";
     private const string BearerPrefix = BearerScheme + " ";

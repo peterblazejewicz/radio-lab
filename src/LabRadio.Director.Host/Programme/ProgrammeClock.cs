@@ -26,7 +26,12 @@ internal sealed class ProgrammeClock(IOptions<ProgrammeSettings> settings)
     /// <summary>The local date of an instant in the programme zone.</summary>
     /// <param name="now">The instant.</param>
     /// <returns>The local date.</returns>
-    public DateOnly LocalDay(DateTimeOffset now) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, this._settings.TimeZone).DateTime);
+    public DateOnly LocalDay(DateTimeOffset now) => DateOnly.FromDateTime(this.LocalTime(now));
+
+    /// <summary>The local date and time of an instant in the programme zone.</summary>
+    /// <param name="at">The instant.</param>
+    /// <returns>The local date and time.</returns>
+    public DateTime LocalTime(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, this._settings.TimeZone).DateTime;
 
     /// <summary>The UTC times and the programme id of a local day.</summary>
     /// <param name="localDay">The local date.</param>

@@ -12,8 +12,14 @@ SPDX-License-Identifier: Apache-2.0
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="DotNetG2P.MeCab" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\LabRadio.Contracts\LabRadio.Contracts.csproj" />
     <ProjectReference Include="..\LabRadio.Shared\LabRadio.Shared.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Readings/judge-prompt.txt" LogicalName="LabRadio.Pairs.Import.Readings.judge-prompt.txt" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LabRadio.Tests" />

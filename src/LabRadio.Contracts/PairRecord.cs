@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace LabRadio.Contracts;
 
@@ -20,6 +21,7 @@ namespace LabRadio.Contracts;
 /// <param name="AudioLicence">The licence of the recording, as exported.</param>
 /// <param name="LoudnessLufs">The integrated loudness of the clip after normalisation.</param>
 /// <param name="TruePeakDbtp">The true peak of the clip after normalisation.</param>
+/// <param name="Readings">The Japanese sentence in parts with readings; null and absent on the wire when the pair is not done or not judged.</param>
 public sealed record PairRecord(
     long PairId,
     string Ja,
@@ -34,7 +36,8 @@ public sealed record PairRecord(
     string TextLicence,
     string AudioLicence,
     double LoudnessLufs,
-    double TruePeakDbtp)
+    double TruePeakDbtp,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReadingPart>? Readings = null)
 {
     /// <summary>The most code points of a Japanese sentence for the listener's level; a longer pair is neither imported nor chosen (policy value).</summary>
     public const int LevelFilter = 20;

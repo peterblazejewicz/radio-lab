@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Shared.Processes;
+using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Fakes;
 
@@ -17,7 +18,8 @@ internal sealed record PlayerStart(string FileName, IReadOnlyList<string> Argume
 
 /// <summary>
 /// A fake process runner: records each start and returns scripted exit codes and output, throws, or runs until killed. The starts of
-/// the sink-control program are recorded and scripted apart from every other start, so they do not change the starts of a player.
+/// the sink-control program are recorded and scripted apart from every other start, so they do not change the starts of a player; its
+/// readings of the default sink are apart from its commands too, and answer <see cref="DefaultSinkName"/> when none is scripted.
 /// </summary>
 internal sealed class FakeAudioPlayer : IProcessRunner
 {
@@ -26,12 +28,20 @@ internal sealed class FakeAudioPlayer : IProcessRunner
     private readonly TaskCompletionSource _hung = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ConcurrentQueue<PlayerStart> _sinkStarts = new();
     private readonly ConcurrentQueue<Func<CancellationToken, Task<(int ExitCode, string Output)>>> _sinkScript = new();
+    private readonly ConcurrentQueue<PlayerStart> _inspectStarts = new();
+    private readonly ConcurrentQueue<Func<CancellationToken, Task<(int ExitCode, string Output)>>> _inspectScript = new();
+
+    /// <summary>Gets or sets the node name of the default audio sink; the sink of the test configuration unless a test changes it.</summary>
+    public string DefaultSinkName { get; set; } = DirectorTestHost.SinkName;
 
     /// <summary>Gets the starts so far, in order, without the starts of the sink-control program.</summary>
     public IReadOnlyList<PlayerStart> Starts => [.. this._starts];
 
-    /// <summary>Gets the starts of the sink-control program so far, in order.</summary>
+    /// <summary>Gets the starts of the sink-control program so far, in order, without its readings of the default sink.</summary>
     public IReadOnlyList<PlayerStart> SinkStarts => [.. this._sinkStarts];
+
+    /// <summary>Gets the readings of the default sink so far, in order.</summary>
+    public IReadOnlyList<PlayerStart> InspectStarts => [.. this._inspectStarts];
 
     /// <summary>Queues an exit code for the next start.</summary>
     /// <param name="exitCode">The exit code.</param>
@@ -76,6 +86,16 @@ internal sealed class FakeAudioPlayer : IProcessRunner
         return (0, string.Empty);
     });
 
+    /// <summary>Queues the behaviour of the next reading of the default sink.</summary>
+    /// <param name="reading">Gives the exit code and the output, or throws; it gets the token whose cancellation kills the program.</param>
+    public void Inspect(Func<CancellationToken, Task<(int ExitCode, string Output)>> reading) => this._inspectScript.Enqueue(reading);
+
+    /// <summary>What the sink-control program prints for a sink with the id 47: the id first, and the node name among other properties.</summary>
+    /// <param name="nodeName">The node name.</param>
+    /// <returns>The output.</returns>
+    public static string InspectOutput(string nodeName) =>
+        $"id 47, type PipeWire:Interface:Node\n    client.id = \"31\"\n  * node.description = \"Invented speaker\"\n  * node.name = \"{nodeName}\"\n  * object.serial = \"52\"\n";
+
     /// <summary>Waits until a hanging start has begun.</summary>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A task that completes when a hanging start has begun.</returns>
@@ -98,6 +118,14 @@ internal sealed class FakeAudioPlayer : IProcessRunner
         string? file = arguments.Count > 0 ? arguments[^1] : null;
         long length = file is not null && File.Exists(file) ? new FileInfo(file).Length : -1;
         bool sink = fileName == PwPlayPlayer.SinkControlProgram;
+        if (sink && arguments[0] == "inspect")
+        {
+            this._inspectStarts.Enqueue(new PlayerStart(fileName, [.. arguments], new Dictionary<string, string>(environment), length, cancellationToken));
+            return this._inspectScript.TryDequeue(out Func<CancellationToken, Task<(int ExitCode, string Output)>>? reading)
+                ? reading(cancellationToken)
+                : Task.FromResult((0, InspectOutput(this.DefaultSinkName)));
+        }
+
         (sink ? this._sinkStarts : this._starts).Enqueue(new PlayerStart(fileName, [.. arguments], new Dictionary<string, string>(environment), length, cancellationToken));
         return (sink ? this._sinkScript : this._script).TryDequeue(out Func<CancellationToken, Task<(int ExitCode, string Output)>>? next)
             ? next(cancellationToken)

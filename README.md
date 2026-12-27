@@ -32,7 +32,7 @@ A 1940s radio newsroom is the role view ([role map](docs/grounding/radio-lab-rol
 
 ## Status
 
-Milestones M0–M7 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a stub question is answered over MCP or expires with its default. Open: M8 (touch display, stretch), and the nippon.com wording check; until it passes, no scheduled programme uses that feed.
+Milestones M0–M8 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a stub question is answered over MCP or expires with its default; a touch display shows the entry on air, with readings above the kanji, and mutes the room speaker. Open: the nippon.com wording check; until it passes, no scheduled programme uses that feed.
 
 ## Documents
 
@@ -40,7 +40,7 @@ Milestones M0–M7 are built: the director board prepares and airs the daily pro
 - [docs/research/lab-radio-research.md](docs/research/lab-radio-research.md) — research
 - [docs/ideas/after-v1.md](docs/ideas/after-v1.md) — parked features
 - [docs/grounding/](docs/grounding/) — newsroom role view
-- [docs/experiments/](docs/experiments/) — gate records (G1–G4) and milestone exit records (M0–M7)
+- [docs/experiments/](docs/experiments/) — gate records (G1–G4) and milestone exit records (M0–M8)
 - [AGENTS.md](AGENTS.md) — workflow, writing, licence and privacy rules
 
 ## Set-up
@@ -58,5 +58,6 @@ Source only: no committed build outputs, containers, models, voices or `espeak-n
 - Default: Apache-2.0 ([LICENSE](LICENSE))
 - Speech agent host and its in-process tests (`src/LabRadio.Speech.Host/`, `tests/LabRadio.Speech.Host.Tests/`) and the two site listings of roles 07 and 09: GPL-3.0-or-later
 - Vendored Spec Kit files and the MAF builder skill: MIT
+- The font of the display tests (`tests/LabRadio.Tests/Fixtures/fonts/`): OFL-1.1
 
 `REUSE.toml` maps every path; `THIRD-PARTY-NOTICES.md` lists third-party packages, assets and content.

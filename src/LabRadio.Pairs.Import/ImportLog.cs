@@ -75,9 +75,31 @@ internal sealed record ClipRecord(
     string? AudioKey,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StderrTail);
 
+/// <summary>The versions of everything that decides the readings of a sentence.</summary>
+/// <param name="Analyser">The assembly version of the analyser package.</param>
+/// <param name="Dictionary">The SHA-256 of the words of the dictionary.</param>
+/// <param name="Rules">The version of the rules in code.</param>
+/// <param name="Prompt">The SHA-256 of the instruction of the model.</param>
+/// <param name="Model">The name of the model.</param>
+internal sealed record ReadingVersions(string Analyser, string Dictionary, int Rules, string Prompt, string Model);
+
+/// <summary>A word with a kanji that has no reading.</summary>
+/// <param name="Start">The UTF-16 index of the word in the sentence.</param>
+/// <param name="Word">The word as it stands in the sentence.</param>
+/// <param name="Reason">Why it has none.</param>
+internal sealed record WordWithoutReading(int Start, string Word, string Reason);
+
+/// <summary>The <c>readings</c> record of one finished sentence.</summary>
+/// <param name="Event">The event name.</param>
+/// <param name="At">The time after the pool write.</param>
+/// <param name="PairId">The pair id.</param>
+/// <param name="Versions">The versions that gave the readings.</param>
+/// <param name="Without">The words without a reading, in order.</param>
+internal sealed record ReadingsRecord(string Event, DateTimeOffset At, long PairId, ReadingVersions Versions, IReadOnlyList<WordWithoutReading> Without);
+
 /// <summary>
 /// The import log, <c>import/import-log.jsonl</c>: one JSON object and <c>\n</c> per record, flushed; one writer. The records hold
-/// ids, paths of the clip host, statuses and measures only.
+/// ids, paths of the clip host, statuses and measures, and those of the readings also versions and single words of a sentence.
 /// </summary>
 /// <param name="path">The log file.</param>
 /// <param name="time">The clock of the record times.</param>
@@ -136,6 +158,14 @@ internal sealed class ImportLog(string path, TimeProvider time)
     /// <param name="record">The record; its event and time are set here.</param>
     /// <returns>A task that completes when the line is on disk.</returns>
     public Task ClipAsync(ClipRecord record) => this.AppendAsync(record with { Event = ClipEvent, At = time.GetUtcNow() });
+
+    /// <summary>Appends <c>readings</c>.</summary>
+    /// <param name="pairId">The pair id.</param>
+    /// <param name="versions">The versions that gave the readings.</param>
+    /// <param name="without">The words without a reading, in order.</param>
+    /// <returns>A task that completes when the line is on disk.</returns>
+    public Task ReadingsAsync(long pairId, ReadingVersions versions, IReadOnlyList<WordWithoutReading> without) =>
+        this.AppendAsync(new ReadingsRecord("readings", time.GetUtcNow(), pairId, versions, without));
 
     /// <summary>Appends <c>run_ended</c>.</summary>
     /// <param name="counts">The counts of the run.</param>

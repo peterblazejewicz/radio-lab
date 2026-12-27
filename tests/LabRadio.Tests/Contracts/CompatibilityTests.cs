@@ -1,11 +1,14 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Fetch;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -13,7 +16,8 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.Contracts;
 
 /// <summary>
-/// State files written by earlier builds read unchanged: the as-run log, the item store and the host fetch state.
+/// State files written by earlier builds read unchanged: the as-run log, the running order, the pair pool, the item store and the
+/// host fetch state.
 /// Each file is a literal in the form of that build.
 /// </summary>
 public sealed class CompatibilityTests : IDisposable
@@ -36,6 +40,24 @@ public sealed class CompatibilityTests : IDisposable
         {"programme_id":"2026-12-23","entry_index":2,"event":"ended","kind":"pair_english","ref_ids":["9000007"],"scheduled_at":"2026-12-23T07:00:00+00:00","at":"2026-12-23T07:00:50+00:00","outcome":"played","reason":null}
         {"programme_id":"2026-12-23","entry_index":3,"event":"ended","kind":"episode","ref_ids":["episode-7"],"scheduled_at":"2026-12-23T07:00:00+00:00","at":"2026-12-23T07:10:50+00:00","outcome":"played","reason":null}
         """;
+
+    private const string InterruptedAsRunLines = """
+        {"programme_id":"2026-12-24","entry_index":0,"event":"started","kind":"ident","ref_ids":[],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:00:00+00:00","outcome":null,"reason":null}
+        {"programme_id":"2026-12-24","entry_index":0,"event":"ended","kind":"ident","ref_ids":[],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:00:03+00:00","outcome":"played","reason":null}
+        {"programme_id":"2026-12-24","entry_index":1,"event":"started","kind":"news_item","ref_ids":["https://news.example/articles/8"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:00:04+00:00","outcome":null,"reason":null}
+        {"programme_id":"2026-12-24","entry_index":1,"event":"ended","kind":"news_item","ref_ids":["https://news.example/articles/8"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:02:30+00:00","outcome":"interrupted","reason":null}
+        {"programme_id":"2026-12-24","entry_index":2,"event":"started","kind":"pair_japanese","ref_ids":["9000008"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:02:31+00:00","outcome":null,"reason":null}
+        {"programme_id":"2026-12-24","entry_index":2,"event":"ended","kind":"pair_japanese","ref_ids":["9000008"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:02:33+00:00","outcome":"played","reason":null}
+        """;
+
+    private const string EpisodeOrderJson = """{"programme_id":"2026-12-26","start_at":"2026-12-26T07:00:00+00:00","hard_out_at":"2026-12-26T08:00:00+00:00","entries":[{"index":0,"unit":0,"kind":"ident","audio_key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","seconds":3,"gap_after":0.5,"gain_db":-6,"display_text":"An invented ident.","credit":null,"ref_ids":[]},{"index":1,"unit":1,"kind":"link","audio_key":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","seconds":2.4,"gap_after":0.5,"gain_db":-6,"display_text":"An invented link.","credit":null,"ref_ids":[]},{"index":2,"unit":1,"kind":"pair_japanese","audio_key":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","seconds":2.16,"gap_after":3,"gain_db":-9,"display_text":"An invented Japanese sentence.","credit":"Invented pair credit","ref_ids":["9000001"]},{"index":3,"unit":1,"kind":"pair_english","audio_key":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","seconds":2,"gap_after":0.5,"gain_db":-3,"display_text":"An invented English sentence.","credit":"Invented pair credit","ref_ids":["9000001"]},{"index":4,"unit":2,"kind":"link","audio_key":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","seconds":3.6,"gap_after":0.5,"gain_db":-6,"display_text":"Another invented link.","credit":null,"ref_ids":[]},{"index":5,"unit":2,"kind":"episode","audio_key":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","seconds":659.3,"gap_after":0.5,"gain_db":-12,"display_text":"Invented Show: Invented episode","credit":"Invented credit line","ref_ids":["episode-9"],"publisher_link":"https://podcast.example/"},{"index":6,"unit":3,"kind":"sign_off","audio_key":"1111111111111111111111111111111111111111111111111111111111111111","seconds":3,"gap_after":0,"gain_db":-6,"display_text":"An invented sign-off.","credit":null,"ref_ids":[]}]}""";
+
+    private const string PoolLines = """
+        {"pair_id":9000001,"ja":"invented Japanese 1","en":"invented English 1","en_id":9100001,"audio_id":9200001,"audio_key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","seconds":2.16,"ja_length":11,"source_url":"https://tatoeba.example/en/sentences/show/9000001","credit":"Tatoeba, https://tatoeba.example/en/sentences/show/9000001; audio: contributor placeholder, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR","text_licence":"CC BY 2.0 FR","audio_licence":"CC BY 4.0","loudness_lufs":-16,"true_peak_dbtp":-2.3}
+        {"pair_id":9000002,"ja":"invented Japanese 2","en":"invented English 2","en_id":9100002,"audio_id":9200002,"audio_key":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","seconds":3,"ja_length":9,"source_url":"https://tatoeba.example/en/sentences/show/9000002","credit":"Tatoeba, https://tatoeba.example/en/sentences/show/9000002; audio: contributor placeholder, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR","text_licence":"CC BY 2.0 FR","audio_licence":"CC BY 4.0","loudness_lufs":-16,"true_peak_dbtp":-1.75}
+        """;
+
+    private const string ReadingsField = ""","readings":[{"text":"invented","reading":"reading placeholder"},{"text":" Japanese 1"}]""";
 
     private const string ItemStoreJson = """{"items":[{"item_id":"https://news.example/articles/1","feed_id":"mainichi-en","source_name":"The Mainichi","title":"Invented title","lead":"Invented lead.","published_at":"2026-12-15T06:30:00+00:00","fetched_at":"2026-12-15T06:45:00+00:00","url":"https://news.example/articles/1#top"},{"item_id":"https://news.example/articles/2","feed_id":"mainichi-en","source_name":"The Mainichi","title":"Second invented title","lead":"","published_at":null,"fetched_at":"2026-12-15T06:46:00+00:00","url":"https://news.example/articles/2"}]}""";
 
@@ -111,6 +133,93 @@ public sealed class CompatibilityTests : IDisposable
         Assert.True(AsRunReader.HasEnded(skipped, order: null));
     }
 
+    /// <summary>
+    /// An as-run log with <c>started</c> lines and an <c>interrupted</c> item is written back unchanged; the cut item has ended and
+    /// has not aired, and the pair after it has aired.
+    /// </summary>
+    [Fact]
+    public async Task AsRunReader_LogWithInterruptedRecord_ReadsEveryRecordUnchangedAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.AsRun)!);
+        await File.WriteAllTextAsync(paths.AsRun, InterruptedAsRunLines, TestContext.Current.CancellationToken);
+        AsRunReader reader = new(paths, NullLogger<AsRunReader>.Instance);
+        RunningOrder order = new(
+            "2026-12-24",
+            new DateTimeOffset(2026, 12, 24, 7, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 24, 8, 0, 0, TimeSpan.Zero),
+            [.. Enumerable.Range(0, 3).Select(i => PlayoutRig.Entry(i, i, EntryKind.NewsItem, 10, 0))]);
+
+        // Act
+        IReadOnlyList<AsRunEntry> records = reader.Records();
+
+        // Assert
+        Assert.Equal(InterruptedAsRunLines.Split('\n'), records.Select(r => JsonSerializer.Serialize(r, RecordJson.Options)));
+        Assert.Equal((1, AsRunEvent.Ended, AsRunOutcome.Interrupted, null), (records[3].EntryIndex, records[3].Event, records[3].Outcome, records[3].Reason));
+        Assert.Empty(reader.AiredItemIds());
+        Assert.Equal([("9000008", 1)], reader.PairAirings(scheduledOnly: true).Select(a => (a.Key, a.Value)));
+        Assert.True(AsRunReader.HasEnded(records, order));
+    }
+
+    /// <summary>A running order of an earlier build with pairs, links and an episode reads through the store and is written back unchanged.</summary>
+    [Fact]
+    public async Task RunningOrderStore_OrderWithEpisode_ReadsAndWritesItUnchangedAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        string file = paths.RunningOrder("2026-12-26");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, EpisodeOrderJson, TestContext.Current.CancellationToken);
+        RunningOrderStore store = new(paths);
+
+        // Act
+        RunningOrder? order = await store.ReadAsync("2026-12-26", TestContext.Current.CancellationToken);
+        await store.WriteAsync(order!, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(
+            [EntryKind.Ident, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.Link, EntryKind.Episode, EntryKind.SignOff],
+            order!.Entries.Select(e => e.Kind));
+        Assert.Equal(EpisodeOrderJson, await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A pool without readings reads with every record, each with no readings, and is written back byte for byte.</summary>
+    [Fact]
+    public async Task JsonLines_PoolWithoutReadings_ReadsAndWritesItUnchangedAsync()
+    {
+        // Arrange
+        string file = Path.Combine(this._stateRoot, "pool.jsonl");
+        await File.WriteAllTextAsync(file, PoolLines + "\n", TestContext.Current.CancellationToken);
+
+        // Act
+        (IReadOnlyList<PairRecord> records, int skipped) = JsonLines.ReadCounted<PairRecord>(file, NullLogger.Instance);
+        await JsonLines.WriteAllAsync(file, records, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(0, skipped);
+        Assert.Equal([9000001L, 9000002L], records.Select(r => r.PairId));
+        Assert.All(records, r => Assert.Null(r.Readings));
+        Assert.Equal(PoolLines + "\n", await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>The pool record of the build before the readings reads a pool with readings: every record, every field that it knows.</summary>
+    [Fact]
+    public async Task JsonLines_PoolWithReadings_ReadsWithTheRecordWithoutReadingsAsync()
+    {
+        // Arrange
+        string file = Path.Combine(this._stateRoot, "pool.jsonl");
+        string[] lines = PoolLines.Split('\n');
+        await File.WriteAllLinesAsync(file, [lines[0][..^1] + ReadingsField + "}", lines[1]], TestContext.Current.CancellationToken);
+
+        // Act
+        (IReadOnlyList<SeventhBuildPairRecord> records, int skipped) = JsonLines.ReadCounted<SeventhBuildPairRecord>(file, NullLogger.Instance);
+
+        // Assert
+        Assert.Equal(0, skipped);
+        Assert.Equal(lines, records.Select(r => JsonSerializer.Serialize(r, RecordJson.Options)));
+    }
+
     /// <summary>A first-build item store reads through the item store with every field of both items.</summary>
     [Fact]
     public async Task LatestItemsAsync_FirstBuildItemStore_ReadsEveryFieldAsync()
@@ -169,4 +278,21 @@ public sealed class CompatibilityTests : IDisposable
         Assert.Equal(FeedFetchKind.Stopped, fetch.Kind);
         Assert.Empty(rig.Server.Requests);
     }
+
+    /// <summary>The pool record as the seventh build declares it: no readings.</summary>
+    private sealed record SeventhBuildPairRecord(
+        long PairId,
+        string Ja,
+        string En,
+        long EnId,
+        long AudioId,
+        string AudioKey,
+        double Seconds,
+        int JaLength,
+        string SourceUrl,
+        string Credit,
+        string TextLicence,
+        string AudioLicence,
+        double LoudnessLufs,
+        double TruePeakDbtp);
 }

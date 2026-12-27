@@ -307,7 +307,7 @@ public sealed class PwPlayPlayerTests : IDisposable
         Assert.Single(runner.Starts);
     }
 
-    /// <summary>A sink-mute call starts <c>wpctl set-mute</c> on the default sink with 1 or 0 and the child environment of <c>pw-play</c>.</summary>
+    /// <summary>A sink-mute call reads the default sink with <c>wpctl inspect</c>, then starts <c>wpctl set-mute</c> on the id that it read with 1 or 0; both get the child environment of <c>pw-play</c>.</summary>
     /// <param name="muted">The value of the call.</param>
     /// <param name="expected">The expected last argument.</param>
     [Theory]
@@ -328,7 +328,11 @@ public sealed class PwPlayPlayerTests : IDisposable
         Assert.True(done);
         PlayerStart start = Assert.Single(runner.SinkStarts);
         Assert.Equal("wpctl", start.FileName);
-        Assert.Equal(["set-mute", "@DEFAULT_AUDIO_SINK@", expected], start.Arguments);
+        Assert.Equal(["set-mute", "47", expected], start.Arguments);
+        PlayerStart inspect = Assert.Single(runner.InspectStarts);
+        Assert.Equal("wpctl", inspect.FileName);
+        Assert.Equal(["inspect", "@DEFAULT_AUDIO_SINK@"], inspect.Arguments);
+        Assert.Equal("xdg-placeholder", Assert.Single(inspect.Environment).Value);
         Assert.Equal([XdgKey], start.Environment.Keys);
         Assert.Equal("xdg-placeholder", start.Environment[XdgKey]);
         Assert.Empty(runner.Starts);

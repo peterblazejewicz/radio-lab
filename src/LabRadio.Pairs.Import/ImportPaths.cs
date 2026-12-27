@@ -36,6 +36,9 @@ internal sealed class ImportPaths(string root)
     /// <summary>Gets the pair pool.</summary>
     public string Pool { get; } = StateRootLayout.PoolPath(root);
 
+    /// <summary>Gets the licence text of the dictionary that the readings of the pool come from.</summary>
+    public string ReadingsNotice { get; } = Path.Combine(root, StateRootLayout.PairsFolder, "readings-notice.txt");
+
     /// <summary>The stored source of a clip.</summary>
     /// <param name="audioId">The audio id.</param>
     /// <returns>The path.</returns>

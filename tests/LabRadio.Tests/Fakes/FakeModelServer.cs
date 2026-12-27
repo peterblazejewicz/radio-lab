@@ -75,18 +75,23 @@ internal sealed record ModelRequest(string Path, string Body, string? Authorizat
 
 /// <summary>
 /// An OpenAI-compatible model server on loopback Kestrel: <c>/v1/chat/completions</c> with scripted replies,
-/// <c>reasoning_content</c>, delays, aborts and HTTP statuses, and <c>/health</c> with scripted statuses; it records every request.
+/// <c>reasoning_content</c>, delays, aborts and HTTP statuses, <c>/v1/models</c> with one model, and <c>/health</c> with scripted
+/// statuses; it records every request.
 /// </summary>
 internal sealed class FakeModelServer : IDisposable
 {
     /// <summary>The reply text when the chat script is empty.</summary>
     public const string DefaultReply = "A default reply.";
 
+    /// <summary>The name of the one model that the server reports.</summary>
+    public const string ModelName = "fake-model";
+
     private readonly WebApplication _app;
     private readonly ConcurrentQueue<ModelStep> _script = new();
     private readonly ConcurrentQueue<int> _healthScript = new();
     private readonly ConcurrentQueue<ModelRequest> _requests = new();
     private readonly ConcurrentQueue<ModelRequest> _healthRequests = new();
+    private readonly ConcurrentQueue<ModelRequest> _modelListRequests = new();
     private readonly SemaphoreSlim _chatSignal = new(0);
 
     private FakeModelServer(WebApplication app, Uri baseUrl)
@@ -103,6 +108,9 @@ internal sealed class FakeModelServer : IDisposable
 
     /// <summary>Gets the health requests in arrival order.</summary>
     public IReadOnlyList<ModelRequest> HealthRequests => [.. this._healthRequests];
+
+    /// <summary>Gets the requests for the list of models in arrival order.</summary>
+    public IReadOnlyList<ModelRequest> ModelListRequests => [.. this._modelListRequests];
 
     /// <summary>Gets or sets a value indicating whether the health route never answers until the client gives up.</summary>
     public bool HealthHangs { get; set; }
@@ -121,6 +129,7 @@ internal sealed class FakeModelServer : IDisposable
         WebApplication app = builder.Build();
         FakeModelServer? server = null;
         app.MapPost("/v1/chat/completions", (HttpContext context) => server!.ChatAsync(context));
+        app.MapGet("/v1/models", (HttpContext context) => server!.ModelListAsync(context));
         app.MapGet("/health", (HttpContext context) => server!.HealthAsync(context));
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         string address = app.Services.GetRequiredService<IServer>().Features.GetRequiredFeature<IServerAddressesFeature>().Addresses.First();
@@ -181,7 +190,7 @@ internal sealed class FakeModelServer : IDisposable
             ["id"] = "chatcmpl-fake",
             ["object"] = "chat.completion",
             ["created"] = 1_765_000_000,
-            ["model"] = "fake-model",
+            ["model"] = ModelName,
             ["choices"] = new object[] { new Dictionary<string, object?> { ["index"] = 0, ["message"] = message, ["finish_reason"] = step.FinishReason } },
             ["usage"] = new Dictionary<string, int> { ["prompt_tokens"] = 10, ["completion_tokens"] = 5, ["total_tokens"] = 15 },
         });
@@ -246,6 +255,19 @@ internal sealed class FakeModelServer : IDisposable
         context.Response.StatusCode = StatusCodes.Status307TemporaryRedirect;
         context.Response.Headers.Location = new Uri(this.RedirectTo, context.Request.Path).ToString();
         return true;
+    }
+
+    private async Task ModelListAsync(HttpContext context)
+    {
+        this._modelListRequests.Enqueue(new ModelRequest(context.Request.Path, string.Empty, context.Request.Headers.Authorization.FirstOrDefault()));
+        if (this.Redirects(context))
+        {
+            return;
+        }
+
+        await context.Response.WriteAsJsonAsync(
+            new Dictionary<string, object> { ["object"] = "list", ["data"] = new object[] { new Dictionary<string, string> { ["id"] = ModelName, ["object"] = "model" } } },
+            context.RequestAborted).ConfigureAwait(false);
     }
 
     private async Task HealthAsync(HttpContext context)

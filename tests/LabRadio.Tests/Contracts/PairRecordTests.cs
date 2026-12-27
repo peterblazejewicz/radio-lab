@@ -20,6 +20,8 @@ public sealed class PairRecordTests
     private const string AudioLicence = "CC BY 4.0";
     private const string PoolLine = $$"""{"pair_id":9000001,"ja":"{{Ja}}","en":"{{En}}","en_id":9100001,"audio_id":9200001,"audio_key":"{{AudioKey}}","seconds":2.16,"ja_length":11,"source_url":"{{SourceUrl}}","credit":"{{Credit}}","text_licence":"{{TextLicence}}","audio_licence":"{{AudioLicence}}","loudness_lufs":-16,"true_peak_dbtp":-2.3}""";
 
+    private const string Parts = """[{"text":"first","reading":"reading placeholder"},{"text":" second"}]""";
+
     /// <summary>A pool line round-trips with every field, and the strict reader reads it.</summary>
     [Fact]
     public void PairRecord_PoolLine_RoundTripsWithEveryField()
@@ -74,5 +76,35 @@ public sealed class PairRecordTests
 
         // Act & Assert
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<PairRecord>(json, StateJson.Options));
+    }
+
+    /// <summary>The readings are the last field of a pool line, and a part without a reading has no <c>reading</c> field.</summary>
+    [Fact]
+    public void PairRecord_PoolLineWithReadings_RoundTripsWithReadingsLast()
+    {
+        // Arrange
+        string line = $$"""{{PoolLine[..^1]}},"readings":{{Parts}}}""";
+        PairRecord record = JsonSerializer.Deserialize<PairRecord>(line, StateJson.Options)!;
+
+        // Act
+        string json = JsonSerializer.Serialize(record, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(line, json);
+        Assert.Equal([new ReadingPart("first", "reading placeholder"), new ReadingPart(" second")], record.Readings);
+    }
+
+    /// <summary>The texts of the parts, put together in order, are the sentence that they stand for.</summary>
+    [Fact]
+    public void ReadingPart_TextOf_JoinsTheTextsInOrder()
+    {
+        // Arrange
+        ReadingPart[] parts = [new("first", "reading placeholder"), new(" second")];
+
+        // Act
+        string text = ReadingPart.TextOf(parts);
+
+        // Assert
+        Assert.Equal("first second", text);
     }
 }

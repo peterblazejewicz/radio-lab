@@ -9,6 +9,9 @@
 # The frozen writer prompt is hashed over its raw bytes: LF only, on every checkout.
 src/LabRadio.Writer.Host/Model/*.txt text eol=lf
 
+# The frozen judge prompt is hashed the same way.
+src/LabRadio.Pairs.Import/Readings/judge-prompt.txt text eol=lf
+
 # Binary files: no line-ending conversion, no textual diff.
 *.png   binary
 *.jpg   binary
@@ -32,6 +35,7 @@ src/LabRadio.Writer.Host/Model/*.txt text eol=lf
 *.gguf  binary
 *.safetensors binary
 *.bin   binary
+*.otf   binary
 
 # An export fixture keeps its byte order mark and CRLF line ends: the import's reader is tested on them.
 tests/LabRadio.Tests/Fixtures/tatoeba/jpn_sentences.tsv -text

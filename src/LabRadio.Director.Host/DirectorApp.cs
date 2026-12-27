@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.LanPage;
 using LabRadio.Director.Host.Mcp;
@@ -26,6 +27,7 @@ using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Telemetry;
 using LabRadio.Shared.Processes;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -48,6 +50,15 @@ internal static class DirectorApp
     /// <summary>The log category of the ASP.NET Core request start and end lines.</summary>
     private const string HostingDiagnosticsCategory = "Microsoft.AspNetCore.Hosting.Diagnostics";
 
+    /// <summary>The log category of the ASP.NET Core lines before and after each route handler.</summary>
+    private const string EndpointCategory = "Microsoft.AspNetCore.Routing.EndpointMiddleware";
+
+    /// <summary>The start of the log categories of the ASP.NET Core results, which write a line for each reply.</summary>
+    private const string ResultCategory = "Microsoft.AspNetCore.Http.Result";
+
+    /// <summary>The most display requests served at once: a state request, a touch, and as many again of a display that was just restarted.</summary>
+    private const int MaxDisplayRequests = 4;
+
     /// <summary>The activity source of the director host.</summary>
     internal static readonly ActivitySource Source = new(ActivitySourceName);
 
@@ -62,6 +73,10 @@ internal static class DirectorApp
 
         // The request start and end lines hold the full URL with its query, where a client may have put a token.
         builder.Logging.AddFilter(HostingDiagnosticsCategory, LogLevel.Warning);
+
+        // The display asks for the state several times a second, and these lines would come with each request.
+        builder.Logging.AddFilter(EndpointCategory, LogLevel.Warning);
+        builder.Logging.AddFilter(ResultCategory, LogLevel.Warning);
         IServiceCollection services = builder.Services;
         AddSettings<DirectorSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<ProgrammeSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
@@ -84,6 +99,17 @@ internal static class DirectorApp
         {
             LanPageSettings settings = sp.GetRequiredService<IOptions<LanPageSettings>>().Value;
             return new SignInLimiter(settings.SignInAttempts, settings.SignInWindow, sp.GetRequiredService<TimeProvider>());
+        });
+
+        // One bound for the display routes together; no other route takes this policy.
+        services.AddRateLimiter(limiter =>
+        {
+            limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            limiter.AddConcurrencyLimiter(DisplayRoutes.LimiterPolicy, display =>
+            {
+                display.PermitLimit = MaxDisplayRequests;
+                display.QueueLimit = 0;
+            });
         });
 
         // Stateless Streamable HTTP: no session is kept between requests; the transport's own timer runs on the injected clock.
@@ -160,6 +186,11 @@ internal static class DirectorApp
         services.AddSingleton<PlayoutService>();
         services.AddHostedService(sp => sp.GetRequiredService<PlayoutService>());
 
+        // The one read of the pool that the display state and the first read at the start share.
+        services.AddSingleton<Func<string, PairRecord?>>(sp => sp.GetRequiredService<PairPool>().Find);
+        services.AddSingleton<DisplayStateBuilder>();
+        services.AddHostedService<PairPoolWarmUp>();
+
         // The writer readiness check of the status is a typed HTTP client, which is built per use, so the status is too.
         services.AddSingleton<CurrentProgrammeResolver>();
         services.AddSingleton<FetchHealth>();
@@ -174,7 +205,7 @@ internal static class DirectorApp
         return builder;
     }
 
-    /// <summary>Adds the page headers, authentication, the control and MCP routes under the control token, and the LAN page routes.</summary>
+    /// <summary>Adds the page headers, authentication, the bound of the display routes, the control and MCP routes under the control token, and the LAN page routes.</summary>
     /// <param name="app">The application.</param>
     /// <returns>The application.</returns>
     public static WebApplication MapDirector(this WebApplication app)
@@ -182,8 +213,12 @@ internal static class DirectorApp
         app.UseLanPageHeaders();
         app.UseAuthentication();
         app.UseAuthorization();
+
+        // After the authorization, so a request without the token takes no place.
+        app.UseRateLimiter();
         app.MapDevelopmentTrigger();
         app.MapQuestionTrigger();
+        app.MapDisplay();
         app.MapLanPage();
 
         // The default policy names the control-token scheme only, so no other sign-in authenticates an MCP request.

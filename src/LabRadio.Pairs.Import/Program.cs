@@ -2,11 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Pairs.Import;
+using LabRadio.Pairs.Import.Readings;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-// Every value comes from the environment; Ctrl+C cancels the run, which ends after the pool write of the last finished clip.
+Func<IConfiguration, Action<IServiceCollection>, TextWriter, CancellationToken, Task<int>>? command = args switch
+{
+    [] => ImportApp.RunAsync,
+    [ReadingsApp.Argument] => ReadingsApp.RunAsync,
+    _ => null,
+};
+if (command is null)
+{
+    await Console.Error.WriteLineAsync($"Usage: LabRadio.Pairs.Import [{ReadingsApp.Argument}]").ConfigureAwait(false);
+    return ImportApp.ConfigurationError;
+}
+
+// Every value comes from the environment; Ctrl+C cancels the run, which ends after the pool write of the last finished clip or sentence.
 IConfiguration configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
 using CancellationTokenSource interrupt = new();
 Console.CancelKeyPress += (_, e) =>
@@ -15,7 +28,7 @@ Console.CancelKeyPress += (_, e) =>
     interrupt.Cancel();
 };
 
-return await ImportApp.RunAsync(
+return await command(
     configuration,
     services => services.AddLogging(logging => logging.AddSimpleConsole(options => options.UseUtcTimestamp = true)),
     Console.Out,

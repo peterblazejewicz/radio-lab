@@ -11,7 +11,8 @@ public sealed class WriterUnitTests
     /// <summary>The network has its address before the host binds the listed one; the model server is started first when it can.</summary>
     private const string SoftUnits = "network-online.target <model-server-unit>";
 
-    private static readonly string s_units = Path.Combine(FindRepositoryRoot(), "deploy", "systemd");
+    /// <summary>The folder of the tracked units.</summary>
+    internal static readonly string Units = Path.Combine(FindRepositoryRoot(), "deploy", "systemd");
 
     private static readonly string[] s_restartKeys = ["Restart", "RestartSec", "RestartPreventExitStatus"];
 
@@ -20,8 +21,8 @@ public sealed class WriterUnitTests
     public void Unit_RestartRules_EqualThoseOfTheOtherUnits()
     {
         // Arrange
-        string[] others = [.. Directory.GetFiles(s_units, "*.service").Where(path => Path.GetFileName(path) != WriterUnit)];
-        ILookup<string, string> writer = Read(Path.Combine(s_units, WriterUnit));
+        string[] others = [.. Directory.GetFiles(Units, "*.service").Where(path => Path.GetFileName(path) != WriterUnit)];
+        ILookup<string, string> writer = Read(Path.Combine(Units, WriterUnit));
 
         // Act & Assert
         Assert.NotEmpty(others);
@@ -43,7 +44,7 @@ public sealed class WriterUnitTests
     public void Unit_SystemService_HasDynamicUserStateDirectoryAndSoftOrder()
     {
         // Arrange & Act
-        ILookup<string, string> unit = Read(Path.Combine(s_units, WriterUnit));
+        ILookup<string, string> unit = Read(Path.Combine(Units, WriterUnit));
 
         // Assert
         Assert.Equal("yes", Assert.Single(unit["DynamicUser"]));
@@ -63,7 +64,7 @@ public sealed class WriterUnitTests
     public void Unit_Text_HasNoAccountAddressOrMachinePath()
     {
         // Arrange
-        ILookup<string, string> unit = Read(Path.Combine(s_units, WriterUnit));
+        ILookup<string, string> unit = Read(Path.Combine(Units, WriterUnit));
 
         // Act
         string values = string.Join('\n', unit.SelectMany(entries => entries));
@@ -78,7 +79,10 @@ public sealed class WriterUnitTests
             path => Assert.StartsWith("<install-root>/", path, StringComparison.Ordinal));
     }
 
-    private static ILookup<string, string> Read(string path) => File.ReadAllLines(path)
+    /// <summary>Reads the keys of a unit, each with its values.</summary>
+    /// <param name="path">The unit file.</param>
+    /// <returns>The values by key.</returns>
+    internal static ILookup<string, string> Read(string path) => File.ReadAllLines(path)
         .Where(line => !line.StartsWith('#') && line.Contains('='))
         .Select(line => line.Split('=', 2))
         .ToLookup(parts => parts[0], parts => parts[1], StringComparer.Ordinal);

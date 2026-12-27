@@ -3,9 +3,11 @@
 
 using System.Globalization;
 using System.Text.Json;
+using DotNetG2P;
 using LabRadio.Contracts;
 using LabRadio.Pairs.Import;
 using LabRadio.Pairs.Import.Configuration;
+using LabRadio.Pairs.Import.Readings;
 using LabRadio.Shared.Processes;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
@@ -32,10 +34,62 @@ internal sealed record ImportResult(int ExitCode, IReadOnlyList<string> Console,
     private static string Field(string property) => StateJson.Options.PropertyNamingPolicy!.ConvertName(property);
 }
 
+/// <summary>One word of the fake analyser. The fields that no test sets are <c>*</c>, the mark of the dictionary for none.</summary>
+/// <param name="Surface">The word as it stands in the sentence.</param>
+/// <param name="Reading">The reading in katakana, or <c>*</c>.</param>
+/// <param name="POS">The part of speech.</param>
+/// <param name="POSGroup1">The first subclass of the part of speech.</param>
+/// <param name="OriginalForm">The dictionary form.</param>
+internal sealed record FakeToken(string Surface, string Reading, string POS, string POSGroup1, string OriginalForm) : IToken
+{
+    private const string None = "*";
+
+    /// <inheritdoc/>
+    public IReadOnlyList<string> Features =>
+        [this.POS, this.POSGroup1, this.POSGroup2, this.POSGroup3, this.ConjugationType, this.ConjugationForm, this.OriginalForm, this.Reading, this.Pronunciation, this.AccentInfo, this.ChainRule];
+
+    /// <inheritdoc/>
+    public string POSGroup2 => None;
+
+    /// <inheritdoc/>
+    public string POSGroup3 => None;
+
+    /// <inheritdoc/>
+    public string ConjugationType => None;
+
+    /// <inheritdoc/>
+    public string ConjugationForm => None;
+
+    /// <inheritdoc/>
+    public string Pronunciation => None;
+
+    /// <inheritdoc/>
+    public string AccentInfo => None;
+
+    /// <inheritdoc/>
+    public string ChainRule => None;
+}
+
+/// <summary>An analyser that knows only the sentences that a test gives it; any other sentence fails.</summary>
+internal sealed class FakeTokenizer : ITokenizer
+{
+    /// <summary>Gets the words of each known sentence.</summary>
+    public Dictionary<string, IReadOnlyList<IToken>> Sentences { get; } = new(StringComparer.Ordinal);
+
+    /// <inheritdoc/>
+    public IReadOnlyList<IToken> Tokenize(string text) => this.Sentences[text];
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+    }
+}
+
 /// <summary>
 /// The import under test: an import state root alone in a temporary parent folder, the export fixtures in
 /// <c>import/exports/</c>, a fake FFmpeg file outside the parent, the fake clock, the fake clip server and the scripted runner, and
-/// the import settings through the production key constants. A run advances the fake clock by each delay the import waits, but
+/// the import settings through the production key constants. For the readings it has a fake analyser, a fake model server and a
+/// dictionary folder with small files outside the parent. A run advances the fake clock by each delay the import waits, but
 /// never by a request timeout: a test that needs a timeout advances it itself.
 /// </summary>
 internal sealed class ImportRig : IDisposable
@@ -43,21 +97,23 @@ internal sealed class ImportRig : IDisposable
     /// <summary>The fake-clock start of every rig.</summary>
     public static readonly DateTimeOffset Start = new(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
 
-    /// <summary>The request timeout of the rig: no crawl delay, backoff or <c>Retry-After</c> of the tests equals it.</summary>
+    /// <summary>The timeout of a request to the clip server and to the model server: no crawl delay, backoff or <c>Retry-After</c> of the tests equals it.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(97);
 
     private const int MaxTimers = 400;
 
     private readonly string _rigRoot;
 
-    private ImportRig(string rigRoot, FakeClipServer server, TrackingTimeProvider time)
+    private ImportRig(string rigRoot, FakeClipServer server, FakeModelServer judge, TrackingTimeProvider time)
     {
         this._rigRoot = rigRoot;
         this.Server = server;
+        this.Judge = judge;
         this.Time = time;
         this.Parent = Path.Combine(rigRoot, "parent");
         this.StateRoot = Path.Combine(this.Parent, "root");
         this.FfmpegPath = Path.Combine(rigRoot, "tools", "ffmpeg.exe");
+        this.DictionaryPath = Path.Combine(rigRoot, "dictionary");
         string exports = new ImportPaths(this.StateRoot).Exports;
         Directory.CreateDirectory(exports);
         Directory.CreateDirectory(Path.GetDirectoryName(this.FfmpegPath)!);
@@ -65,6 +121,12 @@ internal sealed class ImportRig : IDisposable
         foreach (string file in Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures", "tatoeba")))
         {
             File.Copy(file, Path.Combine(exports, Path.GetFileName(file)));
+        }
+
+        Directory.CreateDirectory(this.DictionaryPath);
+        foreach (string file in (string[])["sys.dic", "matrix.bin", "char.bin", "unk.dic", "COPYING"])
+        {
+            File.WriteAllText(Path.Combine(this.DictionaryPath, file), $"fake {file}");
         }
 
         this.Settings = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -76,6 +138,10 @@ internal sealed class ImportRig : IDisposable
             [ImportSettings.RequestTimeoutKey] = RequestTimeout.ToString("c", CultureInfo.InvariantCulture),
             [ImportSettings.FfmpegPathKey] = this.FfmpegPath,
             [ImportSettings.StateRootKey] = this.StateRoot,
+            [ReadingSettings.DictionaryPathKey] = this.DictionaryPath,
+            [ReadingSettings.JudgeUrlKey] = judge.BaseUrl.GetLeftPart(UriPartial.Authority),
+            [ReadingSettings.JudgeModelKey] = FakeModelServer.ModelName,
+            [ReadingSettings.JudgeTimeoutKey] = RequestTimeout.ToString("c", CultureInfo.InvariantCulture),
         };
     }
 
@@ -88,8 +154,17 @@ internal sealed class ImportRig : IDisposable
     /// <summary>Gets the path of the fake FFmpeg file, outside <see cref="Parent"/>.</summary>
     public string FfmpegPath { get; }
 
+    /// <summary>Gets the dictionary folder of the readings, outside <see cref="Parent"/>.</summary>
+    public string DictionaryPath { get; }
+
     /// <summary>Gets the fake clip server.</summary>
     public FakeClipServer Server { get; }
+
+    /// <summary>Gets the fake model server that judges the readings.</summary>
+    public FakeModelServer Judge { get; }
+
+    /// <summary>Gets the fake analyser.</summary>
+    public FakeTokenizer Analyser { get; } = new();
 
     /// <summary>Gets the fake clock.</summary>
     public TrackingTimeProvider Time { get; }
@@ -106,13 +181,14 @@ internal sealed class ImportRig : IDisposable
     /// <summary>Gets the path of the pair pool.</summary>
     public string PoolPath => new ImportPaths(this.StateRoot).Pool;
 
-    /// <summary>Starts a rig with its clip server.</summary>
+    /// <summary>Starts a rig with its two servers.</summary>
     /// <returns>The rig.</returns>
     public static async Task<ImportRig> StartAsync()
     {
         TrackingTimeProvider time = new(Start);
         FakeClipServer server = await FakeClipServer.StartAsync(time, TestContext.Current.CancellationToken).ConfigureAwait(false);
-        return new ImportRig(Directory.CreateTempSubdirectory("labradio-import-").FullName, server, time);
+        FakeModelServer judge = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return new ImportRig(Directory.CreateTempSubdirectory("labradio-import-").FullName, server, judge, time);
     }
 
     /// <summary>The path of a file or folder under the state root.</summary>
@@ -132,19 +208,36 @@ internal sealed class ImportRig : IDisposable
     /// <summary>Runs the import once to its exit.</summary>
     /// <param name="interrupt">The run's token, for Ctrl+C.</param>
     /// <returns>The result.</returns>
-    public async Task<ImportResult> RunWithInterruptAsync(CancellationToken interrupt)
+    public Task<ImportResult> RunWithInterruptAsync(CancellationToken interrupt) => this.RunAsync(ImportApp.RunAsync, interrupt);
+
+    /// <summary>Runs the readings command once to its exit.</summary>
+    /// <param name="interrupt">The run's token, for Ctrl+C.</param>
+    /// <returns>The result.</returns>
+    public Task<ImportResult> RunReadingsAsync(CancellationToken interrupt) => this.RunAsync(ReadingsApp.RunAsync, interrupt);
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        this.Server.Dispose();
+        this.Judge.Dispose();
+        this.Time.Dispose();
+        Directory.Delete(this._rigRoot, recursive: true);
+    }
+
+    private async Task<ImportResult> RunAsync(Func<IConfiguration, Action<IServiceCollection>, TextWriter, CancellationToken, Task<int>> command, CancellationToken interrupt)
     {
         string logPath = new ImportPaths(this.StateRoot).Log;
         int before = File.Exists(logPath) ? File.ReadAllLines(logPath).Length : 0;
         using ListLoggerProvider logs = new();
         using StringWriter console = new();
         IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(this.Settings).Build();
-        Task<int> run = ImportApp.RunAsync(
+        Task<int> run = command(
             configuration,
             services =>
             {
                 services.AddSingleton<TimeProvider>(this.Time);
                 services.AddSingleton<IProcessRunner>(this.Runner);
+                services.AddSingleton<ITokenizer>(this.Analyser);
                 services.AddLogging(logging => logging.AddProvider(logs));
                 this.Server.PinClipClient(services);
                 this.ConfigureServices?.Invoke(services);
@@ -158,13 +251,5 @@ internal sealed class ImportRig : IDisposable
             : [];
         string[] lines = console.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
         return new ImportResult(exitCode, [.. lines.Select(l => l.TrimEnd('\r'))], log, [.. logs.Messages]);
-    }
-
-    /// <inheritdoc/>
-    public void Dispose()
-    {
-        this.Server.Dispose();
-        this.Time.Dispose();
-        Directory.Delete(this._rigRoot, recursive: true);
     }
 }

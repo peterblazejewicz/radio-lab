@@ -27,7 +27,19 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 | `Microsoft.Extensions.TimeProvider.Testing` | 10.0.0 | MIT | test projects |
 | `OpenTelemetry.Exporter.InMemory` | 1.21.0 | Apache-2.0 | test projects |
 | `SharpZipLib` | 1.4.2 | MIT | fetch tool only (`tools/fetch-assets.cs`, not shipped) |
-| `DotNetG2P.MeCab` (M8 stretch candidate, if used) | not pinned | to be checked before use | pairs readings (M8) |
+| `Avalonia.LinuxFramebuffer`, `Avalonia.HarfBuzz` | 12.2.2 | MIT | display program |
+| `Avalonia`, `Avalonia.Skia`, `Avalonia.Remote.Protocol` | 12.2.2 (transitive, through `Avalonia.LinuxFramebuffer`) | MIT | display program (published with it) |
+| `Avalonia.BuildServices` | 12.0.0 (transitive, through `Avalonia`) | MIT | build only, not shipped; its telemetry target is replaced by an empty one in `Directory.Build.targets` |
+| `MicroCom.Runtime` | 0.11.7 (transitive, through `Avalonia`) | MIT | display program (published with it) |
+| `SkiaSharp`, `SkiaSharp.NativeAssets.*` | 3.119.4 (transitive, through `Avalonia.Skia`) | MIT | display program (published with it) |
+| Skia native library (`libSkiaSharp`, inside the `SkiaSharp.NativeAssets.*` packages) | as bundled by SkiaSharp 3.119.4 | BSD-3-Clause; the parts it bundles (FreeType, libpng, expat and others) keep the licences in the package's `THIRD-PARTY-NOTICES.txt` | display program (published with it) |
+| `HarfBuzzSharp`, `HarfBuzzSharp.NativeAssets.*` | 8.3.1.3 (transitive, through `Avalonia.HarfBuzz`) | MIT | display program (published with it) |
+| HarfBuzz native library (`libHarfBuzzSharp`, inside the `HarfBuzzSharp.NativeAssets.*` packages) | as bundled by HarfBuzzSharp 8.3.1.3 | MIT-Modern-Variant ("Old MIT"), in the package's `THIRD-PARTY-NOTICES.txt` | display program (published with it) |
+| `Avalonia.Headless` | 12.2.2 | MIT | test project |
+| `Avalonia.Fonts.Inter` | 12.2.2 (transitive, through `Avalonia.Headless`) | MIT | test project |
+| Inter font (embedded in `Avalonia.Fonts.Inter`; https://github.com/rsms/inter) | 3.019, as bundled by `Avalonia.Fonts.Inter` 12.2.2 | OFL-1.1 | test project, not shipped |
+| `DotNetG2P.MeCab` | 1.10.0 | Apache-2.0; implements the MeCab format (BSD-3-Clause notice in the package) | pairs import only (workstation, not shipped) |
+| `DotNetG2P` | 1.10.0 (transitive, through `DotNetG2P.MeCab`) | Apache-2.0; its data and algorithms keep the licences in the package's `NOTICE` | pairs import only (workstation, not shipped) |
 
 The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later combined work. This repository publishes source only.
 
@@ -38,7 +50,7 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | `espeak-ng-data` | GPL-3.0-or-later | espeak-ng (https://github.com/espeak-ng/espeak-ng) |
 | Kokoro-82M weights and voices | Apache-2.0 | "Kokoro" (https://huggingface.co/hexgrad/Kokoro-82M) |
 | Gemma 4 E4B weights (`gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf`) | Apache-2.0 | Gemma 4 (https://huggingface.co/google/gemma-4-E4B-it) |
-| naist-jdic (M8 stretch, if `DotNetG2P.MeCab` is used) | not verified; its licence file must ship with it | — |
+| naist-jdic dictionary for `DotNetG2P.MeCab` (`open_jtalk_dic_utf_8-1.11`, https://github.com/r9y9/open_jtalk/releases/tag/v1.11.1) | BSD-3-Clause, three notices in its `COPYING`, which stays with it | Nara Institute of Science and Technology; The UniDic Consortium; Nagoya Institute of Technology |
 
 ## 3. Runtime content (fetched, never committed; credited on the LAN page and display)
 
@@ -57,6 +69,11 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | FFmpeg | LGPL-2.1+ or GPL (by build) | Tatoeba loudness normalisation and the podcast loudness measure, both on the workstation; a separate process; nothing ships |
 | PipeWire `pw-play` | MIT | playback child process on the director board; not shipped |
 | libsndfile (`libsndfile.so.1`) | LGPL-2.1+ | decodes the podcast episode to count its frames (its length); loaded at run time from the system by the director through P/Invoke; not linked at build time, not shipped |
+| Mesa (`libEGL.so.1`, `libgbm.so.1`) | MIT; some components have their own licences (`docs/license.rst` upstream) | draws for the display program; loaded at run time from the system; not shipped |
+| libdrm (`libdrm.so.2`) | MIT | output of the display program; loaded at run time from the system; not shipped |
+| libevdev (`libevdev.so.2`) | MIT | touch input of the display program; loaded at run time from the system; not shipped |
+| Fontconfig (`libfontconfig.so.1`) | HPND-sell-variant and other permissive terms (its `COPYING`) | finds the font of the display program; loaded at run time from the system; not shipped |
+| a system font with Japanese (for example Noto Sans CJK) | the licence of the installed font (Noto Sans CJK: OFL-1.1) | text of the display program; read from the system; not shipped |
 | Aspire dashboard container `mcr.microsoft.com/dotnet/aspire-dashboard` (dotnet/aspire) | MIT | OTLP trace and log viewer on the workstation (developer tool, `deploy/README.md`); not shipped |
 | reuse-tool 6.3.0 (fsfe/reuse-tool), with its `charset-normalizer` extra (MIT) | GPL-3.0-or-later | `reuse lint` licence check in `scripts/verify.sh`, run with `uvx` on the workstation (developer tool); not shipped |
 | uv and uvx (astral-sh/uv) | MIT OR Apache-2.0 | runs reuse-tool in `scripts/verify.sh` and installs the Spec Kit CLI on the workstation (developer tool); not shipped |
@@ -86,3 +103,9 @@ Licence texts of these sources were not read in full here; check them before a f
 | Files | Licence | Origin |
 |---|---|---|
 | `site/src/assets/roles/*.webp`, `site/src/assets/then-now/*.webp` | Apache-2.0 | generated for this project with Gemini in Google Antigravity; shown on the site |
+
+## 7. Test fixtures from third parties
+
+| Files | Licence | Origin |
+|---|---|---|
+| `tests/LabRadio.Tests/Fixtures/fonts/labradio-test-glyphs.otf` ("LabRadio Test Glyphs") | OFL-1.1 | subset of Noto Sans CJK SC 2.004 (https://github.com/notofonts/noto-cjk), renamed; © 2014-2021 Adobe; changes and command in the README beside it; used by the tests only |
