@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Import;
@@ -11,6 +12,9 @@ public sealed class PoolStoreTests
 {
     private const string Robots = "/robots.txt";
     private const string Exports = "import/exports/";
+
+    /// <summary>Parts that join to the sentence of the first fixture pair; the reading is a placeholder.</summary>
+    private static readonly ReadingPart[] s_readings = [new("あ", "reading placeholder"), new("いう")];
 
     /// <summary>A stored pair whose recording licence is CC BY-ND 4.0 in newer exports leaves the pool.</summary>
     [Fact]
@@ -100,5 +104,76 @@ public sealed class PoolStoreTests
         Assert.Equal([Robots, "/audio/download/9200014"], rig.Server.Requests.Skip(requests).Select(r => r.Path));
         Assert.Equal(1, Assert.Single(result.Events("run_ended")).GetProperty("added").GetInt32());
         Assert.Equal(7, Assert.Single(result.Events("run_ended")).GetProperty("kept").GetInt32());
+    }
+
+    /// <summary>
+    /// A later run keeps the readings of a pair with an equal sentence, while its English is refreshed; a pair without readings
+    /// still has none.
+    /// </summary>
+    [Fact]
+    public async Task Run_EqualSentence_KeepsTheReadingsAsync()
+    {
+        // Arrange
+        using ImportRig rig = await ImportRig.StartAsync();
+        await rig.RunAsync();
+        await AddReadingsAsync(rig);
+        await ReplaceAsync(rig, "eng_sentences.tsv", "Placeholder sentence 1.", "Placeholder sentence 1 refreshed.");
+
+        // Act
+        await rig.RunAsync();
+
+        // Assert
+        PairRecord after = Assert.Single(rig.Pool(), r => r.PairId == 9000001);
+        Assert.Equal("Placeholder sentence 1 refreshed.", after.En);
+        Assert.Equal(s_readings, after.Readings);
+        Assert.All(rig.Pool().Where(r => r.PairId != 9000001), r => Assert.Null(r.Readings));
+    }
+
+    /// <summary>A pair with an equal sentence and another recording, stored in the same run, keeps its readings.</summary>
+    [Fact]
+    public async Task Run_EqualSentenceWithAnotherRecording_KeepsTheReadingsAsync()
+    {
+        // Arrange
+        using ImportRig rig = await ImportRig.StartAsync();
+        await rig.RunAsync();
+        await AddReadingsAsync(rig);
+        await ReplaceAsync(rig, "sentences_with_audio.csv", "9000001\t9200001\t", "9000001\t9200097\t");
+
+        // Act
+        await rig.RunAsync();
+
+        // Assert
+        PairRecord after = Assert.Single(rig.Pool(), r => r.PairId == 9000001);
+        Assert.Equal(9200097, after.AudioId);
+        Assert.Equal(s_readings, after.Readings);
+    }
+
+    /// <summary>A pair whose sentence changed stays in the pool with the new sentence and loses its readings.</summary>
+    [Fact]
+    public async Task Run_SentenceChanged_DropsTheReadingsAsync()
+    {
+        // Arrange
+        using ImportRig rig = await ImportRig.StartAsync();
+        await rig.RunAsync();
+        await AddReadingsAsync(rig);
+        await ReplaceAsync(rig, "jpn_sentences.tsv", "9000001\tjpn\tあいう", "9000001\tjpn\tあいえ");
+
+        // Act
+        await rig.RunAsync();
+
+        // Assert
+        PairRecord after = Assert.Single(rig.Pool(), r => r.PairId == 9000001);
+        Assert.Equal("あいえ", after.Ja);
+        Assert.Null(after.Readings);
+    }
+
+    private static Task AddReadingsAsync(ImportRig rig) =>
+        JsonLines.WriteAllAsync(rig.PoolPath, rig.Pool().Select(r => r.PairId == 9000001 ? r with { Readings = s_readings } : r), TestContext.Current.CancellationToken);
+
+    private static async Task ReplaceAsync(ImportRig rig, string export, string old, string text)
+    {
+        string path = rig.Under(Exports + export);
+        string content = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(path, content.Replace(old, text, StringComparison.Ordinal), TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 }

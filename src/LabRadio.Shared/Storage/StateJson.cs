@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 using LabRadio.Contracts;
@@ -15,6 +16,9 @@ namespace LabRadio.Shared.Storage;
 /// </summary>
 public static class StateJson
 {
+    /// <summary>What each property allows. Asking the runtime takes most of the time of a read, and the answer for a property never changes.</summary>
+    private static readonly ConcurrentDictionary<PropertyInfo, NullabilityInfo> s_nullability = new();
+
     /// <summary>Gets the read options: <see cref="RecordJson.Options"/> with required constructor parameters and nullable annotations respected.</summary>
     public static JsonSerializerOptions Options { get; } = CreateOptions();
 
@@ -22,23 +26,6 @@ public static class StateJson
     /// <param name="value">The record.</param>
     /// <exception cref="JsonException">A member or a collection element is null where its type does not allow null.</exception>
     public static void EnsureComplete(object value)
-    {
-        NullabilityInfoContext context = new();
-        Check(value, context);
-    }
-
-    private static JsonSerializerOptions CreateOptions()
-    {
-        JsonSerializerOptions options = new(RecordJson.Options)
-        {
-            RespectNullableAnnotations = true,
-            RespectRequiredConstructorParameters = true,
-        };
-        options.MakeReadOnly(populateMissingResolver: true);
-        return options;
-    }
-
-    private static void Check(object value, NullabilityInfoContext context)
     {
         if (!IsRecord(value.GetType()))
         {
@@ -52,12 +39,23 @@ public static class StateJson
                 continue;
             }
 
-            NullabilityInfo info = context.Create(property);
-            CheckValue(property.GetValue(value), info, property.Name, context);
+            NullabilityInfo info = s_nullability.GetOrAdd(property, static p => new NullabilityInfoContext().Create(p));
+            CheckValue(property.GetValue(value), info, property.Name);
         }
     }
 
-    private static void CheckValue(object? value, NullabilityInfo info, string name, NullabilityInfoContext context)
+    private static JsonSerializerOptions CreateOptions()
+    {
+        JsonSerializerOptions options = new(RecordJson.Options)
+        {
+            RespectNullableAnnotations = true,
+            RespectRequiredConstructorParameters = true,
+        };
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
+
+    private static void CheckValue(object? value, NullabilityInfo info, string name)
     {
         if (value is null)
         {
@@ -79,7 +77,7 @@ public static class StateJson
             NullabilityInfo? element = info.GenericTypeArguments.Length == 2 ? info.GenericTypeArguments[1] : null;
             foreach (object? item in dictionary.Values)
             {
-                CheckElement(item, element, name, context);
+                CheckElement(item, element, name);
             }
 
             return;
@@ -90,16 +88,16 @@ public static class StateJson
             NullabilityInfo? element = info.ElementType ?? (info.GenericTypeArguments.Length == 1 ? info.GenericTypeArguments[0] : null);
             foreach (object? item in sequence)
             {
-                CheckElement(item, element, name, context);
+                CheckElement(item, element, name);
             }
 
             return;
         }
 
-        Check(value, context);
+        EnsureComplete(value);
     }
 
-    private static void CheckElement(object? item, NullabilityInfo? element, string name, NullabilityInfoContext context)
+    private static void CheckElement(object? item, NullabilityInfo? element, string name)
     {
         if (item is null)
         {
@@ -111,7 +109,7 @@ public static class StateJson
             return;
         }
 
-        Check(item, context);
+        EnsureComplete(item);
     }
 
     /// <summary>Whether a type is one of this solution's records: only those are walked, never framework types.</summary>

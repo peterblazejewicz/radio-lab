@@ -27,8 +27,8 @@ after the check.
 6. `wpctl set-mute <id> 1` and `0` with the id from `wpctl inspect @DEFAULT_AUDIO_SINK@`. Pass: the room speaker is
    muted and back; the output of `inspect` is shorter than the runner's bound (`ProcessRunner.OutputLimit`).
 7. Measure a drawn line with a ruler and set `LabRadio__Display__PixelsPerMillimetre`.
-8. Time one read of a pool with readings with the director's reader, first and repeated. Pass: the first read takes at
-   most 150 ms, which leaves room in the 500 ms of FR-017 beside 250 ms of polling and about 30 ms of drawing.
+8. Time one read of a pool with readings with the director's reader, first and repeated. Pass: a read
+   with warm code takes at most 150 ms, which leaves room in the 500 ms of FR-017 beside 250 ms of polling and about 30 ms of drawing.
 
 A miss in 1 or 2 stops the display part and goes to a decision; the readings and the director part do not depend on
 these two. A miss in 4 or 5 goes to a decision before the loss of a device and the unit file are built, a miss in 6

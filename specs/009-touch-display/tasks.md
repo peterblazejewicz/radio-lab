@@ -68,9 +68,9 @@ from the preparation lead to the sign-off of the daily programme, except T078, w
 **Purpose**: picture and touch without a desktop, before the screen is built. It changes no tracked file, so it has no commit; the
 redacted results go into the exit record (T079).
 
-- [ ] T014 Spike under `spikes/`, untracked: a minimal window on the display project with one Japanese sentence of its own and one button, which logs each touch, ends with 69 on a loss and has a unit of its own, published for `linux-arm64`, self-contained and not single-file; and a timer that reads a pool with readings, written by the spike, with `JsonLines.Read` (quickstart.md §2)
-- [ ] T015 (stop) Quickstart.md §2, steps 1 to 7, on the director board. It starts when the board is free; the operator is then at the display (look, touch, unplug, plug in, ruler). A miss in step 1 or 2 stops T042 to T045 and every later task of the screen and goes to a decision; a miss in step 4 or 5 goes to a decision before T063, T064, T066 and T067, in step 6 before T049 (FR-013, FR-021)
-- [ ] T016 (stop) Quickstart.md §2, step 8, in the same session: the first read of the pool takes at most 150 ms. It starts when the board is free; no hands are needed. A miss goes to a decision before T036 starts (FR-011, FR-017)
+- [X] T014 Spike under `spikes/`, untracked: a minimal window on the display project with one Japanese sentence of its own and one button, which logs each touch, ends with 69 on a loss and has a unit of its own, published for `linux-arm64`, self-contained and not single-file; and a timer that reads a pool with readings, written by the spike, with `JsonLines.Read` (quickstart.md §2)
+- [X] T015 (stop) Quickstart.md §2, steps 1 to 7, on the director board. It starts when the board is free; the operator is then at the display (look, touch, unplug, plug in, ruler). A miss in step 1 or 2 stops T042 to T045 and every later task of the screen and goes to a decision; a miss in step 4 or 5 goes to a decision before T063, T064, T066 and T067, in step 6 before T049 (FR-013, FR-021)
+- [X] T016 (stop) Quickstart.md §2, step 8: a read of the pool with warm code takes at most 150 ms; the first read of a process is recorded. It starts when the board is free; no hands are needed. A miss goes to a decision before T036 starts (FR-011, FR-017)
 
 ---
 
@@ -82,30 +82,30 @@ redacted results go into the exit record (T079).
 
 ### Look at the closed table
 
-- [ ] T081 [US1] Before T019: the judge of the gate record and the local model of FR-005 each look once at the 44 rows of contracts/readings-table.md, each row with an example sentence; the sentences and the answers stay in the state root. A row that one of them doubts is removed or narrowed; a row that FR-004 names goes to a decision first; no reading is added. The contract, with its counts, and the implement report get the result (SC-005) (FR-004)
+- [X] T081 [US1] Before T019: the judge of the gate record and the local model of FR-005 each look once at the 44 rows of contracts/readings-table.md, each row with an example sentence; the sentences and the answers stay in the state root. A row that one of them doubts is removed or narrowed; a row that FR-004 names goes to a decision first; no reading is added. The contract, with its counts, and the implement report get the result (SC-005) (FR-004)
 
 ### Tests first
 
-- [ ] T017 [US1] Set-up: `src/LabRadio.Pairs.Import/Readings/ReadingSettings.cs` with the key constants only; the keys and a fake of the analyser's `ITokenizer` in `tests/LabRadio.Tests/Support/ImportRig.cs`; the route `/v1/models` in `tests/LabRadio.Tests/Fakes/FakeModelServer.cs`. The present tests of both stay green
-- [ ] T018 [P] [US1] SC-004, 16 cases with their expected parts as literals, in a new `tests/LabRadio.Tests/Import/ReadingAlignmentTests.cs`; beside them 𠮟, a kanji outside the basic plane, as one character (research.md R1) (FR-002, FR-003)
-- [ ] T019 [P] [US1] SC-005 in a new `tests/LabRadio.Tests/Import/SentenceWordsTests.cs`: one case per row of contracts/readings-table.md (44 before T081) and 3 words of each class outside the table; 何か月 and 何か国 are no 何 read alone; one case outside each condition of a row, those of T081 too; a number word that the analyser gives whole keeps its reading for the judge. The rows are those that stay after T081 (FR-004)
-- [ ] T020 [P] [US1] SC-006, 8 cases, in a new `tests/LabRadio.Tests/Import/ReadingJudgeTests.cs`. Beside them: a sentence with a space; a sentence that the table alone reads makes no request; an answer that is invalid once and valid the second time; a wrong model name 78; no server 75; a server that refuses the connection after the first sentence: 75, and the records not yet done unchanged; a pool line that does not parse 78, file unchanged (contracts/readings-record.md, contracts/configuration.md) (FR-005, FR-006)
-- [ ] T021 [P] [US1] SC-007: (1), (3) and (5) in `tests/LabRadio.Tests/Contracts/CompatibilityTests.cs`, where (3) gets a log with an `interrupted` record beside the two present logs; (2) by the present `Playout/M1RunningOrderTests.cs` and `M2RunningOrderTests.cs` and a new literal order with an episode; (4) in `tests/LabRadio.Tests/Pairs/PairSelectionTests.cs`, (6) in `tests/LabRadio.Tests/Import/PoolStoreTests.cs` with an equal sentence and an equal sentence with another recording; a changed sentence loses its readings. (FR-007, FR-008)
-- [ ] T022 [P] [US1] Command tests in a new `tests/LabRadio.Tests/Import/ReadingsRunTests.cs`: each key missing and invalid 78 with the key and no value; an unknown argument 78; the pool is written before the log; the literal log record with each reason, `no_reading` for a word with 𠮟 that the analyser does not read too; the notice has the bytes of `COPYING`; 0 clip requests and every other field equal; a second run makes 0 requests; no sentence text on the console (contracts/configuration.md, contracts/readings-record.md) (FR-001, FR-005 to FR-007)
+- [X] T017 [US1] Set-up: `src/LabRadio.Pairs.Import/Readings/ReadingSettings.cs` with the key constants only; the keys and a fake of the analyser's `ITokenizer` in `tests/LabRadio.Tests/Support/ImportRig.cs`; the route `/v1/models` in `tests/LabRadio.Tests/Fakes/FakeModelServer.cs`. The present tests of both stay green
+- [X] T018 [P] [US1] SC-004, 16 cases with their expected parts as literals, in a new `tests/LabRadio.Tests/Import/ReadingAlignmentTests.cs`; beside them 𠮟, a kanji outside the basic plane, as one character (research.md R1) (FR-002, FR-003)
+- [X] T019 [P] [US1] SC-005 in a new `tests/LabRadio.Tests/Import/SentenceWordsTests.cs`: one case per row of contracts/readings-table.md (44 before T081) and 3 words of each class outside the table; 何か月 and 何か国 are no 何 read alone; one case outside each condition of a row, those of T081 too; a number word that the analyser gives whole keeps its reading for the judge, but 十分, 人気, 一月 and 何分 are held back; 月 before あたり, ごと and ぶん is held back. The rows are those that stay after T081 (FR-004)
+- [X] T020 [P] [US1] SC-006, 8 cases, in a new `tests/LabRadio.Tests/Import/ReadingJudgeTests.cs`; the cases that only the command shows are in `ReadingsRunTests.cs`. Beside them: a sentence with a space; a sentence that the table alone reads makes no request; an answer that is invalid once and valid the second time; a wrong model name 78; no server 75; a server that refuses the connection after the first sentence: 75, and the records not yet done unchanged; a pool line that does not parse 78, file unchanged (contracts/readings-record.md, contracts/configuration.md) (FR-005, FR-006)
+- [X] T021 [P] [US1] SC-007: (1), (3) and (5) in `tests/LabRadio.Tests/Contracts/CompatibilityTests.cs`, where (3) gets a log with an `interrupted` record beside the two present logs; (2) by the present `Playout/M1RunningOrderTests.cs` and `M2RunningOrderTests.cs` and a new literal order with an episode; (4) in `tests/LabRadio.Tests/Pairs/PairSelectionTests.cs`, (6) in `tests/LabRadio.Tests/Import/PoolStoreTests.cs` with an equal sentence and an equal sentence with another recording; a changed sentence loses its readings. (FR-007, FR-008)
+- [X] T022 [P] [US1] Command tests in a new `tests/LabRadio.Tests/Import/ReadingsRunTests.cs`: each key missing and invalid 78 with the key and no value; an unknown argument 78; the pool is written before the log; the literal log record with each reason, `no_reading` for a word with 𠮟 that the analyser does not read too; the notice has the bytes of `COPYING`; 0 clip requests and every other field equal; a second run makes 0 requests; no sentence text on the console (contracts/configuration.md, contracts/readings-record.md) (FR-001, FR-005 to FR-007)
 
 ### Implementation
 
-- [ ] T023 [US1] `src/LabRadio.Pairs.Import/Readings/SentenceWords.cs`: the words of a sentence, the two classes and the closed table. T019 passes (contracts/readings-table.md) (FR-003, FR-004)
-- [ ] T024 [P] [US1] `src/LabRadio.Pairs.Import/Readings/ReadingAlignment.cs`. T018 passes (research.md R1) (FR-002, FR-003)
-- [ ] T025 [P] [US1] `src/LabRadio.Pairs.Import/Readings/ReadingJudge.cs`: request, valid answer, rejection, one more try, model check; the time-out on `TimeProvider`, no redirect, no proxy (research.md R3) (FR-005)
-- [ ] T026 [P] [US1] `src/LabRadio.Pairs.Import/Pool/PoolStore.cs` keeps the readings of an equal sentence for one run. T021 passes (research.md R4) (FR-007)
-- [ ] T027 [US1] The checks of `ReadingSettings.cs`, `ReadingsRun.cs` and `ReadingsApp.cs` in `src/LabRadio.Pairs.Import/Readings/`, the record in `ImportLog.cs` with its corrected doc comment, the notice path in `ImportPaths.cs`, the argument in `Program.cs`. Exit 130 exists: `ImportApp.Interrupted`; 75 is new, `ImportApp.RobotsUnreachable` has another meaning. T020 and T022 pass (research.md R4) (FR-001, FR-006, FR-007)
-- [ ] T028 [US1] Pin before the pool run, in the implement report by SHA-256: the sample rule of SC-003, with the rule for a repeat and for fewer than 20 sentences left, and the judge prompt (quickstart.md §3, step 5)
-- [ ] T029 [US1] SC-002: quickstart.md §3, steps 1 to 4 and 6, on a copy of the import state root with the live model on the workstation. (FR-001 to FR-007)
-- [ ] T030 [US1] SC-003: quickstart.md §3, step 5: 20 sentences with a shown reading, judged as in the gate record; at most 2 wrong, and 0 of the 9 known mistakes shown. After the pass, step 7: pool, notice and log go back into the import state root. A fault in table or alignment is fixed here with a test that holds the word and its context, raises `versions.rules`, and T029 and T030 run again; a table row is only removed or narrowed, and a row that FR-004 names goes to a decision first (FR-004, FR-005)
-- [ ] T031 [US1] Delivery gate of US1 (as T011)
-- [ ] T032 [US1] Review gate of US1 (as T012)
-- [ ] T033 [US1] Commit of US1 (as T013)
+- [X] T023 [US1] `src/LabRadio.Pairs.Import/Readings/SentenceWords.cs`: the words of a sentence, the two classes and the closed table. T019 passes (contracts/readings-table.md) (FR-003, FR-004)
+- [X] T024 [P] [US1] `src/LabRadio.Pairs.Import/Readings/ReadingAlignment.cs`. T018 passes (research.md R1) (FR-002, FR-003)
+- [X] T025 [P] [US1] `src/LabRadio.Pairs.Import/Readings/ReadingJudge.cs`: request, valid answer, rejection, one more try, model check; the time-out on `TimeProvider`, no redirect, no proxy (research.md R3) (FR-005)
+- [X] T026 [P] [US1] `src/LabRadio.Pairs.Import/Pool/PoolStore.cs` keeps the readings of an equal sentence for one run. T021 passes (research.md R4) (FR-007)
+- [X] T027 [US1] The checks of `ReadingSettings.cs`, `ReadingsRun.cs` and `ReadingsApp.cs` in `src/LabRadio.Pairs.Import/Readings/`, the record in `ImportLog.cs` with its corrected doc comment, the notice path in `ImportPaths.cs`, the argument in `Program.cs`. Exit 130 exists: `ImportApp.Interrupted`; 75 is new, `ImportApp.RobotsUnreachable` has another meaning. T020 and T022 pass (research.md R4) (FR-001, FR-006, FR-007)
+- [X] T028 [US1] Pin before the pool run, in the implement report by SHA-256: the sample rule of SC-003, with the rule for a repeat and for fewer than 20 sentences left, and the judge prompt (quickstart.md §3, step 5)
+- [X] T029 [US1] SC-002: quickstart.md §3, steps 1 to 4 and 6, on a copy of the import state root with the live model on the workstation. (FR-001 to FR-007)
+- [X] T030 [US1] SC-003: quickstart.md §3, step 5: 20 sentences with a shown reading, judged as in the gate record; at most 2 wrong, and 0 of the 9 known mistakes shown. After the pass, step 7: pool, notice and log go back into the import state root. A fault in table or alignment is fixed here with a test that holds the word and its context, raises `versions.rules`, and T029 and T030 run again; a table row is only removed or narrowed, and a row that FR-004 names goes to a decision first (FR-004, FR-005)
+- [X] T031 [US1] Delivery gate of US1 (as T011)
+- [X] T032 [US1] Review gate of US1 (as T012)
+- [X] T033 [US1] Commit of US1 (as T013)
 
 **Checkpoint**: the pool has its readings; the radio does not read them yet.
 
@@ -121,9 +121,9 @@ redacted results go into the exit record (T079).
 
 - [ ] T034 [US2] SC-009, cases (1) to (8) and (11), in a new `tests/LabRadio.Tests/Playout/PlayoutCueTests.cs`: the cue of `PlayoutService` is read while the player holds; its start time is the `at` of the `started` record (data-model.md "Cue") (FR-012)
 - [ ] T035 [US2] `RecordStartedAsync` in `src/LabRadio.Director.Host/Playout/AsRunLog.cs` returns its time; new `PlayoutCue.cs`; `PlayoutService.cs` sets, ends and clears the cue; `PlayoutService.State` does not change. T034 passes (research.md R6; data-model.md `PlayoutCue.Ended`) (FR-009, FR-012)
-- [ ] T036 [P] [US2] New `tests/LabRadio.Tests/Display/DisplayStateTests.cs`, literal bodies of `GET /control/display`: SC-010 (1) to (9) and (15) to (17); SC-009 (9), the first request in the middle of an entry; SC-008 for the state route, 3 of 9; a failure gives 500, no body and one error line with the type. The pool is read once per cue, also when it is missing and with requests at once; parts that do not join give no readings (contracts/display-routes.md) (FR-007, FR-009 to FR-011, FR-014)
+- [ ] T036 [P] [US2] New `tests/LabRadio.Tests/Display/DisplayStateTests.cs`, literal bodies of `GET /control/display`: SC-010 (1) to (9) and (15) to (17); SC-009 (9), the first request in the middle of an entry; SC-008 for the state route, 3 of 9; a failure gives 500, no body and one error line with the type. The pool is read once per cue, also when it is missing and with requests at once; parts that do not join give no readings; the start of the host calls `Find` once, and a missing pool or a read that takes long does not hold the start (contracts/display-routes.md; research.md R6) (FR-007, FR-009 to FR-011, FR-014)
 - [ ] T037 [P] [US2] New `tests/LabRadio.Tests/Display/NextStartTests.cs`: SC-010 (10) to (13) and (18); the next start on a day of a clock change; a development run does not count (data-model.md "Display state") (FR-016)
-- [ ] T038 [US2] `Find` in `src/LabRadio.Director.Host/Pairs/PairPool.cs`; the property for `can_mute` in `Playout/MuteControl.cs`, used by `MuteAsync` too; the state and its route in a new folder `src/LabRadio.Director.Host/Display/`, mapped in `DirectorApp.cs` with the token, then loopback by `DevelopmentTrigger.IsFromLoopback`. T036 and T037 pass (research.md R6, R7; data-model.md `DisplayState.CanMute`, `DisplayState.NextStartAt`, `DisplayState.Cue`, `DisplayState.Entry`, `DisplayEntry.Text`, `DisplayEntry.Japanese`, `DisplayEntry.English`, `DisplayEntry.Credit`) (FR-009 to FR-011, FR-016)
+- [ ] T038 [US2] `Find` in `src/LabRadio.Director.Host/Pairs/PairPool.cs`, called once in the background at the start of the host; the property for `can_mute` in `Playout/MuteControl.cs`, used by `MuteAsync` too; the state and its route in a new folder `src/LabRadio.Director.Host/Display/`, mapped in `DirectorApp.cs` with the token, then loopback by `DevelopmentTrigger.IsFromLoopback`. T036 and T037 pass (research.md R6, R7; data-model.md `DisplayState.CanMute`, `DisplayState.NextStartAt`, `DisplayState.Cue`, `DisplayState.Entry`, `DisplayEntry.Text`, `DisplayEntry.Japanese`, `DisplayEntry.English`, `DisplayEntry.Credit`) (FR-009 to FR-011, FR-016)
 
 ### Tests and code of the display
 
@@ -234,7 +234,7 @@ It needs the committed build of T076 and follows the convergence and the review 
 | FR-014 (pair on the screen) | T036, T040 to T042, T044, T045, T078 |
 | FR-015 (other entries, whole text) | T040 to T044 |
 | FR-016 (idle, lost connection) | T037 to T041, T045, T054 |
-| FR-017 (500 ms, drawn line) | T016, T042, T045, T078 |
+| FR-017 (500 ms, drawn line) | T016, T036, T038, T042, T045, T078 |
 | FR-018 (button) | T051, T053 to T056, T078 |
 | FR-019 (touch, message) | T051, T054, T056, T078 |
 | FR-020 (sizes, contrast) | T042, T044, T045, T055, T056 |
@@ -287,6 +287,7 @@ SC-001 (readings gate) passed at entry.
 | invalid once; wrong model; no server; server lost in the run; bad pool line | T020 |
 | a changed sentence in the normal import | T021 |
 | one pool read per cue; parts that do not join | T036 |
+| the pool read at the start of the host | T036 |
 | clock change; development run | T037 |
 | 2,000 and 600 characters | T043 |
 | the forms of `inspect` | T049 |

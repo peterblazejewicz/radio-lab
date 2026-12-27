@@ -38,7 +38,7 @@ within 1 s.
 request can delay playout; `dotnet test` with no board, display, audio device or live model; no real-time limit decides
 a test.
 
-**Scale/Scope**: 1,251 pairs (Internal lab measurement), 44 table rows, 3 routes, 6 display settings, one display. M8
+**Scale/Scope**: 1,251 pairs (Internal lab measurement), 42 table rows, 3 routes, 6 display settings, one display. M8
 budget 3 sessions (range 2–3, lab-radio §8). M8 is the stretch milestone; a useful stop is after User Story 2.
 
 ## Decided points
@@ -47,13 +47,13 @@ Points that the plan left open, decided 2026-12-27 (specification, "Clarificatio
 
 | Point | Decision | Effect on the plan |
 |---|---|---|
-| Number word given whole (FR-004) | an ordinary word; the judge sees it | no rule that finds such words |
+| Number word given whole (FR-004) | an ordinary word; the judge sees it, except 十分, 一月 and 何分 | a list of four words, 人気 with them; no rule that finds such words |
 | Log of a failed sink check (FR-026) | a warning line before the error line of M4 | only `PwPlayPlayer` changes; the result type stays |
 | 500 ms while the display is away (FR-017, SC-014) | not counted | the exit check leaves out and lists the entries that start during its stop and its replug |
 | Text that does not fit at the least size (FR-015) | cut at its end with "…" | in the one text control; no limit at the director |
 | Refusal, error status, unreadable reply (FR-016) | no answer | one path in the client; the reason is logged once per loss |
 | Outcome that changes nothing (FR-019) | the reported state, no message | no more text |
-| Look at the 44 rows before the pool run (SC-005) | once, by two models: the judge of the gate record and the local model of FR-005 | a task before the tests of the table; a doubted row is removed or narrowed, and a row that FR-004 names goes to a decision first |
+| Look at the rows before the pool run (SC-005): 44 then, 42 after it | once, by two models: the judge of the gate record and the local model of FR-005 | a task before the tests of the table; a doubted row is removed or narrowed, and a row that FR-004 names goes to a decision first |
 
 ## Constitution Check
 
@@ -206,6 +206,7 @@ They go beside the present cases; the sums do not change.
 | an answer that is invalid once and valid the second time; a wrong model name 78; no server 75; a server lost in the run 75; a pool line that does not parse 78, file unchanged | SC-006 |
 | a changed sentence loses its readings in the normal import | SC-007 (6) |
 | the pool is read once per cue, also when it is missing and with requests at once; parts that do not join give no readings | SC-010 |
+| the host reads the pool once in the background when it starts; the start does not wait for it | FR-017 |
 | the next start on a day of a clock change; a development run does not count | SC-010 |
 | a 2,000-character text is whole in the reply and cut at its end with "…" on the screen; a 600-character text is whole on the screen; no cut inside a part with a reading (R11) | SC-010 (14) |
 | `inspect` with exit code, without a node name, without an id, that does not start, that hangs; a sink whose name begins with that of playout | SC-011 (18) |
@@ -220,6 +221,7 @@ They go beside the present cases; the sums do not change.
 | `Playout/PwPlayPlayerTests.SetSinkMuteAsync_EachValue_StartsWpctlOnTheDefaultSinkAsync` (2 cases) | the command names the checked id, not the alias; the `inspect` before it is expected too | FR-026 |
 | `Playout/MuteToolTests`: `Mute_DuringAnEntry_MutesTheSinkAndLeavesThePlayerRunningAsync`, `Unmute_DuringAnEntry_UnmutesTheSinkAndTheEntryEndsNormallyAsync`, `Mute_FileWriteFails_RepliesStateNotSavedWithTheStateAsync` | the same argument | FR-026 |
 | `Programme/ResumeTests.PrepareScheduledAsync_RefusedWithMuteOn_EndsMuteAsync` (3 cases) | the same argument | FR-026 |
+| `Director/DirectorStartTests.AddDirector_ProductionRegistration_StartsCleanUpBeforeEveryStateWriterAsync` | the list of hosted services has the read of the pool at the start, after `PlayoutService`; it writes nothing, and the order that the test guards stays | FR-017 |
 
 Set-up only, same expectation:
 
@@ -267,6 +269,8 @@ SC-001 passed at entry.
 - **A judge that rejects right readings** makes the display poorer, not wrong. The gate saw 0 of 40 (Internal lab measurement).
 - **A row of the table with an exception that nobody knew** teaches a wrong reading, and the judge does not see it. Two
   models look at each row before the pool run (SC-005), and SC-003 samples shown readings of both sources.
+- **A cue in the first moments of a process** can meet the slow first read of the pool: about 550 ms (**Inferred**), above
+  the 500 ms of FR-017. The director reads the pool once when it starts, and a programme starts long after that.
 - **The pool is a file copied by hand.** Display and director stay right with an old one: no readings.
 - **The rollback** to the M7 build needs no change of the pool.
 - **A very long text** loses its end on the screen (FR-015); the voice speaks all of it.

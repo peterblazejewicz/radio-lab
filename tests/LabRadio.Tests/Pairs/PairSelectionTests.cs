@@ -4,7 +4,10 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.Pairs;
 
@@ -145,6 +148,44 @@ public sealed class PairSelectionTests
         Assert.Equal(Enumerable.Range(1, 20), lengths.Order());
         Assert.Equal(0, fiveShortest);
     }
+
+    /// <summary>
+    /// The choice does not depend on readings: with none, with readings, and with parts that do not join to the sentence, every
+    /// pair of the pool stays a candidate and the same programme id gives the same pairs.
+    /// </summary>
+    [Fact]
+    public async Task Choose_PoolWithAndWithoutReadings_ChoosesTheSamePairsAsync()
+    {
+        // Arrange
+        string stateRoot = Directory.CreateTempSubdirectory("labradio-choice-").FullName;
+        try
+        {
+            IReadOnlyList<PairRecord> without = await PairPoolSeed.WriteAsync(stateRoot, [.. s_lengths.Select((length, i) => (9000001L + i, length))]);
+            PairPool pool = new(new StateRootPaths(stateRoot), NullLogger<PairPool>.Instance);
+            string path = new StateRootPaths(stateRoot).PairPool;
+
+            // Act
+            IReadOnlyList<PairRecord> before = Choose(pool);
+            await JsonLines.WriteAllAsync(path, without.Select((r, i) => i % 2 == 0 ? r with { Readings = [new ReadingPart(r.Ja, "reading placeholder")] } : r), TestContext.Current.CancellationToken);
+            IReadOnlyList<PairRecord> after = Choose(pool);
+            await JsonLines.WriteAllAsync(path, without.Select(r => r with { Readings = [new ReadingPart("another text")] }), TestContext.Current.CancellationToken);
+            IReadOnlyList<PairRecord> notJoined = Choose(pool);
+
+            // Assert
+            long[] expected = [9000011, 9000002, 9000008, 9000004, 9000005];
+            Assert.Equal(expected, before.Select(p => p.PairId));
+            Assert.Equal(expected, after.Select(p => p.PairId));
+            Assert.Contains(after, p => p.Readings is not null);
+            Assert.Contains(after, p => p.Readings is null);
+            Assert.Equal(expected, notJoined.Select(p => p.PairId));
+        }
+        finally
+        {
+            Directory.Delete(stateRoot, recursive: true);
+        }
+    }
+
+    private static IReadOnlyList<PairRecord> Choose(PairPool pool) => PairSelection.Choose(ProgrammeId, pool.Read().Candidates, new Dictionary<string, int>());
 
     private static PairRecord Pair(long pairId, int jaLength) => PairPoolSeed.Record(pairId, jaLength, new string('a', 64), 2);
 }

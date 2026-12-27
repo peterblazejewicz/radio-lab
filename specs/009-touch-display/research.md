@@ -14,8 +14,8 @@ the check). Counts, times and sizes from a run are Internal lab measurements, on
   Neighbouring parts without a reading are joined.
 - **Reason**: the analyser drops spaces, so its surfaces joined are not always the sentence. With one form per sentence
   an equal result is an equal list.
-- **Run** over the pool (1,251 pairs, 1,192 with a kanji, 2,264 words with a kanji): 2,078 readings of the analyser and
-  171 of the table align, 15 words are held back, 0 `not_aligned`, 0 `no_reading`; every join is the sentence.
+- **Run** over the pool (1,251 pairs, 1,192 with a kanji, 2,264 words with a kanji): 2,077 readings of the analyser and
+  166 of the table align, 21 words are held back, 0 `not_aligned`, 0 `no_reading`; every join is the sentence.
 - **Alternatives**: a reading per kanji (new data and licence); at least one kana per kanji as a further rule (it would
   solve 飲み水, but FR-003 gives no reading when there is more than one way).
 - **Kanji outside the basic plane**: the kanji test works on whole characters (`Rune`), not on UTF-16 units, so such a
@@ -23,20 +23,22 @@ the check). Counts, times and sizes from a run are Internal lab measurements, on
 
 ## R2. The closed table (FR-004)
 
-- **Decision**: 44 rows, in [contracts/readings-table.md](contracts/readings-table.md). A word of the two classes
-  without a row is `held_back`.
+- **Decision**: 42 rows, in [contracts/readings-table.md](contracts/readings-table.md). A word of the two classes
+  without a row is `held_back`. So are four whole words with two common readings: in sentences written for a check
+  the judge found 3 of 15 wrong readings of 十分, 人気 and 一月 (**Run**, Internal lab measurement); 何分 is the same case,
+  not measured.
 - **Reason**: rows exist only for what the pool has and what has one reading in the named context.
 - **Run**: of the 9 mistakes of the gate record, 7 are replaced by a row and 2 are rejected by the judge: 0 of 9 are
   shown.
 - **Decision** (2026-12-27): a number word that the analyser gives whole is an ordinary word for the analyser and the
-  judge; the counts of R1 are made this way.
+  judge, except the four above; the counts of R1 are made this way.
 - **Check**: two models look at each row once before the run over the pool; a doubted row is removed or
   narrowed.
 
 ## R3. Order and judge (FR-005)
 
 - **Decision**: analyser, table, alignment, judge. The judge lists only aligned readings of the analyser. A reading of
-  the table stands in the sentence but is not listed. A sentence with none listed makes no request (79 of the pool).
+  the table stands in the sentence but is not listed. A sentence with none listed makes no request (80 of the pool).
 - **Run**, on 37 sentences with a table or held-back word: not listed, both known mistakes found; listed, one of two.
 - **Request**: the one of the gate record: `POST /v1/chat/completions`, `response_format` with a JSON schema,
   temperature 0, seed 1, `max_tokens` 700, thinking off, the same prompt (SHA-256
@@ -103,11 +105,19 @@ the check). Counts, times and sizes from a run are Internal lab measurements, on
   `PlayoutService.State` goes to idle in a gap and `status` reads it, so it stays as it is.
 - **Run**: on a copy with this change no present test fails for it; each entry's cue has the time of its record; after a
   resume in a phrase the cue goes from null to that phrase.
-- **Pool read**: a new `PairPool.Find`, written as `PairPool.EnglishOf`, on the thread of the request, once per cue;
-  30–66 ms, with readings 75–94 ms (**Run**; **Board check** for the board: quickstart §2 (8)). It is part of the 500 ms of FR-017.
+- **Pool read**: a new `PairPool.Find`, written as `PairPool.EnglishOf`, on the thread of the request, once per cue. It
+  is part of the 500 ms of FR-017. On the board, 1,251 records with readings (**Run**, Internal lab measurement): with
+  warm code a median of 76–82 ms and at most 106 ms; the first read of a process 264–271 ms, because its code is not
+  compiled yet. The time grows with the pool: at about 1,800 records a warm read reaches 150 ms (**Inferred**).
+- **First read**: the director calls `Find` once in the background when it starts, so that no request meets the slow
+  read. It does not delay the start and logs nothing. A cue in the first moments of a process can still meet it.
+- **Null check of a record**: `StateJson.EnsureComplete` keeps, per property, whether it may be null, because each part of
+  each reading passes this check when the pool is read. What it accepts does not change.
 - **Next start**: the as-run log is read again only when its length or the day changed; it is append-only.
 - **Alternatives**: the cue from the as-run log (a file read four times a second); a push (the specification sets
-  polling); the pool read by playout (puts a failure into its path).
+  polling); the pool read by playout (puts a failure into its path); the first slow read as an exception to FR-017; code
+  compiled before the publish (not measured on the board); the records kept in memory (the next step when the pool
+  grows).
 
 ## R7. Trust, load, log and trace of the routes (FR-010, FR-022, FR-024)
 
@@ -151,13 +161,17 @@ the check). Counts, times and sizes from a run are Internal lab measurements, on
   still `connected`, and the link still points at the same device. Else one error line and exit 69. Two more triggers: a
   frame that is not `Rendered` within 5 s, and an error of the library while drawing.
 - **Reason** (**Run**): without its device the input thread of the library spins at a full core and the program goes on.
-  A lost screen may give the library no error at all (**Read**, **Board check**).
-- **Exit**: `_exit` of the C library, because the render thread can wait inside the graphics driver and the normal exit
-  runs the exit handlers of native libraries. `Environment.Exit` ended the process in a run without a graphics driver;
-  the board check decides, and the simpler one stays when it does not hang.
+  A lost screen may give the library no error at all (**Read**). **Board check**: the look each second saw the loss, after
+  at most 0.9 s, before any other trigger.
+- **Exit**: `Environment.Exit`. The doubt was that the render thread can wait inside the graphics driver. **Board check**:
+  no hang in one loss of the display and ten restarts for each of `Environment.Exit` and `_exit` of the C library, so the
+  simpler one stays.
+- **First start after a plug-in** (**Board check**): it failed 3 of 3 times, because the driver refused the first frame;
+  the start 5 s later worked each time. So a failed start of the output ends with 69 too, and the restart of the unit
+  covers it.
 - **Unit**: a user unit like that of the director, with `Restart=on-failure`, `RestartSec=5`,
   `RestartPreventExitStatus=78`, `SuccessExitStatus=143`, its own environment file, and no order after the director. At
-  5 s between starts the default start limit is not reached (**Inferred**).
+  5 s between starts the default start limit is not reached (**Board check**: 21 starts in a row).
 - **Alternatives**: a card number or the first card (moves); reopening the output in the process (no public way); a udev
   rule (needs root).
 
@@ -236,12 +250,12 @@ the check). Counts, times and sizes from a run are Internal lab measurements, on
 
 | Assumption | Verified by |
 |---|---|
-| A picture with Japanese forms, and touch at the right place, without a desktop on the director board | early board check, quickstart §2 (1), (2) |
-| The program at rest takes little CPU on the board | quickstart §2 (3) |
-| An unplugged screen shows as not `connected`, and the exit does not hang | quickstart §2 (4) |
-| Picture and touch are back within 60 s; the output's driver name and the device link stay the same; the start limit is not reached | quickstart §2 (5), SC-014 |
-| `wpctl set-mute` takes an id; the output of `inspect` fits the limit | quickstart §2 (6) |
-| One pool read with readings takes at most 150 ms on the board | quickstart §2 (8) |
+| A picture with Japanese forms, and touch at the right place, without a desktop on the director board | early board check, quickstart §2 (1), (2): met |
+| The program at rest takes little CPU on the board | quickstart §2 (3): 0.23 % of one core |
+| An unplugged screen shows as not `connected`, and the exit does not hang | quickstart §2 (4): met |
+| Picture and touch are back within 60 s; the output's driver name and the device link stay the same; the start limit is not reached | quickstart §2 (5): met, back within 20 s, 2 of 2; SC-014 |
+| `wpctl set-mute` takes an id; the output of `inspect` fits the limit | quickstart §2 (6): met |
+| One pool read with readings and warm code takes at most 150 ms on the board | quickstart §2 (8): met, at most 106 ms |
 | Pool read, drawing and polling stay under 500 ms on the board | SC-014 |
 | The default sink is that of playout after a replug and a reboot | SC-014 |
 | The real analyser gives the fields that the table expects, as in the run | the readings run, SC-003 |

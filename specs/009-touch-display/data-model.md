@@ -29,7 +29,7 @@ sentence --analyser--> words --table--> words with a reading, a table reading or
 |---|---|---|
 | analyser, reading aligned | shown | yes |
 | a row of the table | shown | no; stands with its reading in the sentence |
-| the two classes, no row | `held_back` | no |
+| the two classes, no row; or 十分, 人気, 一月, 何分 as one word | `held_back` | no |
 | analyser, reading not kana or none | `no_reading` | no |
 | reading does not match in exactly one way | `not_aligned` | no |
 
@@ -92,13 +92,13 @@ A pure function gives the screen. The first match wins:
 |---|---|
 | a request had no answer, and the last answer is at least the time-out ago | "No connection to the radio"; no entry, no button, no message |
 | no state yet | empty and dark |
-| `on_air` | entry, credit, button; message for 5 s |
+| `on_air` | entry, credit; button when `CanMute` or `Muted`; message for 5 s |
 | `idle` | station name (one constant in `LabRadio.Shared`, which the LAN page uses too), "Next programme: 2026-12-16 07:00 UTC"; button when `CanMute` or `Muted`; message for 5 s |
 
 - "No answer" to a request for the state is a refused connection, a time-out, a status other than 200 or a body that
   cannot be read. The reason is logged once per loss. A reply to a touch does not count for the time since the last
   answer.
-- The button says `Mute` or `Unmute` after the last reported `Muted`. While a touch is under way it takes no other.
+- The button says `Mute` or `Unmute` after the last reported `Muted`. The message is "That did not work". While a touch is under way it takes no other.
 - An equal state changes no control, so no frame is drawn.
 - A text that does not fit at the least size is cut at its end with "…", never inside a part with a reading.
 

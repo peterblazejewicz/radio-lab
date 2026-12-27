@@ -23,7 +23,9 @@ Files of the import state root. They are never committed. Values below are inven
 | list | done; a sentence in kana only, or with no certain reading, is one part without a reading |
 
 An empty list is never written. Who reads the field checks the join first; when it fails, the sentence counts as one
-without readings, and the pair stays a candidate. A pool of M2 to M7 is read as before; the M7 build ignores the field.
+without readings, and the pair stays a candidate. A field of another shape (a part without `text`, a null part, not a
+list) is a line that does not parse, as for every other field: the readers skip and count it, and the command
+`readings` ends with 78 before a write. A pool of M2 to M7 is read as before; the M7 build ignores the field.
 
 ## `import/import-log.jsonl`: record `readings`
 
@@ -47,7 +49,7 @@ One per finished sentence, after the pool write.
 | Reason | When |
 |---|---|
 | `no_reading` | the analyser gives none, or one that is not kana |
-| `held_back` | a word of the two classes with no row in the [table](readings-table.md) |
+| `held_back` | a word of the two classes with no row in the [table](readings-table.md), or one of its whole words without a reading |
 | `not_aligned` | the kana of the word match the reading in no way, or in more than one |
 | `judged_wrong` | the judge marks the word `wrong` and names another reading |
 | `not_judged` | no valid answer to two requests (a refused connection ends the run instead); stands for every kanji word of the sentence |

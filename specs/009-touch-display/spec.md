@@ -82,7 +82,10 @@ change on the GPU board; a MAF version change; non-stop radio; suspected defects
   shows after the time-out, and the display logs the reason.
 - Q: What does a touch show whose outcome changes nothing? → A: the state that the director reports, no message.
 - Q: Is a number word that the analyser gives as one word a number with a counter? → A: no; it is an ordinary word, and
-  the judge checks its reading.
+  the judge checks its reading; the exceptions are in the next answer.
+- Q: What of a word with two common readings that the judge does not tell apart? → A: 十分, 人気, 一月 and 何分 get no
+  reading until a dictionary settles them.
+- Q: Is 月 after a digit always がつ? → A: no; before あたり, ごと, ぶん and similar words it gets no reading.
 - Q: How does the log tell a wrong default sink from a failed command? → A: by one warning line more, before the error
   line of M4.
 - Q: Does anything check the rows of the closed table before the run over the pool? → A: yes; two models look at each
@@ -229,11 +232,12 @@ Readings at import:
   one part with one reading, also when the analyser gives them as two words.
 - **FR-004**: Code MUST handle the two classes that the analyser gets wrong as a rule (gate record, section 3): the word
   何 read alone, and a number with a counter. A closed table MUST give the readings that are certain, among them 月 after
-  a digit, 何 as なん before です and の and as なに before を, が, か and も, and, only for the counters and in the contexts that
+  a digit (not before a word such as あたり, where it can be ひとつき), 何 as なん before です and の and as なに before を, が, か and も, and, only for the counters and in the contexts that
   the table names, 一人, 二人 and 何 before a counter; the plan lists the table, and a row with a known exception is not in
   it. A reading of the analyser for any other word of the two classes MUST NOT be used: the word gets no reading, reason
-  `held_back`. A number word that the analyser gives as one word (十分, 一つ) is in neither class: it is judged as an
-  ordinary word (FR-005).
+  `held_back`. The words 十分, 人気, 一月 and 何分 have two common readings that the judge does not tell apart: each gets
+  no reading, reason `held_back`, when the analyser gives it as one word; split, the table has no row for it either. Any other number word that the analyser
+  gives as one word (一つ) is in neither class: it is judged as an ordinary word (FR-005).
 - **FR-005**: A local model on the workstation, chosen by settings, MUST judge each sentence that has a reading from the
   analyser. A word is rejected when the model marks it wrong and names another reading than the given one; it then has
   no reading, reason `judged_wrong`. The reading that the model names MUST NOT be used. A word without a reading from
@@ -254,7 +258,8 @@ Records:
 
 - **FR-008**: The readings MUST be an optional field of `PairRecord`. A pool, a running order and an as-run log of M2 to
   M7 MUST stay readable, a pool with readings MUST stay readable for the M7 build, and the choice of pairs MUST NOT
-  depend on readings. The running order and the as-run log MUST NOT change.
+  depend on readings; a line of the pool that does not parse is skipped, as before, also when its readings are the
+  reason. The running order and the as-run log MUST NOT change.
 
 Cue and display routes:
 
@@ -373,7 +378,7 @@ Changes to earlier requirements:
   punctuation and Latin letters: 16 of 16.
 - **SC-005**: pass (rules), each with its own test: every row of the closed table of FR-004 gives its reading, and 3
   words of each class that are not in the table get none; a number word that the analyser gives as one word keeps its
-  reading for the judge. Before the run over the pool, two models have each looked at every row once with an example
+  reading for the judge, but the four words that FR-004 names get none. Before the run over the pool, two models have each looked at every row once with an example
   sentence, and each row that one of them doubts is removed or narrowed; a row that FR-004 names goes to a decision
   first.
 - **SC-006**: pass (judge), with a fake model: (1) accepted; (2) wrong with another reading; (3) wrong with the same
