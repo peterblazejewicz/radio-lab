@@ -341,12 +341,16 @@ public sealed class DeviceLossTests : IDisposable
     private Task<int> RunAsync(Func<DisplaySettings, string, Action<string>, int> draw) => Task.Run(() =>
         DisplayProgram.Run(DisplaySettingsTests.Configuration(DisplaySettingsTests.ValidValues()), this._root, this._log.CreateLogger("display"), this._time, draw));
 
-    /// <summary>Runs the program with the screen in memory; its drawing ends with 0 after the body.</summary>
+    /// <summary>
+    /// Runs the program with the screen in memory; its drawing ends with 0 after the body. The program does not wait for the drawing after a
+    /// failure, so this method does: what the body wrote is complete when it returns.
+    /// </summary>
     private async Task<int> RunOnScreenAsync(Action<DisplayWindow> body)
     {
         using DirectorClientRig rig = new();
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        return await this.RunAsync((_, _, fail) =>
+        TaskCompletionSource<Task<int>> drawing = new();
+        int exitCode = await this.RunAsync((_, _, fail) =>
         {
             Task<int> drawn = HeadlessScreen.RunAsync(
                 pixelsPerMillimetre: 4,
@@ -358,9 +362,12 @@ public sealed class DeviceLossTests : IDisposable
                 },
                 this._log.CreateLogger("display"),
                 this._time);
+            drawing.SetResult(drawn);
             drawn.Wait(cancellationToken);
             return drawn.Result;
         }).ConfigureAwait(false);
+        await (await drawing.Task.WaitAsync(cancellationToken).ConfigureAwait(false)).WaitAsync(cancellationToken).ConfigureAwait(false);
+        return exitCode;
     }
 
     private Task<string> WaitForLossAsync(CancellationToken cancellationToken)
