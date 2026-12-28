@@ -8,54 +8,38 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Source;
 
 /// <summary>
-/// One <see cref="FetchEtiquette"/> per lower-case host of the feed list: every feed host and every enclosure host. A host that
-/// serves a feed and enclosures has one provider, so one request gate, one state file and one daily cap.
+/// One <see cref="FetchEtiquette"/> per lower-case host, made when the host is first asked for. The feeds and the enclosures of a host
+/// share its provider, so one request gate, one state file and one daily cap.
 /// </summary>
-internal sealed class FetchEtiquetteRegistry : IDisposable
+/// <param name="feeds">The feed list.</param>
+/// <param name="httpFactory">The factory of the named feed client.</param>
+/// <param name="store">The per-host fetch state.</param>
+/// <param name="settings">The feed settings.</param>
+/// <param name="time">The clock of every rule.</param>
+/// <param name="random">The source of the jitter.</param>
+/// <param name="logger">The logger of the providers.</param>
+internal sealed class FetchEtiquetteRegistry(IOptions<FeedListSettings> feeds, IHttpClientFactory httpFactory, FetchStateStore store, IOptions<FeedSettings> settings, TimeProvider time, Random random, ILogger<FetchEtiquette> logger) : IDisposable
 {
+    /// <summary>The providers by host; guarded by its own lock.</summary>
     private readonly Dictionary<string, FetchEtiquette> _providers = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, TimeSpan> _backoffStarts = new(StringComparer.Ordinal);
-    private readonly TimeProvider _time;
 
-    /// <summary>Initializes a new instance of the <see cref="FetchEtiquetteRegistry"/> class.</summary>
-    /// <param name="feeds">The feed list.</param>
-    /// <param name="httpFactory">The factory of the named feed client.</param>
-    /// <param name="store">The per-host fetch state.</param>
-    /// <param name="settings">The feed settings.</param>
-    /// <param name="time">The clock of every rule.</param>
-    /// <param name="random">The source of the jitter.</param>
-    /// <param name="logger">The logger of the providers.</param>
-    public FetchEtiquetteRegistry(IOptions<FeedListSettings> feeds, IHttpClientFactory httpFactory, FetchStateStore store, IOptions<FeedSettings> settings, TimeProvider time, Random random, ILogger<FetchEtiquette> logger)
-    {
-        this._time = time;
-        foreach (FeedDefinition feed in feeds.Value.Feeds)
-        {
-            this._backoffStarts[feed.Url.Host] = feed.Interval ?? FeedDefinition.PodcastInterval;
-        }
-
-        foreach (string host in feeds.Value.Feeds.SelectMany(feed => feed.EnclosureHosts))
-        {
-            this._backoffStarts.TryAdd(host, FetchEtiquette.EnclosureBackoffStart);
-        }
-
-        foreach (string host in this._backoffStarts.Keys)
-        {
-            this._providers[host] = new FetchEtiquette(httpFactory, store, settings, time, random, logger);
-        }
-    }
-
-    /// <summary>Returns the provider of a configured host.</summary>
+    /// <summary>Returns the provider of a host: always the same one, made at the first call.</summary>
     /// <param name="host">The host, lower case.</param>
     /// <returns>The provider.</returns>
-    public FetchEtiquette For(string host) => this._providers[host];
+    public FetchEtiquette For(string host)
+    {
+        lock (this._providers)
+        {
+            if (!this._providers.TryGetValue(host, out FetchEtiquette? provider))
+            {
+                TimeSpan? shortestInterval = feeds.Value.Feeds.Where(f => f.Url.Host == host).Min(f => (TimeSpan?)(f.Interval ?? FeedDefinition.PodcastInterval));
+                provider = new FetchEtiquette(httpFactory, store, settings, time, random, logger, shortestInterval);
+                this._providers[host] = provider;
+            }
 
-    /// <summary>
-    /// Returns where the doubled backoff of a configured host starts and resets: the interval of the feed on the host, one programme
-    /// day for the podcast feed, or <see cref="FetchEtiquette.EnclosureBackoffStart"/> on a host that serves only enclosures.
-    /// </summary>
-    /// <param name="host">The host, lower case.</param>
-    /// <returns>The backoff start.</returns>
-    public TimeSpan BackoffStart(string host) => this._backoffStarts[host];
+            return provider;
+        }
+    }
 
     /// <summary>
     /// Downloads one enclosure under the host rules only, on the enclosure client with the radio's User-Agent, no conditional headers
@@ -97,7 +81,7 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
         TimeSpan timeLimit,
         CancellationToken cancellationToken)
     {
-        using CancellationTokenSource limit = new(timeLimit, this._time);
+        using CancellationTokenSource limit = new(timeLimit, time);
         using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         Dictionary<string, FetchEtiquette.EnclosureHost> open = new(StringComparer.Ordinal);
 
@@ -106,7 +90,7 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
         try
         {
             FetchEtiquette provider = this.For(url.Host);
-            (FetchEtiquette.EnclosureHost? first, FetchExchange? refusal) = await provider.OpenEnclosureHostAsync(url, this.BackoffStart(url.Host), bounded.Token).ConfigureAwait(false);
+            (FetchEtiquette.EnclosureHost? first, FetchExchange? refusal) = await provider.OpenEnclosureHostAsync(url, bounded.Token).ConfigureAwait(false);
             if (first is null)
             {
                 return refusal!;
@@ -141,7 +125,7 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
                 asked = null;
                 if (!open.TryGetValue(next.Host, out FetchEtiquette.EnclosureHost? host))
                 {
-                    (host, refusal) = await this.For(next.Host).OpenEnclosureHostAsync(next, this.BackoffStart(next.Host), token).ConfigureAwait(false);
+                    (host, refusal) = await this.For(next.Host).OpenEnclosureHostAsync(next, token).ConfigureAwait(false);
                     if (host is null)
                     {
                         return false;

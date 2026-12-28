@@ -73,6 +73,11 @@ public sealed class CompatibilityTests : IDisposable
 
     private const string M1HostFile = """{"host":"HOST","stop_reason":"http_403","next_fetch_at":"2026-12-15T09:00:00+00:00","current_interval":21600,"feed_floor":3600,"request_day":"2026-12-15","request_count":7,"robots":{"fetched_at":"2026-12-15T05:00:00+00:00","status":"rules","body":"User-agent: *\nAllow: /\n"},"validators":{"https://feed.example/rss":{"etag":"\"v1\"","last_modified":"Mon, 14 Dec 2026 23:00:00 GMT"}}}""";
 
+    /// <summary>A host file of the eighth build: a hold until 09:00, 18 requests of the day and a good robots.txt read of 05:30. STOP is its stop reason.</summary>
+    private const string EighthBuildHostFile = """{"host":"HOST","stop_reason":STOP,"next_fetch_at":"2026-12-15T09:30:00+00:00","current_interval":21600,"feed_floor":7200,"request_day":"2026-12-15","request_count":18,"robots":{"fetched_at":"2026-12-15T05:30:00+00:00","status":"rules","body":"User-agent: *\nAllow: /\n"},"validators":{"FEED":{"etag":"\u0022v8\u0022","last_modified":"Mon, 14 Dec 2026 23:00:00 GMT"}},"robots_good_read":{"fetched_at":"2026-12-15T05:30:00+00:00","status":"rules","body":"User-agent: *\nAllow: /\n"},"robots_failed_at":null,"next_request_at":"2026-12-15T05:31:00+00:00","backoff_until":"2026-12-15T09:00:00+00:00","last_request_at":"2026-12-15T05:31:00+00:00","last_outcome":"503"}""";
+
+    private const string OtherFeedUrl = "https://feed.example/other";
+
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-compat-").FullName;
 
     /// <inheritdoc/>
@@ -378,6 +383,174 @@ public sealed class CompatibilityTests : IDisposable
         Assert.Equal(FeedFetchKind.Stopped, fetch.Kind);
         Assert.Empty(rig.Server.Requests);
     }
+
+    /// <summary>
+    /// A host file of the build before the state of each feed reads with every field and is written back unchanged, and its stop still
+    /// holds: no request.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_EighthBuildHostFileWithStop_KeepsEveryFieldAndSendsNoRequestAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        string json = await WriteEighthBuildHostFileAsync(rig, "\"http_451\"");
+        rig.Time.SetUtcNow(new DateTimeOffset(2026, 12, 16, 9, 30, 0, TimeSpan.Zero));
+
+        // Act
+        FetchState? state = await rig.Store.ReadAsync(rig.Host, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(json, JsonSerializer.Serialize(state, RecordJson.Options));
+        Assert.Equal("http_451", state!.StopReason);
+        Assert.Equal(FeedFetchKind.Stopped, fetch.Kind);
+        Assert.Empty(rig.Server.Requests);
+    }
+
+    /// <summary>
+    /// The hold, the next fetch, the floor, the count of the day and the validators of an eighth-build host file still hold: nothing is
+    /// sent before the next fetch time, then one conditional request, and at the cap of 20 the next one is not sent.
+    /// </summary>
+    [Fact]
+    public async Task FetchNewsFeedAsync_EighthBuildHostFile_KeepsItsWaitsCountAndValidatorsAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        await WriteEighthBuildHostFileAsync(rig, "null");
+        rig.Server.Script(rig.Feed.Url.AbsolutePath, FeedAnswer.Status(503) with { RetryAfter = "60" }, FeedAnswer.Redirect("/moved"));
+        FetchEtiquette etiquette = rig.Etiquette();
+        rig.Time.SetUtcNow(new DateTimeOffset(2026, 12, 15, 9, 29, 59, TimeSpan.Zero));
+
+        // Act
+        FeedFetch early = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        int before = rig.Server.Requests.Count;
+        rig.Time.SetUtcNow(early.NextFetchAt);
+        FeedFetch due = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        rig.Time.SetUtcNow(due.NextFetchAt);
+        FeedFetch capped = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(FeedFetchKind.NotDue, early.Kind);
+        Assert.Equal(new DateTimeOffset(2026, 12, 15, 9, 30, 0, TimeSpan.Zero), early.NextFetchAt);
+        Assert.Equal(0, before);
+        Assert.Equal(new DateTimeOffset(2026, 12, 15, 11, 30, 0, TimeSpan.Zero), due.NextFetchAt);
+        Assert.Equal(FeedFetchKind.Capped, capped.Kind);
+        Assert.Equal([rig.Feed.Url.AbsolutePath, rig.Feed.Url.AbsolutePath], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal("\"v8\"", rig.Server.Requests[0].Header("if-none-match"));
+        Assert.Equal("Mon, 14 Dec 2026 23:00:00 GMT", rig.Server.Requests[0].Header("if-modified-since"));
+        Assert.Equal(20, (await rig.StateAsync()).RequestCount);
+    }
+
+    /// <summary>
+    /// The next fetch and the floor of an eighth-build host file belong to the feed that has validators in it. They stay with that feed
+    /// when another feed of the host is written first, and the other feed does not take them.
+    /// </summary>
+    [Fact]
+    public async Task WithFeed_EighthBuildHostFileAndAnotherFeedFirst_KeepsTheWaitOfItsOwnFeedAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        await WriteEighthBuildHostFileAsync(rig, "null");
+        FetchState read = await rig.StateAsync();
+        FeedFetchState other = new(new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), 0);
+
+        // Act
+        FeedFetchState? otherBefore = read.Feed(OtherFeedUrl);
+        await rig.Store.WriteAsync(read.WithFeed(OtherFeedUrl, other), TestContext.Current.CancellationToken);
+        FetchState written = await rig.StateAsync();
+
+        // Assert
+        FeedFetchState own = new(new DateTimeOffset(2026, 12, 15, 9, 30, 0, TimeSpan.Zero), 7200);
+        Assert.Null(otherBefore);
+        Assert.Equal(own, read.Feed(rig.Feed.Url.AbsoluteUri));
+        Assert.Equal(own, written.Feed(rig.Feed.Url.AbsoluteUri));
+        Assert.Equal(other, written.Feed(OtherFeedUrl));
+    }
+
+    /// <summary>An eighth-build host file with no validators, of a feed that was never read, gives its next fetch to every feed of the host.</summary>
+    [Fact]
+    public async Task Feed_EighthBuildHostFileWithoutValidators_HoldsEveryFeedAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        await WriteEighthBuildHostFileAsync(rig, "null");
+        FetchState read = (await rig.StateAsync()) with { Validators = new Dictionary<string, FeedValidators>(StringComparer.Ordinal) };
+
+        // Act
+        FeedFetchState?[] feeds = [read.Feed(rig.Feed.Url.AbsoluteUri), read.Feed(OtherFeedUrl)];
+
+        // Assert
+        Assert.All(feeds, f => Assert.Equal(new FeedFetchState(new DateTimeOffset(2026, 12, 15, 9, 30, 0, TimeSpan.Zero), 7200), f));
+    }
+
+    /// <summary>
+    /// A host file of this build with two feeds and the mark of a refused robots.txt has the literal form of the new fields, and the record
+    /// of the eighth build, whose first nine fields must be there, reads its stop, hold, count and validators; the next fetch and the floor
+    /// that it reads are the later and the larger one of the two feeds.
+    /// </summary>
+    [Fact]
+    public async Task WriteAsync_HostFileOfThisBuild_ReadsWithTheEighthBuildRecordAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        await WriteEighthBuildHostFileAsync(rig, "\"http_403\"");
+        FetchState state = (await rig.StateAsync())
+            .WithFeed(rig.Feed.Url.AbsoluteUri, new FeedFetchState(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero), 3600))
+            .WithFeed(OtherFeedUrl, new FeedFetchState(new DateTimeOffset(2026, 12, 16, 6, 12, 0, TimeSpan.Zero), 60, 86400, new DateOnly(2026, 12, 15), new DateTimeOffset(2026, 12, 15, 6, 12, 0, TimeSpan.Zero), "404")) with
+        {
+            RobotsForbidden = true,
+        };
+
+        // Act
+        await rig.Store.WriteAsync(state, TestContext.Current.CancellationToken);
+        string json = await File.ReadAllTextAsync(HostFile(rig), TestContext.Current.CancellationToken);
+        EighthBuildFetchState? earlier = JsonSerializer.Deserialize<EighthBuildFetchState>(json, RecordJson.Options);
+
+        // Assert
+        const string Feeds = ""","feeds":{"FEED":{"next_fetch_at":"2026-12-15T12:00:00+00:00","feed_floor":3600},"https://feed.example/other":{"next_fetch_at":"2026-12-16T06:12:00+00:00","feed_floor":60,"gone_interval":86400,"last_programme_day":"2026-12-15","last_request_at":"2026-12-15T06:12:00+00:00","last_outcome":"404"}},"robots_forbidden":true}""";
+        Assert.EndsWith(Feeds.Replace("FEED", rig.Feed.Url.AbsoluteUri, StringComparison.Ordinal), json, StringComparison.Ordinal);
+        Assert.Equal(
+            ["host", "stop_reason", "next_fetch_at", "current_interval", "feed_floor", "request_day", "request_count", "robots", "validators"],
+            JsonElement.Parse(json).EnumerateObject().Select(p => p.Name).Take(9));
+        Assert.NotNull(earlier);
+        Assert.Equal((rig.Host, "http_403", 21600.0, new DateOnly(2026, 12, 15), 18), (earlier.Host, earlier.StopReason, earlier.CurrentInterval, earlier.RequestDay, earlier.RequestCount));
+        Assert.Equal((new DateTimeOffset(2026, 12, 16, 6, 12, 0, TimeSpan.Zero), 3600.0), (earlier.NextFetchAt, earlier.FeedFloor));
+        Assert.Equal(new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.Zero), earlier.BackoffUntil);
+        Assert.Equal(new FeedValidators("\"v8\"", "Mon, 14 Dec 2026 23:00:00 GMT"), Assert.Single(earlier.Validators).Value);
+        Assert.Equal(state.RobotsGoodRead, earlier.RobotsGoodRead);
+    }
+
+    /// <summary>Writes the eighth-build host file of the rig's feed and returns its text.</summary>
+    private static async Task<string> WriteEighthBuildHostFileAsync(FeedRig rig, string stopReason)
+    {
+        string json = EighthBuildHostFile
+            .Replace("HOST", rig.Host, StringComparison.Ordinal)
+            .Replace("FEED", rig.Feed.Url.AbsoluteUri, StringComparison.Ordinal)
+            .Replace("STOP", stopReason, StringComparison.Ordinal);
+        Directory.CreateDirectory(Path.GetDirectoryName(HostFile(rig))!);
+        await File.WriteAllTextAsync(HostFile(rig), json, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return json;
+    }
+
+    private static string HostFile(FeedRig rig) => Path.Combine(rig.StateRoot, "source", "hosts", rig.Host + ".json");
+
+    /// <summary>The host fetch state as the eighth build declares it: no state of each feed and no mark of a refused robots.txt.</summary>
+    private sealed record EighthBuildFetchState(
+        string Host,
+        string? StopReason,
+        DateTimeOffset NextFetchAt,
+        double CurrentInterval,
+        double FeedFloor,
+        DateOnly RequestDay,
+        int RequestCount,
+        RobotsCache? Robots,
+        IReadOnlyDictionary<string, FeedValidators> Validators,
+        RobotsCache? RobotsGoodRead = null,
+        DateTimeOffset? RobotsFailedAt = null,
+        DateTimeOffset? NextRequestAt = null,
+        DateTimeOffset? BackoffUntil = null,
+        DateTimeOffset? LastRequestAt = null,
+        string? LastOutcome = null);
 
     /// <summary>The pool record as the seventh build declares it: no readings.</summary>
     private sealed record SeventhBuildPairRecord(

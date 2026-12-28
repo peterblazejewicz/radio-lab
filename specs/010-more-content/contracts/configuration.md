@@ -12,7 +12,8 @@ exit code 78 (`ExitCodes.ConfigurationError`) and names the key, never the value
 | `Kind` (new) | yes | `dated`, `lasting`; must be absent on other roles | NHK `dated`; all others `lasting` |
 | `Gain` (new) | yes | −40 to 0 (dB); must be absent on other roles | 0, then by ear at the first play |
 | `MaxItemAge` (changed) | on `dated`; a set value on `lasting` stops start-up | 01:00:00–7.00:00:00 | NHK as before |
-| `EnclosureHosts:<m>` (changed) | ≥ 1 | a bare lower-case host name, or `*.` and a domain with at least two labels | from the show check |
+| `Url` (changed) | yes | an absolute `https` URL, once in the list, its host in ASCII (`xn--` form) with no final dot; on every role | from the show check |
+| `EnclosureHosts:<m>` (changed) | ≥ 1 | a bare lower-case host name, or `*.` and a domain with at least two labels; in ASCII (`xn--` form) with no final dot | from the show check |
 | `ShowTitle`, `Publisher` (changed) | yes | not empty, no Japanese character | from the show check |
 
 `Role` can be `podcast` on any number of entries. The entry of NHK is the first `dated` show of the list: as-run records of
@@ -37,7 +38,7 @@ older builds count for it.
 |---|---|
 | each feed URL once | Story 1 |
 | each feed host once (rule of M3) | until Story 3 removes it |
-| per feed host: 1 + podcast feeds + Σ ceil(24 h / (0.9 × `Interval`)) of the feeds with an interval ≤ 20 | Story 3 |
+| per feed host: 1 + podcast feeds + Σ ceil(24 h / (0.9 × `Interval`)) of the feeds with an interval ≤ 20; a news feed alone on its host: `Interval` at least 01:24:13 | Story 3 |
 
 ## Role `news_japanese` (Story 4)
 

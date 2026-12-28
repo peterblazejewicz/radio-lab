@@ -82,10 +82,13 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the folder of the feed sources: one folder for each feed id, and that of the hosts.</summary>
     public string Source => Path.Combine(this.Root, SourceFolder);
 
+    /// <summary>Gets the folder of the fetch states: one file for each host, named by it.</summary>
+    public string SourceHosts => Path.Combine(this.Source, "hosts");
+
     /// <summary>Gets the fetch state of one feed host.</summary>
     /// <param name="host">The host, lower case.</param>
     /// <returns>The path.</returns>
-    public string HostState(string host) => Path.Combine(this.Root, SourceFolder, "hosts", host + JsonExtension);
+    public string HostState(string host) => Path.Combine(this.SourceHosts, host + JsonExtension);
 
     /// <summary>Gets the item store of one feed.</summary>
     /// <param name="feedId">The feed id.</param>

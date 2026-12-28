@@ -50,7 +50,8 @@ public sealed class FeedListSettingsTests : IDisposable
     [InlineData("LabRadio:Feeds:1:Id", "mainichi-en")]
     [InlineData("LabRadio:Feeds:0:Url", "http://feed.example/rss")]
     [InlineData("LabRadio:Feeds:0:Url", "/relative/feed")]
-    [InlineData("LabRadio:Feeds:1:Url", "https://feed.example/other")]
+    [InlineData("LabRadio:Feeds:0:Url", "https://feed.example./rss")]
+    [InlineData("LabRadio:Feeds:0:Url", "https://b\u00FCcher.example/rss")]
     [InlineData("LabRadio:Feeds:0:Role", "radio")]
     [InlineData(Feed0MaxItemAgeKey, "00:59:59")]
     [InlineData(Feed0MaxItemAgeKey, "7.00:00:01")]
@@ -78,6 +79,17 @@ public sealed class FeedListSettingsTests : IDisposable
     [InlineData(Feed2EnclosureHost0Key, "Media.Example")]
     [InlineData(Feed2EnclosureHost0Key, "127.0.0.1")]
     [InlineData("LabRadio:Feeds:2:EnclosureHosts:1", "Media.Example")]
+    [InlineData(Feed2EnclosureHost0Key, "media.example.")]
+    [InlineData(Feed2EnclosureHost0Key, "b\u00FCcher.example")]
+    [InlineData(Feed2EnclosureHost0Key, "*.example")]
+    [InlineData(Feed2EnclosureHost0Key, "*.example.")]
+    [InlineData(Feed2EnclosureHost0Key, "*.cdn.example.")]
+    [InlineData(Feed2EnclosureHost0Key, "*.CDN.example")]
+    [InlineData(Feed2EnclosureHost0Key, "*.b\u00FCcher.example")]
+    [InlineData(Feed2EnclosureHost0Key, "*.0.2.1")]
+    [InlineData(Feed2EnclosureHost0Key, "*.*.cdn.example")]
+    [InlineData(Feed2EnclosureHost0Key, "*cdn.example")]
+    [InlineData(Feed2EnclosureHost0Key, "media.*.example")]
     [InlineData("LabRadio:Feeds:2:PublisherLink", "http://publisher.example/show")]
     [InlineData(Feed2TermsCheckedOnKey, "2026/12/13")]
     public async Task Start_EachInvalidFeedValue_Exits78AndNamesOnlyKeyAsync(string key, string value)
@@ -118,6 +130,60 @@ public sealed class FeedListSettingsTests : IDisposable
         string line = Assert.Single(errors);
         Assert.Contains("LabRadio:Feeds:1:Url repeats the URL", line, StringComparison.Ordinal);
         Assert.DoesNotContain(url, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// More than 20 scheduled requests of a day to one feed host stop start-up with one line that names the feed that passes the limit:
+    /// robots.txt once, a podcast feed once, and a news feed as often as its shortest interval of 0.9 times the configured one fits a day.
+    /// </summary>
+    /// <param name="interval0">The interval of the first news feed, on the first host.</param>
+    /// <param name="url1">The URL of the second news feed.</param>
+    /// <param name="interval1">The interval of the second news feed.</param>
+    /// <param name="url2">The URL of the podcast feed.</param>
+    /// <param name="key">The key of the line.</param>
+    [Theory]
+    [InlineData("03:00:00", "https://feed.example/other", "02:39:59", "https://podcast.example/feed.xml", "LabRadio:Feeds:1:Url")]
+    [InlineData("03:00:00", "https://FEED.example/other", "02:40:00", "https://feed.example/podcast.xml", "LabRadio:Feeds:2:Url")]
+    [InlineData("01:24:12", "https://news.example/rss", "12:00:00", "https://podcast.example/feed.xml", "LabRadio:Feeds:0:Url")]
+    public async Task Start_MoreThanTwentyRequestsToOneHost_Exits78AndNamesOnlyKeyAsync(string interval0, string url1, string interval1, string url2, string key)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[Feed0IntervalKey] = interval0;
+        values["LabRadio:Feeds:1:Url"] = url1;
+        values[Feed1IntervalKey] = interval1;
+        values["LabRadio:Feeds:2:Url"] = url2;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(key, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("feed.example", line, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Two news feeds on one host with exactly 20 scheduled requests of a day, 1 + 9 + 10, are accepted.</summary>
+    [Fact]
+    public async Task Start_TwentyRequestsToOneHost_IsAcceptedAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v =>
+            {
+                v["LabRadio:Feeds:1:Url"] = "https://feed.example/other";
+                v[Feed1IntervalKey] = "02:40:00";
+            }).ConfigureAwait(true);
+
+        // Act
+        IReadOnlyList<FeedDefinition> feeds = host.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds;
+
+        // Assert
+        Assert.Equal((new Uri("https://feed.example/rss"), new Uri("https://feed.example/other")), (feeds[0].Url, feeds[1].Url));
+        Assert.Equal((TimeSpan.FromMinutes(180), TimeSpan.FromMinutes(160)), (feeds[0].Interval, feeds[1].Interval));
     }
 
     /// <summary>An age limit on a lasting show stops start-up and names the key, never the value, also when the limit is in the range of a dated show.</summary>
@@ -295,7 +361,10 @@ public sealed class FeedListSettingsTests : IDisposable
         Assert.DoesNotContain(FeedsKey + ":", line, StringComparison.Ordinal);
     }
 
-    /// <summary>A dated and a lasting show are read in list order, each with its own kind, gain and age limit; the lasting one has no age limit.</summary>
+    /// <summary>
+    /// A dated and a lasting show on one feed host are read in list order, each with its own kind, gain and age limit; the lasting one has
+    /// no age limit and a family of enclosure hosts.
+    /// </summary>
     [Fact]
     public async Task Start_TwoPodcastFeeds_ReadsBothShowsAsync()
     {
@@ -307,7 +376,8 @@ public sealed class FeedListSettingsTests : IDisposable
             {
                 Dictionary<string, string?> second = Entry(v, Feed2Prefix);
                 second["Id"] = "second-podcast";
-                second["Url"] = "https://second-podcast.example/feed.xml";
+                second["Url"] = "https://podcast.example/second.xml";
+                second["EnclosureHosts:0"] = "*.cdn.example";
                 second["Kind"] = "lasting";
                 second["Gain"] = "-6.5";
                 second.Remove("MaxItemAge");
@@ -328,6 +398,8 @@ public sealed class FeedListSettingsTests : IDisposable
         Assert.Equal(ShowKind.Lasting, lasting.Kind);
         Assert.Equal(-6.5, lasting.Gain);
         Assert.Null(lasting.MaxItemAge);
+        Assert.Equal((new Uri("https://podcast.example/feed.xml"), new Uri("https://podcast.example/second.xml")), (dated.Url, lasting.Url));
+        Assert.Equal(["*.cdn.example"], lasting.EnclosureHosts);
     }
 
     /// <summary>Entries 0 and 2 with no entry 1 stop start-up and name the missing entry.</summary>
@@ -407,7 +479,10 @@ public sealed class FeedListSettingsTests : IDisposable
         Assert.Equal(oneDay, interval);
     }
 
-    /// <summary>The lower bounds of the feed ranges, a terms date of today (UTC) and an enclosure host equal to the podcast feed host are accepted.</summary>
+    /// <summary>
+    /// The lower bounds of the feed ranges, a terms date of today (UTC) and an enclosure host equal to the podcast feed host are accepted;
+    /// the shortest interval of a news feed is the one that gives its host 20 requests of a day.
+    /// </summary>
     [Fact]
     public async Task Start_LowerBoundsAndSharedPodcastHost_AreAcceptedAsync()
     {
@@ -419,7 +494,7 @@ public sealed class FeedListSettingsTests : IDisposable
             adjust: v =>
             {
                 v[Feed0MaxItemAgeKey] = "01:00:00";
-                v[Feed0IntervalKey] = "00:30:00";
+                v[Feed0IntervalKey] = "01:24:13";
                 v[Feed2GainKey] = "-40";
                 v[Feed2MaxItemAgeKey] = "01:00:00";
                 v[Feed2FetchLeadKey] = "00:05:00";
@@ -432,7 +507,7 @@ public sealed class FeedListSettingsTests : IDisposable
 
         // Assert
         Assert.Equal(TimeSpan.FromHours(1), feeds[0].MaxItemAge);
-        Assert.Equal(TimeSpan.FromMinutes(30), feeds[0].Interval);
+        Assert.Equal(TimeSpan.FromSeconds(5053), feeds[0].Interval);
         Assert.Equal(-40.0, feeds[2].Gain);
         Assert.Equal(TimeSpan.FromHours(1), feeds[2].MaxItemAge);
         Assert.Equal(TimeSpan.FromMinutes(5), feeds[2].FetchLead);

@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Source;
@@ -30,7 +31,7 @@ internal sealed class FeedRig : IDisposable
     public static readonly DateTimeOffset Start = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);
 
     private readonly ServiceProvider _services;
-    private readonly List<FetchEtiquette> _created = [];
+    private readonly List<IDisposable> _created = [];
 
     private FeedRig(FakeFeedServer server, TrackingTimeProvider time, string stateRoot, IOptions<FeedSettings> settings, FeedDefinition feed, ServiceProvider services, ListLoggerProvider logs)
     {
@@ -106,6 +107,46 @@ internal sealed class FeedRig : IDisposable
         return new FeedRig(server, time, stateRoot, settings, feeds.Value.Feeds[feed], services.BuildServiceProvider(), logs);
     }
 
+    /// <summary>The state of the rig's feed in the state of its host.</summary>
+    /// <param name="state">The state of the host.</param>
+    /// <returns>The feed's own entry.</returns>
+    public FeedFetchState Entry(FetchState state) => state.Feeds![this.Feed.Url.AbsoluteUri];
+
+    /// <summary>
+    /// Creates a registry over the rig's state root whose feed list has the given feeds, which may share a host. They take the place of
+    /// the entries of the test feed list: a news feed its URL and interval, a podcast feed the whole entry.
+    /// </summary>
+    /// <param name="feeds">One feed, or two of the same role, in list order.</param>
+    /// <returns>The registry.</returns>
+    public FetchEtiquetteRegistry Registry(params FeedDefinition[] feeds)
+    {
+        IConfiguration configuration = TestSettings.Configuration(this.StateRoot, change: values =>
+        {
+            for (int i = 0; i < feeds.Length; i++)
+            {
+                if (feeds[i].Role == FeedRole.Podcast)
+                {
+                    DirectorTestHost.AddShow(values, Podcast + i, feeds[i]);
+                }
+                else
+                {
+                    values[FeedListSettings.Key(i, FeedListSettings.UrlField)] = feeds[i].Url.ToString();
+                    values[FeedListSettings.Key(i, FeedListSettings.IntervalField)] = feeds[i].Interval!.Value.ToString("c", CultureInfo.InvariantCulture);
+                }
+            }
+        });
+        FetchEtiquetteRegistry registry = new(
+            TestSettings.FeedList(configuration, this.Time),
+            this._services.GetRequiredService<IHttpClientFactory>(),
+            this.Store,
+            this.Settings,
+            this.Time,
+            new FixedRandom(0),
+            this._services.GetRequiredService<ILogger<FetchEtiquette>>());
+        this._created.Add(registry);
+        return registry;
+    }
+
     /// <summary>Creates an etiquette instance over the rig's state root; a second instance is a restart.</summary>
     /// <param name="random">The jitter source; null gives the factor 0.9.</param>
     /// <returns>The etiquette.</returns>
@@ -117,7 +158,8 @@ internal sealed class FeedRig : IDisposable
             this.Settings,
             this.Time,
             random ?? new FixedRandom(0),
-            this._services.GetRequiredService<ILogger<FetchEtiquette>>());
+            this._services.GetRequiredService<ILogger<FetchEtiquette>>(),
+            this.Feed.Interval ?? FeedDefinition.PodcastInterval);
         this._created.Add(etiquette);
         return etiquette;
     }

@@ -351,7 +351,7 @@ public sealed class FetchEtiquetteRobotsTests
         Assert.Equal(FeedFetchKind.Disallowed, fetch.Kind);
         Assert.Equal(s_start.AddHours(13), fetch.NextFetchAt);
         FetchState state = await rig.StateAsync();
-        Assert.Equal(s_start.AddHours(13), state.NextFetchAt);
+        Assert.Equal(s_start.AddHours(13), rig.Entry(state).NextFetchAt);
         Assert.Equal(s_start.AddHours(3), state.RobotsFailedAt);
     }
 

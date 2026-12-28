@@ -151,7 +151,7 @@ internal sealed class FeedListSettings
         DateOnly today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         HashSet<string> ids = new(StringComparer.Ordinal);
         HashSet<Uri> urls = [];
-        HashSet<string> hosts = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> requestsOfHost = new(StringComparer.Ordinal);
         List<FeedDefinition> feeds = [];
         int newsFeeds = 0;
         foreach (int index in indices)
@@ -171,13 +171,13 @@ internal sealed class FeedListSettings
             {
                 failures.Add($"{Key(index, UrlField)} is missing or not an absolute https URL.");
             }
+            else if (!EnclosureHostRule.IsOneName(url.Host))
+            {
+                failures.Add($"{Key(index, UrlField)} has a host that is not in ASCII or ends with a dot.");
+            }
             else if (!urls.Add(url))
             {
                 failures.Add($"{Key(index, UrlField)} repeats the URL of an earlier feed.");
-            }
-            else if (!hosts.Add(url.Host))
-            {
-                failures.Add($"{Key(index, UrlField)} has the host of an earlier feed.");
             }
 
             string? sourceName = ReadText(configuration, Key(index, SourceNameField), failures);
@@ -199,6 +199,14 @@ internal sealed class FeedListSettings
             if (feed is not null && failures.Count == before)
             {
                 feeds.Add(feed with { Id = id!, Url = url!, SourceName = sourceName! });
+
+                // robots.txt is one request of the day for the host.
+                int requests = requestsOfHost.GetValueOrDefault(url!.Host, 1) + RequestsOfADay(feed);
+                requestsOfHost[url.Host] = requests;
+                if (requests > FetchEtiquette.DailyRequestCap)
+                {
+                    failures.Add($"{Key(index, UrlField)}: with this feed its host gets more than {FetchEtiquette.DailyRequestCap} scheduled requests a day, robots.txt included.");
+                }
             }
         }
 
@@ -210,6 +218,13 @@ internal sealed class FeedListSettings
         this.Feeds = feeds;
         return failures;
     }
+
+    /// <summary>
+    /// The most scheduled requests of a day for a feed: one for a podcast feed; for a news feed the fetches that fit when the jitter makes
+    /// each interval as short as it can.
+    /// </summary>
+    private static int RequestsOfADay(FeedDefinition feed) =>
+        feed.Interval is { } interval ? (int)Math.Ceiling(TimeSpan.FromDays(1) / (interval * (1 - FetchEtiquette.Jitter))) : 1;
 
     /// <summary>Reads the entry indices; a child key that is not a whole number in canonical form is a failure.</summary>
     private static SortedSet<int> ReadIndices(IConfiguration configuration, List<string> failures)
@@ -309,13 +324,13 @@ internal sealed class FeedListSettings
             {
                 AddNotAnIndex(hostsKey, host.Key, failures);
             }
-            else if (IsBareHost(host.Value))
+            else if (EnclosureHostRule.IsValid(host.Value))
             {
                 enclosureHosts.Add(host.Value);
             }
             else
             {
-                failures.Add($"{EnclosureHostKey(index, hostIndex)} is not a bare lower-case host name (no scheme, port or path).");
+                failures.Add($"{EnclosureHostKey(index, hostIndex)} is not a bare lower-case host name in ASCII (no scheme, port, path or final dot), nor *. and a domain of at least two labels.");
             }
         }
 
@@ -402,9 +417,4 @@ internal sealed class FeedListSettings
 
     private static bool IsFeedId([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? text) =>
         text is { Length: > 0 and <= MaxIdLength } && text.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-');
-
-    private static bool IsBareHost([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? text) =>
-        !string.IsNullOrEmpty(text)
-        && Uri.CheckHostName(text) is UriHostNameType.Dns
-        && string.Equals(text, text.ToLowerInvariant(), StringComparison.Ordinal);
 }

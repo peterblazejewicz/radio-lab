@@ -24,10 +24,13 @@ public sealed class PodcastFetchScheduleTests
     private const string FeedHost = "feed.example";
     private const string NewsHost = "news.example";
     private const string PodcastHost = "podcast.example";
+    private const string PodcastUrl = "https://podcast.example/podcast.xml";
     private const string PodcastFeedId = "radio-podcast-en";
 
     /// <summary>UTC midnight of the first programme day.</summary>
     private static readonly DateTimeOffset s_day = new(2026, 12, 15, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateOnly s_today = new(2026, 12, 15);
+    private static readonly DateOnly s_yesterday = new(2026, 12, 14);
     private static readonly TimeSpan s_slot = TimeSpan.FromHours(7);
     private static readonly TimeSpan s_preparationLead = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan s_fetchLead = TimeSpan.FromMinutes(30);
@@ -137,7 +140,7 @@ public sealed class PodcastFetchScheduleTests
         Assert.Equal(s_earliestFetch - s_start, firstWait);
         Assert.DoesNotContain(server.Requests, r => r.Host == PodcastHost);
         Assert.Equal(s_oneDay, nextWait);
-        Assert.Equal(heldByRetryAfter ? s_earliestFetch : s_earliestFetch + s_oneDay, (await StateAsync(stateRoot, PodcastHost)).NextFetchAt);
+        Assert.Equal(heldByRetryAfter ? s_earliestFetch : s_earliestFetch + s_oneDay, (await StateAsync(stateRoot, PodcastHost)).Feed(PodcastUrl)!.NextFetchAt);
     }
 
     /// <summary>
@@ -364,7 +367,7 @@ public sealed class PodcastFetchScheduleTests
         FeedSourceService service = Service(host);
         time.Advance(await NextWaitAsync(service, time));
         TimeSpan firstStep = await NextWaitAsync(service, time);
-        DateTimeOffset stored = (await StateAsync(stateRoot, PodcastHost)).NextFetchAt;
+        DateTimeOffset stored = (await StateAsync(stateRoot, PodcastHost)).Feed(PodcastUrl)!.NextFetchAt;
         time.Advance(firstStep);
         TimeSpan secondStep = await NextWaitAsync(service, time);
         int beforeThirdDay = FeedRequests(server);
@@ -405,7 +408,7 @@ public sealed class PodcastFetchScheduleTests
         // Assert
         Assert.Equal(fetchAt - start, firstWait);
         Assert.Equal(1, FeedRequests(server));
-        Assert.Equal(fetchAt + TimeSpan.FromHours(23), (await StateAsync(stateRoot, PodcastHost)).NextFetchAt);
+        Assert.Equal(fetchAt + TimeSpan.FromHours(23), (await StateAsync(stateRoot, PodcastHost)).Feed(PodcastUrl)!.NextFetchAt);
         Assert.Equal(TimeSpan.FromHours(23), nextWait);
     }
 
@@ -456,6 +459,216 @@ public sealed class PodcastFetchScheduleTests
         Assert.True(service.ExecuteTask!.IsCompletedSuccessfully, "The podcast loop went on after the stop.");
         Assert.Equal(1, FeedRequests(server));
         Assert.Equal("http_403", (await StateAsync(stateRoot, PodcastHost)).StopReason);
+    }
+
+    /// <summary>
+    /// A programme time that moved since the last fetch, on the day before, changes the fetch time and loses no day: the stored next
+    /// fetch, 06:12, is outside the window of the new slot, 05:00 or 09:00, so the day's fetch runs at a time drawn in it.
+    /// </summary>
+    /// <param name="slot">The new slot time.</param>
+    /// <param name="fetchMinutes">The fetch time in minutes after midnight.</param>
+    [Theory]
+    [InlineData("05:00", 252)]
+    [InlineData("09:00", 492)]
+    public async Task Loop_ProgrammeTimeMovedSinceTheLastFetch_FetchesInTheNewWindowAsync(string slot, int fetchMinutes)
+    {
+        // Arrange
+        DateTimeOffset start = s_day + TimeSpan.FromHours(3);
+        DateTimeOffset fetchAt = s_day + TimeSpan.FromMinutes(fetchMinutes);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await SeedFeedAsync(stateRoot, s_yesterday, nextFetchAt: s_earliestFetch);
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0), change: values => SetSlot(values, slot));
+        FeedSourceService service = Service(host);
+        TimeSpan firstWait = await NextWaitAsync(service, time);
+
+        // Act
+        time.Advance(firstWait);
+        await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(fetchAt - start, firstWait);
+        Assert.Equal(1, FeedRequests(server));
+        Assert.Equal(fetchAt, (await EpisodesAsync(stateRoot)).Single().FetchedAt);
+        Assert.Equal(s_today, (await StateAsync(stateRoot, PodcastHost)).Feeds![PodcastUrl].LastProgrammeDay);
+    }
+
+    /// <summary>
+    /// A day with a request for the feed gets no second one, although the programme time moved to 12:00 and its window has not come: a
+    /// start at 08:00 waits for the new window, sends nothing at 11:12, and fetches in the window of the next day. That holds after a full
+    /// attempt, which stored a next fetch on the next day, and after one whose process ended with the request open, which left the day's own.
+    /// </summary>
+    /// <param name="nextFetchStored">Whether the attempt stored its next fetch.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Loop_ProgrammeTimeMovedAfterTheDaysRequest_SendsNoSecondRequestAsync(bool nextFetchStored)
+    {
+        // Arrange
+        DateTimeOffset start = s_day + TimeSpan.FromHours(8);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await SeedFeedAsync(stateRoot, s_today, nextFetchAt: nextFetchStored ? s_earliestFetch + s_oneDay : s_earliestFetch);
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0), change: values => SetSlot(values, "12:00"));
+        FeedSourceService service = Service(host);
+        TimeSpan step = await NextWaitAsync(service, time);
+        time.Advance(step);
+        TimeSpan rest = await NextWaitAsync(service, time);
+        int before = FeedRequests(server);
+
+        // Act
+        time.Advance(rest);
+        await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(TimeSpan.FromMinutes(192), step);
+        Assert.Equal(s_oneDay, rest);
+        Assert.Equal(0, before);
+        Assert.Equal(1, FeedRequests(server));
+    }
+
+    /// <summary>
+    /// A hold of the host from an earlier day that is open at the day's fetch time, 06:12, and ends at 06:30, before the preparation start,
+    /// delays the fetch to its end: one request that day.
+    /// </summary>
+    [Fact]
+    public async Task Loop_HoldOfAnEarlierDayEndsBeforeThePreparationStart_FetchesOnceAtItsEndAsync()
+    {
+        // Arrange
+        DateTimeOffset holdEnd = s_day + TimeSpan.FromMinutes((6 * 60) + 30);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await SeedFeedAsync(stateRoot, s_yesterday, nextFetchAt: s_earliestFetch, backoffUntil: holdEnd);
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0));
+        FeedSourceService service = Service(host);
+        TimeSpan toFetch = await NextWaitAsync(service, time);
+        time.Advance(toFetch);
+        TimeSpan toHoldEnd = await NextWaitAsync(service, time);
+        int held = FeedRequests(server);
+
+        // Act
+        time.Advance(toHoldEnd);
+        TimeSpan toNextDay = await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(s_earliestFetch - s_start, toFetch);
+        Assert.Equal(holdEnd - s_earliestFetch, toHoldEnd);
+        Assert.Equal(0, held);
+        Assert.Equal(1, FeedRequests(server));
+        Assert.Equal(s_earliestFetch + s_oneDay - holdEnd, toNextDay);
+    }
+
+    /// <summary>
+    /// A hold of the host from an earlier day that ends at 06:50, after the preparation start, loses the day: no request, and the next
+    /// fetch is the next day's. One log line names the feed and the end of the hold.
+    /// </summary>
+    [Fact]
+    public async Task Loop_HoldOfAnEarlierDayEndsAfterThePreparationStart_LosesTheDayAsync()
+    {
+        // Arrange
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await SeedFeedAsync(stateRoot, s_yesterday, nextFetchAt: s_earliestFetch, backoffUntil: s_prepStart + TimeSpan.FromMinutes(5));
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0));
+        FeedSourceService service = Service(host);
+        time.Advance(await NextWaitAsync(service, time));
+
+        // Act
+        TimeSpan toNextDay = await NextWaitAsync(service, time);
+        int lostDay = server.Requests.Count(r => r.Host == PodcastHost);
+        time.Advance(toNextDay);
+        await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(s_oneDay, toNextDay);
+        Assert.Equal(0, lostDay);
+        Assert.Equal(1, FeedRequests(server));
+        string line = Assert.Single(host.Logs.Messages, m => m.Contains("is held until", StringComparison.Ordinal));
+        Assert.Contains(PodcastFeedId, line, StringComparison.Ordinal);
+        Assert.Contains("06:50:00", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A fetch that failed, with an answer that holds only the feed (404) or the host (500), is not made again that day, also not after a
+    /// restart; the next day has its own fetch.
+    /// </summary>
+    /// <param name="status">The answer of the feed.</param>
+    [Theory]
+    [InlineData(404)]
+    [InlineData(500)]
+    public async Task Loop_FetchFailed_IsNotRepeatedThatDayAsync(int status)
+    {
+        // Arrange
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(FakeFeedServer.PodcastPath, FeedAnswer.Status(status), FeedAnswer.Text(FeedBodies.Rss(null)));
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0), hosted: false);
+        using FeedSourceService first = ActivatorUtilities.CreateInstance<FeedSourceService>(host.Services);
+        await first.StartAsync(TestContext.Current.CancellationToken);
+        time.Advance(await NextWaitAsync(first, time));
+        TimeSpan toNextDay = await NextWaitAsync(first, time);
+        await first.StopAsync(TestContext.Current.CancellationToken);
+        using FeedSourceService second = ActivatorUtilities.CreateInstance<FeedSourceService>(host.Services);
+
+        // Act
+        await second.StartAsync(TestContext.Current.CancellationToken);
+        TimeSpan toNextDayAfterRestart = await NextWaitAsync(second, time);
+        int firstDay = FeedRequests(server);
+        time.Advance(toNextDayAfterRestart);
+        await NextWaitAsync(second, time);
+        await second.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((s_oneDay, s_oneDay), (toNextDay, toNextDayAfterRestart));
+        Assert.Equal(1, firstDay);
+        Assert.Equal(2, FeedRequests(server));
+    }
+
+    /// <summary>
+    /// An attempt that was too late sent no request and stored the next day's fetch time; a restart at 06:20, inside the day's window, does
+    /// not try the day again.
+    /// </summary>
+    [Fact]
+    public async Task Loop_RestartAfterALateAttempt_WaitsForTheNextDayAsync()
+    {
+        // Arrange
+        DateTimeOffset start = s_day + TimeSpan.FromMinutes((6 * 60) + 20);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await SeedFeedAsync(stateRoot, s_yesterday, nextFetchAt: s_earliestFetch + s_oneDay);
+
+        // Act
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0));
+        TimeSpan wait = await NextWaitAsync(Service(host), time);
+
+        // Assert
+        Assert.Equal(s_earliestFetch + s_oneDay - start, wait);
+        Assert.DoesNotContain(server.Requests, r => r.Host == PodcastHost);
+    }
+
+    /// <summary>Sets the slot time and starts the on-air time at midnight, so that any slot is in it.</summary>
+    private static void SetSlot(Dictionary<string, string?> values, string slot)
+    {
+        values[ProgrammeSettings.OnAirStartKey] = "00:00";
+        values[ProgrammeSettings.SlotTimeKey] = slot;
+    }
+
+    /// <summary>
+    /// Writes a podcast host's state whose last request for the feed was at 06:12 of <paramref name="lastDay"/>.
+    /// </summary>
+    private static async Task SeedFeedAsync(string stateRoot, DateOnly lastDay, DateTimeOffset nextFetchAt, DateTimeOffset? backoffUntil = null)
+    {
+        await SeedAsync(stateRoot, PodcastHost, stopReason: null, nextFetchAt, backoffUntil: backoffUntil).ConfigureAwait(false);
+        FetchState state = await StateAsync(stateRoot, PodcastHost).ConfigureAwait(false);
+        DateTimeOffset lastRequest = new(lastDay.ToDateTime(TimeOnly.FromTimeSpan(s_earliestFetch.TimeOfDay)), TimeSpan.Zero);
+        FeedFetchState feed = new(nextFetchAt, 0, LastProgrammeDay: lastDay, LastRequestAt: lastRequest, LastOutcome: "200");
+        await new FetchStateStore(new StateRootPaths(stateRoot)).WriteAsync(state.WithFeed(PodcastUrl, feed), TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The podcast feed requests sent so far.</summary>

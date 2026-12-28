@@ -116,32 +116,38 @@ showed. Director paths are relative to `src/LabRadio.Director.Host/`.
 - **404 and 410**: only the feed's entry waits: doubled up to 24 h; a podcast feed waits for the next programme day.
 - **Backoff start of a host**: the shortest interval of its feeds (today the last feed of the list wins).
 - **Hold of a podcast host**: on a shared host, a failure of one feed can hold the others into the next day. The day's fetch of
-  such a feed is planned at the later of the drawn time and the end of the hold, when that is before the preparation start. This
+  such a feed is planned at the later of the drawn time and the end of the hold, when that is before the preparation start. A
+  hold set by another feed of the host on the same day delays the fetch in the same way. This
   repeats no fetch: none was sent on that day. A fetch that failed or came too late is not repeated (lab-radio 3.0.2 §3.2, decided
   2026-12-27).
 - **Moved programme time**: a day is done when `last_programme_day` is that day. It is written with the first request for the feed
   itself. A stored time outside the present window is drawn again; the 30 minute floor and holds stay. A state file of M8 has
-  no day: the old rule holds once.
+  no day: the old rule holds until the first request for the feed.
 - **Alternatives**: one file per feed plus one per host (two writes that must agree); a timestamp instead of a day (wrong when
   the slot moves over midnight).
 
 ## R8. Audio hosts (FR-028, FR-029)
 
 - **Decision**: a type `EnclosureHostRule` holds an exact name or a family. A family matches when the host is a DNS name and
-  ends with "." and the domain, compared in lower case on `Uri.IdnHost`, at most 253 characters. Feed store, choice and each
+  ends with "." and the domain, compared in lower case on `Uri.Host`, which names the fetch state. Each host has
+  one name, in ASCII (`xn--` form) and with no final dot: another spelling would give it a second state, which a stop does not reach.
+  Start-up refuses a feed URL host or an enclosure host in another spelling; an enclosure URL or a redirect in one matches no rule and
+  is not the feed's host, so it gets no request. A family also refuses a host over 246 characters, because the temporary file of the
+  state adds 9 to a file name of at most 255. Feed store, choice and each
   redirect hop use this one check. `FetchEtiquetteRegistry` makes the provider of a new host on demand.
 - **403 for robots.txt**: on a host with no configured feed the read is stored as `unavailable` (no restrictions) with an optional
   flag `robots_forbidden` in the fetch state. When such a host later serves a feed, the flag makes a new read due before the next
   request, and a 403 then stops it. The shared `RobotsPolicy.Decide` gets a parameter; the pairs import keeps "stop". A new value
   of `RobotsStatus` was rejected: the M8 build could not read the file after a rollback.
-- **Status**: an enclosure host is shown by feed and index; a family shows the worst state of the hosts met.
+- **Status**: an enclosure host is shown by feed and index; a family shows the worst state of the hosts met: a stop, then the latest open hold, the most requests of
+  the day, the latest request.
 - **A stop from M8** stays (FR-031), also when it came from a robots.txt 403. `deploy/README.md` says how to clear it.
 - **Alternatives**: a public suffix list to refuse shared domains (data to maintain for a check that the show check makes).
 
 ## R9. Requests of a day (FR-027)
 
 - **Decision**: per feed host `1 + podcast feeds + Σ ceil(24 h / (0.9 × interval))` over the news feeds; more than 20 stops
-  start-up. The Mainichi at 3 h gives 9 + 1. The Japanese feed at 4 h adds 7: 17 of 20.
+  start-up. The Mainichi at 3 h gives 9 + 1. The Japanese feed at 4 h adds 7: 17 of 20. A news feed alone on its host needs at least 01:24:13; the range of `Interval` stays.
 - **Rationale**: 0.9 is the shortest jittered interval (`FetchEtiquette.Jitter`), 20 is `FetchEtiquette.DailyRequestCap`. Redirects and audio on the same host are not planned; the run-time cap
   covers them.
 

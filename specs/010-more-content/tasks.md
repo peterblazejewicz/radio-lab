@@ -154,26 +154,26 @@ phases.
 
 ### Tests first
 
-- [ ] T050 [P] [US3] SC-008 (1) to (6), (14) and (19) in `Tests/Source/HostFetchFeedTests.cs`; (15) for a feed host in `FetchEtiquetteRobotsTests.cs`. Beside them: the wait after a 404 doubles up to 24 h and a good fetch resets it; a cached 403 of an audio host that becomes a feed host. The FR-026 row of plan.md "Changed expectations" changes here, in `FetchEtiquetteTests.cs` and `PodcastFetchScheduleTests.cs` too (FR-026, FR-029)
-- [ ] T051 [US3] SC-008 (17) and (18) in `Tests/Source/PodcastFetchScheduleTests.cs`, after T050; a hold of an earlier day that ends before the preparation start delays the fetch, one that ends later loses the day; a failed or late fetch is not repeated that day (research.md R7) (FR-003, FR-030)
-- [ ] T052 [P] [US3] SC-008 (7) to (13) and (16), and (15) for an audio host, in `Tests/Source/HostFetchEnclosureTests.cs`; a new `Tests/Source/EnclosureHostRuleTests.cs`: upper case, a final dot, more than 253 characters, a non-ASCII name (research.md R8) (FR-028, FR-029)
-- [ ] T053 [P] [US3] `Tests/Shared/Fetch/RobotsPolicyTests.cs`: a 403 with and without the new parameter; the pairs import still stops, in `Tests/Import/ClipFetchPolicyTests.cs` (FR-029)
-- [ ] T054 [P] [US3] SC-009, the last 2 of 20, in `Tests/Source/FeedListSettingsTests.cs`: more than 20 scheduled requests to one host, a family with one label; exactly 20 is valid; two shows on one host are valid (research.md R9) (FR-027, FR-028, FR-042)
-- [ ] T055 [P] [US3] SC-010, the fifth case, in `Tests/Contracts/CompatibilityTests.cs`: a fetch state of the M8 build with its stop, wait, count and validators; a file of this build has every field that the M8 build requires (FR-031, FR-041)
-- [ ] T056 [P] [US3] `Tests/Station/FetchHealthTests.cs`: last request and outcome of the feed itself on a shared host; a family shows the worst state of its hosts (FR-024)
+- [X] T050 [P] [US3] SC-008 (1) to (6), (14) and (19) in `Tests/Source/HostFetchFeedTests.cs`; (15) for a feed host in `FetchEtiquetteRobotsTests.cs`. Beside them: the wait after a 404 doubles up to 24 h and a good fetch resets it; a cached 403 of an audio host that becomes a feed host. The FR-026 row of plan.md "Changed expectations" changes here, in `FetchEtiquetteTests.cs` and `PodcastFetchScheduleTests.cs` too (FR-026, FR-029)
+- [X] T051 [US3] SC-008 (17) and (18) in `Tests/Source/PodcastFetchScheduleTests.cs`, after T050; a hold of an earlier day that ends before the preparation start delays the fetch, one that ends later loses the day; a failed or late fetch is not repeated that day (research.md R7) (FR-003, FR-030)
+- [X] T052 [P] [US3] SC-008 (7) to (13) and (16), and (15) for an audio host, in `Tests/Source/HostFetchEnclosureTests.cs`; a new `Tests/Source/EnclosureHostRuleTests.cs`: upper case, a final dot, more than 246 characters, a non-ASCII name (research.md R8) (FR-028, FR-029)
+- [X] T053 [P] [US3] `Tests/Shared/Fetch/RobotsPolicyTests.cs`: a 403 with and without the new parameter; the pairs import still stops, in `Tests/Import/ClipFetchPolicyTests.cs` (FR-029)
+- [X] T054 [P] [US3] SC-009, the last 2 of 20, in `Tests/Source/FeedListSettingsTests.cs`: more than 20 scheduled requests to one host, a family with one label; exactly 20 is valid; two shows on one host are valid (research.md R9) (FR-027, FR-028, FR-042)
+- [X] T055 [P] [US3] SC-010, the fifth case, in `Tests/Contracts/CompatibilityTests.cs`: a fetch state of the M8 build with its stop, wait, count and validators; a file of this build has every field that the M8 build requires (FR-031, FR-041)
+- [X] T056 [P] [US3] `Tests/Station/FetchHealthTests.cs`: last request and outcome of the feed itself on a shared host; a family shows the worst state of its hosts (FR-024)
 
 ### Implementation
 
-- [ ] T057 [US3] `Director/Source/FetchStateStore.cs`: data-model.md `FetchState.feeds` with `next_fetch_at`, `feed_floor`, `gone_interval`, `last_programme_day`, `last_request_at`, `last_outcome`, and `FetchState.robots_forbidden`. T055 passes (FR-026, FR-031)
-- [ ] T058 [P] [US3] `src/LabRadio.Shared/Fetch/RobotsPolicy.cs`: the parameter for an audio-only host. T053 passes (FR-029)
-- [ ] T059 [US3] `Director/Source/FetchEtiquette.cs` and `FetchEtiquetteRegistry.cs`: entries per feed, 404 and 410, the shortest interval of the host, providers on demand, robots.txt 403, the log of a redirect to another host, the feed id in every line about a fetch of a feed (also in `FeedSourceService.cs`). T050 passes (FR-026, FR-029)
-- [ ] T060 [US3] `Director/Source/FeedSourceService.cs`: the programme day of the last request, a stored time outside the window, a hold of an earlier day. T051 passes (FR-003, FR-030)
-- [ ] T061 [US3] New `Director/Source/EnclosureHostRule.cs`, used by `FeedDefinition.FailedEnclosureCheck`, `EpisodeStore`, `EpisodeChoice` and each hop of `Director/Podcast/EnclosureDownload.cs` (data-model.md `Show.enclosure_hosts`). T052 passes (FR-028)
-- [ ] T062 [US3] `Director/Configuration/FeedListSettings.cs`: families, the count of a day; the check for unique feed hosts goes. T054 passes (FR-026 to FR-028)
-- [ ] T063 [US3] `Director/Station/FetchHealth.cs`. T056 passes (FR-024)
-- [ ] T064 [US3] Delivery gate of User Story 3 with `scripts/verify.sh` (as T007)
-- [ ] T065 [US3] Review gate of User Story 3, findings in `specs/010-more-content/tasks.md` (as T008)
-- [ ] T066 [US3] Commit of User Story 3 with a complete `THIRD-PARTY-NOTICES.md` (as T009)
+- [X] T057 [US3] `Director/Source/FetchStateStore.cs`: data-model.md `FetchState.feeds` with `next_fetch_at`, `feed_floor`, `gone_interval`, `last_programme_day`, `last_request_at`, `last_outcome`, and `FetchState.robots_forbidden`. T055 passes (FR-026, FR-031)
+- [X] T058 [P] [US3] `src/LabRadio.Shared/Fetch/RobotsPolicy.cs`: the parameter for an audio-only host. T053 passes (FR-029)
+- [X] T059 [US3] `Director/Source/FetchEtiquette.cs` and `FetchEtiquetteRegistry.cs`: entries per feed, 404 and 410, the shortest interval of the host, providers on demand, robots.txt 403, the log of a redirect to another host, the feed id in every line about a fetch of a feed (also in `FeedSourceService.cs`). T050 passes (FR-026, FR-029)
+- [X] T060 [US3] `Director/Source/FeedSourceService.cs`: the programme day of the last request, a stored time outside the window, a hold of an earlier day. T051 passes (FR-003, FR-030)
+- [X] T061 [US3] New `Director/Source/EnclosureHostRule.cs`, used by `FeedDefinition.FailedEnclosureCheck`, `EpisodeStore`, `EpisodeChoice` and each hop of `Director/Podcast/EnclosureDownload.cs` (data-model.md `Show.enclosure_hosts`). T052 passes (FR-028)
+- [X] T062 [US3] `Director/Configuration/FeedListSettings.cs`: families, the count of a day; the check for unique feed hosts goes. T054 passes (FR-026 to FR-028)
+- [X] T063 [US3] `Director/Station/FetchHealth.cs`. T056 passes (FR-024)
+- [X] T064 [US3] Delivery gate of User Story 3 with `scripts/verify.sh` (as T007)
+- [X] T065 [US3] Review gate of User Story 3, findings in `specs/010-more-content/tasks.md` (as T008)
+- [X] T066 [US3] Commit of User Story 3 with a complete `THIRD-PARTY-NOTICES.md` (as T009)
 
 **Checkpoint**: a useful stop; Stories 1 to 3 are complete without Story 4.
 
@@ -233,7 +233,7 @@ SC-017 has 9 parts: the 6 documents here, the 3 parts of the exit record in T103
 
 - [ ] T091 (stop) Quickstart.md §2 for more shows, those that need Story 3 included, until at least 8 passed and their feeds state at least 1,000 hours together. It waits for the operator. Results in `docs/research/lab-radio-research.md` §4.4, rows in `THIRD-PARTY-NOTICES.md`: 2 of 9. The terms reading of T012 with its date goes into the research document too, also when it ended Story 4 (FR-002, FR-032, FR-045)
 - [ ] T092 [P] `docs/ideas/lab-radio.md`: the sections that plan.md names, the Proposed rows of M9 settled, version and changelog: 1 of 9 (FR-045)
-- [ ] T093 [P] `deploy/README.md` (shows and the first development run of a new one, families, archive, stock, how to clear a stop, rollback with the copy of `episodes/`) and `deploy/labradio.env.example` (every new key, two podcast entries, placeholders only): 2 of 9 (FR-042, FR-045)
+- [ ] T093 [P] `deploy/README.md` (shows and the first development run of a new one, families, the shortest news interval, archive, stock, how to clear a stop, rollback with the copy of `episodes/`) and `deploy/labradio.env.example` (every new key, two podcast entries, placeholders only): 2 of 9 (FR-042, FR-045)
 - [ ] T094 [P] `README.md`, the status: 1 of 9 (FR-045)
 - [ ] T095 SC-016: delivery gate of Polish with `scripts/verify.sh` (as T007; quickstart.md §1); the only changed expectations since M8 are the rows of plan.md; 0 real feed items, headlines or episodes in tracked files (FR-044)
 - [ ] T096 Review gate of Polish, findings in `specs/010-more-content/tasks.md` (as T008)

@@ -102,7 +102,7 @@ public sealed class FetchEtiquetteTests
         // Assert
         FetchState state = await rig.StateAsync();
         Assert.Equal(s_start.AddHours(18), state.BackoffUntil);
-        Assert.Equal(s_start.AddHours(18), state.NextFetchAt);
+        Assert.Equal(s_start.AddHours(18), rig.Entry(state).NextFetchAt);
     }
 
     /// <summary>
@@ -127,7 +127,7 @@ public sealed class FetchEtiquetteTests
         // Assert
         FetchState state = await rig.StateAsync();
         Assert.Equal(fetched.NextFetchAt.AddMinutes(backoffMinutes), state.BackoffUntil);
-        Assert.Equal(fetched.NextFetchAt.AddMinutes(nextMinutes), state.NextFetchAt);
+        Assert.Equal(fetched.NextFetchAt.AddMinutes(nextMinutes), rig.Entry(state).NextFetchAt);
     }
 
     /// <summary>
@@ -234,7 +234,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(FeedFetchKind.Capped, fetch.Kind);
         Assert.Equal(Enumerable.Repeat(Robots, expectedRobotsRequests), rig.Server.Requests.Select(r => r.Path));
         Assert.Equal(expectedNext, fetch.NextFetchAt);
-        Assert.Equal(expectedNext, (await rig.StateAsync()).NextFetchAt);
+        Assert.Equal(expectedNext, rig.Entry(await rig.StateAsync()).NextFetchAt);
     }
 
     /// <summary>
@@ -264,7 +264,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal(expectedRequests, rig.Server.Requests.Count);
         Assert.Equal(20, state.RequestCount);
         Assert.Equal(expectedNext, fetch.NextFetchAt);
-        Assert.Equal(expectedNext, state.NextFetchAt);
+        Assert.Equal(expectedNext, rig.Entry(state).NextFetchAt);
     }
 
     /// <summary>Robots.txt is read again 24 h after it was read, not before.</summary>
@@ -368,7 +368,7 @@ public sealed class FetchEtiquetteTests
         Assert.Equal([Robots, Feed, Feed], rig.Server.Requests.Select(r => r.Path));
         FetchState state = await rig.StateAsync();
         Assert.Equal(3, state.RequestCount);
-        Assert.Equal(14400, state.FeedFloor);
+        Assert.Equal(14400, rig.Entry(state).FeedFloor);
     }
 
     /// <summary>A backoff end survives a restart: no request before it.</summary>

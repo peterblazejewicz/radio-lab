@@ -12,10 +12,10 @@ public enum RobotsReply
     /// <summary>A 2xx: its body gives the rules; an empty body restricts nothing.</summary>
     Rules,
 
-    /// <summary>A 4xx other than 403, 429 and 451: no robots.txt, nothing restricted.</summary>
+    /// <summary>A 4xx other than 403, 429 and 451, or a 403 of a host that serves only audio: no robots.txt, nothing restricted.</summary>
     Unavailable,
 
-    /// <summary>A 403 or 451: the source stops.</summary>
+    /// <summary>A 451, or a 403 of a host that serves more than audio: the source stops.</summary>
     Stopped,
 
     /// <summary>A 429 or 5xx: the server-error pause, then the stored read.</summary>
@@ -78,11 +78,12 @@ public static class RobotsPolicy
     /// <param name="goodRead">The stored last good read, or null.</param>
     /// <param name="failedAt">The stored time of the first server error since that read, or null.</param>
     /// <param name="now">The time of the reply.</param>
+    /// <param name="audioOnly">Whether the host serves only the audio of a feed, where a 403 counts as no restrictions; else a 403 stops the source.</param>
     /// <returns>The decision.</returns>
-    public static RobotsDecision Decide(FetchExchange reply, RobotsCache? goodRead, DateTimeOffset? failedAt, DateTimeOffset now)
+    public static RobotsDecision Decide(FetchExchange reply, RobotsCache? goodRead, DateTimeOffset? failedAt, DateTimeOffset now, bool audioOnly = false)
     {
         DateTimeOffset? holdUntil = reply.RetryAfter is { } wait ? now + RetryAfter.Capped(wait) : null;
-        switch (Classify(reply))
+        switch (Classify(reply, audioOnly))
         {
             case RobotsReply.Rules:
             {
@@ -110,8 +111,9 @@ public static class RobotsPolicy
         }
     }
 
-    private static RobotsReply Classify(FetchExchange reply) => reply.Failure is not null ? RobotsReply.Unreachable : reply.Status switch
+    private static RobotsReply Classify(FetchExchange reply, bool audioOnly) => reply.Failure is not null ? RobotsReply.Unreachable : reply.Status switch
     {
+        HttpStatusCode.Forbidden when audioOnly => RobotsReply.Unavailable,
         _ when StopReasons.Of(reply.Status) is not null => RobotsReply.Stopped,
         HttpStatusCode.TooManyRequests => RobotsReply.ServerError,
         _ => (int)reply.Status switch

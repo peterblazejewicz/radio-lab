@@ -166,7 +166,7 @@ They go beside the present cases; the sums do not change.
 | no fill that cannot end before the next preparation start | SC-007 (5) |
 | a hold that ends before the preparation start delays the fetch, not the day | SC-008 |
 | a 404 of a feed: doubled wait up to 24 h, reset by a good fetch | SC-008 (4) |
-| a host in upper case, with a final dot, longer than 253 characters, non-ASCII | SC-008 (7), (9) |
+| a host in upper case, with a final dot, longer than 246 characters, non-ASCII | SC-008 (7), (9) |
 | an audio host with a cached 403 that becomes a feed host | SC-008 (14) |
 | the pairs import still stops on a robots.txt 403 | SC-008 |
 | both ends of each range are valid; the start values together are valid | SC-009 |
@@ -191,6 +191,7 @@ They go beside the present cases; the sums do not change.
 | `EpisodeRetentionTests.HandleAsync_TooLongFileAndNewerRecord…` | `no_episode` instead of `episode_too_long` | FR-008 |
 | `HostFetchEnclosureTests.DownloadEnclosureAsync_RobotsRefused_…`, row 403 | requested | FR-029 |
 | `HostFetchFeedTests`, `FetchEtiquetteTests`, `FetchEtiquetteRobotsTests`, `PodcastFetchScheduleTests`: tests that read the next fetch or the floor | same values, read from the feed's entry | FR-026 |
+| `WallClockDeadlineScanTests`, the allowed count of `FetchEtiquette.cs` | 14: the hold times of a 404 or 410 are instants in the fetch state too | FR-026 |
 | `PageStateTests.Page_PreparationNotStarted_…`, `Page_PreparationRuns_…` | local time | FR-015 |
 | `StatusContractTests`, `FetchHealthTests`, `HistoryTests.HistoryRecord_Fields_…`, `McpTrustTests`, `HistoryErrorTests`, `QuestionToolArgumentTests`, `QuestionToolsTests`, `ToolReplyLeakTests`, `DefaultSinkTests`, `MuteToolTests`, `QuestionErrorTests`, `QuestionFailureTests`, `QuestionTraceTests` | schema version 4; new fields in the first three | FR-004, FR-024 |
 | `DirectorStartTests`, service order | the stock service at the end | FR-023 |
