@@ -71,6 +71,15 @@ internal sealed record ShowReply(string FeedId, ShowKind Kind, bool HasPlayed, D
 /// <param name="Speech">The speech host.</param>
 /// <param name="Writer">The writer host.</param>
 /// <param name="ModelServer">The writer's model server.</param>
+/// <param name="Translator">The writer host that only translates; null without the feed of Japanese headlines.</param>
+/// <param name="TranslatorModelServer">The model server of the translator; null without the feed of Japanese headlines.</param>
 /// <param name="Feeds">The fetch state of each feed.</param>
 /// <param name="EnclosureHosts">The fetch state of each enclosure host.</param>
-internal sealed record HealthReply(SpeechHealth Speech, WriterHealth Writer, ModelServerState ModelServer, IReadOnlyList<FeedHealth> Feeds, IReadOnlyList<EnclosureHostHealth> EnclosureHosts);
+internal sealed record HealthReply(
+    SpeechHealth Speech,
+    WriterHealth Writer,
+    ModelServerState ModelServer,
+    WriterHealth? Translator,
+    ModelServerState? TranslatorModelServer,
+    IReadOnlyList<FeedHealth> Feeds,
+    IReadOnlyList<EnclosureHostHealth> EnclosureHosts);

@@ -18,8 +18,8 @@ namespace LabRadio.Tests.Mcp;
 /// <summary>The contract of the <c>status</c> reply: every field name and its nesting, the enum and time forms, and the error form, as literals.</summary>
 public sealed class StatusContractTests
 {
-    private const string InvalidFilterReply = """{"schema_version":4,"error":"invalid_filter"}""";
-    private const string InternalErrorReply = """{"schema_version":4,"error":"internal_error"}""";
+    private const string InvalidFilterReply = """{"schema_version":5,"error":"invalid_filter"}""";
+    private const string InternalErrorReply = """{"schema_version":5,"error":"internal_error"}""";
     private const string DatedFeedId = "radio-podcast-en";
     private const string DevelopmentRun = "2026-12-15.1";
 
@@ -48,7 +48,7 @@ public sealed class StatusContractTests
         Assert.False(reply.IsError);
         JsonElement status = reply.Structured!.Value;
         Assert.Equal(["schema_version", "programme", "playout", "mute", "health", "gate_drops", "archive", "shows"], Names(status));
-        Assert.Equal(4, status.GetProperty("schema_version").GetInt32());
+        Assert.Equal(5, status.GetProperty("schema_version").GetInt32());
         JsonElement programme = status.GetProperty("programme");
         Assert.Equal(["programme_id", "development", "start_at", "hard_out_at", "phase", "skip_reason", "segments"], Names(programme));
         Assert.Equal("2026-12-15T07:00:00+00:00", programme.GetProperty("start_at").GetString());
@@ -62,7 +62,8 @@ public sealed class StatusContractTests
         Assert.Equal("news_item", playout.GetProperty("kind").GetString());
         Assert.Equal(["on", "programme_id", "changed_at"], Names(status.GetProperty("mute")));
         JsonElement health = status.GetProperty("health");
-        Assert.Equal(["speech", "writer", "model_server", "feeds", "enclosure_hosts"], Names(health));
+        Assert.Equal(["speech", "writer", "model_server", "translator", "translator_model_server", "feeds", "enclosure_hosts"], Names(health));
+        Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (health.GetProperty("translator").ValueKind, health.GetProperty("translator_model_server").ValueKind));
         Assert.Equal(("unreachable", "unknown"), (health.GetProperty("writer").GetString(), health.GetProperty("model_server").GetString()));
         Assert.Equal(
             ["feed_id", "role", "enabled", "stopped", "stop_reason", "last_request_at", "last_outcome", "backoff_until", "requests_today", "daily_cap"],
@@ -74,7 +75,7 @@ public sealed class StatusContractTests
         Assert.Equal(["window_days", "unparsable_lines", "feeds"], Names(drops));
         Assert.Equal(7, drops.GetProperty("window_days").GetInt32());
         Assert.Equal(["feed_id", "items_checked", "drops"], Names(drops.GetProperty("feeds")[0]));
-        Assert.Equal(["number", "name", "overlap", "empty"], Names(drops.GetProperty("feeds")[0].GetProperty("drops")));
+        Assert.Equal(["number", "name", "overlap", "empty", "japanese_text", "institution"], Names(drops.GetProperty("feeds")[0].GetProperty("drops")));
         Assert.Equal(["used_bytes", "limit_bytes", "episodes", "stock_hours"], Names(status.GetProperty("archive")));
         Assert.Equal(["feed_id", "kind", "has_played", "last_aired_at", "lost_episodes"], Names(status.GetProperty("shows")[0]));
         using JsonDocument text = JsonDocument.Parse(reply.Text);
@@ -291,7 +292,7 @@ public sealed class StatusContractTests
         Assert.Equal(["schema_version", "programme", "playout", "mute", "health", "gate_drops", "archive", "shows"], Names(schema.GetProperty("properties")));
     }
 
-    /// <summary>A tool error is the structured content <c>{"schema_version":4,"error":"&lt;code&gt;"}</c> and nothing else.</summary>
+    /// <summary>A tool error is the structured content <c>{"schema_version":5,"error":"&lt;code&gt;"}</c> and nothing else.</summary>
     [Fact]
     public async Task History_InvalidRequest_GivesTheErrorFormOnlyAsync()
     {

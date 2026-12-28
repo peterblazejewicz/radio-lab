@@ -33,6 +33,7 @@ internal sealed class ModelFaultChatClient(IChatClient inner) : DelegatingChatCl
     {
         // The adapter reports a failure with no HTTP response as status 0.
         ClientResultException { Status: not 0 } status => new ModelFaultException(WriteErrorCode.ModelError, $"HTTP {status.Status}"),
+        HttpRequestException { StatusCode: { } status } => new ModelFaultException(WriteErrorCode.ModelError, $"HTTP {(int)status}"),
         ClientResultException or HttpRequestException or IOException => new ModelFaultException(WriteErrorCode.ModelUnreachable, ex.GetType().Name),
         OperationCanceledException => new ModelFaultException(WriteErrorCode.ModelTimeout, ex.GetType().Name),
         _ => new ModelFaultException(WriteErrorCode.ModelError, ex.GetType().Name),

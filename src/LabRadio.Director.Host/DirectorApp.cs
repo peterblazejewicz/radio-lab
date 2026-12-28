@@ -134,7 +134,7 @@ internal static class DirectorApp
             services.AddSingleton<ITimeSyncProbe, UncheckedTimeSyncProbe>();
         }
 
-        services.AddSingleton(_ => GateData.LoadEmbedded());
+        services.AddSingleton(_ => GateData.Load());
         services.AddSingleton(_ => GateData.LoadWireCredits());
         services.AddHostedService<StartupChecks>();
 

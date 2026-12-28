@@ -170,7 +170,7 @@ public sealed class QuestionErrorTests
 
     private static void AssertError(string code, McpReply reply)
     {
-        string expected = $$"""{"schema_version":4,"error":"{{code}}"}""";
+        string expected = $$"""{"schema_version":5,"error":"{{code}}"}""";
         Assert.True(reply.IsError);
         Assert.Equal(expected, reply.Structured?.GetRawText());
         Assert.Equal(expected, reply.Text);

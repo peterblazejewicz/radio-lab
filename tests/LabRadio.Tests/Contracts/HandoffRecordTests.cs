@@ -136,6 +136,8 @@ public sealed class HandoffRecordTests
     [InlineData(GateRule.Name, "\"name\"")]
     [InlineData(GateRule.Overlap, "\"overlap\"")]
     [InlineData(GateRule.Empty, "\"empty\"")]
+    [InlineData(GateRule.JapaneseText, "\"japanese_text\"")]
+    [InlineData(GateRule.Institution, "\"institution\"")]
     public void GateRule_EachValue_HasContractText(GateRule rule, string expected)
     {
         // Arrange

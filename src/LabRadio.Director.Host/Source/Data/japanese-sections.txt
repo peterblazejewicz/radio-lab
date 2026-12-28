@@ -1,0 +1,5 @@
+# Allowed section codes of an item link: 010 politics, 040 society, 050 sport, 310 accidents and other.
+010
+040
+050
+310

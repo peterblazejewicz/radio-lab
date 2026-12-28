@@ -8,7 +8,7 @@
 | Machines | GPU board (Gemma 4 E4B, the writer model); workstation (every other model, the checks) |
 | Pass threshold | First form: 14 of 20 pass the checks, 0 of them wrong. Second form (decided 2026-12-28): 8 of 20 pass, 0 of them wrong |
 | Result | **Miss.** First form: stopped at the development count. Second form: 12 of 20 pass, 2 of them wrong |
-| Decision | Missed; error rate accepted, decided 2026-12-28. Part 4 of M9 builds the second form; its product code does not exist yet. The 60 headlines with their marks are the benchmark for a better local model, 28 % is the number to beat |
+| Decision | Missed; error rate accepted, decided 2026-12-28. Part 4 of M9 builds the second form (section 9). The 60 headlines with their marks are the benchmark for a better local model, 28 % is the number to beat |
 
 All counts in this record: Internal lab measurement. Headlines, translations and marks stay in the untracked state root;
 this record holds no headline.
@@ -108,6 +108,13 @@ the combined hash above is the SHA-256 of the lines "name, space, hash" of these
 | `common-words.txt` | `3d5801a140f69f2c1756bbb3aa60575770cdc73c1d105a6a2313facd9d912b8f` |
 | `japanese-sections.txt` | `a7a4d97235cc237e1e627e335b06b89d46773553ac46ed0d9b44adeefb3c43b2` |
 
+Changed after the gate: `japanese-names.txt` has 643 rows, SHA-256 `10a63acd4231bc54d8fb52a2778815517eb8dd7e524d79cfd83fe5b431d70782`:
+all 627 rows, 11 longer rows for known exceptions and 5 bare city names (decided 2026-12-28, FR-039).
+`common-words.txt` has 39,081 words, SHA-256 `1dade27c74a42436da9c49d8763cafe01c5184aa52edb43f14b59f3ba3c547d6`: 16 names of places and
+organisations are out, because the name check let them pass always, for example "China" for a headline on 中国電力. `number-exceptions.txt`, SHA-256
+`b4072b26fb2f79c152b7ab902506d685fac5732188c0c07ae5e6491e5fa66bc4`, no longer holds the name of a person. The 60 recorded answers give
+the same 60 verdicts with the three files.
+
 Rule code: `JapaneseNumbers.cs`, `NameTable.cs`, `PairGate.cs`, and `IsJapanese` in `TranslationGate.cs`. In the state root under `m9/`:
 the 60 headlines with token ids in `npu/in.json`; recorded answers and verdicts in `headlines/runs/past-counted/` and `past-extra/`,
 `pairs.jsonl` (`aired` is the first model, `other` the second) and `verdicts.jsonl`.
@@ -168,3 +175,27 @@ LD_LIBRARY_PATH=<engine>/lib  ADSP_LIBRARY_PATH=<engine>/lib;<DSP library folder
 <engine>/bin/llama-server -m <model-root>/<CAT-Translate GGUF> --host <loopback> --port PORT -dev HTP0 -ngl 99 --no-host \
   -t 4 -fa on -np 1 -c 2048 -ub 512 --cache-ram 0
 ```
+
+## 8. Beside the running radio (before any code, 2026-12-28)
+
+Internal lab measurement. Pass: every call within 7 s, at least 0.5 GB of memory available, 0 processes ended for lack of memory.
+
+| Part | Calls in time | Median | Highest | Lowest memory available | Result |
+|---|---|---|---|---|---|
+| `write` with `--no-cache-prompt`, GPU board | 10 of 10 | 1.2 s | 1.6 s | above the limit at every reading | Pass |
+| first model on the NPU, director board, services of the radio running | 60 of 60 | 2.1 s | 3.7 s | above the limit at every reading | Pass |
+
+- With the prompt cache the same 10 `write` calls took 1.0 s (median) and 2.8 s (highest); 8 of 10 texts are equal.
+- The NPU server was ready after 2.5 s and ended 0.2 s after SIGTERM. Without the pin to the fast cores 10 calls took
+  as long (median 2.1 s), so the pin is not needed. Without the link folder of the DSP library the server does not start.
+- `/completion` states the end of an answer in `stop_type`: `eos` for each of the 60, `limit` for an answer cut at 5 tokens.
+
+## 9. Product code against the record (2026-12-28)
+
+Internal lab measurement, on the workstation, from the state root.
+
+| Check | Result |
+|---|---|
+| Verdict and chosen text of the 60 recorded answers in the product, before and after the three changes of section 5 | 60 of 60 equal |
+| Prototype against product: crossed pairs of the recorded answers / generated strings | 7,200 / 1,000,000, 0 differences (before the change of the word list) |
+| Token ids of the 60 prompts against the original tokenizer | 60 of 60 equal |

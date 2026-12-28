@@ -1,0 +1,4 @@
+[system]
+Translate the Japanese newspaper headline into clear English. Give the translation only.
+[user]
+{title}

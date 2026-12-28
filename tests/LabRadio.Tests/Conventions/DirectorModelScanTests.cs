@@ -8,13 +8,17 @@ namespace LabRadio.Tests.Conventions;
 /// <summary>
 /// Reports files of the director that hold a part of the writer that belongs to the writer host: a prompt, a client of a model or a key
 /// of the model server. The four keys that the director had while it called the model server itself are allowed in the settings that
-/// refuse them. Known limits: text-based, so a name inside a comment counts too, and a model call through a plain HTTP client is found
+/// refuse them, and the table of Japanese names may hold the name of a company that also makes a model client.
+/// Known limits: text-based, so a name inside a comment counts too, and a model call through a plain HTTP client is found
 /// only by its route.
 /// </summary>
 internal static class DirectorModelScanner
 {
     /// <summary>The file that refuses the four keys.</summary>
     public const string RefusingFile = "src/LabRadio.Director.Host/Configuration/WriterClientSettings.cs";
+
+    /// <summary>The table of names of organisations, which is data for the gate and no part of the writer.</summary>
+    public const string NameTableFile = "src/LabRadio.Director.Host/Gate/Data/japanese-names.txt";
 
     private static readonly Regex s_modelPart = new(
         @"\bIChatClient\b|\bChatClientAgent\b|OpenAI|chat/completions|LabRadio:Model:|WriterPrompt|writer-v\d|\[system\]|You write short items",
@@ -25,7 +29,7 @@ internal static class DirectorModelScanner
     /// <summary>True when the file at the repository-relative path is or holds a part of the writer that the director may not have.</summary>
     public static bool IsViolation(string relativePath, string source) =>
         s_modelPart.IsMatch(relativePath)
-        || s_modelPart.IsMatch(source)
+        || (relativePath != NameTableFile && s_modelPart.IsMatch(source))
         || (relativePath != RefusingFile && s_formerKey.IsMatch(source));
 
     /// <summary>The former keys that a file names, in order.</summary>
@@ -44,6 +48,8 @@ public sealed class DirectorModelScanTests
     [InlineData("src/LabRadio.Director.Host/DirectorApp.cs", "WriterPrompt.LoadEmbedded()", true)]
     [InlineData("src/LabRadio.Director.Host/Writer/writer-v2-title.txt", "", true)]
     [InlineData("src/LabRadio.Director.Host/Gate/Data/other.txt", "[system]", true)]
+    [InlineData("src/LabRadio.Director.Host/Gate/Data/other.txt", "オープンAI = OpenAI", true)]
+    [InlineData("src/LabRadio.Director.Host/Gate/Data/japanese-names.txt", "オープンAI = OpenAI", false)]
     [InlineData("src/LabRadio.Director.Host/Configuration/ProgrammeSettings.cs", "\"LabRadio:Model:ApiKey\"", true)]
     [InlineData("src/LabRadio.Director.Host/Configuration/ProgrammeSettings.cs", "\"LabRadio:Writer:ApiKey\"", true)]
     [InlineData("src/LabRadio.Director.Host/Configuration/WriterClientSettings.cs", "\"LabRadio:Writer:ApiKey\"", false)]

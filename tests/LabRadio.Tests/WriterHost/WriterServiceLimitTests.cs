@@ -50,9 +50,9 @@ public sealed class WriterServiceLimitTests : IDisposable
         using WriterService service = this.Create(server);
 
         // Act
-        Task<WriteEnvelope> first = service.WriteAsync(FirstKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
+        Task<WriteEnvelope> first = service.WriteAsync(WriteEnvelope.WriteOp, FirstKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
         await this._held.WaitUntilHeldAsync();
-        Task<WriteEnvelope> second = service.WriteAsync(SecondKey, Payload("Ferry adds a late run"), TestContext.Current.CancellationToken);
+        Task<WriteEnvelope> second = service.WriteAsync(WriteEnvelope.WriteOp, SecondKey, Payload("Ferry adds a late run"), TestContext.Current.CancellationToken);
         this._held.Release();
         WriteEnvelope[] replies = await Task.WhenAll(first, second);
 
@@ -94,15 +94,15 @@ public sealed class WriterServiceLimitTests : IDisposable
         WriteEnvelope next = await SendAsync("write:third:3");
 
         // Assert
-        Assert.Equal(WriteEnvelope.Failure(SecondKey, WriteErrorCode.ModelTimeout), waited);
-        Assert.Equal(WriteEnvelope.Failure(FirstKey, WriteErrorCode.ModelTimeout), ended);
+        Assert.Equal(WriteEnvelope.Failure(WriteEnvelope.WriteOp, SecondKey, WriteErrorCode.ModelTimeout), waited);
+        Assert.Equal(WriteEnvelope.Failure(WriteEnvelope.WriteOp, FirstKey, WriteErrorCode.ModelTimeout), ended);
         Assert.Single(host.Logs.Messages, $"Write call {SecondKey} failed: model_timeout (LabRadio:Model:CallTimeout ended in the wait for an earlier call).");
         Assert.Equal("The hall opens.", next.Result?.Text);
         Assert.Equal(1, held.MostAtOnce);
         Assert.Single(server.Requests);
 
         Task<WriteEnvelope> SendAsync(string key) =>
-            WriterTestHost.WriteAsync(client, WriteEnvelope.Request(key, "Hall opens", allowRecorded: false), TestContext.Current.CancellationToken);
+            WriterTestHost.WriteAsync(client, WriteEnvelope.Request(WriteEnvelope.WriteOp, key, "Hall opens", allowRecorded: false), TestContext.Current.CancellationToken);
     }
 
     /// <summary>A model call with no answer ends at the limit with <c>model_timeout</c>; one line says that it ended in the model call, and nothing is recorded.</summary>
@@ -116,13 +116,13 @@ public sealed class WriterServiceLimitTests : IDisposable
         this._held.Release();
 
         // Act
-        Task<WriteEnvelope> write = service.WriteAsync(FirstKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
+        Task<WriteEnvelope> write = service.WriteAsync(WriteEnvelope.WriteOp, FirstKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
         await server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
         this._time.Advance(WriterTestHost.CallTimeout);
         WriteEnvelope reply = await write.ConfigureAwait(true);
 
         // Assert
-        Assert.Equal(WriteEnvelope.Failure(FirstKey, WriteErrorCode.ModelTimeout), reply);
+        Assert.Equal(WriteEnvelope.Failure(WriteEnvelope.WriteOp, FirstKey, WriteErrorCode.ModelTimeout), reply);
         Assert.Single(server.Requests);
         Assert.False(File.Exists(this.CorpusPath));
         Assert.Equal(
@@ -137,18 +137,18 @@ public sealed class WriterServiceLimitTests : IDisposable
         // Arrange
         using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
         using WriterService service = this.Create(server);
-        Task<WriteEnvelope> first = service.WriteAsync(FirstKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
+        Task<WriteEnvelope> first = service.WriteAsync(WriteEnvelope.WriteOp, FirstKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
         await this._held.WaitUntilHeldAsync();
 
         // Act
-        Task<WriteEnvelope> second = service.WriteAsync(SecondKey, Payload("Ferry adds a late run"), TestContext.Current.CancellationToken);
+        Task<WriteEnvelope> second = service.WriteAsync(WriteEnvelope.WriteOp, SecondKey, Payload("Ferry adds a late run"), TestContext.Current.CancellationToken);
         this._time.Advance(WriterTestHost.CallTimeout);
         WriteEnvelope reply = await second.ConfigureAwait(true);
         this._held.Release();
         await first.ConfigureAwait(true);
 
         // Assert
-        Assert.Equal(WriteEnvelope.Failure(SecondKey, WriteErrorCode.ModelTimeout), reply);
+        Assert.Equal(WriteEnvelope.Failure(WriteEnvelope.WriteOp, SecondKey, WriteErrorCode.ModelTimeout), reply);
         Assert.Empty(server.Requests);
         Assert.False(File.Exists(this.CorpusPath));
         Assert.Equal(
@@ -164,9 +164,9 @@ public sealed class WriterServiceLimitTests : IDisposable
         using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
         server.Script(ModelStep.Reply("The hall opens."), ModelStep.Hang);
         using WriterService service = this.Create(server);
-        Task<WriteEnvelope> first = service.WriteAsync(FirstKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
+        Task<WriteEnvelope> first = service.WriteAsync(WriteEnvelope.WriteOp, FirstKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
         await this._held.WaitUntilHeldAsync();
-        Task<WriteEnvelope> second = service.WriteAsync(SecondKey, Payload("Ferry adds a late run"), TestContext.Current.CancellationToken);
+        Task<WriteEnvelope> second = service.WriteAsync(WriteEnvelope.WriteOp, SecondKey, Payload("Ferry adds a late run"), TestContext.Current.CancellationToken);
         this._time.Advance(TimeSpan.FromSeconds(3));
         this._held.Release();
         await first.ConfigureAwait(true);
@@ -190,13 +190,13 @@ public sealed class WriterServiceLimitTests : IDisposable
         using WriterService service = this.Create(server);
         this._held.Release();
         using CancellationTokenSource caller = new();
-        Task<WriteEnvelope> write = service.WriteAsync(FirstKey, Payload("Hall opens"), caller.Token);
+        Task<WriteEnvelope> write = service.WriteAsync(WriteEnvelope.WriteOp, FirstKey, Payload("Hall opens"), caller.Token);
         await server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
 
         // Act
         await caller.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => write);
-        WriteEnvelope next = await service.WriteAsync(SecondKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
+        WriteEnvelope next = await service.WriteAsync(WriteEnvelope.WriteOp, SecondKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(1, this._held.Cancelled);
@@ -211,10 +211,10 @@ public sealed class WriterServiceLimitTests : IDisposable
         // Arrange
         using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
         using WriterService service = this.Create(server);
-        Task<WriteEnvelope> first = service.WriteAsync(FirstKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
+        Task<WriteEnvelope> first = service.WriteAsync(WriteEnvelope.WriteOp, FirstKey, Payload("Hall opens"), TestContext.Current.CancellationToken);
         await this._held.WaitUntilHeldAsync();
         using CancellationTokenSource caller = new();
-        Task<WriteEnvelope> second = service.WriteAsync(SecondKey, Payload("Ferry adds a late run"), caller.Token);
+        Task<WriteEnvelope> second = service.WriteAsync(WriteEnvelope.WriteOp, SecondKey, Payload("Ferry adds a late run"), caller.Token);
 
         // Act
         await caller.CancelAsync();

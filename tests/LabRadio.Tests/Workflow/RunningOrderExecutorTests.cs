@@ -560,6 +560,36 @@ public sealed class RunningOrderExecutorTests
     }
 
     /// <summary>
+    /// The items from Japanese are one unit with the phrase before them, also when only one English item precedes; the units after them
+    /// follow on, and the phrase is no attribution of a further item of the English part.
+    /// </summary>
+    /// <param name="english">The number of English items.</param>
+    /// <param name="japanese">The number of items from Japanese.</param>
+    /// <param name="units">The expected unit numbers.</param>
+    [Theory]
+    [InlineData(1, 1, new[] { 0, 1, 1, 1, 2, 2, 3, 3, 4 })]
+    [InlineData(1, 3, new[] { 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 4 })]
+    [InlineData(3, 2, new[] { 0, 1, 1, 1, 2, 3, 4, 4, 4, 5, 5, 6 })]
+    public async Task HandleAsync_ItemsFromJapanese_AreOneUnitWithTheirPhraseAsync(int english, int japanese, int[] units)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        SegmentEntry phrase = new(EntryKind.Attribution, s_keyB, 4, "From Japanese headlines of The Mainichi, translated by a language model.", null, []);
+        SegmentEntry item = Ready.Entries[2];
+        SegmentResult news = Ready with { Entries = [.. Ready.Entries.Take(2), .. Enumerable.Repeat(item, english), phrase, .. Enumerable.Repeat(item, japanese)] };
+
+        // Act
+        await rig.RunningOrderAsync(news, PairsOmitted, Podcast());
+
+        // Assert
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal(units, order.Entries.Select(e => e.Unit));
+        RunningOrderEntry[] unit = RunningOrderUnits.Of(order)[english + 1];
+        Assert.Equal([EntryKind.Attribution, .. Enumerable.Repeat(EntryKind.NewsItem, japanese)], unit.Select(e => e.Kind));
+        Assert.Equal(UnitKind.News, RunningOrderUnits.KindOf(unit));
+    }
+
+    /// <summary>
     /// News, pairs and podcast all omitted: nothing is yielded after the first two results; the third gives no running order and
     /// <c>content_omitted</c>, decided before any ident work, so no <c>speak</c> call is made.
     /// </summary>

@@ -56,6 +56,26 @@ internal sealed class EpisodeStore(StateRootPaths paths, IOptions<PodcastSetting
     }
 
     /// <summary>
+    /// Reads the stored episodes of a feed for a caller that goes on without them; a store that cannot be opened is logged and may be
+    /// readable the next time.
+    /// </summary>
+    /// <param name="feedId">The feed id.</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>The episodes in store order; empty when the feed has no store; null when the store is unreadable or cannot be opened.</returns>
+    public async Task<IReadOnlyList<EpisodeRecord>?> TryReadAsync(string feedId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await this.ReadAsync(feedId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Episode store of {FeedId} not read ({Failure}).", feedId, ex.GetType().Name);
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Merges a read of the podcast feed into the store. An item whose first enclosure has a URL that may be requested, by the check of the
     /// feed definition, and is of type <c>audio/mpeg</c> (parameters ignored, case ignored) is added with the show, credit, publisher link
     /// and terms date of the feed definition; a known episode id gets the title, feed seconds and stated size of the read, and its URL
@@ -218,6 +238,23 @@ internal sealed class EpisodeStore(StateRootPaths paths, IOptions<PodcastSetting
     /// <param name="sha256">The SHA-256 of the file (64 lower-case hexadecimal characters).</param>
     /// <returns>True when the file exists.</returns>
     public bool IsStored(string sha256) => File.Exists(paths.EpisodeFile(sha256));
+
+    /// <summary>Whether the bytes of an episode file have the SHA-256 of its name.</summary>
+    /// <param name="sha256">The SHA-256 of the file (64 lower-case hexadecimal characters).</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>False when the bytes differ or the file cannot be read.</returns>
+    public async Task<bool> IsIntactAsync(string sha256, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using FileStream file = File.OpenRead(paths.EpisodeFile(sha256));
+            return Convert.ToHexStringLower(await SHA256.HashDataAsync(file, cancellationToken).ConfigureAwait(false)) == sha256;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Deletes an episode file; nothing happens when there is none.</summary>
     /// <param name="sha256">The SHA-256 of the file (64 lower-case hexadecimal characters).</param>

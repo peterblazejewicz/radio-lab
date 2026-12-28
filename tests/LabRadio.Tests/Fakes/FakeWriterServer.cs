@@ -14,7 +14,7 @@ using Microsoft.Extensions.AI;
 
 namespace LabRadio.Tests.Fakes;
 
-/// <summary>What the fake writer agent does with one <c>write</c> call.</summary>
+/// <summary>What the fake writer agent does with one call.</summary>
 internal enum WriterStepKind
 {
     /// <summary>Reply with a text.</summary>
@@ -47,6 +47,7 @@ internal enum WriterStepKind
 /// <param name="ErrorCode">The code of a typed error.</param>
 /// <param name="StatusCode">The HTTP status of an <see cref="WriterStepKind.Answer"/> step.</param>
 /// <param name="Location">The <c>Location</c> header of an <see cref="WriterStepKind.Answer"/> step, or null for none.</param>
+/// <param name="OtherOp">Whether a reply or a typed error goes out under the operation that the request did not have.</param>
 internal sealed record WriterStep(
     WriterStepKind Kind,
     string Text = "",
@@ -54,7 +55,8 @@ internal sealed record WriterStep(
     bool Recorded = true,
     WriteErrorCode ErrorCode = WriteErrorCode.ModelError,
     int StatusCode = StatusCodes.Status200OK,
-    Uri? Location = null)
+    Uri? Location = null,
+    bool OtherOp = false)
 {
     /// <summary>Gets a step that closes the connection.</summary>
     public static WriterStep Abort { get; } = new(WriterStepKind.Abort);
@@ -90,7 +92,7 @@ internal sealed record WriterStep(
         new(WriterStepKind.Answer, body, StatusCode: statusCode, Location: location);
 }
 
-/// <summary>A <c>write</c> request as the fake agent saw it.</summary>
+/// <summary>A request as the fake agent saw it.</summary>
 /// <param name="IdempotencyKey">The key of the envelope.</param>
 /// <param name="Title">The title.</param>
 /// <param name="AllowRecorded">Whether a recorded reply may answer.</param>
@@ -108,8 +110,11 @@ internal sealed class FakeWriterServer : IDisposable
     /// <summary>The prompt hash of every reply.</summary>
     public const string PromptSha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    /// <summary>The model file name of every reply.</summary>
+    /// <summary>The model file name of a reply, unless a test changes it.</summary>
     public const string ModelFile = "fake-model.gguf";
+
+    /// <summary>The model file name of a reply of the writer host that only translates.</summary>
+    public const string TranslatorModelFile = "fake-translator.gguf";
 
     private readonly WebApplication _app;
     private readonly ConcurrentQueue<WriterStep> _script = new();
@@ -127,11 +132,17 @@ internal sealed class FakeWriterServer : IDisposable
     /// <summary>Gets the base URL, with a trailing slash.</summary>
     public Uri BaseUrl { get; }
 
-    /// <summary>Gets the <c>write</c> requests that passed the control token check, in arrival order.</summary>
+    /// <summary>Gets the requests with an operation of this host that passed the control token check, in arrival order.</summary>
     public IReadOnlyList<WriterRequest> Requests => [.. this._requests];
 
     /// <summary>Gets the paths of the health requests that passed the control token check, in arrival order.</summary>
     public IReadOnlyList<string> HealthRequests => [.. this._healthRequests];
+
+    /// <summary>Gets or sets the operations of this host; a request with another one is refused.</summary>
+    public IReadOnlyCollection<string> Ops { get; set; } = [WriteEnvelope.WriteOp, WriteEnvelope.TranslateOp];
+
+    /// <summary>Gets or sets the model file name of every reply.</summary>
+    public string ReplyModelFile { get; set; } = ModelFile;
 
     /// <summary>Gets or sets a value indicating whether the health route never answers until the client gives up.</summary>
     public bool HealthHangs { get; set; }
@@ -175,7 +186,18 @@ internal sealed class FakeWriterServer : IDisposable
         return server;
     }
 
-    /// <summary>Queues behaviours, one per <c>write</c> request; an empty queue answers <see cref="FakeModelServer.DefaultReply"/>.</summary>
+    /// <summary>Starts a server that only translates, with a model of its own.</summary>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>The started server.</returns>
+    public static async Task<FakeWriterServer> StartTranslatorAsync(CancellationToken cancellationToken)
+    {
+        FakeWriterServer server = await StartAsync(cancellationToken).ConfigureAwait(false);
+        server.Ops = [WriteEnvelope.TranslateOp];
+        server.ReplyModelFile = TranslatorModelFile;
+        return server;
+    }
+
+    /// <summary>Queues behaviours, one per recorded request; an empty queue answers <see cref="FakeModelServer.DefaultReply"/>.</summary>
     /// <param name="steps">The behaviours.</param>
     public void Script(params WriterStep[] steps)
     {
@@ -186,7 +208,7 @@ internal sealed class FakeWriterServer : IDisposable
     }
 
     /// <summary>
-    /// Queues what the model does with each <c>write</c> request, as the writer host then answers: a reply with reasoning, an error
+    /// Queues what the model does with each recorded request, as the writer host then answers: a reply with reasoning, an error
     /// status and an answer that is no reply are typed errors; a model that hangs or closes the connection is a writer host that does so.
     /// </summary>
     /// <param name="steps">The behaviours of the model.</param>
@@ -211,7 +233,7 @@ internal sealed class FakeWriterServer : IDisposable
         }
     }
 
-    /// <summary>Waits until the given number of <c>write</c> requests has arrived.</summary>
+    /// <summary>Waits until the given number of recorded requests has arrived.</summary>
     /// <param name="count">The number of requests.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the requests have arrived.</returns>
@@ -337,7 +359,7 @@ internal sealed class FakeWriterServer : IDisposable
         {
             FakeWriterServer server = holder.Server!;
             string json = messages.SelectMany(m => m.Contents).OfType<TextContent>().First().Text;
-            if (!WriteEnvelopeCodec.TryParseRequest(json, out WriteEnvelope? request, out WriteEnvelope? errorReply))
+            if (!WriteEnvelopeCodec.TryParseRequest(json, server.Ops, out WriteEnvelope? request, out WriteEnvelope? errorReply))
             {
                 return WriteEnvelopeCodec.Serialize(errorReply);
             }
@@ -351,10 +373,11 @@ internal sealed class FakeWriterServer : IDisposable
 
             WriterStep step = server.NextStep();
             string? key = request.IdempotencyKey;
+            string op = !step.OtherOp ? request.Op : request.Op == WriteEnvelope.WriteOp ? WriteEnvelope.TranslateOp : WriteEnvelope.WriteOp;
             switch (step.Kind)
             {
                 case WriterStepKind.TypedError:
-                    return WriteEnvelopeCodec.Serialize(WriteEnvelope.Failure(key, step.ErrorCode));
+                    return WriteEnvelopeCodec.Serialize(WriteEnvelope.Failure(op, key, step.ErrorCode));
                 case WriterStepKind.OtherKey:
                     key += "0";
                     break;
@@ -378,7 +401,7 @@ internal sealed class FakeWriterServer : IDisposable
                     break;
             }
 
-            return WriteEnvelopeCodec.Serialize(WriteEnvelope.Success(key, new WriteResult(step.Text, PromptSha256, ModelFile, step.Source, step.Recorded)));
+            return WriteEnvelopeCodec.Serialize(WriteEnvelope.Success(op, key, new WriteResult(step.Text, PromptSha256, server.ReplyModelFile, step.Source, step.Recorded)));
         }
 
         /// <summary>Waits until the request is aborted or the agent call is cancelled; ends with <see cref="OperationCanceledException"/>.</summary>

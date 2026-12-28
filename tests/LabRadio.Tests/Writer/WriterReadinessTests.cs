@@ -296,4 +296,53 @@ public sealed class WriterReadinessTests
         Assert.Equal(31, rig.Server.HealthRequests.Count);
         Assert.Equal(TimeSpan.FromSeconds(60), rig.Elapsed);
     }
+
+    /// <summary>The check of the translator asks only that host and gives the values of the check of the writer host.</summary>
+    [Fact]
+    public async Task CheckTranslatorAsync_ReadableBody_GivesReadyAndModelStateAsync()
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync(translator: true);
+        rig.Translator.HealthBody = ModelUnreachable;
+
+        // Act
+        (WriterHealth? Writer, ModelServerState? ModelServer) state = await rig.Readiness.CheckTranslatorAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((WriterHealth.Ready, ModelServerState.Unreachable), state);
+        Assert.Equal("/health", Assert.Single(rig.Translator.HealthRequests));
+        Assert.Empty(rig.Server.HealthRequests);
+    }
+
+    /// <summary>Without the feed of Japanese headlines there is no translator: both states are null and no host is asked.</summary>
+    [Fact]
+    public async Task CheckTranslatorAsync_NoTranslator_GivesNullAndAsksNoHostAsync()
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync();
+
+        // Act
+        (WriterHealth? Writer, ModelServerState? ModelServer) state = await rig.Readiness.CheckTranslatorAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((null, null), state);
+        Assert.Empty(rig.Server.HealthRequests);
+    }
+
+    /// <summary>The preparation does not wait for a translator that is not ready.</summary>
+    [Fact]
+    public async Task WaitReadyAsync_TranslatorNotReady_IsReadyAtOnceAsync()
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync(translator: true);
+        rig.Translator.ScriptHealth(503);
+
+        // Act
+        bool ready = await rig.Readiness.WaitReadyAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(ready);
+        Assert.Equal(TimeSpan.Zero, rig.Elapsed);
+        Assert.Empty(rig.Translator.HealthRequests);
+    }
 }

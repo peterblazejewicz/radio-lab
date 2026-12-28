@@ -26,7 +26,7 @@ internal sealed class FeedListSettings
     /// <summary>Entry field of the source name.</summary>
     public const string SourceNameField = "SourceName";
 
-    /// <summary>Entry field of the role, <see cref="NewsRole"/> or <see cref="PodcastRole"/>.</summary>
+    /// <summary>Entry field of the role, <see cref="NewsRole"/>, <see cref="PodcastRole"/> or <see cref="NewsJapaneseRole"/>.</summary>
     public const string RoleField = "Role";
 
     /// <summary>Entry field of the item age limit; on a dated show the episode age limit; a lasting show takes none.</summary>
@@ -77,6 +77,9 @@ internal sealed class FeedListSettings
     /// <summary>The role text of a podcast feed.</summary>
     public const string PodcastRole = "podcast";
 
+    /// <summary>The role text of the feed of Japanese headlines; at most one feed has it, on the host of the first news feed.</summary>
+    public const string NewsJapaneseRole = "news_japanese";
+
     /// <summary>The kind text of a dated show.</summary>
     public const string DatedKind = "dated";
 
@@ -90,6 +93,9 @@ internal sealed class FeedListSettings
 
     /// <summary>The fetch lead must exceed this many request timeouts: robots.txt, a delay and the feed request.</summary>
     private const int FetchLeadRequestTimeouts = 3;
+
+    /// <summary>The only fields of a feed of Japanese headlines.</summary>
+    private static readonly string[] s_japaneseFields = [IdField, UrlField, SourceNameField, RoleField, MaxItemAgeField, IntervalField];
 
     private static readonly TimeSpan s_minItemAge = TimeSpan.FromHours(1);
     private static readonly TimeSpan s_maxItemAge = TimeSpan.FromDays(7);
@@ -154,6 +160,8 @@ internal sealed class FeedListSettings
         Dictionary<string, int> requestsOfHost = new(StringComparer.Ordinal);
         List<FeedDefinition> feeds = [];
         int newsFeeds = 0;
+        Uri? firstNewsUrl = null;
+        (int Index, Uri? Url)? japanese = null;
         foreach (int index in indices)
         {
             int before = failures.Count;
@@ -186,13 +194,21 @@ internal sealed class FeedListSettings
             {
                 case NewsRole:
                     feed = ReadNews(configuration, index, takesEnabled: newsFeeds == 1, failures);
+                    firstNewsUrl = newsFeeds == 0 ? url : firstNewsUrl;
                     newsFeeds++;
                     break;
                 case PodcastRole:
                     feed = ReadPodcast(configuration, index, requestTimeout, today, failures);
                     break;
+                case NewsJapaneseRole when japanese is not null:
+                    failures.Add($"{Key(index, RoleField)} is {NewsJapaneseRole} on a second feed; only one feed takes it.");
+                    break;
+                case NewsJapaneseRole:
+                    feed = ReadNewsJapanese(configuration, index, failures);
+                    japanese = (index, url);
+                    break;
                 default:
-                    failures.Add($"{Key(index, RoleField)} is missing or not {NewsRole} or {PodcastRole}.");
+                    failures.Add($"{Key(index, RoleField)} is missing or not {NewsRole}, {PodcastRole} or {NewsJapaneseRole}.");
                     break;
             }
 
@@ -213,6 +229,11 @@ internal sealed class FeedListSettings
         if (newsFeeds == 0)
         {
             failures.Add($"{FeedsKey} has no feed with {RoleField} {NewsRole}.");
+        }
+
+        if (japanese is { Url: { } japaneseUrl } entry && firstNewsUrl is not null && japaneseUrl.Host != firstNewsUrl.Host)
+        {
+            failures.Add($"{Key(entry.Index, UrlField)} is not on the host of the first feed with {RoleField} {NewsRole}.");
         }
 
         this.Feeds = feeds;
@@ -279,6 +300,24 @@ internal sealed class FeedListSettings
             WireDrop = wireDrop ?? false,
             OwnCredit = string.IsNullOrWhiteSpace(ownCredit) ? null : ownCredit,
             Enabled = enabled,
+        };
+    }
+
+    private static FeedDefinition ReadNewsJapanese(IConfiguration configuration, int index, List<string> failures)
+    {
+        foreach (IConfigurationSection field in configuration.GetSection(EntryKey(index)).GetChildren())
+        {
+            if (!s_japaneseFields.Contains(field.Key, StringComparer.OrdinalIgnoreCase) && (!string.IsNullOrEmpty(field.Value) || field.GetChildren().Any()))
+            {
+                failures.Add($"{field.Path} is set, but a feed of Japanese headlines does not take it.");
+            }
+        }
+
+        return Empty with
+        {
+            Role = FeedRole.NewsJapanese,
+            MaxItemAge = SettingParser.ReadDuration(configuration, Key(index, MaxItemAgeField), s_minItemAge, s_maxItemAge, failures),
+            Interval = SettingParser.ReadDuration(configuration, Key(index, IntervalField), s_minInterval, s_maxInterval, failures),
         };
     }
 

@@ -15,14 +15,14 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Station;
 
 /// <summary>
-/// Builds the station status: the current programme, playout, mute, the two health probes run at once, fetch health, gate drops, the
+/// Builds the station status: the current programme, playout, mute, the health probes run at once, fetch health, gate drops, the
 /// episode archive and the shows. It changes nothing on disk.
 /// </summary>
 /// <param name="current">The current-programme resolver.</param>
 /// <param name="playout">The playout service.</param>
 /// <param name="mute">The mute control.</param>
 /// <param name="speech">The speech readiness check.</param>
-/// <param name="writer">The writer readiness check, which also gives the state of the model server.</param>
+/// <param name="writer">The readiness check of the writer host and of the translator, which also gives the state of each model server.</param>
 /// <param name="fetch">The fetch health.</param>
 /// <param name="drops">The gate drop rates.</param>
 /// <param name="archive">The episode archive: its used size and its number of files.</param>
@@ -30,7 +30,6 @@ namespace LabRadio.Director.Host.Station;
 /// <param name="asRun">The as-run log: the airings and the shows that have played.</param>
 /// <param name="feeds">The feed list: the shows.</param>
 /// <param name="archiveSettings">The archive settings: the storage limit.</param>
-/// <param name="logger">The logger of an episode store that cannot be opened.</param>
 internal sealed class StationStatus(
     CurrentProgrammeResolver current,
     PlayoutService playout,
@@ -43,22 +42,23 @@ internal sealed class StationStatus(
     EpisodeStore episodes,
     AsRunReader asRun,
     IOptions<FeedListSettings> feeds,
-    IOptions<ArchiveSettings> archiveSettings,
-    ILogger<StationStatus> logger)
+    IOptions<ArchiveSettings> archiveSettings)
 {
     /// <summary>Builds the status.</summary>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The reply.</returns>
     public async Task<StatusReply> ReadAsync(CancellationToken cancellationToken)
     {
-        // Both probes run at once, so the reply waits at most the longer of their two timeouts.
+        // The probes run at once, so the reply waits at most the longest of their timeouts.
         Task<SpeechHealth> speechHealth = speech.CheckAsync(cancellationToken);
         Task<(WriterHealth Writer, ModelServerState ModelServer)> writerHealth = writer.CheckAsync(cancellationToken);
-        await Task.WhenAll(speechHealth, writerHealth).ConfigureAwait(false);
+        Task<(WriterHealth? Writer, ModelServerState? ModelServer)> translatorHealth = writer.CheckTranslatorAsync(cancellationToken);
+        await Task.WhenAll(speechHealth, writerHealth, translatorHealth).ConfigureAwait(false);
         CurrentProgramme programme = await current.ResolveAsync(cancellationToken).ConfigureAwait(false);
         (IReadOnlyList<FeedHealth> feedHealth, IReadOnlyList<EnclosureHostHealth> hosts) = await fetch.ReadAsync(cancellationToken).ConfigureAwait(false);
         (WriterHealth writerHost, ModelServerState modelServer) = await writerHealth.ConfigureAwait(false);
-        HealthReply health = new(await speechHealth.ConfigureAwait(false), writerHost, modelServer, feedHealth, hosts);
+        (WriterHealth? translator, ModelServerState? translatorModelServer) = await translatorHealth.ConfigureAwait(false);
+        HealthReply health = new(await speechHealth.ConfigureAwait(false), writerHost, modelServer, translator, translatorModelServer, feedHealth, hosts);
         (ArchiveReply stored, IReadOnlyList<ShowReply> shows) = await this.ReadArchiveAsync(cancellationToken).ConfigureAwait(false);
         return new StatusReply(StationTools.SchemaVersion, ProgrammeOf(programme), playout.State, mute.State, health, drops.Read(), stored, shows);
     }
@@ -91,7 +91,7 @@ internal sealed class StationStatus(
         List<ShowReply> shows = [];
         foreach (FeedDefinition show in feeds.Value.Feeds.Where(f => f.Role == FeedRole.Podcast))
         {
-            IReadOnlyList<EpisodeRecord>? known = await this.ReadEpisodesAsync(show.Id, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<EpisodeRecord>? known = await episodes.TryReadAsync(show.Id, cancellationToken).ConfigureAwait(false);
             stockSeconds += StockEpisodes.Of(show, known ?? [], airings, episodes.IsStored).Sum(e => e.Seconds);
             if (known is null && show.Kind == ShowKind.Lasting)
             {
@@ -108,19 +108,5 @@ internal sealed class StationStatus(
 
         double? stockHours = stockSeconds is { } seconds ? Math.Round(TimeSpan.FromSeconds(seconds).TotalHours, 1) : null;
         return (new ArchiveReply(usage?.UsedBytes, archiveSettings.Value.MaxBytes, usage?.EpisodeFiles, stockHours), shows);
-    }
-
-    /// <summary>The episodes of a show; null when its store is malformed, which the store logs, or cannot be opened.</summary>
-    private async Task<IReadOnlyList<EpisodeRecord>?> ReadEpisodesAsync(string feedId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await episodes.ReadAsync(feedId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            logger.LogWarning("Episode store of {FeedId} not read ({Failure}).", feedId, ex.GetType().Name);
-            return null;
-        }
     }
 }

@@ -11,11 +11,11 @@ using Microsoft.Extensions.AI;
 namespace LabRadio.Writer.Host.Agent;
 
 /// <summary>
-/// The writer agent: reads the <c>write</c> envelope from the one text part of a message and answers with the reply envelope as text.
+/// The writer agent: reads the request envelope from the one text part of a message and answers with the reply envelope as text.
 /// Every failure is a typed error in that reply; only the caller's cancellation leaves the agent, because the A2A server turns an
 /// exception into HTTP 500. It keeps no state, so its sessions are empty.
 /// </summary>
-/// <param name="service">The service that writes the text.</param>
+/// <param name="service">The service that writes the texts and the translations.</param>
 /// <param name="logger">The logger of a refused request and of the scope that holds the key of a request.</param>
 internal sealed class WriterAgent(WriterService service, ILogger<WriterAgent> logger) : AIAgent
 {
@@ -83,7 +83,7 @@ internal sealed class WriterAgent(WriterService service, ILogger<WriterAgent> lo
     {
         // Any other content than one text part is no envelope, as an empty text is none.
         string json = messages.SelectMany(m => m.Contents).ToList() is [TextContent text] ? text.Text : string.Empty;
-        _ = WriteEnvelopeCodec.TryParseRequest(json, out WriteEnvelope? request, out WriteEnvelope? errorReply);
+        _ = WriteEnvelopeCodec.TryParseRequest(json, service.Ops, out WriteEnvelope? request, out WriteEnvelope? errorReply);
         using IDisposable? scope = this.CarryKey((request ?? errorReply)!.IdempotencyKey);
         if (request is null)
         {
@@ -91,8 +91,8 @@ internal sealed class WriterAgent(WriterService service, ILogger<WriterAgent> lo
         }
 
         return MetadataMatches(options, request)
-            ? await service.WriteAsync(request.IdempotencyKey!, request.Payload!, cancellationToken).ConfigureAwait(false)
-            : this.Refused(WriteEnvelope.Failure(request.IdempotencyKey, WriteErrorCode.InvalidEnvelope, MetadataDetail));
+            ? await service.WriteAsync(request.Op, request.IdempotencyKey!, request.Payload!, cancellationToken).ConfigureAwait(false)
+            : this.Refused(WriteEnvelope.Failure(request.Op, request.IdempotencyKey, WriteErrorCode.InvalidEnvelope, MetadataDetail));
     }
 
     /// <summary>Puts the key of a request on the span of the agent and, until the scope ends, on every log line; a request without a valid key has none.</summary>

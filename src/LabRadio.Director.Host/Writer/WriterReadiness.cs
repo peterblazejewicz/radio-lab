@@ -40,7 +40,7 @@ internal enum ModelServerState
 
 /// <summary>
 /// The readiness check of the writer: one GET of the writer host's health route, with the control token, gives the state of the writer
-/// host and that of its model server. Each check ends at <c>Writer:CallTimeout</c>.
+/// host and that of its model server; the translator has a check of its own. Each check ends at <c>Writer:CallTimeout</c>.
 /// </summary>
 /// <param name="http">The HTTP client; it sends the control token and follows no redirect.</param>
 /// <param name="settings">The settings of the calls to the writer host.</param>
@@ -53,13 +53,22 @@ internal sealed class WriterReadiness(HttpClient http, IOptions<WriterClientSett
     /// <summary>Checks the writer host and its model server once.</summary>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The state of the writer host, and that of the model server: unknown when the writer host is not ready.</returns>
-    public async Task<(WriterHealth Writer, ModelServerState ModelServer)> CheckAsync(CancellationToken cancellationToken)
+    public Task<(WriterHealth Writer, ModelServerState ModelServer)> CheckAsync(CancellationToken cancellationToken) =>
+        this.CheckAsync(this._settings.BaseUrl, "Writer host", cancellationToken);
+
+    /// <summary>Checks the translator and its model server once.</summary>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>The states as of the writer host; both null when no translator is configured.</returns>
+    public async Task<(WriterHealth? Writer, ModelServerState? ModelServer)> CheckTranslatorAsync(CancellationToken cancellationToken) =>
+        this._settings.TranslatorBaseUrl is { } baseUrl ? await this.CheckAsync(baseUrl, "Translator", cancellationToken).ConfigureAwait(false) : (null, null);
+
+    private async Task<(WriterHealth Writer, ModelServerState ModelServer)> CheckAsync(Uri baseUrl, string host, CancellationToken cancellationToken)
     {
         using CancellationTokenSource timeout = new(this._settings.CallTimeout, time);
         using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
-            using HttpResponseMessage response = await http.GetAsync(new Uri(this._settings.BaseUrl, WriterHealthReply.Route), bounded.Token).ConfigureAwait(false);
+            using HttpResponseMessage response = await http.GetAsync(new Uri(baseUrl, WriterHealthReply.Route), bounded.Token).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.OK
                 && Parse(await response.Content.ReadAsByteArrayAsync(bounded.Token).ConfigureAwait(false)) is { } modelServer)
             {
@@ -68,7 +77,7 @@ internal sealed class WriterReadiness(HttpClient http, IOptions<WriterClientSett
 
             if (logger.IsEnabled(LogLevel.Information))
             {
-                logger.LogInformation("Writer host not ready: health route answered {Status}.", (int)response.StatusCode);
+                logger.LogInformation("{Host} not ready: health route answered {Status}.", host, (int)response.StatusCode);
             }
 
             return (WriterHealth.NotReady, ModelServerState.Unknown);
@@ -77,7 +86,7 @@ internal sealed class WriterReadiness(HttpClient http, IOptions<WriterClientSett
         {
             if (logger.IsEnabled(LogLevel.Information))
             {
-                logger.LogInformation("Writer host not ready ({Failure}).", ex.GetType().Name);
+                logger.LogInformation("{Host} not ready ({Failure}).", host, ex.GetType().Name);
             }
 
             return (WriterHealth.Unreachable, ModelServerState.Unknown);

@@ -141,6 +141,37 @@ public sealed class WriterTraceTests : IDisposable
         AssertNothingLeaks(record);
     }
 
+    /// <summary>In the role <c>translator</c> the chat span names the model file, and an answer, an error body and a broken connection leave no text and no secret in a span, a log line or an error.</summary>
+    [Fact]
+    public async Task Translate_AnswersAndFaults_LeaveNoTextAndNoSecretAsync()
+    {
+        // Arrange
+        const string JapaneseTitle = "新しい橋";
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Reply(Reply), ModelStep.Raw(500, ErrorBody), ModelStep.Raw(200, ErrorBody), ModelStep.Abort);
+        Dictionary<string, string?> values = WriterTestHost.ValidConfig(this._stateRoot, server.BaseUrl);
+        WriterTestHost.UseTranslatorRole(values);
+        using WriterTestHost host = await this.StartAsync(values);
+        List<Activity> spans = [];
+        List<WriteEnvelope> replies = [];
+
+        // Act
+        for (int call = 0; call < 4; call++)
+        {
+            (WriteEnvelope reply, ActivityContext caller) = await WriteAsync(host, title: JapaneseTitle, op: WriteEnvelope.TranslateOp);
+            replies.Add(reply);
+            spans.AddRange(await this.WaitForSpansAsync(caller, modelAnswers: true));
+        }
+
+        // Assert
+        Assert.Equal(
+            [null, WriteErrorCode.ModelError, WriteErrorCode.ModelError, WriteErrorCode.ModelUnreachable],
+            replies.Select(r => r.Error?.Code));
+        Assert.Equal(4, spans.Count(s => s.DisplayName == "chat test-translator.gguf"));
+        string[] exposed = [.. spans.Select(SpanRecorder.Describe), .. replies.Skip(1).Select(WriteEnvelopeCodec.Serialize), .. host.Logs.Messages];
+        Assert.All(exposed, text => Assert.All([JapaneseTitle, Reply, ErrorMarker, ErrorAddress, ControlToken, ModelApiKey], secret => Assert.DoesNotContain(secret, text, StringComparison.Ordinal)));
+    }
+
     /// <summary>A corpus that cannot be read leaves its path in no span, log line or reply, whether the model server answers or nothing does.</summary>
     /// <param name="mode">The mode of the writer host.</param>
     [Theory]
@@ -199,12 +230,12 @@ public sealed class WriterTraceTests : IDisposable
     }
 
     /// <summary>Sends one call with a trace context of its own, so that the spans of a call are found by its trace.</summary>
-    private static async Task<(WriteEnvelope Reply, ActivityContext Caller)> WriteAsync(WriterTestHost host, bool allowRecorded = false, string title = Title, string key = Key)
+    private static async Task<(WriteEnvelope Reply, ActivityContext Caller)> WriteAsync(WriterTestHost host, bool allowRecorded = false, string title = Title, string key = Key, string op = WriteEnvelope.WriteOp)
     {
         ActivityContext caller = new(ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded);
         using HttpClient client = host.CreateClient();
         client.DefaultRequestHeaders.Add("traceparent", $"00-{caller.TraceId}-{caller.SpanId}-01");
-        WriteEnvelope reply = await WriterTestHost.WriteAsync(client, WriteEnvelope.Request(key, title, allowRecorded), TestContext.Current.CancellationToken).ConfigureAwait(false);
+        WriteEnvelope reply = await WriterTestHost.WriteAsync(client, WriteEnvelope.Request(op, key, title, allowRecorded), TestContext.Current.CancellationToken).ConfigureAwait(false);
         return (reply, caller);
     }
 
@@ -267,8 +298,11 @@ public sealed class WriterTraceTests : IDisposable
         return new CallRecord(replies, spans, [.. host.Logs.Messages, .. down.Logs.Messages, card, health]);
     }
 
-    private Task<WriterTestHost> StartAsync(Uri modelBaseUrl, string mode = ModelSettings.LiveMode, List<LogRecord>? logs = null) => WriterTestHost.StartAsync(
-        new Dictionary<string, string?>(WriterTestHost.ValidConfig(this._stateRoot, modelBaseUrl)) { [ModelSettings.ModeKey] = mode },
+    private Task<WriterTestHost> StartAsync(Uri modelBaseUrl, string mode = ModelSettings.LiveMode, List<LogRecord>? logs = null) =>
+        this.StartAsync(new Dictionary<string, string?>(WriterTestHost.ValidConfig(this._stateRoot, modelBaseUrl)) { [ModelSettings.ModeKey] = mode }, logs);
+
+    private Task<WriterTestHost> StartAsync(Dictionary<string, string?> values, List<LogRecord>? logs = null) => WriterTestHost.StartAsync(
+        values,
         configure: builder =>
         {
             builder.Logging.SetMinimumLevel(LogLevel.Trace);

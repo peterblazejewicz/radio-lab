@@ -182,7 +182,7 @@ public sealed class ReplayChatClientTests : IDisposable
         using WriterService service = this.ReplayService(server, http);
 
         // Act
-        WriteEnvelope reply = await service.WriteAsync("key-1", new WritePayload("Hall opens", allowRecorded), TestContext.Current.CancellationToken);
+        WriteEnvelope reply = await service.WriteAsync(WriteEnvelope.WriteOp, "key-1", new WritePayload("Hall opens", allowRecorded), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new WriteResult("The hall opens.", PromptSha256, ModelFile, WriteSource.Corpus, Recorded: true), reply.Result);
@@ -204,7 +204,7 @@ public sealed class ReplayChatClientTests : IDisposable
         using WriterService service = this.ReplayService(server, http);
 
         // Act
-        WriteEnvelope reply = await service.WriteAsync("key-1", new WritePayload("Hall opens", allowRecorded), TestContext.Current.CancellationToken);
+        WriteEnvelope reply = await service.WriteAsync(WriteEnvelope.WriteOp, "key-1", new WritePayload("Hall opens", allowRecorded), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(WriteErrorCode.ReplayMiss, reply.Error?.Code);
@@ -224,7 +224,7 @@ public sealed class ReplayChatClientTests : IDisposable
         using WriterService service = this.ReplayService(server, http);
 
         // Act
-        WriteEnvelope reply = await service.WriteAsync("key-1", new WritePayload("Hall opens", AllowRecorded: true), TestContext.Current.CancellationToken);
+        WriteEnvelope reply = await service.WriteAsync(WriteEnvelope.WriteOp, "key-1", new WritePayload("Hall opens", AllowRecorded: true), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(WriteErrorCode.ReplayMiss, reply.Error?.Code);

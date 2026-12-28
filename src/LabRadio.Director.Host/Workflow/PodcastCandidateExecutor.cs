@@ -14,7 +14,7 @@ namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
 /// The podcast candidate: it removes the files of dated shows that are done, orders the episodes of all shows (see
-/// <see cref="EpisodeChoice"/>) and takes the first one that it can make ready, under <c>Programme:PodcastBudget</c>: a stored file, or
+/// <see cref="EpisodeChoice"/>) and takes the first one that it can make ready, under <c>Programme:PodcastBudget</c>: an intact stored file, or
 /// an enclosure that it downloads and measures. After a failed or refused download, a file that cannot be read, or one whose measured
 /// seconds do not fit before the hard out, it takes the next one; a downloaded file that does not fit is kept for a later programme. One
 /// programme makes at most two downloads, its earlier runs included; then only stored episodes count. A download counts when its request
@@ -119,7 +119,7 @@ internal sealed class PodcastCandidateExecutor(
         List<ShowEpisodes> shows = [];
         foreach (FeedDefinition show in this._shows)
         {
-            shows.Add(new ShowEpisodes(show, await store.ReadAsync(show.Id, cancellationToken).ConfigureAwait(false)));
+            shows.Add(new ShowEpisodes(show, await store.TryReadAsync(show.Id, cancellationToken).ConfigureAwait(false)));
         }
 
         (IReadOnlyList<EpisodeCandidate> candidates, IReadOnlyList<(string FeedId, string Reason)> passedOver) = EpisodeChoice.Choose(
@@ -157,18 +157,35 @@ internal sealed class PodcastCandidateExecutor(
             : shows.SelectMany(s => s.Episodes ?? []).Count(e => e.RequestedAt >= window.StartAt - this._programme.PreparationLead);
     }
 
-    /// <summary>Takes the first candidate that is stored, or that a download within the limit makes ready.</summary>
+    /// <summary>Takes the first candidate that has an intact stored file, or that a download within the limit makes ready.</summary>
     private async Task<SegmentResult> WalkAsync(PrepareProgramme window, IReadOnlyList<EpisodeCandidate> candidates, int downloads, CancellationToken cancellationToken)
     {
         HashSet<string> refusedHosts = new(StringComparer.Ordinal);
         SegmentReason reason = SegmentReason.NoEpisode;
 
-        // The walk ends at the first stored episode, so its file must outlive the room made for the downloads before it.
-        string? fallbackSha256 = candidates.FirstOrDefault(c => c.IsStored)?.Episode.Sha256;
+        // The walk ends at the first stored episode with an intact file, so that file must outlive the room made for the downloads before it.
+        string? fallbackSha256 = null;
+        foreach (EpisodeCandidate stored in candidates.Where(c => c.IsStored))
+        {
+            if (await store.IsIntactAsync(stored.Episode.Sha256!, cancellationToken).ConfigureAwait(false))
+            {
+                fallbackSha256 = stored.Episode.Sha256;
+                break;
+            }
+
+            logger.LogWarning("Episode file damaged: feed {FeedId}, episode {EpisodeId}.", stored.Show.Id, stored.Episode.EpisodeId);
+        }
+
         bool hasRoom = true;
         foreach ((FeedDefinition show, EpisodeRecord candidate, bool isStored, bool isReplay) in candidates)
         {
             EpisodeRecord episode = candidate;
+            if (isStored && episode.Sha256 != fallbackSha256)
+            {
+                reason = SegmentReason.EpisodeUnreadable;
+                continue;
+            }
+
             if (isStored)
             {
                 this.LogTried(episode);

@@ -78,6 +78,47 @@ public sealed class NumberRuleTests
         Assert.Equal(expected, value.Value);
     }
 
+    /// <summary>A number too large to read, or in digits of another script, fails with its whole span, also when the source has the same one.</summary>
+    /// <param name="number">The number.</param>
+    [Theory]
+    [InlineData("999999999999999999999999999999")]
+    [InlineData("99999999999999999999bn")]
+    [InlineData("9 million million million million million")]
+    [InlineData("999999999999999999999999999999 million")]
+    [InlineData("999999999999999999999999999999pm")]
+    [InlineData("nine hundred nine hundred nine hundred nine hundred nine hundred nine hundred nine hundred nine hundred nine hundred nine hundred nine hundred nine hundred nine hundred nine hundred nine hundred")]
+    [InlineData("\u0663")]
+    public void Check_UnreadableNumber_DropsWithItsSpan(string number)
+    {
+        // Arrange
+        string text = $"The library lent {number} books.";
+
+        // Act
+        GateCheck check = TestGate.Check(text, text);
+
+        // Assert
+        Assert.Equal((GateVerdict.Drop, GateRule.Number, number), (check.Verdict, check.Rule, check.Token));
+    }
+
+    /// <summary>A number of the source that is too large to read gives no value, not even that of its last word, and does not fail the item.</summary>
+    /// <param name="text">The brief text.</param>
+    /// <param name="verdict">The expected verdict.</param>
+    /// <param name="token">The expected failing span, or null on a pass.</param>
+    [Theory]
+    [InlineData("The library lent 340 books.", GateVerdict.Pass, null)]
+    [InlineData("The library lent 1 million books.", GateVerdict.Drop, "1 million")]
+    public void Check_UnreadableNumberInSource_GivesNoValue(string text, GateVerdict verdict, string? token)
+    {
+        // Arrange
+        const string Title = "Library lends 340 of 999999999999999999999999999999 million books";
+
+        // Act
+        GateCheck check = TestGate.Check(text, Title);
+
+        // Assert
+        Assert.Equal((verdict, token), (check.Verdict, check.Token));
+    }
+
     /// <summary>Clock times are read as minutes after midnight, of their own kind.</summary>
     /// <param name="text">The text.</param>
     /// <param name="minutes">The minutes after midnight.</param>

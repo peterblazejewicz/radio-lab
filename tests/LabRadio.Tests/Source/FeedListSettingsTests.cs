@@ -465,6 +465,153 @@ public sealed class FeedListSettingsTests : IDisposable
         Assert.Equal(new DateOnly(2000, 1, 1), podcast.TermsCheckedOn);
     }
 
+    /// <summary>The feed of Japanese headlines is read with its age limit and interval, and has no field of another role.</summary>
+    [Fact]
+    public async Task Start_JapaneseFeed_IsReadAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(s_speech, new FakeAudioPlayer(), adjust: AddJapanese).ConfigureAwait(true);
+
+        // Act
+        FeedDefinition feed = host.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds[3];
+
+        // Assert
+        Assert.Equal(("mainichi-ja", new Uri("https://feed.example/japanese.rss"), "The Mainichi", FeedRole.NewsJapanese), (feed.Id, feed.Url, feed.SourceName, feed.Role));
+        Assert.Equal((TimeSpan.FromDays(1), TimeSpan.FromHours(4)), (feed.MaxItemAge, feed.Interval));
+        Assert.False(feed.WireDrop);
+        Assert.Null(feed.Enabled);
+        Assert.Empty(feed.EnclosureHosts);
+    }
+
+    /// <summary>
+    /// A required key of the Japanese feed that is missing or out of range, and each key that only another role takes, stops start-up with
+    /// one line that names the key.
+    /// </summary>
+    /// <param name="field">The changed field.</param>
+    /// <param name="value">Its value, null for a missing key.</param>
+    [Theory]
+    [InlineData("Id", null)]
+    [InlineData("Url", null)]
+    [InlineData("SourceName", null)]
+    [InlineData("MaxItemAge", null)]
+    [InlineData("MaxItemAge", "7.00:00:01")]
+    [InlineData("Interval", null)]
+    [InlineData("Interval", "1.00:00:01")]
+    [InlineData("WireDrop", "false")]
+    [InlineData("OwnCredit", "Example")]
+    [InlineData("Enabled", "true")]
+    [InlineData("Kind", "dated")]
+    [InlineData("Gain", "0")]
+    [InlineData("FetchLead", "00:30:00")]
+    [InlineData("EnclosureHosts:0", "media.example")]
+    [InlineData("ShowTitle", "Example Show")]
+    [InlineData("Publisher", "Example Publisher")]
+    [InlineData("Credit", "Example credit line")]
+    [InlineData("PublisherLink", "https://publisher.example/show")]
+    [InlineData("TermsCheckedOn", "2000-01-01")]
+    [InlineData("Comment", "text")]
+    public async Task Start_InvalidJapaneseFeedKey_Exits78AndNamesKeyAsync(string field, string? value)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        AddJapanese(values);
+        values["LabRadio:Feeds:3:" + field] = value;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains("LabRadio:Feeds:3:" + field.Split(':')[0], Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>The Japanese feed must be on the host of the first news feed, wherever it stands in the list.</summary>
+    /// <param name="url">The URL of the Japanese feed.</param>
+    [Theory]
+    [InlineData("https://news.example/japanese.rss")]
+    [InlineData("https://other.example/japanese.rss")]
+    public async Task Start_JapaneseFeedOnAnotherHost_Exits78AndNamesUrlAsync(string url)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        AddJapanese(values);
+        values["LabRadio:Feeds:3:Url"] = url;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains("LabRadio:Feeds:3:Url", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(url, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>A second Japanese feed stops start-up with one line that names its role.</summary>
+    [Fact]
+    public async Task Start_TwoJapaneseFeeds_Exits78AndNamesRoleAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        AddJapanese(values);
+        DirectorTestHost.AddJapaneseFeed(values, 4);
+        values["LabRadio:Feeds:4:Id"] = "second-ja";
+        values["LabRadio:Feeds:4:Url"] = "https://feed.example/second.rss";
+        values["LabRadio:Feeds:4:Interval"] = "1.00:00:00";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains("LabRadio:Feeds:4:Role", Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The interval of the Japanese feed counts in the requests of a day to the shared host: 1 + 9 + 10 are accepted, 1 + 9 + 11 stop
+    /// start-up with one line that names its URL.
+    /// </summary>
+    /// <param name="interval">The interval of the Japanese feed.</param>
+    /// <param name="accepted">Whether start-up goes on.</param>
+    [Theory]
+    [InlineData("02:40:00", true)]
+    [InlineData("02:39:59", false)]
+    public async Task Start_JapaneseFeedInterval_CountsForTheSharedHostAsync(string interval, bool accepted)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        AddJapanese(values);
+        values["LabRadio:Feeds:3:Interval"] = interval;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(accepted ? 0 : ConfigExitCode, exitCode);
+        Assert.Equal(accepted ? Array.Empty<string>() : ["LabRadio:Feeds:3:Url"], errors.Select(e => e[e.IndexOf(FeedsKey, StringComparison.Ordinal)..].Split(": ")[0]));
+    }
+
+    /// <summary>A Japanese feed alone does not make a feed list: a news feed must be there.</summary>
+    [Fact]
+    public async Task Start_JapaneseFeedWithoutNewsFeed_Exits78Async()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        foreach (string key in values.Keys.Where(k => k.StartsWith(FeedsKey, StringComparison.Ordinal)).ToList())
+        {
+            values.Remove(key);
+        }
+
+        DirectorTestHost.AddJapaneseFeed(values, 0);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains("LabRadio:Feeds has no feed with Role news", Assert.Single(errors), StringComparison.Ordinal);
+    }
+
     /// <summary>The podcast feed's interval for the floors and the doubled backoff is one programme day.</summary>
     [Fact]
     public void PodcastInterval_PodcastFeed_IsOneProgrammeDay()
@@ -563,6 +710,12 @@ public sealed class FeedListSettingsTests : IDisposable
     /// <summary>Returns the fields of one entry, keyed by the part after the entry prefix.</summary>
     private static Dictionary<string, string?> Entry(IDictionary<string, string?> values, string prefix) =>
         values.Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal)).ToDictionary(p => p.Key[prefix.Length..], p => p.Value, StringComparer.Ordinal);
+
+    private static void AddJapanese(IDictionary<string, string?> values)
+    {
+        DirectorTestHost.AddJapaneseFeed(values, 3);
+        values["LabRadio:Feeds:3:Role"] = "news_japanese";
+    }
 
     private static void RemoveEntry(Dictionary<string, string?> values, string prefix)
     {

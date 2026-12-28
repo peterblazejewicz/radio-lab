@@ -11,6 +11,9 @@ internal enum FeedRole
 
     /// <summary>A feed of podcast episodes, fetched once per programme day.</summary>
     Podcast,
+
+    /// <summary>A feed of Japanese news headlines, whose items go after the English items of the first news feed.</summary>
+    NewsJapanese,
 }
 
 /// <summary>Whether the episodes of a show lose their value with time.</summary>
@@ -25,7 +28,8 @@ internal enum ShowKind
 
 /// <summary>
 /// One entry of the configured feed list. The fields of the other role are null (or false for the wire drop), so a news
-/// feed has no podcast fields and a podcast feed has no interval, wire drop, own credit or enabled flag.
+/// feed has no podcast fields and a podcast feed has no interval, wire drop, own credit or enabled flag. A feed of Japanese headlines
+/// has an age limit and an interval only.
 /// </summary>
 internal sealed record FeedDefinition
 {

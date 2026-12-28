@@ -9,6 +9,18 @@ namespace LabRadio.Writer.Host.Configuration;
 /// <summary>The settings of the model call and of the corpus mode. Failures name the key, never the value; the API key is reported as present or missing only.</summary>
 internal sealed class ModelSettings
 {
+    /// <summary>Configuration key of the role.</summary>
+    public const string RoleKey = "LabRadio:Model:Role";
+
+    /// <summary>Configuration key of the tokenizer file of the first translation model.</summary>
+    public const string TokenizerFileKey = "LabRadio:Model:TokenizerFile";
+
+    /// <summary>The role of the host that writes, and translates with the second translation model.</summary>
+    public const string WriterRole = "writer";
+
+    /// <summary>The role of the host that only translates, with the first translation model.</summary>
+    public const string TranslatorRole = "translator";
+
     /// <summary>Configuration key of the mode.</summary>
     public const string ModeKey = "LabRadio:Model:Mode";
 
@@ -47,6 +59,12 @@ internal sealed class ModelSettings
     private static readonly TimeSpan s_minProbeTimeout = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan s_maxProbeTimeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>Gets the role, <see cref="WriterRole"/> or <see cref="TranslatorRole"/>.</summary>
+    public string Role { get; private set; } = null!;
+
+    /// <summary>Gets the path of the tokenizer file in the role <see cref="TranslatorRole"/>, or null in the other one.</summary>
+    public string? TokenizerFile { get; private set; }
+
     /// <summary>Gets the mode, <see cref="LiveMode"/> or <see cref="ReplayMode"/>.</summary>
     public string Mode { get; private set; } = null!;
 
@@ -74,6 +92,7 @@ internal sealed class ModelSettings
     internal List<string> Populate(IConfiguration configuration)
     {
         List<string> failures = [];
+        this.ReadRole(configuration, failures);
 
         string? mode = configuration[ModeKey];
         if (mode is LiveMode or ReplayMode)
@@ -133,5 +152,34 @@ internal sealed class ModelSettings
         this.CallTimeout = SettingParser.ReadDuration(configuration, CallTimeoutKey, s_minCallTimeout, s_maxCallTimeout, failures) ?? default;
         this.ProbeTimeout = SettingParser.ReadDuration(configuration, ProbeTimeoutKey, s_minProbeTimeout, s_maxProbeTimeout, failures) ?? default;
         return failures;
+    }
+
+    /// <summary>Reads the role, and the tokenizer file that one role needs and the other must not have. The start-up check compares the hash of the file.</summary>
+    private void ReadRole(IConfiguration configuration, List<string> failures)
+    {
+        string? role = configuration[RoleKey];
+        if (role is not (WriterRole or TranslatorRole))
+        {
+            failures.Add($"{RoleKey} is missing or not {WriterRole} or {TranslatorRole}.");
+            return;
+        }
+
+        this.Role = role;
+        string? tokenizerFile = configuration[TokenizerFileKey];
+        if (role == WriterRole)
+        {
+            if (!string.IsNullOrEmpty(tokenizerFile))
+            {
+                failures.Add($"{TokenizerFileKey} is present, but the role {WriterRole} has no tokenizer file.");
+            }
+        }
+        else if (Path.IsPathFullyQualified(tokenizerFile ?? string.Empty) && System.IO.File.Exists(tokenizerFile))
+        {
+            this.TokenizerFile = tokenizerFile;
+        }
+        else
+        {
+            failures.Add($"{TokenizerFileKey} is missing or not an existing absolute file, which the role {TranslatorRole} needs.");
+        }
     }
 }

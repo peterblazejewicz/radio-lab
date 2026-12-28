@@ -63,7 +63,7 @@ public static partial class SpeechEnvelopeCodec
         try
         {
             using JsonDocument doc = JsonDocument.Parse(json);
-            if (!EnvelopeHeader.TryRead(doc.RootElement, SpeechEnvelope.SpeakOp, SpeechEnvelope.CurrentVersion, out string? key, out JsonElement payload, out EnvelopeFailure? failure))
+            if (!EnvelopeHeader.TryRead(doc.RootElement, [SpeechEnvelope.SpeakOp], SpeechEnvelope.CurrentVersion, out _, out string? key, out JsonElement payload, out EnvelopeFailure? failure))
             {
                 SpeechErrorCode code = failure.Kind switch
                 {

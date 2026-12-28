@@ -53,16 +53,18 @@ internal static partial class EnvelopeHeader
     /// key; the payload is an object. The key is checked before the payload, so that a payload error echoes a valid key.
     /// </summary>
     /// <param name="root">The root of the envelope JSON.</param>
-    /// <param name="supportedOp">The operation of the agent.</param>
+    /// <param name="supportedOps">The operations of the agent.</param>
     /// <param name="supportedVersion">The envelope version of the agent.</param>
+    /// <param name="op">The operation when the agent has it, also when a later check fails; else null.</param>
     /// <param name="key">The valid key.</param>
     /// <param name="payload">The payload object.</param>
     /// <param name="failure">The first failed check.</param>
     /// <returns>True when every check passes.</returns>
     public static bool TryRead(
         JsonElement root,
-        string supportedOp,
+        IReadOnlyCollection<string> supportedOps,
         int supportedVersion,
+        [NotNullWhen(true)] out string? op,
         [NotNullWhen(true)] out string? key,
         out JsonElement payload,
         [NotNullWhen(false)] out EnvelopeFailure? failure)
@@ -70,11 +72,12 @@ internal static partial class EnvelopeHeader
         key = null;
         payload = default;
         failure = null;
+        string? sentOp = null;
         if (root.ValueKind != JsonValueKind.Object)
         {
             failure = new EnvelopeFailure(EnvelopeFailureKind.Invalid, EnvelopeField, null);
         }
-        else if (!TryString(root, OpField, out string? op))
+        else if (!TryString(root, OpField, out sentOp))
         {
             failure = new EnvelopeFailure(EnvelopeFailureKind.Invalid, OpField, null);
         }
@@ -91,9 +94,9 @@ internal static partial class EnvelopeHeader
         else
         {
             key = IsValidIdempotencyKey(sentKey) ? sentKey : null;
-            if (op != supportedOp)
+            if (!supportedOps.Contains(sentOp))
             {
-                failure = new EnvelopeFailure(EnvelopeFailureKind.UnsupportedOp, op, key);
+                failure = new EnvelopeFailure(EnvelopeFailureKind.UnsupportedOp, sentOp, key);
             }
             else if (version != supportedVersion)
             {
@@ -109,6 +112,7 @@ internal static partial class EnvelopeHeader
             }
         }
 
+        op = supportedOps.FirstOrDefault(supported => supported == sentOp);
         return failure is null;
     }
 

@@ -262,19 +262,23 @@ internal sealed class RunningOrderExecutor(
 
     private List<RunningOrderEntry> Entries(PhraseEntry ident, IReadOnlyList<SegmentEntry> news, IReadOnlyList<SegmentEntry> pairs, IReadOnlyList<SegmentEntry> podcast, PhraseEntry? signOff, double episodeGainDb)
     {
-        // Unit 0 the ident; then the date line, the attribution and the first item; one unit per further item; one unit for all
-        // pairs; one unit for the podcast; the sign-off last.
+        // Unit 0 the ident; then the date line, the attribution and the first item; one unit per further item; one unit for the
+        // attribution of the items from Japanese and all of them; one unit for all pairs; one unit for the podcast; the sign-off last.
         List<(int Unit, EntryKind Kind, string AudioKey, double Seconds, string Text, string? Credit, IReadOnlyList<string> RefIds, string? PublisherLink, string? FeedId, bool Replay)> rows =
             [(0, EntryKind.Ident, ident.Id, ident.Seconds, Ident, null, [], null, null, false)];
         int unit = 0;
         bool sawItem = false;
+        bool fromJapanese = false;
         foreach (SegmentEntry entry in news)
         {
-            if (unit == 0 || (entry.Kind == EntryKind.NewsItem && sawItem))
+            // Only the items from Japanese have an attribution after an item.
+            bool secondAttribution = entry.Kind == EntryKind.Attribution && sawItem;
+            if (unit == 0 || secondAttribution || (entry.Kind == EntryKind.NewsItem && sawItem && !fromJapanese))
             {
                 unit++;
             }
 
+            fromJapanese |= secondAttribution;
             sawItem |= entry.Kind == EntryKind.NewsItem;
             rows.Add((unit, entry.Kind, entry.AudioKey, entry.Seconds, entry.DisplayText, entry.Credit, entry.RefIds, entry.PublisherLink, entry.FeedId, entry.Replay));
         }

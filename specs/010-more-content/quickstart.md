@@ -66,15 +66,15 @@ After the code: **recorded answers** (T086, SC-014), 60 of 60 verdicts equal in 
    the unit is active; `status` answers with schema version 4, the archive and each show. A new show stays off the air until §5.
 3. Pass: the last airing of the NHK show is that of the as-run log before the update.
 4. With Story 4, a later update of its own, not within the 3 days of §6 step 1; before the director:
-   1. GPU board: `--no-cache-prompt` on the model server; `LabRadio__Model__Role=writer`; the new writer host.
-   2. Director board: the NPU server, then the second instance of the writer host with its environment file (role `translator`, the
+   1. Keep a copy of the installed build and environment file of the director (Stories 1 to 3) and of the writer host of the GPU board.
+   2. GPU board: `--no-cache-prompt` on the model server; `LabRadio__Model__Role=writer`; the new writer host.
+   3. Director board: the NPU server, then the second instance of the writer host with its environment file (role `translator`, the
       tokenizer file, loopback only).
-   3. The NPU server is only ever stopped with SIGTERM: a killed one can block the NPU until the board restarts. Its unit has
+   4. The NPU server is only ever stopped with SIGTERM: a killed one can block the NPU until the board restarts. Its unit has
       `KillSignal=SIGTERM`, `SendSIGKILL=no`, `KillMode=control-group`, `TimeoutStopSec=60` (at least 3 times the time that T107 noted), no
       watchdog and no action that restarts the board; `Restart=on-failure` with a start limit. It runs as a user of its own in the group that owns the NPU device nodes.
-   4. Director: keep a copy of the installed build of Stories 1 to 3 and its environment file, and of the build and environment file
-      of the writer host of the GPU board. Add the `news_japanese` entry and `LabRadio__Translator__BaseUrl`, copy the build, start it.
-   5. Pass: stop and start the NPU server once; it ends within the stop timeout and its health route answers again. `status` shows
+   5. Director: stop it, add the `news_japanese` entry and `LabRadio__Translator__BaseUrl`, copy the build, start it.
+   6. Pass: stop and start the NPU server once; it ends within the stop timeout and its health route answers again. `status` shows
       `translator` and `translator_model_server` `ready`; with the server stopped, `translator_model_server` is `unreachable` and the
       English bulletin airs in a development run. `status` answers with schema version 5. During one
       development run with items from Japanese: at least 0.5 GB of memory available at every reading, 0 processes ended for lack of memory.

@@ -250,7 +250,7 @@ showed. Director paths are relative to `src/LabRadio.Director.Host/`.
   reads Arabic and full-width digits, kanji numerals with 十百千 and 万億兆, decimals with 万億兆, 割 as ten per cent, and clock
   times with 午前, 午後, 正午 and 半. 時間 is a duration. A numeral counts only next to a digit, another numeral or a counter of a
   closed list, so 三菱, 千葉, 九州 and 万博 give none; a list of exceptions covers words such as 四日市. Era years are not converted: the text
-  fails. A two-digit year (27年) gives 27 and also 2027 (the frozen rule); before 間, ぶり, 半, 前, 後, 以上, 連続 or 目 it is a count of years, only 27.
+  fails. A two-digit year (27年) gives 27 and also 2027 (the frozen rule); before 間, ぶり, 半, 前, 後, 以上, 連続 or 目 it is a count of years, never 2027 (27年半 gives 27.5, the others 27).
 - **English gaps** (decided 2026-12-27): "half", "twice", "dozens", "hundreds", "thousands", "millions", "billions", "trillions",
   "noon" and "midnight" have no value in `NumberRule`, so they would pass unchecked. A translation with one of them
   fails, rule `number`; the rule for `write` does not change. "Double" and "quarter" stay

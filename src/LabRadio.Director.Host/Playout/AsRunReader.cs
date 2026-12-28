@@ -86,6 +86,13 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
     public IReadOnlySet<string> AiredItemIds() =>
         Played(Scheduled(this.Records()), EntryKind.NewsItem).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
 
+    /// <summary>Gets the item ids that a scheduled programme played in the last hours.</summary>
+    /// <param name="now">The time now.</param>
+    /// <param name="window">The oldest age of an airing that counts.</param>
+    /// <returns>The item ids.</returns>
+    public IReadOnlySet<string> AiredItemIdsWithin(DateTimeOffset now, TimeSpan window) =>
+        Played(Scheduled(this.Records()), EntryKind.NewsItem).Where(r => now - r.At <= window).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>
     /// Gets the airings of each pair: the <c>ended</c> <c>pair_japanese</c> records with outcome <c>played</c>, per ref id. The English
     /// entry of a pair is not counted, so a pair aired with its Japanese clip alone counts as one airing too.

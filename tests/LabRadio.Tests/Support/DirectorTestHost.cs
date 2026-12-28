@@ -64,6 +64,9 @@ internal sealed class DirectorTestHost : IDisposable
     /// <summary>The feed id of entry 0 of the test feed list, the first news feed.</summary>
     public const string MainichiFeedId = "mainichi-en";
 
+    /// <summary>The feed id of the feed of Japanese headlines that a test adds.</summary>
+    public const string JapaneseFeedId = "mainichi-ja";
+
     /// <summary>The source name of entry 0 of the test feed list.</summary>
     public const string MainichiSourceName = "The Mainichi";
 
@@ -236,6 +239,23 @@ internal sealed class DirectorTestHost : IDisposable
         values[FeedListSettings.Key(index, FeedListSettings.CreditField)] = show.Credit;
         values[FeedListSettings.Key(index, FeedListSettings.PublisherLinkField)] = show.PublisherLink?.ToString();
         values[FeedListSettings.Key(index, FeedListSettings.TermsCheckedOnField)] = show.TermsCheckedOn?.ToString("O", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Writes the feed of Japanese headlines, on the host of the first news feed, as one entry of the feed list, and the address of the
+    /// writer host that it needs: a closed loopback port.
+    /// </summary>
+    /// <param name="values">The configuration values.</param>
+    /// <param name="index">The index of the entry; entries 0 to 2 are those of the test feed list.</param>
+    public static void AddJapaneseFeed(IDictionary<string, string?> values, int index)
+    {
+        values[WriterClientSettings.TranslatorBaseUrlKey] = "http://127.0.0.1:18084/";
+        values[FeedListSettings.Key(index, FeedListSettings.IdField)] = JapaneseFeedId;
+        values[FeedListSettings.Key(index, FeedListSettings.UrlField)] = "https://feed.example/japanese.rss";
+        values[FeedListSettings.Key(index, FeedListSettings.SourceNameField)] = MainichiSourceName;
+        values[FeedListSettings.Key(index, FeedListSettings.RoleField)] = FeedListSettings.NewsJapaneseRole;
+        values[FeedListSettings.Key(index, FeedListSettings.MaxItemAgeField)] = "1.00:00:00";
+        values[FeedListSettings.Key(index, FeedListSettings.IntervalField)] = "04:00:00";
     }
 
     /// <summary>

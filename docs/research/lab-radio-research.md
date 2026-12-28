@@ -11,7 +11,7 @@ This document holds the evidence behind the idea document. It replaces the earli
 
 Short names used below:
 
-- The current milestones are M0–M10 of `lab-radio.md` section 8 (M9 and M10 not built). Findings written earlier use the numbers of their day (M0–M7 before 2026-12-12, M0–M9 from 2026-12-12 to review round 3); milestone names are the reliable key.
+- The current milestones are M0–M10 of `lab-radio.md` section 8 (M10 not built). Findings written earlier use the numbers of their day (M0–M7 before 2026-12-12, M0–M9 from 2026-12-12 to review round 3); milestone names are the reliable key.
 - G2P is grapheme-to-phoneme conversion. RTF is real-time factor (lower is faster). PDL1.0 is the Japanese Public Data License 1.0 (公共データ利用規約 第1.0版). SRT is the SubRip subtitle format. ASR is speech recognition.
 - E4B and E2B are the Gemma 4 E4B and E2B models.
 

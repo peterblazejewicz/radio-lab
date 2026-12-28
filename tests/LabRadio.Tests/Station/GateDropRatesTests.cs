@@ -40,7 +40,26 @@ public sealed class GateDropRatesTests : IDisposable
 
         // Assert
         Assert.Equal(
-            """{"window_days":7,"unparsable_lines":0,"feeds":[{"feed_id":"feed-a","items_checked":4,"drops":{"number":0,"name":1,"overlap":1,"empty":1}},{"feed_id":"feed-b","items_checked":1,"drops":{"number":0,"name":0,"overlap":0,"empty":0}}]}""",
+            """{"window_days":7,"unparsable_lines":0,"feeds":[{"feed_id":"feed-a","items_checked":4,"drops":{"number":0,"name":1,"overlap":1,"empty":1,"japanese_text":0,"institution":0}},{"feed_id":"feed-b","items_checked":1,"drops":{"number":0,"name":0,"overlap":0,"empty":0,"japanese_text":0,"institution":0}}]}""",
+            JsonSerializer.Serialize(drops, RecordJson.Options));
+    }
+
+    /// <summary>The drops of a translated headline are counted under their own rules.</summary>
+    [Fact]
+    public async Task Read_TranslationRules_AreCountedAsync()
+    {
+        // Arrange
+        await this.AppendAsync(
+            Row("a1", "feed-a", GateRule.JapaneseText, s_now),
+            Row("a2", "feed-a", GateRule.Institution, s_now),
+            Row("a3", "feed-a", GateRule.Institution, s_now));
+
+        // Act
+        GateDrops drops = this.Create().Read();
+
+        // Assert
+        Assert.Equal(
+            """{"window_days":7,"unparsable_lines":0,"feeds":[{"feed_id":"feed-a","items_checked":3,"drops":{"number":0,"name":0,"overlap":0,"empty":0,"japanese_text":1,"institution":2}}]}""",
             JsonSerializer.Serialize(drops, RecordJson.Options));
     }
 
@@ -58,7 +77,7 @@ public sealed class GateDropRatesTests : IDisposable
 
         // Assert
         Assert.Equal(
-            """{"window_days":7,"unparsable_lines":0,"feeds":[{"feed_id":"feed-a","items_checked":1,"drops":{"number":0,"name":0,"overlap":0,"empty":0}}]}""",
+            """{"window_days":7,"unparsable_lines":0,"feeds":[{"feed_id":"feed-a","items_checked":1,"drops":{"number":0,"name":0,"overlap":0,"empty":0,"japanese_text":0,"institution":0}}]}""",
             JsonSerializer.Serialize(drops, RecordJson.Options));
     }
 
@@ -75,7 +94,7 @@ public sealed class GateDropRatesTests : IDisposable
 
         // Assert
         Assert.Equal(
-            """{"window_days":7,"unparsable_lines":1,"feeds":[{"feed_id":"feed-a","items_checked":1,"drops":{"number":0,"name":1,"overlap":0,"empty":0}}]}""",
+            """{"window_days":7,"unparsable_lines":1,"feeds":[{"feed_id":"feed-a","items_checked":1,"drops":{"number":0,"name":1,"overlap":0,"empty":0,"japanese_text":0,"institution":0}}]}""",
             JsonSerializer.Serialize(drops, RecordJson.Options));
     }
 
@@ -93,7 +112,7 @@ public sealed class GateDropRatesTests : IDisposable
 
         // Assert
         Assert.Equal(
-            """{"window_days":7,"unparsable_lines":0,"feeds":[{"feed_id":"feed-a","items_checked":1,"drops":{"number":0,"name":1,"overlap":0,"empty":0}}]}""",
+            """{"window_days":7,"unparsable_lines":0,"feeds":[{"feed_id":"feed-a","items_checked":1,"drops":{"number":0,"name":1,"overlap":0,"empty":0,"japanese_text":0,"institution":0}}]}""",
             JsonSerializer.Serialize(drops, RecordJson.Options));
     }
 

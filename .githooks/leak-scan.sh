@@ -3,6 +3,7 @@
 #   n  full pattern set (project files, messages)
 #   v  vendored Spec Kit text: the "(v)" patterns are skipped
 #   r  files that document the patterns: deny-list only
+#   g  the two word lists of the translation gate: generic patterns only
 root=$(git rev-parse --show-toplevel)
 generic="$root/.githooks/leak-patterns.txt"        # tracked: one pattern per line, "(v) " and "(w) " prefixes kept
 deny="$(git rev-parse --git-common-dir)/info/leak-denylist"   # local, optional
@@ -10,7 +11,7 @@ forbidden='^(\.archive|\.experiments|\.remember|\.idea|\.git-rewrite|spikes|\.sp
 fail=0
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
-for c in n v r; do : > "$tmp/$c.lines"; : > "$tmp/$c.labels"; done
+for c in n v r g; do : > "$tmp/$c.lines"; : > "$tmp/$c.labels"; done
 : > "$tmp/paths"; : > "$tmp/paths.labels"
 
 # Reads a patch on stdin and files each added line under the class of its path, labelled with the path.
@@ -20,6 +21,7 @@ split_patch() {
     BEGIN { c = "n" }
     function cls(f) {
       if (f == "AGENTS.md" || f ~ /^\.githooks\//) return "r"
+      if (f ~ /^src\/LabRadio\.Director\.Host\/Gate\/Data\/(common-words|japanese-names)\.txt$/) return "g"
       if (f == ".specify/memory/constitution.md" || f ~ /^\.specify\/(templates\/overrides|bugs)\//) return "n"
       if (f ~ /^\.specify\// || f ~ /^\.claude\/skills\/speckit-.*\//) return "v"
       return "n"
@@ -50,7 +52,7 @@ hit_labels() {
 # Checks the filed text against the generic patterns and the deny-list. Prints the label and the pattern, never the matching text.
 scan() {
   local c p l warn lines
-  for c in n v r; do
+  for c in n v r g; do
     lines="$tmp/$c.lines"
     [ -s "$lines" ] || continue
     if [ "$c" != r ]; then
@@ -67,7 +69,7 @@ scan() {
         done < <(grep -naiP -- "$p" "$lines" | hit_labels "$tmp/$c.labels")
       done < "$generic"
     fi
-    if [ -f "$deny" ] && grep -aiEqf "$deny" "$lines"; then
+    if [ "$c" != g ] && [ -f "$deny" ] && grep -aiEqf "$deny" "$lines"; then
       while IFS= read -r l; do
         echo "$hook: $l matches the local deny-list (value not shown)"; fail=1
       done < <(grep -naiEf "$deny" "$lines" | hit_labels "$tmp/$c.labels")

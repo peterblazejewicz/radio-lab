@@ -724,12 +724,16 @@ public sealed class EpisodeArchiveTests : IDisposable
     /// <summary>
     /// The stored episode that a run falls back to, the replay of a scheduled programme or the next episode of a development run, stays
     /// while room is made for a download before it, although it aired longest ago: the download fails and the run plays the stored file.
+    /// With that file damaged, the next one stays in its place.
     /// </summary>
     /// <param name="programmeId">The programme.</param>
+    /// <param name="isDamaged">Whether the file of the longest-ago airing is damaged.</param>
+    /// <param name="played">The index of the episode that plays.</param>
     [Theory]
-    [InlineData(ProgrammeId)]
-    [InlineData("2026-12-15.1")]
-    public async Task HandleAsync_DownloadFails_StillHasTheStoredEpisodeAsync(string programmeId)
+    [InlineData(ProgrammeId, false, 3)]
+    [InlineData("2026-12-15.1", false, 3)]
+    [InlineData(ProgrammeId, true, 2)]
+    public async Task HandleAsync_DownloadFails_StillHasTheStoredEpisodeAsync(string programmeId, bool isDamaged, int played)
     {
         // Arrange
         using ProgrammeRig rig = await StartRigAsync();
@@ -741,15 +745,20 @@ public sealed class EpisodeArchiveTests : IDisposable
             await EpisodeStoreSeed.AsRunShowAsync(rig.Host.StateRoot, at.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), at, s_showA.Id, aired[i].EpisodeId);
         }
 
+        if (isDamaged)
+        {
+            await File.WriteAllBytesAsync(new StateRootPaths(rig.Host.StateRoot).EpisodeFile(aired[3].Sha256!), new byte[FileBytes], TestContext.Current.CancellationToken);
+        }
+
         rig.Enclosures.Script(EnclosurePath1, ClipAnswer.Status(404));
 
         // Act
         SegmentResult result = await rig.CandidateAsync(ProgrammeRig.Window(programmeId: programmeId));
 
         // Assert
-        Assert.Equal((SegmentStatus.Ready, aired[3].Sha256), (result.Status, Assert.Single(result.Entries).AudioKey));
+        Assert.Equal((SegmentStatus.Ready, aired[played].Sha256), (result.Status, Assert.Single(result.Entries).AudioKey));
         Assert.Single(rig.Enclosures.RequestsTo(EnclosurePath1));
-        Assert.Equal(new[] { aired[0], aired[3] }.Select(e => e.Sha256).Order(StringComparer.Ordinal), FilesOf(rig.Host.StateRoot).Select(Path.GetFileNameWithoutExtension));
+        Assert.Equal(new[] { aired[0], aired[played] }.Select(e => e.Sha256).Order(StringComparer.Ordinal), FilesOf(rig.Host.StateRoot).Select(Path.GetFileNameWithoutExtension));
     }
 
     /// <summary>

@@ -50,7 +50,7 @@ internal sealed class FeedSourceService(
 
     /// <inheritdoc/>
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(feeds.Value.Feeds.Select(f => f.Role == FeedRole.News ? this.RunAsync(f, stoppingToken) : this.RunPodcastAsync(f, stoppingToken)));
+        Task.WhenAll(feeds.Value.Feeds.Select(f => f.Role == FeedRole.Podcast ? this.RunPodcastAsync(f, stoppingToken) : this.RunAsync(f, stoppingToken)));
 
     private async Task RunAsync(FeedDefinition feed, CancellationToken stoppingToken)
     {

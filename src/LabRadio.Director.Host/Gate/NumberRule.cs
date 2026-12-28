@@ -19,7 +19,7 @@ internal enum NumberKind
 
 /// <summary>One number read from a text.</summary>
 /// <param name="Kind">The kind.</param>
-/// <param name="Value">The value.</param>
+/// <param name="Value">The value, or <see cref="NumberRule.Unreadable"/>.</param>
 /// <param name="Span">The text of the number, reported as the token.</param>
 /// <param name="Exempt">Whether it is a bare "one" that the rule ignores.</param>
 internal sealed record NumberValue(NumberKind Kind, decimal Value, string Span, bool Exempt);
@@ -30,15 +30,24 @@ internal sealed record NumberValue(NumberKind Kind, decimal Value, string Span, 
 /// </summary>
 internal static partial class NumberRule
 {
+    /// <summary>The value of a number that is too large to read, or that has digits of another script; it matches no source value.</summary>
+    public const decimal Unreadable = decimal.MaxValue;
+
+    /// <summary>The minutes of an hour.</summary>
+    internal const int MinutesPerHour = 60;
+
+    /// <summary>The hours of a half of the day.</summary>
+    internal const int HoursPerHalfDay = 12;
+
+    /// <summary>The last hour of a clock time.</summary>
+    internal const int MaxClockHour = 24;
+
     private const decimal Thousand = 1_000m;
     private const decimal Million = 1_000_000m;
     private const decimal Billion = 1_000_000_000m;
     private const decimal Trillion = 1_000_000_000_000m;
     private const decimal Dozen = 12m;
     private const decimal Hundred = 100m;
-    private const int MinutesPerHour = 60;
-    private const int HoursPerHalfDay = 12;
-    private const int MaxClockHour = 24;
     private const int MinuteDigits = 2;
     private const string Bare = "one";
     private const string Article = "a";
@@ -95,9 +104,15 @@ internal static partial class NumberRule
     /// <param name="output">The brief text.</param>
     /// <param name="sourceTexts">The source texts.</param>
     /// <returns>The first failing number, or null.</returns>
-    public static NumberValue? FirstFailure(string output, IReadOnlyList<string> sourceTexts)
+    public static NumberValue? FirstFailure(string output, IReadOnlyList<string> sourceTexts) => FirstFailure(output, sourceTexts.SelectMany(Extract));
+
+    /// <summary>Returns the first output number that is not exempt and not a source value of the same kind, or null.</summary>
+    /// <param name="output">The output text.</param>
+    /// <param name="sourceValues">The numbers of the source; one that is <see cref="Unreadable"/> matches nothing.</param>
+    /// <returns>The first failing number, or null.</returns>
+    public static NumberValue? FirstFailure(string output, IEnumerable<NumberValue> sourceValues)
     {
-        HashSet<(NumberKind, decimal)> source = [.. sourceTexts.SelectMany(Extract).Select(v => (v.Kind, v.Value))];
+        HashSet<(NumberKind, decimal)> source = [.. sourceValues.Where(v => v.Value != Unreadable).Select(v => (v.Kind, v.Value))];
         return Extract(output).FirstOrDefault(v => !v.Exempt && !source.Contains((v.Kind, v.Value)));
     }
 
@@ -124,6 +139,24 @@ internal static partial class NumberRule
 
         return values;
     }
+
+    /// <summary>The value of plain digits, with or without a decimal point, or <see cref="Unreadable"/>.</summary>
+    /// <param name="digits">The digits; commas are skipped.</param>
+    /// <returns>The value.</returns>
+    internal static decimal Read(string digits) =>
+        decimal.TryParse(digits.Replace(",", string.Empty, StringComparison.Ordinal), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal value) ? value : Unreadable;
+
+    /// <summary>The product with a factor of at least 1, or <see cref="Unreadable"/> when it is too large.</summary>
+    /// <param name="value">The value.</param>
+    /// <param name="factor">The factor.</param>
+    /// <returns>The product.</returns>
+    internal static decimal Times(decimal value, decimal factor) => value >= Unreadable / factor ? Unreadable : value * factor;
+
+    /// <summary>The sum of two values, or <see cref="Unreadable"/> when it is too large.</summary>
+    /// <param name="value">The value.</param>
+    /// <param name="added">The value to add.</param>
+    /// <returns>The sum.</returns>
+    internal static decimal Plus(decimal value, decimal added) => value >= Unreadable - added ? Unreadable : value + added;
 
     [GeneratedRegex(@"(?<number>\d+(?:,\d{3})*(?:\.\d+)?)(?<suffix>[A-Za-z]+)?|(?<word>[A-Za-z]+)|(?<symbol>[^\sA-Za-z0-9])", RegexOptions.CultureInvariant)]
     private static partial Regex TokenPattern();
@@ -154,20 +187,20 @@ internal static partial class NumberRule
     private static int ReadDigits(string text, List<Token> tokens, int start, List<NumberValue> values)
     {
         Token token = tokens[start];
-        decimal value = decimal.Parse(token.Text.Replace(",", string.Empty, StringComparison.Ordinal), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+        decimal value = Read(token.Text);
         bool currency = start > 0 && IsSymbol(tokens[start - 1], s_currencySigns);
         int end = start;
         string suffix = token.Suffix;
 
         if (suffix.Length > 0)
         {
-            if (TryTimeMarker(suffix, out bool suffixPm))
+            if (value != Unreadable && TryTimeMarker(suffix, out bool suffixPm))
             {
                 values.Add(Time(text, token, token, Hours(value, suffixPm) * MinutesPerHour));
                 return start + 1;
             }
 
-            value *= SuffixScale(suffix, currency);
+            value = Times(value, SuffixScale(suffix, currency));
         }
         else if (IsMinutes(tokens, start) && value <= MaxClockHour)
         {
@@ -178,7 +211,7 @@ internal static partial class NumberRule
             values.Add(Time(text, token, tokens[last], (hours * MinutesPerHour) + minutes));
             return last + 1;
         }
-        else if (TryMarkerAfter(tokens, start, out bool pm, out int markerEnd) && markerEnd > start)
+        else if (value != Unreadable && TryMarkerAfter(tokens, start, out bool pm, out int markerEnd) && markerEnd > start)
         {
             values.Add(Time(text, token, tokens[markerEnd], Hours(value, pm) * MinutesPerHour));
             return markerEnd + 1;
@@ -186,7 +219,7 @@ internal static partial class NumberRule
 
         while (end + 1 < tokens.Count && TryScaleAfter(tokens, end + 1, out decimal scale, out int scaleEnd))
         {
-            value *= scale;
+            value = Times(value, scale);
             end = scaleEnd;
         }
 
@@ -276,7 +309,7 @@ internal static partial class NumberRule
             return start + 1;
         }
 
-        decimal value = total + current;
+        decimal value = Plus(total, current);
         if (words == 1 && value <= HoursPerHalfDay && s_cardinals.ContainsKey(tokens[start].Text) && TryMarkerAfter(tokens, end, out bool wordPm, out int wordMarkerEnd) && wordMarkerEnd > end)
         {
             values.Add(Time(text, tokens[start], tokens[wordMarkerEnd], Hours(value, wordPm) * MinutesPerHour));
@@ -304,14 +337,14 @@ internal static partial class NumberRule
         switch (word.Class)
         {
             case WordClass.Hundred:
-                current = (current == 0 ? 1 : current) * word.Value;
+                current = Times(current == 0 ? 1 : current, word.Value);
                 break;
             case WordClass.Scale:
-                total += (current == 0 ? 1 : current) * word.Value;
+                total = Plus(total, Times(current == 0 ? 1 : current, word.Value));
                 current = 0;
                 break;
             default:
-                current += word.Value;
+                current = Plus(current, word.Value);
                 break;
         }
     }

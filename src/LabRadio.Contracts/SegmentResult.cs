@@ -108,6 +108,6 @@ public enum SegmentReason
     /// <summary>The episode download did not end with a stored file.</summary>
     DownloadFailed,
 
-    /// <summary>The downloaded episode cannot be measured, or the meter is not available.</summary>
+    /// <summary>The downloaded episode cannot be measured, the stored file is damaged, or the meter is not available.</summary>
     EpisodeUnreadable,
 }

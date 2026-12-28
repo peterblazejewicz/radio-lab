@@ -1,0 +1,3 @@
+<|user|>Translate the following Japanese text into English.
+
+{title}</s><|assistant|>

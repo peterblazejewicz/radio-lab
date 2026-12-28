@@ -130,6 +130,115 @@ public sealed class PodcastCandidateExecutorTests
         Assert.Empty(rig.Meter.Calls);
     }
 
+    /// <summary>A show whose store is malformed or cannot be opened is passed over and logged; the other show plays.</summary>
+    /// <param name="isLocked">Whether the store is held open; else it is malformed.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_StoreOfOneShowUnreadable_TheOtherShowPlaysAsync(bool isLocked)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA, s_showB);
+        EpisodeRecord other = rig.Episode(2, storedFrames: 25, show: s_showB);
+        await SeedAsync(rig, s_showA, rig.Episode(1, storedFrames: 25, show: s_showA));
+        await SeedAsync(rig, s_showB, other);
+        string store = new StateRootPaths(rig.Host.StateRoot).EpisodeStore(s_showA.Id);
+        if (!isLocked)
+        {
+            await File.WriteAllTextAsync(store, "{", TestContext.Current.CancellationToken);
+        }
+
+        using FileStream? held = isLocked ? new(store, FileMode.Open, FileAccess.Read, FileShare.None) : null;
+
+        // Act
+        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Ready, null), (result.Status, result.Reason));
+        Assert.Equal((s_showB.Id, other.Sha256), (result.Entries[0].FeedId, result.Entries[0].AudioKey));
+        Assert.Contains("Show passed over: feed show-a, store_unreadable.", Lines(rig, PassedOverPrefix));
+        Assert.Equal(isLocked ? ["Episode store of show-a not read (IOException)."] : Array.Empty<string>(), Lines(rig, "Episode store of "));
+    }
+
+    /// <summary>
+    /// A stored file with other bytes than its name says, or that cannot be opened, is passed over and logged, and the next stored episode
+    /// plays; alone it leaves the podcast out.
+    /// </summary>
+    /// <param name="isLocked">Whether the file is held open; else one byte is changed.</param>
+    /// <param name="hasOther">Whether another show has a stored episode.</param>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task HandleAsync_StoredFileDamaged_IsPassedOverAsync(bool isLocked, bool hasOther)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA, s_showB);
+        EpisodeRecord damaged = rig.Episode(1, storedFrames: 25, show: s_showA);
+        EpisodeRecord other = rig.Episode(2, storedFrames: 30, show: s_showB);
+        await SeedAsync(rig, s_showA, damaged);
+        await SeedAsync(rig, s_showB, hasOther ? [other] : []);
+        string file = new StateRootPaths(rig.Host.StateRoot).EpisodeFile(damaged.Sha256!);
+        if (!isLocked)
+        {
+            byte[] bytes = await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken);
+            bytes[^1] ^= 1;
+            await File.WriteAllBytesAsync(file, bytes, TestContext.Current.CancellationToken);
+        }
+
+        using FileStream? held = isLocked ? new(file, FileMode.Open, FileAccess.Read, FileShare.None) : null;
+
+        // Act
+        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+
+        // Assert
+        Assert.Equal(hasOther ? (SegmentStatus.Ready, null) : (SegmentStatus.Omitted, SegmentReason.EpisodeUnreadable), (result.Status, result.Reason));
+        Assert.Equal(hasOther ? [other.Sha256!] : Array.Empty<string>(), result.Entries.Select(e => e.AudioKey));
+        Assert.Equal([$"Episode file damaged: feed show-a, episode {damaged.EpisodeId}."], Lines(rig, "Episode file damaged: "));
+        Assert.Empty(rig.Enclosures.Requests);
+    }
+
+    /// <summary>A download with the bytes that a damaged stored file should have takes the place of that file and plays.</summary>
+    [Fact]
+    public async Task HandleAsync_DownloadEqualsTheDamagedFile_ReplacesItAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA, s_showB);
+        EpisodeRecord damaged = rig.Episode(1, storedFrames: 25, show: s_showA);
+        await SeedAsync(rig, s_showA, damaged);
+        await SeedAsync(rig, s_showB, rig.Episode(2, show: s_showB));
+        string file = new StateRootPaths(rig.Host.StateRoot).EpisodeFile(damaged.Sha256!);
+        byte[] bytes = await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(file, bytes[..^1], TestContext.Current.CancellationToken);
+        rig.Enclosures.Script("/episodes/2.mp3", ClipAnswer.Bytes(bytes));
+
+        // Act
+        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+
+        // Assert
+        Assert.Equal((s_showB.Id, damaged.Sha256), (Assert.Single(result.Entries).FeedId, result.Entries[0].AudioKey));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A damaged file after a failed download is the last episode tried, so it gives the reason.</summary>
+    [Fact]
+    public async Task HandleAsync_DamagedFileAfterAFailedDownload_IsOmittedEpisodeUnreadableAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA);
+        EpisodeRecord damaged = Older(rig.Episode(1, storedFrames: 25, show: s_showA));
+        await SeedAsync(rig, s_showA, rig.Episode(2, show: s_showA), damaged);
+        await File.WriteAllBytesAsync(new StateRootPaths(rig.Host.StateRoot).EpisodeFile(damaged.Sha256!), [1], TestContext.Current.CancellationToken);
+        rig.Enclosures.Script("/episodes/2.mp3", ClipAnswer.Status(404));
+
+        // Act
+        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Omitted, SegmentReason.EpisodeUnreadable), (result.Status, result.Reason));
+        Assert.Equal(["/episodes/2.mp3"], EnclosurePaths(rig));
+    }
+
     /// <summary>A news result of each status and a pairs result each start the run, which ends ready.</summary>
     /// <param name="kind">The kind of the trigger.</param>
     /// <param name="status">The status of the trigger.</param>

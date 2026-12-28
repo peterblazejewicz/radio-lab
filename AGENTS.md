@@ -4,7 +4,7 @@ Rules for every agent and every human contributor of this repository.
 
 | | |
 |---|---|
-| Version | 1.18.0 |
+| Version | 1.19.0 |
 | Date | 2026-12-28 |
 
 ## Documents
@@ -163,7 +163,7 @@ Generic patterns (Perl-compatible regex, case-insensitive unless marked). The ho
 
 The patterns live in `.githooks/leak-patterns.txt` (one per line; prefix `(v)` = vendored folders exempt, `(w)` = warn only).
 
-Local deny-list. Each clone keeps `.git/info/leak-denylist` (never tracked, never cloned): one extended regex per line for the values that only this lab knows, such as its hostnames, its addresses, private project and namespace names, private experiment id formats, product names of its machines, personal names, the country and national words. The hook reads it if it exists. The file itself is a secret: do not copy it into a tracked file, an issue, or a commit message.
+Local deny-list. Each clone keeps `.git/info/leak-denylist` (never tracked, never cloned): one extended regex per line for the values that only this lab knows, such as its hostnames, its addresses, private project and namespace names, private experiment id formats, product names of its machines, personal names, the country and national words. The hook reads it if it exists. It does not apply to two files of `src/LabRadio.Director.Host/Gate/Data/`, `common-words.txt` and `japanese-names.txt`: a list of ordinary English words and a list of places and organisations of the world, which hold such values by chance (decided 2026-12-28); the generic patterns still apply to them. The file itself is a secret: do not copy it into a tracked file, an issue, or a commit message.
 
 Hooks: enable them once per clone with `git config core.hooksPath .githooks`. `.githooks/pre-commit` checks forbidden paths, the generic patterns, the local deny-list, and a no-reply commit e-mail. `.githooks/commit-msg` checks the commit message with the same generic patterns and the local deny-list (rule 8.7). `.githooks/pre-push` runs the pattern, deny-list and forbidden-path checks on each commit, annotated tag and ref name that a push sends and the remote does not have yet, merge commits included, and blocks the push on a hit; the no-reply e-mail check stays in pre-commit. The three hooks share `.githooks/leak-scan.sh`. The e-mail pattern excludes the two allowed addresses (the co-author trailer address and `git@github.com`).
 

@@ -68,6 +68,11 @@ written by a model; a MAF version change; suspected defects other than the two t
   compared on the same headlines as a measurement only; the product calls no cloud model.
 - Q: Where does each translation model run? → A: CAT-Translate 3.3B on the NPU of the director board, Gemma 4 E4B on the GPU board as before.
   The writer host runs on both boards, each instance with its own model; the director asks both.
+- Q: May the name table hold a form that usually, but not always, means one thing? → A: yes; the row gives the usual
+  meaning in news, and a known exception gets a longer row. A rare meaning without such a row can air wrongly (accepted).
+- Q: What are two local models and code checks measured against a reader? → A: a limited replacement. The best frontier
+  model had 1 to 2 of the same 60 headlines wrong; a person who reads the whole Japanese article also has its context, and the
+  radio reads titles only.
 - Q: Do the terms of the Japanese feed allow the use? → A: yes, for private use (digital terms read by hand, research §8.1). The radio stays
   private listening only.
 
@@ -214,13 +219,14 @@ prepare a bulletin from hand-written English and Japanese feeds with a fake writ
   the show join the turn (FR-002).
 - A new show whose episode has not played yet: its feed is fetched, but it is passed over and gets no stock; the log says
   so each day.
-- A written form that stands for two places or organisations: it gets no row in the name table, so its name airs only when
-  both models write it the same way.
+- A written form with a second, rare meaning: its row gives the usual meaning in news, and a known exception has a longer row
+  (FR-039). Another rare meaning passes when one model writes the usual one (accepted).
 - A headline names a person: the name passes when both models write it the same way. A reading that both get wrong passes
   too (accepted, SC-013).
 - One of the two models gives no text: the item is dropped, whatever the other one says. No retry.
-- One of the two writer hosts or its model server is down, or a writer host is older than Story 4: the items from Japanese drop, the
-  English bulletin airs, and `status` shows it.
+- The writer host of the first translation model (role `translator`) or its model server is down: the items from Japanese drop, the English bulletin airs, and `status` shows it.
+  A writer host older than Story 4 has the same effect on air, but only the log shows it. With the writer host of the English items or its
+  model server down, the last good bulletin takes over (M6).
 - Every English item is dropped by the gate: the items from Japanese do not air, and the news takes its fallback.
 - The host of The Mainichi is stopped: both feeds are out, and nippon.com or the last good bulletin takes over (M3).
 
@@ -342,7 +348,7 @@ Japanese headlines (User Story 4):
   as in M3.
 - **FR-035**: A headline MUST be left out as possibly the same story when it shares a mapped name or a number, by the
   forms and values of FR-038, with an English item that is selected for the present bulletin or that aired in the last
-  48 hours.
+  48 hours. A name also counts without the kind of place at its end ("Ishikawa" for "Ishikawa Prefecture").
 - **FR-036**: Before the first item from Japanese the fixed phrase "From Japanese headlines of The Mainichi,
   translated by a language model." MUST air. It counts in the time limit. Without it these items MUST NOT air.
 - **FR-037**: Two local models MUST translate each headline apart from each other: CAT-Translate 3.3B (first) and the writer
@@ -365,8 +371,9 @@ Japanese headlines (User Story 4):
   A number of the headline that the text leaves out does not fail it. The rule for shared words does not apply. No check
   compares the meaning of the two texts. A dropped item is never rewritten or retried.
 - **FR-039**: The name table MUST be a data file that grows by commit only. It holds places and organisations; no row is
-  added for a person. It has one English form for each Japanese form, and no form with two common readings or that stands
-  for two places or organisations. A place name that is also a common surname (for example 石川 or 福島) gets a row, with
+  added for a person. It has one English form for each Japanese form, for its usual meaning in news. A form may
+  stand for two places or organisations when the English form is the same for both. A known exception, a longer form with
+  another meaning, gets its own row, and the longest form wins. A place name that is also a common surname (for example 石川 or 福島) gets a row, with
   the name alone as its English form ("Ishikawa"). The lists of common words, institution words, counters and exceptions are
   data files too.
 - **FR-040**: An evaluation set of at least 30 hand-written headlines, each with its expected verdict and rule, MUST

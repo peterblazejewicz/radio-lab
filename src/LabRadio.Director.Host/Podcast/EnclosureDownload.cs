@@ -225,6 +225,12 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
                 logger.LogInformation("Podcast episode measured: {Seconds} s; feed seconds {FeedSeconds}.", measured.Seconds, (object?)episode.FeedSeconds ?? "none");
             }
 
+            // The commit keeps a file that is there, so a damaged one goes first.
+            if (store.IsStored(part.Sha256) && !await store.IsIntactAsync(part.Sha256, cancellationToken).ConfigureAwait(false))
+            {
+                store.DeleteEpisodeFile(part.Sha256);
+            }
+
             store.CommitPart(episode.EnclosureUrl, part.Sha256);
             committed = true;
 

@@ -10,13 +10,17 @@ using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Writer;
 
-/// <summary>Tests for the director's calls to the writer host: the request, the one retry, the item budget and the log.</summary>
+/// <summary>Tests for the director's calls to the writer hosts: the requests, the one retry, the item budget and the log.</summary>
 public sealed class WriterClientTests
 {
     private const string ItemId = "item-1";
     private const string Title = "Hall opens";
     private const string Text = "The hall opens.";
+    private const string Headline = "図書館が再開";
+    private const string First = "The library reopens.";
+    private const string Second = "A library reopens.";
     private static readonly WriterCallResult s_written = new("The hall opens.", null);
+    private static readonly TranslationCallResult s_translated = new("The library reopens.", "A library reopens.", null);
 
     /// <summary>
     /// A call sends the title once, behind the control token, with the operation and the version as metadata, no permission for a
@@ -391,5 +395,224 @@ public sealed class WriterClientTests
         // Assert
         Assert.Contains("Writer call attempt 1 for item item-1 failed (a2a_InternalError).", rig.Logs.Messages);
         Assert.All(rig.Logs.Messages, m => Assert.DoesNotContain(RemoteMessage, m, StringComparison.Ordinal));
+    }
+
+    /// <summary>A reply under the operation that was not asked for is refused after one call.</summary>
+    [Fact]
+    public async Task WriteAsync_ReplyWithOtherOp_IsRefusedAfterOneCallAsync()
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync();
+        rig.Server.Script(WriterStep.Reply(Text) with { OtherOp = true }, WriterStep.Reply("Too late."));
+
+        // Act
+        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new WriterCallResult(null, "invalid_reply"), result);
+        Assert.Single(rig.Server.Requests);
+    }
+
+    /// <summary>
+    /// A headline goes to the translator and then to the writer host, one request each with a key of its own of the operation, the SHA-256
+    /// of the headline and 32 hexadecimal characters; a resumed run allows a recorded reply from both.
+    /// </summary>
+    /// <param name="resumed">Whether the run is resumed.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TranslateAsync_TwoReplies_GivesBothTextsOfOneContractRequestEachAsync(bool resumed)
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync(translator: true);
+        rig.Translator.Script(WriterStep.Reply(First));
+        rig.Server.Script(WriterStep.Reply(Second));
+
+        // Act
+        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(s_translated, result);
+        WriterRequest first = Assert.Single(rig.Translator.Requests);
+        WriterRequest second = Assert.Single(rig.Server.Requests);
+        Assert.All([first, second], request =>
+        {
+            Assert.Equal((Headline, resumed, "translate", "1"), (request.Title, request.AllowRecorded, request.MetadataOp, request.MetadataVersion));
+            Assert.Matches("^translate:be86968e95a17af99e8f1da610f73737ae3b5357e5385a774dd57923f563a877:[0-9a-f]{32}\\z", request.IdempotencyKey);
+        });
+        Assert.NotEqual(first.IdempotencyKey, second.IdempotencyKey);
+    }
+
+    /// <summary>
+    /// Each host has the limits of a written item, its own retry included, and the writer host is asked only after the answer of the
+    /// translator: a hanging call of the translator (8 s), its retry after 1 s, then a typed error of the writer host and its retry after 1 s.
+    /// </summary>
+    [Fact]
+    public async Task TranslateAsync_NoAnswerOfEachHostThenReply_RetriesEachOnceInTurnAsync()
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync(translator: true);
+        rig.Translator.Script(WriterStep.Hang, WriterStep.Reply(First));
+        rig.Server.Script(WriterStep.TypedError(WriteErrorCode.ModelTimeout), WriterStep.Reply(Second));
+
+        // Act
+        Task<TranslationCallResult> translate = rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+        await rig.Translator.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(8));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+        int askedBeforeTheFirstAnswer = rig.Server.Requests.Count;
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        await rig.Server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
+        TranslationCallResult result = await translate.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(s_translated, result);
+        Assert.Equal(0, askedBeforeTheFirstAnswer);
+        Assert.Equal(TimeSpan.FromSeconds(10), rig.Elapsed);
+        Assert.Equal([false, true], rig.Translator.Requests.Select(r => r.AllowRecorded));
+        Assert.Equal([false, true], rig.Server.Requests.Select(r => r.AllowRecorded));
+        Assert.Single(rig.Translator.Requests.Select(r => r.IdempotencyKey).Distinct());
+        Assert.Single(rig.Server.Requests.Select(r => r.IdempotencyKey).Distinct());
+    }
+
+    /// <summary>A blank text of the translator is a text, about which the gate decides; the writer host is not asked.</summary>
+    /// <param name="text">The text of the translator.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData(" \n")]
+    public async Task TranslateAsync_BlankFirstText_AsksNoSecondHostAsync(string text)
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync(translator: true);
+        rig.Translator.Script(WriterStep.Reply(text));
+
+        // Act
+        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new TranslationCallResult(text, string.Empty, null), result);
+        Assert.Single(rig.Translator.Requests);
+        Assert.Empty(rig.Server.Requests);
+    }
+
+    /// <summary>A translator that is down gives no text after 8 + 1 + 8 s, and the writer host is not asked.</summary>
+    [Fact]
+    public async Task TranslateAsync_TranslatorDown_GivesFailureAndAsksNoSecondHostAsync()
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync(translator: true);
+        rig.Translator.Script(WriterStep.Hang, WriterStep.Hang);
+
+        // Act
+        Task<TranslationCallResult> translate = rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+        await rig.Translator.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(8));
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
+        await rig.Translator.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(8));
+        TranslationCallResult result = await translate.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(new TranslationCallResult(null, null, "TaskCanceledException"), result);
+        Assert.Equal(TimeSpan.FromSeconds(17), rig.Elapsed);
+        Assert.Empty(rig.Server.Requests);
+    }
+
+    /// <summary>A writer host with no answer to either call gives no text, also when the translator gave one.</summary>
+    [Fact]
+    public async Task TranslateAsync_WriterHostDown_GivesFailureAsync()
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync(translator: true);
+        rig.Translator.Script(WriterStep.Reply(First));
+        rig.Server.Script(WriterStep.Abort, WriterStep.Abort);
+
+        // Act
+        Task<TranslationCallResult> translate = rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
+        TranslationCallResult result = await translate.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(new TranslationCallResult(null, null, "HttpRequestException"), result);
+        Assert.Equal(2, rig.Server.Requests.Count);
+    }
+
+    /// <summary>A host without the operation refuses it under the operation <c>write</c>: its code is the failure, with no retry.</summary>
+    /// <param name="translator">Whether the translator is the host without it; else the writer host.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TranslateAsync_HostWithoutTheOp_GivesUnsupportedOpAsync(bool translator)
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync(translator: true);
+        (translator ? rig.Translator : rig.Server).Ops = [WriteEnvelope.WriteOp];
+
+        // Act
+        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new TranslationCallResult(null, null, "unsupported_op"), result);
+        Assert.Equal(TimeSpan.Zero, rig.Elapsed);
+        Assert.Contains("Writer call attempt 1 for item item-1 failed (unsupported_op).", rig.Logs.Messages);
+    }
+
+    /// <summary>Any other reply under the operation <c>write</c>, a text or another typed error, is refused.</summary>
+    /// <param name="error">Whether the reply is a typed error.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TranslateAsync_ReplyWithOtherOp_IsRefusedAsync(bool error)
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync(translator: true);
+        rig.Translator.Script((error ? WriterStep.TypedError(WriteErrorCode.ModelError) : WriterStep.Reply(First)) with { OtherOp = true });
+
+        // Act
+        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new TranslationCallResult(null, null, "invalid_reply"), result);
+        Assert.Empty(rig.Server.Requests);
+    }
+
+    /// <summary>Two texts of one model file give no text, because the two do not check each other.</summary>
+    [Fact]
+    public async Task TranslateAsync_OneModelFileInBothReplies_GivesFailureAsync()
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync(translator: true);
+        rig.Translator.ReplyModelFile = FakeWriterServer.ModelFile;
+        rig.Translator.Script(WriterStep.Reply(First));
+        rig.Server.Script(WriterStep.Reply(Second));
+
+        // Act
+        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new TranslationCallResult(null, null, "same_model_file"), result);
+    }
+
+    /// <summary>The log names the model file of each text and holds no headline, no text and no control token.</summary>
+    [Fact]
+    public async Task TranslateAsync_TwoReplies_LogsModelFilesAndNoTextAsync()
+    {
+        // Arrange
+        using WriterClientRig rig = await WriterClientRig.StartAsync(translator: true);
+        rig.Translator.Script(WriterStep.Reply(First));
+        rig.Server.Script(WriterStep.Reply(Second));
+
+        // Act
+        await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(
+            [
+                "Item item-1 written: prompt 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef, model file fake-translator.gguf, source model, recorded True.",
+                "Item item-1 written: prompt 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef, model file fake-model.gguf, source model, recorded True.",
+            ],
+            rig.Logs.Messages.Where(m => m.Contains(FakeWriterServer.PromptSha256, StringComparison.Ordinal)));
+        Assert.All(rig.Logs.Messages, m => Assert.All([Headline, First, Second, HostTestConfig.ControlToken], secret => Assert.DoesNotContain(secret, m, StringComparison.Ordinal)));
     }
 }

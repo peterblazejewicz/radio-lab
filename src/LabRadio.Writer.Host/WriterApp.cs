@@ -56,7 +56,8 @@ internal static class WriterApp
         services.AddHttpClient(ModelHttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
             .AddTypedClient<ModelServerProbe>();
-        services.AddSingleton(_ => WriterPrompt.LoadEmbedded());
+        services.AddSingleton(sp => WriterPrompt.ForRole(sp.GetRequiredService<IOptions<ModelSettings>>().Value.Role));
+        services.AddSingleton(sp => UnigramEncoder.Load(sp.GetRequiredService<IOptions<ModelSettings>>().Value.TokenizerFile!, UnigramEncoder.Sha256));
         services.AddSingleton(sp => new ReplayCorpus(
             sp.GetRequiredService<IOptions<HostSettings>>().Value.StateRoot,
             sp.GetRequiredService<ILogger<ReplayCorpus>>()));
@@ -64,7 +65,8 @@ internal static class WriterApp
         // One instance: it holds the lock that lets one call at a time reach the model server.
         services.AddSingleton(sp => new WriterService(
             sp.GetRequiredService<IHttpClientFactory>().CreateClient(ModelHttpClientName),
-            sp.GetRequiredService<WriterPrompt>(),
+            sp.GetRequiredService<IReadOnlyDictionary<string, WriterPrompt>>(),
+            sp.GetRequiredService<IOptions<ModelSettings>>().Value.Role == ModelSettings.TranslatorRole ? sp.GetRequiredService<UnigramEncoder>() : null,
             sp.GetRequiredService<ReplayCorpus>(),
             sp.GetRequiredService<IOptions<ModelSettings>>(),
             sp.GetRequiredService<TimeProvider>(),
@@ -75,22 +77,25 @@ internal static class WriterApp
         return builder;
     }
 
-    /// <summary>Checks the frozen prompt, then adds authentication and maps the agent, its card and the health route, each under the control token.</summary>
+    /// <summary>Checks the frozen prompts of the role and loads the tokenizer file that it needs, then adds authentication and maps the agent, its card and the health route, each under the control token.</summary>
     /// <param name="app">The application.</param>
     /// <returns>The application.</returns>
-    /// <exception cref="StartupCheckException">The embedded prompt is not the frozen one.</exception>
+    /// <exception cref="StartupCheckException">An embedded prompt or the tokenizer file is not the pinned one.</exception>
     public static WebApplication MapWriter(this WebApplication app)
     {
-        if (app.Services.GetRequiredService<WriterPrompt>().Failure is { } failure)
+        IReadOnlyDictionary<string, WriterPrompt> prompts = app.Services.GetRequiredService<IReadOnlyDictionary<string, WriterPrompt>>();
+        if (prompts.FirstOrDefault(prompt => prompt.Value.Failure is not null) is { Key: { } op, Value: { } changed })
         {
-            throw new StartupCheckException(failure);
+            throw new StartupCheckException($"The prompt of the operation {op}: {changed.Failure}");
         }
 
+        // The service needs the tokenizer file, which is read here and not at the first request.
+        _ = app.Services.GetRequiredService<WriterService>();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapA2AHttpJson(WriteEnvelope.AgentName, WriteEnvelope.AgentPath).RequireAuthorization();
         app.MapWellKnownAgentCard(
-            WriterCard.Create(app.Services.GetRequiredService<IOptions<WriterHostSettings>>().Value.PublicBaseUrl),
+            WriterCard.Create(app.Services.GetRequiredService<IOptions<WriterHostSettings>>().Value.PublicBaseUrl, prompts.Keys),
             WriteEnvelope.AgentPath).RequireAuthorization();
         app.MapGet(WriterHealthReply.Route, async (ModelServerProbe probe, CancellationToken cancellationToken) =>
             Results.Json(new WriterHealthReply(await probe.CheckAsync(cancellationToken).ConfigureAwait(false)), RecordJson.Options)).RequireAuthorization();

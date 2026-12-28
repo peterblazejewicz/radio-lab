@@ -1,0 +1,15 @@
+# One kind of institution per line. Both translations must name the same kinds.
+school schools schoolhouse principal principals headmaster headmistress
+kindergarten kindergartens
+nursery nurseries preschool daycare creche
+university universities college colleges
+orphanage orphanages
+hospital hospitals clinic clinics
+nursing care
+prison prisons jail jails penitentiary
+court courts courthouse tribunal
+temple temples
+shrine shrines
+church churches
+library libraries
+museum museums

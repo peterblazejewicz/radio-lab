@@ -21,21 +21,30 @@ public sealed class WriterRoutesTests : IDisposable
     private const string SendBody =
         """{"message":{"role":"ROLE_USER","messageId":"m1","parts":[{"text":"{\"op\":\"write\",\"version\":1,\"idempotency_key\":\"write:hall:1\",\"payload\":{\"title\":\"Hall opens\",\"allow_recorded\":false}}"}]},"metadata":{"op":"write","version":1}}""";
 
+    private const string TranslateBody =
+        """{"message":{"role":"ROLE_USER","messageId":"m1","parts":[{"text":"{\"op\":\"translate\",\"version\":1,\"idempotency_key\":\"translate:hall:1\",\"payload\":{\"title\":\"新しい橋\",\"allow_recorded\":false}}"}]},"metadata":{"op":"translate","version":1}}""";
+
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-writer-routes-").FullName;
 
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
 
     /// <summary>Every route that the host maps, with each of its methods, refuses the request with 401 and no body, and the model server gets nothing.</summary>
+    /// <param name="translator">Whether the host has the role <c>translator</c>.</param>
+    /// <param name="body">The body of a request that sends a message.</param>
     /// <param name="token">The token of the request; null for none.</param>
     [Theory]
-    [InlineData(null)]
-    [InlineData(WrongToken)]
-    public async Task EveryRoute_MissingOrWrongToken_Gives401AndAsksNoModelAsync(string? token)
+    [InlineData(false, SendBody, null)]
+    [InlineData(false, SendBody, WrongToken)]
+    [InlineData(false, TranslateBody, null)]
+    [InlineData(false, TranslateBody, WrongToken)]
+    [InlineData(true, TranslateBody, null)]
+    [InlineData(true, TranslateBody, WrongToken)]
+    public async Task EveryRoute_MissingOrWrongToken_Gives401AndAsksNoModelAsync(bool translator, string body, string? token)
     {
         // Arrange
         using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
-        using WriterTestHost host = await this.StartAsync(server.BaseUrl);
+        using WriterTestHost host = await this.StartAsync(server.BaseUrl, translator);
         using HttpClient client = host.CreateClient(token);
         (string Method, string Path)[] routes =
         [
@@ -50,7 +59,7 @@ public sealed class WriterRoutesTests : IDisposable
             using HttpRequestMessage request = new(new HttpMethod(method), path);
             if (method == "POST")
             {
-                request.Content = new StringContent(SendBody, Encoding.UTF8, "application/json");
+                request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             }
 
             using HttpResponseMessage response = await client.SendAsync(request, TestContext.Current.CancellationToken);
@@ -89,6 +98,47 @@ public sealed class WriterRoutesTests : IDisposable
             Assert.Single(reply.GetProperty("message").GetProperty("parts").EnumerateArray()).GetProperty("text").GetString());
     }
 
+    /// <summary>A <c>translate</c> request in its wire form gives the result envelope under its operation, with the prompt and the model of the role.</summary>
+    /// <param name="translator">Whether the host has the role <c>translator</c>.</param>
+    /// <param name="expected">The reply envelope.</param>
+    [Theory]
+    [InlineData(false, """{"op":"translate","version":1,"idempotency_key":"translate:hall:1","result":{"text":"The new bridge.","prompt_sha256":"15efc6c253300ca916a474d0a67bfd8e01164e6deae93ac2c9a8ae9c7ce49bed","model_file":"test-model.gguf","source":"model","recorded":true}}""")]
+    [InlineData(true, """{"op":"translate","version":1,"idempotency_key":"translate:hall:1","result":{"text":"The new bridge.","prompt_sha256":"4a3d92381381b7cf54bcc64f0676543437a54f07932da772db1b9be3fccb8549","model_file":"test-translator.gguf","source":"model","recorded":true}}""")]
+    public async Task MessageSend_TranslateRequest_GivesTheResultOfTheRoleAsync(bool translator, string expected)
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(ModelStep.Reply("The new bridge."));
+        using WriterTestHost host = await this.StartAsync(server.BaseUrl, translator);
+        using HttpClient client = host.CreateClient();
+
+        // Act
+        string? reply = await SendAsync(client, TranslateBody);
+
+        // Assert
+        Assert.Equal(expected, reply);
+        Assert.Single(server.Requests);
+    }
+
+    /// <summary>A host with the role <c>translator</c> does not write: the request gives <c>unsupported_op</c> and asks no model.</summary>
+    [Fact]
+    public async Task MessageSend_WriteToTheTranslator_GivesUnsupportedOpAsync()
+    {
+        // Arrange
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        using WriterTestHost host = await this.StartAsync(server.BaseUrl, translator: true);
+        using HttpClient client = host.CreateClient();
+
+        // Act
+        string? reply = await SendAsync(client, SendBody);
+
+        // Assert
+        Assert.Equal(
+            """{"op":"write","version":1,"idempotency_key":"write:hall:1","error":{"code":"unsupported_op","message":"The operation is not supported.","detail":"write"}}""",
+            reply);
+        Assert.Empty(server.Requests);
+    }
+
     /// <summary>The A2A client agent of another host puts the metadata where the writer agent reads it, and two calls share one corpus.</summary>
     [Fact]
     public async Task MessageSend_A2AClientAgent_GivesTheResultAndThenTheRecordAsync()
@@ -100,8 +150,8 @@ public sealed class WriterRoutesTests : IDisposable
         using HttpClient client = host.CreateClient();
 
         // Act
-        WriteEnvelope first = await WriterTestHost.WriteAsync(client, WriteEnvelope.Request("k1", "Hall opens", allowRecorded: false), TestContext.Current.CancellationToken);
-        WriteEnvelope second = await WriterTestHost.WriteAsync(client, WriteEnvelope.Request("k2", "Hall opens", allowRecorded: true), TestContext.Current.CancellationToken);
+        WriteEnvelope first = await WriterTestHost.WriteAsync(client, WriteEnvelope.Request(WriteEnvelope.WriteOp, "k1", "Hall opens", allowRecorded: false), TestContext.Current.CancellationToken);
+        WriteEnvelope second = await WriterTestHost.WriteAsync(client, WriteEnvelope.Request(WriteEnvelope.WriteOp, "k2", "Hall opens", allowRecorded: true), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(("k1", "The hall opens.", WriteSource.Model), (first.IdempotencyKey, first.Result?.Text, first.Result?.Source));
@@ -128,13 +178,17 @@ public sealed class WriterRoutesTests : IDisposable
         Assert.Empty(server.Requests);
     }
 
-    /// <summary>The card names the agent, its one interface at the configured public address, its one skill, and neither streaming nor push notifications.</summary>
-    [Fact]
-    public async Task AgentCard_ValidToken_HoldsTheConfiguredPublicAddressAsync()
+    /// <summary>The card names the agent, its one interface at the configured public address, one skill for each operation of the role, and neither streaming nor push notifications.</summary>
+    /// <param name="translator">Whether the host has the role <c>translator</c>.</param>
+    /// <param name="skills">The ids of the skills.</param>
+    [Theory]
+    [InlineData(false, new[] { "translate", "write" })]
+    [InlineData(true, new[] { "translate" })]
+    public async Task AgentCard_ValidToken_HoldsTheConfiguredPublicAddressAsync(bool translator, string[] skills)
     {
         // Arrange
         using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
-        using WriterTestHost host = await this.StartAsync(server.BaseUrl);
+        using WriterTestHost host = await this.StartAsync(server.BaseUrl, translator);
         using HttpClient client = host.CreateClient();
 
         // Act
@@ -145,7 +199,7 @@ public sealed class WriterRoutesTests : IDisposable
         JsonElement served = Assert.Single(card.GetProperty("supportedInterfaces").EnumerateArray());
         Assert.Equal("http://writer.example:18083/writer", served.GetProperty("url").GetString());
         Assert.Equal("HTTP+JSON", served.GetProperty("protocolBinding").GetString());
-        Assert.Equal("write", Assert.Single(card.GetProperty("skills").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal(skills, card.GetProperty("skills").EnumerateArray().Select(skill => skill.GetProperty("id").GetString()).Order(StringComparer.Ordinal));
         Assert.False(card.GetProperty("capabilities").GetProperty("streaming").GetBoolean());
         Assert.False(card.GetProperty("capabilities").GetProperty("pushNotifications").GetBoolean());
         Assert.Empty(server.HealthRequests);
@@ -163,7 +217,7 @@ public sealed class WriterRoutesTests : IDisposable
         using HttpClient client = host.CreateClient();
 
         // Act
-        WriteEnvelope reply = await WriterTestHost.WriteAsync(client, WriteEnvelope.Request("k1", "Hall opens", allowRecorded: false), TestContext.Current.CancellationToken);
+        WriteEnvelope reply = await WriterTestHost.WriteAsync(client, WriteEnvelope.Request(WriteEnvelope.WriteOp, "k1", "Hall opens", allowRecorded: false), TestContext.Current.CancellationToken);
         string health = await client.GetStringAsync(new Uri(HealthPath, UriKind.Relative), TestContext.Current.CancellationToken);
 
         // Assert
@@ -198,5 +252,23 @@ public sealed class WriterRoutesTests : IDisposable
             string.Concat(segment.Parts.Select(part => part is Microsoft.AspNetCore.Routing.Patterns.RoutePatternLiteralPart literal ? literal.Content
                 : part is Microsoft.AspNetCore.Routing.Patterns.RoutePatternSeparatorPart separator ? separator.Content : "x"))));
 
-    private Task<WriterTestHost> StartAsync(Uri modelBaseUrl) => WriterTestHost.StartAsync(WriterTestHost.ValidConfig(this._stateRoot, modelBaseUrl));
+    /// <summary>Sends a message and gives the envelope in the one text part of the reply.</summary>
+    private static async Task<string?> SendAsync(HttpClient client, string body)
+    {
+        using StringContent content = new(body, Encoding.UTF8, "application/json");
+        using HttpResponseMessage response = await client.PostAsync(new Uri(SendPath, UriKind.Relative), content, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        JsonElement reply = JsonElement.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken).ConfigureAwait(false));
+        return Assert.Single(reply.GetProperty("message").GetProperty("parts").EnumerateArray()).GetProperty("text").GetString();
+    }
+
+    private Task<WriterTestHost> StartAsync(Uri modelBaseUrl, bool translator = false)
+    {
+        Dictionary<string, string?> values = WriterTestHost.ValidConfig(this._stateRoot, modelBaseUrl);
+        if (translator)
+        {
+            WriterTestHost.UseTranslatorRole(values);
+        }
+
+        return WriterTestHost.StartAsync(values);
+    }
 }

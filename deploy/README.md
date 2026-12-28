@@ -3,7 +3,7 @@
 The real environment files are untracked and live outside the repository. `deploy/labradio.env.example`
 lists every key; make one real copy per host (all-hosts group plus that host's group; the writer
 host's copy leaves out `LabRadio__StateRoot`, section 12). The display program is not a host: its file
-holds only its own block (section 14).
+holds only its own block (section 14). The NPU server has a file with its key only (section 15).
 Names `deploy/labradio.env` and `deploy/.env` are ignored by git.
 
 ## 1. Dashboard (workstation)
@@ -77,11 +77,13 @@ On the board, read the sink name with `wpctl inspect @DEFAULT_AUDIO_SINK@` (prop
 
 ## 5. Model server (GPU board)
 
+Section 15 has the model server of the director board.
+
 The writer host calls a llama.cpp server (`LabRadio__Model__BaseUrl`). Start it with:
 
 ```text
 <llama-server> -m <model-root>/<model-file>.gguf --host <bind-address> --port PORT \
-  --reasoning off --reasoning-format deepseek --n-predict <MaxOutputTokens> -np 1
+  --reasoning off --reasoning-format deepseek --n-predict <MaxOutputTokens> -np 1 --no-cache-prompt
 ```
 
 - `<bind-address>` is a loopback address while the writer host runs on the same board. With the writer
@@ -90,8 +92,10 @@ The writer host calls a llama.cpp server (`LabRadio__Model__BaseUrl`). Start it 
 - `--n-predict` equals `LabRadio__Model__MaxOutputTokens`: the server-side output cap. The
   request field is the second layer.
 - `--reasoning off` sets thinking off for the whole server; `--reasoning-format deepseek` puts
-  any thoughts in `reasoning_content`, which the writer treats as an error.
+  any thoughts in `reasoning_content`, which the writer treats as an error (for `translate`: as no text).
 - `-np 1`: one slot, so each request has the full context.
+- `--no-cache-prompt` (from M9): with the prompt cache, answers at temperature 0 can change between runs. With the flag 10 of
+  10 `write` calls took at most 1.6 s (Internal lab measurement).
 - The API key comes from the server's environment, never from the command line; it equals
   `LabRadio__Model__ApiKey`. `--help` names the environment variable of `--api-key`.
 
@@ -325,7 +329,8 @@ then starts from the beginning.
 ## 12. M6: writer host
 
 The writer host takes the prompt, the model call and the replay corpus from the director. It runs on the
-GPU board as a system unit (`deploy/systemd/labradio-writer.service`); the director calls it over the LAN.
+GPU board as a system unit (`deploy/systemd/labradio-writer.service`); the director calls it over the LAN. For the Japanese
+headlines of M9 a second instance runs on the director board (section 15).
 Deploy and roll back outside the time from the preparation lead to the sign-off (section 11).
 
 ### Publish and copy
@@ -367,11 +372,13 @@ log line that names the key.
 | `LabRadio__PublicBaseUrl` | `http://gpu-board.example:PORT`; no path, query, fragment or user information |
 | `LabRadio__WriterHost__BindAddresses__0` | optional; the GPU board's LAN address (rules of the director's bind list, section 10). Unset: loopback only, and the director board cannot reach the host |
 | `LabRadio__BindAddress` | optional; a loopback address, IPv4 loopback when unset |
+| `LabRadio__Model__Role` | from M9: `writer` (this host; ops `write` and `translate`) or `translator` (the second instance of section 15; op `translate`) |
+| `LabRadio__Model__TokenizerFile` | from M9, with the role `translator` only: the absolute path of the `tokenizer.json` of section 15; its SHA-256 is checked at start-up. With `writer` it must not be set |
 | `LabRadio__Model__Mode` | `live` |
 | `LabRadio__Model__BaseUrl` | the model server: http or https, a path allowed, no query, fragment or user information |
 | `LabRadio__Model__ApiKey` | the model server's API key; 16 to 512 characters, no white space; secret |
 | `LabRadio__Model__File` | the model file name, ending `.gguf` |
-| `LabRadio__Model__MaxOutputTokens` | 16 to 512; start value `128`; equal to `--n-predict` (section 5) |
+| `LabRadio__Model__MaxOutputTokens` | 16 to 512; with `writer` start value `128`, equal to `--n-predict` (section 5); with `translator` `200` |
 | `LabRadio__Model__CallTimeout` | 00:00:01 to 00:00:20; start value `00:00:07` |
 | `LabRadio__Model__ProbeTimeout` | 00:00:00.5 to 00:00:10; start value `00:00:03` |
 
@@ -449,6 +456,8 @@ The GPU board keeps only the model server, on its LAN address: step 4 of the upd
 - Writer host: its own `LabRadio__Port`, no `LabRadio__WriterHost__BindAddresses__<n>`,
   `LabRadio__PublicBaseUrl=http://localhost:PORT`, `LabRadio__Model__BaseUrl=http://gpu-board.example:PORT`.
 - Director: `LabRadio__Writer__BaseUrl=http://localhost:PORT`.
+- From M9: `LabRadio__Model__Role=writer`. Beside the instance of role `translator` (section 15) this one needs its own unit name,
+  install folder, port and environment file, and in the unit its own `StateDirectory=` with the same name in `LabRadio__StateRoot`.
 
 ### M6 board checks
 
@@ -717,8 +726,9 @@ record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 ## 15. M9: more content
 
 The feed list takes any number of shows, several feeds can share a host, episodes of lasting shows stay in an archive
-and can air again, and a stock is filled after the daily programme. Only the director changes; the speech host, the
-writer host and the display program stay.
+and can air again, and a stock is filled after the daily programme. For this only the director changes; the speech host, the
+writer host and the display program stay. The optional last part, headlines from Japanese, also changes both boards' model
+servers and writer hosts ("Japanese headlines" below); its code is built, but not installed on the board yet.
 
 ### Settings
 
@@ -756,7 +766,7 @@ not while a stock download runs.
    With another id or order, its aired episodes count for no show or the wrong one. Add the new shows.
 4. Publish the director (section 3), copy only `<publish-root>/director` to `<install-root>/director`
    (`rsync --delete`; a copy that does not keep file modes: section 4 step 3) and start it.
-5. Checks: the unit is `active`; MCP `status` has `schema_version` 4, `archive` and one `shows` entry for each show;
+5. Checks: the unit is `active`; MCP `status` has `schema_version` 5, `archive` and one `shows` entry for each show;
    the present show's `last_aired_at` matches its last airing before the update.
 6. From the next day, after the first daily fetch of the new feeds, run each new show once (below).
 7. Write the change to the change log of the board.
@@ -864,6 +874,121 @@ stored unplayed episodes of lasting shows are below `LabRadio__Archive__StockHou
 download starts when it could not end before the next preparation: two thirds of `PodcastBudget`, 10 minutes at the start value.
 It takes the show with the fewest in stock; dated shows and shows that have not played get none. `0` in either key turns the stock off.
 
+### Japanese headlines
+
+Part 4 of M9, off without its feed entry. After the English items the bulletin takes headlines of the Japanese feed of The
+Mainichi. Two models translate each one: the first on the NPU of the director board, behind a second instance of the writer
+host, the second is the writer model on the GPU board. Code checks both texts; an item that fails is dropped.
+
+The flags and variables below are measured beside the running radio: ready after 2.5 s, 60 of 60 calls within 7 s, median
+2.1 s, highest 3.7 s, ended 0.2 s after SIGTERM (Internal lab measurement). The unit text has not run on a board yet.
+
+#### Engine and model
+
+- `<engine>`: a public llama.cpp build with the Hexagon backend for linux-arm64, with its folders `bin` and `lib`. Its release, URL and
+  SHA-256 are recorded outside the repository; compare the hash before unpacking.
+- `<model-root>` holds the two files of `THIRD-PARTY-NOTICES.md`, "CAT-Translate 3.3B". Check them with `sha256sum`:
+
+| File | SHA-256 |
+|---|---|
+| `cat-translate-3.3b-Q4_K_M.gguf` | `3291c9ed2d55feba6bce21141e59feff8470379889327367d77a7d41f294f64c` |
+| `tokenizer.json` of the publisher | `7d59e63a3188c11f74698e68ecb2360471536f1218ca3a01b13e619e8d19f18a` |
+
+- `<dsp-link-folder>` holds one link, `libcdsprpc.so`, to the DSP runtime library of the system. Without it in
+  `LD_LIBRARY_PATH` the server does not start.
+- `<dsp-library-folder>` is the folder of the system with the libraries that run on the DSP.
+- `<engine>`, `<model-root>`, `<dsp-link-folder>` and the `<install-root>` of the second instance of the writer host are outside home
+  folders and readable by every user.
+
+#### NPU server
+
+The server runs as a system unit, `labradio-npu.service`, under a user of its own in two groups: the one of the
+NPU device nodes and the one of the system DMA heap (`ls -l` and `getfacl` on both show them):
+`sudo useradd --system --shell /usr/sbin/nologin <npu-user>`. `<npu-env-file>` (root only, `chmod 600`) holds one
+line, `LLAMA_API_KEY=<npu-api-key>`: a new key, 16 to 512 characters without white space.
+
+```ini
+[Unit]
+Description=radio-lab model server of the Japanese headlines (NPU)
+# After 3 failed starts in 5 minutes the unit stays down.
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+ExecStart=<engine>/bin/llama-server -m <model-root>/cat-translate-3.3b-Q4_K_M.gguf --host 127.0.0.1 --port PORT \
+  -dev HTP0 -ngl 99 --no-host -t 4 -fa on -np 1 -c 2048 -ub 512 --cache-ram 0
+Environment=LD_LIBRARY_PATH=<engine>/lib:<dsp-link-folder>
+Environment="ADSP_LIBRARY_PATH=<engine>/lib;<dsp-library-folder>"
+Environment=GGML_HEXAGON_OPBATCH=2048 GGML_HEXAGON_NDEV=1
+EnvironmentFile=<npu-env-file>
+User=<npu-user>
+SupplementaryGroups=<npu-group> <dma-heap-group>
+Restart=on-failure
+RestartSec=5
+# SIGTERM only: a killed server can block the NPU until the board restarts.
+KillSignal=SIGTERM
+SendSIGKILL=no
+KillMode=control-group
+TimeoutStopSec=60
+# When memory runs out, this server ends before the radio. The value is above that of the user units.
+OOMScoreAdjust=500
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Copy it to the system unit folder as `labradio-npu.service`, set the placeholders, then `sudo systemctl daemon-reload` and
+`sudo systemctl enable --now labradio-npu`.
+
+- Stop it only with `systemctl stop`; never send SIGKILL. The unit has no watchdog and no action that restarts the board.
+- After a kill, also one by the system for lack of memory, a restart of the unit may not help. The English bulletin goes on without
+  it; restart the board by hand outside the time from the preparation lead to the sign-off.
+- Pinning to CPU cores is not needed.
+
+#### Second instance of the writer host
+
+Install the build of section 12 on the director board with `deploy/systemd/labradio-writer.service`, as "Publish and copy" and
+"Install" there say, with an `<install-root>` of its own;
+`<model-server-unit>` is `labradio-npu.service`. Its environment file has the keys of "Writer host settings", with these values:
+
+| Key | Value |
+|---|---|
+| `LabRadio__Port` | a port of its own |
+| `LabRadio__PublicBaseUrl` | `http://localhost:PORT` with that port |
+| `LabRadio__WriterHost__BindAddresses__<n>` | not set: loopback only |
+| `LabRadio__Model__Role` | `translator` |
+| `LabRadio__Model__TokenizerFile` | `<model-root>/tokenizer.json` |
+| `LabRadio__Model__BaseUrl` | `http://localhost:PORT` with the port of the NPU server |
+| `LabRadio__Model__ApiKey` | the key of `<npu-env-file>` |
+| `LabRadio__Model__File` | `cat-translate-3.3b-Q4_K_M.gguf` |
+| `LabRadio__Model__MaxOutputTokens` | `200` |
+
+Mode and the two timeouts are those of section 12. Another tokenizer file ends start-up with exit 78 and one log line
+with the key and both hashes.
+
+#### Director settings
+
+- One feed entry with `Role` `news_japanese`, at any index (the last one is the simplest to remove), on the host of the first news feed. It takes `Id`, `Url`,
+  `SourceName`, `Role`, `MaxItemAge` (start value `1.00:00:00`) and `Interval` (start value `04:00:00`), all required, and no other key.
+  With an `Interval` of `03:00:00` for the English feed the host then has 17 scheduled requests a day ("Feeds on one host").
+- `LabRadio__Translator__BaseUrl=http://localhost:PORT`, the second instance. Without the feed entry the key must not be set.
+- `ItemBudget`, `CallTimeout` and `RetryDelay` of `LabRadio__Writer__*` hold for each call to both instances.
+
+#### Order of the update
+
+Both writer hosts before the director: an instance without `translate` refuses the call, and each Japanese item drops.
+
+1. Keep a copy of the installed builds of the director and of the writer host, their environment files and unit files.
+2. GPU board: add `--no-cache-prompt` to the model server (section 5) and restart it. Stop the writer host, add
+   `LabRadio__Model__Role=writer`, copy the new build and start it. The director in use goes on with it.
+3. Director board: the NPU server. Check: `curl -i http://localhost:PORT/health` answers 200. Stop and start the unit once; it ends
+   within its stop timeout and answers again.
+4. Director board: the second instance. Check: its `GET /health` answers `{"model_server":"ready"}`
+   (section 12, "Order of the update", step 1).
+5. Stop the director. Add the feed entry and `LabRadio__Translator__BaseUrl`, copy the build and start it ("Update", step 4). Check: `status` shows
+   `translator` and `translator_model_server` `ready`.
+6. Write each change to the change log of its board.
+
 ### Log and status
 
 Director log lines new or changed in M9:
@@ -874,6 +999,8 @@ Director log lines new or changed in M9:
 | `Episode to air: feed <id>, episode <id>, <new or replay>, <stored or not stored>.` | the choice |
 | `Episode for the stock: feed <id>, episode <id>; ...` | a stock download starts |
 | `Episode lost: feed <id>, episode <id>, <outcome>.` | requested, no file; not requested again |
+| `Episode file damaged: feed <id>, episode <id>.` | the bytes do not match the name, or the file cannot be read; the next episode plays. Delete the file by hand (its `sha256` is in `episodes.json` under the episode id): until then it keeps its space and counts as stock |
+| `Episode store of <id> not read (<failure>).` | the store cannot be opened; its show is passed over, and no show downloads until it can be opened |
 | `Episode file removed: <sha256>, <reason>, <n> bytes used after it.` | archive |
 | `No room for a download: ...`, `Archive over its limit: ...` | too little can be removed for a download; over the limit with only protected files left |
 | `Running order of <id> is unreadable: ...`, `Episode archive not read or changed (<failure>): ...` | nothing is removed, no download starts; see "Archive" |
@@ -883,10 +1010,30 @@ Director log lines new or changed in M9:
 | `Feed <id> redirects to another host, <host>; the redirect is not followed.` | change the `Url` |
 | `Feed <id> is held until <time>, past the preparation start; ...` | the host waits; the show gets no fetch on this day |
 | `Enclosure host stopped (<reason>): <host> refused ...` | see "Stops" |
+| `Select read no items of <id> (<failure>).` | the items of the Japanese feed are unreadable; the bulletin has English items only |
+| `Translator not ready ...` | a `status` call got no 200 from the second instance of the writer host |
+| `Item <id> dropped: writer error <error>.` | also for a headline; `same_model_file`: both instances have the same model |
+| `Item <id> dropped by the gate: rule <rule>.` | also for a headline; new rules `JapaneseText` and `Institution` |
+| `Items from Japanese ended (<failure>).` | the bulletin airs with the items it has |
 
-`status` has `schema_version` 4. New: `archive` (`used_bytes`, `limit_bytes`, `episodes`, `stock_hours`) and `shows`
-(`feed_id`, `kind`, `has_played`, `last_aired_at`, `lost_episodes`); a value that cannot be read is null. In
-`health.feeds`, `last_request_at` and `last_outcome` are now those of the feed, not of its host.
+`status` has `schema_version` 5 (4 in a build without the Japanese headlines). New: `archive` (`used_bytes`,
+`limit_bytes`, `episodes`, `stock_hours`) and `shows` (`feed_id`, `kind`, `has_played`, `last_aired_at`,
+`lost_episodes`); a value that cannot be read is null. In `health.feeds`, `last_request_at` and `last_outcome` are now
+those of the feed, not of its host. New with version 5: `health` has `translator` and `translator_model_server`, with the
+values of `writer` and `model_server`, or null without a `news_japanese` entry; the gate drops of a feed have
+`japanese_text` and `institution`.
+
+### Rollback of the Japanese headlines
+
+To turn them off, remove the `news_japanese` entry and `LabRadio__Translator__BaseUrl`, renumber the feed entries after it (a gap in
+the list ends start-up with exit 78) and restart the director. To go back to the build
+without them:
+
+1. Stop the director. Put back its build **and** its environment file: that build refuses the role `news_japanese`. Start it.
+   It skips gate results with the new rules and counts them in `unparsable_lines`; this is expected.
+2. On the director board `sudo systemctl disable --now labradio-writer`, then `sudo systemctl disable --now labradio-npu` (SIGTERM).
+3. The new writer host of the GPU board can stay.
+4. Write the change to the change log of the board.
 
 ### Rollback to M8
 
@@ -894,7 +1041,8 @@ Director log lines new or changed in M9:
    episode file at its start, and removed episodes are not requested again.
 2. Put back the M8 build **and** its environment file: that build refuses a second podcast entry. The state root can
    stay: the M8 build reads every file.
-3. Start it and write the change to the change log of the board.
+3. Start it. With the Japanese headlines installed, do steps 2 and 3 of their rollback.
+4. Write the change to the change log of the board.
 
 ### M9 board checks
 
@@ -910,3 +1058,5 @@ record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 | Replay | §6 | a stored aired episode plays with 0 requests and "Repeat" on page and display |
 | Limit | §6 | an aired episode is removed first and the used size stays within the limit, 3 of 3 |
 | Hours | §6 | the checked shows hold at least 1,000 hours |
+| Japanese headlines: update | §4, step 4 | `translator` and `translator_model_server` `ready`; with the NPU server stopped `translator_model_server` is `unreachable` and the English bulletin airs; at least 0.5 GB of memory available at every reading, 0 processes ended for lack of memory |
+| Japanese headlines: bulletin | §6 | 1 bulletin with the phrase and at least 1 item from Japanese |

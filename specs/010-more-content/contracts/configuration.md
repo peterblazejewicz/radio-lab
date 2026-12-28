@@ -63,7 +63,7 @@ same keys for its one model.
 | Key `LabRadio:Model:` | Rules | GPU board | Director board |
 |---|---|---|---|
 | `Role` (new) | required: `writer` or `translator` | `writer` | `translator` |
-| `TokenizerFile` (new) | with `translator` required, an existing file with the SHA-256 that the code pins (gate record, section 5); with `writer` it must be absent | absent | the `tokenizer.json` of the model's publisher |
+| `TokenizerFile` (new) | with `translator` required, the absolute path of a readable file with the SHA-256 that the code pins (gate record, section 5); with `writer` it must be absent | absent | the `tokenizer.json` of the model's publisher |
 | `File` | unchanged | unchanged | the GGUF named in `THIRD-PARTY-NOTICES.md` |
 | `MaxOutputTokens` | unchanged (16–512) | 128 | 200 |
 | `BaseUrl`, `ApiKey`, `Mode`, `CallTimeout`, `ProbeTimeout` | unchanged | unchanged | its own model server on loopback, with a key of its own; the same limits |

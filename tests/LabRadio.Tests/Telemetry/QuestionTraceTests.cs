@@ -19,8 +19,8 @@ public sealed class QuestionTraceTests
     private const string WorkflowsSource = "Microsoft.Agents.AI.Workflows";
     private const string SessionSpan = "workflow.session";
     private const string QuestionIdTag = "question_id";
-    private const string Accepted = "\"structuredContent\":{\"schema_version\":4,\"outcome\":\"accepted\"}";
-    private const string UnknownQuestion = "\"structuredContent\":{\"schema_version\":4,\"error\":\"unknown_question\"}";
+    private const string Accepted = "\"structuredContent\":{\"schema_version\":5,\"outcome\":\"accepted\"}";
+    private const string UnknownQuestion = "\"structuredContent\":{\"schema_version\":5,\"error\":\"unknown_question\"}";
 
     /// <summary>The choice that the tests send, also the default: a text that no other part of a log line or a span holds.</summary>
     private const string Choice = "not_sure";

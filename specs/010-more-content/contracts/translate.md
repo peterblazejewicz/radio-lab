@@ -17,7 +17,7 @@ One executable, installed twice; each instance has one model (contracts/configur
 | Route | `/completion`, the prompt as token ids | `/v1/chat/completions`, system and user message |
 | Request | temperature 0, `n_predict` 200, `cache_prompt` false, stop `</s>` | temperature 0, seed 42, output cap 128 |
 | Prompt cache | off in the request | off with the server flag `--no-cache-prompt` |
-| Text | trimmed; empty when `stop_type` is `limit` | trimmed; empty when `finish_reason` is not `stop` or the reply has reasoning |
+| Text | trimmed; empty when `stop_type` is `limit` or the text has reasoning; a missing or unknown `stop_type` is `model_error` | trimmed; empty when `finish_reason` is not `stop` or the reply has reasoning |
 
 `n_predict` and the output cap are `LabRadio:Model:MaxOutputTokens` of the instance. An answer that ends at the cap is cut and
 counts as empty for both models (decided 2026-12-28). The longest measured answer of the first model has 56 tokens; at its speed on the
@@ -36,7 +36,7 @@ NPU the 7 s limit of a call ends an answer after about 100 tokens, before the ca
 ```
 
 - Payload, result and error codes are those of `write`, so both ops use the same types. The reply holds the one text of the instance's
-  model. `text` may be empty: the model gave no text, its answer was cut, or the answer of the second model held reasoning.
+  model. `text` may be empty: the model gave no text, its answer was cut, or it held reasoning.
 - `unsupported_op` always goes out under op `write`, also from an older writer host. The director accepts that reply, drops the item and
   builds the English bulletin. Update both writer hosts first. The agent card of an instance names the ops of its role.
 - Each instance keeps its own corpus `writer.jsonl`, one line for each call: the key holds the prompt hash, the title and the model file.
@@ -61,7 +61,7 @@ writer error, because the checks need two models.
 
 Time, with the start values: a call that fails twice takes 8 + 1 + 8 = 17 s, so an item takes at most 34 s. At most 8 items are
 selected and at least 1 is English: 60 s (`HealthWait`) + 17 + 7 × 34 = 315 s of the 600 s of `NewsBudget`; 285 s stay for speech.
-At the highest measured times (3.6 s and 2.2 s, gate record sections 7 and 4) 7 items take 41 s.
+At the highest measured times (3.7 s and 2.2 s, gate record sections 8 and 4) 7 items take 41 s.
 
 ## Checks in the director
 
@@ -95,12 +95,14 @@ The checks of one text, in this order; the first one that fails gives the rule:
 | `Gate/Data/common-words.txt` | common English words and titles of persons; the words are SCOWL data | not empty |
 | `Source/Data/japanese-sections.txt` | one allowed section code of an item link on a line, three digits | not empty; unique |
 
-- The bytes are those of the freeze (gate record, section 5). A change follows FR-032: the 60 headlines run again.
+- The bytes are those of the gate record, section 5, with its three later changes. A change follows FR-032: the 60 headlines run again.
+- `common-words.txt` holds no word that a headline uses almost only as the name of a place or an organisation.
+- Known limit: "first" for 初 has no number in the headline, so the text fails with `number`.
 - `common-words.txt` holds third-party data (AGENTS.md L.6): a separate file beside the build output, never compiled in; its notices in
   `LICENSES/LicenseRef-SCOWL.txt`, without contact details, `REUSE.toml` names no person (AGENTS.md 6.2); the changes in a README beside it.
-- Rows of the name table: places and organisations; no row is added for a person. No form with two common readings, none that stands
-  for two places or organisations. A place name that is also a common surname has a row with the bare name: 石川 = Ishikawa; 石川県 =
-  Ishikawa Prefecture is a row of its own. A review of every row checks this (SC-014).
+- Rows of the name table: places and organisations; no row is added for a person. The row gives the usual meaning in news; a form may
+  stand for two when the English form is the same; a known exception gets a longer row, and the longest form wins. A place
+  name that is also a common surname has a row with the bare name: 石川 = Ishikawa; 石川県 = Ishikawa Prefecture is a row of its own. A review of every row checks this (SC-014).
 
 ## Bulletin
 

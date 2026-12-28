@@ -6,13 +6,16 @@ using LabRadio.Shared.Configuration;
 namespace LabRadio.Director.Host.Configuration;
 
 /// <summary>
-/// The settings of the director's calls to the writer host. Failures name the key, never the value; a key that is a setting of the
+/// The settings of the director's calls to the writer host and to the translator, which has the same limits. Failures name the key, never the value; a key that is a setting of the
 /// writer host itself is refused.
 /// </summary>
 internal sealed class WriterClientSettings
 {
     /// <summary>Configuration key of the writer host's base URL.</summary>
     public const string BaseUrlKey = "LabRadio:Writer:BaseUrl";
+
+    /// <summary>Configuration key of the base URL of the writer host that only translates.</summary>
+    public const string TranslatorBaseUrlKey = "LabRadio:Translator:BaseUrl";
 
     /// <summary>Configuration key of the budget of one item, retry included.</summary>
     public const string ItemBudgetKey = "LabRadio:Writer:ItemBudget";
@@ -47,6 +50,9 @@ internal sealed class WriterClientSettings
     /// <summary>Gets the writer host's base URL, with a trailing slash; set only from configuration.</summary>
     public Uri BaseUrl { get; private set; } = null!;
 
+    /// <summary>Gets the base URL of the writer host that only translates, with a trailing slash; null without the feed of Japanese headlines.</summary>
+    public Uri? TranslatorBaseUrl { get; private set; }
+
     /// <summary>Gets the budget of one item, retry included (1 to 20 s).</summary>
     public TimeSpan ItemBudget { get; private set; }
 
@@ -70,15 +76,17 @@ internal sealed class WriterClientSettings
         List<string> failures =
             [.. s_writerHostKeys.Where(key => configuration[key] is not null).Select(key => $"{key} is set, but it is a setting of the writer host; remove it here.")];
 
-        if (SettingParser.TryHttpOrHttpsUrl(configuration[BaseUrlKey], out Uri? baseUrl)
-            && SettingParser.HasNoPath(baseUrl)
-            && SettingParser.HasNoQueryFragmentOrUserInfo(baseUrl))
+        this.BaseUrl = ReadBaseUrl(configuration[BaseUrlKey], BaseUrlKey, failures)!;
+
+        // Only the feed of Japanese headlines needs the translator.
+        string? translator = configuration[TranslatorBaseUrlKey];
+        if (configuration.GetSection(FeedListSettings.FeedsKey).GetChildren().Any(f => f[FeedListSettings.RoleField] == FeedListSettings.NewsJapaneseRole))
         {
-            this.BaseUrl = SettingParser.BaseUrl(baseUrl);
+            this.TranslatorBaseUrl = ReadBaseUrl(translator, TranslatorBaseUrlKey, failures);
         }
-        else
+        else if (!string.IsNullOrEmpty(translator))
         {
-            failures.Add($"{BaseUrlKey} is missing or not an absolute http or https URL without a path, query, fragment or user information.");
+            failures.Add($"{TranslatorBaseUrlKey} is set, but no feed has {FeedListSettings.RoleField} {FeedListSettings.NewsJapaneseRole}; remove it.");
         }
 
         TimeSpan? itemBudget = SettingParser.ReadDuration(configuration, ItemBudgetKey, s_minItemBudget, s_maxItemBudget, failures);
@@ -102,5 +110,16 @@ internal sealed class WriterClientSettings
         this.HealthWait = healthWait ?? default;
         this.HealthPollInterval = healthPoll ?? default;
         return failures;
+    }
+
+    private static Uri? ReadBaseUrl(string? value, string key, List<string> failures)
+    {
+        if (SettingParser.TryHttpOrHttpsUrl(value, out Uri? baseUrl) && SettingParser.HasNoPath(baseUrl) && SettingParser.HasNoQueryFragmentOrUserInfo(baseUrl))
+        {
+            return SettingParser.BaseUrl(baseUrl);
+        }
+
+        failures.Add($"{key} is missing or not an absolute http or https URL without a path, query, fragment or user information.");
+        return null;
     }
 }

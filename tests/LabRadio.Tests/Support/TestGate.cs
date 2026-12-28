@@ -12,9 +12,9 @@ internal static class TestGate
     /// <summary>The placeholder feed host of the gate tests.</summary>
     public const string FeedHost = "mainichi.example";
 
-    private static readonly Lazy<GateData> s_data = new(GateData.LoadEmbedded);
+    private static readonly Lazy<GateData> s_data = new(GateData.Load);
 
-    /// <summary>Gets the embedded gate data.</summary>
+    /// <summary>Gets the gate data.</summary>
     public static GateData Data => s_data.Value;
 
     /// <summary>Creates the gate.</summary>

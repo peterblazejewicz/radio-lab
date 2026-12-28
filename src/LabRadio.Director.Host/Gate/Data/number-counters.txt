@@ -1,0 +1,4 @@
+# A kanji numeral of one character counts only before one of these. Longest first is not needed: any match counts.
+人 名 歳 才 年 月 日 時間 分 秒 週 カ ヵ ヶ か月 か国 か所 箇 個 件 回 度 位 円 ドル ユーロ ウォン % パーセント 割 倍
+本 台 機 隻 校 社 店 戸 棟 階 軒 頭 匹 羽 枚 冊 点 票 議席 勝 敗 連 試合 号 世帯 世紀 期 次 者 党 代 トン キロ メートル
+センチ グラム リットル 平方 ヘクタール 安打 ゴール 段 級 曲 話 巻 条 項 審 男 女 児

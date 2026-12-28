@@ -477,6 +477,44 @@ public sealed class FeedSourceServiceTests
         Assert.Equal(2, server.RequestsTo(FakeFeedServer.NipponPath).Count);
     }
 
+    /// <summary>
+    /// The Japanese feed shares the host of the first news feed and is fetched on its own interval: 240 min × 0.9 = 216 min beside
+    /// 162 min, never two requests at once and one robots.txt read for both; its items go into its own item store.
+    /// </summary>
+    [Fact]
+    public async Task Start_JapaneseFeedOnTheSharedHost_FetchesOnItsOwnIntervalAsync()
+    {
+        // Arrange
+        const string JapanesePath = "/japanese.rss";
+        TimeSpan japaneseInterval = TimeSpan.FromMinutes(216);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(JapanesePath, FeedAnswer.Feed(), FeedAnswer.Feed());
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = Directory.CreateTempSubdirectory("labradio-source-").FullName;
+        await SeedHostsAsync(stateRoot, FeedHost, NewsHost);
+        using DirectorTestHost host = await StartAllFeedsAsync(server, time, stateRoot, values =>
+        {
+            LeaveOutThePodcastFeed(values);
+            DirectorTestHost.AddJapaneseFeed(values, 2);
+        });
+        await time.WaitForTimerAsync(s_jitteredInterval, TestContext.Current.CancellationToken);
+        await time.WaitForTimerAsync(japaneseInterval, TestContext.Current.CancellationToken);
+
+        // Act
+        time.Advance(s_jitteredInterval);
+        await time.WaitForTimerAsync(s_jitteredInterval, TestContext.Current.CancellationToken);
+        int beforeItsInterval = server.RequestsTo(JapanesePath).Count;
+        time.Advance(japaneseInterval - s_jitteredInterval);
+        await time.WaitForTimerAsync(japaneseInterval, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(1, beforeItsInterval);
+        Assert.Equal((2, 2), (server.RequestsTo(JapanesePath).Count, server.RequestsTo(FakeFeedServer.FeedPath).Count));
+        Assert.Single(server.RequestsTo(FakeFeedServer.RobotsPath));
+        Assert.Equal(1, server.MaxInFlight);
+        Assert.Equal(9, ItemCount(stateRoot, DirectorTestHost.JapaneseFeedId));
+    }
+
     /// <summary>A director test host started with its defaults has no feed source service and a fake clock: 0 requests.</summary>
     [Fact]
     public async Task Start_TestHostDefaults_SendsNoRequestAsync()
