@@ -107,7 +107,8 @@ episode. Pass: the episode plays to its end; link, page, display and credit name
    downloads since the programme; restart; wait for the download. Pass: an aired episode is removed first and the used size stays within
    the limit, 3 of 3; a round that sends no request does not count. Set the four values back.
 5. **Hours (SC-011).** Sum of the hours of the shows that passed §2. Pass: at least 1,000.
-6. **Story 4 (SC-015).** A development run; on a day with many English items the `MaxItemAge` of the English feed is `01:00:00` for this run.
+6. **Story 4 (SC-015).** A development run; on a day with many English items the `MaxItemAge` of the English feed is
+   shortened for this run so that 1 to 4 of them are usable (with 0 the radio takes nippon.com).
    Pass: 1 bulletin with the phrase and at least 1 item from Japanese.
 
 ## 7. Exit record
