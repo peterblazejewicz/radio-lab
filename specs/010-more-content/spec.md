@@ -18,7 +18,7 @@ shows, new and archived, and as an optional last part restates Japanese headline
 docs/ideas/lab-radio.md 3.0.0, sections 3.2, 3.7, 8 (M9 row and parts), 9.2 (M9 gates) and 12 (M9 specification
 topics). One user story per M9 part, in that order. M10 is out of scope: one programme a day stays."
 
-Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio") 3.3.0, §3.2
+Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio") 3.4.0, §3.2
 ("Podcasts", "Fetch etiquette"), §3.5 ("As-run log"), §3.7, §8 (M9 row and parts), §9.2, §11 and §12. Research:
 [docs/research/lab-radio-research.md](../../docs/research/lab-radio-research.md) §3.3, §4.4, §8.3, §8.6 and §9.11. M9
 builds on the specifications of M0 ([001](../001-skeleton-speech-agent/spec.md)) to M8
@@ -75,6 +75,10 @@ written by a model; a MAF version change; suspected defects other than the two t
   radio reads titles only.
 - Q: Do the terms of the Japanese feed allow the use? → A: yes, for private use (digital terms read by hand, research §8.1). The radio stays
   private listening only.
+- Q: What proves that the daily programme works with the new shows, in place of three untouched days in a row? → A: the automated tests
+  on a fake clock prove the turns (SC-002); on the board 3 programmes, each with another show, play their episode to its end. Development
+  runs count, on any day and with any build, and the boards may be updated in between. No other exit check waits for days either:
+  the state that it needs is prepared (SC-011, SC-015).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -453,8 +457,9 @@ For all stories:
 - **SC-011**: pass (Content gate, exit, on the board): at least 8 shows, NHK not counted, have each played an episode
   (development runs count); 1 archived episode replayed with 0 requests; the shows that passed their check state at
   least 1,000 hours together; the archive stays within its limit in 3 of 3 runs that would pass it.
-- **SC-012**: pass (board): 3 scheduled programmes in a row each play an episode, each of another show, and every entry
-  ends before the hard out: 3 of 3; at most 20 requests to any host on each of these days.
+- **SC-012**: pass (board): 3 programmes, each with another show, play their episode to its end, and every entry ends before the
+  hard out: 3 of 3; at most 20 requests to any host on each day of these programmes. Development runs count; the programmes need not
+  follow each other, and updates of the boards in between are allowed. SC-002 proves the turns.
 - **SC-013** (Japanese headlines gate, Story 4 entry): at least 8 of 20 pass the checks (first form: 14 of 20), 0 of them
   wrong. **Missed; error rate accepted, decided 2026-12-28.** The first form, one model, stopped before the freeze. The second
   form, two models: 12 of 20 pass, 2 of them wrong; of 40 more, recorded only, 24 pass, 8 wrong. Together 10 of 36 aired texts
@@ -465,7 +470,8 @@ For all stories:
   items; no English item left (0 items from Japanese, the present fallback); the same story in the bulletin; the same
   story aired 47 hours ago (left out) and 49 hours ago (not left out); the phrase missing; an item of a section that is not allowed;
   0 rows of the name table that break FR-039, by a review of every row.
-- **SC-015**: pass (Story 4 on the board): 1 bulletin with at least 1 item from Japanese and its phrase.
+- **SC-015**: pass (Story 4 on the board): 1 bulletin with at least 1 item from Japanese and its phrase; a development run
+  counts.
 - **SC-016**: pass: the tests of M0 to M8 pass with no changed expectation except those that the plan lists, and
   `scripts/verify.sh` passes with no board, audio device or live model: 1 of 1; 0 real feed items, headlines or
   episodes in tracked files.

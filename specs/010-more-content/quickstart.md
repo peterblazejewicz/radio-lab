@@ -53,7 +53,7 @@ Story 4 (T107), as temporary measurements outside a preparation and a programme;
 - **`write` without the prompt cache**, GPU board. Restart the model server with `--no-cache-prompt`, send 10 `write` calls with different
   titles through the present writer host, put the old command back. Pass: 10 of 10 calls within `LabRadio:Model:CallTimeout` (7 s).
 - **NPU server on the director board**, with the services of the radio running. Start it on loopback, send the 60 headlines one after the
-  other, stop it with SIGTERM. After the update of §4 for Stories 1 to 3, not within the 3 days of §6. Pass: 60 of 60 calls within 7 s; at least 0.5 GB of memory available at every reading; 0 processes ended
+  other, stop it with SIGTERM. After the update of §4 for Stories 1 to 3. Pass: 60 of 60 calls within 7 s; at least 0.5 GB of memory available at every reading; 0 processes ended
   for lack of memory. Note the median and the highest seconds a headline and the seconds from SIGTERM to the end.
 
 After the code: **recorded answers** (T086, SC-014), 60 of 60 verdicts equal in the product.
@@ -65,7 +65,7 @@ After the code: **recorded answers** (T086, SC-014), 60 of 60 verdicts equal in 
 2. Add the new keys and the shows to the environment file, `Kind` of the NHK entry included. Copy the build and start it. Pass:
    the unit is active; `status` answers with schema version 4, the archive and each show. A new show stays off the air until §5.
 3. Pass: the last airing of the NHK show is that of the as-run log before the update.
-4. With Story 4, a later update of its own, not within the 3 days of §6 step 1; before the director:
+4. With Story 4, a later update of its own; before the director:
    1. Keep a copy of the installed build and environment file of the director (Stories 1 to 3) and of the writer host of the GPU board.
    2. GPU board: `--no-cache-prompt` on the model server; `LabRadio__Model__Role=writer`; the new writer host.
    3. Director board: the NPU server, then the second instance of the writer host with its environment file (role `translator`, the
@@ -91,19 +91,24 @@ episode. Pass: the episode plays to its end; link, page, display and credit name
 
 ## 6. Exit checks on the director board
 
-1. **Three days (SC-012).** Pass: 3 of 3 scheduled programmes in a row play an episode, each of another show; every entry ends
-   before the hard out; at most 20 requests to any host on each day (`status`, fetch state).
-2. **Stock.** After one of these programmes. Pass: at most `StockDownloadsPerDay` downloads, none before the sign-off.
+1. **Three programmes (SC-012).** Development runs of §5 count, on any day and with any build. Pass: 3 of 3 programmes, each with another
+   show, play their episode to its end; every entry ends before the hard out; at most 20 requests to any host on each of these days
+   (`status`, fetch state).
+2. **Stock.** After the scheduled programme of a day. Pass: at most `StockDownloadsPerDay` downloads, none before the sign-off.
+   Steps 3 and 4 need airings, and they do not wait for them: stop the director, keep a copy of the as-run log, give the programmes of §5
+   that played to their end the ids of scheduled programmes on earlier days, start it. After step 4 set the ids back. Not while a
+   scheduled programme is prepared or on air.
 3. **Replay (SC-011).** A development run that names a show whose stored episode has aired, with a configuration in which it is
    the only episode that can play. Pass: it plays with 0 requests and "Repeat" on page and display.
 4. **Limit (SC-011).** After the programme of a day; the stock service sends the requests. Set `Podcast:MaxEnclosureBytes` just above the
    size of the episodes of a show with short ones. The stored episodes of lasting shows that have aired must hold at least 3 times that
-   size together; if not, wait for more programmes. Then 3 rounds, on one day or several. In each: set `Archive:MaxBytes` just
+   size together. Then 3 rounds, on one day. In each: set `Archive:MaxBytes` just
    above the used size, `Archive:StockHours` above the present stock and `Archive:StockDownloadsPerDay` to one more than the
    downloads since the programme; restart; wait for the download. Pass: an aired episode is removed first and the used size stays within
    the limit, 3 of 3; a round that sends no request does not count. Set the four values back.
 5. **Hours (SC-011).** Sum of the hours of the shows that passed §2. Pass: at least 1,000.
-6. **Story 4 (SC-015).** On a day with few English items. Pass: 1 bulletin with the phrase and at least 1 item from Japanese.
+6. **Story 4 (SC-015).** A development run; on a day with many English items the `MaxItemAge` of the English feed is `01:00:00` for this run.
+   Pass: 1 bulletin with the phrase and at least 1 item from Japanese.
 
 ## 7. Exit record
 

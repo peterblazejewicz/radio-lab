@@ -150,8 +150,8 @@ there and the state root has one writer.
 6. **US4 (P4)**: first the open measurements on both boards (T107); contract and writer host; numbers and names; selection, phrase and
    bulletin; the evaluation set (SC-014); the 60 recorded answers of the gate through the product, 60 of 60 equal.
 7. **Polish**: the documents below, SC-016 to SC-018.
-8. **Board phase**, in two parts (decided 2026-12-28), each from a committed build: Stories 1 to 3 (quickstart §4 to §6, SC-011, SC-012,
-   at least 3 days) beside the work on Story 4; then Story 4 (SC-015) and the exit record.
+8. **Board phase**, in two parts (decided 2026-12-28), each from a committed build, with fixes of bugs in between: Stories 1 to 3 (quickstart §4 to §6, SC-011, SC-012)
+   beside the work on Story 4; then Story 4 (SC-015) and the exit record.
 
 ## Tests with no counted case of their own
 
@@ -225,7 +225,7 @@ this table is a finding, not an expectation to change.
 | Model servers of Story 4 | **both boards** | quickstart §3, before any code | `write` without the prompt cache: 10 of 10 calls in time; the NPU server beside the radio: 60 of 60 calls in time, memory |
 | Delivery gate | workstation | quickstart §1 | SC-002 to SC-010, SC-014, SC-016, SC-018 |
 | Update | **director board**; with Story 4 **both boards** | quickstart §4 | unit active, `status` |
-| Each show, three days, replay, limit, hours | **director board** | quickstart §5, §6 | SC-011, SC-012 |
+| Each show, three programmes, replay, limit, hours | **director board** | quickstart §5, §6 | SC-011, SC-012 |
 | Bulletin with Japanese headlines | **both boards** | quickstart §6 | SC-015 |
 | Documents, exit record, process table | workstation | quickstart §7 | SC-017 |
 

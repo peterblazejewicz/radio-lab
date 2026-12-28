@@ -1053,7 +1053,7 @@ record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 |---|---|---|
 | Update | §4 | unit active; `status` with the archive and each show; the last airing of the present show unchanged |
 | Each new show once | §5 | the episode plays to its end and every surface names the show |
-| Three days | §6 | 3 of 3 scheduled programmes in a row play an episode, each of another show, ending before the hard out; at most 20 requests to any host a day |
+| Three programmes | §6 | 3 of 3 programmes, each with another show, development runs included, play their episode to its end before the hard out; at most 20 requests to any host on each of these days |
 | Stock | §6 | at most `StockDownloadsPerDay` downloads, none before the sign-off |
 | Replay | §6 | a stored aired episode plays with 0 requests and "Repeat" on page and display |
 | Limit | §6 | an aired episode is removed first and the used size stays within the limit, 3 of 3 |

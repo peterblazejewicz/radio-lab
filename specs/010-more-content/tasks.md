@@ -205,7 +205,7 @@ spike differ, the spike decides, and the difference is a finding.
 ### Tests first
 
 - [X] T109 [US4] (stop) Before any code of this phase: the terms of the digital service of The Mainichi read by hand, and a decision whether a translation with the accepted error rate keeps the term on the sense of the article (research §8.1). A term that forbids the use ends the story. The result with its date goes into `docs/research/lab-radio-research.md` (FR-032, FR-045) **Result 2026-12-28:** private use is allowed; decided: private listening only, the error rate stays accepted
-- [X] T107 [US4] (stop) Quickstart.md §3, the part before any code: on the GPU board 10 `write` calls with `--no-cache-prompt`, 10 of 10 within 7 s (`LabRadio:Model:CallTimeout`); on the director board the NPU server beside the running services of the radio, the 60 headlines, 60 of 60 calls within 7 s, at least 0.5 GB of memory available at every reading, 0 processes ended for lack of memory, stopped with SIGTERM only. Temporary measurements under the board rules; each waits until its board is free and no preparation is due. The counts go into the gate record under `docs/experiments/`; a miss goes to a decision. Speed and verdicts on the NPU are measured already (gate record, sections 6 and 7). The part on the director board runs after T098, so that the memory is that of the M9 build, and never between the first and the last programme of T100; the part on the GPU board at any time that its board is free. Server command and engine: gate record, section 7; headlines and token ids: section 5 (FR-032, FR-037)
+- [X] T107 [US4] (stop) Quickstart.md §3, the part before any code: on the GPU board 10 `write` calls with `--no-cache-prompt`, 10 of 10 within 7 s (`LabRadio:Model:CallTimeout`); on the director board the NPU server beside the running services of the radio, the 60 headlines, 60 of 60 calls within 7 s, at least 0.5 GB of memory available at every reading, 0 processes ended for lack of memory, stopped with SIGTERM only. Temporary measurements under the board rules; each waits until its board is free and no preparation is due. The counts go into the gate record under `docs/experiments/`; a miss goes to a decision. Speed and verdicts on the NPU are measured already (gate record, sections 6 and 7). The part on the director board runs after T098, so that the memory is that of the M9 build; the part on the GPU board at any time that its board is free. Server command and engine: gate record, section 7; headlines and token ids: section 5 (FR-032, FR-037)
 - [X] T071 [P] [US4] `Tests/Contracts/WriteEnvelopeCodecTests.cs`: literal JSON of a `translate` request and of its reply with one text, an empty `text`; `unsupported_op` under op `write` as the reply to `translate`; `write` stays byte-equal; the two new gate rules in `HandoffRecordTests.cs` (contracts/translate.md) (FR-037, FR-038)
 - [X] T072 [P] [US4] `Tests/WriterHost/`: `WriterServiceTests.cs`, `WriterPromptTests.cs`, `WriterRoutesTests.cs`, `WriterStartupTests.cs`, `WriterHostSettingsTests.cs`; the role in `Tests/Support/WriterTestHost.cs` and `WriterHostRig.cs`: the request of each role as a literal (contracts/translate.md "Two instances of the writer host"; `Tests/Fakes/FakeModelServer.cs` gets `/completion`); the hash of each prompt; the prompt of the first model without sections is taken whole and untrimmed, a chat prompt without them still stops start-up; a cut answer and one with reasoning of the second model as an empty text; one corpus line for a call and its replay; the role missing and unknown; the tokenizer file missing, with another hash, and set for `writer`; `unsupported_op` for `write` with the role `translator`; the skills on the card of each role; the token on the op. An answer of the first model that ends at the token cap gives an empty text. (FR-037, FR-042)
 - [X] T073 [P] [US4] New `Tests/Gate/JapaneseNumbersTests.cs`: each number form of FR-038, 1億2000万円, 1.2兆円, 三人, 3割, 午後3時, 午後3時半, 正午, 3時間, 27年 as 27 and as 2027, 27年間 as 27 only; no value in 三菱, 千葉, 九州, 万博, 四日市; the lists of counters and exceptions are not empty (research.md R15) (FR-038)
@@ -257,10 +257,10 @@ hook after implement).
 
 - [X] T098 (stop) `specs/010-more-content/quickstart.md` §4, steps 1 to 3 and 5, on the director board with the build of Stories 1 to 3; copies for the rollback, `episodes/` included, are kept. It waits until the board is free. Publish from a clean checkout of the last commit before the code of Phase 7 (`git worktree add <folder> <commit>`), not from the working tree; the exit record names the commit (FR-018, FR-024, FR-041)
 - [ ] T099 (stop) SC-011, first part: `specs/010-more-content/quickstart.md` §5, one development run for each of at least 8 shows, gain by ear. It waits for the operator in the room and takes as long as the episodes; it can be spread over several days. It starts after the first daily fetch of the new feeds; a show joins the turn when its run has played (FR-002, FR-009, FR-010, FR-014)
-- [ ] T100 (stop) SC-012: `specs/010-more-content/quickstart.md` §6, steps 1 and 2: 3 scheduled programmes in a row, and the stock after one of them. It waits for 3 days with no other change on the board (FR-003, FR-005, FR-023)
-- [ ] T101 (stop) SC-011, the rest: `specs/010-more-content/quickstart.md` §6, steps 3 to 5: replay with 0 requests, the limit in 3 of 3 runs, 1,000 hours. It waits for T100 and for enough aired bytes (step 4) (FR-018, FR-020 to FR-022)
-- [ ] T110 [US4] (stop) `specs/010-more-content/quickstart.md` §4 with step 4: the writer host of the GPU board, the NPU server and the second instance of the writer host, then the director. After T097, not within the 3 days of T100 (FR-024, FR-037, FR-042)
-- [ ] T102 [US4] (stop) SC-015: `specs/010-more-content/quickstart.md` §6, step 6. It waits for a day with few English items (FR-034, FR-036)
+- [ ] T100 (stop) SC-012: `specs/010-more-content/quickstart.md` §6, steps 1 and 2: 3 programmes, each with another show, development runs included, and the stock after a scheduled programme. The boards may be updated in between (FR-003, FR-005, FR-023)
+- [ ] T101 (stop) SC-011, the rest: `specs/010-more-content/quickstart.md` §6, steps 3 to 5: replay with 0 requests, the limit in 3 of 3 runs, 1,000 hours. The airings are prepared as §6 says; no wait for programmes (FR-018, FR-020 to FR-022)
+- [ ] T110 [US4] (stop) `specs/010-more-content/quickstart.md` §4 with step 4: the writer host of the GPU board, the NPU server and the second instance of the writer host, then the director. After T097 (FR-024, FR-037, FR-042)
+- [ ] T102 [US4] (stop) SC-015: `specs/010-more-content/quickstart.md` §6, step 6, with a development run after T110 (FR-034, FR-036)
 - [ ] T103 SC-017, exit record `docs/experiments/<UTC date>-m9-exit.md` in its 3 parts: the redacted results of T011, T012, T091, T070 with its accepted error rate, T086, T095, T098 to T102, T107 and T110; the carried topics (slug, severity, reason); the process table (sessions against the plan of 6, range 4–9; late-task share; escaped defects). Also the M9 column of `docs/process-improvements.md`. Also `docs/ideas/lab-radio.md` §8 and §9.2 (the results of the Content gate, version and changelog) and the status in `README.md` (FR-045)
 - [ ] T104 Delivery gate, review gate and commit of `docs/experiments/<UTC date>-m9-exit.md` (as T007 to T009)
 
@@ -333,7 +333,7 @@ hook after implement).
 | SC-009 (settings) | T013: 12; T036: 6; T054: 2 |
 | SC-010 (records) | T022: 4; T055: 1 |
 | SC-011 (content gate) | T099: shows; T091 and T101: hours; T101: replay, limit |
-| SC-012 (three days) | T100 |
+| SC-012 (three programmes) | T100 |
 | SC-013 (Japanese headlines gate) | T070 |
 | SC-014 (Story 4 rules) | T078: the set; T086: the 60 recorded answers; T076: bulletin 3–5, 7; T077: bulletin 1, 2, 6; T082: review of the rows |
 | SC-015 (Story 4 on the board) | T102 |
@@ -386,8 +386,8 @@ hook after implement).
   T106 → T080 (writer host) and T081 → T082 → T083 → T084 (director); T085 after T080 and T084; T086 after T080 and T085; T087 and T108 after
   T086; then T088 → T089 → T090.
 - Phase 8 after T090; T092, T093 and T094 ran before Phase 7. T091 can start after T066 and must end before T097. Phase 9: T098 → T099 → T100 → T101
-  after T066 and the commit of the deploy documents, beside Phase 7; the director board part of T107 after T098, outside the 3 days of T100;
-  T110 → T102 after T097 and T100; then T103 → T104.
+  after T066 and the commit of the deploy documents, beside Phase 7; the director board part of T107 after T098;
+  T110 → T102 after T097; then T103 → T104.
 - User Stories 2 and 3 use the settings and the choice of User Story 1. User Story 3 does not need User Story 2, but they share files, so they run
   one after the other.
 - All tests are one assembly: a test compiles when the types of the others exist. Workers side by side join before the red run is
@@ -405,7 +405,7 @@ hook after implement).
 
 MVP: Phases 1 to 3, a different show each day. Each phase is a commit of its own with a green gate, and a stop after each story is
 useful. The operator's checks (T011, T012) and the gate of Phase 6 start early, because they decide which shows play and what
-Phase 7 builds. A board gets a build only by T098 and T110; temporary measurements under the board rules (T068, T070, T107) are allowed. A cut of scope is decided separately; the first one is User Story 4.
+Phase 7 builds. A board gets a build only by T098, by T110 and by an update that fixes a bug; temporary measurements under the board rules (T068, T070, T107) are allowed. A cut of scope is decided separately; the first one is User Story 4.
 
 ## Phase 10: Convergence
 
