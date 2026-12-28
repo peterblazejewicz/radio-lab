@@ -272,7 +272,7 @@ internal sealed class EpisodeStore(StateRootPaths paths, IOptions<PodcastSetting
     /// <returns>The files with their sizes; empty when there is no episodes folder.</returns>
     public IReadOnlyList<FileInfo> Files() =>
         Directory.Exists(paths.Episodes)
-            ? [.. new DirectoryInfo(paths.Episodes).EnumerateFiles().Where(f => f.Extension is StateRootPaths.Mp3Extension or StateRootLayout.PartExtension)]
+            ? [.. new DirectoryInfo(paths.Episodes).EnumerateFiles().Where(f => f.Extension == StateRootPaths.Mp3Extension)]
             : [];
 
     /// <summary>Deletes the part files that interrupted downloads left behind; the episode files stay.</summary>
@@ -283,7 +283,7 @@ internal sealed class EpisodeStore(StateRootPaths paths, IOptions<PodcastSetting
             return;
         }
 
-        foreach (string part in Directory.EnumerateFiles(paths.Episodes, "*" + StateRootLayout.PartExtension))
+        foreach (string part in Directory.EnumerateFiles(paths.Episodes, "*" + StateRootPaths.EpisodePartSuffix))
         {
             File.Delete(part);
         }

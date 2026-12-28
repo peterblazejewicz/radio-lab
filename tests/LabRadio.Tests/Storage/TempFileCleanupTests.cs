@@ -90,7 +90,7 @@ public sealed class TempFileCleanupTests : IDisposable
     }
 
     /// <summary>
-    /// At start-up every <c>*.part</c> file of the episodes folder is deleted through the episode store; the file of the newest episode,
+    /// At start-up every <c>*.part.mp3</c> file of the episodes folder is deleted through the episode store; the file of the newest episode,
     /// which has not aired, stays.
     /// </summary>
     [Fact]
@@ -102,8 +102,8 @@ public sealed class TempFileCleanupTests : IDisposable
         Directory.CreateDirectory(episodes);
         string[] deleted =
         [
-            Path.Combine(episodes, new string('a', 64) + ".part"),
-            Path.Combine(episodes, new string('b', 64) + ".part"),
+            Path.Combine(episodes, new string('a', 64) + ".part.mp3"),
+            Path.Combine(episodes, new string('b', 64) + ".part.mp3"),
         ];
         foreach (string file in deleted)
         {

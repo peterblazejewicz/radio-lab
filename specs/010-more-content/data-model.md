@@ -41,7 +41,7 @@ known ──request──▶ requested ──file measured──▶ stored ─�
 
 ## Archive
 
-Derived, not stored: the files `episodes/*.mp3` and `*.part`.
+Derived, not stored: the files `episodes/*.mp3`, those in progress (`*.part.mp3`) included.
 
 | Value | Rule |
 |---|---|

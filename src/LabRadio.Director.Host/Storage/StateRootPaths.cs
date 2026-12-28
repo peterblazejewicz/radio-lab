@@ -18,6 +18,9 @@ internal sealed class StateRootPaths(string root)
     /// <summary>The extension of a stored episode.</summary>
     public const string Mp3Extension = ".mp3";
 
+    /// <summary>The end of the name of an episode download in progress.</summary>
+    public const string EpisodePartSuffix = StateRootLayout.PartExtension + Mp3Extension;
+
     private const string EpisodesFolder = "episodes";
     private const string ProgrammesFolder = "programmes";
     private const string PlayoutFolder = "playout";
@@ -59,10 +62,13 @@ internal sealed class StateRootPaths(string root)
     /// <returns>The path.</returns>
     public string EpisodeFile(string sha256) => Path.Combine(this.Episodes, sha256 + Mp3Extension);
 
-    /// <summary>Gets the download in progress of one enclosure, named by the SHA-256 of its URL.</summary>
+    /// <summary>
+    /// Gets the download in progress of one enclosure, named by the SHA-256 of its URL. The name ends like that of an MP3, because the
+    /// decoder goes by it when it does not know the first bytes.
+    /// </summary>
     /// <param name="urlHash">The SHA-256 of the enclosure URL (64 lower-case hexadecimal characters).</param>
     /// <returns>The path.</returns>
-    public string EpisodePart(string urlHash) => Path.Combine(this.Episodes, urlHash + StateRootLayout.PartExtension);
+    public string EpisodePart(string urlHash) => Path.Combine(this.Episodes, urlHash + EpisodePartSuffix);
 
     /// <summary>Gets the pair pool, which only the copy step from the workstation writes.</summary>
     public string PairPool => StateRootLayout.PoolPath(this.Root);

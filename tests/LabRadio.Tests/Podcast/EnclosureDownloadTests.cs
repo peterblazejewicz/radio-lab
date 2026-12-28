@@ -339,7 +339,7 @@ public sealed class EnclosureDownloadTests
         {
             episodes = Path.Combine(values[HostSettings.StateRootKey]!, "episodes");
             Directory.CreateDirectory(episodes);
-            File.WriteAllBytes(Path.Combine(episodes, new string('c', 64) + ".part"), GeneratedMp3.Build(25));
+            File.WriteAllBytes(Path.Combine(episodes, new string('c', 64) + ".part.mp3"), GeneratedMp3.Build(25));
         });
 
         // Assert
@@ -609,7 +609,7 @@ public sealed class EnclosureDownloadTests
     private static void AssertNoPartFile(ProgrammeRig rig)
     {
         string episodes = Path.Combine(rig.Host.StateRoot, "episodes");
-        Assert.Empty(Directory.Exists(episodes) ? Directory.EnumerateFiles(episodes, "*.part") : []);
+        Assert.Empty(Directory.Exists(episodes) ? Directory.EnumerateFiles(episodes, "*.part*") : []);
     }
 
     /// <summary>Answers each enclosure request with an MP3 type and a body of zeros, read from a temporary file that is deleted when the body is closed.</summary>

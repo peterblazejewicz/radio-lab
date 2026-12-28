@@ -21,7 +21,7 @@ has not aired before. A record without `feed_id` is valid: an `episode` record t
 |---|---|
 | `source/<feed-id>/episodes.json` | one for each show; optional `feed_bytes`; at most `Podcast:MaxEpisodesPerShow` records without `requested_at` |
 | `episodes/<sha256>.mp3` | the archive: stays after air for a lasting show; removed only by the rules of data-model.md "Archive" |
-| `episodes/<url-hash>.part` | counts in the used size; deleted at start-up |
+| `episodes/<url-hash>.part.mp3` | counts in the used size; deleted at start-up |
 | `source/hosts/<host>.json` | optional `feeds` and `robots_forbidden`; one file for each host met |
 
 ```json

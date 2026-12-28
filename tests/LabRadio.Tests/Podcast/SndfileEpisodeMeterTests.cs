@@ -3,6 +3,7 @@
 
 using System.Runtime.InteropServices;
 using LabRadio.Director.Host.Podcast;
+using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -43,6 +44,29 @@ public sealed class SndfileEpisodeMeterTests : IDisposable
         Assert.NotNull(measurement);
         Assert.Equal(SampleRate, measurement.SampleRate);
         Assert.Equal(Channels, measurement.Channels);
+        Assert.Equal((double)(SamplesPerFrame * Frames) / SampleRate, measurement.Seconds);
+    }
+
+    /// <summary>
+    /// A download in progress with zeros between its ID3 tag and its first frame is measured: the library does not know such a file by its
+    /// first bytes, only by the end of its name.
+    /// </summary>
+    [Fact]
+    public async Task MeasureAsync_PartFileWithZerosAfterTheTag_DecodesEveryFrameAsync()
+    {
+        // Arrange
+        SkipUnlessLibraryLoads();
+        const int Frames = 50;
+        byte[] emptyTagThenZeros = [.. "ID3"u8, 3, 0, 0, 0, 0, 0, 0, .. new byte[10]];
+        string name = Path.GetFileName(new StateRootPaths(this._dir).EpisodePart(new string('a', 64)));
+        string path = await this.WriteAsync(name, [.. emptyTagThenZeros, .. GeneratedMp3.Build(Frames)]);
+        SndfileEpisodeMeter meter = new(NullLogger<SndfileEpisodeMeter>.Instance);
+
+        // Act
+        EpisodeMeasurement? measurement = await meter.MeasureAsync(path, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.NotNull(measurement);
         Assert.Equal((double)(SamplesPerFrame * Frames) / SampleRate, measurement.Seconds);
     }
 

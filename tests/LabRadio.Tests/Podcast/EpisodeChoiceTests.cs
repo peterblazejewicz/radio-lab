@@ -1172,8 +1172,8 @@ public sealed class EpisodeChoiceTests : IDisposable
     private static EpisodeRecord? ChooseScheduled(IEnumerable<EpisodeRecord> episodes) =>
         Choose(episodes, ScheduledId, s_noneAired, s_now, s_feed, IsStored);
 
-    /// <summary>The part file name of an enclosure: the lower-case hexadecimal SHA-256 of its URL with <c>.part</c>.</summary>
-    private static string PartName(string enclosureUrl) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(enclosureUrl))) + ".part";
+    /// <summary>The part file name of an enclosure: the lower-case hexadecimal SHA-256 of its URL with <c>.part.mp3</c>.</summary>
+    private static string PartName(string enclosureUrl) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(enclosureUrl))) + ".part.mp3";
 
     private static List<string> ResultLines(ProgrammeRig rig) => [.. rig.Host.Logs.Messages.Where(m => m.StartsWith(ResultLinePrefix, StringComparison.Ordinal))];
 

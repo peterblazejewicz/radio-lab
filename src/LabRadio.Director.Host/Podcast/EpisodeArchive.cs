@@ -150,7 +150,7 @@ internal sealed class EpisodeArchive(
         try
         {
             IReadOnlyList<FileInfo> files = store.Files();
-            return (files.Sum(f => f.Length), files.Count(f => f.Extension == StateRootPaths.Mp3Extension));
+            return (files.Sum(f => f.Length), files.Count(f => !f.Name.EndsWith(StateRootPaths.EpisodePartSuffix, StringComparison.Ordinal)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -186,7 +186,7 @@ internal sealed class EpisodeArchive(
         ILookup<string, (RemovalReason Reason, DateTimeOffset? AiredAt)?> verdictsOf = verdicts.ToLookup(v => v.Sha256, v => v.MayGo, StringComparer.Ordinal);
         IReadOnlyList<FileInfo> files = store.Files();
         List<RemovableFile> removable = [];
-        foreach (FileInfo file in files.Where(f => f.Extension == StateRootPaths.Mp3Extension))
+        foreach (FileInfo file in files.Where(f => !f.Name.EndsWith(StateRootPaths.EpisodePartSuffix, StringComparison.Ordinal)))
         {
             string sha256 = Path.GetFileNameWithoutExtension(file.Name);
             if (named.Contains(sha256) || sha256 == keptSha256)

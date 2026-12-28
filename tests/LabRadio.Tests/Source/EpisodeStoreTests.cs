@@ -25,7 +25,7 @@ public sealed class EpisodeStoreTests : IDisposable
     private const string FirstUrlHash = "e2eb9007a1e5e1c92d57d5ab5cf81d2ac06b5ce268fe823d7c3bcc98f9e46815";
     private const string Sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private const string EpisodeFileName = Sha256 + ".mp3";
-    private const string PartFileName = FirstUrlHash + ".part";
+    private const string PartFileName = FirstUrlHash + ".part.mp3";
     private const string RequestedAtField = "requested_at";
     private const string Sha256Field = "sha256";
     private const string RequestedText = "2026-12-20T06:41:00+00:00";

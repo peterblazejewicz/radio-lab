@@ -248,7 +248,7 @@ One request per feed, then a HEAD request for its newest MP3, hop by hop, each a
 |---|---|---|---|---|---|
 | Japanese with Teppei and Noriko | 2026-12-27 | 2026-12-27 | `teppeinorikojapanese.com` | 2026-12-28, 3 of 3 | Pass |
 | Kanami Sensei, JLPT N5 | 2026-12-27 | 2026-12-27 | `media.transistor.fm`, `audio.transistor.fm` | 2026-12-28, 3 of 3 | Pass |
-| Japan Eats! | 2026-12-27 | 2026-12-27 | `rss.art19.com` | 2026-12-28, 3 of 3 | Pass |
+| Japan Eats! | 2026-12-27 | 2026-12-27 | `rss.art19.com`, `content.production.cdn.art19.com` (seen 2026-12-28) | 2026-12-28, 3 of 3 | Pass |
 | Sumo Kaboom | 2026-12-27 | 2026-12-27 | `aphid.fireside.fm`, `cdn.fireside.fm` | 2026-12-28, 3 of 3 | Pass |
 | New Books in Japanese Studies | 2026-12-27 | 2026-12-28 | `injector.simplecastaudio.com` | 2026-12-28, 3 of 3 | Pass |
 | Kanami Sensei, before N5 | 2026-12-27 | 2026-12-28 | `media.transistor.fm`, `audio.transistor.fm` | 2026-12-28, 3 of 3 | Pass |

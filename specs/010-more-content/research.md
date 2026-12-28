@@ -68,7 +68,7 @@ showed. Director paths are relative to `src/LabRadio.Director.Host/`.
 ## R5. Archive (FR-017 to FR-019)
 
 - **Decision**: `EpisodeRetention` becomes `EpisodeArchive`, with one operation "make room for n bytes" and one "remove dated
-  files that are done". Used size = the sum of all `*.mp3` and `*.part`. Before each download it makes room for
+  files that are done". Used size = the sum of all `*.mp3`, those in progress (`*.part.mp3`) included. Before each download it makes room for
   `Podcast:MaxEnclosureBytes`, so the limit also holds with the part file. Protected: files named by an order of
   `RunningOrderStore.ProgrammeIds()` that has not ended, files of configured shows that have not aired, and the
   stored file that the present preparation falls back to, also when it aired longest ago. An order that

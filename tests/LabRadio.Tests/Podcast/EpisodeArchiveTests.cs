@@ -107,7 +107,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         }
     }
 
-    /// <summary>A part file on disk counts in the used size, so one more file goes than without it; the part file stays.</summary>
+    /// <summary>A part file on disk counts in the used size, so one more file goes than without it; the part file stays and is no episode.</summary>
     [Fact]
     public async Task MakeRoomAsync_PartFile_CountsInTheUsedSizeAsync()
     {
@@ -120,12 +120,13 @@ public sealed class EpisodeArchiveTests : IDisposable
         await File.WriteAllBytesAsync(part, new byte[FileBytes], TestContext.Current.CancellationToken);
 
         // Act
-        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        EpisodeArchive archive = this.Archive();
+        bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(made);
         Assert.Equal([.. Names(a[1..]).Append(Path.GetFileName(part)).Order(StringComparer.Ordinal)], this.EpisodeFiles());
-        Assert.Equal(MaxBytes - FileBytes, this.TotalBytes());
+        Assert.Equal((MaxBytes - FileBytes, 6), archive.ReadUsage());
     }
 
     /// <summary>
