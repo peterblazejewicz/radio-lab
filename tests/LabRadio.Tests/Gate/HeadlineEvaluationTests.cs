@@ -56,8 +56,8 @@ public sealed class HeadlineEvaluationTests : IDisposable
         Assert.Equal(
             cases.Select(c => (c.Headline, c.Expected)),
             results.Items.Select((r, i) => (results.InputItems![i].Query, r.Get<BooleanMetric>(CheckName).Reason!)));
-        Assert.Equal(39, results.Passed);
-        Assert.Equal(39, results.Total);
+        Assert.Equal(40, results.Passed);
+        Assert.Equal(40, results.Total);
     }
 
     /// <summary>The set has at least two headlines for each check and each number form, and one for each word that fails as a number although the headline has its meaning.</summary>
@@ -81,7 +81,7 @@ public sealed class HeadlineEvaluationTests : IDisposable
             ["half"] = 1,
             ["dozens"] = 1,
             ["noon"] = 1,
-            ["first"] = 1,
+            ["first"] = 2,
             ["name"] = 5,
             ["longer_row"] = 3,
             ["institution"] = 2,

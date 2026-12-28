@@ -85,6 +85,8 @@ public sealed class TranslationGateTests
     [InlineData("図書館が3時間休館", "The library closes at 3 a.m.", "3 a.m.")]
     [InlineData("図書館が27年ぶりに再開", "The library reopens in 2027.", "2027")]
     [InlineData("図書館が令和8年に再開", "The library reopens in 2026.", "2026")]
+    [InlineData(Headline, "The library lent books for the first time.", "first")]
+    [InlineData("図書館が初の休館", "The library closes for the second time.", "second")]
     public void Choose_NumberNotInHeadline_DropsAsNumber(string headline, string translation, string token)
     {
         // Arrange & Act
@@ -102,6 +104,7 @@ public sealed class TranslationGateTests
     [InlineData("図書館が午後3時半に開館", "The library opens at 3:30 p.m.")]
     [InlineData("図書館が27年に再開", "The library reopens in 2027.")]
     [InlineData("図書館の3割が休館", "Thirty percent of the libraries close.")]
+    [InlineData("図書館が初の休館", "The library closes for the first time.")]
     [InlineData(Headline, "The library lent books.")]
     [InlineData(Headline, "One of the libraries lent 340 books.")]
     public void Choose_NumbersOfHeadline_Passes(string headline, string translation)

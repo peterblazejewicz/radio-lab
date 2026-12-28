@@ -7,7 +7,7 @@ The answers stand for the recorded texts of two models, with the errors that the
 
 | Field | Meaning |
 |---|---|
-| `covers` | the check, the number form or the number word that the item is for; `man`, `oku` and `cho` are 万, 億 and 兆; `first` is the word for 初, which the gate does not read as a number; `longer_row` is a longer row of the name table that wins over a shorter one |
+| `covers` | the check, the number form or the number word that the item is for; `man`, `oku` and `cho` are 万, 億 and 兆; `first` is the word for 初; `longer_row` is a longer row of the name table that wins over a shorter one |
 | `headline` | the Japanese headline, unique in the file |
 | `first`, `second` | the answers of the two models, never equal |
 | `expected` | `first` or `second`, the text that airs, or `drop:<rule>` |

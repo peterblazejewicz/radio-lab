@@ -95,9 +95,9 @@ The checks of one text, in this order; the first one that fails gives the rule:
 | `Gate/Data/common-words.txt` | common English words and titles of persons; the words are SCOWL data | not empty |
 | `Source/Data/japanese-sections.txt` | one allowed section code of an item link on a line, three digits | not empty; unique |
 
-- The bytes are those of the gate record, section 5, with its three later changes. A change follows FR-032: the 60 headlines run again.
+- The bytes are those of the gate record, section 5, with its later changes. A change follows FR-032: the 60 headlines run again.
 - `common-words.txt` holds no word that a headline uses almost only as the name of a place or an organisation.
-- Known limit: "first" for 初 has no number in the headline, so the text fails with `number`.
+- 初 in the headline gives the number 1, so "first" passes; without 初 or a 1 it fails with `number`.
 - `common-words.txt` holds third-party data (AGENTS.md L.6): a separate file beside the build output, never compiled in; its notices in
   `LICENSES/LicenseRef-SCOWL.txt`, without contact details, `REUSE.toml` names no person (AGENTS.md 6.2); the changes in a README beside it.
 - Rows of the name table: places and organisations; no row is added for a person. The row gives the usual meaning in news; a form may

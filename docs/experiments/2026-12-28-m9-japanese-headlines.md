@@ -115,6 +115,10 @@ organisations are out, because the name check let them pass always, for example 
 `b4072b26fb2f79c152b7ab902506d685fac5732188c0c07ae5e6491e5fa66bc4`, no longer holds the name of a person. The 60 recorded answers give
 the same 60 verdicts with the three files.
 
+Changed after the first run on the boards (2026-12-28; 5 headlines, 0 aired: 3 `name`, 2 `number`): 初 in a headline reads as the
+number 1, so "first" passes, and `common-words.txt` has the added word `prefectural`, SHA-256
+`cf0e91bd662a47ec139a5953ce031dad2f9c1134e4ada765453e430e26e8ada0`. The 60 recorded answers give the same 60 verdicts.
+
 Rule code: `JapaneseNumbers.cs`, `NameTable.cs`, `PairGate.cs`, and `IsJapanese` in `TranslationGate.cs`. In the state root under `m9/`:
 the 60 headlines with token ids in `npu/in.json`; recorded answers and verdicts in `headlines/runs/past-counted/` and `past-extra/`,
 `pairs.jsonl` (`aired` is the first model, `other` the second) and `verdicts.jsonl`.

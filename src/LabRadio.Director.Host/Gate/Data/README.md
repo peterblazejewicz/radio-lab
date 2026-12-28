@@ -8,7 +8,7 @@ this folder are project files.
 |---|---|
 | Upstream | SCOWL (Spell Checker Oriented Word Lists) 2020.12.07, http://wordlist.aspell.net/, archive https://downloads.sourceforge.net/wordlist/scowl-2020.12.07.tar.gz |
 | SHA-256 of the archive (not committed) | `5587667caa20c4891390c2d42dbb4d5c4c3f41bee77af1457ece3ba23fb859cc` |
-| SHA-256 of `common-words.txt` | `1dade27c74a42436da9c49d8763cafe01c5184aa52edb43f14b59f3ba3c547d6` |
+| SHA-256 of `common-words.txt` | `cf0e91bd662a47ec139a5953ce031dad2f9c1134e4ada765453e430e26e8ada0` |
 | Licence | the notices in `LICENSES/LicenseRef-SCOWL.txt` |
 
 ## Changes
@@ -18,7 +18,7 @@ this folder are project files.
 - 16 words are out, because a headline that has one with a capital letter almost always means the place or the organisation: `anchorage`,
   `bologna`, `china`, `corning`, `ford`, `guinea`, `nestle`, `oracle`, `orient`, `pentagon`, `phoenix`, `saga`, `sears`, `turkey`,
   `twitter`, `wellington`. A name that is also an ordinary word of headlines (`apple`, `march`, `pacific`) stays.
-- A comment is the first line; four titles of persons (`mr`, `mrs`, `ms`, `dr`) are at the end.
+- A comment is the first line; four titles of persons (`mr`, `mrs`, `ms`, `dr`) and `prefectural` are at the end.
 
 ## Command
 

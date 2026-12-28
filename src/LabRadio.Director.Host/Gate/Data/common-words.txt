@@ -1,4 +1,4 @@
-# Ordinary English words, lower case: SCOWL 2020.12.07, english-words and american-words, sizes 10, 20 and 35, less 16 names of places and organisations; then titles of persons.
+# Ordinary English words, lower case: SCOWL 2020.12.07, english-words and american-words, sizes 10, 20 and 35, less 16 names of places and organisations; then titles of persons and one more word.
 a
 aardvark
 aback
@@ -39084,3 +39084,4 @@ mr
 mrs
 ms
 dr
+prefectural

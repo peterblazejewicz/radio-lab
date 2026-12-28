@@ -52,6 +52,7 @@ public sealed class GateDataTests : IDisposable
     [InlineData("canon")]
     [InlineData("march")]
     [InlineData("pacific")]
+    [InlineData("prefectural")]
     public void Load_OrdinaryWord_StaysACommonWord(string word)
     {
         // Arrange & Act

@@ -366,7 +366,7 @@ Japanese headlines (User Story 4):
   the second when it passes, else none. A text passes when:
   - it has no Japanese character; Japanese punctuation and full-width forms count as such;
   - each number of it is in the headline by value (Arabic and full-width digits, kanji numerals, 万, 億 and 兆, clock times, a
-    two-digit year such as 27年 as 27 and as 2027), and it has no number word that the number rule cannot read: "half", "twice", "dozens",
+    two-digit year such as 27年 as 27 and as 2027, 初 as 1), and it has no number word that the number rule cannot read: "half", "twice", "dozens",
     "hundreds", "thousands", "millions", "billions", "trillions", "noon" or "midnight";
   - each name candidate of the present names rule is an English name of the table whose Japanese form is in the headline, or is
     in the other text, there also split or joined, or is on the list of common English words;

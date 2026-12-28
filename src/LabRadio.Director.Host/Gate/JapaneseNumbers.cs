@@ -10,7 +10,7 @@ namespace LabRadio.Director.Host.Gate;
 
 /// <summary>
 /// Reads the numbers of a Japanese headline as the values and kinds that <see cref="NumberRule"/> gives for English: digits, kanji
-/// numerals, large units, tenths and clock times. A year of an era is not converted and gives no value.
+/// numerals, large units, tenths, clock times and 初 as one. A year of an era is not converted and gives no value.
 /// </summary>
 /// <param name="counters">The counters that make a numeral of one kanji a number.</param>
 /// <param name="exceptions">The words that hold a numeral but no number, as regular expressions.</param>
@@ -24,6 +24,7 @@ internal sealed partial class JapaneseNumbers(IReadOnlyList<string> counters, IR
     private const char MinuteOrHundredth = '分';
     private const char Tenth = '割';
     private const char Several = '数';
+    private const char First = '初';
     private const int PercentPerTenth = 10;
     private const int CenturyStart = 2000;
     private const decimal Half = 0.5m;
@@ -58,6 +59,11 @@ internal sealed partial class JapaneseNumbers(IReadOnlyList<string> counters, IR
             else if (this._exceptions.Match(text, i) is { Length: > 0 } word)
             {
                 i += word.Length;
+            }
+            else if (text[i] == First)
+            {
+                values.Add(new NumberValue(NumberKind.Value, 1, text[i..(i + 1)], Exempt: false));
+                i++;
             }
             else if (ReadClock(text, i, null, out end, out minutes))
             {
