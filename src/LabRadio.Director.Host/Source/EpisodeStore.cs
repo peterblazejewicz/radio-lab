@@ -223,23 +223,20 @@ internal sealed class EpisodeStore(StateRootPaths paths, IOptions<PodcastSetting
     /// <param name="sha256">The SHA-256 of the file (64 lower-case hexadecimal characters).</param>
     public void DeleteEpisodeFile(string sha256) => File.Delete(paths.EpisodeFile(sha256));
 
-    /// <summary>Deletes every episode file but those named; the part files stay.</summary>
-    /// <param name="keptSha256">The SHA-256 of each file that stays.</param>
-    public void DeleteEpisodeFilesExcept(IReadOnlySet<string> keptSha256)
-    {
-        if (!Directory.Exists(paths.Episodes))
-        {
-            return;
-        }
+    /// <summary>Gets the feed ids of every episode store, those of shows that are no longer configured included.</summary>
+    /// <returns>The feed ids; empty when there is no store.</returns>
+    /// <exception cref="UnauthorizedAccessException">A folder cannot be listed, so it is not known whether it holds a store.</exception>
+    public IReadOnlyList<string> FeedIds() =>
+        Directory.Exists(paths.Source)
+            ? [.. Directory.EnumerateDirectories(paths.Source).Select(f => Path.GetFileName(f)).Where(id => Directory.EnumerateFiles(Path.Combine(paths.Source, id)).Contains(paths.EpisodeStore(id)))]
+            : [];
 
-        foreach (string file in Directory.EnumerateFiles(paths.Episodes, "*" + StateRootPaths.Mp3Extension))
-        {
-            if (!keptSha256.Contains(Path.GetFileNameWithoutExtension(file)))
-            {
-                File.Delete(file);
-            }
-        }
-    }
+    /// <summary>Gets the episode files and the part files.</summary>
+    /// <returns>The files with their sizes; empty when there is no episodes folder.</returns>
+    public IReadOnlyList<FileInfo> Files() =>
+        Directory.Exists(paths.Episodes)
+            ? [.. new DirectoryInfo(paths.Episodes).EnumerateFiles().Where(f => f.Extension is StateRootPaths.Mp3Extension or StateRootLayout.PartExtension)]
+            : [];
 
     /// <summary>Deletes the part files that interrupted downloads left behind; the episode files stay.</summary>
     public void DeletePartFiles()

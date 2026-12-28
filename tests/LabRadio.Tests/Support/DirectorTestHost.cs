@@ -145,6 +145,9 @@ internal sealed class DirectorTestHost : IDisposable
         values[PodcastSettings.EnclosureRedirectLimitKey] = "3";
         values[PodcastSettings.FitAllowanceKey] = "00:03:00";
         values[PodcastSettings.MaxEpisodesPerShowKey] = "1000";
+        values[ArchiveSettings.MaxBytesKey] = "10737418240";
+        values[ArchiveSettings.StockHoursKey] = "24";
+        values[ArchiveSettings.StockDownloadsPerDayKey] = "4";
         values[WriterClientSettings.BaseUrlKey] = "http://127.0.0.1:18082/";
         values[WriterClientSettings.ItemBudgetKey] = "00:00:20";
         values[WriterClientSettings.CallTimeoutKey] = "00:00:08";

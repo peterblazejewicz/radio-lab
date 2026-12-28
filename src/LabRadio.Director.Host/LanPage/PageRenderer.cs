@@ -131,7 +131,7 @@ internal static class PageRenderer
                 }
                 else if (entry.Kind == EntryKind.Episode)
                 {
-                    html.Append("<p data-room-speaker-only=\"\">On the room speaker only: ").Append(Encode(entry.DisplayText)).Append('.');
+                    html.Append("<p data-room-speaker-only=\"\">On the room speaker only: ").Append(entry.Replay ? RunningOrderExecutor.RepeatMark : string.Empty).Append(Encode(entry.DisplayText)).Append('.');
                     if (entry.Credit is not null)
                     {
                         html.Append(' ').Append(Encode(entry.Credit)).Append('.');

@@ -53,6 +53,9 @@ internal sealed class RunningOrderExecutor(
     /// <summary>The sign-off.</summary>
     public const string SignOff = "This is Lab Radio. That is the end of today's programme.";
 
+    /// <summary>What the page and the display put before the text of an episode that has aired before; it is never spoken.</summary>
+    public const string RepeatMark = "Repeat: ";
+
     /// <summary>The key of the slots in the executor's private workflow state; fixed, so a rename of the class keeps saved state.</summary>
     public const string SlotsKey = "slots";
 
@@ -261,8 +264,8 @@ internal sealed class RunningOrderExecutor(
     {
         // Unit 0 the ident; then the date line, the attribution and the first item; one unit per further item; one unit for all
         // pairs; one unit for the podcast; the sign-off last.
-        List<(int Unit, EntryKind Kind, string AudioKey, double Seconds, string Text, string? Credit, IReadOnlyList<string> RefIds, string? PublisherLink, string? FeedId)> rows =
-            [(0, EntryKind.Ident, ident.Id, ident.Seconds, Ident, null, [], null, null)];
+        List<(int Unit, EntryKind Kind, string AudioKey, double Seconds, string Text, string? Credit, IReadOnlyList<string> RefIds, string? PublisherLink, string? FeedId, bool Replay)> rows =
+            [(0, EntryKind.Ident, ident.Id, ident.Seconds, Ident, null, [], null, null, false)];
         int unit = 0;
         bool sawItem = false;
         foreach (SegmentEntry entry in news)
@@ -273,18 +276,18 @@ internal sealed class RunningOrderExecutor(
             }
 
             sawItem |= entry.Kind == EntryKind.NewsItem;
-            rows.Add((unit, entry.Kind, entry.AudioKey, entry.Seconds, entry.DisplayText, entry.Credit, entry.RefIds, entry.PublisherLink, entry.FeedId));
+            rows.Add((unit, entry.Kind, entry.AudioKey, entry.Seconds, entry.DisplayText, entry.Credit, entry.RefIds, entry.PublisherLink, entry.FeedId, entry.Replay));
         }
 
         foreach (IReadOnlyList<SegmentEntry> segment in new[] { pairs, podcast }.Where(s => s.Count > 0))
         {
             unit++;
-            rows.AddRange(segment.Select(e => (unit, e.Kind, e.AudioKey, e.Seconds, e.DisplayText, e.Credit, e.RefIds, e.PublisherLink, e.FeedId)));
+            rows.AddRange(segment.Select(e => (unit, e.Kind, e.AudioKey, e.Seconds, e.DisplayText, e.Credit, e.RefIds, e.PublisherLink, e.FeedId, e.Replay)));
         }
 
         if (signOff is not null)
         {
-            rows.Add((unit + 1, EntryKind.SignOff, signOff.Id, signOff.Seconds, SignOff, null, [], null, null));
+            rows.Add((unit + 1, EntryKind.SignOff, signOff.Id, signOff.Seconds, SignOff, null, [], null, null, false));
         }
 
         // The pair pause between a Japanese sentence and its English one, the entry gap after any other entry, none after the last.
@@ -310,7 +313,8 @@ internal sealed class RunningOrderExecutor(
                 r.Credit,
                 r.RefIds,
                 r.PublisherLink,
-                r.FeedId)),
+                r.FeedId,
+                r.Replay)),
         ];
     }
 }

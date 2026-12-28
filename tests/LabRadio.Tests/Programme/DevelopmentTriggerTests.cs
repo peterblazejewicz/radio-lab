@@ -445,6 +445,28 @@ public sealed class DevelopmentTriggerTests
         Assert.Equal((NamedShow, "https://podcast.example/episodes/2"), (episode.FeedId, Assert.Single(episode.RefIds)));
     }
 
+    /// <summary>A run that names a show plays its stored episode although it aired in a scheduled programme, and its running order says so.</summary>
+    [Fact]
+    public async Task PostPrepare_NamedShowWhoseEpisodeAired_PlaysItAgainAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now, adjust: AddNamedShow);
+        await EpisodeStoreSeed.WriteShowAsync(rig.Host.StateRoot, NamedShow, rig.Episode(2, storedFrames: 25, show: LastingShow()));
+        await EpisodeStoreSeed.AsRunShowAsync(rig.Host.StateRoot, "2026-12-14", ProgrammeRig.Now.AddDays(-1), NamedShow, EpisodeStoreSeed.EpisodeId(2));
+
+        // Act
+        using HttpResponseMessage response = await rig.Host.PostAsync(Route + "?feed=" + NamedShow);
+        await Eventually.HoldsAsync(() => rig.Host.Logs.Messages.Any(m => m.StartsWith(PreparationEndedLog, StringComparison.Ordinal)));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        RunningOrder? order = await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15.1", TestContext.Current.CancellationToken);
+        Assert.NotNull(order);
+        RunningOrderEntry episode = Assert.Single(order.Entries, e => e.Kind == EntryKind.Episode);
+        Assert.Equal((NamedShow, "https://podcast.example/episodes/2", true), (episode.FeedId, Assert.Single(episode.RefIds), episode.Replay));
+        Assert.Empty(rig.Enclosures.Requests);
+    }
+
     /// <summary>
     /// A <c>feed</c> that is not the id of one configured show, is empty or comes twice gives 400 with an error that does not repeat it,
     /// and starts nothing: the gate stays free, and the next run has the first sequence number.

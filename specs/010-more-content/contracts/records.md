@@ -57,7 +57,9 @@ not of its host. New top-level fields:
 
 `shows` has the configured shows in list order; `has_played` is true when the as-run log has a played episode of the show, development
 runs included, and a lasting show with false takes no turn; `last_aired_at` is null when a show never aired. The result of the last fetch of a
-show is in `health.feeds[]` under the same `feed_id`. `history` records have the optional `feed_id`.
+show is in `health.feeds[]` under the same `feed_id`. A value whose store or folder cannot be read is null: `lost_episodes`,
+`used_bytes`, `episodes`, `stock_hours`. `episodes` counts complete files, `used_bytes` also part files; `stock_hours` has one decimal; a running
+download counts in `lost_episodes` until its file is recorded. `history` records have the optional `feed_id`.
 
 ## LAN page and display
 

@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Tests.Startup;
 
 /// <summary>
-/// Start-up fails on each missing podcast, programme, LAN page, MCP and question setting, on a question setting out of its range, on a
+/// Start-up fails on each missing podcast, archive, programme, LAN page, MCP and question setting, on a question setting out of its range, on a
 /// positive podcast gain, a broken budget sum and an interval on the podcast feed.
 /// </summary>
 public sealed class SettingsStartupTests : IDisposable
@@ -45,6 +45,9 @@ public sealed class SettingsStartupTests : IDisposable
     [InlineData("LabRadio:Feeds:2:Kind", "LabRadio:Feeds:2:Kind")]
     [InlineData("LabRadio:Feeds:2:Gain", "LabRadio:Feeds:2:Gain")]
     [InlineData("LabRadio:Podcast:MaxEpisodesPerShow", "LabRadio:Podcast:MaxEpisodesPerShow")]
+    [InlineData("LabRadio:Archive:MaxBytes", "LabRadio:Archive:MaxBytes")]
+    [InlineData("LabRadio:Archive:StockHours", "LabRadio:Archive:StockHours")]
+    [InlineData("LabRadio:Archive:StockDownloadsPerDay", "LabRadio:Archive:StockDownloadsPerDay")]
     [InlineData("LabRadio:Podcast:FitAllowance", "LabRadio:Podcast:FitAllowance")]
     [InlineData("LabRadio:Feeds:2:FetchLead", "LabRadio:Feeds:2:FetchLead")]
     [InlineData("LabRadio:Feeds:1:Enabled", "LabRadio:Feeds:1:Enabled")]

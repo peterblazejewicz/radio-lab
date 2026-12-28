@@ -6,6 +6,7 @@ using System.Text;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Podcast;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
@@ -1001,6 +1002,54 @@ public sealed class PodcastCandidateExecutorTests
         Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.Contains("Placeholder episode", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// With no new episode the stored one that aired longest ago, of all lasting shows, plays with no request; its entry says that it is a
+    /// replay, and so does the log.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_NoNewEpisode_ReplaysTheOneThatAiredLongestAgoAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA, s_showB);
+        await SeedAsync(rig, s_showA, rig.Episode(1, storedFrames: 25, tag: "one", show: s_showA));
+        await SeedAsync(rig, s_showB, rig.Episode(2, storedFrames: 25, tag: "two", show: s_showB));
+        await AiredAsync(rig, s_showA, 1, daysAgo: 1);
+        await AiredAsync(rig, s_showB, 2, daysAgo: 2);
+
+        // Act
+        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+
+        // Assert
+        AssertPlays(result, s_showB, 2);
+        Assert.True(result.Entries[0].Replay);
+        Assert.Empty(rig.Enclosures.Requests);
+        Assert.Equal(["Episode to air: feed show-b, episode https://podcast.example/episodes/2, replay, stored."], Lines(rig, ToAirPrefix));
+    }
+
+    /// <summary>
+    /// After two failed downloads a replay plays before a dated episode that is not stored. The log names each show whose episode did not
+    /// play, the dated one included, and not the show of the replay, whose newer episode was one of the two.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_TwoFailedDownloads_ReplaysBeforeADatedEpisodeThatIsNotStoredAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA, s_showB);
+        await SeedTwoFailingShowsAsync(rig);
+        await SeedAsync(rig, s_showA, rig.Episode(1, show: s_showA), Older(rig.Episode(3, storedFrames: 25, show: s_showA)) with { RequestedAt = ProgrammeRig.Now.AddDays(-2) });
+        await rig.SeedEpisodesAsync(rig.Episode(4));
+        await AiredAsync(rig, s_showA, 3, daysAgo: 1);
+
+        // Act
+        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+
+        // Assert
+        AssertPlays(result, s_showA, 3);
+        Assert.True(result.Entries[0].Replay);
+        Assert.Equal(["/episodes/2.mp3", "/episodes/1.mp3"], EnclosurePaths(rig));
+        Assert.Equal(["Show passed over: feed show-b, no_episode.", "Show passed over: feed radio-podcast-en, no_episode."], Lines(rig, PassedOverPrefix));
+    }
+
     /// <summary>A lasting show that no run has played is passed over, and the log says so, although another show plays.</summary>
     [Fact]
     public async Task HandleAsync_ShowThatNoRunHasPlayed_IsLoggedAsPassedOverAsync()
@@ -1045,6 +1094,13 @@ public sealed class PodcastCandidateExecutorTests
 
     private static Task SeedAsync(ProgrammeRig rig, FeedDefinition show, params EpisodeRecord[] episodes) =>
         EpisodeStoreSeed.WriteShowAsync(rig.Host.StateRoot, show.Id, episodes);
+
+    /// <summary>Writes the airing of the numbered episode of a show in the scheduled programme of an earlier day.</summary>
+    private static Task AiredAsync(ProgrammeRig rig, FeedDefinition show, int number, int daysAgo)
+    {
+        DateTimeOffset at = ProgrammeRig.Now.AddDays(-daysAgo);
+        return EpisodeStoreSeed.AsRunShowAsync(rig.Host.StateRoot, ProgrammeIds.Scheduled(at), at, show.Id, EpisodeStoreSeed.EpisodeId(number));
+    }
 
     /// <summary>Gives the first two shows one episode each, whose download answers 404.</summary>
     private static async Task SeedTwoFailingShowsAsync(ProgrammeRig rig)

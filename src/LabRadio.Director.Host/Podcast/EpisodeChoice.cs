@@ -18,7 +18,8 @@ internal sealed record ShowEpisodes(FeedDefinition Show, IReadOnlyList<EpisodeRe
 /// <param name="Show">The podcast feed of the episode.</param>
 /// <param name="Episode">The record of the episode.</param>
 /// <param name="IsStored">Whether its file is stored; else its enclosure was never requested.</param>
-internal sealed record EpisodeCandidate(FeedDefinition Show, EpisodeRecord Episode, bool IsStored);
+/// <param name="IsReplay">Whether the episode has aired in a scheduled programme.</param>
+internal sealed record EpisodeCandidate(FeedDefinition Show, EpisodeRecord Episode, bool IsStored, bool IsReplay);
 
 /// <summary>
 /// Orders the episodes that a programme may play, from the stores of the shows and the as-run log. The lasting shows take turns: the
@@ -29,7 +30,9 @@ internal sealed record EpisodeCandidate(FeedDefinition Show, EpisodeRecord Episo
 /// when it has not aired in a scheduled programme, a check that a development run skips; when its play did not fail in two scheduled
 /// programmes; when its file is stored, or its enclosure has never been requested, so no URL is requested twice, and has a URL that may be
 /// requested, so an episode that can never be downloaded does not keep an older one from being chosen; when it fits before the hard out on its
-/// known seconds; and when the size that the feed states for a file still to be requested is within the limit.
+/// known seconds; and when the size that the feed states for a file still to be requested is within the limit. After all of these come the
+/// replays of a scheduled programme: the stored episodes of the lasting shows that aired and that fit, the one that aired longest ago first,
+/// of any age, without those that failed twice. A development run has the aired episodes in their places among the others.
 /// </summary>
 internal static class EpisodeChoice
 {
@@ -57,7 +60,7 @@ internal static class EpisodeChoice
     /// <param name="fitAllowance">The time kept free between the start and the hard out besides the episode.</param>
     /// <param name="maxBytes">The largest size of an enclosure that may be requested.</param>
     /// <param name="isStored">Whether the episode file of a SHA-256 is present.</param>
-    /// <returns>The episodes in the order in which to try them, and each show that has none, with its reason.</returns>
+    /// <returns>The episodes in the order in which to try them, and each show that has none but replays, with its reason.</returns>
     public static (IReadOnlyList<EpisodeCandidate> Candidates, IReadOnlyList<(string FeedId, string Reason)> PassedOver) Choose(
         PrepareProgramme window,
         IReadOnlyList<ShowEpisodes> shows,
@@ -105,7 +108,7 @@ internal static class EpisodeChoice
                 }
                 else
                 {
-                    candidates.Add(new EpisodeCandidate(show, episode, stored));
+                    candidates.Add(new EpisodeCandidate(show, episode, stored, EpisodeAiring.HasAired(airings, show.Id, episode.EpisodeId)));
                 }
             }
 
@@ -115,11 +118,27 @@ internal static class EpisodeChoice
             }
         }
 
+        if (!development)
+        {
+            candidates.AddRange(shows
+                .Where(s => s.Show.Kind == ShowKind.Lasting)
+                .SelectMany(s => s.Episodes ?? [], (s, episode) => (s.Show, Episode: episode, LastPlayedAt: LastPlay(s.Show.Id, episode.EpisodeId)))
+                .Where(r => r.LastPlayedAt is not null
+                    && !EpisodeAiring.HasFailedTwice(airings, r.Show.Id, r.Episode.EpisodeId)
+                    && r.Episode.Seconds is { } seconds && Fits(window, fitAllowance, seconds)
+                    && IsStored(r.Episode))
+                .OrderBy(r => r.LastPlayedAt)
+                .Select(r => new EpisodeCandidate(r.Show, r.Episode, IsStored: true, IsReplay: true)));
+        }
+
         return (candidates, passedOver);
 
         // The later of the last airing and the last failed play; null, which sorts first, when there is neither.
         DateTimeOffset? LastTurn(string feedId) =>
             airings.Where(a => a.FeedId == feedId).SelectMany(a => new[] { a.LastPlayedAt, a.LastFailedAt }).Max();
+
+        DateTimeOffset? LastPlay(string feedId, string episodeId) =>
+            airings.FirstOrDefault(a => a.FeedId == feedId && a.EpisodeId == episodeId)?.LastPlayedAt;
 
         bool IsStored(EpisodeRecord episode) => episode.Sha256 is { } sha256 && isStored(sha256);
 

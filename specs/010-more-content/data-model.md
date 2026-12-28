@@ -46,7 +46,7 @@ Derived, not stored: the files `episodes/*.mp3` and `*.part`.
 | Value | Rule |
 |---|---|
 | used size | sum of the file sizes; at most `Archive:MaxBytes` |
-| protected | named by a running order that has not ended; or not aired and of a configured show, unless it failed twice or is a dated one over its age limit; or named by no readable record while a store cannot be read |
+| protected | named by a running order that has not ended (one dated two or more UTC days ago counts as ended); or the stored one that the present preparation falls back to; or not aired and of a configured show, unless it failed twice or is a dated one over its age limit; or named by no readable record while a store cannot be read |
 | order of removal | no record names it; show not configured; failed twice; aired, longest ago first |
 | dated shows | the M3 rule for each show, and files over the age limit |
 | stock | stored episodes of lasting shows that have not aired and did not fail twice, in seconds |

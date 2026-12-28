@@ -16,7 +16,7 @@ public sealed class QuestionToolsTests
     private const string PendingQuestionsTool = "pending_questions";
     private const string AnswerTool = "answer";
     private const string Yes = "yes";
-    private const string AcceptedReply = "{\"schema_version\":3,\"outcome\":\"accepted\"}";
+    private const string AcceptedReply = "{\"schema_version\":4,\"outcome\":\"accepted\"}";
 
     /// <summary>
     /// The list holds exactly the six fields of each open question with their JSON types, the oldest question first. A part of a second
@@ -48,7 +48,7 @@ public sealed class QuestionToolsTests
             Question(next, "2026-12-26T12:00:01+00:00", 8),
             Question(third, "2026-12-26T12:00:02+00:00", 9),
             Question(last, "2026-12-26T12:00:03+00:00", 10));
-        AssertList("{\"schema_version\":3,\"questions\":[" + questions + "]}", reply);
+        AssertList("{\"schema_version\":4,\"questions\":[" + questions + "]}", reply);
     }
 
     /// <summary>With no open question the list is there and empty.</summary>
@@ -63,7 +63,7 @@ public sealed class QuestionToolsTests
         McpReply reply = await client.CallAsync(PendingQuestionsTool);
 
         // Assert
-        AssertList("{\"schema_version\":3,\"questions\":[]}", reply);
+        AssertList("{\"schema_version\":4,\"questions\":[]}", reply);
     }
 
     /// <summary>
@@ -174,7 +174,7 @@ public sealed class QuestionToolsTests
         McpReply reply = await AnswerAsync(client, id, choice);
 
         // Assert
-        AssertReply("{\"schema_version\":3,\"error\":\"already_answered\"}", isError: true, reply);
+        AssertReply("{\"schema_version\":4,\"error\":\"already_answered\"}", isError: true, reply);
         Assert.Contains(open, before, StringComparison.Ordinal);
         Assert.Equal(before, await ListAsync(client));
     }
@@ -208,7 +208,7 @@ public sealed class QuestionToolsTests
         McpReply reply = await AnswerAsync(client, id, choice);
 
         // Assert
-        AssertReply("{\"schema_version\":3,\"error\":\"expired\"}", isError: true, reply);
+        AssertReply("{\"schema_version\":4,\"error\":\"expired\"}", isError: true, reply);
         Assert.Contains(open, before, StringComparison.Ordinal);
         Assert.Equal(before, await ListAsync(client));
     }

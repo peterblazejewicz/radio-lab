@@ -976,12 +976,153 @@ public sealed class EpisodeChoiceTests : IDisposable
         Assert.Equal([(s_showA.Id, reason)], passedOver);
     }
 
+    /// <summary>
+    /// With no new episode the stored episodes of the lasting shows that aired play again, whatever their age: the one that aired longest
+    /// ago first, over all shows. Each is a replay, and each show is still named as one without a new episode.
+    /// </summary>
+    [Fact]
+    public void Choose_NoNewEpisode_ReplaysTheOneThatAiredLongestAgo()
+    {
+        // Arrange
+        ShowEpisodes[] shows = [new(s_showA, [Stored("a1"), Stored("a2")]), new(s_showB, [Stored("b1"), Stored("b2")])];
+        EpisodeAiring[] airings = [Aired(s_showA, "a1", daysAgo: 1), Aired(s_showA, "a2", daysAgo: 5), Aired(s_showB, "b1", daysAgo: 8), Aired(s_showB, "b2", daysAgo: 3)];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> candidates, IReadOnlyList<(string FeedId, string Reason)> passedOver) = ChooseFrom(shows, airings);
+
+        // Assert
+        Assert.Equal(["show-b/b1", "show-a/a2", "show-b/b2", "show-a/a1"], Names(candidates));
+        Assert.All(candidates, c => Assert.Equal((true, true), (c.IsStored, c.IsReplay)));
+        Assert.Equal([(s_showB.Id, NoEpisode), (s_showA.Id, NoEpisode)], passedOver);
+    }
+
+    /// <summary>A replay one second longer than the window holds is passed over for the one that aired next; one of exactly that length may play.</summary>
+    [Fact]
+    public void Choose_ReplayTooLong_TakesTheNext()
+    {
+        // Arrange
+        ShowEpisodes[] shows = [new(s_showA, [Stored("long") with { Seconds = 421 }, Stored("exact") with { Seconds = 420 }])];
+        EpisodeAiring[] airings = [Aired(s_showA, "long", daysAgo: 8), Aired(s_showA, "exact", daysAgo: 5)];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> candidates, _) = ChooseFrom(shows, airings, hardOut: s_shortWindow.HardOutAt);
+
+        // Assert
+        Assert.Equal(["show-a/exact"], Names(candidates));
+    }
+
+    /// <summary>A dated episode that has not aired, although it is not stored, comes before a replay, and only the latter is one.</summary>
+    [Fact]
+    public void Choose_DatedEpisodeThatHasNotAired_ComesBeforeAReplay()
+    {
+        // Arrange
+        ShowEpisodes[] shows = [new(s_showA, [Stored("aired")]), One(s_feed)];
+        EpisodeAiring[] airings = [Aired(s_showA, "aired", daysAgo: 8)];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> candidates, _) = ChooseFrom(shows, airings);
+
+        // Assert
+        Assert.Equal(["podcast/one", "show-a/aired"], Names(candidates));
+        Assert.Equal([false, true], candidates.Select(c => c.IsReplay));
+    }
+
+    /// <summary>
+    /// A replay counts as an airing of its episode and of its show: the day after, another episode is the one that aired longest ago, and
+    /// with a new episode of each show the other show is first.
+    /// </summary>
+    [Fact]
+    public async Task Choose_AfterAReplayAired_CountsItAsAnAiringAsync()
+    {
+        // Arrange
+        ShowEpisodes[] shows = [new(s_showA, [Stored("a1")]), new(s_showB, [Stored("b1")])];
+        ShowEpisodes[] withNew = [new(s_showA, [Stored("a1"), Episode("new", s_t0, s_t0)]), new(s_showB, [Stored("b1"), Episode("new", s_t0, s_t0)])];
+        await this.LogAsync("2026-12-10", s_showA, "a1", dayOffset: -5);
+        await this.LogAsync("2026-12-11", s_showB, "b1", dayOffset: -4);
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> before, _) = this.ChooseFromLog(shows);
+        await this.LogAsync("2026-12-15", s_showA, "a1", dayOffset: 0);
+        (IReadOnlyList<EpisodeCandidate> after, _) = this.ChooseFromLog(shows);
+        (IReadOnlyList<EpisodeCandidate> newOnes, _) = this.ChooseFromLog(withNew);
+
+        // Assert
+        Assert.Equal(["show-a/a1", "show-b/b1"], Names(before));
+        Assert.Equal(["show-b/b1", "show-a/a1"], Names(after));
+        Assert.Equal(["show-b/new", "show-a/new", "show-b/b1", "show-a/a1"], Names(newOnes));
+    }
+
+    /// <summary>A stored episode of a dated show that aired never plays again in a scheduled programme, although it is within the age limit.</summary>
+    [Fact]
+    public void Choose_AiredDatedEpisode_IsNoReplay()
+    {
+        // Arrange
+        EpisodeAiring[] airings = [Aired(s_feed, "aired", daysAgo: 1)];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> candidates, IReadOnlyList<(string FeedId, string Reason)> passedOver) = ChooseFrom([new(s_feed, [Stored("aired")])], airings);
+
+        // Assert
+        Assert.Empty(candidates);
+        Assert.Equal([(s_feed.Id, NoEpisode)], passedOver);
+    }
+
+    /// <summary>
+    /// An episode that aired and then failed in two scheduled programmes is no replay, nor is one whose file is gone; one that failed once
+    /// is. A show whose store cannot be read has none.
+    /// </summary>
+    [Fact]
+    public void Choose_FailedTwiceOrNotStored_IsNoReplay()
+    {
+        // Arrange
+        EpisodeRecord gone = Stored("gone") with { Sha256 = s_missingSha };
+        ShowEpisodes[] shows = [new(s_showA, [Stored("failed-twice"), Stored("failed-once"), gone]), new(s_showB, null)];
+        EpisodeAiring[] airings =
+        [
+            Aired(s_showA, "failed-twice", daysAgo: 9) with { FailedProgrammes = 2, LastFailedAt = s_t0 },
+            Aired(s_showA, "gone", daysAgo: 8),
+            Aired(s_showA, "failed-once", daysAgo: 7) with { FailedProgrammes = 1, LastFailedAt = s_t0 },
+            Aired(s_showB, "aired", daysAgo: 6),
+        ];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> candidates, _) = ChooseFrom(shows, airings);
+
+        // Assert
+        Assert.Equal(["show-a/failed-once"], Names(candidates));
+    }
+
+    /// <summary>A development run takes an aired episode in its place by age, once, and it is a replay; the older one that has not aired is none.</summary>
+    /// <param name="named">The show that the run names; null for none.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("show-a")]
+    public void Choose_AiredEpisodeInADevelopmentRun_IsAReplayInItsPlace(string? named)
+    {
+        // Arrange
+        ShowEpisodes[] shows = [new(s_showA, [Episode("older", s_t0.AddDays(-1), s_t0), Stored("aired")])];
+        EpisodeAiring[] airings = [Aired(s_showA, "aired", daysAgo: 1)];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> candidates, _) = ChooseFrom(shows, airings, DevelopmentId, named);
+
+        // Assert
+        Assert.Equal(["show-a/aired", "show-a/older"], Names(candidates));
+        Assert.Equal([true, false], candidates.Select(c => c.IsReplay));
+    }
+
     private static bool IsStored(string sha256) => sha256 == s_storedSha;
 
     private static FeedDefinition Lasting(string id) => s_feed with { Id = id, Kind = ShowKind.Lasting, MaxItemAge = null };
 
     /// <summary>A show with one episode, <c>one</c>, that was never requested.</summary>
     private static ShowEpisodes One(FeedDefinition show) => new(show, [Episode("one", s_t0, s_t0)]);
+
+    /// <summary>An episode of one minute with a stored file.</summary>
+    private static EpisodeRecord Stored(string id) => Episode(id, s_t0, s_t0, requestedAt: s_t0, sha256: s_storedSha) with { Seconds = 60 };
+
+    /// <summary>The airing of an episode in a scheduled programme some days ago.</summary>
+    private static EpisodeAiring Aired(FeedDefinition show, string episodeId, int daysAgo) => new(show.Id, episodeId, s_t0.AddDays(-daysAgo), 0, null);
 
     private static List<string> Names(IReadOnlyList<EpisodeCandidate> candidates) => [.. candidates.Select(c => c.Show.Id + "/" + c.Episode.EpisodeId)];
 

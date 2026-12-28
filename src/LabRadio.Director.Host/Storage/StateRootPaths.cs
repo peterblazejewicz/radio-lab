@@ -79,6 +79,9 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the as-run log (JSONL, one writer: the as-run log service).</summary>
     public string AsRun => Path.Combine(this.Root, "as-run", "as-run.jsonl");
 
+    /// <summary>Gets the folder of the feed sources: one folder for each feed id, and that of the hosts.</summary>
+    public string Source => Path.Combine(this.Root, SourceFolder);
+
     /// <summary>Gets the fetch state of one feed host.</summary>
     /// <param name="host">The host, lower case.</param>
     /// <returns>The path.</returns>

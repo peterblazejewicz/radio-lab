@@ -13,22 +13,24 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
-/// The podcast candidate: it deletes the episode files that retention names, orders the episodes of all shows (see
+/// The podcast candidate: it removes the files of dated shows that are done, orders the episodes of all shows (see
 /// <see cref="EpisodeChoice"/>) and takes the first one that it can make ready, under <c>Programme:PodcastBudget</c>: a stored file, or
 /// an enclosure that it downloads and measures. After a failed or refused download, a file that cannot be read, or one whose measured
 /// seconds do not fit before the hard out, it takes the next one; a downloaded file that does not fit is kept for a later programme. One
 /// programme makes at most two downloads, its earlier runs included; then only stored episodes count. A download counts when its request
 /// time was written: an episode of a held or stopped host, one whose path robots.txt disallows, or one that a feed read dropped meanwhile,
-/// is no download, and a host that takes no request now is not asked again in the run. With no meter available it sends no request. A result of any kind and status only starts it.
-/// It ends with exactly one <see cref="SegmentResult"/>, ready with one episode entry that names its show, or omitted with the reason of
-/// the last episode tried; only a cancelled run token propagates. It makes no <c>speak</c> call. It logs each show passed over with its
-/// reason, each episode tried, each fit check with its numbers, the source of the seconds and the verdict, the measured seconds against
-/// the feed's, and the episode that is to air.
+/// is no download, and a host that takes no request now is not asked again in the run. Before each download the archive makes room for an
+/// episode of the size limit; when it cannot, the run sends no request. With no meter available it sends no request either. A result of
+/// any kind and status only starts it. It ends with exactly one <see cref="SegmentResult"/>, ready with one episode entry that names its
+/// show, or omitted with the reason of the last episode tried; only a cancelled run token propagates. It makes no <c>speak</c> call. It
+/// logs each show passed over with its reason, each episode tried, each fit check with its numbers, the source of the seconds and the
+/// verdict, the measured seconds against the feed's, and the episode that is to air.
 /// </summary>
 /// <param name="id">The executor id.</param>
 /// <param name="store">The episode store.</param>
-/// <param name="download">The enclosure download.</param>
-/// <param name="meter">The meter of a downloaded file.</param>
+/// <param name="archive">The archive of episode files: the room for a download.</param>
+/// <param name="download">The enclosure download, which also measures and stores the file.</param>
+/// <param name="meter">The meter of a downloaded file, without which no request is sent.</param>
 /// <param name="asRun">The as-run log: the airings and the shows that have played.</param>
 /// <param name="feeds">The feed list: the shows.</param>
 /// <param name="programme">The programme settings.</param>
@@ -38,6 +40,7 @@ namespace LabRadio.Director.Host.Workflow;
 internal sealed class PodcastCandidateExecutor(
     string id,
     EpisodeStore store,
+    EpisodeArchive archive,
     EnclosureDownload download,
     IEpisodeMeter meter,
     AsRunReader asRun,
@@ -53,8 +56,8 @@ internal sealed class PodcastCandidateExecutor(
     /// <summary>The logged kind of an episode that has not aired in a scheduled programme.</summary>
     private const string NewKind = "new";
 
-    /// <summary>The logged outcome of a downloaded episode that the meter cannot read.</summary>
-    private const string UnreadableOutcome = "unreadable";
+    /// <summary>The logged kind of an episode that has aired in a scheduled programme.</summary>
+    private const string ReplayKind = "replay";
 
     /// <summary>The most downloads of one programme.</summary>
     private const int MaxDownloads = 2;
@@ -101,17 +104,18 @@ internal sealed class PodcastCandidateExecutor(
 
     private static SegmentResult Omitted(SegmentReason reason) => new(SegmentKind.Podcast, SegmentStatus.Omitted, reason, []);
 
-    private static SegmentResult Ready(FeedDefinition show, EpisodeRecord episode, string sha256, double seconds) =>
-        new(SegmentKind.Podcast, SegmentStatus.Ready, null, [new SegmentEntry(EntryKind.Episode, sha256, seconds, show.ShowTitle + ": " + episode.Title, episode.Credit, [episode.EpisodeId], episode.PublisherLink, FeedId: show.Id)]);
+    private static SegmentResult Ready(FeedDefinition show, EpisodeRecord episode, string sha256, double seconds, bool isReplay) =>
+        new(SegmentKind.Podcast, SegmentStatus.Ready, null, [new SegmentEntry(EntryKind.Episode, sha256, seconds, show.ShowTitle + ": " + episode.Title, episode.Credit, [episode.EpisodeId], episode.PublisherLink, FeedId: show.Id, Replay: isReplay)]);
 
-    /// <summary>Sweeps the episode files, orders the episodes of the shows and takes the first one whose file is or can be made ready.</summary>
+    /// <summary>
+    /// Removes the dated files that are done, orders the episodes of the shows and takes the first one whose file is or can be made ready.
+    /// </summary>
     private async Task<SegmentResult> PrepareAsync(PrepareProgramme window, CancellationToken cancellationToken)
     {
-        // One read of the as-run log serves the sweep and the choice, so both see the same aired episodes.
+        await archive.RemoveDatedAsync(cancellationToken).ConfigureAwait(false);
         IReadOnlyList<AsRunEntry> records = asRun.Records();
         string? unnamedFeedId = feeds.Value.UnnamedEpisodeFeedId;
         IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(records, unnamedFeedId);
-        await EpisodeRetention.SweepAsync(store, [.. this._shows.Select(s => s.Id)], airings, cancellationToken).ConfigureAwait(false);
         List<ShowEpisodes> shows = [];
         foreach (FeedDefinition show in this._shows)
         {
@@ -134,9 +138,13 @@ internal sealed class PodcastCandidateExecutor(
 
         SegmentResult result = await this.WalkAsync(window, candidates, EarlierDownloads(), cancellationToken).ConfigureAwait(false);
 
-        // The candidates of a show follow each other, so the shows before the one that plays had episodes to try and none came through.
-        string? played = result.Entries.Select(e => e.FeedId).SingleOrDefault();
-        foreach (string feedId in candidates.Select(c => c.Show.Id).TakeWhile(id => id != played).Distinct(StringComparer.Ordinal))
+        // The other shows with a candidate before the episode that plays had episodes to try and none came through.
+        SegmentEntry? played = result.Entries.SingleOrDefault();
+        foreach (string feedId in candidates
+            .TakeWhile(c => c.Show.Id != played?.FeedId || c.Episode.EpisodeId != played.RefIds[0])
+            .Select(c => c.Show.Id)
+            .Where(id => id != played?.FeedId)
+            .Distinct(StringComparer.Ordinal))
         {
             this.LogPassedOver(feedId, EpisodeChoice.NoEpisodeReason);
         }
@@ -154,7 +162,11 @@ internal sealed class PodcastCandidateExecutor(
     {
         HashSet<string> refusedHosts = new(StringComparer.Ordinal);
         SegmentReason reason = SegmentReason.NoEpisode;
-        foreach ((FeedDefinition show, EpisodeRecord candidate, bool isStored) in candidates)
+
+        // The walk ends at the first stored episode, so its file must outlive the room made for the downloads before it.
+        string? fallbackSha256 = candidates.FirstOrDefault(c => c.IsStored)?.Episode.Sha256;
+        bool hasRoom = true;
+        foreach ((FeedDefinition show, EpisodeRecord candidate, bool isStored, bool isReplay) in candidates)
         {
             EpisodeRecord episode = candidate;
             if (isStored)
@@ -162,11 +174,11 @@ internal sealed class PodcastCandidateExecutor(
                 this.LogTried(episode);
                 double seconds = episode.Seconds!.Value;
                 _ = this.Fits(window, seconds, MeasuredSecondsSource);
-                this.LogToAir(show.Id, episode, "stored");
-                return Ready(show, episode, episode.Sha256!, seconds);
+                this.LogToAir(show.Id, episode, isReplay, "stored");
+                return Ready(show, episode, episode.Sha256!, seconds, isReplay);
             }
 
-            if (downloads >= MaxDownloads || refusedHosts.Contains(new Uri(episode.EnclosureUrl).Host))
+            if (!hasRoom || downloads >= MaxDownloads || refusedHosts.Contains(new Uri(episode.EnclosureUrl).Host))
             {
                 continue;
             }
@@ -174,6 +186,12 @@ internal sealed class PodcastCandidateExecutor(
             if (!meter.IsAvailable)
             {
                 reason = SegmentReason.EpisodeUnreadable;
+                continue;
+            }
+
+            hasRoom = await archive.MakeRoomAsync(podcast.Value.MaxEnclosureBytes, fallbackSha256, cancellationToken).ConfigureAwait(false);
+            if (!hasRoom)
+            {
                 continue;
             }
 
@@ -210,7 +228,7 @@ internal sealed class PodcastCandidateExecutor(
             }
 
             downloads++;
-            if (await this.StoreAsync(show.Id, episode, downloaded.Part.Value, cancellationToken).ConfigureAwait(false) is not { } measured)
+            if (await download.StoreAsync(show.Id, episode, downloaded.Part.Value, cancellationToken).ConfigureAwait(false) is not { } measured)
             {
                 reason = SegmentReason.EpisodeUnreadable;
             }
@@ -220,8 +238,8 @@ internal sealed class PodcastCandidateExecutor(
             }
             else
             {
-                this.LogToAir(show.Id, episode, "not stored");
-                return Ready(show, episode, downloaded.Part.Value.Sha256, measured);
+                this.LogToAir(show.Id, episode, isReplay, "not stored");
+                return Ready(show, episode, downloaded.Part.Value.Sha256, measured, isReplay);
             }
         }
 
@@ -231,52 +249,6 @@ internal sealed class PodcastCandidateExecutor(
     /// <summary>The record of an episode as it is now; null when the store no longer holds it.</summary>
     private async Task<EpisodeRecord?> ReadEpisodeAsync(string feedId, string episodeId, CancellationToken cancellationToken) =>
         (await store.ReadAsync(feedId, cancellationToken).ConfigureAwait(false))?.FirstOrDefault(e => e.EpisodeId == episodeId);
-
-    /// <summary>
-    /// Measures a downloaded part file, commits it and writes its record. A part file that is not committed is deleted, and an episode
-    /// that gets no record of its file is logged as lost.
-    /// </summary>
-    /// <returns>The measured seconds; null when the file cannot be read.</returns>
-    private async Task<double?> StoreAsync(string feedId, EpisodeRecord episode, (string Sha256, string PartPath) part, CancellationToken cancellationToken)
-    {
-        bool committed = false;
-        bool recorded = false;
-        string outcome = EnclosureDownload.InterruptedOutcome;
-        try
-        {
-            if (await meter.MeasureAsync(part.PartPath, cancellationToken).ConfigureAwait(false) is not { } measured)
-            {
-                outcome = UnreadableOutcome;
-                return null;
-            }
-
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.LogInformation("Podcast episode measured: {Seconds} s; feed seconds {FeedSeconds}.", measured.Seconds, (object?)episode.FeedSeconds ?? "none");
-            }
-
-            store.CommitPart(episode.EnclosureUrl, part.Sha256);
-            committed = true;
-
-            // A committed file always gets its record, so no token cancels the write; a cancellation meanwhile still ends the run.
-            await store.MarkStoredAsync(feedId, episode.EpisodeId, part.Sha256, measured.Seconds, CancellationToken.None).ConfigureAwait(false);
-            recorded = true;
-            cancellationToken.ThrowIfCancellationRequested();
-            return measured.Seconds;
-        }
-        finally
-        {
-            if (!committed)
-            {
-                download.DiscardPart(episode.EnclosureUrl);
-            }
-
-            if (!recorded)
-            {
-                download.LogLost(feedId, episode.EpisodeId, outcome);
-            }
-        }
-    }
 
     private void LogPassedOver(string feedId, string reason)
     {
@@ -294,11 +266,11 @@ internal sealed class PodcastCandidateExecutor(
         }
     }
 
-    private void LogToAir(string feedId, EpisodeRecord episode, string stored)
+    private void LogToAir(string feedId, EpisodeRecord episode, bool isReplay, string stored)
     {
         if (logger.IsEnabled(LogLevel.Information))
         {
-            logger.LogInformation("Episode to air: feed {FeedId}, episode {EpisodeId}, {Kind}, {Stored}.", feedId, episode.EpisodeId, NewKind, stored);
+            logger.LogInformation("Episode to air: feed {FeedId}, episode {EpisodeId}, {Kind}, {Stored}.", feedId, episode.EpisodeId, isReplay ? ReplayKind : NewKind, stored);
         }
     }
 

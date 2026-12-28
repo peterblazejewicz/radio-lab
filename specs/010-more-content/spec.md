@@ -114,7 +114,8 @@ the limit; read which files were removed, which episodes played, and the request
 2. **Given** no show has an episode that can play and has not aired, **When** the programme is prepared, **Then** the
    stored episode that aired longest ago plays again, with 0 requests, and page and display mark it as a repeat.
 3. **Given** the archive has no room for another episode, **When** a download is due, **Then** the episode that aired
-   longest ago is removed first, and none that the running order of an unfinished programme names.
+   longest ago is removed first, and none that the running order of an unfinished programme names or that the present
+   preparation falls back to.
 4. **Given** every stored episode is still to air and there is no room, **When** a download is due, **Then** no
    request is sent and a stored episode plays.
 5. **Given** a dated show, **When** its episode has aired or is over its age limit, **Then** it never plays again and
@@ -270,8 +271,9 @@ Archive and replay (User Story 2):
   one at a time.
 - **FR-019**: Room MUST be made in this order: files of shows that are not configured, then episodes that FR-006 does not
   choose again after failed plays, then aired episodes, the one that aired longest ago first. An episode that the running
-  order of an unfinished programme names MUST NOT be removed; nor one of a configured show that has not aired, unless it
-  failed twice (FR-006) or is a dated one over its age limit (FR-017). Each removal MUST be logged with its reason.
+  order of an unfinished programme names MUST NOT be removed; nor the stored one that the present preparation falls back
+  to; nor one of a configured show that has not aired, unless it failed twice (FR-006) or is a dated one over its age
+  limit (FR-017). Each removal MUST be logged with its reason.
 - **FR-020**: When no show, lasting or dated, has an episode for FR-006, the podcast MUST be a replay: of the stored
   episodes of lasting shows that fit, the one that aired longest ago. A replay has no age limit.
 - **FR-021**: A replay MUST play the stored file with no request, and MUST count as an airing of its show and its
@@ -388,7 +390,7 @@ For all stories:
 - **SC-004**: pass (surfaces), for two shows with different values: link, page, display, credit, publisher link and gain
   are those of the show: 12 of 12; the page shows the next start in local time in winter and in summer time: 2 of 2.
 - **SC-005**: pass (archive), with the total size read after every step: (1) removal starts with the longest-ago
-  airing; (2) an episode of a configured show that has not aired stays; (3) one that an unfinished running order names
+  airing that may go; (2) an episode of a configured show that has not aired stays; (3) one that an unfinished running order names
   stays; (4) a show that is not configured goes first; (5) no room: 0 requests; (6) a lowered limit; (7) a file with
   two records; (8) a dated episode goes after air and (9) over its age: 9 of 9, with 0 moments over the limit except
   in (6).

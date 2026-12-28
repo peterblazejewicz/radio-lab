@@ -17,15 +17,17 @@ internal static class DirectorTestServices
     /// <summary>
     /// Registers a clock-sync probe that reports synchronised, so start-up does not wait on the real clock, and an available
     /// <see cref="FakeEpisodeMeter"/>, so no host test loads the system audio library. Leaves the feed source service, the
-    /// preparation scheduler and the question sweeper out, so no host test fetches, prepares or sweeps by itself unless it opts in with
-    /// <see cref="AddFeedSourceService"/>, <see cref="AddPreparationScheduler"/> or <see cref="AddQuestionSweeper"/>.
+    /// preparation scheduler, the question sweeper and the stock of episodes out, so no host test fetches, prepares, sweeps or fills by
+    /// itself unless it opts in with <see cref="AddFeedSourceService"/>, <see cref="AddPreparationScheduler"/> or
+    /// <see cref="AddQuestionSweeper"/>, or registers <see cref="EpisodeStock"/>.
     /// </summary>
     /// <param name="services">The services of the director host.</param>
     /// <returns>The services.</returns>
     public static IServiceCollection AddDirectorTestServices(this IServiceCollection services)
     {
         foreach (ServiceDescriptor hosted in services.Where(d => d.ServiceType == typeof(IHostedService)
-            && (d.ImplementationType == typeof(FeedSourceService) || d.ImplementationType == typeof(PreparationScheduler) || d.ImplementationType == typeof(QuestionSweeper))).ToList())
+            && (d.ImplementationType == typeof(FeedSourceService) || d.ImplementationType == typeof(PreparationScheduler)
+                || d.ImplementationType == typeof(QuestionSweeper) || d.ImplementationType == typeof(EpisodeStock))).ToList())
         {
             services.Remove(hosted);
         }

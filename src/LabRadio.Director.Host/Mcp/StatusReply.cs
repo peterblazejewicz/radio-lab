@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Writer;
@@ -16,7 +17,17 @@ namespace LabRadio.Director.Host.Mcp;
 /// <param name="Mute">The mute state.</param>
 /// <param name="Health">The dependency health.</param>
 /// <param name="GateDrops">The gate drop rates.</param>
-internal sealed record StatusReply(int SchemaVersion, ProgrammeReply? Programme, PlayoutState Playout, MuteState Mute, HealthReply Health, GateDrops GateDrops);
+/// <param name="Archive">The archive of episode files.</param>
+/// <param name="Shows">The configured shows, in list order.</param>
+internal sealed record StatusReply(
+    int SchemaVersion,
+    ProgrammeReply? Programme,
+    PlayoutState Playout,
+    MuteState Mute,
+    HealthReply Health,
+    GateDrops GateDrops,
+    ArchiveReply Archive,
+    IReadOnlyList<ShowReply> Shows);
 
 /// <summary>The programme of the status.</summary>
 /// <param name="ProgrammeId">The programme.</param>
@@ -40,6 +51,21 @@ internal sealed record ProgrammeReply(
 /// <param name="Status">Its status.</param>
 /// <param name="Reason">Its reason, or null.</param>
 internal sealed record SegmentReply(SegmentKind Kind, SegmentStatus Status, SegmentReason? Reason);
+
+/// <summary>The archive of episode files of the status. A value whose files or store cannot be read is null.</summary>
+/// <param name="UsedBytes">The size of all episode files, part files included.</param>
+/// <param name="LimitBytes">The storage limit.</param>
+/// <param name="Episodes">The number of episode files.</param>
+/// <param name="StockHours">The hours of the stock, to one decimal.</param>
+internal sealed record ArchiveReply(long? UsedBytes, long LimitBytes, int? Episodes, double? StockHours);
+
+/// <summary>One configured show of the status.</summary>
+/// <param name="FeedId">The feed id of the show.</param>
+/// <param name="Kind">Its kind.</param>
+/// <param name="HasPlayed">Whether any run, a development run included, has played an episode of it; without that a lasting show takes no turn.</param>
+/// <param name="LastAiredAt">Its last airing in a scheduled programme; null when it never aired.</param>
+/// <param name="LostEpisodes">The number of its episodes that were requested and have no file record, a download that runs included; null when its store cannot be read.</param>
+internal sealed record ShowReply(string FeedId, ShowKind Kind, bool HasPlayed, DateTimeOffset? LastAiredAt, int? LostEpisodes);
 
 /// <summary>The dependency health of the status.</summary>
 /// <param name="Speech">The speech host.</param>

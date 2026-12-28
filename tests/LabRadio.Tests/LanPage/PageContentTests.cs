@@ -124,6 +124,28 @@ public sealed class PageContentTests
         Assert.Equal("noreferrer", link.Attribute("rel")!.Value);
     }
 
+    /// <summary>The text of an episode that aired before starts with the word that marks a repeat; the text of any other one does not.</summary>
+    /// <param name="replay">Whether the episode aired before.</param>
+    /// <param name="start">The expected start of the podcast unit, before the text of the episode.</param>
+    [Theory]
+    [InlineData(true, "On the room speaker only: Repeat: ")]
+    [InlineData(false, "On the room speaker only: ")]
+    public async Task Page_Replay_IsMarkedAsARepeatAsync(bool replay, string start)
+    {
+        // Arrange
+        RunningOrder order = LanPageRig.Programme();
+        order = order with { Entries = [.. order.Entries.Select(e => e.Kind == EntryKind.Episode ? e with { Replay = replay } : e)] };
+        using DirectorTestHost host = await LanPageRig.StartAsync();
+        await LanPageRig.WriteAsync(host, order);
+
+        // Act
+        XDocument page = await LanPageRig.PageAsync(host);
+
+        // Assert
+        XElement podcast = Assert.Single(LanPageRig.With(page, "data-room-speaker-only"));
+        Assert.StartsWith(start + LanPageRig.EpisodeText, podcast.Value, StringComparison.Ordinal);
+    }
+
     /// <summary>Each pair carries its Tatoeba credit line with the audio and the text licence; the credits footer repeats it.</summary>
     [Fact]
     public async Task Page_PairCredit_IsTheTatoebaLineWithBothLicencesAsync()

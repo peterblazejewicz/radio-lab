@@ -70,10 +70,14 @@ showed. Director paths are relative to `src/LabRadio.Director.Host/`.
 - **Decision**: `EpisodeRetention` becomes `EpisodeArchive`, with one operation "make room for n bytes" and one "remove dated
   files that are done". Used size = the sum of all `*.mp3` and `*.part`. Before each download it makes room for
   `Podcast:MaxEnclosureBytes`, so the limit also holds with the part file. Protected: files named by an order of
-  `RunningOrderStore.ProgrammeIds()` that has not ended, and files of configured shows that have not aired. An order that
-  cannot be read, of a programme with no programme-level record, protects everything: no removal, no download.
+  `RunningOrderStore.ProgrammeIds()` that has not ended, files of configured shows that have not aired, and the
+  stored file that the present preparation falls back to, also when it aired longest ago. An order that
+  cannot be read, of a programme with no programme-level record, protects everything: no removal, no download. An order whose
+  programme date (UTC) is two or more days before today counts as ended and is not read, because a programme ends at its hard out,
+  less than a day after its start.
 - **A store that cannot be read** protects the files that no readable record names, because they can be its own; the other
-  shows go on. A file that no record names, with every store readable, belongs to no configured show, so it goes in the first
+  shows go on. A file that a readable record lets go can go, although the unreadable store may name it too. A folder that cannot be
+  listed stops every removal and every download. A file that no record names, with every store readable, belongs to no configured show, so it goes in the first
   class of FR-019.
 - **Before Story 2**: one sweep over all shows deletes a file only when each record that names it aired or failed twice, at
   start-up also a file that no record names, and nothing while a store of a configured show cannot be read.
@@ -81,21 +85,24 @@ showed. Director paths are relative to `src/LabRadio.Director.Host/`.
 - **Shows not configured**: the folders `source/*/` with an `episodes.json` and no entry in the feed list.
 - **Start-up**: `TempFileCleanup` deletes part files only. Its episode sweep would delete the archive, so it goes in the
   same commit as FR-017. A file that no record names is removed first, by "make room", and not at start-up.
-- **Lowered limit**: the trim runs in the stock service (R6), also when the stock is off, the first time after a start that the programme gate is free and no
-  preparation is due. A checkpoint of an unfinished preparation can name a replay that no running order names yet; inside
+- **Lowered limit**: the trim runs in the stock service (R6), also when the stock is off, once after each programme (the first time that the programme gate is free and no
+  preparation is due), because a file that was protected at one trim can air later. A checkpoint of an unfinished preparation can name a replay that no running order names yet; inside
   the time from the preparation start to the end of the programme nothing is trimmed.
 - **Alternatives**: room for the stated size only (the feed can be wrong; the limit would break).
 
 ## R6. Stock (FR-023)
 
 - **Decision**: a hosted service `EpisodeStock`, last in the start order. It looks once a minute on `TimeProvider`. When the
-  day's scheduled programme has ended (a sign-off or a programme-level record) and stock and count allow it, it takes
+  day's scheduled programme has ended (`AsRunReader.HasEnded`: all entries of its running order, or a programme-level record; else its hard out) and stock and count allow it, it takes
   `ProgrammeGate` with `TryTake`, does one download with the time limit of R3 and measures it, and releases the gate. It starts
-  none that cannot end before the next preparation start.
+  none that cannot end before the next preparation start, with the time limit once more for the measuring.
 - **Rationale**: the gate already keeps preparation, playout and development runs apart, so "one download at a time" and "never
   during a programme" hold without a new lock, and no two downloads can wait for each other's hosts. `TryTake` without `Hold`
-  sends no notice to `MuteControl`.
-- **Count of the day**: all `requested_at` after the end of the day's programme. A restart keeps it. A development run in that
+  sends no notice to `MuteControl`. The scheduler waits for the gate, so a preparation is never lost to it.
+- **After a refusal**: a host that took no request, or a URL that failed, is not tried again before the next programme has ended; else
+  it would be asked each minute and keep the other shows out. When the trim or the room fails, or the store of a configured show is
+  damaged (its requests and its stock are not known), nothing more is downloaded that day.
+- **Count of the day**: all `requested_at` from the end of the day's programme on, which is the time of its last record or its hard out. A restart keeps it. A development run in that
   time counts too; it can only lower the number.
 - **Development run during a download**: it gets `busy`, as during a programme. A cancelled download would lose its episode.
 - **Alternatives**: a part of the preparation (makes it long); a timer of its own (a second clock rule).

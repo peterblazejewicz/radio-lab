@@ -4,6 +4,7 @@
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Questions;
 using LabRadio.Director.Host.Source;
@@ -68,7 +69,7 @@ public sealed class DirectorStartTests : IAsyncLifetime
 
     /// <summary>
     /// The production registration starts the hosted services in this order: the start-up checks, then the clean-up of <c>*.tmp</c> and
-    /// <c>*.part</c> files, then every service that writes the state root, so no writer races the clean-up.
+    /// <c>*.part</c> files, then every service that writes the state root, so no writer races the clean-up; the stock of episodes is last.
     /// </summary>
     [Fact]
     public async Task AddDirector_ProductionRegistration_StartsCleanUpBeforeEveryStateWriterAsync()
@@ -84,7 +85,7 @@ public sealed class DirectorStartTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(
-            [typeof(StartupChecks), typeof(TempFileCleanup), typeof(FeedSourceService), typeof(PlayoutService), typeof(PairPoolWarmUp), typeof(QuestionSweeper), typeof(PreparationRunner), typeof(PreparationScheduler)],
+            [typeof(StartupChecks), typeof(TempFileCleanup), typeof(FeedSourceService), typeof(PlayoutService), typeof(PairPoolWarmUp), typeof(QuestionSweeper), typeof(PreparationRunner), typeof(PreparationScheduler), typeof(EpisodeStock)],
             order);
     }
 }

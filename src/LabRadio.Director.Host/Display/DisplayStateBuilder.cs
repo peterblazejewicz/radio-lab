@@ -5,6 +5,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
 
 namespace LabRadio.Director.Host.Display;
 
@@ -53,7 +54,7 @@ internal sealed class DisplayStateBuilder(
 
             DisplayEntry entry = RunningOrderUnits.IsPair(cue.Entry.Kind)
                 ? this.PairEntry(cue)
-                : new DisplayEntry(cue.Entry.Kind, cue.Entry.DisplayText, Japanese: null, English: null, cue.Entry.Credit);
+                : new DisplayEntry(cue.Entry.Kind, (cue.Entry.Replay ? RunningOrderExecutor.RepeatMark : string.Empty) + cue.Entry.DisplayText, Japanese: null, English: null, cue.Entry.Credit);
             CueEvent cueEvent = new(cue.Order.ProgrammeId, cue.Entry.Index, cue.StartedAt);
             return new DisplayState(DisplayPhase.OnAir, cueEvent, entry, mute.State.On, mute.ProgrammeToMute is not null, NextStartLocal: null);
         }

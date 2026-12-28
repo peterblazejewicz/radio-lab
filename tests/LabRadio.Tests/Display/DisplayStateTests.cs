@@ -139,6 +139,22 @@ public sealed class DisplayStateTests
         Assert.Equal(OnAir(index, entry), body);
     }
 
+    /// <summary>The text of an episode that aired before starts with the word that marks a repeat; its credit stays as it is.</summary>
+    [Fact]
+    public async Task GetDisplay_Replay_IsMarkedAsARepeatAsync()
+    {
+        // Arrange
+        RunningOrder order = Mixed();
+        order = order with { Entries = [.. order.Entries.Select(e => e.Index == Episode ? e with { Replay = true } : e)] };
+        using Air air = await Air.StartAsync(order, Episode);
+
+        // Act
+        string body = await ReadAsync(air.Host);
+
+        // Assert
+        Assert.Equal(OnAir(Episode, """{"kind":"episode","text":"Repeat: An invented episode title","japanese":null,"english":null,"credit":"Invented episode credit"}"""), body);
+    }
+
     /// <summary>
     /// While a Japanese sentence plays its English is not in the reply. After its end the English of the pool is, only when the running
     /// order has no English entry for the pair and the pool has the same Japanese.

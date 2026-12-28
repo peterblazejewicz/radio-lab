@@ -34,6 +34,12 @@ internal static class ProgrammeIds
         && DateOnly.TryParseExact(text.AsSpan(0, DayFormat.Length), DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
         && (text.Length == DayFormat.Length || SequenceOf(text, text[..DayFormat.Length]) >= 1);
 
+    /// <summary>The UTC date of a programme id, scheduled or development.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The date; null when the text is no programme id.</returns>
+    public static DateOnly? DateOf(string programmeId) =>
+        IsProgrammeId(programmeId) ? DateOnly.ParseExact(programmeId.AsSpan(0, DayFormat.Length), DayFormat, CultureInfo.InvariantCulture) : null;
+
     /// <summary>Whether an id is the id of a development run.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>True for the <c>yyyy-MM-dd.&lt;n&gt;</c> form.</returns>

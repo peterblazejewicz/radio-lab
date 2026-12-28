@@ -67,7 +67,7 @@ public sealed class DefaultSinkTests
 
         // Assert
         Assert.True(reply.IsError);
-        Assert.Equal("""{"schema_version":3,"error":"sink_control_failed"}""", reply.Structured!.Value.GetRawText());
+        Assert.Equal("""{"schema_version":4,"error":"sink_control_failed"}""", reply.Structured!.Value.GetRawText());
         Assert.False(host.Services.GetRequiredService<MuteControl>().State.On);
         Assert.Equal(sinkStartsBefore, runner.SinkStarts.Count);
         Assert.Equal([OtherSinkWarning, MuteError], host.Logs.Messages.Where(m => m is OtherSinkWarning or UnreadableWarning or MuteError));

@@ -183,6 +183,24 @@ public sealed class ShowSurfacesTests
         Assert.Equal([null, null, ShowB, null], order.Entries.Select(e => e.FeedId));
     }
 
+    /// <summary>The running order says that an episode is a replay when the podcast result does, on the episode only and not in the spoken link.</summary>
+    /// <param name="replay">Whether the episode aired before.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_Replay_IsMarkedOnTheEpisodeOnlyAsync(bool replay)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync();
+
+        // Act
+        RunningOrder order = await OrderAsync(rig, ShowA, replay);
+
+        // Assert
+        Assert.Equal([false, false, replay, false], order.Entries.Select(e => e.Replay));
+        Assert.Equal("And now, Title of show-a, from Publisher of show-a.", Assert.Single(order.Entries, e => e.Kind == EntryKind.Link).DisplayText);
+    }
+
     /// <summary>An episode entry without a feed id is of the first dated show, also when a lasting show is before it in the list.</summary>
     [Fact]
     public async Task HandleAsync_EpisodeWithoutAFeedId_TakesTheFirstDatedShowAsync()
@@ -255,9 +273,9 @@ public sealed class ShowSurfacesTests
     private static FeedDefinition Lasting(string id) => DirectorTestHost.Show(id) with { Kind = ShowKind.Lasting, MaxItemAge = null };
 
     /// <summary>Builds the running order of a programme with one episode of a show and no other segment.</summary>
-    private static async Task<RunningOrder> OrderAsync(ProgrammeRig rig, string? feedId)
+    private static async Task<RunningOrder> OrderAsync(ProgrammeRig rig, string? feedId, bool replay = false)
     {
-        SegmentEntry episode = new(EntryKind.Episode, s_episodeKey, 659.5, "Title of " + feedId + ": Placeholder episode 1", OldCredit, [EpisodeId], OldPublisherLink, feedId);
+        SegmentEntry episode = new(EntryKind.Episode, s_episodeKey, 659.5, "Title of " + feedId + ": Placeholder episode 1", OldCredit, [EpisodeId], OldPublisherLink, feedId, replay);
         await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, new SegmentResult(SegmentKind.Podcast, SegmentStatus.Ready, null, [episode])).ConfigureAwait(false);
         return await ReadAsync(rig).ConfigureAwait(false);
     }

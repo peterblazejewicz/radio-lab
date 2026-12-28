@@ -182,7 +182,7 @@ They go beside the present cases; the sums do not change.
 | `PodcastSettingsTests` (67108864, 67108865) | the bound is 268435456 | FR-011 |
 | `SettingsStartupTests.Start_EachNewSettingMissing_…` | the new keys | FR-042 |
 | `EpisodeStoreTests.MergeAsync_KnownEpisode_…`, `MergeAsync_ItemWithoutEnclosure_…`, the theory of skipped enclosures; `FeedReaderTests.Read_Rss20NoTitleOrNoId_…` | URL and size are refreshed; one line per failed check with the number | FR-012 |
-| `EpisodeRetentionTests`, most cases; `TempFileCleanupTests.StartAsync_AiredAndUnnamedEpisodeFiles_…` | files stay | FR-017 |
+| `EpisodeRetentionTests`, most cases; `TempFileCleanupTests.StartAsync_AiredAndUnnamedEpisodeFiles_…`; `StartAsync_TwoShows_…` and `StartAsync_EpisodeStoreLocked_…` of the same class are removed | files stay; start-up has no episode sweep and reads no store | FR-017 |
 | `EpisodeChoiceTests`: `Choose_*`, `HandleAsync_FeedSecondsAgainstHardOut_…`, `HandleAsync_StoredFileTooLongOnMeasuredSeconds_…`; `PodcastCandidateExecutorTests.HandleAsync_NewestAiredInScheduledProgramme_…` | the next episode instead of none; `no_episode` instead of `episode_too_long` for a passed-over one | FR-006, FR-008 |
 | `PodcastCandidateExecutorTests` and `BranchFaultTests`, `…BodyStallsPastPodcastBudget_…`, now `…BodyStallsPastTheDownloadLimit_…` | a body that stalls ends at a third of the budget as `download_failed`, not `budget_exhausted` | FR-013 |
 | `AsRunLogTests.AiredEpisodeIds_…`; one case each of `MuteAiredTests`, `StartedRecordTests`, `CompatibilityTests` that calls it | same episodes, with feed id and time | FR-004, FR-005 |
@@ -192,7 +192,7 @@ They go beside the present cases; the sums do not change.
 | `HostFetchEnclosureTests.DownloadEnclosureAsync_RobotsRefused_…`, row 403 | requested | FR-029 |
 | `HostFetchFeedTests`, `FetchEtiquetteTests`, `FetchEtiquetteRobotsTests`, `PodcastFetchScheduleTests`: tests that read the next fetch or the floor | same values, read from the feed's entry | FR-026 |
 | `PageStateTests.Page_PreparationNotStarted_…`, `Page_PreparationRuns_…` | local time | FR-015 |
-| `StatusContractTests`, `FetchHealthTests`, `HistoryTests.HistoryRecord_Fields_…`, `McpTrustTests`, `HistoryErrorTests`, `QuestionToolArgumentTests`, `QuestionToolsTests` | schema version 4; new fields in the first three | FR-004, FR-024 |
+| `StatusContractTests`, `FetchHealthTests`, `HistoryTests.HistoryRecord_Fields_…`, `McpTrustTests`, `HistoryErrorTests`, `QuestionToolArgumentTests`, `QuestionToolsTests`, `ToolReplyLeakTests`, `DefaultSinkTests`, `MuteToolTests`, `QuestionErrorTests`, `QuestionFailureTests`, `QuestionTraceTests` | schema version 4; new fields in the first three | FR-004, FR-024 |
 | `DirectorStartTests`, service order | the stock service at the end | FR-023 |
 | Story 4: `WriteEnvelopeCodecTests`, `StatusContractTests`, `GateDropRatesTests`, writer card | one more code, two more rules, one more skill | FR-037, FR-038 |
 

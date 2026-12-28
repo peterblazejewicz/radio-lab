@@ -67,15 +67,16 @@ internal sealed record EnclosureOutcome
 /// also a cancellation of no token of the caller. On every failure the part file is discarded. The outcome of a sent request is logged
 /// with the host of the enclosure URL, never its path or query, the status and the bytes written, a complete one with its ids. A requested
 /// episode that ends without a complete part file, a cancelled download included, is not requested again: its loss is logged once with the
-/// feed id, the episode id and the outcome. The caller logs the loss of a complete part file that it does not store.
+/// feed id, the episode id and the outcome. The caller hands a complete part file to <see cref="StoreAsync"/>, which measures and keeps it.
 /// </summary>
 /// <param name="store">The episode store: the part file and the request time.</param>
 /// <param name="providers">The etiquette providers of the hosts.</param>
+/// <param name="meter">The meter of a downloaded file.</param>
 /// <param name="settings">The podcast settings: the redirect limit and the size cap.</param>
 /// <param name="programme">The programme settings: the podcast budget.</param>
 /// <param name="time">The clock of the request time.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegistry providers, IOptions<PodcastSettings> settings, IOptions<ProgrammeSettings> programme, TimeProvider time, ILogger<EnclosureDownload> logger)
+internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegistry providers, IEpisodeMeter meter, IOptions<PodcastSettings> settings, IOptions<ProgrammeSettings> programme, TimeProvider time, ILogger<EnclosureDownload> logger)
 {
     private const string ShortBodyFailure = "short_body";
 
@@ -83,10 +84,16 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
     private const string DailyCapOutcome = "daily_cap";
 
     /// <summary>The logged outcome of a download that a cancellation or an unexpected exception ended, or of its measuring.</summary>
-    public const string InterruptedOutcome = "interrupted";
+    private const string InterruptedOutcome = "interrupted";
+
+    /// <summary>The logged outcome of a downloaded episode that the meter cannot read.</summary>
+    private const string UnreadableOutcome = "unreadable";
 
     /// <summary>The podcast budget over the time limit of one download: two downloads that hang leave a third for the measuring and for a stored episode.</summary>
     private const int BudgetShares = 3;
+
+    /// <summary>Gets the most time that one download takes, its wait for the host included.</summary>
+    public TimeSpan TimeLimit => programme.Value.PodcastBudget / BudgetShares;
 
     /// <summary>Downloads the enclosure of an episode into its part file.</summary>
     /// <param name="feed">The podcast feed: its id and enclosure hosts.</param>
@@ -128,7 +135,7 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
                     (_, next) => Sendable(next),
                     podcast.EnclosureRedirectLimit,
                     podcast.MaxEnclosureBytes,
-                    programme.Value.PodcastBudget / BudgetShares,
+                    this.TimeLimit,
                     cancellationToken).ConfigureAwait(false);
 
                 string? failure = exchange.Failure ?? (statedLength is { } length && sink.Count != length ? ShortBodyFailure : null);
@@ -191,11 +198,61 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
         bool Sendable(Uri target) => feed.FailedEnclosureCheck(target) is null;
     }
 
+    /// <summary>
+    /// Measures a downloaded part file, commits it and writes its record. A part file that is not committed is deleted, and an episode
+    /// that gets no record of its file is logged as lost.
+    /// </summary>
+    /// <param name="feedId">The feed id.</param>
+    /// <param name="episode">The episode.</param>
+    /// <param name="part">The complete part file of its download.</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>The measured seconds; null when the file cannot be read.</returns>
+    public async Task<double?> StoreAsync(string feedId, EpisodeRecord episode, (string Sha256, string PartPath) part, CancellationToken cancellationToken)
+    {
+        bool committed = false;
+        bool recorded = false;
+        string outcome = InterruptedOutcome;
+        try
+        {
+            if (await meter.MeasureAsync(part.PartPath, cancellationToken).ConfigureAwait(false) is not { } measured)
+            {
+                outcome = UnreadableOutcome;
+                return null;
+            }
+
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation("Podcast episode measured: {Seconds} s; feed seconds {FeedSeconds}.", measured.Seconds, (object?)episode.FeedSeconds ?? "none");
+            }
+
+            store.CommitPart(episode.EnclosureUrl, part.Sha256);
+            committed = true;
+
+            // A committed file always gets its record, so no token cancels the write; a cancellation meanwhile still ends the run.
+            await store.MarkStoredAsync(feedId, episode.EpisodeId, part.Sha256, measured.Seconds, CancellationToken.None).ConfigureAwait(false);
+            recorded = true;
+            cancellationToken.ThrowIfCancellationRequested();
+            return measured.Seconds;
+        }
+        finally
+        {
+            if (!committed)
+            {
+                this.DiscardPart(episode.EnclosureUrl);
+            }
+
+            if (!recorded)
+            {
+                this.LogLost(feedId, episode.EpisodeId, outcome);
+            }
+        }
+    }
+
     /// <summary>Logs the loss of an episode that was requested and has no stored file; it is not requested again.</summary>
     /// <param name="feedId">The feed id.</param>
     /// <param name="episodeId">The episode id.</param>
     /// <param name="outcome">What ended its download, its measuring or its storing.</param>
-    public void LogLost(string feedId, string episodeId, string outcome) =>
+    private void LogLost(string feedId, string episodeId, string outcome) =>
         logger.LogWarning("Episode lost: feed {FeedId}, episode {EpisodeId}, {Outcome}.", feedId, episodeId, outcome);
 
     /// <summary>
@@ -203,7 +260,7 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
     /// sweep deletes leftover part files.
     /// </summary>
     /// <param name="enclosureUrl">The enclosure URL.</param>
-    public void DiscardPart(string enclosureUrl)
+    private void DiscardPart(string enclosureUrl)
     {
         try
         {
