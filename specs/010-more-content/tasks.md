@@ -13,7 +13,8 @@ description: "Task list for M9 more content"
 ## Rules
 
 **Start condition**: the files of `specs/010-more-content/` and `docs/ideas/lab-radio.md` 3.0.3 are committed before the first task; that
-commit and the test counts of the branch are in the implement report.
+commit and the test counts of the branch are in the implement report. Before the code of Phase 7: lab-radio 3.3.0 and the changed files
+of this folder are committed.
 
 **Tests**: MANDATORY (constitution III, test-first). A test task comes before the code task it covers; each test fails before its code,
 and its red run is logged. A compile error for a member that the code task adds counts as red; the log names the member. A counted case
@@ -33,7 +34,8 @@ specification. The maps are at the end.
 stops the task and is reported. No test is skipped between phases.
 
 **(stop)**: the task needs the operator or a board. It says what it waits for and starts only after that. No restart or deploy from the
-preparation lead to the sign-off of the daily programme.
+preparation lead to the sign-off of the daily programme. A board is free when no preparation, programme, development run or stock
+download runs on it and no other work uses it. The board rules are this paragraph and the stop rule of quickstart.md §4.
 
 **Gate, review and commit**: the last three tasks of a phase are those of the constitution ("Delivery cadence", "Review gate for a
 phase"). Nothing is pushed.
@@ -73,7 +75,7 @@ phases.
 
 - [X] T010 Check tool under `spikes/`, untracked: reads one feed (size, number and hours of episodes, stated sizes, every audio host) and sends one HEAD for the newest episode, redirects included, under the full fetch etiquette (quickstart.md §2) (FR-002)
 - [X] T011 (stop) SC-001: quickstart.md §2 for Japanese with Teppei and Noriko, Kanami Sensei (JLPT N5), Japan Eats! and Sumo Kaboom. It waits for the operator, who reads the terms and hears 3 episodes of each show. A show that fails, or that needs Story 3, is replaced by the next one of `docs/research/lab-radio-research.md` §4.4. Pass: at least 4 shows (FR-002)
-- [ ] T012 [P] (stop) Quickstart.md §3, step 1: the terms of the Japanese feed of The Mainichi, read by the operator and recorded with the date in the state root; T091 puts the result into `docs/research/lab-radio-research.md`. A term that forbids the use drops Phases 6 and 7 (FR-032)
+- [X] T012 [P] (stop) Quickstart.md §3, step 1: the terms of the Japanese feed of The Mainichi, read by the operator and recorded with the date in the state root; T091 puts the result into `docs/research/lab-radio-research.md`. A term that forbids the use drops Phases 6 and 7 (FR-032)
 
 ---
 
@@ -181,46 +183,52 @@ phases.
 
 ## Phase 6: Japanese headlines gate (entry of User Story 4)
 
-**Purpose**: SC-013 on a spike. It changes no product code and can run beside Phases 3 to 5, after T012. **A miss drops Phase 7**; the
-tasks of Phase 7 are then marked as dropped, and the exit record says so.
+**Purpose**: SC-013 on a spike. It changes no product code and can run beside Phases 3 to 5, after T012. **Missed; error rate accepted,
+decided 2026-12-28:** Phase 7 builds the setup that T070 measured.
 
-- [ ] T067 [US4] Spike under `spikes/`, untracked: prompt, schema, name table, number and name rules, review sheet; the feed comes from the fetch spike of G3. Look at the titles of one fetch: do they mark wire copy? If not, stop for a decision (quickstart.md §3, steps 2 and 4; research.md R14 to R17) (FR-032, FR-033)
-- [ ] T068 [US4] (stop) Quickstart.md §3, step 3, on the GPU board with the spike of `spikes/`: a prompt that does not mention JSON gives the schema, 5 of 5. It waits until the board is free and no preparation is due. A miss goes to a decision (FR-037)
-- [ ] T069 [US4] (stop) Quickstart.md §3, step 4, the stop point: at least 20 development headlines through the spike of `spikes/`, with passes and with drops for each rule and each word. **Fewer than 16 of 20 (80 %): no freeze; it waits for a decision** on the prompt, the rules or the end of the story; a change of the names rule changes FR-038 first. Then prompt, schema, table and rules are frozen by SHA-256 (FR-032)
-- [ ] T070 [US4] (stop) SC-013: quickstart.md §3, steps 5 and 6: 20 own headlines, none used in T069, once through the frozen spike on the GPU board; review of each passing item by the operator. Pass: at least 14 of 20; 0 passing items with a wrong claim, name or number; 20 of 20 calls within 20 s. The gate record `docs/experiments/<UTC date>-m9-japanese-headlines.md` holds counts and hashes, no headline; it goes into the next phase commit (FR-032)
+- [X] T067 [US4] Spike under `spikes/`, untracked: prompt, schema, name table, number and name rules, review sheet; the feed comes from the fetch spike of G3. Look at the titles of one fetch: do they mark wire copy? If not, stop for a decision (quickstart.md §3, steps 2 and 4; research.md R14 to R17) (FR-032, FR-033)
+- [X] T068 [US4] (stop) Quickstart.md §3, step 3, on the GPU board with the spike of `spikes/`: a prompt with the line "Answer with a JSON object." gives the schema, 5 of 5, 0 with thinking. It waits until the board is free and no preparation is due. A miss goes to a decision (FR-037)
+- [X] T069 [US4] (stop) Quickstart.md §3, step 4, the stop point: at least 20 development headlines through the spike of `spikes/`, with passes and with drops for each rule and each word. **Fewer than 16 of 20 (80 %): no freeze; it waits for a decision** on the prompt, the rules or the end of the story; a change of the names rule changes FR-038 first. Then prompt, schema, table and rules are frozen by SHA-256 (FR-032) **Result 2026-12-28:** 13 of 18, stop point missed; decided: one more attempt with two models, a name airs when both agree, target 8 of 20 and 0 wrong; frozen after two rehearsals
+- [X] T070 [US4] (stop) SC-013: quickstart.md §3, steps 5 and 6: 20 own headlines, none used in T069, once through the frozen spike on the GPU board; review of each passing item by the operator. Pass: at least 14 of 20; 0 passing items with a wrong claim, name or number; 20 of 20 calls within 20 s. The gate record `docs/experiments/<UTC date>-m9-japanese-headlines.md` holds counts and hashes, no headline; it goes into the next phase commit (FR-032) **Result 2026-12-28: missed,** 12 of 20 pass, 2 of them wrong. The marks are those of a language model, not of the operator. Error rate accepted, decided 2026-12-28: Phase 7 and T102 run
 
 ---
 
 ## Phase 7: User Story 4 - Japanese headlines in English (Priority: P4, optional)
 
-**Only after a pass of T070, and after Phase 5.**
+After Phase 5. The setup is the frozen one of the [gate record](../../docs/experiments/2026-12-28-m9-japanese-headlines.md): where a rule here and the
+spike differ, the spike decides, and the difference is a finding.
 
-**Goal**: items that exist only in Japanese follow the English items, checked by code.
+**Goal**: items that exist only in Japanese follow the English items, translated by two models on two boards and checked by code.
 
 **Independent Test**: the evaluation set on recorded answers; a bulletin from hand-written feeds with a fake writer.
 
 ### Tests first
 
-- [ ] T071 [P] [US4] `Tests/Contracts/WriteEnvelopeCodecTests.cs`: literal JSON of `translate`, `names`, `invalid_answer`; `write` stays byte-equal; the two new gate rules in `HandoffRecordTests.cs` (contracts/translate.md) (FR-037, FR-038)
-- [ ] T072 [P] [US4] `Tests/WriterHost/`: `WriterServiceTests.cs`, `WriterPromptTests.cs`, `WriterRoutesTests.cs`, `WriterStartupTests.cs`: the schema in the request (`Tests/Fakes/FakeModelServer.cs`), a valid answer, `invalid_answer` for an empty, a cut, a wrong and a trailing text, the hash of prompt and schema as a literal, replay by its key, the skill on the card, the token on the op (FR-037)
-- [ ] T073 [P] [US4] New `Tests/Gate/JapaneseNumbersTests.cs`: each number form of FR-038, 1億2000万円, 1.2兆円, 三人, 3割, 午後3時, 午後3時半, 正午, 3時間; no value in 三菱, 千葉, 九州, 万博 (research.md R15) (FR-038)
-- [ ] T074 [P] [US4] `Tests/Gate/GateDataTests.cs` and a new `Tests/Gate/JapaneseNamesTests.cs`: the form of the table, longest first with no overlap (東京都, 京都), 石川 passes as "Ishikawa", "Ishikawa Prefecture" only with 石川県, every word of "Bank of Japan" (FR-038, FR-039)
-- [ ] T075 [P] [US4] New `Tests/Gate/TranslationGateTests.cs`: each rule of contracts/translate.md in its order; each unread number word, also in upper case and with its value in the headline; each pair of `names`; `RuleDrops` in `Tests/Station/GateDropRatesTests.cs` and `Tests/Mcp/StatusContractTests.cs` (FR-038)
-- [ ] T076 [P] [US4] `Tests/Source/FeedListSettingsTests.cs` (role `news_japanese`), `FeedSourceServiceTests.cs` (its interval under the shared cap) and `Tests/Workflow/SelectFeedChoiceTests.cs`: SC-014, bulletin cases 3 to 5 and 7 (same story in the bulletin, 47 h, 49 h, wire copy); the new role is no link of the fallback chain (FR-033 to FR-035)
-- [ ] T077 [P] [US4] `Tests/Workflow/NewsExecutorTests.cs`, `RunningOrderExecutorTests.cs` and `Tests/News/LastGoodBulletinTests.cs`: SC-014, bulletin cases 1, 2 and 6 (English and Japanese items, no English item left, the phrase missing); the unit of the phrase; 5 items and 60 s in all; `unsupported_op` from an older writer host drops the item only (`Tests/Writer/WriterClientTests.cs`) (FR-034, FR-036)
-- [ ] T078 [US4] SC-014: new `Tests/Gate/HeadlineEvaluationTests.cs` and `Tests/Fixtures/headlines/` with at least 30 hand-written headlines, recorded answers and expected verdicts: at least 2 for each drop reason and each number form, and one each for "half", "dozens" and "noon", all three with the verdict `drop:number`; `EvaluateAsync` with `LocalEvaluator` over the replay client; each item and the number of items is asserted (research.md R13; `REUSE.toml` covers the folder) (FR-040, FR-044)
+- [X] T109 [US4] (stop) Before any code of this phase: the terms of the digital service of The Mainichi read by hand, and a decision whether a translation with the accepted error rate keeps the term on the sense of the article (research §8.1). A term that forbids the use ends the story. The result with its date goes into `docs/research/lab-radio-research.md` (FR-032, FR-045) **Result 2026-12-28:** private use is allowed; decided: private listening only, the error rate stays accepted
+- [ ] T107 [US4] (stop) Quickstart.md §3, the part before any code: on the GPU board 10 `write` calls with `--no-cache-prompt`, 10 of 10 within 7 s (`LabRadio:Model:CallTimeout`); on the director board the NPU server beside the running services of the radio, the 60 headlines, 60 of 60 calls within 7 s, at least 0.5 GB of memory available at every reading, 0 processes ended for lack of memory, stopped with SIGTERM only. Temporary measurements under the board rules; each waits until its board is free and no preparation is due. The counts go into the gate record under `docs/experiments/`; a miss goes to a decision. Speed and verdicts on the NPU are measured already (gate record, sections 6 and 7). The part on the director board runs after T098, so that the memory is that of the M9 build, and never between the first and the last programme of T100; the part on the GPU board at any time that its board is free. Server command and engine: gate record, section 7; headlines and token ids: section 5 (FR-032, FR-037)
+- [ ] T071 [P] [US4] `Tests/Contracts/WriteEnvelopeCodecTests.cs`: literal JSON of a `translate` request and of its reply with one text, an empty `text`; `unsupported_op` under op `write` as the reply to `translate`; `write` stays byte-equal; the two new gate rules in `HandoffRecordTests.cs` (contracts/translate.md) (FR-037, FR-038)
+- [ ] T072 [P] [US4] `Tests/WriterHost/`: `WriterServiceTests.cs`, `WriterPromptTests.cs`, `WriterRoutesTests.cs`, `WriterStartupTests.cs`, `WriterHostSettingsTests.cs`; the role in `Tests/Support/WriterTestHost.cs` and `WriterHostRig.cs`: the request of each role as a literal (contracts/translate.md "Two instances of the writer host"; `Tests/Fakes/FakeModelServer.cs` gets `/completion`); the hash of each prompt; the prompt of the first model without sections is taken whole and untrimmed, a chat prompt without them still stops start-up; a cut answer and one with reasoning of the second model as an empty text; one corpus line for a call and its replay; the role missing and unknown; the tokenizer file missing, with another hash, and set for `writer`; `unsupported_op` for `write` with the role `translator`; the skills on the card of each role; the token on the op. An answer of the first model that ends at the token cap gives an empty text. (FR-037, FR-042)
+- [ ] T073 [P] [US4] New `Tests/Gate/JapaneseNumbersTests.cs`: each number form of FR-038, 1億2000万円, 1.2兆円, 三人, 3割, 午後3時, 午後3時半, 正午, 3時間, 27年 as 27 and as 2027, 27年間 as 27 only; no value in 三菱, 千葉, 九州, 万博, 四日市; the lists of counters and exceptions are not empty (research.md R15) (FR-038)
+- [ ] T074 [P] [US4] New `Tests/Gate/JapaneseNamesTests.cs`: the form of the table, longest first with no overlap (東京都, 京都), 石川 gives "Ishikawa", 石川県 "Ishikawa Prefecture", every word of "Bank of Japan"; in `Tests/Conventions/DirectorModelScanTests.cs`, a row with the name that the scan refuses is clean in `Gate/Data/japanese-names.txt` and a violation in another data file (FR-038, FR-039)
+- [ ] T075 [P] [US4] New `Tests/Gate/TranslationGateTests.cs`: each check of contracts/translate.md in its order; each unread number word, also in upper case and with its value in the headline; a name from the other text, from the table, from the common words, split and joined; an institution in one text only, both ways; the choice: first, second, none, and the rule of the first text in the `GateResult`, with `overlap_score` 0; the lists of institution words, unread number words and common words are not empty; `RuleDrops` in `Tests/Station/GateDropRatesTests.cs` and `Tests/Mcp/StatusContractTests.cs` (FR-038)
+- [ ] T076 [P] [US4] `Tests/Source/FeedListSettingsTests.cs` (role `news_japanese`), `FeedSourceServiceTests.cs` (its interval under the shared cap) and `Tests/Workflow/SelectFeedChoiceTests.cs`: SC-014, bulletin cases 3 to 5 and 7 (same story in the bulletin, 47 h, 49 h, a section that is not allowed); the list of allowed sections is unique and not empty; the new role is no link of the fallback chain (FR-033 to FR-035)
+- [ ] T077 [US4] After T075 (both change `StatusContractTests.cs`). `Tests/Workflow/NewsExecutorTests.cs`, `RunningOrderExecutorTests.cs` and `Tests/News/LastGoodBulletinTests.cs`: SC-014, bulletin cases 1, 2 and 6 (English and Japanese items, no English item left, the phrase missing); the unit of the phrase; 5 items and 60 s in all. `Tests/Writer/WriterClientTests.cs`: the first instance, then the second, with the present limits; the second is not asked after an empty first text; one instance down, `unsupported_op` and one `model_file` in both replies each drop the item only. `Tests/Startup/SettingsStartupTests.cs`: `LabRadio:Translator:BaseUrl` missing with the Japanese feed, set without it. `Tests/Mcp/StatusContractTests.cs`: `translator` and `translator_model_server`, null without the feed, and schema version 5, also in the other classes of its row in plan.md (contracts/records.md). The second fake writer host: `Tests/Fakes/FakeWriterServer.cs`, `Tests/Support/WriterClientRig.cs`, `ProgrammeRig.cs`, `DirectorTestHost.cs` (FR-024, FR-034, FR-036, FR-037, FR-042)
+- [ ] T078 [US4] SC-014: new `Tests/Gate/HeadlineEvaluationTests.cs` and `Tests/Fixtures/headlines/` with at least 30 hand-written headlines, recorded answers of both models and expected verdicts (`first`, `second`, `drop:<rule>`): at least 2 for each check and each number form, and one each for "half", "dozens" and "noon", all three with the rule `number`; `EvaluateAsync` with `LocalEvaluator` on recorded responses; each item and the number of items is asserted (research.md R13; `REUSE.toml` covers the folder) (FR-040, FR-044)
+- [ ] T105 [P] [US4] New `Tests/WriterHost/UnigramEncoderTests.cs` with a small hand-written tokenizer file: best-scored pieces, spaces, bytes of an unknown character, a line break, a special token of the template as one id and the same text inside a title as plain text (research.md R12) (FR-037)
 
 ### Implementation
 
-- [ ] T079 [US4] `src/LabRadio.Contracts/`: new `TranslatePayload.cs`; `WriteEnvelopeCodec.cs`, `EnvelopeHeader.cs`, `WriteResult.cs`, `WriteErrorCode.cs`, `GateResult.cs`. Rules: data-model.md `TranslatePayload.title`, `TranslatePayload.names`, `GateRule.invalid_answer`, `GateRule.japanese_text`. T071 passes (FR-037, FR-038)
-- [ ] T080 [P] [US4] `src/LabRadio.Writer.Host/`: `Agent/WriterService.cs`, `WriterAgent.cs`, `WriterCard.cs`, `Model/WriterPrompt.cs`, `WriterApp.cs`, the second prompt file with the bytes frozen in T069, and its line in `.gitattributes`; `AIAgent.RunAsync<T>` with data-model.md `HeadlineAnswer.text` and `HeadlineAnswer.names` (research.md R12). T072 passes (FR-037)
-- [ ] T081 [P] [US4] New `Director/Gate/JapaneseNumbers.cs`; `NumberRule.cs` takes values of the source. T073 passes (FR-038)
-- [ ] T082 [P] [US4] New `Director/Gate/JapaneseNames.cs`, `GateData.cs`, `Gate/Data/japanese-names.txt` embedded with the rows frozen in T069 (data-model.md `NameRow.japanese`, `NameRow.english`). A review of every row: 0 rows that break FR-039, the last part of SC-014. T074 passes (FR-039)
-- [ ] T083 [US4] `Director/Gate/`: the gate for a translation, with the unread number words of contracts/translate.md; `Director/Station/GateDropRates.cs`. T075 passes (FR-038)
-- [ ] T084 [US4] `Director/Configuration/FeedListSettings.cs`, `Director/Source/FeedSourceService.cs`, `Director/Source/WireCredits.cs` with `Source/Data/wire-credits-ja.txt`, `Director/Playout/AsRunReader.cs`, `Director/Workflow/SelectExecutor.cs` and `SelectedItems.cs` (data-model.md `SelectedItems.from_japanese`). T076 passes (FR-033 to FR-035)
-- [ ] T085 [US4] `Director/Writer/WriterClient.cs`, `Director/Workflow/NewsExecutor.cs`, `RunningOrderExecutor.cs`, `Director/News/DateLine.cs`: the calls, the phrase and its unit. T077 and T078 pass (FR-034, FR-036, FR-040)
-- [ ] T086 [US4] The 20 recorded answers of T070 through the product gate, on the workstation, from the state root: 20 of 20 verdicts equal; the result goes into the gate record under `docs/experiments/`. A difference is a fault of the code, not of the record (research.md R17) (FR-032, FR-038)
-- [ ] T087 [US4] A row for the Japanese feed in `THIRD-PARTY-NOTICES.md` (AGENTS.md L.7) (FR-045)
+- [ ] T079 [US4] `src/LabRadio.Contracts/`: `WriteEnvelope.cs` (the op constant `translate`; the factories take the op; payload and result types are those of `write`), `WriteEnvelopeCodec.cs`, `EnvelopeHeader.cs` (more than one supported op), `GateResult.cs`. Rules: data-model.md `WriteEnvelope`, `GateRule.japanese_text`, `GateRule.institution`. T071 passes (FR-037, FR-038)
+- [ ] T106 [US4] New files in `src/LabRadio.Writer.Host/Model/`: the Unigram encoder over `tokenizer.json`, and the `IChatClient` for `/completion` of llama-server. T105 passes. A completion that ends at the token cap is reported as cut. (FR-037)
+- [ ] T080 [US4] `src/LabRadio.Writer.Host/`: `Agent/WriterService.cs`, `WriterAgent.cs`, `WriterCard.cs`, `Model/WriterPrompt.cs`, `Configuration/ModelSettings.cs`, `WriterApp.cs`, the project file and the two prompt files under `Model/` with the frozen bytes (`.gitattributes` covers them): the role with its ops, prompts and call form. The prompt loader gets the expected hash and the form, with sections or the whole file as the template (contracts/translate.md; research.md R12). T072 passes. Names in the product: `translate-first.txt` (from `translate-b.txt`) and `translate-second.txt` (from `translate-a.txt`), sources and hashes in the gate record, section 5; no line end is added at the end of the first (FR-037, FR-042)
+- [ ] T081 [P] [US4] New `Director/Gate/JapaneseNumbers.cs`; `Gate/Data/number-counters.txt` and `number-exceptions.txt` with the frozen bytes; `GateData.cs` and the project file. T073 passes. Source and hashes of the frozen files: gate record, section 5 (FR-038)
+- [ ] T082 [US4] After T081 (both change `GateData.cs` and the project file). New `Director/Gate/JapaneseNames.cs`, `Gate/Data/japanese-names.txt` with the frozen bytes (data-model.md `NameRow.japanese`, `NameRow.english`), exempt by name in `Tests/Conventions/DirectorModelScanTests.cs`. A review of every row: 0 rows that break FR-039, the last part of SC-014. T074 passes. Source and hashes of the frozen files: gate record, section 5 (FR-039)
+- [ ] T083 [US4] After T082. `Director/Gate/`: the checks and the choice for a translation pair, `institution-words.txt`, `unread-number-words.txt` and `common-words.txt` with the frozen bytes; the last one beside the build output, not compiled in, with its README, `REUSE.toml` entry, `LICENSES/` text and row in `THIRD-PARTY-NOTICES.md` (AGENTS.md L.6, L.7); `Director/Station/GateDropRates.cs`. T075 passes. Source and hashes of the frozen files: gate record, section 5. Rules: data-model.md `GateResult.overlap_score` (0 for a translation). `REUSE.toml`: `SPDX-FileCopyrightText = "The SCOWL authors, see LICENSES/LicenseRef-SCOWL.txt"`, `SPDX-License-Identifier = "LicenseRef-SCOWL"`; the names of the holders stand only in that file, with the notices that sizes 10 to 35 need and no contact details; README and notices row name the work and its public URL (AGENTS.md 6.2) (FR-038, FR-039)
+- [ ] T084 [US4] After T083 (project file). `Director/Configuration/FeedListSettings.cs`, `Director/Source/FeedSourceService.cs`, the section filter with `Source/Data/japanese-sections.txt`, `Director/Playout/AsRunReader.cs`, `Director/Workflow/SelectExecutor.cs` and `SelectedItems.cs` (data-model.md `SelectedItems.from_japanese`). T076 passes. Source and hashes of the frozen files: gate record, section 5 (FR-033 to FR-035)
+- [ ] T085 [US4] `Director/Writer/WriterClient.cs` and `WriterReadiness.cs`, `Director/Configuration/WriterClientSettings.cs`, `Director/DirectorApp.cs`, `Director/Workflow/NewsExecutor.cs`, `RunningOrderExecutor.cs`, `Director/News/DateLine.cs`, `Director/Station/StationStatus.cs`, `Director/Mcp/StatusReply.cs`, `StationTools.cs` (schema version 5): the calls to both instances, the phrase and its unit, the state of the added instance. T077 and T078 pass (FR-024, FR-034, FR-036, FR-037, FR-040, FR-042)
+- [ ] T086 [US4] SC-014: the recorded answers of the 60 headlines of T070 through the product checks, on the workstation, from the state root: 60 of 60 verdicts equal, the same text chosen; the token ids of the 60 prompts equal those of the original tokenizer, 60 of 60. The result goes into the gate record under `docs/experiments/`. A difference is a fault of the code, not of the record (research.md R17). Recorded answers and verdicts: gate record, section 5 (FR-032, FR-037, FR-038)
+- [ ] T087 [US4] `THIRD-PARTY-NOTICES.md`: the rows of the Japanese feed, of the first translation model and of llama.cpp (the public build with the Hexagon backend, without the name of its publisher, AGENTS.md 3.7) compared with what is built, the word "planned" removed (AGENTS.md L.5, L.7) (FR-045)
+- [ ] T108 [US4] The documents of plan.md for Story 4: `docs/ideas/lab-radio.md` §3.4, §5.1, §5.2 and §5.4 as built, §3.5, §3.6, §6 and §7.1 compared with the build; `deploy/README.md` section 5 (`--no-cache-prompt` in the server command) and section 15 (the NPU server: engine and model with pinned hashes, access through the group that owns the NPU device nodes, the stop rules of quickstart.md §4; the second instance of the writer host with `deploy/systemd/labradio-writer.service`; the tokenizer file; both writer hosts before the director; rollback); `deploy/labradio.env.example`; `README.md`, the status. The unit of the NPU server is a text block in section 15, as the model server of the GPU board has no unit file here; no new file in `deploy/systemd/`. Section 12: `LabRadio__Model__Role` and `LabRadio__Model__TokenizerFile` in the settings table; the fallback on the director board needs its own unit name, install folder, state directory and port beside the instance of role `translator`. Section 15: the first paragraph, `schema_version` 5 and the board check of Story 4. The release of the engine, its URL and hash stay in the untracked environment file of the board (AGENTS.md 3.7) (FR-042, FR-045)
 - [ ] T088 [US4] Delivery gate of User Story 4 with `scripts/verify.sh` (as T007)
 - [ ] T089 [US4] Review gate of User Story 4, findings in `specs/010-more-content/tasks.md` (as T008)
 - [ ] T090 [US4] Commit of User Story 4 with a complete `THIRD-PARTY-NOTICES.md` (as T009)
@@ -229,29 +237,31 @@ tasks of Phase 7 are then marked as dropped, and the exit record says so.
 
 ## Phase 8: Polish
 
-SC-017 has 9 parts: the 6 documents here, the 3 parts of the exit record in T103. Content: plan.md "Documents to change".
+SC-017 has 9 parts: the 6 documents here, the 3 parts of the exit record in T103. T092 to T094 cover Stories 1 to 3; T108 adds Story 4. Content: plan.md "Documents to change".
 
-- [ ] T091 (stop) Quickstart.md §2 for more shows, those that need Story 3 included, until at least 8 passed and their feeds state at least 1,000 hours together. It waits for the operator. Results in `docs/research/lab-radio-research.md` §4.4, rows in `THIRD-PARTY-NOTICES.md`: 2 of 9. The terms reading of T012 with its date goes into the research document too, also when it ended Story 4 (FR-002, FR-032, FR-045)
-- [ ] T092 [P] `docs/ideas/lab-radio.md`: the sections that plan.md names, the Proposed rows of M9 settled, version and changelog: 1 of 9 (FR-045)
-- [ ] T093 [P] `deploy/README.md` (shows and the first development run of a new one, families, the shortest news interval, archive, stock, how to clear a stop, rollback with the copy of `episodes/`) and `deploy/labradio.env.example` (every new key, two podcast entries, placeholders only): 2 of 9 (FR-042, FR-045)
-- [ ] T094 [P] `README.md`, the status: 1 of 9 (FR-045)
-- [ ] T095 SC-016: delivery gate of Polish with `scripts/verify.sh` (as T007; quickstart.md §1); the only changed expectations since M8 are the rows of plan.md; 0 real feed items, headlines or episodes in tracked files (FR-044)
-- [ ] T096 Review gate of Polish, findings in `specs/010-more-content/tasks.md` (as T008)
-- [ ] T097 Commit of Polish with a complete `THIRD-PARTY-NOTICES.md` (as T009)
+- [X] T091 (stop) Quickstart.md §2 for more shows, those that need Story 3 included, until at least 8 passed and their feeds state at least 1,000 hours together. It waits for the operator. Results in `docs/research/lab-radio-research.md` §4.4, rows in `THIRD-PARTY-NOTICES.md`: 2 of 9. The terms reading of T012 with its date goes into the research document too (FR-002, FR-032, FR-045)
+- [X] T092 [P] `docs/ideas/lab-radio.md`: the sections that plan.md names, the Proposed rows of M9 settled, version and changelog: 1 of 9 (FR-045)
+- [X] T093 [P] `deploy/README.md` (shows and the first development run of a new one, families, the shortest news interval, archive, stock, how to clear a stop, rollback with the copy of `episodes/`) and `deploy/labradio.env.example` (every new key, two podcast entries, placeholders only): 2 of 9 (FR-042, FR-045)
+- [X] T094 [P] `README.md`, the status: 1 of 9 (FR-045)
+- [ ] T095 SC-016: delivery gate of Polish with `scripts/verify.sh` (as T007; quickstart.md §1); the only changed expectations since M8 are the rows of plan.md; 0 real feed items, headlines or episodes in tracked files. Passed on 2026-12-28 without Story 4; it runs again after T090 (FR-044)
+- [ ] T096 Review gate of Polish, findings in `specs/010-more-content/tasks.md` (as T008). Done on 2026-12-28 without Story 4; it runs again after T095
+- [ ] T097 Commit of Polish with a complete `THIRD-PARTY-NOTICES.md` (as T009). It runs twice: with the documents of T091 to T094 and of Story 4 before T098 and the code of Phase 7, and again after T096
 
 ---
 
 ## Phase 9: Board and exit record
 
-It needs the committed build of T097 and follows the convergence and the review of the whole branch (`cupid:review`, the mandatory hook
-after implement).
+Two parts (decided 2026-12-28). T098 to T101 need only the committed build of Stories 1 to 3 and run before or beside Phase 7. T110 and
+T102 need the second commit of T097 and follow the convergence and the review of the whole branch (`cupid:review`, the mandatory
+hook after implement).
 
-- [ ] T098 (stop) `specs/010-more-content/quickstart.md` §4 on the director board, with Story 4 the writer host on the GPU board first; copies for the rollback are kept, the archive needs its own. It waits until the board is free (FR-018, FR-024, FR-041)
+- [ ] T098 (stop) `specs/010-more-content/quickstart.md` §4, steps 1 to 3 and 5, on the director board with the build of Stories 1 to 3; copies for the rollback, `episodes/` included, are kept. It waits until the board is free. Publish from a clean checkout of the last commit before the code of Phase 7 (`git worktree add <folder> <commit>`), not from the working tree; the exit record names the commit (FR-018, FR-024, FR-041)
 - [ ] T099 (stop) SC-011, first part: `specs/010-more-content/quickstart.md` §5, one development run for each of at least 8 shows, gain by ear. It waits for the operator in the room and takes as long as the episodes; it can be spread over several days. It starts after the first daily fetch of the new feeds; a show joins the turn when its run has played (FR-002, FR-009, FR-010, FR-014)
 - [ ] T100 (stop) SC-012: `specs/010-more-content/quickstart.md` §6, steps 1 and 2: 3 scheduled programmes in a row, and the stock after one of them. It waits for 3 days with no other change on the board (FR-003, FR-005, FR-023)
 - [ ] T101 (stop) SC-011, the rest: `specs/010-more-content/quickstart.md` §6, steps 3 to 5: replay with 0 requests, the limit in 3 of 3 runs, 1,000 hours. It waits for T100 and for enough aired bytes (step 4) (FR-018, FR-020 to FR-022)
-- [ ] T102 [US4] (stop) SC-015: `specs/010-more-content/quickstart.md` §6, step 6. It waits for a day with few English items. Dropped with Phase 7 (FR-034, FR-036)
-- [ ] T103 SC-017, exit record `docs/experiments/<UTC date>-m9-exit.md` in its 3 parts: the redacted results of T011, T012, T091, T070, T095 and T098 to T102; the carried topics (slug, severity, reason); the process table (sessions against the plan of 6, range 4–9; late-task share; escaped defects). Also the M9 column of `docs/process-improvements.md` (FR-045)
+- [ ] T110 [US4] (stop) `specs/010-more-content/quickstart.md` §4 with step 4: the writer host of the GPU board, the NPU server and the second instance of the writer host, then the director. After T097, not within the 3 days of T100 (FR-024, FR-037, FR-042)
+- [ ] T102 [US4] (stop) SC-015: `specs/010-more-content/quickstart.md` §6, step 6. It waits for a day with few English items (FR-034, FR-036)
+- [ ] T103 SC-017, exit record `docs/experiments/<UTC date>-m9-exit.md` in its 3 parts: the redacted results of T011, T012, T091, T070 with its accepted error rate, T086, T095, T098 to T102, T107 and T110; the carried topics (slug, severity, reason); the process table (sessions against the plan of 6, range 4–9; late-task share; escaped defects). Also the M9 column of `docs/process-improvements.md`. Also `docs/ideas/lab-radio.md` §8 and §9.2 (the results of the Content gate, version and changelog) and the status in `README.md` (FR-045)
 - [ ] T104 Delivery gate, review gate and commit of `docs/experiments/<UTC date>-m9-exit.md` (as T007 to T009)
 
 ---
@@ -285,7 +295,7 @@ after implement).
 | FR-021 (replay counts as airing) | T039, T044, T101 |
 | FR-022 ("Repeat") | T001, T002, T039, T044, T101 |
 | FR-023 (stock) | T036, T040, T042, T045, T100 |
-| FR-024 (`status`) | T041, T046, T056, T063, T098 |
+| FR-024 (`status`) | T041, T046, T056, T063, T077, T085, T098, T110 |
 | FR-025 (archive not served) | T041 |
 | FR-026 (feeds on one host) | T050, T057, T059, T062 |
 | FR-027 (requests of a day) | T054, T062 |
@@ -293,20 +303,20 @@ after implement).
 | FR-029 (robots.txt 403) | T050, T052, T053, T058, T059 |
 | FR-030 (moved programme time) | T051, T060 |
 | FR-031 (M8 fetch state) | T055, T057 |
-| FR-032 (entry gate) | T012, T067, T069, T070, T086, T091 |
+| FR-032 (entry gate) | T012, T067, T069, T070, T086, T091, T107, T109 |
 | FR-033 (Japanese feed, wire copy) | T067, T076, T084 |
 | FR-034 (place in the bulletin) | T076, T077, T084, T085, T102 |
 | FR-035 (same story) | T076, T084 |
 | FR-036 (phrase) | T077, T085, T102 |
-| FR-037 (answer by schema) | T068, T071, T072, T079, T080 |
+| FR-037 (two translations) | T068, T071, T072, T077, T079, T080, T085, T086, T105, T106, T107, T110 |
 | FR-038 (gate rules) | T071, T073, T074, T075, T079, T081, T083, T086 |
-| FR-039 (name table) | T074, T082 |
+| FR-039 (name table) | T074, T082, T083 |
 | FR-040 (evaluation set) | T078, T085 |
 | FR-041 (old records) | T001, T022, T055, T098 |
-| FR-042 (settings stop start-up) | T013, T023, T036, T042, T054, T093 |
+| FR-042 (settings stop start-up) | T013, T023, T036, T042, T054, T072, T077, T080, T085, T093, T108, T110 |
 | FR-043 (log of the choice) | T016, T028, T039, T044 |
 | FR-044 (hand-written test data) | T006, T078, T095 |
-| FR-045 (documents) | T032, T087, T091, T092, T093, T094, T103 |
+| FR-045 (documents) | T032, T091, T092, T093, T094, T087, T103, T108, T109 |
 
 ### Success criteria
 
@@ -325,10 +335,10 @@ after implement).
 | SC-011 (content gate) | T099: shows; T091 and T101: hours; T101: replay, limit |
 | SC-012 (three days) | T100 |
 | SC-013 (Japanese headlines gate) | T070 |
-| SC-014 (Story 4 rules) | T078: the set; T076: bulletin 3–5, 7; T077: bulletin 1, 2, 6; T082: review of the rows |
+| SC-014 (Story 4 rules) | T078: the set; T086: the 60 recorded answers; T076: bulletin 3–5, 7; T077: bulletin 1, 2, 6; T082: review of the rows |
 | SC-015 (Story 4 on the board) | T102 |
 | SC-016 (earlier tests) | T095 |
-| SC-017 (documents, exit record) | T092: 1; T091: 2; T093: 2; T094: 1; T103: 3 |
+| SC-017 (documents, exit record) | T092: 1; T091: 2; T093: 2; T094: 1; T103: 3; T087 and T108 add Story 4 |
 | SC-018 (operation) | T041: 1, 2, 3, 8; T016 and T039: 4; T014: 5, 6; T021: 7 |
 
 ### Tests with no counted case (rows of plan.md, in order)
@@ -337,6 +347,10 @@ after implement).
 |---|---|
 | both downloads hang | T016, T017 |
 | 石川 and "Ishikawa Prefecture" | T074 |
+| the encoder | T105 |
+| the role, the tokenizer file, `LabRadio:Translator:BaseUrl` | T072, T077 |
+| the first instance or its model server down | T077 |
+| one model file in both replies | T077 |
 | a failed play of a development run; an episode that failed twice | T004, T015, T039, T037, T040 |
 | a lasting show with no played episode | T004, T015, T040 |
 | each unread number word | T075 |
@@ -368,8 +382,12 @@ after implement).
 - Phase 4 after T035: T042 → T043 → T044 → T045 → T046. T043 is one change: a build that keeps the start-up sweep deletes the archive.
 - Phase 5 after T049: T057 and T058 → T059 → T060; T061 after T059; T062 after T061; T063 after T057.
 - Phase 6 after T012, beside Phases 3 to 5: T067 → T068 → T069 → T070.
-- Phase 7 after T066 and a pass of T070: T079 first; T080, T081, T082 side by side; T083 after T081 and T082; T084 → T085 → T086.
-- Phase 8 after T066, or T090 when Phase 7 runs. T091 can start after T066 and must end before T097. Phase 9 after T097.
+- Phase 7 after T066 and T070: T109 → T107 before any code (the director board part before T106); then the tests, T077 after T075; T079; then two lines side by side,
+  T106 → T080 (writer host) and T081 → T082 → T083 → T084 (director); T085 after T080 and T084; T086 after T080 and T085; T087 and T108 after
+  T086; then T088 → T089 → T090.
+- Phase 8 after T090; T092, T093 and T094 ran before Phase 7. T091 can start after T066 and must end before T097. Phase 9: T098 → T099 → T100 → T101
+  after T066 and the commit of the deploy documents, beside Phase 7; the director board part of T107 after T098, outside the 3 days of T100;
+  T110 → T102 after T097 and T100; then T103 → T104.
 - User Stories 2 and 3 use the settings and the choice of User Story 1. User Story 3 does not need User Story 2, but they share files, so they run
   one after the other.
 - All tests are one assembly: a test compiles when the types of the others exist. Workers side by side join before the red run is
@@ -381,10 +399,10 @@ after implement).
 - US1: T013 (settings), T014 (store), T015 (choice); then T016, T017, T019; then T018, T020, T021; T022 when one is free.
 - US2: T037 (archive), T040 (stock), T041 (status); then T036, T038, T039.
 - US3: T050 (feeds), T052 (audio hosts), T054 (settings); then T053, T055, T056.
-- US4: T071, T072, T073; then T074, T075, T076; then T077; code T080, T081, T082. Polish: T092, T093, T094.
+- US4: T071, T072, T105; then T073, T074, T075; then T076, T077; code T106 → T080 beside T081 → T082. Polish: T092, T093, T094.
 
 ## Implementation Strategy
 
 MVP: Phases 1 to 3, a different show each day. Each phase is a commit of its own with a green gate, and a stop after each story is
-useful. The operator's checks (T011, T012) and the gate of Phase 6 start early, because they decide which shows play and whether
-Phase 7 exists. Nothing goes to a board before Phase 9. A cut of scope is decided separately; the first one is User Story 4.
+useful. The operator's checks (T011, T012) and the gate of Phase 6 start early, because they decide which shows play and what
+Phase 7 builds. A board gets a build only by T098 and T110; temporary measurements under the board rules (T068, T070, T107) are allowed. A cut of scope is decided separately; the first one is User Story 4.

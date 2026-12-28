@@ -6,18 +6,19 @@
 
 **Status**: Draft
 
-**Milestone**: M9 (more content): structured output and evaluation, both in User Story 4; no MAF concept if that story
-is dropped (listener feature)
+**Milestone**: M9 (more content): evaluation, in User Story 4; Stories 1 to 3 are a listener feature. Structured output,
+planned for the same story, has no place in it: the measured prompts give plain text
 
-**Gates touched**: Show check, M9 entry and before each later show; Japanese headlines, M9 part 4 entry; Content, M9
-exit (all lab-radio §9.2, all open). The cases of K2, K4, K5 and K6 keep passing.
+**Gates touched**: Show check, M9 entry (passed 2026-12-28) and before each later show; Japanese headlines, M9 part 4 entry
+(missed; error rate accepted, decided 2026-12-28, [gate record](../../docs/experiments/2026-12-28-m9-japanese-headlines.md));
+Content, M9 exit (open); all lab-radio §9.2. The cases of K2, K4, K5 and K6 keep passing.
 
 **Input**: User description: "M9 (more content), feature 010: the daily programme plays episodes from many podcast
 shows, new and archived, and as an optional last part restates Japanese headlines in English. Source:
 docs/ideas/lab-radio.md 3.0.0, sections 3.2, 3.7, 8 (M9 row and parts), 9.2 (M9 gates) and 12 (M9 specification
 topics). One user story per M9 part, in that order. M10 is out of scope: one programme a day stays."
 
-Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio") 3.0.3, §3.2
+Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio") 3.3.0, §3.2
 ("Podcasts", "Fetch etiquette"), §3.5 ("As-run log"), §3.7, §8 (M9 row and parts), §9.2, §11 and §12. Research:
 [docs/research/lab-radio-research.md](../../docs/research/lab-radio-research.md) §3.3, §4.4, §8.3, §8.6 and §9.11. M9
 builds on the specifications of M0 ([001](../001-skeleton-speech-agent/spec.md)) to M8
@@ -38,7 +39,7 @@ written by a model; a MAF version change; suspected defects other than the two t
 - Q: Does NHK take turns with the other shows? → A: no; it is the reserve: it plays when no other show has an episode
   that has not aired and can play, and before any replay. The same holds for every dated show.
 - Q: Which names may the name table hold? → A: places and organisations only, no persons; an item that names a person is
-  dropped, except as the entry on surnames below says.
+  dropped, except as the entry on surnames below says (the second half is replaced on 2026-12-28).
 - Q: What comes first when The Mainichi has no usable English item: its Japanese headlines alone, or nippon.com? → A:
   nippon.com, then the last good bulletin, as before; items from Japanese never form a bulletin alone.
 - Q: How far back does the same-story rule look? → A: the present bulletin and the English items that aired in the
@@ -54,7 +55,21 @@ written by a model; a MAF version change; suspected defects other than the two t
   two scheduled programmes the episode is not chosen again.
 - Q: What keeps a new show off the air until one of its episodes has played on the board? → A: code, from the as-run log;
   a development run counts.
-- Q: What does the gate do with a number word that it cannot read, for example "half" or "dozens"? → A: it drops the item.
+- Q: What does the gate do with a number word that it cannot read, for example "half" or "dozens"? → A: it drops the item
+  (from 2026-12-28: it fails that translation, FR-038).
+
+### Session 2026-12-28
+
+- Q: The Japanese headlines missed their gate: does M9 keep the story? → A: yes, in the form that was measured: two
+  translation models, code checks on both texts, and a name airs when the table has it or both models write it the same way,
+  so a person's name can air too. The gate stays missed; the error rate is accepted: 10 of 36 aired texts wrong (28 %).
+- Q: What follows from the error rate? → A: research on a better local translation model stays open, outside the exit of M9
+  (lab-radio §12). The 60 headlines with their marks are the benchmark, and 28 % is the number to beat. Frontier models are
+  compared on the same headlines as a measurement only; the product calls no cloud model.
+- Q: Where does each translation model run? → A: CAT-Translate 3.3B on the NPU of the director board, Gemma 4 E4B on the GPU board as before.
+  The writer host runs on both boards, each instance with its own model; the director asks both.
+- Q: Do the terms of the Japanese feed allow the use? → A: yes, for private use (digital terms read by hand, research §8.1). The radio stays
+  private listening only.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -149,28 +164,29 @@ robots.txt answers; read the request log and the fetch state.
 
 ### User Story 4 - Japanese headlines in English (Priority: P4, optional)
 
-The bulletin gains items that so far exist only in Japanese: the writer reads a Japanese headline and writes one or two
-English sentences, and code checks names and numbers before air. The story starts only after its gate passes and is
-dropped if the gate fails. It needs User Story 3, because both feeds of The Mainichi are on one host.
+The bulletin gains items that so far exist only in Japanese: two models translate a Japanese headline, code checks both
+texts for names, numbers and institutions, and one text airs or none. The gate was missed; error rate accepted, decided
+2026-12-28 ([gate record](../../docs/experiments/2026-12-28-m9-japanese-headlines.md)): about 3 of 10 aired texts say
+something wrong. The story needs User Story 3, because both feeds of The Mainichi are on one host.
 
-**Why this priority**: it is the only story with a MAF concept, but also the only one that a gate can stop, and the
-first contingency cut (lab-radio §8, "Budget of the expansion").
+**Why this priority**: it is the only story with a MAF concept (evaluation), but also the only one with a known error rate, and
+the first contingency cut (lab-radio §8, "Budget of the expansion").
 
-**Independent Test**: run the evaluation set of hand-written headlines through recorded answers and the gate rules; then
+**Independent Test**: run the evaluation set of hand-written headlines through recorded answers and the code checks; then
 prepare a bulletin from hand-written English and Japanese feeds with a fake writer.
 
 **Acceptance Scenarios**:
 
 1. **Given** fewer English items than the bulletin takes, **When** it is built, **Then** headlines from Japanese follow
    the English items, after a phrase that says where they come from and that a model translated them.
-2. **Given** an answer with a name that the name table does not map from the headline, **When** the gate checks it,
-   **Then** the item is dropped.
-3. **Given** a headline with 1億2000万円, **When** the answer says "120 million yen", **Then** the number passes; "12
-   million yen" is dropped.
+2. **Given** two translations that write a name differently and a name table without it, **When** code checks them,
+   **Then** neither text with its name airs; a name that both write the same way passes.
+3. **Given** a headline with 1億2000万円, **When** a translation says "120 million yen", **Then** the number passes; "12
+   million yen" fails that text.
 4. **Given** a headline that shares a mapped name or a number with an English item of the bulletin or of the last 48
    hours, **When** the items are selected, **Then** it is left out as possibly the same story.
-5. **Given** the gate of this story failed, **When** M9 ends, **Then** no code of this story is in the product and
-   Stories 1 to 3 are complete.
+5. **Given** a first translation that fails a check, **When** the second one passes, **Then** the second one airs; when
+   both fail, the item is dropped.
 
 ### Edge Cases
 
@@ -198,12 +214,13 @@ prepare a bulletin from hand-written English and Japanese feeds with a fake writ
   the show join the turn (FR-002).
 - A new show whose episode has not played yet: its feed is fetched, but it is passed over and gets no stock; the log says
   so each day.
-- A written form that stands for two places or organisations: it gets no row in the name table, so an item that needs it
-  is dropped.
-- A headline names a person: an item whose English text has the name is dropped, unless the name is also a place name of
-  the table (for example 石川 or 福島); one that names only the office can pass.
-- The Japanese answer is not valid against the schema, has Japanese characters, or is empty: the item is dropped, no
-  retry.
+- A written form that stands for two places or organisations: it gets no row in the name table, so its name airs only when
+  both models write it the same way.
+- A headline names a person: the name passes when both models write it the same way. A reading that both get wrong passes
+  too (accepted, SC-013).
+- One of the two models gives no text: the item is dropped, whatever the other one says. No retry.
+- One of the two writer hosts or its model server is down, or a writer host is older than Story 4: the items from Japanese drop, the
+  English bulletin airs, and `status` shows it.
 - Every English item is dropped by the gate: the items from Japanese do not air, and the news takes its fallback.
 - The host of The Mainichi is stopped: both feeds are out, and nippon.com or the last good bulletin takes over (M3).
 
@@ -304,20 +321,21 @@ Hosts (User Story 3):
   serves a configured feed never counts as such. A 451 for robots.txt, and a 403 or 451 for the audio itself, MUST
   stop that host (lab-radio §3.2). A stopped audio host MUST NOT stop the feed or the other hosts of the show.
 - **FR-030**: When the programme time moves, the feed of a show MUST still be fetched on that day when no request for
-  the day was made and the etiquette allows it (carried item `slot-change-skips-podcast`). When a hold of its host from an
-  earlier day blocks the fetch of the day, the feed MUST be fetched once after the hold, if that is before the
-  preparation start (lab-radio 3.0.2 §3.2).
+  the day was made and the etiquette allows it (carried item `slot-change-skips-podcast`). When a hold of its host, also one
+  that another feed of the host got on the same day, blocks the fetch of the day, the feed MUST be fetched once after the
+  hold, if that is before the preparation start (lab-radio 3.1.0 §3.2).
 - **FR-031**: The fetch state of the M8 build MUST be read with its stops, waits, counts and validators.
 
 Japanese headlines (User Story 4):
 
-- **FR-032**: The story MUST start only after its gate passed: the terms of the feed read and recorded; then 20 own
-  headlines, fetched by the radio's fetch tool, none used while the prompt was written, through the frozen prompt on the
-  GPU board's writer and the finished gate rules, counted per item on a review sheet in the state root, never committed.
-  Before the freeze at least 20 development headlines MUST run; fewer than 16 of 20 (80 %) passing MUST go to a decision.
-  A failed gate drops the story, and the exit record says so.
+- **FR-032**: The story MUST start only after the terms of the feed were read and recorded and the frozen setup ran once on
+  headlines that were not used before (SC-013). The gate was missed; error rate accepted, decided 2026-12-28. The gate record
+  and the exit record MUST state the rate, and no headline may be in a tracked file. A change of a model, a prompt, a rule or a
+  word list MUST run on the 60 headlines of the gate record again, with the wrong texts counted, before it airs.
 - **FR-033**: The source MUST be the Japanese feed of The Mainichi, titles only, on its own interval under the shared
-  cap. Wire copy MUST be dropped by a list of agency names in Japanese, as a data file.
+  cap. The feed marks no wire copy, so only items of allowed sections MUST be used: politics, society, accidents and other,
+  and sport, read from the item's link, as a data file. An item with no section in its link is left out. A section MUST be
+  allowed only after a check by hand of its articles found no agency credit.
 - **FR-034**: The items from Japanese MUST follow the English items of The Mainichi, inside the present limits of
   number and time. They MUST NOT air without at least one English item of The Mainichi that passed the gate, so they
   never form a bulletin alone and never join a nippon.com bulletin. The choice of the feed and the news fallback stay
@@ -327,18 +345,30 @@ Japanese headlines (User Story 4):
   48 hours.
 - **FR-036**: Before the first item from Japanese the fixed phrase "From Japanese headlines of The Mainichi,
   translated by a language model." MUST air. It counts in the time limit. Without it these items MUST NOT air.
-- **FR-037**: The writer MUST answer by a schema: the English text, and each name in it with its Japanese form. The
-  writer host owns the second prompt, frozen by hash, and the call; the director keeps the gate.
-- **FR-038**: The gate MUST drop an item when: the answer is not valid; the text is empty or has Japanese characters; a
-  name candidate of the present names rule is neither on the stop list nor mapped by the name table from a form in the
-  headline; or a number of the text is not in the headline by value (Arabic and full-width digits, kanji numerals, 万, 億
-  and 兆, clock times); or the text has a number word that the number rule cannot read: "half", "twice", "dozens",
-  "hundreds", "thousands", "millions", "billions", "trillions", "noon" or "midnight". The rule for shared words does not
-  apply. A dropped item is never rewritten or retried.
+- **FR-037**: Two local models MUST translate each headline apart from each other: CAT-Translate 3.3B (first) and the writer
+  model, Gemma 4 E4B (second). Each has its own plain-text prompt, frozen by hash, and runs at temperature 0 with the prompt
+  cache off; the first one gets the token ids of its original tokenizer. The first runs on the NPU of the director board, the second on the
+  GPU board, each behind its own instance of the writer host, which owns prompt and call and returns one text with its model file and
+  prompt hash. The director asks the first, then the second, which it does not ask when the first gave no text; it keeps the
+  checks and the choice; `status` MUST show the state of the added instance and
+  of its model server. No model judges a text, and no cloud model is called.
+- **FR-038**: Both texts MUST be there, else the item is dropped; an answer that ends at the token cap counts as no text. The first text MUST air when it passes the checks, else
+  the second when it passes, else none. A text passes when:
+  - it has no Japanese character; Japanese punctuation and full-width forms count as such;
+  - each number of it is in the headline by value (Arabic and full-width digits, kanji numerals, 万, 億 and 兆, clock times, a
+    two-digit year such as 27年 as 27 and as 2027), and it has no number word that the number rule cannot read: "half", "twice", "dozens",
+    "hundreds", "thousands", "millions", "billions", "trillions", "noon" or "midnight";
+  - each name candidate of the present names rule is an English name of the table whose Japanese form is in the headline, or is
+    in the other text, there also split or joined, or is on the list of common English words;
+  - both texts name the same kinds of institution (for example school, hospital, court, shrine).
+
+  A number of the headline that the text leaves out does not fail it. The rule for shared words does not apply. No check
+  compares the meaning of the two texts. A dropped item is never rewritten or retried.
 - **FR-039**: The name table MUST be a data file that grows by commit only. It holds places and organisations; no row is
   added for a person. It has one English form for each Japanese form, and no form with two common readings or that stands
   for two places or organisations. A place name that is also a common surname (for example 石川 or 福島) gets a row, with
-  the name alone as its English form ("Ishikawa"), so an item about a person with that name can pass.
+  the name alone as its English form ("Ishikawa"). The lists of common words, institution words, counters and exceptions are
+  data files too.
 - **FR-040**: An evaluation set of at least 30 hand-written headlines, each with its expected verdict and rule, MUST
   run in the tests on recorded answers, with no live model.
 
@@ -366,7 +396,7 @@ For all stories:
 - **SegmentResult, RunningOrder, AsRunEntry** (M1, extended): the feed id of an episode; the replay mark in the first
   two.
 - **Name table** (new, Story 4): Japanese form and English form of a place or an organisation.
-- **Headline answer** (new, Story 4): English text; names with their Japanese form.
+- **Translation pair** (new, Story 4): two English texts of one headline, each with its model file and prompt hash.
 
 ## Success Criteria *(mandatory)*
 
@@ -418,13 +448,15 @@ For all stories:
   least 1,000 hours together; the archive stays within its limit in 3 of 3 runs that would pass it.
 - **SC-012**: pass (board): 3 scheduled programmes in a row each play an episode, each of another show, and every entry
   ends before the hard out: 3 of 3; at most 20 requests to any host on each of these days.
-- **SC-013**: pass (Japanese headlines gate, Story 4 entry): at least 14 of 20 pass the gate rules; 0 passing items
-  with a claim, a name or a number that is not in the headline; 20 of 20 calls within 20 s. A fail drops the story and
-  with it SC-014 and SC-015.
+- **SC-013** (Japanese headlines gate, Story 4 entry): at least 8 of 20 pass the checks (first form: 14 of 20), 0 of them
+  wrong. **Missed; error rate accepted, decided 2026-12-28.** The first form, one model, stopped before the freeze. The second
+  form, two models: 12 of 20 pass, 2 of them wrong; of 40 more, recorded only, 24 pass, 8 wrong. Together 10 of 36 aired texts
+  wrong (28 %).
 - **SC-014**: pass (Story 4 rules): the evaluation set gives its expected verdict and rule for every headline, with at
-  least 2 for each drop reason of FR-038 and for each number form; 7 of 7 cases of the bulletin: English and Japanese
+  least 2 for each check of FR-038 and for each number form; the 60 recorded answers of the gate give 60 of 60 equal verdicts in
+  the product; 7 of 7 cases of the bulletin: English and Japanese
   items; no English item left (0 items from Japanese, the present fallback); the same story in the bulletin; the same
-  story aired 47 hours ago (left out) and 49 hours ago (not left out); the phrase missing; wire copy;
+  story aired 47 hours ago (left out) and 49 hours ago (not left out); the phrase missing; an item of a section that is not allowed;
   0 rows of the name table that break FR-039, by a review of every row.
 - **SC-015**: pass (Story 4 on the board): 1 bulletin with at least 1 item from Japanese and its phrase.
 - **SC-016**: pass: the tests of M0 to M8 pass with no changed expectation except those that the plan lists, and
@@ -464,9 +496,14 @@ Facts and limits:
 - 1,000 hours need the three large English shows of research §4.4 (Japan Eats!, Sumo Kaboom, New Books in Japanese
   Studies: 1,071 hours together); if one fails its check, others must make up for it. Shows that wait for FR-029 need
   their own show check and terms reading.
-- Not verified: whether the audio hosts of the first shows stay the same from episode to episode (show check); whether
-  the Japanese feed of The Mainichi marks wire copy (Story 4 gate); whether the model server of the GPU board accepts
-  a schema with this model (Story 4, before the gate).
+- Not verified: whether the audio hosts of the first shows stay the same from episode to episode (show check).
+- About 3 of 10 aired items from Japanese say something wrong (SC-013). The checks compare the two texts, so an error that both
+  models make, or one that is no name, number or institution, airs. The phrase of FR-036 tells the listener that a model translated
+  them. The marks are those of one reader, a language model.
+- A better local translation model is an open topic (lab-radio §12), not part of the exit of M9.
+- The terms of the Japanese feed, those of the digital service included, allow private use (read by hand 2026-12-28, research §8.1).
+- Wire copy in an allowed section of the Japanese feed is not noticed: the check of 2026-12-28 read 8 articles, 0 with an agency
+  credit, 5 with a named staff writer (FR-033).
 - A long episode makes a long programme; only the hard out limits it.
 - The show check is work of the operator with a check tool that applies the fetch etiquette; the tool is not part of the
   product.

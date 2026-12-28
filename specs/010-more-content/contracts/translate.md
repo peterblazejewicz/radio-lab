@@ -1,64 +1,106 @@
 # Contract: Japanese headlines (Story 4)
 
-Built only after the gate passed (research.md R17). Adds to
-[write.md](../../007-writer-across-boards/contracts/write.md); every rule there stays for `write`.
+Adds to [write.md](../../007-writer-across-boards/contracts/write.md); every rule there stays for `write`. The setup is the one of
+the [gate record](../../../docs/experiments/2026-12-28-m9-japanese-headlines.md) (missed; error rate accepted, decided 2026-12-28).
+
+## Two instances of the writer host
+
+One executable, installed twice; each instance has one model (contracts/configuration.md, "Writer host: roles"). Placement: decided
+2026-12-28.
+
+| | First | Second |
+|---|---|---|
+| Runs on | director board, loopback only | GPU board, as since M6 |
+| Role | `translator` | `writer` |
+| Ops | `translate`; `write` gets `unsupported_op` | `write`, `translate` |
+| Model | CAT-Translate 3.3B, 4-bit GGUF, a llama-server of its own on the NPU, on loopback | Gemma 4 E4B, the writer model on the present llama-server |
+| Route | `/completion`, the prompt as token ids | `/v1/chat/completions`, system and user message |
+| Request | temperature 0, `n_predict` 200, `cache_prompt` false, stop `</s>` | temperature 0, seed 42, output cap 128 |
+| Prompt cache | off in the request | off with the server flag `--no-cache-prompt` |
+| Text | trimmed; empty when `stop_type` is `limit` | trimmed; empty when `finish_reason` is not `stop` or the reply has reasoning |
+
+`n_predict` and the output cap are `LabRadio:Model:MaxOutputTokens` of the instance. An answer that ends at the cap is cut and
+counts as empty for both models (decided 2026-12-28). The longest measured answer of the first model has 56 tokens; at its speed on the
+NPU the 7 s limit of a call ends an answer after about 100 tokens, before the cap.
 
 ## Op `translate`, version 1, on `POST /writer/message:send`
 
 ```json
 {"op":"translate","version":1,"idempotency_key":"translate:<sha256 of the title>:<32 hex>",
- "payload":{"title":"<headline>","names":[{"japanese":"<form in the headline>","english":"<form of the table>"}],"allow_recorded":false}}
+ "payload":{"title":"<headline>","allow_recorded":false}}
 ```
-
-| Field | Rule | Error |
-|---|---|---|
-| `title` | as `write` | `invalid_title` |
-| `names` | a list, may be empty; at most 20; both forms not empty | `invalid_envelope` |
-| `allow_recorded` | as `write` | `invalid_envelope` |
 
 ```json
-{"op":"translate","version":1,"idempotency_key":"<as sent>","result":{"text":"<English>",
- "names":[{"japanese":"…","english":"…"}],"prompt_sha256":"<64 hex>","model_file":"<file>.gguf","source":"model","recorded":true}}
+{"op":"translate","version":1,"idempotency_key":"<as sent>",
+ "result":{"text":"<English>","prompt_sha256":"<64 hex>","model_file":"<file>.gguf","source":"model","recorded":true}}
 ```
 
-Errors as `write`, and `invalid_answer` ("The model server gave an answer that does not match the schema."). The codes of
-`write` do not change. An older writer host answers `unsupported_op` under op `write`; the director accepts that reply, drops the
-item and builds the English bulletin. Update the writer host first. The agent card gets the skill `translate`.
+- Payload, result and error codes are those of `write`, so both ops use the same types. The reply holds the one text of the instance's
+  model. `text` may be empty: the model gave no text, its answer was cut, or the answer of the second model held reasoning.
+- `unsupported_op` always goes out under op `write`, also from an older writer host. The director accepts that reply, drops the item and
+  builds the English bulletin. Update both writer hosts first. The agent card of an instance names the ops of its role.
+- Each instance keeps its own corpus `writer.jsonl`, one line for each call: the key holds the prompt hash, the title and the model file.
+- The token ids come from the `tokenizer.json` of the model's publisher, never from the GGUF, whose vocabulary splits words differently
+  (research.md R12). Special tokens count in the template only: one written in a title stays text.
+- Prompts, frozen by SHA-256, plain text, no schema and no list of names:
 
-The corpus stays `writer.jsonl`; the hash in the key covers prompt and schema together.
+| Prompt | Form | SHA-256 |
+|---|---|---|
+| first model | no `[system]` and `[user]` lines: the whole file, not trimmed, is the template | `4a3d92381381b7cf54bcc64f0676543437a54f07932da772db1b9be3fccb8549` |
+| second model | `[system]` and `[user]`, as the prompt of `write` | `15efc6c253300ca916a474d0a67bfd8e01164e6deae93ac2c9a8ae9c7ce49bed` |
 
-## Prompt rules (frozen by SHA-256 before the gate run)
+The prompt loader gets the expected hash and the form from the code that names the prompt; a `[system]`/`[user]` prompt without these
+lines still stops start-up.
 
-One or two sentences; each starts with "The", "A", "An" or "In"; only the names given, any other person, place or organisation by a
-general word; offices in lower case; numbers in digits, with thousand, million, billion or trillion, and none of the unread number words below; nothing that the headline does not say; no
-Japanese; no source name.
+## Calls of the director
 
-## Gate rules, in this order
+For each item the director asks the first instance, then the second, one call at a time, each under the present limits of the writer client
+(`LabRadio:Writer:CallTimeout`, `RetryDelay`, `ItemBudget`; one retry when the host or its model server gave no answer). When the
+first one gives no text, the second is not asked: the item is dropped anyway. Two replies with the same `model_file` count as a
+writer error, because the checks need two models.
 
-| Rule | Drops when |
+Time, with the start values: a call that fails twice takes 8 + 1 + 8 = 17 s, so an item takes at most 34 s. At most 8 items are
+selected and at least 1 is English: 60 s (`HealthWait`) + 17 + 7 × 34 = 315 s of the 600 s of `NewsBudget`; 285 s stay for speech.
+At the highest measured times (3.6 s and 2.2 s, gate record sections 7 and 4) 7 items take 41 s.
+
+## Checks in the director
+
+**Choice**: the first text when it passes against the second; else the second when it passes against the first; else the item is dropped.
+The checks of one text, in this order; the first one that fails gives the rule:
+
+| Rule | Fails when |
 |---|---|
-| `invalid_answer` | the writer host replied `invalid_answer` |
-| `empty` | the text is blank |
-| `japanese_text` | the text has a Japanese character |
-| `number` | a value of the text (`NumberRule`) is not among the values of the headline (research.md R15), or the text has an unread number word |
-| `name` | a candidate (`NameRule.IsCandidate`) is not on the stop list and not a word of a mapped English name; or an entry of `names` is not a row of the table, or its forms are not in the headline and in the text |
+| `empty` | either text is blank |
+| `japanese_text` | the text has a character of U+3000–30FF, 31F0–31FF, 3400–4DBF, 4E00–9FFF, F900–FAFF, FF00–FFEF or 20000–3FFFF (wider than the check of show titles) |
+| `number` | a value of the text (`NumberRule`, its exempt "one" left out) is not among the values of the same kind in the headline (research.md R15; 27年 gives 27 and 2027), or the text has an unread number word |
+| `name` | a part of the text that `NameRule` takes as a name is not in the other text, not in the English name of a table row whose Japanese form is in the headline, not a common word, and not a split or joined form of words of the other text |
+| `institution` | one of the two texts names a kind of institution that the other does not |
 
-Unread number words, whole words in any case: half, twice, dozens, hundreds, thousands, millions, billions, trillions, noon,
-midnight. They drop the item also when the headline has the same value.
+- Unread number words, whole words in any case: half, twice, dozens, hundreds, thousands, millions, billions, trillions, noon,
+  midnight. They fail the text also when the headline has the same value.
+- A number of the headline that is missing in the text does not fail it.
+- Table rows of a headline: after NFKC, longest form first, no overlap; a form that starts or ends in katakana or Latin letters counts
+  only where the headline does not go on in the same script (インド is not in インドア).
+- Each item writes one `GateResult`: a pass, or the rule and token of the first text; `overlap_score` is 0. A writer error drops the item
+  with no gate row, as today. `RuleDrops` in `status` gets the two new rules `japanese_text` and `institution`.
 
-Each rule writes one `GateResult`. Any other writer error drops the item with no gate row, as today. `RuleDrops` in `status`
-gets the two new rules.
+## Data files (director, changed by commit only)
 
-## Data files (director, embedded, changed by commit only)
-
-| File | Form | Start-up check |
+| File | Content | Start-up check |
 |---|---|---|
 | `Gate/Data/japanese-names.txt` | `<Japanese> = <English>`, `#` for comments | unique Japanese form; both sides not empty |
-| `Source/Data/wire-credits-ja.txt` | one agency name on a line | not empty |
+| `Gate/Data/institution-words.txt` | the words of each kind of institution | not empty |
+| `Gate/Data/number-counters.txt`, `Gate/Data/number-exceptions.txt` | counters after a kanji numeral; words with a numeral that is no number | not empty |
+| `Gate/Data/unread-number-words.txt` | the unread number words above | not empty |
+| `Gate/Data/common-words.txt` | common English words and titles of persons; the words are SCOWL data | not empty |
+| `Source/Data/japanese-sections.txt` | one allowed section code of an item link on a line, three digits | not empty; unique |
 
-Rows of the name table: places and organisations; no row is added for a person. No form with two common readings, none that stands
-for two places or organisations. A place name that is also a common surname has a row with the bare name: 石川 = Ishikawa; 石川県 =
-Ishikawa Prefecture is a row of its own. A review of every row checks this (SC-014).
+- The bytes are those of the freeze (gate record, section 5). A change follows FR-032: the 60 headlines run again.
+- `common-words.txt` holds third-party data (AGENTS.md L.6): a separate file beside the build output, never compiled in; its notices in
+  `LICENSES/LicenseRef-SCOWL.txt`, without contact details, `REUSE.toml` names no person (AGENTS.md 6.2); the changes in a README beside it.
+- Rows of the name table: places and organisations; no row is added for a person. No form with two common readings, none that stands
+  for two places or organisations. A place name that is also a common surname has a row with the bare name: 石川 = Ishikawa; 石川県 =
+  Ishikawa Prefecture is a row of its own. A review of every row checks this (SC-014).
 
 ## Bulletin
 

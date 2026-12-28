@@ -29,9 +29,15 @@ Pass for M9: at least 4 shows at the start of M9, at least 8 at the exit.
 
 ## 3. Japanese headlines gate (SC-013; before any code of Story 4)
 
-1. Read the terms of the Japanese feed; record them with the date. A term that forbids the use ends the story.
-2. Look at the titles of one fetch: do they mark wire copy? If not, the gate stops for a decision (research.md R16).
-3. Probe the model server: a prompt that does not mention JSON, with the schema. Pass: 5 of 5 answers match the schema.
+**Run on 2026-12-28: missed; error rate accepted, decided 2026-12-28** ([gate record](../../docs/experiments/2026-12-28-m9-japanese-headlines.md)).
+Steps 3 to 6 are those of the first form, one model with a schema. The second form, which the product follows, is in the gate
+record, sections 2 to 5.
+
+1. Read the terms of the Japanese feed; record them with the date. A term that forbids the use ends the story. Done: private use is
+   allowed (2026-12-28, research document §8.1).
+2. Look at one fetch: do titles or fields mark wire copy? They do not (2026-12-28): only the allowed sections are used (research.md R16).
+3. Probe the model server: a prompt with the line "Answer with a JSON object.", with the schema. Pass: 5 of 5 answers match the
+   schema, 0 with thinking (research.md R12).
 4. Write prompt, name table and gate rules in the spike on at least 20 development headlines. Count passes, and drops for each rule
    and each word. **Stop point:** fewer than 16 of 20 (80 %) goes to a decision before the freeze (research.md R14). Then freeze prompt,
    schema, table and rules by SHA-256; nothing of them changes after that.
@@ -41,16 +47,37 @@ Pass for M9: at least 4 shows at the start of M9, at least 8 at the exit.
    calls within 20 s.
 6. Write the gate record under `docs/experiments/` with counts and hashes, without a headline.
 
-A miss drops the story: no code, SC-014 and SC-015 fall away, the exit record says so.
+Speed and verdicts of the first model on the NPU are measured (gate record, sections 6 and 7) and need no new run. Before any code of
+Story 4 (T107), as temporary measurements outside a preparation and a programme; a miss goes to a decision:
+
+- **`write` without the prompt cache**, GPU board. Restart the model server with `--no-cache-prompt`, send 10 `write` calls with different
+  titles through the present writer host, put the old command back. Pass: 10 of 10 calls within `LabRadio:Model:CallTimeout` (7 s).
+- **NPU server on the director board**, with the services of the radio running. Start it on loopback, send the 60 headlines one after the
+  other, stop it with SIGTERM. After the update of §4 for Stories 1 to 3, not within the 3 days of §6. Pass: 60 of 60 calls within 7 s; at least 0.5 GB of memory available at every reading; 0 processes ended
+  for lack of memory. Note the median and the highest seconds a headline and the seconds from SIGTERM to the end.
+
+After the code: **recorded answers** (T086, SC-014), 60 of 60 verdicts equal in the product.
 
 ## 4. Director board: update
 
 1. Check the free space of the state root against `LabRadio__Archive__MaxBytes`. Keep a copy of the installed build, the
-   environment file and the state root without `episodes/`.
+   environment file and the state root.
 2. Add the new keys and the shows to the environment file, `Kind` of the NHK entry included. Copy the build and start it. Pass:
    the unit is active; `status` answers with schema version 4, the archive and each show. A new show stays off the air until §5.
 3. Pass: the last airing of the NHK show is that of the as-run log before the update.
-4. With Story 4: update the writer host first, then the director.
+4. With Story 4, a later update of its own, not within the 3 days of §6 step 1; before the director:
+   1. GPU board: `--no-cache-prompt` on the model server; `LabRadio__Model__Role=writer`; the new writer host.
+   2. Director board: the NPU server, then the second instance of the writer host with its environment file (role `translator`, the
+      tokenizer file, loopback only).
+   3. The NPU server is only ever stopped with SIGTERM: a killed one can block the NPU until the board restarts. Its unit has
+      `KillSignal=SIGTERM`, `SendSIGKILL=no`, `KillMode=control-group`, `TimeoutStopSec=60` (at least 3 times the time that T107 noted), no
+      watchdog and no action that restarts the board; `Restart=on-failure` with a start limit. It runs as a user of its own in the group that owns the NPU device nodes.
+   4. Director: keep a copy of the installed build of Stories 1 to 3 and its environment file, and of the build and environment file
+      of the writer host of the GPU board. Add the `news_japanese` entry and `LabRadio__Translator__BaseUrl`, copy the build, start it.
+   5. Pass: stop and start the NPU server once; it ends within the stop timeout and its health route answers again. `status` shows
+      `translator` and `translator_model_server` `ready`; with the server stopped, `translator_model_server` is `unreachable` and the
+      English bulletin airs in a development run. `status` answers with schema version 5. During one
+      development run with items from Japanese: at least 0.5 GB of memory available at every reading, 0 processes ended for lack of memory.
 5. Write the change to the board's change log.
 
 ## 5. Each show once (SC-011, first part)
@@ -86,6 +113,8 @@ table (sessions against the plan of 6, range 4–9; late-task share; escaped def
 
 ## 8. Rollback
 
-Stop the director. Put back the M8 build **and** its environment file: that build refuses a second podcast entry. The state root
+Story 4 alone: stop the director, put back the build of Stories 1 to 3 and its environment file, start it; then disable the second
+instance of the writer host and the NPU server (SIGTERM). The updated writer host of the GPU board can stay. All of M9: stop the director. Put back the M8 build **and** its environment file: that build refuses a second podcast entry. The state root
 stays: the M8 build reads every file. It deletes the archive at its start, because its clean-up keeps one episode file; keep a copy
-of `episodes/` first when the archive must survive. A removed episode is not requested again.
+of `episodes/` first when the archive must survive. A removed episode is not requested again. With Story 4: disable the second
+instance of the writer host and the NPU server (SIGTERM); the updated writer host of the GPU board can stay.

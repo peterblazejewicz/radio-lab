@@ -46,6 +46,31 @@ At most one entry, on the host of the first news feed. Required: `Id`, `Url`, `S
 other key of the entry must be absent. Start: `MaxItemAge` 1.00:00:00, `Interval` 04:00:00. Without the entry the
 director builds the bulletin as before.
 
+## Director: the first translation model (Story 4)
+
+| Key | Rules | Value |
+|---|---|---|
+| `LabRadio:Translator:BaseUrl` (new) | as `LabRadio:Writer:BaseUrl`; required with a `news_japanese` entry, else it must be absent | the writer host of role `translator`, on loopback |
+
+The other limits are those of `LabRadio:Writer:*`, the control token is `LabRadio:ControlToken` as for the other host. The preparation
+does not wait for this host: without it only the items from Japanese are missing, and `status` shows it (contracts/records.md).
+
+## Writer host: roles (Story 4)
+
+The role decides everything that differs: ops, prompts and the form of the model call (contracts/translate.md). Each instance reads the
+same keys for its one model.
+
+| Key `LabRadio:Model:` | Rules | GPU board | Director board |
+|---|---|---|---|
+| `Role` (new) | required: `writer` or `translator` | `writer` | `translator` |
+| `TokenizerFile` (new) | with `translator` required, an existing file with the SHA-256 that the code pins (gate record, section 5); with `writer` it must be absent | absent | the `tokenizer.json` of the model's publisher |
+| `File` | unchanged | unchanged | the GGUF named in `THIRD-PARTY-NOTICES.md` |
+| `MaxOutputTokens` | unchanged (16–512) | 128 | 200 |
+| `BaseUrl`, `ApiKey`, `Mode`, `CallTimeout`, `ProbeTimeout` | unchanged | unchanged | its own model server on loopback, with a key of its own; the same limits |
+
+`LabRadio:WriterHost:BindAddresses` stays unset on the director board: loopback only. The health route of an instance gives the state of its
+own model server, as before.
+
 ## The cases of SC-009
 
 | Setting | Missing | Invalid |
@@ -68,6 +93,7 @@ host; a family with one label. 14 + 6 = 20.
 | a download has a third of `PodcastBudget` | research.md R3 |
 | 2 downloads for one preparation | FR-007 |
 | 2 scheduled programmes with a failed play | FR-006 |
+| 48 h of the same-story rule | FR-035 |
+| the stop text of the first translation model | contracts/translate.md |
 | the stock service looks once a minute | research.md R6 |
 | 20 requests a day per host, jitter ±10 % (`FetchEtiquette.DailyRequestCap`, `FetchEtiquette.Jitter`) | lab-radio §3.2 |
-| 48 h of the same-story rule | FR-035 |

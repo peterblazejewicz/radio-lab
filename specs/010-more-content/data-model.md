@@ -98,7 +98,8 @@ Per host, unchanged: stop, hold, current interval, count of the day, robots.txt,
 
 - **SelectedItems**: `from_japanese`, optional: the list of items from Japanese.
 - **NameRow**: `japanese` (unique in the table), `english`. Places and organisations only.
-- **TranslatePayload**: title; names found (Japanese, English); allow recorded.
-- **HeadlineAnswer** (schema of the model): `text`; `names` as pairs `japanese`, `english`.
-- **GateRule**: two more values, `invalid_answer` and `japanese_text`. An older build skips such rows as unreadable.
-- **Evaluation case**: headline, recorded answer, expected verdict (`pass` or `drop:<rule>`).
+- **WriteEnvelope**: a second op, `translate`. Payload (`title`, `allow_recorded`) and result (`text`, may be empty; `prompt_sha256`;
+  `model_file`; `source`; `recorded`) are those of `write`; one reply holds the text of one model.
+- **GateRule**: two more values, `japanese_text` and `institution`. An older build skips such rows as unreadable.
+- **GateResult** of a translation: `overlap_score` is 0, the value for "not computed", because the rule for shared words does not apply.
+- **Evaluation case**: headline, the recorded answers of both models, expected verdict (`first`, `second` or `drop:<rule>`).

@@ -71,7 +71,7 @@ A 403 or 451 from the feed host stops the source, and the stop survives restarts
 empty list, so news takes the last good bulletin or is omitted. To resume, stop the director, delete
 `source/hosts/<feed-host>.json` under the state root and start the director. The file holds the whole fetch
 state: the daily request count, the robots.txt cache, the validators, the feed floor and the backoff start
-again, so the source may send up to the daily cap again on the same UTC day.
+again, so the source may send up to the daily cap again on the same UTC day. From M9 a host can serve several feeds and audio (section 15, "Stops").
 
 On the board, read the sink name with `wpctl inspect @DEFAULT_AUDIO_SINK@` (property `node.name`) and set `LabRadio__Playback__Sink` to it.
 
@@ -207,16 +207,16 @@ both builds.
   exit 78 and names the keys.
 - The podcast feed's enclosure host, `LabRadio__Feeds__2__EnclosureHosts__0`, is required at start-up: a
   missing value ends start-up with exit 78. Start with the feed's own host. If the first feed read skips
-  the item as `host_not_configured` (M3 quickstart §6 step 1), set the host that the log names as the bare
-  lower-case host name and restart; the next programme day's fetch stores the episode.
+  the item as `host_not_configured` (M3 quickstart §6 step 1), set the host of the enclosure URLs in the feed as
+  the bare lower-case host name (from M9 the log gives only the check and the number of items) and restart; the next programme day's fetch stores the episode.
 - The director needs libsndfile (`libsndfile.so.1`) on the board; it measures the episode, and it is also
   the `pw-play` dependency. Check the director start-up log: `Episode meter SndfileEpisodeMeter
   (libsndfile.so.1) available.` A warning line `... not available: the podcast is omitted,
   episode_unreadable, before any request` means the library is missing; install it and restart.
 - An episode store that does not parse (`source/<podcast feed id>/episodes.json` under the state root) is
   not renamed aside, unlike the item store: the file holds the marks that keep each URL requested once. The
-  director logs an error line on each read of the store, and the podcast stops (`no_episode`) until the
-  file is repaired by hand; the news and the pairs go on. Repair the JSON in place, keeping every record,
+  director logs an error line on each read of the store, and the podcast stops (`no_episode`; from M9
+  only that show, `store_unreadable`) until the file is repaired by hand; the news and the pairs go on. Repair the JSON in place, keeping every record,
   and restart.
 - Podcast gain: after the first episode downloads, measure its loudness and set
   `LabRadio__Playback__Gain__Podcast` from the measured loudness as M3 quickstart §7 says,
@@ -713,3 +713,200 @@ record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 | Display unit stopped and started during an entry | §5 | the entry shows at most 15 s after the start |
 | Touch display unplugged and plugged in | §5 | the picture is back within 60 s, 1 of 1 |
 | Default sink after the replug and after a reboot | §5 | the sink of playout, 2 of 2 |
+
+## 15. M9: more content
+
+The feed list takes any number of shows, several feeds can share a host, episodes of lasting shows stay in an archive
+and can air again, and a stock is filled after the daily programme. Only the director changes; the speech host, the
+writer host and the display program stay.
+
+### Settings
+
+All are required unless the table says otherwise; a missing or invalid value ends start-up with exit 78 and one log
+line that names the key. Ranges are in `deploy/labradio.env.example`.
+
+| Key | Change | Start value |
+|---|---|---|
+| `LabRadio__Feeds__<n>__Kind` | new, podcast entries only: `dated` or `lasting` | `dated` for the present show; `lasting` for shows whose episodes keep their value |
+| `LabRadio__Feeds__<n>__Gain` | new, podcast entries only: dB, -40 to 0, added to `LabRadio__Playback__Gain__Podcast` | `0`, then by ear |
+| `LabRadio__Feeds__<n>__MaxItemAge` | on a podcast entry: `dated` only; set on a `lasting` show it stops start-up | the present value |
+| `LabRadio__Feeds__<n>__EnclosureHosts__<m>` | a family `*.<domain>` is valid too | from the show check |
+| `LabRadio__Archive__MaxBytes` | new | `10737418240` |
+| `LabRadio__Archive__StockHours` | new | `24` |
+| `LabRadio__Archive__StockDownloadsPerDay` | new | `4` |
+| `LabRadio__Podcast__MaxEpisodesPerShow` | new | `1000` |
+| `LabRadio__Podcast__MaxEnclosureBytes` | upper limit now 268435456 | `134217728` |
+| `LabRadio__Feed__MaxBodyBytes` | value raised | `16777216` |
+| `LabRadio__Programme__PodcastBudget` | value raised; one download has a third of it | `00:15:00` |
+| `LabRadio__Programme__PreparationLead` | value raised with the budget (rule of section 11) | `00:40:00` |
+
+`ShowTitle` and `Publisher` are spoken: a Japanese character in one of them stops start-up. Each feed URL is
+listed once. Host names are in ASCII (an international name in its `xn--` form), without a final dot.
+
+### Update
+
+Deploy, restart and roll back outside the time from the preparation lead to the sign-off (section 11), and, on M9,
+not while a stock download runs.
+
+1. Check that the state root has free space for `LabRadio__Archive__MaxBytes`.
+2. Stop the director. Keep a copy of its installed build, its environment file and its state root, `episodes/`
+   included, outside the repository.
+3. Change the environment file as above. Keep the present show's entry, with its `Id`, as the first `dated` entry:
+   its episode store stays in use, and episode records of the as-run log without a feed id count for that show.
+   With another id or order, its aired episodes count for no show or the wrong one. Add the new shows.
+4. Publish the director (section 3), copy only `<publish-root>/director` to `<install-root>/director`
+   (`rsync --delete`; a copy that does not keep file modes: section 4 step 3) and start it.
+5. Checks: the unit is `active`; MCP `status` has `schema_version` 4, `archive` and one `shows` entry for each show;
+   the present show's `last_aired_at` matches its last airing before the update.
+6. From the next day, after the first daily fetch of the new feeds, run each new show once (below).
+7. Write the change to the change log of the board.
+
+Running orders, the as-run log, episode stores, episode files and the fetch state of M8 are read as they are,
+stops and waits included.
+
+### Shows
+
+One `podcast` entry is one show; the example file lists its keys. A new show needs no code.
+
+- `lasting`: episodes of any age. The lasting shows take turns, the one that aired longest ago first; their files stay
+  in the archive and can air again.
+- `dated`: episodes within `MaxItemAge`. Dated shows are a reserve after the lasting ones, in list order; a file goes
+  after its episode aired or passed the age limit.
+
+Before an entry is added, the show passes its check (`specs/010-more-content/quickstart.md` §2): terms of the show
+and of its host read and recorded with the date; audio of the newest, a middle and the oldest episode human-voiced
+and in the stated language; audio `audio/mpeg` over HTTPS, every host noted; feed and episode sizes within the limits;
+a host family only as allowed below; the row in `THIRD-PARTY-NOTICES.md`. Real fetches follow section 10.
+
+A new show joins the turn and gets stock only after a run played one of its episodes to the end. Code enforces this
+for a lasting show only: add a new dated show only while lasting shows can play, and run it before the reserve is
+needed. Start a development run on the board, inside the on-air hours, with the header file of section 13:
+
+```text
+curl -i -X POST -H @<header-file> "http://localhost:PORT/control/prepare?feed=<feed-id>"
+```
+
+The run plays a whole programme, with an episode of this show only, stored or never requested, aired or not. A
+download counts in the stock's number of the day.
+
+| Status | Meaning |
+|---|---|
+| 202 | `{"outcome":"started",...}` |
+| 400 | `{"error":"unknown_feed"}`: `feed` is no configured show, is empty or comes twice |
+| 401 / 403 | missing or wrong control token / the caller is not on loopback |
+| 409 | `{"outcome":"busy"}`: a preparation, a programme or a stock download runs; `{"outcome":"off_air"}`: outside the on-air hours |
+| 500 | the run did not start; the director log has one error line |
+
+Pass: the episode plays to its end, link, page, display and credit name the show, and `status` shows `has_played`
+`true`. Then set its `Gain` by ear and restart.
+
+### Feeds on one host
+
+Schedule, validators and the wait after a 404 or 410 are per feed. Stop, `Retry-After`, backoff, daily cap,
+robots.txt, `Crawl-delay` and one request at a time are per host, so a failure of one feed or audio file can delay
+the others on its host.
+
+Start-up stops when the feeds of one host need more than 20 scheduled requests a day: 1 for robots.txt, 1 for each
+show, and for each news feed 24 h divided by 0.9 times its `Interval`, rounded up. A news feed alone on its host
+therefore needs an `Interval` of at least `01:24:13`. A feed redirect to another host is not followed: change the
+entry's `Url`.
+
+### Audio host families
+
+`*.<domain>` (at least two labels in the domain) covers every host below the domain, not the domain itself and no IP
+address. Each host that is met has its own fetch state and the full rules. A domain that gives hosts to unrelated
+customers is not allowed; no code checks this, the show check does.
+
+On a host that serves only audio, a 403 for robots.txt counts as no restrictions. A 451 for robots.txt, and a 403 or
+451 for the audio, stop that host.
+
+### Stops
+
+A stopped host gets no request, for feeds or audio, also after a restart. `status` shows it in `health.feeds` or in
+`health.enclosure_hosts` (by feed and position in `EnclosureHosts`; for a family, the worst of its hosts). To clear
+it: stop the director, delete `source/hosts/<host>.json` under the state root (for an audio host, the log line of the
+stop names it) and start the director. That file holds the whole fetch state of the host, so
+counts, waits, validators and feed schedules start again (section 4).
+
+A stop from M8 stays, also one that a 403 for robots.txt of an audio host caused; clear it the same way. A host that
+also serves a configured feed stops again on such a 403.
+
+### Archive
+
+All episode files under `episodes/`, part files included, stay within `LabRadio__Archive__MaxBytes`. Before each
+download the director makes room for `LabRadio__Podcast__MaxEnclosureBytes`; when it cannot, it sends no request.
+Files of dated shows that aired or are over the age limit go at each preparation, also when there is room. Otherwise
+files go only when room is needed, in this order: files that no record names and files of shows no longer configured,
+then episodes that failed to play in two scheduled programmes, then aired episodes, the one aired longest ago first.
+A removed episode is not requested again.
+
+Never removed: a file that the running order of an unfinished programme names; the stored episode that the present
+preparation falls back to; an episode of a configured show that has neither aired nor failed twice (a dated one over
+its age limit goes).
+
+A lowered limit takes effect after the day's programme, or its hard out, while no programme is prepared or on air;
+protected files stay, and no download starts until the limit holds.
+
+| Unreadable | Effect |
+|---|---|
+| `episodes/` or a folder under `source/` | nothing is removed, no download starts |
+| the episode store of one show (`source/<feed-id>/episodes.json`) | that show is passed over; files that no readable record names stay; no stock download until the next programme has ended or a restart. Repair it as in section 9 |
+| a running order of an unfinished programme | nothing is removed, no download starts |
+
+With no episode left to play as new, the programme repeats the stored episode of a lasting show that aired longest
+ago, with no request; page and display show "Repeat".
+
+### Stock
+
+After the day's programme and until the next preparation, the director downloads one episode at a time, while the
+stored unplayed episodes of lasting shows are below `LabRadio__Archive__StockHours` and fewer than
+`LabRadio__Archive__StockDownloadsPerDay` episodes were requested since that programme ended. No
+download starts when it could not end before the next preparation: two thirds of `PodcastBudget`, 10 minutes at the start value.
+It takes the show with the fewest in stock; dated shows and shows that have not played get none. `0` in either key turns the stock off.
+
+### Log and status
+
+Director log lines new or changed in M9:
+
+| Line | Meaning |
+|---|---|
+| `Show passed over: feed <id>, <reason>.` | `not_played`, `no_episode`, `too_long`, `too_large` or `store_unreadable` |
+| `Episode to air: feed <id>, episode <id>, <new or replay>, <stored or not stored>.` | the choice |
+| `Episode for the stock: feed <id>, episode <id>; ...` | a stock download starts |
+| `Episode lost: feed <id>, episode <id>, <outcome>.` | requested, no file; not requested again |
+| `Episode file removed: <sha256>, <reason>, <n> bytes used after it.` | archive |
+| `No room for a download: ...`, `Archive over its limit: ...` | too little can be removed for a download; over the limit with only protected files left |
+| `Running order of <id> is unreadable: ...`, `Episode archive not read or changed (<failure>): ...` | nothing is removed, no download starts; see "Archive" |
+| `Look at the episode stock failed (<failure>).` | the stock tries again a minute later |
+| `Items of feed <id> skipped: <check>, number <n>.` | one line for each failed check of a read; `host_not_configured`: an audio host is missing in `EnclosureHosts`, the show check lists the hosts |
+| `Feed <id> is gone (<status>); it alone waits until <time>.` | 404 or 410; the other feeds of the host go on |
+| `Feed <id> redirects to another host, <host>; the redirect is not followed.` | change the `Url` |
+| `Feed <id> is held until <time>, past the preparation start; ...` | the host waits; the show gets no fetch on this day |
+| `Enclosure host stopped (<reason>): <host> refused ...` | see "Stops" |
+
+`status` has `schema_version` 4. New: `archive` (`used_bytes`, `limit_bytes`, `episodes`, `stock_hours`) and `shows`
+(`feed_id`, `kind`, `has_played`, `last_aired_at`, `lost_episodes`); a value that cannot be read is null. In
+`health.feeds`, `last_request_at` and `last_outcome` are now those of the feed, not of its host.
+
+### Rollback to M8
+
+1. Stop the director. Keep a copy of `episodes/` when the archive must survive: the M8 build deletes all but at most one
+   episode file at its start, and removed episodes are not requested again.
+2. Put back the M8 build **and** its environment file: that build refuses a second podcast entry. The state root can
+   stay: the M8 build reads every file.
+3. Start it and write the change to the change log of the board.
+
+### M9 board checks
+
+The M9 quickstart (`specs/010-more-content/quickstart.md`) §4 to §6 gives the steps. Record each result in the M9 exit
+record under `docs/experiments/` (redacted, AGENTS.md 5.8).
+
+| Check | Quickstart | Pass |
+|---|---|---|
+| Update | §4 | unit active; `status` with the archive and each show; the last airing of the present show unchanged |
+| Each new show once | §5 | the episode plays to its end and every surface names the show |
+| Three days | §6 | 3 of 3 scheduled programmes in a row play an episode, each of another show, ending before the hard out; at most 20 requests to any host a day |
+| Stock | §6 | at most `StockDownloadsPerDay` downloads, none before the sign-off |
+| Replay | §6 | a stored aired episode plays with 0 requests and "Repeat" on page and display |
+| Limit | §6 | an aired episode is removed first and the used size stays within the limit, 3 of 3 |
+| Hours | §6 | the checked shows hold at least 1,000 hours |

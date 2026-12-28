@@ -61,6 +61,9 @@ show is in `health.feeds[]` under the same `feed_id`. A value whose store or fol
 `used_bytes`, `episodes`, `stock_hours`. `episodes` counts complete files, `used_bytes` also part files; `stock_hours` has one decimal; a running
 download counts in `lost_episodes` until its file is recorded. `history` records have the optional `feed_id`.
 
+Story 4, schema version 5 in every reply (the build of Stories 1 to 3 runs on the board with 4): `health` gets `translator` and `translator_model_server`, after `model_server` and with the values of
+`writer` and `model_server`, for the writer host of role `translator`. Both are null without a `news_japanese` entry.
+
 ## LAN page and display
 
 - Next start: `yyyy-MM-dd HH:mm` in the local time of the programme, no zone name.

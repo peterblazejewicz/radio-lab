@@ -15,10 +15,10 @@ Once a day, inside configured on-air hours, the station plays one programme on a
 1. **Ident** — a fixed station phrase that states the voice is synthetic.
 2. **Japan news bulletin (English)** — at most 5 items, under 1 minute. A local LLM restates feed items; a code check (`RestatementGate`) drops any item that fails, before synthesis. With no fresh news, the last good bulletin (at most 48 hours old) airs, if there is one.
 3. **Japanese segment** — up to 5 Japanese/English sentence pairs from Tatoeba, for a JLPT N5–N4 listener: the human recording, then the English by TTS.
-4. **Podcast** — one human-voiced episode, whole and unmodified, room speaker only.
+4. **Podcast** — one human-voiced episode, whole and unmodified, room speaker only. Several shows take turns, with new and archived episodes.
 5. **Sign-off** — a fixed closing phrase.
 
-Content rules: only offered feeds, the resources they link to, official APIs and official downloads (no scraping); fetched news text is never read verbatim; only human-made Japanese goes on air. Source terms were read for private, non-commercial use.
+Content rules: only offered feeds, the resources they link to, official APIs and official downloads (no scraping); fetched news text is never read verbatim; only human-made Japanese goes on air. Source terms were read for private, non-commercial use: run the radio only for private listening in your own home, and check the terms of each source yourself.
 
 ## Architecture
 
@@ -32,7 +32,7 @@ A 1940s radio newsroom is the role view ([role map](docs/grounding/radio-lab-rol
 
 ## Status
 
-Milestones M0–M8 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a stub question is answered over MCP or expires with its default; a touch display shows the entry on air, with readings above the kanji, and mutes the room speaker. Open: the nippon.com wording check; until it passes, no scheduled programme uses that feed. Next: M9 (more content) and M10 (non-stop radio).
+Milestones M0–M8 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a stub question is answered over MCP or expires with its default; a touch display shows the entry on air, with readings above the kanji, and mutes the room speaker. M9 (more content) is built, its checks on the board are open: several podcast shows, an episode archive with a stock and repeats, and shows that share or change hosts. Its optional last part, Japanese headlines in English, is specified and not built: its gate was missed, and the measured error rate (28 % of the aired texts) is accepted. Open: the nippon.com wording check; until it passes, no scheduled programme uses that feed. Next: M10 (non-stop radio).
 
 ## Documents
 

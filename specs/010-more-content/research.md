@@ -168,59 +168,92 @@ showed. Director paths are relative to `src/LabRadio.Director.Host/`.
 - "Repeat": the page and `DisplayStateBuilder` put "Repeat: " before the text. The display program does not change.
 - LAN page: `ProgrammeClock.LocalTime`, format `yyyy-MM-dd HH:mm`, as on the display.
 - Gain: podcast gain plus show gain, each −40 to 0 dB. −80 dB gives the linear volume 0.0001 (`PlayoutService`).
-- Japanese characters: a new helper in `LabRadio.Shared` for Han, Hiragana, Katakana (half-width too) and 々. Story 4 uses it again.
+- Japanese characters: a new helper in `LabRadio.Shared` for Han, Hiragana, Katakana (half-width too) and 々. Story 4 checks a wider
+  set of its own (contracts/translate.md).
 - Development run: `POST /control/prepare?feed=<id>`.
 
-## R12. Structured output (Story 4, FR-037)
+## R12. Two translation models (Story 4, FR-037)
 
-- **Decision**: `AIAgent.RunAsync<T>` with source-generated serializer options that respect nullable annotations and required
-  parameters, in the writer host, as a second op `translate`. Reading `AgentResponse<T>.Result` in its own `try` maps
-  `JsonException` and `InvalidOperationException` to `invalid_answer`.
-- **Facts** (pinned 1.29.0 and Microsoft.Extensions.AI 11.0.1): stable, not marked experimental; it sends `response_format`
-  with `json_schema`; `strict` is not sent; length and pattern rules of a schema are only text in the description. Text after the
-  first JSON value is accepted silently, so the writer host also checks that the reply is one JSON value.
-- **Not verified**: that the model server of the GPU board enforces the schema for this model with reasoning off. For another
-  server, vLLM issue 39130 reports a schema that is ignored in this combination. Board probe before the gate: a prompt that does
-  not ask for JSON must still give the schema, 5 of 5.
-- **Alternatives**: plain text and a second call for the names (two calls); JSON by prompt only (teaches no MAF and is weaker).
+- **Decision**: a second op `translate` on the writer host gives the text of the one model of that instance. The host runs twice: on the GPU
+  board with the writer model, on the director board with the first translation model. That one has a small `IChatClient` of its own for
+  llama-server's `/completion`, under a `ChatClientAgent` like the writer, so telemetry, recording and replay stay as they are. The
+  director asks both over A2A, checks and chooses (contracts/translate.md). It repeats the setup of the gate record; no judge, because
+  it removed at most two more errors there.
+- **Placement** (decided 2026-12-28): the first model runs on the NPU of the director board, in a llama-server with the Hexagon backend.
+  Measured (gate record, section 7): at most 3.6 s a headline, quiet or busy; on the CPU up to 72.8 s when the board is busy. Of the 60
+  headlines the same 36 air as in the recorded run. **Rejected**: the CPU; the GPU board, where the memory beside the writer model is not measured; one writer host
+  that calls both servers, because a model server would then listen on the LAN.
+- **One role key** instead of settings for op, prompt and route: the three always change together, and payload and result of `translate` are
+  those of `write`, so no new type is needed. **Rejected**: a tokenizer path alone as the switch; a forgotten key would then send the wrong
+  prompt to the wrong route with no error.
+- **Sequential calls**: the time fits (contracts/translate.md, "Calls of the director"); calls side by side would save at most 2.2 s a headline.
+- **Stop of the NPU server**: SIGTERM only. A server that is killed keeps the memory of the NPU, and only a restart of the board frees it
+  (Internal lab measurement). So its unit never sends SIGKILL, and a restart of the unit does not help after a kill.
+- **Tokenizer**: the community GGUF of the first model splits words differently from its original tokenizer (a Unigram model), so the
+  prompt goes out as token ids. `Microsoft.ML.Tokenizers` 2.0.0 gave the ids of the original for 0 of the 60 prompts, 48 of the 60
+  titles alone; a Unigram encoder of about 40 lines that reads the publisher's `tokenizer.json` gave 60 of 60 (Internal lab
+  measurement, 2026-12-28). So the writer host gets that encoder and no package. The file is a deploy-time asset with a pinned hash.
+- **Prompt cache**: with it, answers at temperature 0 changed between runs (Internal lab measurement). The first model's request
+  turns it off. The documented `ChatCompletionOptions` of OpenAI 2.15.0 has no field for it (its public `Patch` property, which can
+  add JSON to a request, is experimental, SCME0001, and was rejected in specs/002 R6), so the writer's server gets
+  `--no-cache-prompt`, which holds for `write` too: its prompt and model do not change, its answers repeat, but it reads the whole prompt
+  each time. **Not verified**: that this stays within `LabRadio:Model:CallTimeout` (7 s); T107 times it.
+- **Not verified**: the NPU server beside the running services of the radio on the director board, its free memory above all. T107 measures it.
+- **Superseded** (2026-12-28): one model with `AIAgent.RunAsync<T>` and a JSON schema. Facts that stay true for a later use (pinned 1.29.0
+  and Microsoft.Extensions.AI 11.0.1): stable; it sends `response_format` with `json_schema`, not `strict`; text after the first JSON
+  value is accepted silently. The model server enforces the schema, but its grammar also allows a thinking block; the line "Answer
+  with a JSON object." in the prompt avoids it (5 of 5, without it 3 of 5).
+- **Structured output** has no place in this story: the measured prompts give plain text, and a schema around one text adds nothing.
+  A candidate elsewhere is the writer of the English news; that is an open topic (lab-radio §12), not a task.
 
 ## R13. Evaluation (Story 4, FR-040)
 
-- **Decision**: in `LabRadio.Tests`: `agent.EvaluateAsync(queries, new LocalEvaluator(FunctionEvaluator.Create(...)),
-  expectedOutput: ...)`, with the writer's agent over the present replay client and no inner client. The check parses with the
-  production parser, runs the production gate and compares with the expected verdict (`pass` or `drop:<rule>`). The test asserts
-  each item and the number of items, because an empty set does not pass or fail by itself.
-- **Facts**: `Microsoft.Agents.AI`, stable, no new package.
+- **Decision**: in `LabRadio.Tests`: `agent.EvaluateAsync(responses, queries, new LocalEvaluator(FunctionEvaluator.Create(...)),
+  expectedOutput: ...)`, on the responses that the agent of the first model gives over the present replay client with no inner client.
+  The check takes the recorded text of the second model for the same headline, runs the production checks and the choice, and
+  compares with the expected verdict (`first`, `second` or `drop:<rule>`). The test asserts each item and the number of items, because
+  an empty set does not pass or fail by itself.
+- **Facts**: `Microsoft.Agents.AI` 1.29.0, stable, no new package; the overload that takes recorded responses is in the package.
+- **Same set, other models**: a run of the 60 headlines through another model needs only its texts and marks; the comparison with
+  frontier models uses them (gate record, section 6).
 
 ## R14. Names and the pass rate (Story 4, FR-038, FR-039)
+
+- **In force** (decided 2026-12-28): the two texts are compared. A name passes when the other text has it, also split or joined, when
+  a table row found in the headline gives it, or when it is a common English word. The director sends no names. Added: the kinds of
+  institution must agree, because school and care-home names were the errors that every model made. The rest of this section is
+  the reasoning of the first form; "Surnames" stays in force.
 
 - **Problem**: the names rule treats every capitalised word as a name, the first word of a sentence too. An English title
   contains that word; a Japanese one never does. "Police arrested …" would drop.
 - **Decision**: no change of the gate. (1) The prompt asks that each sentence starts with "The", "A", "An" or "In" and that
   offices are written in lower case. (2) The director finds the names of the table in the headline (longest first, no overlap) and
   sends them with the title; the prompt allows only these names and asks for a general word for any other. (3) Every word of a
-  mapped English name is allowed, so "Bank of Japan" passes.
+  mapped English name is allowed, so "Bank of Japan" passes. Superseded: (1), (2) and the next point; (3) stays.
 - **Use of the `names` list**: each pair must be a row of the table, its Japanese form in the headline and its English form in
   the text; else rule `name`.
 - **Surnames** (decided 2026-12-27): a place name that is also a common surname has a row, with the bare name as its English form.
-  "Ishikawa" then passes for the place and for a person; "Ishikawa Prefecture" passes only when the headline has 石川県.
+  "Ishikawa" then passes for the place and for a person; "Ishikawa Prefecture" passes only when the headline has 石川県 or the
+  other text has "Prefecture".
 - **Risk**: 14 of 20 is not certain. "Police", "Heavy" and other first words, and persons without a row, still drop. The English
   gate says nothing about this: it had 0 drops of the names rule (`docs/experiments/2026-12-13-g3-writer-measurement.md`).
 - **Stop point before the freeze** (decided 2026-12-27): at least 20 development headlines, none used in the counted run, with the drops for each rule
   and each word. Fewer than 16 of 20 (80 %) passing: no freeze, and a decision on the prompt, the rules or the end of the story. At a true
   rate of 70 % the counted run would still fail about 4 times in 10. A change of the names rule changes FR-038 first. After the
   freeze no rule changes.
-- **Alternatives**: a list of common English words that may start a sentence (large, and it lets names such as "Heath" pass).
+- **Alternatives**: a list of common English words that may start a sentence (large, and it lets names such as "Heath" pass); taken in
+  the second form, where the words of the other text do most of the work.
 
 ## R15. Numbers in Japanese (Story 4, FR-038)
 
 - **Decision**: a new extractor for the headline gives the same values as `NumberRule`; the English side does not change. It
   reads Arabic and full-width digits, kanji numerals with 十百千 and 万億兆, decimals with 万億兆, 割 as ten per cent, and clock
   times with 午前, 午後, 正午 and 半. 時間 is a duration. A numeral counts only next to a digit, another numeral or a counter of a
-  closed list, so 三菱, 千葉, 九州 and 万博 give none. Era years are not converted: the item drops.
+  closed list, so 三菱, 千葉, 九州 and 万博 give none; a list of exceptions covers words such as 四日市. Era years are not converted: the text
+  fails. A two-digit year (27年) gives 27 and also 2027 (the frozen rule); before 間, ぶり, 半, 前, 後, 以上, 連続 or 目 it is a count of years, only 27.
 - **English gaps** (decided 2026-12-27): "half", "twice", "dozens", "hundreds", "thousands", "millions", "billions", "trillions",
-  "noon" and "midnight" have no value in `NumberRule`, so they would pass unchecked. The gate for a translation drops an item with
-  one of them, rule `number`; the rule for `write` does not change. The prompt asks for digits. "Double" and "quarter" stay
+  "noon" and "midnight" have no value in `NumberRule`, so they would pass unchecked. A translation with one of them
+  fails, rule `number`; the rule for `write` does not change. "Double" and "quarter" stay
   unchecked, because they are also common words without a number; the review of the counted run covers them.
 
 ## R16. Selection, phrase, wire copy (Story 4, FR-033 to FR-036)
@@ -234,14 +267,18 @@ showed. Director paths are relative to `src/LabRadio.Director.Host/`.
 - **Phrase**: a second `attribution` entry. An attribution after an item opens a unit that holds the phrase and all items from
   Japanese, so playout plays or skips them together. The last good bulletin stores entries in order and needs no change. If the
   phrase cannot be rendered, these items are left out.
-- **Wire copy**: an own data file, matched after NFKC in brackets (【】, （）, []) or as a trailing credit. 共同 as plain text is no
-  match (共同声明). Whether the titles carry such marks is not known; when they do not, wire copy cannot be told apart, and the
-  gate goes to a decision.
+- **Wire copy** (decided 2026-12-28): the feed marks none: 0 of 20 titles name an agency, and the fields are title, link, subject
+  (one value) and date. The link holds the section code. A check by hand of 8 articles found 0 agency credits and 5 named staff
+  writers. Allowed are the codes 010 (politics), 040 (society), 310 (accidents and other) and 050 (sport); left out are 030
+  (international: 1 article, no writer named) and 100 (business: not checked). 18 of the 20 items stay.
+- **Limit**: the sample is small, so wire copy in an allowed section is not noticed. **Alternatives**: a list of agency names (it
+  would never match); the article pages (not fetched, lab-radio §3.3 "News items").
 
 ## R17. Order of the gate and the code (Story 4, FR-032)
 
-- **Decision**: the gate runs on a spike under `spikes/` that holds the prompt, the rules and the count sheet (AGENTS.md 8.10).
-  The fetches use the fetch spike of G3. The model calls run on the GPU board over loopback, because the model server listens there
-  only (lab-radio §3.5 "Placement"); the spike is stopped after the run and does not run during a preparation. Only after a pass is the code written again in the product, tests first. Then the 20
-  recorded answers run through the product gate: 20 of 20 verdicts must be equal.
-- **Rationale**: a failed gate leaves no code to remove (User Story 4, scenario 5).
+- **Decision**: the gate ran on a spike under `spikes/` that holds the prompts, the rules and the count sheet (AGENTS.md 8.10); the
+  code is written again in the product, tests first. Then the 60 recorded answers run through the product: 60 of 60 verdicts must be equal.
+- **Rationale**: the measured error rate holds for the product only when it repeats the measured checks.
+- **Result** (2026-12-28): missed; error rate accepted, decided 2026-12-28. Two models that must agree on a name catch most misread
+  names, but not one that both misread, and no check sees a wrong claim without a name, a number or an institution
+  ([gate record](../../docs/experiments/2026-12-28-m9-japanese-headlines.md)).

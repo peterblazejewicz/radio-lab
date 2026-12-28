@@ -4,8 +4,8 @@ Rules for every agent and every human contributor of this repository.
 
 | | |
 |---|---|
-| Version | 1.17.0 |
-| Date | 2026-12-25 |
+| Version | 1.18.0 |
+| Date | 2026-12-28 |
 
 ## Documents
 
@@ -98,7 +98,7 @@ These rules apply to every agent and every human contributor. They apply to ever
 ### 6. Third-party personal data
 
 - 6.1 Do not write names, handles or name spellings (in any script) of private persons: dataset contributors, translators, podcast hosts, maintainers, testers. Write "one contributor", "the host", "the maintainer".
-- 6.2 Allowed: the public title of a work or show even if it contains a name; the public URL or package id of a cited work even if it contains an account name; authors of published historical works; holders of public office in quoted official text.
+- 6.2 Allowed: the public title of a work or show even if it contains a name; the public URL or package id of a cited work even if it contains an account name; authors of published historical works; holders of public office in quoted official text; copyright holders named in a notice that a licence requires, in `LICENSES/` only, without contact details.
 - 6.3 Do not state facts about a private person's business or conduct. State the fact about the source ("human scripts are sold separately").
 - 6.4 Fixtures built from third-party data keep only the fields the test needs. Remove contributor and account fields; attribute by the public URL of the item (rule 6.2, rule L.6).
 
@@ -154,7 +154,7 @@ Checklist (agent and human, before every commit):
 - [ ] Machines by role or class; no address, hostname, account, size, count or purchase plan.
 - [ ] No absolute path.
 - [ ] No private project, experiment id, internal path, private hash, or identifier copied from private code.
-- [ ] No private third-party name or handle outside a public title or URL.
+- [ ] No private third-party name or handle outside a public title or URL, or a required copyright notice (rule 6.2).
 - [ ] No secret; config values are placeholders.
 - [ ] Fixtures, logs and traces are redacted.
 - [ ] The leak check passes on the staged diff.

@@ -50,6 +50,7 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | `espeak-ng-data` | GPL-3.0-or-later | espeak-ng (https://github.com/espeak-ng/espeak-ng) |
 | Kokoro-82M weights and voices | Apache-2.0 | "Kokoro" (https://huggingface.co/hexgrad/Kokoro-82M) |
 | Gemma 4 E4B weights (`gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf`) | Apache-2.0 | Gemma 4 (https://huggingface.co/google/gemma-4-E4B-it) |
+| CAT-Translate 3.3B weights, planned for M9 part 4: community 4-bit GGUF (`cat-translate-3.3b-Q4_K_M.gguf`, https://huggingface.co/Sundowner123/cat-translate-3.3b-gguf) and `tokenizer.json` of the publisher | MIT | CAT-Translate, Copyright (c) 2026 CyberAgent AI Lab (https://huggingface.co/cyberagent/CAT-Translate-3.3b) |
 | naist-jdic dictionary for `DotNetG2P.MeCab` (`open_jtalk_dic_utf_8-1.11`, https://github.com/r9y9/open_jtalk/releases/tag/v1.11.1) | BSD-3-Clause, three notices in its `COPYING`, which stays with it | Nara Institute of Science and Technology; The UniDic Consortium; Nagoya Institute of Technology |
 
 ## 3. Runtime content (fetched, never committed; credited on the LAN page and display)
@@ -57,19 +58,24 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | Source | Licence or terms | Credit line |
 |---|---|---|
 | Tatoeba sentences and audio | CC BY 2.0 FR or CC0 (sentences); CC BY 4.0 or CC BY-NC 4.0 per recording (audio) | "Tatoeba", the contributor, the audio licence, the sentence-text licence and the public sentence URL; the audio is marked as loudness-normalised |
+| The Mainichi, Japanese feed (`https://mainichi.jp/rss/etc/mainichi-flash.rss`), planned for M9 part 4 | personal or non-commercial use; no change that alters the sense of the article; the terms of the digital service allow private use (read by hand 2026-12-28; `docs/research/lab-radio-research.md` §8.1) | "From Japanese headlines of The Mainichi, translated by a language model." and link; titles are translated, never reproduced |
 | nippon.com English feed (`https://www.nippon.com/list/feed/rss_en`) | reproduction needs approval except as the law allows; restatement is not reproduction; no AI clause | source name and link; items are restated, never reproduced |
 | NHK WORLD RADIO JAPAN English podcast (`https://www3.nhk.or.jp/rj/podcast/rss/english.xml`) | played as-is, unmodified, for private playback (copyright-law private use); the AI clause does not apply; the enclosure is fetched, never re-hosted | show title, credit and the publisher's link on the LAN page |
 | Japanese with Teppei and Noriko podcast (`https://teppeinorikojapanese.com/feed/podcast/`) | no terms found; the show hosts its own audio; played as-is, unmodified, for private playback; the enclosure is fetched, never re-hosted | show title, credit and the publisher's link on the LAN page |
 | Kanami Sensei, JLPT N5 podcast (`https://feeds.transistor.fm/kanami-sensei-nihongo-jlpt-n5`) | no terms of the show found; the terms of its host, Transistor, do not name listeners or feeds; played as-is, unmodified, for private playback; the enclosure is fetched, never re-hosted | show title, credit and the publisher's link on the LAN page |
 | Japan Eats! podcast (`https://rss.art19.com/japan-eats`) | all rights reserved, no terms page; its host, ART19, leaves the use of a feed to the terms of its owner; played as-is, unmodified, for private playback; the enclosure is fetched, never re-hosted | show title, credit and the publisher's link on the LAN page |
 | Sumo Kaboom podcast (`https://feeds.fireside.fm/sumokaboom/rss`) | no terms of the show found; the terms of its host, Fireside, do not name listeners; played as-is, unmodified, for private playback; the enclosure is fetched, never re-hosted | show title, credit and the publisher's link on the LAN page |
+| New Books in Japanese Studies podcast (`https://feeds.simplecast.com/mGaZ_JzH`) | no terms of the show found; the terms of its host, Simplecast, bind account holders and do not name listeners; played as-is, unmodified, for private playback; the enclosure is fetched, never re-hosted | show title, credit and the publisher's link on the LAN page |
+| Kanami Sensei, before N5 podcast (`https://feeds.transistor.fm/kanami-sensei-nihongo-beginners`) | as Kanami Sensei, JLPT N5; played as-is, unmodified, for private playback; the enclosure is fetched, never re-hosted | show title, credit and the publisher's link on the LAN page |
+| Miku Real Japanese podcast (`https://rss.buzzsprout.com/1739827.rss`) | no terms of the show found; the terms of its host, Buzzsprout, have no clause on feeds or private copies; played as-is, unmodified, for private playback; the enclosure is fetched, never re-hosted | show title, credit and the publisher's link on the LAN page |
+| Risu Japan podcast (`https://feeds.transistor.fm/risu-japan`) | all rights reserved, no terms page; the site offers the feed; the terms of its host, Transistor, do not name listeners or feeds; played as-is, unmodified, for private playback; the enclosure is fetched, never re-hosted | show title, credit and the publisher's link on the LAN page |
 | Feed items and podcasts | publisher terms (see `docs/research/lab-radio-research.md` §8) | source name and link |
 
 ## 4. Tools outside the radio's processes
 
 | Tool | Licence | Use |
 |---|---|---|
-| llama.cpp (`llama-server`) | MIT | serves the writer model on the GPU board; a separate process, not linked |
+| llama.cpp (`llama-server`) | MIT | serves the writer model on the GPU board; planned for M9 part 4: a public build with the Hexagon backend, fetched at deploy time with a pinned hash, serves the first translation model on the director board; a separate process, not linked |
 | FFmpeg | LGPL-2.1+ or GPL (by build) | Tatoeba loudness normalisation and the podcast loudness measure, both on the workstation; a separate process; nothing ships |
 | PipeWire `pw-play` | MIT | playback child process on the director board; not shipped |
 | libsndfile (`libsndfile.so.1`) | LGPL-2.1+ | decodes the podcast episode to count its frames (its length); loaded at run time from the system by the director through P/Invoke; not linked at build time, not shipped |
