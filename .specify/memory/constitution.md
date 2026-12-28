@@ -273,7 +273,9 @@ Rationale: the radio exists only within the terms of its sources.
   makes no commit when the plan, the tasks or the implement input says so. A hook failure stops
   the run.
 - **Milestone exit.** Every board check and gate that lab-radio §8 and §9.2 name for the
-  milestone passes its counted criterion.
+  milestone passes its counted criterion. A missed gate does not block the exit when a dated
+  decision accepts the measured result; the gate record and the exit record state the result and
+  its scope.
 
 ## Governance
 
@@ -302,4 +304,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.8.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-28
+**Version**: 1.9.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-28
