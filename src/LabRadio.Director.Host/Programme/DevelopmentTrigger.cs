@@ -4,12 +4,17 @@
 using System.Net;
 using System.Text.Json.Serialization;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Source;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 
 namespace LabRadio.Director.Host.Programme;
 
 /// <summary>
 /// The development trigger <c>POST /control/prepare</c>: behind the control token and from a
-/// loopback remote address only, it starts one development run of the current on-air day when the programme gate is free.
+/// loopback remote address only, it starts one development run of the current on-air day when the programme gate is free. The query can
+/// name the one show that the run may play.
 /// </summary>
 internal static class DevelopmentTrigger
 {
@@ -24,6 +29,12 @@ internal static class DevelopmentTrigger
 
     /// <summary>The outcome outside the on-air hours.</summary>
     public const string OffAirOutcome = "off_air";
+
+    /// <summary>The query value with the feed id of the show that the run plays.</summary>
+    private const string FeedParameter = "feed";
+
+    /// <summary>The error of a request whose <see cref="FeedParameter"/> is not the id of one configured show.</summary>
+    private const string UnknownFeedError = "unknown_feed";
 
     /// <summary>Maps the route; it needs the control token through the authorization policy.</summary>
     /// <param name="app">The application.</param>
@@ -42,12 +53,20 @@ internal static class DevelopmentTrigger
         PreparationRunner runner,
         ProgrammeGate gate,
         ProgrammeClock clock,
+        IOptions<FeedListSettings> feeds,
         TimeProvider time,
         ILoggerFactory loggers)
     {
         if (!IsFromLoopback(context))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        // Read as a list: a value that comes twice is no id of one show.
+        StringValues named = context.Request.Query[FeedParameter];
+        if (named.Count > 0 && (named.Count > 1 || !feeds.Value.Feeds.Any(f => f.Role == FeedRole.Podcast && f.Id == named[0])))
+        {
+            return Results.Json(new { Error = UnknownFeedError }, RecordJson.Options, statusCode: StatusCodes.Status400BadRequest);
         }
 
         try
@@ -65,7 +84,7 @@ internal static class DevelopmentTrigger
             }
 
             // The runner owns the gate from here and releases it on every end but a written running order.
-            string programmeId = await runner.StartDevelopmentAsync(day, context.RequestAborted).ConfigureAwait(false);
+            string programmeId = await runner.StartDevelopmentAsync(day, named.Count > 0 ? named[0] : null, context.RequestAborted).ConfigureAwait(false);
             return Reply(StatusCodes.Status202Accepted, StartedOutcome, programmeId);
         }
         catch (Exception ex)

@@ -1,8 +1,10 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Xml.Linq;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Station;
 using LabRadio.Tests.Support;
@@ -70,7 +72,7 @@ public sealed class PageStateTests
         Assert.Empty(LanPageRig.With(page, "data-unit"));
     }
 
-    /// <summary>Before the day's preparation starts: the next programme with its slot time in UTC.</summary>
+    /// <summary>Before the day's preparation starts: the next programme with its slot time.</summary>
     [Fact]
     public async Task Page_PreparationNotStarted_IsTheNextProgrammeWithItsSlotAsync()
     {
@@ -82,10 +84,10 @@ public sealed class PageStateTests
 
         // Assert
         Assert.Equal("next_programme", LanPageRig.State(page));
-        Assert.Equal("2026-12-15T07:00:00Z", Assert.Single(LanPageRig.With(page, "data-slot")).Value);
+        Assert.Equal("2026-12-15 07:00", Assert.Single(LanPageRig.With(page, "data-slot")).Value);
     }
 
-    /// <summary>While the day's preparation holds the gate: in preparation with its slot time in UTC.</summary>
+    /// <summary>While the day's preparation holds the gate: in preparation with its slot time.</summary>
     [Fact]
     public async Task Page_PreparationRuns_IsInPreparationWithItsSlotAsync()
     {
@@ -100,7 +102,29 @@ public sealed class PageStateTests
 
         // Assert
         Assert.Equal("in_preparation", LanPageRig.State(page));
-        Assert.Equal("2026-12-15T07:00:00Z", Assert.Single(LanPageRig.With(page, "data-slot")).Value);
+        Assert.Equal("2026-12-15 07:00", Assert.Single(LanPageRig.With(page, "data-slot")).Value);
+    }
+
+    /// <summary>The slot is shown in the local time of the programme in winter and in summer time, and the page names no zone.</summary>
+    /// <param name="now">Now, in UTC, one hour before the slot at 07:00 local time.</param>
+    /// <param name="expected">The expected start.</param>
+    [Theory]
+    [InlineData("2026-12-15T11:00:00Z", "2026-12-15 07:00")]
+    [InlineData("2026-07-15T10:00:00Z", "2026-07-15 07:00")]
+    public async Task Page_ZoneWithSummerTime_ShowsTheSlotInLocalTimeAsync(string now, string expected)
+    {
+        // Arrange
+        using DirectorTestHost host = await LanPageRig.StartAsync(
+            new FakeTimeProvider(DateTimeOffset.Parse(now, CultureInfo.InvariantCulture)),
+            values => values[ProgrammeSettings.TimeZoneKey] = "America/New_York");
+
+        // Act
+        XDocument page = await LanPageRig.PageAsync(host);
+
+        // Assert
+        Assert.Equal("next_programme", LanPageRig.State(page));
+        Assert.Equal(expected, Assert.Single(LanPageRig.With(page, "data-slot")).Value);
+        Assert.DoesNotContain("UTC", page.ToString(), StringComparison.Ordinal);
     }
 
     /// <summary>A programme with omitted segments is the current programme.</summary>

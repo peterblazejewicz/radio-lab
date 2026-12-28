@@ -13,9 +13,19 @@ internal enum FeedRole
     Podcast,
 }
 
+/// <summary>Whether the episodes of a show lose their value with time.</summary>
+internal enum ShowKind
+{
+    /// <summary>A show whose episodes are for their day, with an age limit.</summary>
+    Dated,
+
+    /// <summary>A show whose episodes may be of any age.</summary>
+    Lasting,
+}
+
 /// <summary>
 /// One entry of the configured feed list. The fields of the other role are null (or false for the wire drop), so a news
-/// feed has no podcast fields and the podcast feed has no interval, wire drop, own credit or enabled flag.
+/// feed has no podcast fields and a podcast feed has no interval, wire drop, own credit or enabled flag.
 /// </summary>
 internal sealed record FeedDefinition
 {
@@ -49,8 +59,8 @@ internal sealed record FeedDefinition
     /// <summary>Gets the role of the feed.</summary>
     public required FeedRole Role { get; init; }
 
-    /// <summary>Gets the age above which an item is not selected; for the podcast feed the episode age limit.</summary>
-    public required TimeSpan MaxItemAge { get; init; }
+    /// <summary>Gets the age above which an item is not selected; for a dated show the episode age limit; null on a lasting show.</summary>
+    public required TimeSpan? MaxItemAge { get; init; }
 
     /// <summary>Gets the fetch interval of a news feed; null on the podcast feed.</summary>
     public TimeSpan? Interval { get; init; }
@@ -63,6 +73,12 @@ internal sealed record FeedDefinition
 
     /// <summary>Gets whether the runtime fallback news feed may be selected; null on every other feed.</summary>
     public bool? Enabled { get; init; }
+
+    /// <summary>Gets the kind of a show; null on a news feed.</summary>
+    public ShowKind? Kind { get; init; }
+
+    /// <summary>Gets the gain of a show in dB (−40 to 0), on top of the gain of podcast episodes; null on a news feed.</summary>
+    public double? Gain { get; init; }
 
     /// <summary>Gets the time before the programme day's fetch of the podcast feed; null on a news feed.</summary>
     public TimeSpan? FetchLead { get; init; }

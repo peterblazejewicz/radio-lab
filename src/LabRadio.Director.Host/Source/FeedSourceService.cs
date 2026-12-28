@@ -13,7 +13,7 @@ namespace LabRadio.Director.Host.Source;
 /// filled by the first allowed fetch), stores the items in <see cref="ItemStore"/>, then waits for the next fetch time in steps of at
 /// most <see cref="MaxWait"/>, so a far next fetch time (a large <c>ttl</c> or <c>syn</c> period) never exceeds the longest timer; a step
 /// that ends early gives a not-due attempt with no request. An exception of a news attempt is logged and the next attempt waits the feed
-/// interval. The podcast feed's loop runs once per programme day, from the day of the start: a day whose preparation start has passed
+/// interval. The loop of each podcast feed runs once per programme day, from the day of the start: a day whose preparation start has passed
 /// gets no attempt; else the fetch time is the next fetch time the provider stored after its last attempt when it is not before the
 /// day's fetch window, else (no state, or a stored time left from an earlier day by a downtime, a failed attempt or a floor) a fetch
 /// time drawn for the day, which the provider refuses as not due only inside a hold of the host, because the stored time is earlier;
@@ -21,15 +21,16 @@ namespace LabRadio.Director.Host.Source;
 /// <see cref="MaxWait"/> and makes one attempt that must end before the preparation start, with the next programme day's preparation
 /// start for the provider's next fetch time, whatever its outcome, and stores a read in
 /// <see cref="EpisodeStore"/>. An exception of a podcast attempt is logged and the loop waits for the day's preparation start before
-/// the next day. A stopped source ends its loop; cancellation of the host ends every loop.
+/// the next day. A feed that fails or gives no answer holds only its own loop. A stopped source ends its loop; cancellation of the host
+/// ends every loop.
 /// </summary>
 /// <param name="feeds">The feed list.</param>
 /// <param name="programme">The programme settings: the preparation lead.</param>
 /// <param name="clock">The programme clock.</param>
 /// <param name="providers">The etiquette providers by host.</param>
-/// <param name="states">The per-host fetch state: the podcast feed's stored next fetch time.</param>
+/// <param name="states">The per-host fetch state: the stored next fetch time of each podcast feed.</param>
 /// <param name="items">The item store of the news feeds.</param>
-/// <param name="episodes">The episode store of the podcast feed.</param>
+/// <param name="episodes">The episode store of the podcast feeds.</param>
 /// <param name="time">The clock of the waits.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class FeedSourceService(

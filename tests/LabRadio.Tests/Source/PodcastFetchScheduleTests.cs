@@ -474,7 +474,7 @@ public sealed class PodcastFetchScheduleTests
 
     private static async Task<IReadOnlyList<EpisodeRecord>> EpisodesAsync(string stateRoot)
     {
-        using EpisodeStore store = new(new StateRootPaths(stateRoot), NullLogger<EpisodeStore>.Instance);
+        using EpisodeStore store = TestSettings.CreateEpisodeStore(stateRoot, NullLogger<EpisodeStore>.Instance);
         return await store.ReadAsync(PodcastFeedId, TestContext.Current.CancellationToken).ConfigureAwait(false) ?? throw new InvalidOperationException("The episode store is unreadable.");
     }
 

@@ -1134,7 +1134,7 @@ public sealed class ResumeTests
     {
         await rig.Services.GetRequiredService<ProgrammeGate>().TakeAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         return await rig.Services.GetRequiredService<PreparationRunner>()
-            .StartDevelopmentAsync(rig.Services.GetRequiredService<ProgrammeClock>().Day(new DateOnly(2026, 12, 15)), TestContext.Current.CancellationToken).ConfigureAwait(false);
+            .StartDevelopmentAsync(rig.Services.GetRequiredService<ProgrammeClock>().Day(new DateOnly(2026, 12, 15)), feedId: null, TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private static (string, DateTime)[] AudioFiles(ProgrammeRig rig) =>

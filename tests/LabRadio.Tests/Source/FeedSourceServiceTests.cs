@@ -6,6 +6,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Fetch;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -23,6 +24,11 @@ public sealed class FeedSourceServiceTests
     private const string FeedHost = "feed.example";
     private const string NewsHost = "news.example";
     private const string PodcastHost = "podcast.example";
+    private const string SecondShowId = "second-show";
+    private const string ThirdShowId = "third-show";
+
+    /// <summary>The id of the one episode of the podcast fixture.</summary>
+    private const string FixtureEpisodeId = "https://podcast.example/episodes/20261214";
 
     /// <summary>The wait after an attempt with the jitter factor 0.9: 180 min × 0.9, above the fixture feed's floor of 60 min.</summary>
     private static readonly TimeSpan s_jitteredInterval = TimeSpan.FromMinutes(162);
@@ -267,11 +273,142 @@ public sealed class FeedSourceServiceTests
         await time.NextTimerAsync(s_requestTimeout, Service(host).ExecuteTask!);
 
         // Assert
-        using EpisodeStore episodes = new(new StateRootPaths(stateRoot), NullLogger<EpisodeStore>.Instance);
+        using EpisodeStore episodes = TestSettings.CreateEpisodeStore(stateRoot, NullLogger<EpisodeStore>.Instance);
         IReadOnlyList<EpisodeRecord>? stored = await episodes.ReadAsync(PodcastFeedId, TestContext.Current.CancellationToken);
         Assert.Equal(["https://podcast.example/episodes/20261214"], stored!.Select(e => e.EpisodeId));
         Assert.False(File.Exists(new StateRootPaths(stateRoot).Items(PodcastFeedId)));
         Assert.Equal([(PodcastHost, "/robots.txt"), (PodcastHost, FakeFeedServer.PodcastPath)], server.Requests.Select(r => (r.Host, r.Path)));
+    }
+
+    /// <summary>
+    /// Three podcast feeds with fetch leads of 30, 40 and 20 min are each fetched at a time of their own, 06:12, 06:01 and 06:23, once on
+    /// each of two programme days, and each read goes into the episode store of its own feed.
+    /// </summary>
+    [Fact]
+    public async Task Loops_SeveralPodcastFeeds_FetchEachOnceAProgrammeDayAsync()
+    {
+        // Arrange
+        TimeSpan betweenFetches = TimeSpan.FromMinutes(11);
+        string[] hosts = [PodcastHost, SecondShowId + ".example", ThirdShowId + ".example"];
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = Directory.CreateTempSubdirectory("labradio-source-").FullName;
+        await SeedHostsAsync(stateRoot, PodcastHost, FeedHost, NewsHost);
+        using DirectorTestHost host = await StartAllFeedsAsync(server, time, stateRoot, values =>
+        {
+            AddShow(values, 3, SecondShowId, TimeSpan.FromMinutes(40));
+            AddShow(values, 4, ThirdShowId, TimeSpan.FromMinutes(20));
+        });
+        await time.WaitForTimerAsync(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+        await time.WaitForTimerAsync(TimeSpan.FromMinutes(12), TestContext.Current.CancellationToken);
+        await time.WaitForTimerAsync(TimeSpan.FromMinutes(23), TestContext.Current.CancellationToken);
+
+        // Act
+        await FetchesAsync(TimeSpan.FromMinutes(1), betweenFetches, betweenFetches);
+        int[] firstDay = Requests();
+        await FetchesAsync(TimeSpan.FromHours(24) - betweenFetches - betweenFetches, betweenFetches, betweenFetches);
+
+        // Assert
+        Assert.Equal([1, 1, 1], firstDay);
+        Assert.Equal([2, 2, 2], Requests());
+        Assert.Equal((DirectorTestHost.PodcastShow.Credit, s_start.AddMinutes(12)), await StoredAsync(PodcastFeedId));
+        Assert.Equal((DirectorTestHost.Show(SecondShowId).Credit, s_start.AddMinutes(1)), await StoredAsync(SecondShowId));
+        Assert.Equal((DirectorTestHost.Show(ThirdShowId).Credit, s_start.AddMinutes(23)), await StoredAsync(ThirdShowId));
+
+        // Each step reaches the fetch time of one feed, whose loop then waits 24 h for the same time of the next day.
+        async Task FetchesAsync(params TimeSpan[] steps)
+        {
+            foreach (TimeSpan step in steps)
+            {
+                time.Advance(step);
+                await time.WaitForTimerAsync(TimeSpan.FromHours(24), TestContext.Current.CancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        int[] Requests() => [.. hosts.Select(h => server.RequestsTo(h + FakeFeedServer.PodcastPath).Count)];
+
+        async Task<(string? Credit, DateTimeOffset FetchedAt)> StoredAsync(string feedId)
+        {
+            EpisodeRecord episode = Assert.Single(await EpisodesAsync(stateRoot, feedId).ConfigureAwait(false));
+            return (episode.Credit, episode.FetchedAt);
+        }
+    }
+
+    /// <summary>
+    /// A podcast feed that fails at 06:12, with an error that is tried again on the next day or with a refusal that stops it, leaves the
+    /// fetch of another podcast feed at its own time, 06:23.
+    /// </summary>
+    /// <param name="status">The answer of the first podcast feed.</param>
+    /// <param name="logged">The start of the log line of the failure.</param>
+    [Theory]
+    [InlineData(500, "Feed fetch failed (500)")]
+    [InlineData(403, "Feed source stopped (http_403)")]
+    public async Task Loops_OnePodcastFeedFails_FetchesTheOtherAtItsTimeAsync(int status, string logged)
+    {
+        // Arrange
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(PodcastHost + FakeFeedServer.PodcastPath, FeedAnswer.Status(status));
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = Directory.CreateTempSubdirectory("labradio-source-").FullName;
+        await SeedHostsAsync(stateRoot, PodcastHost, FeedHost, NewsHost);
+        using DirectorTestHost host = await StartAllFeedsAsync(server, time, stateRoot, values => AddShow(values, 3, SecondShowId, TimeSpan.FromMinutes(20)));
+        await time.WaitForTimerAsync(TimeSpan.FromMinutes(12), TestContext.Current.CancellationToken);
+        await time.WaitForTimerAsync(TimeSpan.FromMinutes(23), TestContext.Current.CancellationToken);
+        time.Advance(TimeSpan.FromMinutes(12));
+        await Eventually.HoldsAsync(() => host.Logs.Messages.Any(m => m.StartsWith(logged, StringComparison.Ordinal)));
+
+        // Act
+        time.Advance(TimeSpan.FromMinutes(11));
+        await Eventually.HoldsAsync(() => File.Exists(new StateRootPaths(stateRoot).EpisodeStore(SecondShowId)));
+
+        // Assert
+        Assert.Equal(s_start.AddMinutes(23), Assert.Single(await EpisodesAsync(stateRoot, SecondShowId)).FetchedAt);
+        Assert.Single(server.RequestsTo(PodcastHost + FakeFeedServer.PodcastPath));
+        Assert.False(File.Exists(new StateRootPaths(stateRoot).EpisodeStore(PodcastFeedId)));
+    }
+
+    /// <summary>
+    /// While the request of one podcast feed has no answer, another podcast feed is fetched and stored, and a preparation runs to its end
+    /// with an episode that the late feed's store had before; the late answer is stored after that. The clock stands still from the
+    /// start, 06:30, inside the fetch window of both feeds, so no time limit ends the open request.
+    /// </summary>
+    [Fact]
+    public async Task Loops_OnePodcastFeedLate_DelaysNeitherAnotherFeedNorThePreparationAsync()
+    {
+        // Arrange
+        TaskCompletionSource answered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(FakeFeedServer.FeedPath, FeedAnswer.Status(304), FeedAnswer.Status(304));
+        server.Script(PodcastHost + FakeFeedServer.PodcastPath, new FeedAnswer(Body: FakeFeedServer.Fixture(FakeFeedServer.PodcastFixture), Hold: answered.Task));
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(
+            values =>
+            {
+                values[FeedListSettings.Key(2, FeedListSettings.UrlField)] = "https://" + PodcastHost + FakeFeedServer.PodcastPath;
+                values[FeedListSettings.EnclosureHostKey(2, 1)] = DirectorTestHost.PodcastShow.EnclosureHosts[0];
+                AddShow(values, 3, SecondShowId, TimeSpan.FromMinutes(30));
+            },
+            builder =>
+            {
+                server.RouteFeedClient(builder.Services);
+                AddSource(builder, server);
+            },
+            now: s_start.AddMinutes(30));
+        await rig.SeedEverySegmentAsync();
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+        await Eventually.HoldsAsync(() => server.RequestsTo(PodcastHost + FakeFeedServer.PodcastPath).Count == 1);
+
+        // Act
+        await Eventually.HoldsAsync(() => File.Exists(new StateRootPaths(rig.Host.StateRoot).EpisodeStore(SecondShowId)));
+        ProgrammeOutcome outcome = await rig.RunAsync();
+        IReadOnlyList<EpisodeRecord> beforeTheAnswer = await rig.StoredEpisodesAsync();
+        answered.SetResult();
+        await Eventually.HoldsAsync(() => File.ReadAllText(new StateRootPaths(rig.Host.StateRoot).EpisodeStore(PodcastFeedId)).Contains(FixtureEpisodeId, StringComparison.Ordinal));
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        Assert.Contains(EpisodeStoreSeed.EpisodeId(1), await rig.OrderTextAsync(), StringComparison.Ordinal);
+        Assert.Equal([EpisodeStoreSeed.EpisodeId(1)], beforeTheAnswer.Select(e => e.EpisodeId));
+        Assert.Equal([FixtureEpisodeId], (await rig.StoredEpisodesAsync(SecondShowId)).Select(e => e.EpisodeId));
     }
 
     /// <summary>
@@ -412,6 +549,21 @@ public sealed class FeedSourceServiceTests
 
     private static FeedSourceService Service(DirectorTestHost host) =>
         host.Services.GetServices<IHostedService>().OfType<FeedSourceService>().Single();
+
+    /// <summary>Adds a podcast feed on a host of its own at the fixture path, which takes the episode of the fixture.</summary>
+    private static void AddShow(IDictionary<string, string?> values, int index, string id, TimeSpan fetchLead) =>
+        DirectorTestHost.AddShow(values, index, DirectorTestHost.Show(id) with
+        {
+            Url = new Uri("https://" + id + ".example" + FakeFeedServer.PodcastPath),
+            EnclosureHosts = DirectorTestHost.PodcastShow.EnclosureHosts,
+            FetchLead = fetchLead,
+        });
+
+    private static async Task<IReadOnlyList<EpisodeRecord>> EpisodesAsync(string stateRoot, string feedId)
+    {
+        using EpisodeStore store = TestSettings.CreateEpisodeStore(stateRoot, NullLogger<EpisodeStore>.Instance);
+        return await store.ReadAsync(feedId, TestContext.Current.CancellationToken).ConfigureAwait(false) ?? throw new InvalidOperationException("The episode store is unreadable.");
+    }
 
     /// <summary>Removes the podcast feed, entry 2, from the test feed list.</summary>
     private static void LeaveOutThePodcastFeed(Dictionary<string, string?> values)

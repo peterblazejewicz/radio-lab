@@ -75,8 +75,8 @@ showed. Director paths are relative to `src/LabRadio.Director.Host/`.
 - **A store that cannot be read** protects the files that no readable record names, because they can be its own; the other
   shows go on. A file that no record names, with every store readable, belongs to no configured show, so it goes in the first
   class of FR-019.
-- **Before Story 2**: the M3 sweep runs once over all shows and keeps for each show the file that M3 keeps. Run show by show, the
-  start-up sweep (`EpisodeRetention.SweepAtStartupAsync`) would delete the files of the other shows.
+- **Before Story 2**: one sweep over all shows deletes a file only when each record that names it aired or failed twice, at
+  start-up also a file that no record names, and nothing while a store of a configured show cannot be read.
 - **Two records, one file**: the file goes only when each record that names it may go.
 - **Shows not configured**: the folders `source/*/` with an `episodes.json` and no entry in the feed list.
 - **Start-up**: `TempFileCleanup` deletes part files only. Its episode sweep would delete the archive, so it goes in the

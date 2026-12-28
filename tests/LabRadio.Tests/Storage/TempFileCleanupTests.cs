@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Storage;
 
@@ -66,7 +68,7 @@ public sealed class TempFileCleanupTests : IDisposable
 
         using HttpClient http = new();
         AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
-        using EpisodeStore episodes = new(paths, NullLogger<EpisodeStore>.Instance);
+        using EpisodeStore episodes = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
         TempFileCleanup cleanup = this.Cleanup(paths, downloader, episodes);
 
         // Act
@@ -89,7 +91,7 @@ public sealed class TempFileCleanupTests : IDisposable
         await File.WriteAllTextAsync(key, "<key />", TestContext.Current.CancellationToken);
         using HttpClient http = new();
         AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
-        using EpisodeStore episodes = new(paths, NullLogger<EpisodeStore>.Instance);
+        using EpisodeStore episodes = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
         TempFileCleanup cleanup = this.Cleanup(paths, downloader, episodes);
 
         // Act
@@ -124,7 +126,7 @@ public sealed class TempFileCleanupTests : IDisposable
         await EpisodeStoreSeed.WriteAsync(this._folder, episode);
         using HttpClient http = new();
         AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
-        using EpisodeStore store = new(paths, NullLogger<EpisodeStore>.Instance);
+        using EpisodeStore store = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
         TempFileCleanup cleanup = this.Cleanup(paths, downloader, store);
 
         // Act
@@ -151,7 +153,7 @@ public sealed class TempFileCleanupTests : IDisposable
         await File.WriteAllBytesAsync(unnamed, [1], TestContext.Current.CancellationToken);
         using HttpClient http = new();
         AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
-        using EpisodeStore store = new(paths, NullLogger<EpisodeStore>.Instance);
+        using EpisodeStore store = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
         TempFileCleanup cleanup = this.Cleanup(paths, downloader, store);
 
         // Act
@@ -160,6 +162,53 @@ public sealed class TempFileCleanupTests : IDisposable
         // Assert
         Assert.False(File.Exists(Path.Combine(this._folder, "episodes", aired.Sha256 + ".mp3")));
         Assert.False(File.Exists(unnamed));
+    }
+
+    /// <summary>
+    /// At start-up the sweep runs once over all shows and keeps the files of each that have not aired. A record of the as-run log
+    /// without a feed id counts for the first dated show, although a lasting show stands before it in the list, and for no show when the
+    /// list has no dated one.
+    /// </summary>
+    /// <param name="withDatedShow">Whether the list has the dated show; else a second lasting show has its place.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartAsync_TwoShows_KeepsTheFilesThatHaveNotAiredAsync(bool withDatedShow)
+    {
+        // Arrange
+        StateRootPaths paths = new(this._folder);
+        FeedDefinition lasting = DirectorTestHost.Show("show-a") with { Kind = ShowKind.Lasting, MaxItemAge = null };
+        FeedDefinition other = withDatedShow ? DirectorTestHost.PodcastShow : DirectorTestHost.PodcastShow with { Kind = ShowKind.Lasting, MaxItemAge = null };
+        EpisodeRecord lastingOlder = EpisodeStoreSeed.Episode(this._folder, 1, s_enclosure1, s_t0, storedFrames: 4, tag: "lasting-older");
+        EpisodeRecord lastingNewer = EpisodeStoreSeed.Episode(this._folder, 2, s_enclosure1, s_t0.AddHours(1), storedFrames: 4, tag: "lasting-newer");
+        EpisodeRecord otherOlder = EpisodeStoreSeed.Episode(this._folder, 1, s_enclosure1, s_t0, storedFrames: 4, tag: "other-older");
+        EpisodeRecord otherNewer = EpisodeStoreSeed.Episode(this._folder, 2, s_enclosure1, s_t0.AddHours(1), storedFrames: 4, tag: "other-newer");
+        await EpisodeStoreSeed.WriteShowAsync(this._folder, lasting.Id, lastingOlder, lastingNewer);
+        await EpisodeStoreSeed.WriteShowAsync(this._folder, other.Id, otherOlder, otherNewer);
+        await EpisodeStoreSeed.AsRunAsync(this._folder, "2026-12-14", s_t0.AddDays(-1), EpisodeStoreSeed.EpisodeId(2));
+        IOptions<FeedListSettings> feeds = TestSettings.FeedList(
+            TestSettings.Configuration(this._folder, values =>
+            {
+                DirectorTestHost.AddShow(values, 2, lasting);
+                DirectorTestHost.AddShow(values, 3, other);
+            }),
+            TimeProvider.System);
+        using HttpClient http = new();
+        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
+        using EpisodeStore store = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
+        TempFileCleanup cleanup = this.Cleanup(paths, downloader, store, feeds);
+
+        // Act
+        await cleanup.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        List<string> kept = [lastingOlder.Sha256!, lastingNewer.Sha256!, otherOlder.Sha256!];
+        if (!withDatedShow)
+        {
+            kept.Add(otherNewer.Sha256!);
+        }
+
+        Assert.Equal(kept.Order(StringComparer.Ordinal), Directory.EnumerateFiles(paths.Episodes).Select(f => Path.GetFileNameWithoutExtension(f)).Order(StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -178,7 +227,7 @@ public sealed class TempFileCleanupTests : IDisposable
         await File.WriteAllBytesAsync(part, [1], TestContext.Current.CancellationToken);
         using HttpClient http = new();
         AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
-        using EpisodeStore store = new(paths, NullLogger<EpisodeStore>.Instance);
+        using EpisodeStore store = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
         TempFileCleanup cleanup = this.Cleanup(paths, downloader, store);
         using FileStream locked = new(paths.EpisodeStore(EpisodeStoreSeed.FeedId), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
@@ -191,6 +240,6 @@ public sealed class TempFileCleanupTests : IDisposable
         Assert.Equal(["Start-up sweep of the episode files failed (IOException); start-up goes on without it."], this._logs.Messages);
     }
 
-    private TempFileCleanup Cleanup(StateRootPaths paths, AudioDownloader downloader, EpisodeStore store) =>
-        new(paths, downloader, store, new AsRunReader(paths, NullLogger<AsRunReader>.Instance), TestSettings.FeedList(TestSettings.Configuration(this._folder), TimeProvider.System), this._loggers.CreateLogger<TempFileCleanup>());
+    private TempFileCleanup Cleanup(StateRootPaths paths, AudioDownloader downloader, EpisodeStore store, IOptions<FeedListSettings>? feeds = null) =>
+        new(paths, downloader, store, new AsRunReader(paths, NullLogger<AsRunReader>.Instance), feeds ?? TestSettings.FeedList(TestSettings.Configuration(this._folder), TimeProvider.System), this._loggers.CreateLogger<TempFileCleanup>());
 }

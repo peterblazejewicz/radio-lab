@@ -100,7 +100,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
                 }
 
                 IReadOnlyList<FeedItem> items = await this._store.LatestItemsAsync(feed.Id, cancellationToken).ConfigureAwait(false);
-                DateTimeOffset oldest = now - feed.MaxItemAge;
+                DateTimeOffset oldest = now - feed.MaxItemAge!.Value;
                 HashSet<string> seen = new(StringComparer.Ordinal);
                 List<FeedItem> kept = [.. items.Where(i =>
                     seen.Add(i.ItemId)

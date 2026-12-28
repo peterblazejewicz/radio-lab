@@ -28,15 +28,16 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
     /// development run does not count. A failed play is a record with the reason that the player failed.
     /// </summary>
     /// <param name="records">The records of the as-run log.</param>
-    /// <param name="unnamedFeedId">The feed for which a record without a feed id counts; builds before the feed id wrote such records.</param>
+    /// <param name="unnamedFeedId">The feed for which a record without a feed id counts, null for none; builds before the feed id wrote such records.</param>
     /// <returns>One airing for each episode of each feed that played or failed.</returns>
-    public static IReadOnlyList<EpisodeAiring> EpisodeAirings(IEnumerable<AsRunEntry> records, string unnamedFeedId) =>
+    public static IReadOnlyList<EpisodeAiring> EpisodeAirings(IEnumerable<AsRunEntry> records, string? unnamedFeedId) =>
     [
         .. Scheduled(records)
             .Where(r => r.Event == AsRunEvent.Ended && r.Kind == EntryKind.Episode)
             .Where(r => r.Outcome == AsRunOutcome.Played || (r.Outcome == AsRunOutcome.Failed && r.Reason == AsRunReason.PlayerFailed))
             .SelectMany(r => r.RefIds, (r, episodeId) => (FeedId: r.FeedId ?? unnamedFeedId, EpisodeId: episodeId, Record: r))
-            .GroupBy(r => (r.FeedId, r.EpisodeId), r => r.Record)
+            .Where(r => r.FeedId is not null)
+            .GroupBy(r => (FeedId: r.FeedId!, r.EpisodeId), r => r.Record)
             .Select(episode =>
             {
                 AsRunEntry[] failed = [.. episode.Where(r => r.Outcome == AsRunOutcome.Failed)];
@@ -51,10 +52,10 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
 
     /// <summary>Finds the feeds of which any run, a development run included, has played an episode to its end.</summary>
     /// <param name="records">The records of the as-run log.</param>
-    /// <param name="unnamedFeedId">The feed for which a record without a feed id counts; builds before the feed id wrote such records.</param>
+    /// <param name="unnamedFeedId">The feed for which a record without a feed id counts, null for none; builds before the feed id wrote such records.</param>
     /// <returns>The feed ids.</returns>
-    public static IReadOnlySet<string> PlayedFeedIds(IEnumerable<AsRunEntry> records, string unnamedFeedId) =>
-        Played(records, EntryKind.Episode).Select(r => r.FeedId ?? unnamedFeedId).ToHashSet(StringComparer.Ordinal);
+    public static IReadOnlySet<string> PlayedFeedIds(IEnumerable<AsRunEntry> records, string? unnamedFeedId) =>
+        Played(records, EntryKind.Episode).Select(r => r.FeedId ?? unnamedFeedId).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Gets every record, in file order.</summary>
     /// <returns>The records.</returns>

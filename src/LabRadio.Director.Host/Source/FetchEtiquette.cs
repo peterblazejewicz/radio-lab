@@ -80,6 +80,9 @@ internal sealed class FetchEtiquette : IDisposable
     /// <summary>The failure of an enclosure download refused with no request because its host's <c>Retry-After</c> or backoff hold has not ended.</summary>
     public const string HostHeldFailure = "host_held";
 
+    /// <summary>The failure of an enclosure download that its time limit ended.</summary>
+    public const string TimeLimitFailure = "time_limit";
+
     /// <summary>The floor of every next-fetch wait, 30 min (policy value).</summary>
     public static readonly TimeSpan Floor = TimeSpan.FromMinutes(30);
 
@@ -167,8 +170,8 @@ internal sealed class FetchEtiquette : IDisposable
     public void Dispose() => this._gate.Dispose();
 
     /// <summary>
-    /// The sender of an enclosure download: the enclosure client with the radio's User-Agent, no time limit of its own, so the caller's
-    /// token bounds the headers and the body.
+    /// The sender of an enclosure download: the enclosure client with the radio's User-Agent, no time limit of its own, so the
+    /// token of the download, which has its time limit, bounds the headers and the body.
     /// </summary>
     /// <param name="redirectLimit">The most redirects followed.</param>
     /// <param name="maxBodyBytes">The most bytes of the body.</param>
@@ -539,7 +542,9 @@ internal sealed class FetchEtiquette : IDisposable
                 if (decision.InUse is null || held)
                 {
                     this._logger.LogWarning("robots.txt answer ({Reply}) allows no enclosure request now.", decision.Reply);
-                    return (null, FetchExchange.Fail(held ? HostHeldFailure : RobotsPolicy.DisallowedFailure));
+
+                    // Refused marks that the answer closes the whole host, unlike a rule that disallows one path.
+                    return (null, FetchExchange.Fail(held ? HostHeldFailure : RobotsPolicy.DisallowedFailure) with { Refused = true });
                 }
             }
 
@@ -563,7 +568,8 @@ internal sealed class FetchEtiquette : IDisposable
 
     /// <summary>
     /// Applies the answer of an enclosure download to the host that sent the last request: a 200 resets the backoff to its start; a
-    /// 403 or 451 stops the host; a <c>Retry-After</c>, capped, holds it; any other status or failure doubles its backoff.
+    /// 403 or 451 stops the host; a <c>Retry-After</c>, capped, holds it; any other status or failure, the time limit of the download
+    /// included, doubles its backoff.
     /// </summary>
     internal async Task EnclosureOutcomeAsync(EnclosureHost host, FetchExchange exchange, CancellationToken cancellationToken)
     {

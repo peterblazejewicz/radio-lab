@@ -86,6 +86,8 @@ internal sealed class DirectorTestHost : IDisposable
         Url = new Uri("https://podcast.example/feed.xml"),
         SourceName = "Example Radio",
         Role = FeedRole.Podcast,
+        Kind = ShowKind.Dated,
+        Gain = 0,
         MaxItemAge = TimeSpan.FromHours(6),
         FetchLead = TimeSpan.FromMinutes(30),
         EnclosureHosts = ["media.example"],
@@ -142,6 +144,7 @@ internal sealed class DirectorTestHost : IDisposable
         values[PodcastSettings.MaxEnclosureBytesKey] = "16777216";
         values[PodcastSettings.EnclosureRedirectLimitKey] = "3";
         values[PodcastSettings.FitAllowanceKey] = "00:03:00";
+        values[PodcastSettings.MaxEpisodesPerShowKey] = "1000";
         values[WriterClientSettings.BaseUrlKey] = "http://127.0.0.1:18082/";
         values[WriterClientSettings.ItemBudgetKey] = "00:00:20";
         values[WriterClientSettings.CallTimeoutKey] = "00:00:08";
@@ -216,7 +219,9 @@ internal sealed class DirectorTestHost : IDisposable
         values[FeedListSettings.Key(index, FeedListSettings.UrlField)] = show.Url.ToString();
         values[FeedListSettings.Key(index, FeedListSettings.SourceNameField)] = show.SourceName;
         values[FeedListSettings.Key(index, FeedListSettings.RoleField)] = FeedListSettings.PodcastRole;
-        values[FeedListSettings.Key(index, FeedListSettings.MaxItemAgeField)] = show.MaxItemAge.ToString("c", CultureInfo.InvariantCulture);
+        values[FeedListSettings.Key(index, FeedListSettings.KindField)] = show.Kind == ShowKind.Lasting ? FeedListSettings.LastingKind : FeedListSettings.DatedKind;
+        values[FeedListSettings.Key(index, FeedListSettings.GainField)] = show.Gain?.ToString(CultureInfo.InvariantCulture);
+        values[FeedListSettings.Key(index, FeedListSettings.MaxItemAgeField)] = show.MaxItemAge?.ToString("c", CultureInfo.InvariantCulture);
         values[FeedListSettings.Key(index, FeedListSettings.FetchLeadField)] = show.FetchLead?.ToString("c", CultureInfo.InvariantCulture);
         for (int host = 0; host < show.EnclosureHosts.Count; host++)
         {

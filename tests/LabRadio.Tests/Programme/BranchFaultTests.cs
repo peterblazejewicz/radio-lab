@@ -116,10 +116,10 @@ public sealed class BranchFaultTests
 
     /// <summary>
     /// Podcast timeout: the fake enclosure server stalls the body; once the pairs executor has completed, the
-    /// fake clock passes <c>Programme:PodcastBudget</c> (1 min here); podcast <c>budget_exhausted</c>.
+    /// fake clock passes a third of <c>Programme:PodcastBudget</c> (20 s here); podcast <c>download_failed</c>.
     /// </summary>
     [Fact]
-    public async Task Run_EnclosureBodyStallsPastPodcastBudget_PodcastBudgetExhaustedAndTheSlotsFillAsync()
+    public async Task Run_EnclosureBodyStallsPastTheDownloadLimit_PodcastDownloadFailedAndTheSlotsFillAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
@@ -138,11 +138,11 @@ public sealed class BranchFaultTests
         await pairsCompleted.Task.WaitAsync(TestContext.Current.CancellationToken);
 
         // Act
-        rig.Time.Advance(TimeSpan.FromMinutes(1));
+        rig.Time.Advance(TimeSpan.FromSeconds(20));
         IReadOnlyList<WorkflowEvent> events = await watching.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        AssertSlotsFilled(rig, events, SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.BudgetExhausted);
+        AssertSlotsFilled(rig, events, SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.DownloadFailed);
     }
 
     /// <summary>

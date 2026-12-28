@@ -13,14 +13,14 @@ namespace LabRadio.Director.Host.Storage;
 
 /// <summary>
 /// Before the first run, deletes the <c>*.tmp</c> files of cut atomic writes and the <c>*.part</c> files of interrupted downloads, and
-/// runs the start-up retention sweep of the podcast feed's episode files; no download is in flight yet. The podcast is optional, so a
+/// runs the start-up retention sweep of the episode files of all shows; no download is in flight yet. The podcast is optional, so a
 /// file error in its sweep is logged and start-up goes on.
 /// </summary>
 /// <param name="paths">The state-root paths.</param>
 /// <param name="downloader">The audio downloader; it owns the <c>*.part</c> files of the audio folder.</param>
 /// <param name="episodes">The episode store; it owns the <c>*.part</c> files of the episodes folder.</param>
 /// <param name="asRun">The as-run log: the aired episodes.</param>
-/// <param name="feeds">The feed list: the podcast feed, whose episode files the retention sweep keeps or deletes.</param>
+/// <param name="feeds">The feed list: the shows, whose episode files the retention sweep keeps or deletes.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class TempFileCleanup(
     StateRootPaths paths,
@@ -36,11 +36,12 @@ internal sealed class TempFileCleanup(
         AtomicFile.DeleteTempFiles(paths.Root);
         downloader.DeletePartFiles();
         episodes.DeletePartFiles();
-        if (feeds.Value.Feeds.FirstOrDefault(f => f.Role == FeedRole.Podcast) is { } podcast)
+        string[] shows = [.. feeds.Value.Feeds.Where(f => f.Role == FeedRole.Podcast).Select(f => f.Id)];
+        if (shows.Length > 0)
         {
             try
             {
-                await EpisodeRetention.SweepAtStartupAsync(episodes, podcast.Id, AsRunReader.EpisodeAirings(asRun.Records(), podcast.Id), cancellationToken).ConfigureAwait(false);
+                await EpisodeRetention.SweepAtStartupAsync(episodes, shows, AsRunReader.EpisodeAirings(asRun.Records(), feeds.Value.UnnamedEpisodeFeedId), cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

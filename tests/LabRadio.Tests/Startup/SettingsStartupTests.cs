@@ -42,6 +42,9 @@ public sealed class SettingsStartupTests : IDisposable
     [InlineData(PodcastBudgetKey, PodcastBudgetKey)]
     [InlineData(PodcastGainKey, PodcastGainKey)]
     [InlineData("LabRadio:Feeds:2:MaxItemAge", "LabRadio:Feeds:2:MaxItemAge")]
+    [InlineData("LabRadio:Feeds:2:Kind", "LabRadio:Feeds:2:Kind")]
+    [InlineData("LabRadio:Feeds:2:Gain", "LabRadio:Feeds:2:Gain")]
+    [InlineData("LabRadio:Podcast:MaxEpisodesPerShow", "LabRadio:Podcast:MaxEpisodesPerShow")]
     [InlineData("LabRadio:Podcast:FitAllowance", "LabRadio:Podcast:FitAllowance")]
     [InlineData("LabRadio:Feeds:2:FetchLead", "LabRadio:Feeds:2:FetchLead")]
     [InlineData("LabRadio:Feeds:1:Enabled", "LabRadio:Feeds:1:Enabled")]
@@ -157,6 +160,44 @@ public sealed class SettingsStartupTests : IDisposable
 
         // Assert
         Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), settings.PreparationLead);
+    }
+
+    /// <summary>The start values of the shows, the sizes and the budgets are valid together.</summary>
+    [Fact]
+    public async Task Start_StartValuesOfTheShows_AreValidTogetherAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v =>
+            {
+                SetBudgets(v, pairsBudget: "00:04:00", preparationLead: "00:40:00");
+                v[PodcastBudgetKey] = "00:15:00";
+                v["LabRadio:Feed:MaxBodyBytes"] = "16777216";
+                v["LabRadio:Podcast:MaxEnclosureBytes"] = "134217728";
+                v["LabRadio:Podcast:MaxEpisodesPerShow"] = "1000";
+                v["LabRadio:Feeds:2:Kind"] = "dated";
+                v["LabRadio:Feeds:2:Gain"] = "0";
+                DirectorTestHost.AddShow(v, 3, DirectorTestHost.Show("lasting-show"));
+                v["LabRadio:Feeds:3:Kind"] = "lasting";
+                v["LabRadio:Feeds:3:Gain"] = "0";
+                v.Remove("LabRadio:Feeds:3:MaxItemAge");
+            }).ConfigureAwait(true);
+
+        // Act
+        PodcastSettings podcast = host.Services.GetRequiredService<IOptions<PodcastSettings>>().Value;
+        ProgrammeSettings programme = host.Services.GetRequiredService<IOptions<ProgrammeSettings>>().Value;
+        FeedSettings feed = host.Services.GetRequiredService<IOptions<FeedSettings>>().Value;
+        IEnumerable<string> feedIds = host.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds.Select(f => f.Id);
+
+        // Assert
+        Assert.Equal(134217728, podcast.MaxEnclosureBytes);
+        Assert.Equal(1000, podcast.MaxEpisodesPerShow);
+        Assert.Equal(TimeSpan.FromMinutes(15), programme.PodcastBudget);
+        Assert.Equal(TimeSpan.FromMinutes(40), programme.PreparationLead);
+        Assert.Equal(16777216, feed.MaxBodyBytes);
+        Assert.Equal(["mainichi-en", "nippon-en", "radio-podcast-en", "lasting-show"], feedIds);
     }
 
     /// <summary>An interval set on the podcast feed stops start-up and names the key.</summary>

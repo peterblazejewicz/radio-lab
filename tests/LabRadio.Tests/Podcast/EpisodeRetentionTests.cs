@@ -14,12 +14,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace LabRadio.Tests.Podcast;
 
 /// <summary>
-/// Tests for the retention of episode files: the file that stays is that of the newest episode whose file is stored and that has not
-/// aired in a scheduled programme; every other file that a record names goes. At start-up a file that no record names goes as well.
+/// Tests for the retention of episode files: a file stays while a record that names it has not aired in a scheduled programme and has not
+/// failed in two of them; every other file that a record names goes. At start-up a file that no record names goes as well. With a store
+/// that cannot be read every file stays.
 /// </summary>
 public sealed class EpisodeRetentionTests : IDisposable
 {
     private const string FeedId = "radio-podcast-en";
+    private const string OtherFeedId = "show-b";
     private const int Frames = 4;
     private const string EnclosurePath1 = "/episodes/1.mp3";
     private static readonly DateTimeOffset s_t0 = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);
@@ -37,7 +39,7 @@ public sealed class EpisodeRetentionTests : IDisposable
     public EpisodeRetentionTests()
     {
         this._paths = new StateRootPaths(this._stateRoot);
-        this._store = new EpisodeStore(this._paths, NullLogger<EpisodeStore>.Instance);
+        this._store = TestSettings.CreateEpisodeStore(this._stateRoot, NullLogger<EpisodeStore>.Instance);
         this._asRun = new AsRunReader(this._paths, NullLogger<AsRunReader>.Instance);
     }
 
@@ -58,7 +60,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         await EpisodeStoreSeed.AsRunAsync(this._stateRoot, "2026-12-15", s_t0, "https://podcast.example/episodes/1");
 
         // Act
-        await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAsync(this._store, [FeedId], AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(File.Exists(this._paths.EpisodeFile(episode.Sha256!)));
@@ -74,7 +76,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         await EpisodeStoreSeed.AsRunAsync(this._stateRoot, "2026-12-15.1", s_t0, "https://podcast.example/episodes/1");
 
         // Act
-        await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAsync(this._store, [FeedId], AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(File.Exists(this._paths.EpisodeFile(episode.Sha256!)));
@@ -102,11 +104,11 @@ public sealed class EpisodeRetentionTests : IDisposable
         // Act
         if (startup)
         {
-            await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, airings, TestContext.Current.CancellationToken);
+            await EpisodeRetention.SweepAtStartupAsync(this._store, [FeedId], airings, TestContext.Current.CancellationToken);
         }
         else
         {
-            await EpisodeRetention.SweepAsync(this._store, FeedId, airings, TestContext.Current.CancellationToken);
+            await EpisodeRetention.SweepAsync(this._store, [FeedId], airings, TestContext.Current.CancellationToken);
         }
 
         // Assert
@@ -127,27 +129,32 @@ public sealed class EpisodeRetentionTests : IDisposable
         await EpisodeStoreSeed.WriteAsync(this._stateRoot, older, newest);
 
         // Act
-        await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAsync(this._store, [FeedId], AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(File.Exists(this._paths.EpisodeFile(newest.Sha256!)));
     }
 
-    /// <summary>The file of an episode that has not aired is deleted when a newer record has its file stored; the newer file stays.</summary>
-    [Fact]
-    public async Task SweepAsync_SupersededAndNotAired_DeletesTheFileAsync()
+    /// <summary>
+    /// The file of an episode that has not aired stays when a newer record has its file stored, at a candidate start and at start-up: a
+    /// running order can name the older one, because the newer one did not fit.
+    /// </summary>
+    /// <param name="startup">Whether the sweep is the start-up sweep.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sweep_SupersededAndNotAired_KeepsBothFilesAsync(bool startup)
     {
         // Arrange
-        EpisodeRecord older = EpisodeStoreSeed.Episode(this._stateRoot, 1, s_enclosure1, s_t0, storedFrames: Frames);
-        EpisodeRecord newer = EpisodeStoreSeed.Episode(this._stateRoot, 2, s_enclosure2, s_t0.AddHours(1), storedFrames: Frames, tag: "newer");
+        EpisodeRecord older = this.StoredEpisode(1, "older");
+        EpisodeRecord newer = this.StoredEpisode(2, "newer");
         await EpisodeStoreSeed.WriteAsync(this._stateRoot, older, newer);
 
         // Act
-        await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
+        await this.SweepBothAsync(startup);
 
         // Assert
-        Assert.False(File.Exists(this._paths.EpisodeFile(older.Sha256!)));
-        Assert.True(File.Exists(this._paths.EpisodeFile(newer.Sha256!)));
+        Assert.Equal(Files(older, newer), this.EpisodeFiles());
     }
 
     /// <summary>
@@ -166,7 +173,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         await EpisodeStoreSeed.WriteAsync(this._stateRoot, older, newer);
 
         // Act
-        await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAsync(this._store, [FeedId], AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(File.Exists(this._paths.EpisodeFile(older.Sha256!)));
@@ -182,7 +189,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         await EpisodeStoreSeed.WriteAsync(this._stateRoot, older, spent);
 
         // Act
-        await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAtStartupAsync(this._store, [FeedId], AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(File.Exists(this._paths.EpisodeFile(older.Sha256!)));
@@ -207,11 +214,11 @@ public sealed class EpisodeRetentionTests : IDisposable
         // Act
         if (startup)
         {
-            await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
+            await EpisodeRetention.SweepAtStartupAsync(this._store, [FeedId], AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
         }
         else
         {
-            await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
+            await EpisodeRetention.SweepAsync(this._store, [FeedId], AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
         }
 
         // Assert
@@ -264,7 +271,7 @@ public sealed class EpisodeRetentionTests : IDisposable
 
     /// <summary>
     /// A downloaded file kept after <c>episode_too_long</c> stays at the next candidate start when a newer record with no file has
-    /// arrived; that newer episode is too long on its feed seconds and gets no request.
+    /// arrived; that newer episode is too long on its feed seconds and gets no request, so this run tried none.
     /// </summary>
     [Fact]
     public async Task HandleAsync_TooLongFileAndNewerRecordWithNoFile_KeepsTheFileAsync()
@@ -282,7 +289,7 @@ public sealed class EpisodeRetentionTests : IDisposable
 
         // Assert
         Assert.Equal((SegmentReason?)SegmentReason.EpisodeTooLong, first.Reason);
-        Assert.Equal((SegmentReason?)SegmentReason.EpisodeTooLong, next.Reason);
+        Assert.Equal((SegmentReason?)SegmentReason.NoEpisode, next.Reason);
         Assert.True(File.Exists(Path.Combine(rig.Host.StateRoot, "episodes", tooLong.Sha256 + ".mp3")));
         Assert.Single(rig.Enclosures.RequestsTo(EnclosurePath1));
         Assert.Empty(rig.Enclosures.RequestsTo("/episodes/2.mp3"));
@@ -298,7 +305,7 @@ public sealed class EpisodeRetentionTests : IDisposable
         string unnamed = await this.WriteUnnamedFileAsync();
 
         // Act
-        await EpisodeRetention.SweepAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAsync(this._store, [FeedId], AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(File.Exists(unnamed));
@@ -306,11 +313,10 @@ public sealed class EpisodeRetentionTests : IDisposable
     }
 
     /// <summary>
-    /// At start-up a file that no record names is deleted, as is the file of a superseded episode; the file of the newest episode that
-    /// has not aired is kept.
+    /// At start-up a file that no record names is deleted; the files of the episodes that have not aired are kept.
     /// </summary>
     [Fact]
-    public async Task SweepAtStartupAsync_FileNoRecordNames_DeletesItAndKeepsTheNewestAsync()
+    public async Task SweepAtStartupAsync_FileNoRecordNames_DeletesItAndKeepsTheOthersAsync()
     {
         // Arrange
         EpisodeRecord older = EpisodeStoreSeed.Episode(this._stateRoot, 1, s_enclosure1, s_t0, storedFrames: Frames, tag: "older");
@@ -319,11 +325,11 @@ public sealed class EpisodeRetentionTests : IDisposable
         string unnamed = await this.WriteUnnamedFileAsync();
 
         // Act
-        await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAtStartupAsync(this._store, [FeedId], AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(File.Exists(unnamed));
-        Assert.False(File.Exists(this._paths.EpisodeFile(older.Sha256!)));
+        Assert.True(File.Exists(this._paths.EpisodeFile(older.Sha256!)));
         Assert.True(File.Exists(this._paths.EpisodeFile(newest.Sha256!)));
     }
 
@@ -338,11 +344,130 @@ public sealed class EpisodeRetentionTests : IDisposable
         string unnamed = await this.WriteUnnamedFileAsync();
 
         // Act
-        await EpisodeRetention.SweepAtStartupAsync(this._store, FeedId, AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
+        await EpisodeRetention.SweepAtStartupAsync(this._store, [FeedId], AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(File.Exists(unnamed));
     }
+
+    /// <summary>
+    /// The sweep over two shows keeps the files of each that have not aired, at a candidate start and at start-up; the aired file of each
+    /// show goes.
+    /// </summary>
+    /// <param name="startup">Whether the sweep is the start-up sweep.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sweep_TwoShows_KeepsTheFilesOfEachThatHaveNotAiredAsync(bool startup)
+    {
+        // Arrange
+        EpisodeRecord[] first = [this.StoredEpisode(1, "first-1"), this.StoredEpisode(2, "first-2"), this.StoredEpisode(3, "first-3")];
+        EpisodeRecord[] second = [this.StoredEpisode(1, "second-1"), this.StoredEpisode(2, "second-2"), this.StoredEpisode(3, "second-3")];
+        await EpisodeStoreSeed.WriteShowAsync(this._stateRoot, FeedId, first);
+        await EpisodeStoreSeed.WriteShowAsync(this._stateRoot, OtherFeedId, second);
+        await EpisodeStoreSeed.AsRunShowAsync(this._stateRoot, "2026-12-14", s_t0.AddDays(-1), FeedId, first[2].EpisodeId);
+        await EpisodeStoreSeed.AsRunShowAsync(this._stateRoot, "2026-12-15", s_t0, OtherFeedId, second[0].EpisodeId);
+
+        // Act
+        await this.SweepBothAsync(startup);
+
+        // Assert
+        Assert.Equal(Files(first[0], first[1], second[1], second[2]), this.EpisodeFiles());
+    }
+
+    /// <summary>
+    /// Two shows whose records name the same file: the file stays while the episode of one of them has not aired, and goes when both have.
+    /// </summary>
+    /// <param name="airedInBoth">Whether the episode of the second show aired too.</param>
+    /// <param name="startup">Whether the sweep is the start-up sweep.</param>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Sweep_FileOfTwoShows_GoesWhenBothHaveAiredAsync(bool airedInBoth, bool startup)
+    {
+        // Arrange
+        EpisodeRecord episode = this.StoredEpisode(1, "shared");
+        await EpisodeStoreSeed.WriteShowAsync(this._stateRoot, FeedId, episode);
+        await EpisodeStoreSeed.WriteShowAsync(this._stateRoot, OtherFeedId, episode);
+        await EpisodeStoreSeed.AsRunShowAsync(this._stateRoot, "2026-12-15", s_t0, FeedId, episode.EpisodeId);
+        if (airedInBoth)
+        {
+            await EpisodeStoreSeed.AsRunShowAsync(this._stateRoot, "2026-12-16", s_t0.AddDays(1), OtherFeedId, episode.EpisodeId);
+        }
+
+        // Act
+        await this.SweepBothAsync(startup);
+
+        // Assert
+        Assert.Equal(airedInBoth ? [] : Files(episode), this.EpisodeFiles());
+    }
+
+    /// <summary>
+    /// A file whose episode failed in two scheduled programmes is never played again, so it goes; an older file that has not aired stays.
+    /// </summary>
+    [Fact]
+    public async Task SweepAsync_NewestFailedInTwoProgrammes_KeepsTheOlderFileAsync()
+    {
+        // Arrange
+        EpisodeRecord older = this.StoredEpisode(1, "older");
+        EpisodeRecord failed = this.StoredEpisode(2, "failed");
+        await EpisodeStoreSeed.WriteAsync(this._stateRoot, older, failed);
+        await EpisodeStoreSeed.AsRunShowAsync(this._stateRoot, "2026-12-13", s_t0.AddDays(-2), FeedId, failed.EpisodeId, AsRunOutcome.Failed);
+        await EpisodeStoreSeed.AsRunShowAsync(this._stateRoot, "2026-12-14", s_t0.AddDays(-1), FeedId, failed.EpisodeId, AsRunOutcome.Failed);
+
+        // Act
+        await this.SweepBothAsync(startup: false);
+
+        // Assert
+        Assert.Equal(Files(older), this.EpisodeFiles());
+    }
+
+    /// <summary>
+    /// With one unreadable store every file stays, at a candidate start and at start-up: its records can name the aired file of the other
+    /// show, and a file that no readable record names.
+    /// </summary>
+    /// <param name="startup">Whether the sweep is the start-up sweep.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sweep_OneStoreUnreadable_DeletesNothingAsync(bool startup)
+    {
+        // Arrange
+        EpisodeRecord aired = this.StoredEpisode(1, "aired");
+        await EpisodeStoreSeed.WriteAsync(this._stateRoot, aired);
+        await EpisodeStoreSeed.AsRunShowAsync(this._stateRoot, "2026-12-15", s_t0, FeedId, aired.EpisodeId);
+        string unreadable = this._paths.EpisodeStore(OtherFeedId);
+        Directory.CreateDirectory(Path.GetDirectoryName(unreadable)!);
+        await File.WriteAllTextAsync(unreadable, "{", TestContext.Current.CancellationToken);
+        string unnamed = await this.WriteUnnamedFileAsync();
+
+        // Act
+        await this.SweepBothAsync(startup);
+
+        // Assert
+        Assert.Equal([.. Files(aired).Append(Path.GetFileName(unnamed)).Order(StringComparer.Ordinal)], this.EpisodeFiles());
+    }
+
+    /// <summary>A numbered episode of any show, with a stored file of its own; a higher number is newer.</summary>
+    private EpisodeRecord StoredEpisode(int number, string tag) =>
+        EpisodeStoreSeed.Episode(this._stateRoot, number, s_enclosure1, s_t0.AddHours(number), storedFrames: Frames, tag: tag);
+
+    /// <summary>Runs a sweep over the two shows.</summary>
+    private Task SweepBothAsync(bool startup)
+    {
+        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._asRun.Records(), FeedId);
+        return startup
+            ? EpisodeRetention.SweepAtStartupAsync(this._store, [FeedId, OtherFeedId], airings, TestContext.Current.CancellationToken)
+            : EpisodeRetention.SweepAsync(this._store, [FeedId, OtherFeedId], airings, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>The names of the files of these episodes, in ordinal order.</summary>
+    private static List<string> Files(params EpisodeRecord[] episodes) => [.. episodes.Select(e => e.Sha256 + ".mp3").Order(StringComparer.Ordinal)];
+
+    /// <summary>The names of the files in the episodes folder, in ordinal order.</summary>
+    private List<string> EpisodeFiles() => [.. Directory.EnumerateFiles(this._paths.Episodes).Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal)];
 
     /// <summary>Writes an episode file that no record names, as a download leaves it when its record write fails.</summary>
     private async Task<string> WriteUnnamedFileAsync()

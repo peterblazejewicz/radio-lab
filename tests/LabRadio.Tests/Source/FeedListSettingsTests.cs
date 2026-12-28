@@ -24,6 +24,9 @@ public sealed class FeedListSettingsTests : IDisposable
     private const string Feed1MaxItemAgeKey = "LabRadio:Feeds:1:MaxItemAge";
     private const string Feed1IntervalKey = "LabRadio:Feeds:1:Interval";
     private const string Feed2EnabledKey = "LabRadio:Feeds:2:Enabled";
+    private const string Feed2KindKey = "LabRadio:Feeds:2:Kind";
+    private const string Feed2GainKey = "LabRadio:Feeds:2:Gain";
+    private const string Feed2MaxItemAgeKey = "LabRadio:Feeds:2:MaxItemAge";
     private const string Feed2FetchLeadKey = "LabRadio:Feeds:2:FetchLead";
     private const string Feed2EnclosureHost0Key = "LabRadio:Feeds:2:EnclosureHosts:0";
     private const string Feed2TermsCheckedOnKey = "LabRadio:Feeds:2:TermsCheckedOn";
@@ -56,6 +59,17 @@ public sealed class FeedListSettingsTests : IDisposable
     [InlineData(Feed0IntervalKey, "00:29:59")]
     [InlineData(Feed0IntervalKey, "1.00:00:01")]
     [InlineData("LabRadio:Feeds:0:WireDrop", "yes")]
+    [InlineData(Feed2KindKey, "weekly")]
+    [InlineData(Feed2KindKey, "Dated")]
+    [InlineData(Feed2GainKey, "0.5")]
+    [InlineData(Feed2GainKey, "-40.5")]
+    [InlineData(Feed2GainKey, "quiet")]
+    [InlineData(Feed2MaxItemAgeKey, "00:59:59")]
+    [InlineData(Feed2MaxItemAgeKey, "7.00:00:01")]
+    [InlineData("LabRadio:Feeds:2:ShowTitle", "Example 日本 Show")]
+    [InlineData("LabRadio:Feeds:2:Publisher", "ラジオ Publisher")]
+    [InlineData("LabRadio:Feeds:0:Kind", "dated")]
+    [InlineData("LabRadio:Feeds:0:Gain", "-6.5")]
     [InlineData(Feed2FetchLeadKey, "00:04:59")]
     [InlineData(Feed2FetchLeadKey, "02:00:01")]
     [InlineData(Feed2EnclosureHost0Key, "https://media.example")]
@@ -80,6 +94,49 @@ public sealed class FeedListSettingsTests : IDisposable
         string line = Assert.Single(errors);
         Assert.Contains(key, line, StringComparison.Ordinal);
         Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A feed URL that an earlier entry has stops start-up with one line that names the key and the repeated URL as the reason, never
+    /// the value; a different case of the host makes no other URL.
+    /// </summary>
+    /// <param name="url">The URL of the second news feed.</param>
+    [Theory]
+    [InlineData("https://feed.example/rss")]
+    [InlineData("https://FEED.example/rss")]
+    public async Task Start_UrlOfAnEarlierFeed_Exits78AndNamesOnlyKeyAsync(string url)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values["LabRadio:Feeds:1:Url"] = url;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains("LabRadio:Feeds:1:Url repeats the URL", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(url, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>An age limit on a lasting show stops start-up and names the key, never the value, also when the limit is in the range of a dated show.</summary>
+    [Fact]
+    public async Task Start_MaxItemAgeOnLastingShow_Exits78AndNamesOnlyKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[Feed2KindKey] = "lasting";
+        values[Feed2MaxItemAgeKey] = "06:00:00";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(Feed2MaxItemAgeKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("06:00:00", line, StringComparison.Ordinal);
     }
 
     /// <summary>A feed list with no entry stops start-up with exit 78 and names the first entry.</summary>
@@ -238,23 +295,39 @@ public sealed class FeedListSettingsTests : IDisposable
         Assert.DoesNotContain(FeedsKey + ":", line, StringComparison.Ordinal);
     }
 
-    /// <summary>A second podcast feed stops start-up and names its role key.</summary>
+    /// <summary>A dated and a lasting show are read in list order, each with its own kind, gain and age limit; the lasting one has no age limit.</summary>
     [Fact]
-    public async Task Start_TwoPodcastFeeds_Exits78AndNamesSecondRoleAsync()
+    public async Task Start_TwoPodcastFeeds_ReadsBothShowsAsync()
     {
         // Arrange
-        Dictionary<string, string?> values = this.Valid();
-        Dictionary<string, string?> second = Entry(values, Feed2Prefix);
-        second["Id"] = "second-podcast";
-        second["Url"] = "https://second-podcast.example/feed.xml";
-        AddEntry(values, "LabRadio:Feeds:3:", second);
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v =>
+            {
+                Dictionary<string, string?> second = Entry(v, Feed2Prefix);
+                second["Id"] = "second-podcast";
+                second["Url"] = "https://second-podcast.example/feed.xml";
+                second["Kind"] = "lasting";
+                second["Gain"] = "-6.5";
+                second.Remove("MaxItemAge");
+                AddEntry(v, "LabRadio:Feeds:3:", second);
+            }).ConfigureAwait(true);
 
         // Act
-        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+        IReadOnlyList<FeedDefinition> feeds = host.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds;
 
         // Assert
-        Assert.Equal(ConfigExitCode, exitCode);
-        Assert.Contains("LabRadio:Feeds:3:Role", Assert.Single(errors), StringComparison.Ordinal);
+        Assert.Equal(["mainichi-en", "nippon-en", "radio-podcast-en", "second-podcast"], feeds.Select(f => f.Id));
+        FeedDefinition dated = feeds[2];
+        Assert.Equal(ShowKind.Dated, dated.Kind);
+        Assert.Equal(0.0, dated.Gain);
+        Assert.Equal(TimeSpan.FromHours(6), dated.MaxItemAge);
+        FeedDefinition lasting = feeds[3];
+        Assert.Equal(FeedRole.Podcast, lasting.Role);
+        Assert.Equal(ShowKind.Lasting, lasting.Kind);
+        Assert.Equal(-6.5, lasting.Gain);
+        Assert.Null(lasting.MaxItemAge);
     }
 
     /// <summary>Entries 0 and 2 with no entry 1 stop start-up and name the missing entry.</summary>
@@ -297,6 +370,8 @@ public sealed class FeedListSettingsTests : IDisposable
         Assert.True(news.WireDrop);
         Assert.Equal("Mainichi", news.OwnCredit);
         Assert.Null(news.Enabled);
+        Assert.Null(news.Kind);
+        Assert.Null(news.Gain);
         FeedDefinition fallback = feeds[1];
         Assert.False(fallback.WireDrop);
         Assert.Null(fallback.OwnCredit);
@@ -304,6 +379,8 @@ public sealed class FeedListSettingsTests : IDisposable
         FeedDefinition podcast = feeds[2];
         Assert.Equal(FeedRole.Podcast, podcast.Role);
         Assert.Equal(new Uri("https://podcast.example/feed.xml"), podcast.Url);
+        Assert.Equal(ShowKind.Dated, podcast.Kind);
+        Assert.Equal(0.0, podcast.Gain);
         Assert.Equal(TimeSpan.FromHours(6), podcast.MaxItemAge);
         Assert.Null(podcast.Interval);
         Assert.Null(podcast.Enabled);
@@ -343,6 +420,8 @@ public sealed class FeedListSettingsTests : IDisposable
             {
                 v[Feed0MaxItemAgeKey] = "01:00:00";
                 v[Feed0IntervalKey] = "00:30:00";
+                v[Feed2GainKey] = "-40";
+                v[Feed2MaxItemAgeKey] = "01:00:00";
                 v[Feed2FetchLeadKey] = "00:05:00";
                 v[Feed2EnclosureHost0Key] = "podcast.example";
                 v[Feed2TermsCheckedOnKey] = "2026-12-20";
@@ -354,6 +433,8 @@ public sealed class FeedListSettingsTests : IDisposable
         // Assert
         Assert.Equal(TimeSpan.FromHours(1), feeds[0].MaxItemAge);
         Assert.Equal(TimeSpan.FromMinutes(30), feeds[0].Interval);
+        Assert.Equal(-40.0, feeds[2].Gain);
+        Assert.Equal(TimeSpan.FromHours(1), feeds[2].MaxItemAge);
         Assert.Equal(TimeSpan.FromMinutes(5), feeds[2].FetchLead);
         Assert.Equal(["podcast.example"], feeds[2].EnclosureHosts);
         Assert.Equal(new DateOnly(2026, 12, 20), feeds[2].TermsCheckedOn);
@@ -388,6 +469,8 @@ public sealed class FeedListSettingsTests : IDisposable
             {
                 v[Feed1MaxItemAgeKey] = "7.00:00:00";
                 v[Feed1IntervalKey] = "1.00:00:00";
+                v[Feed2GainKey] = "0";
+                v[Feed2MaxItemAgeKey] = "7.00:00:00";
                 v[Feed2FetchLeadKey] = "02:00:00";
             }).ConfigureAwait(true);
 
@@ -397,11 +480,13 @@ public sealed class FeedListSettingsTests : IDisposable
         // Assert
         Assert.Equal(TimeSpan.FromDays(7), feeds[1].MaxItemAge);
         Assert.Equal(TimeSpan.FromDays(1), feeds[1].Interval);
+        Assert.Equal(0.0, feeds[2].Gain);
+        Assert.Equal(TimeSpan.FromDays(7), feeds[2].MaxItemAge);
         Assert.Equal(TimeSpan.FromHours(2), feeds[2].FetchLead);
     }
 
     /// <summary>Returns the fields of one entry, keyed by the part after the entry prefix.</summary>
-    private static Dictionary<string, string?> Entry(Dictionary<string, string?> values, string prefix) =>
+    private static Dictionary<string, string?> Entry(IDictionary<string, string?> values, string prefix) =>
         values.Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal)).ToDictionary(p => p.Key[prefix.Length..], p => p.Value, StringComparer.Ordinal);
 
     private static void RemoveEntry(Dictionary<string, string?> values, string prefix)
@@ -412,7 +497,7 @@ public sealed class FeedListSettingsTests : IDisposable
         }
     }
 
-    private static void AddEntry(Dictionary<string, string?> values, string prefix, Dictionary<string, string?> entry)
+    private static void AddEntry(IDictionary<string, string?> values, string prefix, Dictionary<string, string?> entry)
     {
         foreach ((string field, string? value) in entry)
         {

@@ -1,10 +1,10 @@
 # Lab radio: research synthesis
 | | |
 |---|---|
-| Version | 1.7.0 |
-| Date | 2026-12-27 |
+| Version | 1.7.1 |
+| Date | 2026-12-28 |
 | Status | Research synthesis, evidence for the idea document. Milestone numbers in this document are those of the day each finding was made; the current plan is in `lab-radio.md` section 8 |
-| Changelog | 1.7.0 (2026-12-27): shows for the content expansion (§4.4), MAF facts for overlapping runs, structured output and evaluation (§9.11). 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
+| Changelog | 1.7.1 (2026-12-28): the first four show checks (§4.4). 1.7.0 (2026-12-27): shows for the content expansion (§4.4), MAF facts for overlapping runs, structured output and evaluation (§9.11). 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
 | Idea | [lab-radio.md](../ideas/lab-radio.md); parked: [after-v1.md](../ideas/after-v1.md) |
 
 This document holds the evidence behind the idea document. It replaces the earlier research reports, their adversarial reviews, and the evidence parts of the earlier Japan-sources idea document. It records findings only. It does not rank the findings and it gives no scores.
@@ -217,7 +217,7 @@ Corrected: "6,332 Japanese sentences have audio" is true but overstates what can
 
 ### 4.4 Shows for a non-stop broadcast (2026-12-26)
 
-One request per feed, then a HEAD request for its newest MP3, hop by hop, each after the robots.txt of its host. Hours are the sum of `itunes:duration`; sizes in MB (10^6 bytes) are those of the newest episode. (Read) No episode was heard, so a human voice is not confirmed. The terms of the hosts are in §8.3.
+One request per feed, then a HEAD request for its newest MP3, hop by hop, each after the robots.txt of its host. Hours are the sum of `itunes:duration`; sizes in MB (10^6 bytes) are those of the newest episode. (Read) A human voice is confirmed only for the shows under "Show checks" below. The terms of the hosts are in §8.3.
 
 **The audio passes the fetch rules**
 
@@ -241,6 +241,17 @@ One request per feed, then a HEAD request for its newest MP3, hop by hop, each a
 - Three more shows passed and are not in the table: Koelab podcast (its newest episode is a business diary), Life in Japan (mostly in French) and Pure Life Podcast (travel in general).
 - Podbean served three shows from three numbered hosts (`s395`, `s410` and `s422.podbean.com`), so a list of exact hosts does not hold.
 - Podbean and Transistor each carry two or more of these shows on one feed host.
+
+**Show checks** (the rule is in `lab-radio.md` §9.2)
+
+| Show | Terms read | File checked | Audio hosts, redirects included | Heard | Result |
+|---|---|---|---|---|---|
+| Japanese with Teppei and Noriko | 2026-12-27 | 2026-12-27 | `teppeinorikojapanese.com` | 2026-12-28, 3 of 3 | Pass |
+| Kanami Sensei, JLPT N5 | 2026-12-27 | 2026-12-27 | `media.transistor.fm`, `audio.transistor.fm` | 2026-12-28, 3 of 3 | Pass |
+| Japan Eats! | 2026-12-27 | 2026-12-27 | `rss.art19.com` | 2026-12-28, 3 of 3 | Pass |
+| Sumo Kaboom | 2026-12-27 | 2026-12-27 | `aphid.fireside.fm`, `cdn.fireside.fm` | 2026-12-28, 3 of 3 | Pass |
+
+Heard: one minute each of the newest, a middle and the oldest episode; counted when the voice is human and the language is the stated one. The three shows that state a length give 573.6 hours together.
 
 **The audio host answers 403 for robots.txt:** Japanese with Shun (61.6 h), Oyasumi Japanese with Shun (25.2 h) and Miku Real Japanese (87.7 h), all learner Japanese; Krewe of Japan (150.0 h), Sightseeing Japan (193.0 h), Hakkeyoi (58.8 h), Disability News Japan (31.4 h); also ALEX kowai hanashi, RTI Japanese and Hafu Voices. Their audio was not requested.
 

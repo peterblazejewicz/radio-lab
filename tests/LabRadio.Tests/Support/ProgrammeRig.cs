@@ -21,7 +21,8 @@ namespace LabRadio.Tests.Support;
 /// executor, runner and trace tests of the programme preparation. The podcast feed's enclosure host is <c>localhost</c>; the enclosure
 /// client sends every connection to the fake enclosure server, so an enclosure URL names the host on the default HTTPS port, and the
 /// feed client sends there only its connections to the configured enclosure hosts of every podcast feed, which read their robots.txt.
-/// The episode meter is a <see cref="FakeEpisodeMeter"/>.
+/// The episode meter is a <see cref="FakeEpisodeMeter"/>. The as-run log starts with a play of each lasting show in a development run,
+/// so these shows may take part in the choice of an episode.
 /// </summary>
 internal sealed class ProgrammeRig : IDisposable
 {
@@ -36,6 +37,9 @@ internal sealed class ProgrammeRig : IDisposable
 
     /// <summary>The enclosure host of the podcast feed.</summary>
     public const string EnclosureHost = "localhost";
+
+    /// <summary>The id of the episode of the development plays with which the as-run log starts; no store has it.</summary>
+    private const string FirstPlayedEpisodeId = EpisodeStoreSeed.EpisodeIdOrigin + "first-play";
 
     private readonly IDictionary<string, string?> _values;
     private readonly Action<WebApplicationBuilder> _configure;
@@ -157,22 +161,14 @@ internal sealed class ProgrammeRig : IDisposable
         FakeEpisodeMeter episodeMeter = meter ?? new FakeEpisodeMeter();
         const string HostKeyPart = ":" + FeedListSettings.EnclosureHostsField + ":";
         string firstHostKey = FeedListSettings.EnclosureHostKey(PodcastFeedEntry, 0);
-        HashSet<string> enclosureHosts = new(StringComparer.Ordinal);
-        Dictionary<string, string?> used = [];
-        DirectorTestHost host = await DirectorTestHost.StartAsync(
-            speech.BaseUrl,
-            new FakeAudioPlayer(),
-            time,
-            adjust: values =>
-            {
-                values[WriterClientSettings.BaseUrlKey] = (writerHost?.BaseUrl ?? model.BaseUrl).ToString();
-                values[firstHostKey] = EnclosureHost;
-                adjust?.Invoke(values);
-                enclosureHosts.UnionWith(values.Where(v => v.Key.Contains(HostKeyPart, StringComparison.Ordinal)).Select(v => v.Value).OfType<string>());
-                used = new(values);
-            },
-            configure: Configure).ConfigureAwait(false);
-        return new ProgrammeRig(host, speech, model, writerHost, enclosures, episodeMeter, time, used, Configure, ownsServers: true);
+        Dictionary<string, string?> values = DirectorTestHost.ValidConfig(Directory.CreateTempSubdirectory("labradio-director-").FullName, speech.BaseUrl);
+        values[WriterClientSettings.BaseUrlKey] = (writerHost?.BaseUrl ?? model.BaseUrl).ToString();
+        values[firstHostKey] = EnclosureHost;
+        adjust?.Invoke(values);
+        HashSet<string> enclosureHosts = values.Where(v => v.Key.Contains(HostKeyPart, StringComparison.Ordinal)).Select(v => v.Value).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        await PlayLastingShowsAsync(values, time.GetUtcNow().AddDays(-1)).ConfigureAwait(false);
+        DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, Configure).ConfigureAwait(false);
+        return new ProgrammeRig(host, speech, model, writerHost, enclosures, episodeMeter, time, values, Configure, ownsServers: true);
 
         void Configure(WebApplicationBuilder builder)
         {
@@ -190,6 +186,20 @@ internal sealed class ProgrammeRig : IDisposable
             }
 
             configure?.Invoke(builder);
+        }
+    }
+
+    /// <summary>Writes the play of an episode of each configured lasting show in a development run, each in a run of its own.</summary>
+    private static async Task PlayLastingShowsAsync(Dictionary<string, string?> values, DateTimeOffset at)
+    {
+        for (int index = 0; values.ContainsKey(FeedListSettings.Key(index, FeedListSettings.IdField)); index++)
+        {
+            if (values.GetValueOrDefault(FeedListSettings.Key(index, FeedListSettings.KindField)) == FeedListSettings.LastingKind)
+            {
+                string feedId = values[FeedListSettings.Key(index, FeedListSettings.IdField)]!;
+                string programmeId = ProgrammeIds.Development(ProgrammeIds.Scheduled(at), index + 1);
+                await EpisodeStoreSeed.AsRunShowAsync(values[HostSettings.StateRootKey]!, programmeId, at, feedId, FirstPlayedEpisodeId).ConfigureAwait(false);
+            }
         }
     }
 

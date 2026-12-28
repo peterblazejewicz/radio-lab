@@ -18,4 +18,15 @@ internal sealed record EpisodeAiring(string FeedId, string EpisodeId, DateTimeOf
     /// <returns>True when the episode has aired.</returns>
     public static bool HasAired(IReadOnlyList<EpisodeAiring> airings, string feedId, string episodeId) =>
         airings.Any(a => a.FeedId == feedId && a.EpisodeId == episodeId && a.LastPlayedAt is not null);
+
+    /// <summary>
+    /// Whether the play of an episode failed in two scheduled programmes, after which it is never chosen again. One failure is not
+    /// enough, because a lost audio sink gives the same reason for a good file.
+    /// </summary>
+    /// <param name="airings">The airings of the as-run log.</param>
+    /// <param name="feedId">The feed id of the episode.</param>
+    /// <param name="episodeId">The episode id.</param>
+    /// <returns>True when the episode failed in two scheduled programmes or more.</returns>
+    public static bool HasFailedTwice(IReadOnlyList<EpisodeAiring> airings, string feedId, string episodeId) =>
+        airings.Any(a => a.FeedId == feedId && a.EpisodeId == episodeId && a.FailedProgrammes >= 2);
 }

@@ -9,6 +9,7 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Fetch;
 using LabRadio.Shared.Storage;
+using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -16,8 +17,8 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.Contracts;
 
 /// <summary>
-/// State files written by earlier builds read unchanged: the as-run log, the running order, the pair pool, the item store and the
-/// host fetch state.
+/// State files written by earlier builds read unchanged: the as-run log, the running order, the pair pool, the item store, the episode
+/// store and the host fetch state.
 /// Each file is a literal in the form of that build.
 /// </summary>
 public sealed class CompatibilityTests : IDisposable
@@ -49,6 +50,15 @@ public sealed class CompatibilityTests : IDisposable
         {"programme_id":"2026-12-24","entry_index":2,"event":"started","kind":"pair_japanese","ref_ids":["9000008"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:02:31+00:00","outcome":null,"reason":null}
         {"programme_id":"2026-12-24","entry_index":2,"event":"ended","kind":"pair_japanese","ref_ids":["9000008"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:02:33+00:00","outcome":"played","reason":null}
         """;
+
+    private const string EighthBuildAsRunLines = """
+        {"programme_id":"2026-12-26.1","entry_index":5,"event":"started","kind":"episode","ref_ids":["episode-8"],"scheduled_at":"2026-12-26T06:10:00+00:00","at":"2026-12-26T06:11:00+00:00","outcome":null,"reason":null}
+        {"programme_id":"2026-12-26.1","entry_index":5,"event":"ended","kind":"episode","ref_ids":["episode-8"],"scheduled_at":"2026-12-26T06:10:00+00:00","at":"2026-12-26T06:22:00+00:00","outcome":"played","reason":null}
+        {"programme_id":"2026-12-26","entry_index":5,"event":"started","kind":"episode","ref_ids":["episode-9"],"scheduled_at":"2026-12-26T07:00:00+00:00","at":"2026-12-26T07:01:10+00:00","outcome":null,"reason":null}
+        {"programme_id":"2026-12-26","entry_index":5,"event":"ended","kind":"episode","ref_ids":["episode-9"],"scheduled_at":"2026-12-26T07:00:00+00:00","at":"2026-12-26T07:12:10+00:00","outcome":"played","reason":null}
+        """;
+
+    private const string EpisodeStoreJson = """{"episodes":[{"episode_id":"episode-9","show":"Invented Show","title":"Invented episode","enclosure_url":"https://media.example/9.mp3","feed_seconds":660,"published_at":"2026-12-26T05:00:00+00:00","fetched_at":"2026-12-26T06:30:00+00:00","credit":"Invented credit line","publisher_link":"https://podcast.example/","terms_checked_on":"2026-12-20","requested_at":"2026-12-26T06:46:00+00:00","sha256":"FILE","seconds":659.3},{"episode_id":"episode-8","show":"Invented Show","title":"Earlier invented episode","enclosure_url":"https://media.example/8.mp3","feed_seconds":null,"published_at":null,"fetched_at":"2026-12-25T06:30:00+00:00","credit":"Invented credit line","publisher_link":"https://podcast.example/","terms_checked_on":"2026-12-20","requested_at":null,"sha256":null,"seconds":null}]}""";
 
     private const string EpisodeOrderJson = """{"programme_id":"2026-12-26","start_at":"2026-12-26T07:00:00+00:00","hard_out_at":"2026-12-26T08:00:00+00:00","entries":[{"index":0,"unit":0,"kind":"ident","audio_key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","seconds":3,"gap_after":0.5,"gain_db":-6,"display_text":"An invented ident.","credit":null,"ref_ids":[]},{"index":1,"unit":1,"kind":"link","audio_key":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","seconds":2.4,"gap_after":0.5,"gain_db":-6,"display_text":"An invented link.","credit":null,"ref_ids":[]},{"index":2,"unit":1,"kind":"pair_japanese","audio_key":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","seconds":2.16,"gap_after":3,"gain_db":-9,"display_text":"An invented Japanese sentence.","credit":"Invented pair credit","ref_ids":["9000001"]},{"index":3,"unit":1,"kind":"pair_english","audio_key":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","seconds":2,"gap_after":0.5,"gain_db":-3,"display_text":"An invented English sentence.","credit":"Invented pair credit","ref_ids":["9000001"]},{"index":4,"unit":2,"kind":"link","audio_key":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","seconds":3.6,"gap_after":0.5,"gain_db":-6,"display_text":"Another invented link.","credit":null,"ref_ids":[]},{"index":5,"unit":2,"kind":"episode","audio_key":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","seconds":659.3,"gap_after":0.5,"gain_db":-12,"display_text":"Invented Show: Invented episode","credit":"Invented credit line","ref_ids":["episode-9"],"publisher_link":"https://podcast.example/"},{"index":6,"unit":3,"kind":"sign_off","audio_key":"1111111111111111111111111111111111111111111111111111111111111111","seconds":3,"gap_after":0,"gain_db":-6,"display_text":"An invented sign-off.","credit":null,"ref_ids":[]}]}""";
 
@@ -184,6 +194,94 @@ public sealed class CompatibilityTests : IDisposable
             [EntryKind.Ident, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.Link, EntryKind.Episode, EntryKind.SignOff],
             order!.Entries.Select(e => e.Kind));
         Assert.Equal(EpisodeOrderJson, await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// An as-run log of the build before the feed id is written back unchanged; its episode of a scheduled programme aired for the show
+    /// that the caller names, and that of the development run counts only as a play of that show.
+    /// </summary>
+    [Fact]
+    public async Task AsRunReader_EighthBuildLog_CountsItsEpisodesForTheNamedShowAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.AsRun)!);
+        await File.WriteAllTextAsync(paths.AsRun, EighthBuildAsRunLines, TestContext.Current.CancellationToken);
+        AsRunReader reader = new(paths, NullLogger<AsRunReader>.Instance);
+
+        // Act
+        IReadOnlyList<AsRunEntry> records = reader.Records();
+
+        // Assert
+        Assert.Equal(EighthBuildAsRunLines.Split('\n'), records.Select(r => JsonSerializer.Serialize(r, RecordJson.Options)));
+        Assert.All(records, r => Assert.Null(r.FeedId));
+        Assert.Equal(
+            [new EpisodeAiring("first-dated-show", "episode-9", new DateTimeOffset(2026, 12, 26, 7, 12, 10, TimeSpan.Zero), 0, null)],
+            AsRunReader.EpisodeAirings(records, "first-dated-show"));
+        Assert.Equal(["first-dated-show"], AsRunReader.PlayedFeedIds(records.Take(2), "first-dated-show"));
+    }
+
+    /// <summary>An episode store of the build before the stated size reads with every field, and its episode file is found.</summary>
+    [Fact]
+    public async Task ReadAsync_EighthBuildEpisodeStoreWithItsFile_ReadsEveryFieldAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        byte[] file = GeneratedMp3.Build(25);
+        string sha256 = GeneratedMp3.Sha256(file);
+        Directory.CreateDirectory(paths.Episodes);
+        await File.WriteAllBytesAsync(Path.Combine(this._stateRoot, "episodes", sha256 + ".mp3"), file, TestContext.Current.CancellationToken);
+        string storeFile = Path.Combine(this._stateRoot, "source", "radio-podcast-en", "episodes.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(storeFile)!);
+        await File.WriteAllTextAsync(storeFile, EpisodeStoreJson.Replace("FILE", sha256, StringComparison.Ordinal), TestContext.Current.CancellationToken);
+        using EpisodeStore store = TestSettings.CreateEpisodeStore(this._stateRoot, NullLogger<EpisodeStore>.Instance);
+
+        // Act
+        IReadOnlyList<EpisodeRecord>? episodes = await store.ReadAsync("radio-podcast-en", TestContext.Current.CancellationToken);
+
+        // Assert
+        DateOnly terms = new(2026, 12, 20);
+        Assert.Equal(
+            [
+                new EpisodeRecord("episode-9", "Invented Show", "Invented episode", "https://media.example/9.mp3", 660, new DateTimeOffset(2026, 12, 26, 5, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 26, 6, 30, 0, TimeSpan.Zero), "Invented credit line", "https://podcast.example/", terms, new DateTimeOffset(2026, 12, 26, 6, 46, 0, TimeSpan.Zero), sha256, 659.3),
+                new EpisodeRecord("episode-8", "Invented Show", "Earlier invented episode", "https://media.example/8.mp3", null, null, new DateTimeOffset(2026, 12, 25, 6, 30, 0, TimeSpan.Zero), "Invented credit line", "https://podcast.example/", terms),
+            ],
+            episodes);
+        Assert.True(store.IsStored(sha256));
+    }
+
+    /// <summary>
+    /// An episode that aired in a scheduled programme of the build before the feed id is not chosen again: the older one of the dated show
+    /// plays, also when a lasting show is before that show in the feed list.
+    /// </summary>
+    /// <param name="lastingShowFirst">Whether a lasting show is the first podcast feed of the list.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_EpisodeAiredByTheEighthBuild_IsNotChosenAgainAsync(bool lastingShowFirst)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
+        {
+            if (lastingShowFirst)
+            {
+                DirectorTestHost.AddShow(values, 2, DirectorTestHost.Show("lasting-show") with { Kind = ShowKind.Lasting, MaxItemAge = null });
+                DirectorTestHost.AddShow(values, 3, DirectorTestHost.PodcastShow);
+            }
+        });
+        EpisodeRecord aired = rig.Episode(1, storedFrames: 25, tag: "aired");
+        EpisodeRecord older = rig.Episode(2, storedFrames: 25, tag: "older");
+        await rig.SeedEpisodesAsync(aired, older with { PublishedAt = aired.PublishedAt!.Value.AddHours(-2) });
+        const string Aired = """{"programme_id":"2026-12-14","entry_index":5,"event":"ended","kind":"episode","ref_ids":["https://podcast.example/episodes/1"],"scheduled_at":"2026-12-14T07:00:00+00:00","at":"2026-12-14T07:12:10+00:00","outcome":"played","reason":null}""";
+        string asRun = new StateRootPaths(rig.Host.StateRoot).AsRun;
+        Directory.CreateDirectory(Path.GetDirectoryName(asRun)!);
+        await File.AppendAllTextAsync(asRun, Aired + "\n", TestContext.Current.CancellationToken);
+
+        // Act
+        SegmentResult podcast = await rig.CandidateAsync(ProgrammeRig.Window());
+
+        // Assert
+        Assert.Equal(["https://podcast.example/episodes/2"], podcast.Entries.SelectMany(e => e.RefIds));
     }
 
     /// <summary>A pool without readings reads with every record, each with no readings, and is written back byte for byte.</summary>

@@ -4,6 +4,7 @@
 using System.Globalization;
 using LabRadio.Director.Host.Source;
 using LabRadio.Shared.Configuration;
+using LabRadio.Shared.Text;
 
 namespace LabRadio.Director.Host.Configuration;
 
@@ -28,7 +29,7 @@ internal sealed class FeedListSettings
     /// <summary>Entry field of the role, <see cref="NewsRole"/> or <see cref="PodcastRole"/>.</summary>
     public const string RoleField = "Role";
 
-    /// <summary>Entry field of the item age limit; on the podcast feed the episode age limit.</summary>
+    /// <summary>Entry field of the item age limit; on a dated show the episode age limit; a lasting show takes none.</summary>
     public const string MaxItemAgeField = "MaxItemAge";
 
     /// <summary>Entry field of the fetch interval of a news feed.</summary>
@@ -42,6 +43,12 @@ internal sealed class FeedListSettings
 
     /// <summary>Entry field of the enabled flag of the second news feed in list order.</summary>
     public const string EnabledField = "Enabled";
+
+    /// <summary>Entry field of the kind of a show, <see cref="DatedKind"/> or <see cref="LastingKind"/>.</summary>
+    public const string KindField = "Kind";
+
+    /// <summary>Entry field of the gain of a show in dB.</summary>
+    public const string GainField = "Gain";
 
     /// <summary>Entry field of the fetch lead of the podcast feed.</summary>
     public const string FetchLeadField = "FetchLead";
@@ -67,12 +74,19 @@ internal sealed class FeedListSettings
     /// <summary>The role text of a news feed.</summary>
     public const string NewsRole = "news";
 
-    /// <summary>The role text of the podcast feed.</summary>
+    /// <summary>The role text of a podcast feed.</summary>
     public const string PodcastRole = "podcast";
+
+    /// <summary>The kind text of a dated show.</summary>
+    public const string DatedKind = "dated";
+
+    /// <summary>The kind text of a lasting show.</summary>
+    public const string LastingKind = "lasting";
 
     private const int MaxIdLength = 32;
     private const string DateFormat = "yyyy-MM-dd";
     private const string EnabledReason = "only the second news feed in list order takes it";
+    private const string ShowFieldReason = "only a podcast feed takes it";
 
     /// <summary>The fetch lead must exceed this many request timeouts: robots.txt, a delay and the feed request.</summary>
     private const int FetchLeadRequestTimeouts = 3;
@@ -86,6 +100,12 @@ internal sealed class FeedListSettings
 
     /// <summary>Gets the feeds in list order; set only from configuration.</summary>
     public IReadOnlyList<FeedDefinition> Feeds { get; private set; } = [];
+
+    /// <summary>
+    /// Gets the id of the show for which an episode record of the as-run log without a feed id counts: the first dated show in list order,
+    /// because the builds that wrote such records had one podcast feed, a dated one. Null when the list has no dated show.
+    /// </summary>
+    public string? UnnamedEpisodeFeedId => this.Feeds.FirstOrDefault(f => f.Kind == ShowKind.Dated)?.Id;
 
     /// <summary>Returns the configuration key of one field of a list entry.</summary>
     /// <param name="index">The entry index.</param>
@@ -130,10 +150,10 @@ internal sealed class FeedListSettings
         TimeSpan? requestTimeout = shared.Populate(configuration).Count == 0 ? shared.RequestTimeout : null;
         DateOnly today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         HashSet<string> ids = new(StringComparer.Ordinal);
+        HashSet<Uri> urls = [];
         HashSet<string> hosts = new(StringComparer.OrdinalIgnoreCase);
         List<FeedDefinition> feeds = [];
         int newsFeeds = 0;
-        bool podcastFeed = false;
         foreach (int index in indices)
         {
             int before = failures.Count;
@@ -151,13 +171,16 @@ internal sealed class FeedListSettings
             {
                 failures.Add($"{Key(index, UrlField)} is missing or not an absolute https URL.");
             }
+            else if (!urls.Add(url))
+            {
+                failures.Add($"{Key(index, UrlField)} repeats the URL of an earlier feed.");
+            }
             else if (!hosts.Add(url.Host))
             {
                 failures.Add($"{Key(index, UrlField)} has the host of an earlier feed.");
             }
 
             string? sourceName = ReadText(configuration, Key(index, SourceNameField), failures);
-            TimeSpan? maxItemAge = SettingParser.ReadDuration(configuration, Key(index, MaxItemAgeField), s_minItemAge, s_maxItemAge, failures);
             FeedDefinition? feed = null;
             switch (configuration[Key(index, RoleField)])
             {
@@ -166,13 +189,7 @@ internal sealed class FeedListSettings
                     newsFeeds++;
                     break;
                 case PodcastRole:
-                    if (podcastFeed)
-                    {
-                        failures.Add($"{Key(index, RoleField)} names a second podcast feed; the list holds at most one.");
-                    }
-
                     feed = ReadPodcast(configuration, index, requestTimeout, today, failures);
-                    podcastFeed = true;
                     break;
                 default:
                     failures.Add($"{Key(index, RoleField)} is missing or not {NewsRole} or {PodcastRole}.");
@@ -181,7 +198,7 @@ internal sealed class FeedListSettings
 
             if (feed is not null && failures.Count == before)
             {
-                feeds.Add(feed with { Id = id!, Url = url!, SourceName = sourceName!, MaxItemAge = maxItemAge!.Value });
+                feeds.Add(feed with { Id = id!, Url = url!, SourceName = sourceName! });
             }
         }
 
@@ -218,6 +235,9 @@ internal sealed class FeedListSettings
 
     private static FeedDefinition ReadNews(IConfiguration configuration, int index, bool takesEnabled, List<string> failures)
     {
+        RejectSet(configuration, Key(index, KindField), ShowFieldReason, failures);
+        RejectSet(configuration, Key(index, GainField), ShowFieldReason, failures);
+        TimeSpan? maxItemAge = SettingParser.ReadDuration(configuration, Key(index, MaxItemAgeField), s_minItemAge, s_maxItemAge, failures);
         TimeSpan? interval = SettingParser.ReadDuration(configuration, Key(index, IntervalField), s_minInterval, s_maxInterval, failures);
         bool? wireDrop = ReadBool(configuration, Key(index, WireDropField), failures);
         string? ownCredit = configuration[Key(index, OwnCreditField)];
@@ -239,6 +259,7 @@ internal sealed class FeedListSettings
         return Empty with
         {
             Role = FeedRole.News,
+            MaxItemAge = maxItemAge,
             Interval = interval,
             WireDrop = wireDrop ?? false,
             OwnCredit = string.IsNullOrWhiteSpace(ownCredit) ? null : ownCredit,
@@ -250,6 +271,24 @@ internal sealed class FeedListSettings
     {
         RejectSet(configuration, Key(index, IntervalField), "the podcast feed is fetched once per programme day and takes no interval", failures);
         RejectSet(configuration, Key(index, EnabledField), EnabledReason, failures);
+        ShowKind? kind = null;
+        TimeSpan? maxItemAge = null;
+        switch (configuration[Key(index, KindField)])
+        {
+            case DatedKind:
+                kind = ShowKind.Dated;
+                maxItemAge = SettingParser.ReadDuration(configuration, Key(index, MaxItemAgeField), s_minItemAge, s_maxItemAge, failures);
+                break;
+            case LastingKind:
+                kind = ShowKind.Lasting;
+                RejectSet(configuration, Key(index, MaxItemAgeField), "the episodes of a lasting show may be of any age", failures);
+                break;
+            default:
+                failures.Add($"{Key(index, KindField)} is missing or not {DatedKind} or {LastingKind}.");
+                break;
+        }
+
+        double? gain = PlayoutSettings.ReadGain(configuration, Key(index, GainField), failures);
         TimeSpan? fetchLead = SettingParser.ReadDuration(configuration, Key(index, FetchLeadField), s_minFetchLead, s_maxFetchLead, failures);
         if (fetchLead is { } lead && requestTimeout is { } timeout && lead <= timeout * FetchLeadRequestTimeouts)
         {
@@ -280,8 +319,8 @@ internal sealed class FeedListSettings
             }
         }
 
-        string? showTitle = ReadText(configuration, Key(index, ShowTitleField), failures);
-        string? publisher = ReadText(configuration, Key(index, PublisherField), failures);
+        string? showTitle = ReadSpokenText(configuration, Key(index, ShowTitleField), failures);
+        string? publisher = ReadSpokenText(configuration, Key(index, PublisherField), failures);
         string? credit = ReadText(configuration, Key(index, CreditField), failures);
         if (!SettingParser.TryHttpsUrl(configuration[Key(index, PublisherLinkField)], out Uri? publisherLink))
         {
@@ -302,6 +341,9 @@ internal sealed class FeedListSettings
         return Empty with
         {
             Role = FeedRole.Podcast,
+            Kind = kind,
+            Gain = gain,
+            MaxItemAge = maxItemAge,
             FetchLead = fetchLead,
             EnclosureHosts = enclosureHosts,
             ShowTitle = showTitle,
@@ -312,7 +354,7 @@ internal sealed class FeedListSettings
         };
     }
 
-    /// <summary>Gets the template of the role readers; the caller replaces the common fields once every field of the entry is valid.</summary>
+    /// <summary>Gets the template of the role readers; the caller replaces the id, the URL and the source name once every field of the entry is valid.</summary>
     private static FeedDefinition Empty => new() { Id = string.Empty, Url = null!, SourceName = string.Empty, Role = FeedRole.News, MaxItemAge = default };
 
     private static void RejectSet(IConfiguration configuration, string key, string reason, List<string> failures)
@@ -330,6 +372,18 @@ internal sealed class FeedListSettings
         {
             failures.Add($"{key} is missing or empty.");
             return null;
+        }
+
+        return text;
+    }
+
+    /// <summary>Reads a text that the English voice speaks, so it takes no Japanese character.</summary>
+    private static string? ReadSpokenText(IConfiguration configuration, string key, List<string> failures)
+    {
+        string? text = ReadText(configuration, key, failures);
+        if (text is not null && JapaneseCharacters.ContainsAny(text))
+        {
+            failures.Add($"{key} has a Japanese character; the English voice speaks this text.");
         }
 
         return text;

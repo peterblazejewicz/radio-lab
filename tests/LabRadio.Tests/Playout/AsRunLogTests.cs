@@ -330,6 +330,22 @@ public sealed class AsRunLogTests : IDisposable
             airings);
     }
 
+    /// <summary>With no feed named for them, records with no feed id count for no feed.</summary>
+    [Fact]
+    public async Task EpisodeAirings_RecordWithoutFeedIdAndNoNamedFeed_CountsForNoFeedAsync()
+    {
+        // Arrange
+        await this.WriteLinesAsync(Line("2026-12-16", "episode", Episode1, "played", null, feedId: null, "2026-12-16T07:20:00+00:00"));
+
+        // Act
+        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._reader.Records(), unnamedFeedId: null);
+        IReadOnlySet<string> played = AsRunReader.PlayedFeedIds(this._reader.Records(), unnamedFeedId: null);
+
+        // Assert
+        Assert.Empty(airings);
+        Assert.Empty(played);
+    }
+
     /// <summary>
     /// The failed plays of an episode are the scheduled programmes in which it ended <c>failed</c> with <c>player_failed</c>, each counted
     /// once, with the latest time; a development run and another reason do not count.

@@ -348,7 +348,7 @@ public sealed class FeedReaderTests
         Assert.Single(document.Items);
     }
 
-    /// <summary>An item with no title and an item with no id are skipped; each skip is logged with the failed check and no item text.</summary>
+    /// <summary>Items with no title and items with no id are skipped; one line per check gives their number and no item text.</summary>
     [Fact]
     public void Read_Rss20NoTitleOrNoId_SkipsAndLogsTheCheck()
     {
@@ -357,6 +357,7 @@ public sealed class FeedReaderTests
             string.Empty,
             "<item><title>  </title><guid>https://news.example/en/a1</guid><description>A lead that is never logged.</description></item>",
             "<item><title>Ferry timetable changes</title><link>/en/a2</link></item>",
+            "<item><guid>https://news.example/en/a3</guid></item>",
             $"<item>{Title}{GuidElement}</item>");
         using ListLoggerProvider logs = new();
 
@@ -365,7 +366,25 @@ public sealed class FeedReaderTests
 
         // Assert
         Assert.Equal(["https://news.example/en/a100"], document.Items.Select(i => i.ItemId));
-        Assert.Equal(["Item of feed nippon-en skipped: no_title.", "Item of feed nippon-en skipped: no_id."], logs.Messages);
+        Assert.Equal(["Items of feed nippon-en skipped: no_title, number 2.", "Items of feed nippon-en skipped: no_id, number 1."], logs.Messages);
+    }
+
+    /// <summary>A body with 1,000 skipped items gives one line for each failed check.</summary>
+    [Fact]
+    public void Read_Rss20ThousandSkippedItems_LogsOneLinePerCheck()
+    {
+        // Arrange
+        string body = Rss(
+            string.Empty,
+            [.. Enumerable.Range(0, 1000).Select(i => i % 4 == 0 ? "<item><title>Ferry timetable changes</title></item>" : $"<item><guid>tag-{i}</guid></item>")]);
+        using ListLoggerProvider logs = new();
+
+        // Act
+        FeedDocument document = ReadRss(body, logs.CreateLogger(nameof(FeedReader)));
+
+        // Assert
+        Assert.Empty(document.Items);
+        Assert.Equal(["Items of feed nippon-en skipped: no_id, number 250.", "Items of feed nippon-en skipped: no_title, number 750."], logs.Messages);
     }
 
     /// <summary><c>itunes:duration</c> as <c>ss</c>, <c>mm:ss</c> or <c>hh:mm:ss</c> gives exact seconds, up to 24 h.</summary>
@@ -437,10 +456,11 @@ public sealed class FeedReaderTests
         Assert.Null(document.Enclosures["https://news.example/en/a100"].FeedSeconds);
     }
 
-    /// <summary>The first <c>enclosure</c> gives its URL, type and length; a length that is not a whole number of bytes gives null.</summary>
+    /// <summary>The first <c>enclosure</c> gives its URL, type and length; a length of 0, or one that is not a whole number of bytes, gives null.</summary>
     [Theory]
     [InlineData(" length=\"6034560\"", 6034560L)]
     [InlineData(" length=\"3000000000\"", 3000000000L)]
+    [InlineData(" length=\"0\"", null)]
     [InlineData(" length=\"-1\"", null)]
     [InlineData(" length=\"big\"", null)]
     [InlineData("", null)]

@@ -22,7 +22,7 @@ internal sealed record FeedDocument(IReadOnlyList<FeedItem> Items, TimeSpan Floo
 /// <summary>The first <c>enclosure</c> of an RSS 2.0 item, as the feed gives it, with the item's <c>itunes:duration</c>.</summary>
 /// <param name="Url">The <c>url</c> attribute, trimmed; not checked.</param>
 /// <param name="Type">The <c>type</c> attribute, trimmed, or null.</param>
-/// <param name="Length">The <c>length</c> attribute in bytes, or null when missing or not a whole number.</param>
+/// <param name="Length">The <c>length</c> attribute in bytes, or null when missing, 0 or not a whole number.</param>
 /// <param name="FeedSeconds">The <c>itunes:duration</c> in seconds, or null when missing or unreadable.</param>
 internal sealed record FeedEnclosure(string Url, string? Type, long? Length, int? FeedSeconds);
 
@@ -63,7 +63,7 @@ internal static partial class FeedReader
     /// <param name="feedId">The feed id stamped on each item.</param>
     /// <param name="sourceName">The source name stamped on each item.</param>
     /// <param name="fetchedAt">The fetch time stamped on each item.</param>
-    /// <param name="logger">The logger of a skipped RSS 2.0 item.</param>
+    /// <param name="logger">The logger of the skipped RSS 2.0 items.</param>
     /// <returns>The document.</returns>
     /// <exception cref="XmlException">The body is not well-formed XML or holds a DTD.</exception>
     public static FeedDocument Read(Stream body, string feedId, string sourceName, DateTimeOffset fetchedAt, ILogger logger)
@@ -106,16 +106,29 @@ internal static partial class FeedReader
         return new FeedDocument(items, ttl > syn ? ttl : syn, ReadOnlyDictionary<string, FeedEnclosure>.Empty);
     }
 
+    /// <summary>Logs the items that a read skipped: one line for each failed check with the number of its items.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="feedId">The feed id.</param>
+    /// <param name="failedChecks">The failed check of each skipped item.</param>
+    public static void LogSkipped(ILogger logger, string feedId, IEnumerable<string> failedChecks)
+    {
+        foreach (IGrouping<string, string> check in failedChecks.GroupBy(c => c))
+        {
+            logger.LogWarning("Items of feed {FeedId} skipped: {Check}, number {Number}.", feedId, check.Key, check.Count());
+        }
+    }
+
     /// <summary>
-    /// The RSS 2.0 branch: items of <c>rss/channel</c> with the id of <see cref="ItemIds.Rss"/>; a skipped item is logged with its check
-    /// and no item text. Markup in a description is kept as text. An item with no <c>link</c> takes its <c>guid</c> as its link, which
-    /// may not be a URL; a relative link is kept as it is.
+    /// The RSS 2.0 branch: items of <c>rss/channel</c> with the id of <see cref="ItemIds.Rss"/>; the skipped items are logged by check
+    /// with their number and no item text. Markup in a description is kept as text. An item with no <c>link</c> takes its <c>guid</c> as
+    /// its link, which may not be a URL; a relative link is kept as it is.
     /// </summary>
     private static FeedDocument ReadRss(XElement root, string feedId, string sourceName, DateTimeOffset fetchedAt, ILogger logger)
     {
         XElement? channel = root.Element("channel");
         List<FeedItem> items = [];
         Dictionary<string, FeedEnclosure> enclosures = new(StringComparer.Ordinal);
+        List<string> failedChecks = [];
         foreach (XElement item in channel?.Elements("item") ?? [])
         {
             string title = Collapse(item.Element("title")?.Value);
@@ -125,7 +138,7 @@ internal static partial class FeedReader
             string? failedCheck = title.Length == 0 ? NoTitleCheck : id is null ? NoIdCheck : null;
             if (failedCheck is not null)
             {
-                logger.LogWarning("Item of feed {FeedId} skipped: {Check}.", feedId, failedCheck);
+                failedChecks.Add(failedCheck);
                 continue;
             }
 
@@ -145,11 +158,12 @@ internal static partial class FeedReader
                 enclosures.TryAdd(id!, new FeedEnclosure(
                     url,
                     enclosure!.Attribute("type")?.Value.Trim(),
-                    long.TryParse(enclosure.Attribute("length")?.Value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long length) ? length : null,
+                    long.TryParse(enclosure.Attribute("length")?.Value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long length) && length > 0 ? length : null,
                     Duration(item.Element(s_itunes + "duration")?.Value)));
             }
         }
 
+        LogSkipped(logger, feedId, failedChecks);
         TimeSpan ttl = Ttl(channel);
         TimeSpan syn = SynPeriod(channel);
         return new FeedDocument(items, ttl > syn ? ttl : syn, enclosures);

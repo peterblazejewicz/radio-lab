@@ -76,4 +76,4 @@ show is in `health.feeds[]` under the same `feed_id`. `history` records have the
 | items skipped by a read | feed id, check, number |
 | feed redirect to another host | feed id, the other host |
 
-No URL with a query string, no token, no title.
+No enclosure URL with a query string, no token, no title. An episode id is written whole, also when the feed gives a URL as the id.

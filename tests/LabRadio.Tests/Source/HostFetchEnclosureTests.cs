@@ -34,6 +34,7 @@ public sealed class HostFetchEnclosureTests
     private const string HostStopped = "host_stopped";
     private const string HostHeld = "host_held";
     private const string RobotsDisallowed = "robots_disallowed";
+    private const string TimeLimitReached = "time_limit";
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);
 
     /// <summary>The radio's User-Agent is on every request of a download, robots.txt included.</summary>
@@ -572,6 +573,127 @@ public sealed class HostFetchEnclosureTests
     }
 
     /// <summary>
+    /// A download that reaches its time limit, before the headers or in the body, is a failed request of its host: the host is held
+    /// for the doubled backoff, 1 h, the stored outcome is that of a timeout, and its request gate is free.
+    /// </summary>
+    /// <param name="inBody">True when the headers arrive and the body stalls, false when no answer arrives.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DownloadEnclosureAsync_TimeLimitReached_HoldsTheHostAsync(bool inBody)
+    {
+        // Arrange
+        using EnclosureRig rig = await EnclosureRig.StartAsync();
+        Task never = new TaskCompletionSource().Task;
+        rig.Server.Script(Episode, ClipAnswer.Bytes(GeneratedMp3.Build(1)) with { Hold = inBody ? null : never, HoldBody = inBody ? never : null });
+        TimeSpan timeLimit = TimeSpan.FromSeconds(20);
+        Task<FetchExchange> download = rig.DownloadAsync(rig.Server.EnclosureUrl(EpisodeName), timeLimit);
+        await rig.Server.WaitForRequestsAsync(2);
+
+        // Act
+        rig.Time.Advance(timeLimit);
+        FetchExchange exchange = await download.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(TimeLimitReached, exchange.Failure);
+        FetchState state = await rig.StateAsync(EnclosureOnlyHost);
+        Assert.Equal(s_start + timeLimit + TimeSpan.FromHours(1), state.BackoffUntil);
+        Assert.Equal("transport_error", state.LastOutcome);
+        Assert.Equal(2, state.RequestCount);
+        Assert.Equal(1, rig.Marks);
+        Assert.Equal(1, GateSlots(rig.Registry.For(EnclosureOnlyHost)));
+    }
+
+    /// <summary>
+    /// The time limit covers the whole download, not each request: a first host that takes 15 s to redirect leaves 5 s of 20 s to the
+    /// second. The hold goes to the second host, whose request was open; the gates of both are free.
+    /// </summary>
+    [Fact]
+    public async Task DownloadEnclosureAsync_TimeLimitReachedOnHop_HoldsTheHopHostOnlyAsync()
+    {
+        // Arrange
+        using EnclosureRig rig = await EnclosureRig.StartAsync();
+        TaskCompletionSource redirect = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Server.Script(Episode, ClipAnswer.Redirect(rig.Server.EnclosureUrl(HopName).ToString()) with { Hold = redirect.Task });
+        rig.Server.Script(Hop, ClipAnswer.Bytes(GeneratedMp3.Build(1)) with { Hold = new TaskCompletionSource().Task });
+        Task<FetchExchange> download = rig.DownloadAsync(new Uri(rig.Server.Origin, Episode), TimeSpan.FromSeconds(20));
+        await rig.Server.WaitForRequestsAsync(2);
+        rig.Time.Advance(TimeSpan.FromSeconds(15));
+        redirect.SetResult();
+        await rig.Server.WaitForRequestsAsync(4);
+
+        // Act
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        FetchExchange exchange = await download.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(TimeLimitReached, exchange.Failure);
+        Assert.Null((await rig.StateAsync(rig.FeedHost)).BackoffUntil);
+        Assert.Equal(s_start + TimeSpan.FromSeconds(20) + TimeSpan.FromHours(1), (await rig.StateAsync(EnclosureOnlyHost)).BackoffUntil);
+        Assert.Equal(1, GateSlots(rig.Registry.For(rig.FeedHost)));
+        Assert.Equal(1, GateSlots(rig.Registry.For(EnclosureOnlyHost)));
+    }
+
+    /// <summary>
+    /// A time limit that ends in the <c>Crawl-delay</c> wait before a request, the first one or that of a redirect hop, cuts no
+    /// request: the waiting request is not sent and no host is held.
+    /// </summary>
+    /// <param name="onHop">True when the wait is on the host of a redirect, false when it is before the first request.</param>
+    /// <param name="marks">The marks of the URL as requested.</param>
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task DownloadEnclosureAsync_TimeLimitReachedInCrawlDelay_SendsNothingAndHoldsNoHostAsync(bool onHop, int marks)
+    {
+        // Arrange
+        using EnclosureRig rig = await EnclosureRig.StartAsync();
+        TimeSpan crawlDelay = TimeSpan.FromSeconds(120);
+        rig.Server.Script(rig.Server.LocalhostOrigin.Authority + Robots, ClipAnswer.Text("User-agent: *\nCrawl-delay: 120\nAllow: /\n"));
+        rig.Server.Script(Episode, ClipAnswer.Redirect(rig.Server.EnclosureUrl(HopName).ToString()));
+        TimeSpan timeLimit = TimeSpan.FromSeconds(20);
+        Task<FetchExchange> download = rig.DownloadAsync(onHop ? new Uri(rig.Server.Origin, Episode) : rig.Server.EnclosureUrl(HopName), timeLimit);
+        await rig.Time.WaitForTimerAsync(crawlDelay, TestContext.Current.CancellationToken);
+
+        // Act
+        rig.Time.Advance(timeLimit);
+        FetchExchange exchange = await download.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(TimeLimitReached, exchange.Failure);
+        Assert.Empty(rig.Server.RequestsTo(Hop));
+        Assert.Equal(marks, rig.Marks);
+        Assert.Null((await rig.StateAsync(EnclosureOnlyHost)).BackoffUntil);
+        Assert.Null(onHop ? (await rig.StateAsync(rig.FeedHost)).BackoffUntil : null);
+        Assert.Equal(1, GateSlots(rig.Registry.For(EnclosureOnlyHost)));
+    }
+
+    /// <summary>
+    /// A cancellation of the caller's token while the body stalls, as at a stop of the director, is raised as a cancellation and is no
+    /// failed request of the host: the request is counted, the host is not held and its request gate is free.
+    /// </summary>
+    [Fact]
+    public async Task DownloadEnclosureAsync_CallerCancelled_HoldsNoHostAsync()
+    {
+        // Arrange
+        using EnclosureRig rig = await EnclosureRig.StartAsync();
+        rig.Server.Script(Episode, ClipAnswer.Bytes(GeneratedMp3.Build(1)) with { HoldBody = new TaskCompletionSource().Task });
+        using CancellationTokenSource caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        Task<FetchExchange> download = rig.DownloadCancellableAsync(rig.Server.EnclosureUrl(EpisodeName), TimeSpan.FromMinutes(10), caller.Token);
+        await rig.Server.WaitForRequestsAsync(2);
+
+        // Act
+        await caller.CancelAsync();
+
+        // Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download);
+        FetchState state = await rig.StateAsync(EnclosureOnlyHost);
+        Assert.Null(state.BackoffUntil);
+        Assert.Equal(30 * 60, state.CurrentInterval);
+        Assert.Equal(2, state.RequestCount);
+        Assert.Equal(1, GateSlots(rig.Registry.For(EnclosureOnlyHost)));
+    }
+
+    /// <summary>
     /// The free slots of a provider's request gate, read by reflection: 1 when no download or fetch holds the gate, 0 when one does or
     /// when a download left it taken; a download on a taken gate would wait for ever, so the tests read it before they start one.
     /// </summary>
@@ -588,6 +710,7 @@ public sealed class HostFetchEnclosureTests
         private const string EnclosurePathPrefix = "/episodes/";
         private const int RedirectLimit = 3;
         private const int MaxBodyBytes = 1 << 20;
+        private static readonly TimeSpan s_timeLimit = TimeSpan.FromMinutes(10);
 
         private readonly ServiceProvider _services;
         private int _marks;
@@ -671,7 +794,19 @@ public sealed class HostFetchEnclosureTests
         /// <summary>The host a request was sent to, from its <c>Host</c> header.</summary>
         public static string HostOf(ClipRequest request) => new Uri("https://" + request.Header("host")).Host;
 
-        public async Task<FetchExchange> DownloadAsync(Uri url)
+        /// <summary>Downloads an enclosure into memory.</summary>
+        /// <param name="url">The enclosure URL.</param>
+        /// <param name="timeLimit">The time limit of the download; null for 10 min.</param>
+        /// <returns>The exchange.</returns>
+        public Task<FetchExchange> DownloadAsync(Uri url, TimeSpan? timeLimit = null) =>
+            this.DownloadCancellableAsync(url, timeLimit ?? s_timeLimit, TestContext.Current.CancellationToken);
+
+        /// <summary>Downloads an enclosure into memory under a token of the test.</summary>
+        /// <param name="url">The enclosure URL.</param>
+        /// <param name="timeLimit">The time limit of the download.</param>
+        /// <param name="cancellationToken">The caller's token.</param>
+        /// <returns>The exchange.</returns>
+        public async Task<FetchExchange> DownloadCancellableAsync(Uri url, TimeSpan timeLimit, CancellationToken cancellationToken)
         {
             using MemoryStream sink = new();
             return await this.Registry.DownloadEnclosureAsync(
@@ -682,7 +817,8 @@ public sealed class HostFetchEnclosureTests
                 (_, _) => true,
                 RedirectLimit,
                 MaxBodyBytes,
-                TestContext.Current.CancellationToken).ConfigureAwait(false);
+                timeLimit,
+                cancellationToken).ConfigureAwait(false);
         }
 
         public Task<FeedFetch> FetchNewsFeedAsync() =>

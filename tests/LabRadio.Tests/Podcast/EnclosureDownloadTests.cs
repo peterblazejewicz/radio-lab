@@ -23,8 +23,13 @@ public sealed class EnclosureDownloadTests
     private const string Enclosure = "/episodes/1.mp3";
     private const string Hop = "/episodes/2.mp3";
     private const string FailedLinePrefix = "Episode download failed";
+    private const string LostLinePrefix = "Episode lost";
     private const int Cap = 1048576;
     private const string HostStopReason = "http_403";
+    private const int BigBodyBytes = (64 * 1048576) + 1;
+
+    /// <summary>The SHA-256 of <see cref="BigBodyBytes"/> zero bytes.</summary>
+    private const string BigBodySha256 = "91990977345985aaf03af1358f4f989d7eaf985b58529efb72f613c588f6599a";
 
     private static readonly DateOnly s_today = new(2026, 12, 15);
 
@@ -408,13 +413,179 @@ public sealed class EnclosureDownloadTests
         AssertNoPartFile(rig);
     }
 
+    /// <summary>
+    /// With a podcast budget of 1 min, a body that stalls ends the download at 20 s: <c>download_failed</c>, the episode requested and
+    /// lost with one log line, no part file, and the host held for 1 h from then.
+    /// </summary>
+    [Fact]
+    public async Task DownloadAsync_BodyStallsToTheTimeLimit_FailsAndHoldsTheHostAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(adjust: values => values[ProgrammeSettings.PodcastBudgetKey] = "00:01:00");
+        EpisodeRecord episode = rig.Episode(1);
+        await rig.SeedEpisodesAsync(episode);
+        rig.Enclosures.Script(Enclosure, new ClipAnswer(Body: GeneratedMp3.Build(25), HoldBody: new TaskCompletionSource().Task, BodyBeforeHold: 100));
+        Task<EnclosureOutcome> download = DownloadAsync(rig, episode);
+        await rig.Enclosures.WaitForRequestsAsync(2);
+
+        // Act
+        rig.Time.Advance(TimeSpan.FromSeconds(20));
+        EnclosureOutcome outcome = await download.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal((null, (SegmentReason?)SegmentReason.DownloadFailed), (outcome.Part, outcome.Failure));
+        Assert.Equal(ProgrammeRig.Now, Assert.Single(await rig.StoredEpisodesAsync()).RequestedAt);
+        Assert.Equal(ProgrammeRig.Now.AddSeconds(20).AddHours(1), (await HostStateAsync(rig)).BackoffUntil);
+        Assert.Equal(["Episode lost: feed radio-podcast-en, episode https://podcast.example/episodes/1, time_limit."], LostLines(rig));
+        AssertNoPartFile(rig);
+    }
+
+    /// <summary>With a podcast budget of 1 min, a body that goes on 1 ms before 20 s is stored: the time limit is a third of the budget, not less.</summary>
+    [Fact]
+    public async Task DownloadAsync_BodyEndsJustInsideTheTimeLimit_IsStoredAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(adjust: values => values[ProgrammeSettings.PodcastBudgetKey] = "00:01:00");
+        EpisodeRecord episode = rig.Episode(1);
+        await rig.SeedEpisodesAsync(episode);
+        TaskCompletionSource body = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Enclosures.Script(Enclosure, new ClipAnswer(Body: GeneratedMp3.Build(25), HoldBody: body.Task));
+        Task<EnclosureOutcome> download = DownloadAsync(rig, episode);
+        await rig.Enclosures.WaitForRequestsAsync(2);
+
+        // Act
+        rig.Time.Advance(TimeSpan.FromMilliseconds(19999));
+        body.SetResult();
+        EnclosureOutcome outcome = await download.ConfigureAwait(true);
+
+        // Assert
+        Assert.NotNull(outcome.Part);
+        Assert.Null((await HostStateAsync(rig)).BackoffUntil);
+        Assert.Empty(LostLines(rig));
+    }
+
+    /// <summary>
+    /// A cancellation of the caller's token while the body stalls, as at a stop of the director, is raised as a cancellation: the host
+    /// is not held, no part file is left, and the episode, which was requested, is lost with one log line.
+    /// </summary>
+    [Fact]
+    public async Task DownloadAsync_CallerCancelled_HoldsNoHostAndLogsTheLossAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        EpisodeRecord episode = rig.Episode(1);
+        await rig.SeedEpisodesAsync(episode);
+        rig.Enclosures.Script(Enclosure, new ClipAnswer(Body: GeneratedMp3.Build(25), HoldBody: new TaskCompletionSource().Task));
+        using CancellationTokenSource caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        Task<EnclosureOutcome> download = DownloadCancellableAsync(rig, episode, caller.Token);
+        await rig.Enclosures.WaitForRequestsAsync(2);
+
+        // Act
+        await caller.CancelAsync();
+
+        // Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download);
+        Assert.Null((await HostStateAsync(rig)).BackoffUntil);
+        Assert.Equal(ProgrammeRig.Now, Assert.Single(await rig.StoredEpisodesAsync()).RequestedAt);
+        Assert.Equal(["Episode lost: feed radio-podcast-en, episode https://podcast.example/episodes/1, interrupted."], LostLines(rig));
+        AssertNoPartFile(rig);
+    }
+
+    /// <summary>
+    /// A requested episode whose download fails gives one line with its feed id, its whole episode id, and the
+    /// failure, else the status of the answer; no line has the query string of the enclosure URL.
+    /// </summary>
+    /// <param name="code">The status of the answer.</param>
+    /// <param name="contentType">The <c>Content-Type</c> of the answer.</param>
+    /// <param name="line">The expected log line.</param>
+    [Theory]
+    [InlineData(404, "audio/mpeg", "Episode lost: feed radio-podcast-en, episode https://podcast.example/episodes/1?p=2205, 404.")]
+    [InlineData(200, "audio/mp4", "Episode lost: feed radio-podcast-en, episode https://podcast.example/episodes/1?p=2205, headers_refused.")]
+    public async Task DownloadAsync_RequestedEpisodeFails_LogsOneLossWithTheWholeIdAsync(int code, string contentType, string line)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        EpisodeRecord episode = rig.Episode(1);
+        episode = episode with { EpisodeId = episode.EpisodeId + "?p=2205", EnclosureUrl = episode.EnclosureUrl + "?token=query-value" };
+        await rig.SeedEpisodesAsync(episode);
+        rig.Enclosures.Script(Enclosure, new ClipAnswer(code, GeneratedMp3.Build(25), contentType));
+
+        // Act
+        await DownloadAsync(rig, episode);
+
+        // Assert
+        Assert.Equal([line], LostLines(rig));
+        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.Contains("query-value", StringComparison.Ordinal));
+    }
+
+    /// <summary>A redirect that finds its host at the daily cap loses the requested episode; the line names the cap.</summary>
+    [Fact]
+    public async Task DownloadAsync_RedirectAtDailyCap_LogsTheLossAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        EpisodeRecord episode = rig.Episode(1);
+        await rig.SeedEpisodesAsync(episode);
+        await SeedHostAsync(rig, HostState() with { RequestCount = 18 });
+        rig.Enclosures.Script(Enclosure, ClipAnswer.Redirect("https://localhost" + Hop));
+
+        // Act
+        await DownloadAsync(rig, episode);
+
+        // Assert
+        Assert.Equal(["Episode lost: feed radio-podcast-en, episode https://podcast.example/episodes/1, daily_cap."], LostLines(rig));
+    }
+
+    /// <summary>An episode that got no request, because its host is held, is not lost: no loss line.</summary>
+    [Fact]
+    public async Task DownloadAsync_NoRequestSent_LogsNoLossAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        EpisodeRecord episode = rig.Episode(1);
+        await rig.SeedEpisodesAsync(episode);
+        await SeedHostAsync(rig, HostState() with { BackoffUntil = ProgrammeRig.Now.AddHours(1) });
+
+        // Act
+        await DownloadAsync(rig, episode);
+
+        // Assert
+        Assert.Empty(LostLines(rig));
+    }
+
+    /// <summary>
+    /// With a cap of 256 MiB, a body of 64 MiB and one byte is stored whole: every byte is in the part file and in its SHA-256. The
+    /// body is zeros from an empty file of that length, so no memory holds it.
+    /// </summary>
+    [Fact]
+    public async Task DownloadAsync_BodyOver64MiBWithinTheCap_IsStoredAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(
+            adjust: values => values[PodcastSettings.MaxEnclosureBytesKey] = "268435456",
+            configure: builder => builder.Services.AddHttpClient(FetchEtiquette.EnclosureHttpClientName).AddHttpMessageHandler(() => new ZeroBodyHandler(BigBodyBytes)));
+        EpisodeRecord episode = rig.Episode(1);
+        await rig.SeedEpisodesAsync(episode);
+
+        // Act
+        EnclosureOutcome outcome = await DownloadAsync(rig, episode);
+
+        // Assert
+        (string sha256, string partPath) = Assert.NotNull(outcome.Part);
+        Assert.Equal(BigBodySha256, sha256);
+        Assert.Equal(BigBodyBytes, new FileInfo(partPath).Length);
+    }
+
     private static Task<ProgrammeRig> StartWithCapAsync() =>
         ProgrammeRig.StartAsync(adjust: values => values[PodcastSettings.MaxEnclosureBytesKey] = Cap.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-    private static Task<EnclosureOutcome> DownloadAsync(ProgrammeRig rig, EpisodeRecord episode)
+    private static Task<EnclosureOutcome> DownloadAsync(ProgrammeRig rig, EpisodeRecord episode) =>
+        DownloadCancellableAsync(rig, episode, TestContext.Current.CancellationToken);
+
+    private static Task<EnclosureOutcome> DownloadCancellableAsync(ProgrammeRig rig, EpisodeRecord episode, CancellationToken cancellationToken)
     {
         FeedDefinition feed = rig.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds.Single(f => f.Role == FeedRole.Podcast);
-        return rig.Services.GetRequiredService<EnclosureDownload>().DownloadAsync(feed, episode, TestContext.Current.CancellationToken);
+        return rig.Services.GetRequiredService<EnclosureDownload>().DownloadAsync(feed, episode, cancellationToken);
     }
 
     /// <summary>A fresh fetch state of the enclosure host on the rig's day.</summary>
@@ -433,10 +604,26 @@ public sealed class EnclosureDownloadTests
 
     private static List<string> FailedLines(ProgrammeRig rig) => [.. rig.Host.Logs.Messages.Where(m => m.StartsWith(FailedLinePrefix, StringComparison.Ordinal))];
 
+    private static List<string> LostLines(ProgrammeRig rig) => [.. rig.Host.Logs.Messages.Where(m => m.StartsWith(LostLinePrefix, StringComparison.Ordinal))];
+
     private static void AssertNoPartFile(ProgrammeRig rig)
     {
         string episodes = Path.Combine(rig.Host.StateRoot, "episodes");
         Assert.Empty(Directory.Exists(episodes) ? Directory.EnumerateFiles(episodes, "*.part") : []);
+    }
+
+    /// <summary>Answers each enclosure request with an MP3 type and a body of zeros, read from a temporary file that is deleted when the body is closed.</summary>
+    /// <param name="length">The bytes of the body.</param>
+    private sealed class ZeroBodyHandler(int length) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            FileStream zeros = new(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
+            zeros.SetLength(length);
+            StreamContent body = new(zeros);
+            body.Headers.ContentType = new(ClipAnswer.Mpeg);
+            return Task.FromResult(new HttpResponseMessage { Content = body });
+        }
     }
 
     /// <summary>Ends the body of each enclosure answer one byte early and keeps its full <c>Content-Length</c>, with no transport error.</summary>

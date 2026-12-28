@@ -15,6 +15,7 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
 {
     private readonly Dictionary<string, FetchEtiquette> _providers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TimeSpan> _backoffStarts = new(StringComparer.Ordinal);
+    private readonly TimeProvider _time;
 
     /// <summary>Initializes a new instance of the <see cref="FetchEtiquetteRegistry"/> class.</summary>
     /// <param name="feeds">The feed list.</param>
@@ -26,6 +27,7 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
     /// <param name="logger">The logger of the providers.</param>
     public FetchEtiquetteRegistry(IOptions<FeedListSettings> feeds, IHttpClientFactory httpFactory, FetchStateStore store, IOptions<FeedSettings> settings, TimeProvider time, Random random, ILogger<FetchEtiquette> logger)
     {
+        this._time = time;
         foreach (FeedDefinition feed in feeds.Value.Feeds)
         {
             this._backoffStarts[feed.Url.Host] = feed.Interval ?? FeedDefinition.PodcastInterval;
@@ -65,8 +67,10 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
     /// cap and spacing. The answer applies to the host that sent it: a 403 or 451 stops it, a <c>Retry-After</c> holds it, any other
     /// failure doubles its backoff, and a 200 resets the backoff. A cancellation that the transport reports came from no token of the
     /// caller and is no answer of the host: the request stays counted, the backoff stays as it was, and it is raised as an
-    /// <see cref="OperationCanceledException"/>. The request has no time limit of its own: the caller's token bounds its headers and
-    /// body. Every request gate the download took is released when it ends.
+    /// <see cref="OperationCanceledException"/>. The time limit covers the whole download, its waits, robots.txt reads and redirects
+    /// included. A request that is open when it ends is a failed request of its host, which doubles the host's backoff; a limit that ends
+    /// while no request for the enclosure is open holds no host. A cancellation of the caller's token is raised and holds no host. Every
+    /// request gate the download took is released when it ends.
     /// </summary>
     /// <param name="url">The enclosure URL, on a configured host.</param>
     /// <param name="sink">Receives the body.</param>
@@ -75,10 +79,12 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
     /// <param name="hopAllowed">Decides whether a redirect from the first URI to the second is followed.</param>
     /// <param name="redirectLimit">The most redirects followed.</param>
     /// <param name="maxBodyBytes">The most bytes of the body.</param>
+    /// <param name="timeLimit">The most time the whole download may take.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>
     /// The exchange; before any enclosure request a refusal of the cap, or a failure of <see cref="FetchEtiquette.HostStoppedFailure"/>,
-    /// <see cref="FetchEtiquette.HostHeldFailure"/> or <see cref="RobotsPolicy.DisallowedFailure"/>.
+    /// <see cref="FetchEtiquette.HostHeldFailure"/> or <see cref="RobotsPolicy.DisallowedFailure"/>; at the time limit a failure of
+    /// <see cref="FetchEtiquette.TimeLimitFailure"/>.
     /// </returns>
     public async Task<FetchExchange> DownloadEnclosureAsync(
         Uri url,
@@ -88,26 +94,31 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
         Func<Uri, Uri, bool> hopAllowed,
         int redirectLimit,
         int maxBodyBytes,
+        TimeSpan timeLimit,
         CancellationToken cancellationToken)
     {
+        using CancellationTokenSource limit = new(timeLimit, this._time);
+        using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         Dictionary<string, FetchEtiquette.EnclosureHost> open = new(StringComparer.Ordinal);
+
+        // The host of the last request that was sent; null while the next request is not sent yet.
+        FetchEtiquette.EnclosureHost? asked = null;
         try
         {
             FetchEtiquette provider = this.For(url.Host);
-            (FetchEtiquette.EnclosureHost? first, FetchExchange? refusal) = await provider.OpenEnclosureHostAsync(url, this.BackoffStart(url.Host), cancellationToken).ConfigureAwait(false);
+            (FetchEtiquette.EnclosureHost? first, FetchExchange? refusal) = await provider.OpenEnclosureHostAsync(url, this.BackoffStart(url.Host), bounded.Token).ConfigureAwait(false);
             if (first is null)
             {
                 return refusal!;
             }
 
             open[url.Host] = first;
-            FetchEtiquette.EnclosureHost last = first;
             Func<CancellationToken, Task>? mark = markRequested;
             FetchExchange exchange = await provider.EnclosureSender(redirectLimit, maxBodyBytes).SendAsync(
                 new FetchRequest(url, [], hopAllowed, sink, acceptHeaders),
                 BeforeAsync,
                 (sent, answered) => open[sent.Host].Turn.SpacedAsync(answered, cancellationToken),
-                cancellationToken).ConfigureAwait(false);
+                bounded.Token).ConfigureAwait(false);
             if (refusal is not null)
             {
                 return refusal;
@@ -120,13 +131,14 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
 
             if (!exchange.Refused)
             {
-                await last.Turn.Provider.EnclosureOutcomeAsync(last, exchange, cancellationToken).ConfigureAwait(false);
+                await asked!.Turn.Provider.EnclosureOutcomeAsync(asked, exchange, cancellationToken).ConfigureAwait(false);
             }
 
             return exchange;
 
             async Task<bool> BeforeAsync(Uri next, CancellationToken token)
             {
+                asked = null;
                 if (!open.TryGetValue(next.Host, out FetchEtiquette.EnclosureHost? host))
                 {
                     (host, refusal) = await this.For(next.Host).OpenEnclosureHostAsync(next, this.BackoffStart(next.Host), token).ConfigureAwait(false);
@@ -143,11 +155,21 @@ internal sealed class FetchEtiquetteRegistry : IDisposable
                     return false;
                 }
 
-                last = host;
                 bool counted = await host.Turn.CountAsync(mark, token).ConfigureAwait(false);
                 mark = null;
+                asked = counted ? host : null;
                 return counted;
             }
+        }
+        catch (Exception ex) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested && ex is OperationCanceledException or HttpRequestException or IOException)
+        {
+            FetchExchange cut = FetchExchange.Fail(FetchEtiquette.TimeLimitFailure, FetchFailureKind.Timeout);
+            if (asked is not null)
+            {
+                await asked.Turn.Provider.EnclosureOutcomeAsync(asked, cut, cancellationToken).ConfigureAwait(false);
+            }
+
+            return cut;
         }
         finally
         {
