@@ -11,6 +11,14 @@ The radio is a vehicle. The outcome is hands-on skill with Microsoft Agent Frame
 .NET: agents, workflows, A2A and MCP, on real lab boards (lab-radio §1, §3.1 "North star").
 The product serves one listener persona, a JLPT N5–N4 learner, listening first.
 
+The project is not a radio operator and offers no service. One individual runs this software at
+home to re-create how radio operators worked in the past, with MAF and agentic AI driving a
+personal, local broadcast. The words "station", "broadcast", "programme" and "on air" name that
+re-creation. Use is private and non-commercial: programmes and fetched content MUST NOT leave the
+home network. The repository and the site publish source and documentation, never a programme;
+they hold third-party data only as AGENTS.md L.6 allows. A design that serves a public audience is
+out of scope.
+
 Decision rule: when two designs meet the specification, choose the one that exercises the
 current milestone's MAF concept. A feature that teaches no MAF and serves no listener need is
 cut (lab-radio §10).
@@ -294,4 +302,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.7.1 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-24
+**Version**: 1.8.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-28
