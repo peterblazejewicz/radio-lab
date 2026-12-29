@@ -95,9 +95,10 @@ episode. Pass: the episode plays to its end; link, page, display and credit name
    show, play their episode to its end; every entry ends before the hard out; at most 20 requests to any host on each of these days
    (`status`, fetch state).
 2. **Stock.** After the scheduled programme of a day. Pass: at most `StockDownloadsPerDay` downloads, none before the sign-off.
-   Steps 3 and 4 need airings, and they do not wait for them: stop the director, keep a copy of the as-run log, give the programmes of §5
-   that played to their end the ids of scheduled programmes on earlier days, start it. After step 4 set the ids back. Not while a
-   scheduled programme is prepared or on air.
+   Steps 3 and 4 need airings, and they do not wait for them: stop the director, keep a copy of the as-run log, add for each needed
+   airing a copy of the episode's `ended` record of §5 with the id of an earlier day that has no programme, start it. The records of §5
+   stay, because without them its running orders protect the files. After each step remove the added records. Not while a scheduled
+   programme is prepared or on air.
 3. **Replay (SC-011).** A development run that names a show whose stored episode has aired, with a configuration in which it is
    the only episode that can play. Pass: it plays with 0 requests and "Repeat" on page and display.
 4. **Limit (SC-011).** After the programme of a day; the stock service sends the requests. Set `Podcast:MaxEnclosureBytes` just above the
