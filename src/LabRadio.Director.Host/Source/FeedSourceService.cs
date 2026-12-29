@@ -22,7 +22,8 @@ namespace LabRadio.Director.Host.Source;
 /// cref="MaxWait"/> and makes one attempt that must end before the preparation start, with the next programme day's preparation start
 /// for the provider's next fetch time, whatever its outcome, and stores a read in <see cref="EpisodeStore"/>. An attempt inside a hold
 /// of the host sends nothing and is made again at the end of the hold when that is before the preparation start; so is, once a day, an
-/// attempt whose own read of robots.txt got the hold. An exception of a podcast attempt is logged and the loop waits for the day's
+/// attempt whose own read of robots.txt got the hold. That count is kept in memory: a restart before the preparation start begins it
+/// again, and the feed still gets at most one request a day. An exception of a podcast attempt is logged and the loop waits for the day's
 /// preparation start before the next day. A feed that fails or gives no answer holds only its own loop. A stopped source ends its loop;
 /// cancellation of the host ends every loop.
 /// </summary>

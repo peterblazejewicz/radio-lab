@@ -337,7 +337,7 @@ Hosts (User Story 3):
   the day was made and the etiquette allows it (carried item `slot-change-skips-podcast`). When a hold of its host, also one
   that another feed of the host got on the same day, blocks the fetch of the day, the feed MUST be fetched once after the
   hold, if that is before the preparation start (lab-radio 3.1.0 §3.2). A hold that the feed's own read of robots.txt got
-  delays the fetch in the same way, once a day.
+  delays the fetch in the same way, once a day; a restart before the preparation start begins that count again.
 - **FR-031**: The fetch state of the M8 build MUST be read with its stops, waits, counts and validators.
 
 Japanese headlines (User Story 4):
