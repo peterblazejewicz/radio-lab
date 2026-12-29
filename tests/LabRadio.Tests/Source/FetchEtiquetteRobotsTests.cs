@@ -297,6 +297,26 @@ public sealed class FetchEtiquetteRobotsTests
     }
 
     /// <summary>
+    /// A robots.txt 429 with a <c>Retry-After</c> of 10 min, shorter than the feed's interval, does not bring the next fetch of a news feed
+    /// forward: it comes after the interval of 3 h less its jitter.
+    /// </summary>
+    [Fact]
+    public async Task FetchNewsFeedAsync_RobotsHoldShorterThanTheInterval_KeepsTheIntervalAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        rig.Server.Script(Robots, FeedAnswer.Status(429) with { RetryAfter = "600" });
+
+        // Act
+        FeedFetch held = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(FeedFetchKind.Disallowed, held.Kind);
+        Assert.Equal(s_start.AddMinutes(162), held.NextFetchAt);
+        Assert.Equal(s_start.AddMinutes(162), rig.Entry(await rig.StateAsync()).NextFetchAt);
+    }
+
+    /// <summary>
     /// A robots.txt 200 with a <c>Retry-After</c> of 3 h and a <c>Crawl-delay</c> of 24 h holds the feed; the attempt at the end of the
     /// hold still waits the <c>Crawl-delay</c> from the robots.txt request: one second before its end no feed request is sent.
     /// </summary>

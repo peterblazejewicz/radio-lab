@@ -56,8 +56,9 @@ internal sealed record FeedFetch(FeedFetchKind Kind, DateTimeOffset NextFetchAt,
 /// doubled-interval hold, of the feed or of robots.txt, is kept as the backoff end, without the floors, so the next fetch is never
 /// earlier; a 200 or a 304 clears it. The podcast feed has no configured interval: its interval for the floors and the doubled backoff
 /// is one programme day, and after every outcome its next fetch is the next programme day's fetch time, the preparation start minus the
-/// fetch lead jittered by ±10 % of the lead, never earlier than the backoff end or the floors. A feed request is sent only when it can
-/// end before the caller's end bound. The per-host state lives in <see cref="FetchStateStore"/>, so a restart keeps every rule.
+/// fetch lead jittered by ±10 % of the lead, never earlier than the backoff end or the floors; only after a hold from robots.txt that
+/// ends before the caller's end bound it is the end of the hold. A feed request is sent only when it can end before that bound. The
+/// per-host state lives in <see cref="FetchStateStore"/>, so a restart keeps every rule.
 /// </summary>
 internal sealed class FetchEtiquette : IDisposable
 {
@@ -154,7 +155,8 @@ internal sealed class FetchEtiquette : IDisposable
 
     /// <summary>
     /// Makes one fetch attempt of the podcast feed on this provider's host under the etiquette; one attempt at a time. After every
-    /// outcome its next fetch is the fetch time of the next programme day, drawn from <paramref name="nextPreparationStart"/>.
+    /// outcome its next fetch is the fetch time of the next programme day, drawn from <paramref name="nextPreparationStart"/>; only after a
+    /// hold from robots.txt that ends before <paramref name="preparationStart"/> it is the end of the hold.
     /// </summary>
     /// <param name="feed">The podcast feed: its URL, fetch lead, role, id and source name.</param>
     /// <param name="programmeDay">The programme day of the fetch, stored with its first request for the feed.</param>
@@ -279,7 +281,10 @@ internal sealed class FetchEtiquette : IDisposable
 
             if (decision.InUse is null || decision.HoldUntil > now)
             {
-                DateTimeOffset next = Later(this.NormalNext(now, feed, floor, nextDay), decision.HoldUntil);
+                // No request for the podcast feed was sent on this programme day, so the day is not lost when the hold ends in time.
+                DateTimeOffset next = nextDay is not null && decision.HoldUntil > now && decision.HoldUntil < endBy
+                    ? decision.HoldUntil.Value
+                    : Later(this.NormalNext(now, feed, floor, nextDay), decision.HoldUntil);
                 await this.WriteNextAsync(state, key, next, cancellationToken).ConfigureAwait(false);
                 this._logger.LogWarning("robots.txt answer ({Reply}) allows no request for {FeedId} now; next attempt at {Next}.", decision.Reply, feed.Id, next);
                 return new FeedFetch(FeedFetchKind.Disallowed, next);

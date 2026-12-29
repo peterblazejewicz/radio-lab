@@ -26,6 +26,7 @@ public sealed class PodcastFetchScheduleTests
     private const string PodcastHost = "podcast.example";
     private const string PodcastUrl = "https://podcast.example/podcast.xml";
     private const string PodcastFeedId = "radio-podcast-en";
+    private const string Robots = "/robots.txt";
 
     /// <summary>UTC midnight of the first programme day.</summary>
     private static readonly DateTimeOffset s_day = new(2026, 12, 15, 0, 0, 0, TimeSpan.Zero);
@@ -590,6 +591,99 @@ public sealed class PodcastFetchScheduleTests
         string line = Assert.Single(host.Logs.Messages, m => m.Contains("is held until", StringComparison.Ordinal));
         Assert.Contains(PodcastFeedId, line, StringComparison.Ordinal);
         Assert.Contains("06:50:00", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A hold that the feed's own read of robots.txt gets at 06:12 and that ends at 06:30, before the preparation start, delays the fetch to
+    /// its end: one feed request that day.
+    /// </summary>
+    [Fact]
+    public async Task Loop_RobotsHoldEndsBeforeThePreparationStart_FetchesOnceAtItsEndAsync()
+    {
+        // Arrange
+        TimeSpan hold = TimeSpan.FromMinutes(18);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(Robots, FeedAnswer.Status(429) with { RetryAfter = "1080" }, FeedAnswer.Text(FakeFeedServer.AllowAll));
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await SeedFeedAsync(stateRoot, s_yesterday, nextFetchAt: s_earliestFetch);
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0));
+        FeedSourceService service = Service(host);
+        time.Advance(await NextWaitAsync(service, time));
+
+        // Act
+        TimeSpan toHoldEnd = await NextWaitAsync(service, time);
+        int early = FeedRequests(server);
+        time.Advance(toHoldEnd);
+        TimeSpan toNextDay = await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(hold, toHoldEnd);
+        Assert.Equal(0, early);
+        Assert.Equal(1, FeedRequests(server));
+        Assert.Equal(s_oneDay - hold, toNextDay);
+    }
+
+    /// <summary>
+    /// When robots.txt gives a second hold at the end of the first one, the day is lost, although this hold too ends before the preparation
+    /// start: robots.txt is read twice, no feed request is sent, and one log line says so.
+    /// </summary>
+    [Fact]
+    public async Task Loop_RobotsHoldsAgainAtTheEndOfItsHold_LosesTheDayAsync()
+    {
+        // Arrange
+        TimeSpan hold = TimeSpan.FromMinutes(18);
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(Robots, FeedAnswer.Status(429) with { RetryAfter = "1080" }, FeedAnswer.Status(429) with { RetryAfter = "60" }, FeedAnswer.Text(FakeFeedServer.AllowAll));
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await SeedFeedAsync(stateRoot, s_yesterday, nextFetchAt: s_earliestFetch);
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0));
+        FeedSourceService service = Service(host);
+        time.Advance(await NextWaitAsync(service, time));
+        time.Advance(await NextWaitAsync(service, time));
+
+        // Act
+        TimeSpan toNextDay = await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(s_oneDay - hold, toNextDay);
+        Assert.Equal([Robots, Robots], server.Requests.Where(r => r.Host == PodcastHost).Select(r => r.Path));
+        Assert.Single(host.Logs.Messages, "robots.txt holds radio-podcast-en a second time: no further attempt on this programme day.");
+    }
+
+    /// <summary>
+    /// A 429 of robots.txt whose hold ends at 06:45, at the preparation start, or that holds nothing (<c>Retry-After: 0</c>), loses the day
+    /// after one read of robots.txt; the next day's fetch time is stored, and that day has its own fetch.
+    /// </summary>
+    /// <param name="retryAfter">The <c>Retry-After</c> of the answer, in seconds.</param>
+    [Theory]
+    [InlineData("1980")]
+    [InlineData("0")]
+    public async Task Loop_RobotsAnswerWithNoHoldThatEndsInTime_LosesTheDayAsync(string retryAfter)
+    {
+        // Arrange
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        server.Script(Robots, FeedAnswer.Status(429) with { RetryAfter = retryAfter }, FeedAnswer.Text(FakeFeedServer.AllowAll));
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        await SeedFeedAsync(stateRoot, s_yesterday, nextFetchAt: s_earliestFetch);
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0));
+        FeedSourceService service = Service(host);
+        time.Advance(await NextWaitAsync(service, time));
+
+        // Act
+        TimeSpan toNextDay = await NextWaitAsync(service, time);
+        string[] lostDay = [.. server.Requests.Where(r => r.Host == PodcastHost).Select(r => r.Path)];
+        DateTimeOffset stored = (await StateAsync(stateRoot, PodcastHost)).Feed(PodcastUrl)!.NextFetchAt;
+        time.Advance(toNextDay);
+        await NextWaitAsync(service, time);
+
+        // Assert
+        Assert.Equal(s_oneDay, toNextDay);
+        Assert.Equal([Robots], lostDay);
+        Assert.Equal(s_earliestFetch + s_oneDay, stored);
+        Assert.Equal(1, FeedRequests(server));
     }
 
     /// <summary>

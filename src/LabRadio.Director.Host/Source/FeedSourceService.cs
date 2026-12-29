@@ -21,9 +21,10 @@ namespace LabRadio.Director.Host.Source;
 /// window. A fetch time at or after the day's preparation start skips the day; else the loop waits for it in steps of at most <see
 /// cref="MaxWait"/> and makes one attempt that must end before the preparation start, with the next programme day's preparation start
 /// for the provider's next fetch time, whatever its outcome, and stores a read in <see cref="EpisodeStore"/>. An attempt inside a hold
-/// of the host sends nothing and is made again at the end of the hold when that is before the preparation start. An exception of a
-/// podcast attempt is logged and the loop waits for the day's preparation start before the next day. A feed that fails or gives no
-/// answer holds only its own loop. A stopped source ends its loop; cancellation of the host ends every loop.
+/// of the host sends nothing and is made again at the end of the hold when that is before the preparation start; so is, once a day, an
+/// attempt whose own read of robots.txt got the hold. An exception of a podcast attempt is logged and the loop waits for the day's
+/// preparation start before the next day. A feed that fails or gives no answer holds only its own loop. A stopped source ends its loop;
+/// cancellation of the host ends every loop.
 /// </summary>
 /// <param name="feeds">The feed list.</param>
 /// <param name="programme">The programme settings: the preparation lead.</param>
@@ -113,6 +114,7 @@ internal sealed class FeedSourceService(
                 DateTimeOffset fetchAt = schedule is not null && FetchEtiquette.IsInWindow(feed, nextPreparationStart, schedule.NextFetchAt) ? preparationStart
                     : schedule is not null && IsStoredTimeOfTheDay(feed, preparationStart, schedule) ? schedule.NextFetchAt
                     : etiquette.FetchAt(feed, preparationStart);
+                bool isAfterRobotsHold = false;
                 while (fetchAt < preparationStart)
                 {
                     await this.WaitUntilAsync(fetchAt, stoppingToken).ConfigureAwait(false);
@@ -127,7 +129,16 @@ internal sealed class FeedSourceService(
                         await episodes.MergeAsync(feed, document, time.GetUtcNow(), stoppingToken).ConfigureAwait(false);
                     }
 
-                    fetchAt = fetch.Kind == FeedFetchKind.NotDue ? fetch.NextFetchAt : preparationStart;
+                    // Only a hold from robots.txt that ends in time gives a refused feed a next fetch on the same day.
+                    bool isRobotsHold = fetch.Kind == FeedFetchKind.Disallowed && fetch.NextFetchAt < preparationStart;
+                    if (isRobotsHold && isAfterRobotsHold)
+                    {
+                        logger.LogWarning("robots.txt holds {FeedId} a second time: no further attempt on this programme day.", feed.Id);
+                        break;
+                    }
+
+                    isAfterRobotsHold |= isRobotsHold;
+                    fetchAt = isRobotsHold || fetch.Kind == FeedFetchKind.NotDue ? fetch.NextFetchAt : preparationStart;
                 }
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
