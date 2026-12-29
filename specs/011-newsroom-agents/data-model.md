@@ -23,8 +23,8 @@ the two. Period names come from the files only.
 |---|---|
 | `ItemFilter` | reads the store of a news feed; leaves out a repeated id, an item over the age limit of its feed, an item that aired (scheduled run only) and, where the feed has it on, wire copy. For Japanese headlines the first three |
 | `JapaneseHeadlines` | reads the store of the Japanese feed; passes on the items whose link has an allowed section |
-| `StoryChoice` | whether a news feed may be used (enabled flag, stop reason); the first feed with a usable item; order: not played before, then newest first; at most `StoryChoice.MaxItems` (8); fills up with Japanese headlines that are not the same story (shared name or number with a chosen title, or with one that aired within 48 h, `StoryChoice.s_sameStoryWindow`). Both constants move here from `SelectExecutor` |
-| the step (`SelectExecutor`) | writes the window state, calls the parts, writes the log line; a failure in the Japanese part gives no headlines, any other failure an empty selection |
+| `StoryChoice` | whether a news feed may be used (enabled flag, stop reason) and is taken (it has a usable item); order: not played before, then newest first; at most `StoryChoice.MaxItems` (8); fills up with Japanese headlines that are not the same story (shared name or number with a chosen title, or with one that aired within 48 h, `StoryChoice.s_sameStoryWindow`). Both constants move here from `SelectExecutor` |
+| the step (`SelectExecutor`) | writes the window state, walks the news feeds in list order until `StoryChoice` takes one, asks for headlines only when that is the first news feed, writes the log line; a failure in the Japanese part gives no headlines, any other failure an empty selection |
 
 No part calls another one or knows its state. A repeat and the section can be checked in either order, because a store holds
 each id once.

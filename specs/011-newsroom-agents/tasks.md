@@ -103,23 +103,23 @@ Short paths: `Director/` is `src/LabRadio.Director.Host/`, `Tests/` is `tests/La
 
 ### Tests first
 
-- [ ] T021 [P] [US2] New `Tests/Source/ItemFilterTests.cs`, with neither the other two parts nor a workflow: the rules of data-model.md "Selection" for `ItemFilter`, both ends of the age limit, a repeated id among the headlines. SC-005, part 1 of 3 (FR-009, FR-011)
-- [ ] T022 [P] [US2] New `Tests/Source/JapaneseHeadlinesTests.cs`, as T021, for `JapaneseHeadlines`: an allowed section, one that is not allowed, a link without a section; the items are unchanged. SC-005, part 2 of 3 (FR-009, FR-011)
-- [ ] T023 [P] [US2] New `Tests/Source/StoryChoiceTests.cs`, as T021, for `StoryChoice`: the use of a feed, the order, the limit of 8, the fill-up, the same story by number and by name, 47 and 49 hours after it aired. SC-005, part 3 of 3 (FR-009, FR-011)
-- [ ] T024 [P] [US2] SC-005, the failures, 3 of 3, in `Tests/Workflow/SelectExecutorTests.cs`: a failure in the work on the headlines leaves the English stories; a failure of `ItemFilter` or of `StoryChoice` in the work on the English stories gives an empty selection. Beside them: a failing store of the first news feed; `Tests/Workflow/SelectFeedChoiceTests.cs`, the test of a Japanese store that cannot be opened, holds the file, because a folder at its path counts as a missing store and the test does not reach the failure (FR-011)
-- [ ] T025 [P] [US2] SC-006: 5 of 5 stop-and-resume runs in `Tests/Programme/KillAndResumeTests.cs`: a new one stopped in the selection step, and the present ones stopped in the news step, in the pairs step, in the podcast download and in the running order build; each ends with one running order, 0 duplicate records and 0 content entries played twice. In `Tests/Contracts/CompatibilityTests.cs`: a running order, an as-run log and an item store of the M9 build, literal JSON, 3 of 3 (FR-010, FR-031)
+- [X] T021 [P] [US2] New `Tests/Source/ItemFilterTests.cs`, with neither the other two parts nor a workflow: the rules of data-model.md "Selection" for `ItemFilter`, both ends of the age limit, a repeated id among the headlines. SC-005, part 1 of 3 (FR-009, FR-011)
+- [X] T022 [P] [US2] New `Tests/Source/JapaneseHeadlinesTests.cs`, as T021, for `JapaneseHeadlines`: an allowed section, one that is not allowed, a link without a section; the items are unchanged. SC-005, part 2 of 3 (FR-009, FR-011)
+- [X] T023 [P] [US2] New `Tests/Source/StoryChoiceTests.cs`, as T021, for `StoryChoice`: the use of a feed, the order, the limit of 8, the fill-up, the same story by number and by name, 47 and 49 hours after it aired. SC-005, part 3 of 3 (FR-009, FR-011)
+- [X] T024 [P] [US2] SC-005, the failures, 3 of 3, in `Tests/Workflow/SelectExecutorTests.cs`: a failure in the work on the headlines leaves the English stories; a failure of `ItemFilter` or of `StoryChoice` in the work on the English stories gives an empty selection. Beside them: a failing store of the first news feed; `Tests/Workflow/SelectFeedChoiceTests.cs`, the test of a Japanese store that cannot be opened, holds the file, because a folder at its path counts as a missing store and the test does not reach the failure (FR-011)
+- [X] T025 [P] [US2] SC-006: 5 of 5 stop-and-resume runs in `Tests/Programme/KillAndResumeTests.cs`: a new one stopped in the selection step, and the present ones stopped in the news step, in the pairs step, in the podcast download and in the running order build; each ends with one running order, 0 duplicate records and 0 content entries played twice. In `Tests/Contracts/CompatibilityTests.cs`: a running order, an as-run log and an item store of the M9 build, literal JSON, 3 of 3 (FR-010, FR-031)
 
 ### Implementation
 
-- [ ] T026 [P] [US2] New `Director/Source/ItemFilter.cs`: data-model.md `Selection.usable items of a news feed` and `Selection.usable Japanese headlines`; the wire rules move here from `SelectExecutor.cs`. T021 passes (FR-009, FR-011)
-- [ ] T027 [P] [US2] New `Director/Source/JapaneseHeadlines.cs`: data-model.md `Selection.Japanese headlines`; the section rule moves here. T022 passes (FR-009, FR-011)
-- [ ] T028 [P] [US2] New `Director/Source/StoryChoice.cs`: data-model.md `Selection.choice`; order, limit and same-story rule move here with their two constants, each declared once. T023 passes (FR-009, FR-011)
-- [ ] T029 [US2] `Director/Workflow/SelectExecutor.cs` keeps the window state, the loop over the news feeds, the two catches and the log line (research.md R4); `Director/DirectorApp.cs` registers the three classes; `Tests/Support/TestSelect.cs` builds them. T024 and T025 pass (FR-009 to FR-011, FR-031)
-- [ ] T030 [US2] SC-004, 20 of 20: `Tests/Workflow/RecordedSelectionTests.cs` passes, and `git diff` shows no change in `Tests/Fixtures/selections/` since T005 (FR-010, FR-012)
-- [ ] T031 [US2] `item_filter.json`, `story_choice.json` and `japanese_headlines.json` in `src/LabRadio.Shared/Personas/Cards/` name `ItemFilter`, `StoryChoice` and `JapaneseHeadlines`; the attributes move to the tests of T021 to T023; the limits of the three cards are compared with the new code (as T017) (FR-003 to FR-005)
-- [ ] T032 [US2] Delivery gate of User Story 2 with `scripts/verify.sh` (as T003)
-- [ ] T033 [US2] Review gate of User Story 2, findings in `specs/011-newsroom-agents/tasks.md` (as T004)
-- [ ] T034 [US2] Commit of User Story 2 with a complete `THIRD-PARTY-NOTICES.md` (as T005)
+- [X] T026 [P] [US2] New `Director/Source/ItemFilter.cs`: data-model.md `Selection.usable items of a news feed` and `Selection.usable Japanese headlines`; the wire rules move here from `SelectExecutor.cs`. T021 passes (FR-009, FR-011)
+- [X] T027 [P] [US2] New `Director/Source/JapaneseHeadlines.cs`: data-model.md `Selection.Japanese headlines`; the section rule moves here. T022 passes (FR-009, FR-011)
+- [X] T028 [P] [US2] New `Director/Source/StoryChoice.cs`: data-model.md `Selection.choice`; order, limit and same-story rule move here with their two constants, each declared once. T023 passes (FR-009, FR-011)
+- [X] T029 [US2] `Director/Workflow/SelectExecutor.cs` keeps the window state, the loop over the news feeds, the two catches and the log line (research.md R4); `Director/DirectorApp.cs` registers the three classes; `Tests/Support/TestSelect.cs` builds them. T024 and T025 pass (FR-009 to FR-011, FR-031)
+- [X] T030 [US2] SC-004, 20 of 20: `Tests/Workflow/RecordedSelectionTests.cs` passes, and `git diff` shows no change in `Tests/Fixtures/selections/` since T005 (FR-010, FR-012)
+- [X] T031 [US2] `item_filter.json`, `story_choice.json` and `japanese_headlines.json` in `src/LabRadio.Shared/Personas/Cards/` name `ItemFilter`, `StoryChoice` and `JapaneseHeadlines`; the attributes move to the tests of T021 to T023; the limits of the three cards are compared with the new code (as T017) (FR-003 to FR-005)
+- [X] T032 [US2] Delivery gate of User Story 2 with `scripts/verify.sh` (as T003)
+- [X] T033 [US2] Review gate of User Story 2, findings in `specs/011-newsroom-agents/tasks.md` (as T004)
+- [X] T034 [US2] Commit of User Story 2 with a complete `THIRD-PARTY-NOTICES.md` (as T005)
 
 **Checkpoint**: a useful stop; each persona of the selection has its own class.
 

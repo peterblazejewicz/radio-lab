@@ -288,6 +288,9 @@ internal static class DirectorApp
         AddWriterClients(services);
         services.AddSingleton<GateResultLog>();
         services.AddSingleton<ItemStore>();
+        services.AddSingleton<ItemFilter>();
+        services.AddSingleton<JapaneseHeadlines>();
+        services.AddSingleton<StoryChoice>();
         services.AddSingleton<EpisodeStore>();
         services.AddSingleton<EnclosureDownload>();
         services.AddSingleton<IEpisodeMeter, SndfileEpisodeMeter>();

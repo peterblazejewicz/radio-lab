@@ -11,7 +11,7 @@
     {
       "name": "read_japanese_headlines",
       "description": "Reads the stored Japanese headlines and passes on those of the allowed sections, unchanged.",
-      "component": "SelectExecutor",
+      "component": "JapaneseHeadlines",
       "callable": false
     }
   ],
@@ -30,6 +30,12 @@
     },
     {
       "text": "Does not translate.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Does not know the bulletin.",
       "mark": "project",
       "source": null,
       "enforced": true

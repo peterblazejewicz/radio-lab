@@ -1,12 +1,14 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Support;
 
@@ -22,14 +24,15 @@ internal static class TestSelect
     public static SelectExecutor Create(string stateRoot, TimeProvider time, Action<Dictionary<string, string?>>? change = null, ILogger<SelectExecutor>? logger = null)
     {
         StateRootPaths paths = new(stateRoot);
+        ItemStore store = TestSettings.CreateItemStore(stateRoot, time, NullLogger<ItemStore>.Instance);
+        AsRunReader asRun = new(paths, NullLogger<AsRunReader>.Instance);
+        IOptions<FeedListSettings> feeds = TestSettings.FeedList(TestSettings.Configuration(stateRoot, change: change), time);
         return new SelectExecutor(
             ProgrammeWorkflow.SelectId,
-            TestSettings.CreateItemStore(stateRoot, time, NullLogger<ItemStore>.Instance),
-            GateData.LoadWireCredits(),
-            TestGate.Data,
-            new AsRunReader(paths, NullLogger<AsRunReader>.Instance),
-            new FetchStateStore(paths),
-            TestSettings.FeedList(TestSettings.Configuration(stateRoot, change: change), time),
+            new ItemFilter(store, asRun, GateData.LoadWireCredits()),
+            new JapaneseHeadlines(store, TestGate.Data),
+            new StoryChoice(store, asRun, new FetchStateStore(paths), TestGate.Data, feeds),
+            feeds,
             time,
             logger ?? NullLogger<SelectExecutor>.Instance);
     }

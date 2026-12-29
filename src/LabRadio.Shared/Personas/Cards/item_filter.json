@@ -11,7 +11,7 @@
     {
       "name": "filter_items",
       "description": "Leaves out repeated items, old items, for the daily programme items that have aired, and, where a feed needs it, agency copy.",
-      "component": "SelectExecutor",
+      "component": "ItemFilter",
       "callable": false
     }
   ],

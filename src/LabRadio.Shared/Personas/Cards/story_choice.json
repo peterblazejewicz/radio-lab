@@ -11,7 +11,7 @@
     {
       "name": "choose_stories",
       "description": "Chooses the news source of a bulletin, its stories and their order.",
-      "component": "SelectExecutor",
+      "component": "StoryChoice",
       "callable": false
     },
     {
