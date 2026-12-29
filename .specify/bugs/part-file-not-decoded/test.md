@@ -1,10 +1,10 @@
 # Bug Verification: a good episode is lost because the decoder does not know its part file
 
 - **Slug**: part-file-not-decoded
-- **Tested**: 2026-12-28
+- **Tested**: 2026-12-28 and 2026-12-29
 - **Assessment**: ./assessment.md
 - **Fix**: ./fix.md
-- **Result**: partially verified
+- **Result**: verified
 
 ## Checks Performed
 
@@ -15,12 +15,13 @@
 | Regression suite | `scripts/verify.sh` | pass | 5188 total, 0 failed, 15 skipped |
 | Library on the director board | `sf_open` on both names | pass | table of the assessment |
 | Director board, first show | a download after the update | pass | every frame that the header states is decoded; the segment is ready |
-| Director board, second show | the same | not-run | |
+| Decode tests on Linux with libsndfile, 2026-12-29 | `SndfileEpisodeMeterTests` | pass | 4 of 4, 0 skipped |
+| Director board, second show | a download after the update; one whole play on 2026-12-29 | pass | the episode plays to its end |
 
 ## Residual Risks
 
-- The decode test with zeros after the tag has run on no machine: it needs Linux with libsndfile.
+- The decode tests need Linux with libsndfile: on Windows the gate skips them.
 
 ## Recommendation
 
-Keep the bug open until the second show has played.
+Close the bug.
