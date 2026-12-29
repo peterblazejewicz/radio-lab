@@ -19,9 +19,10 @@ home to re-create how radio operators worked in the past, with MAF and agentic A
 personal, local broadcast. The words "station", "broadcast", "programme" and "on air" name that
 re-creation. Use is private and non-commercial: programmes and fetched content MUST NOT leave the
 home network. An agent outside the radio can pass on what it reads, so a surface for such agents
-carries no fetched text: no headline, no title, no sentence pair. The repository and the site
-publish source and documentation, never a programme; they hold third-party data only as AGENTS.md
-L.6 allows. A design that serves a public audience is out of scope.
+carries no fetched text: no headline, no title, no sentence pair. The MCP tool `history`, which
+returns feed links, is an exception until it leaves MCP in M11 (non-stop radio). The repository
+and the site publish source and documentation, never a programme; they hold third-party data only
+as AGENTS.md L.6 allows. A design that serves a public audience is out of scope.
 
 Decision rule: when two designs meet the specification, choose the one that exercises the
 current milestone's MAF concept. A feature that teaches no MAF, recreates no persona and serves
@@ -351,4 +352,4 @@ Rationale: recreating the newsroom is the purpose; a role that only illustrates 
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 2.0.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-29
+**Version**: 2.0.1 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-29
