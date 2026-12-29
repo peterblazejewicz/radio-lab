@@ -40,7 +40,11 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
     private static readonly Regex s_section = new("/k00/00m/([0-9]{3})/", RegexOptions.CultureInvariant);
 
     /// <summary>The kinds of place that an English title often leaves out after the name, in the normal form of the words.</summary>
-    private static readonly string[][] s_placeKinds = [["prefecture"], ["city"], ["region"], ["peninsula"], ["island"], ["islands"], ["airport"], ["nuclear", "power", "plant"]];
+    private static readonly string[][] s_placeKinds =
+    [
+        ["prefecture"], ["city"], ["region"], ["metropolitan", "area"], ["peninsula"], ["island"], ["islands"], ["mountains"],
+        ["ocean"], ["strait"], ["trough"], ["canal"], ["expressway"], ["airport"], ["nuclear", "power", "plant"],
+    ];
 
     private readonly ItemStore _store;
     private readonly Regex _wire;

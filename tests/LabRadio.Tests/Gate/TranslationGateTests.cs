@@ -204,6 +204,7 @@ public sealed class TranslationGateTests
     [InlineData(Headline, "Zorvath lent books.", "Kelmbor lent books.", "Zorvath")]
     [InlineData(Headline, "Kyoto lent books.", "Osaka lent books.", "Kyoto")]
     [InlineData("石川の図書館", "The library of Ishikawa Zorvath.", "The library of Kelmbor.", "Zorvath")]
+    [InlineData("石川の図書館", "The library of Ishikawa Prefecture.", "The library of Kelmbor.", "Prefecture")]
     [InlineData(Headline, "Zor Vath lent books.", "Zorvathel lent books.", "Zor")]
     [InlineData(Headline, "Zorvath lent books.", "Zor of Vath lent books.", "Zorvath")]
     [InlineData(Headline, "Zor Vath met Kelmbor.", "Zorvath met Quombix.", "Kelmbor")]
