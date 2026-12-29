@@ -2,46 +2,101 @@
 
 | | |
 |---|---|
-| Version | 2.1.1 |
-| Date | 2026-12-13 |
-| Status | Period roles, period artifacts and period practices are frozen (historical grounding). The modern mapping (records and `radio-lab` components) follows the decision document and may be amended. Background for illustrations; not a decision source. Decisions are in [lab-radio.md](../ideas/lab-radio.md) |
+| Version | 3.0.0 |
+| Date | 2026-12-29 |
+| Status | Maps the personas onto agents and components. Not a decision source: it follows [lab-radio.md](../ideas/lab-radio.md) and may be amended |
 | Grounding | [1940s-radio-newsroom.md](1940s-radio-newsroom.md) |
 
 ## 1. Purpose
 
-This document maps the 11 period roles of [1940s-radio-newsroom.md](1940s-radio-newsroom.md) onto the `radio-lab` v1 design in [lab-radio.md](../ideas/lab-radio.md) 2.9.0. It is the one role-to-component table. Code uses modern broadcast terms (AGENTS.md W.3); period names stay here and in the illustrations. The role view does not drive scope or milestones.
+This document maps the 16 personas of [1940s-radio-newsroom.md](1940s-radio-newsroom.md) onto the agents and components of `radio-lab`. It is the one role-to-component table. Decided 2026-12-29: **groundings > personas > agents**; a persona comes first, then its agent. Code uses modern broadcast terms (AGENTS.md W.3); period names stay here, on the cards and in the illustrations.
+
+**Today** is `main` after M9 (more content). Everything under **Planned** is not built. Planned milestones: M10 (agents), M11 (non-stop radio), M12 (music), M13 (languages).
 
 ## 2. Role map
 
-| # | Period role | Period artifact → record | `radio-lab` component | Fit |
-|---|---|---|---|---|
-| 1 | Tape machines and messengers | Agency tape → `FeedItem` | Source service in the director host: fetch clock, RSS readers (Mainichi; nippon.com and the NHK podcast feed from M3), per-host fetch state | Strong |
-| 2 | Copytaster | Sorted and spiked tape | `Select` executor: per-feed filters, age limit, repeats and aired items removed, feed choice (from M3), at most 8 items | Strong |
-| 3 | Sub-Editor | Copy for the ear → `Brief` | Writer (`ChatClientAgent`, Gemma 4 E4B), called by the news executor with a new session per item (nippon.com items in the title-only form); behind A2A from M6 (a thin custom `AIAgent`): 1–2 spoken sentences per item; never names the source | Adapted |
-| 4 | Chief Sub-Editor | Initialled story → `GateResult`; the built bulletin → the news `SegmentResult` | `RestatementGate` (the initials as a code check: numbers, names, overlap; drop, never rewrite) inside the news executor, which builds the bulletin (item order, at most 5 items, the 60 s cap, the date line and attribution) | Adapted: the check is code; the bulletin is built after speech, for measured durations |
-| 5 | Duty Editor | The shift decision → `SegmentResult` status | Segment-fallback policy and the air-or-silence rule (configuration); from M5 `AddSwitch` routes the news status to the last-good-bulletin loader | Adapted (composite) |
-| 6 | Programme announcer | Ident, date line and links → continuity entries | `RunningOrderExecutor` (continuity and the running order, a stateful executor): static ident with the voice statement, links, sign-off, segment order, the `RunningOrder` | Adapted |
-| 7 | Pronunciation Unit | Card index | v1: G2P readings on the phoneme-codepoint path. The name table is after v1 | Partial in v1 |
-| 8 | Recorded Programmes and Gramophone Library | Catalogue card → `PairRecord`, `EpisodeRecord` | Catalogue records and their request executors (pairs, podcast candidate). The Tatoeba import is an offline tool; episodes are fetched by the source | Adapted |
-| 9 | Newsreader | Spoken audio → `speak` reply `{id, seconds}` | Speech agent: a custom `AIAgent` behind A2A, a separate GPL executable (AGENTS.md L.1–L.3) | Adapted |
-| 10 | Programme Engineer | Fader and meters → as-run entries | Playout hosted service: the only component that opens the speaker; air clock, hard out by whole units, configured gain, mute | Adapted |
-| 11 | Programme as Broadcast record | Filed script → `AsRunEntry` | Playout's as-run log (its only writer), with a programme-level record for a skipped day; MCP `history` from M4 | Strong |
+M10 (agents) gives each persona a card and a reported state; persona 16 gets them in M11 (non-stop radio). "Planned" lists only what comes on top.
 
-Outside the period roles: the touch display (stretch) serves the listener; OpenTelemetry and the replay corpus are development tools.
+| # | Persona | Period artifact → record | Today: component | Agent kind | Planned |
+|---|---|---|---|---|---|
+| 1 | Tape machines and messengers | Agency tape → `FeedItem`, `EpisodeRecord` | `FeedSourceService`, `FeedReader`, `FetchEtiquette` in the director host: fetch clock, RSS, fetch state per host | Mechanical | M13: more Japanese sources, each after its terms check |
+| 2 | Copytaster | Sorted and spiked tape | Part of `SelectExecutor`: repeats, age limit, aired items, wire copy | Mechanical | M10: own class |
+| 3 | Sub-Editor | Copy for the ear → `Brief` | Writer host on the GPU board, op `write` over A2A (Gemma 4 E4B): 1–2 spoken sentences from the title; never names the source | LLM | None |
+| 4 | Chief Sub-Editor | Initialled story → `GateResult`; the built bulletin → the news `SegmentResult` | `NewsExecutor` (at most 5 items, 60 s, date line, attribution); `RestatementGate` (numbers, names, overlap; drop, never rewrite) | Mechanical | None |
+| 5 | Duty Editor | Stories in order → `SelectedItems`; the shift decision → `SegmentResult` status | Part of `SelectExecutor`: news source, newest first, at most 8 items, no story twice; `LastGoodBulletinExecutor` behind `AddSwitch` | Mechanical | M10: own class. M11: chooses for each news block, remembers dropped items |
+| 6 | Programme announcer | Ident and links → continuity entries; the `RunningOrder` | `RunningOrderExecutor`: ident with the voice statement, links, sign-off, segment order; ends before air | Mechanical | M11: keeps the day to time (overrun, gap, recovery) in a component that runs during the broadcast. M12: LLM, asks for music |
+| 7 | Pronunciation Unit | Card index | Front end of the speech host (`PiperFrontEnd`, `SpokenForm`, `WordCheck`); no name table, so nothing confirms the reading of a name | Mechanical | None |
+| 8 | Recorded Programmes and Gramophone Library | Catalogue card → `EpisodeRecord`, `PairRecord` | `EpisodeArchive`, `EpisodeStock`; `PairPool`, `PairsExecutor` (choice by rotation). The Tatoeba import is an offline tool. No music | Mechanical | M11: supplies the fill. M12: LLM with two tools, finds or renders music |
+| 9 | Newsreader | Spoken audio → `speak` reply `{id, seconds}` | Speech host, op `speak` over A2A: `SpeechAgent`, a separate GPL executable (AGENTS.md L.1–L.3) | Tool | None |
+| 10 | Programme Engineer | Fader and meters → `gain_db` and outcome of an entry | `PlayoutService`: the only component that opens the speaker; air clock, hard out by whole units, gain; `MuteControl` | Mechanical | M11: continuous playout; mute moves out (section 5) |
+| 11 | Programme as Broadcast record (a registry clerk) | Filed script → `AsRunEntry` | `AsRunLog` (the only writer), `AsRunReader`; one record for a skipped programme | Mechanical | None |
+| 12 | Monitor | Foreign copy → `FeedItem` | Part of `SelectExecutor`: allowed sections of the Japanese feed, which the feed reader of role 1 fetches | Mechanical | M10: own class |
+| 13 | Translator | Translated story → `WriteResult` | Writer host, op `translate` over A2A, two instances: director board (CAT-Translate 3.3B), GPU board (Gemma 4 E4B); both texts are needed | LLM | M13: longer texts, each kind only after its measurement |
+| 14 | Language Supervisor | Checked translation → `GateResult` | `TranslationGate`: code checks both texts; the first, the second or none airs | Mechanical | M13: LLM as judge after the code checks, only when its measurement passes |
+| 15 | News Talks Editor | The talk → the podcast `SegmentResult` | `PodcastCandidateExecutor`, `EpisodeChoice`: by rule, no link to the news | Mechanical | None |
+| 16 | Programme Planner | Weekly schedule → timetable | None: one programme a day at a configured time | Mechanical | M11: built, with its check at start-up |
 
 ## 3. Period practices that support a decision
 
-1. **Separation of desks (roles 2–4, 9).** Selection, wording, the check and voicing stay separate, which also contains LLM failures and isolates the GPL speech host.
-2. **One output (role 10).** One component owns the speaker and is idempotent by programme and entry.
-3. **The check drops, it does not rewrite (role 4).**
-4. **Copy deadline and hard out.** Preparation starts before the slot; playout never runs past the end of the on-air hours.
-5. **Shadowing (role 5).** The last good bulletin, which carries its own date line, covers a failed shift.
-6. **Self-identification (period practice of role 9, carried by the role 6 ident).** The 1940 reader named themselves; the ident states that the voice is synthetic.
+1. **Separation of desks (roles 2–5, 9, 12–14).** Selection, wording, the check and voicing stay separate, which also contains LLM failures and isolates the GPL speech host.
+2. **Check of a translation (role 14).** The check stays apart from both translation models.
+3. **Copy deadline and hard out.** Preparation starts before the slot; playout never runs past the end of the on-air hours.
+4. **Shadowing (roles 5 and 8).** The last good bulletin, which carries its own date line, covers a failed shift; from M11 (non-stop radio) the archive covers a failed block.
+5. **Self-identification (period practice of role 9, carried by the role 6 ident).** The 1940 reader named themselves; the ident states that the voice is synthetic.
+6. **Fixed points, repeats and fill-up records (roles 16 and 6, M11).** The timetable starts from the news times, the second half of the day repeats the episodes of the first, and records fill a gap.
 
-Differences from period practice: the period order was build, stamp, read; in `radio-lab` the check runs before speech and the running order is built after speech. Period recordings were edited; `radio-lab` plays podcast episodes whole and unmodified because of today's licence terms.
+Two rules are project rules, not period practice:
 
-## 4. Changelog
+- **One output (role 10).** One component owns the speaker and is idempotent by programme and entry. In the period, editors could also cut the microphone.
+- **The check drops, it does not rewrite (roles 4 and 14).**
 
+Differences from period practice:
+
+- The period order was build, initial, read; in `radio-lab` the check runs before speech and the running order is built after speech.
+- The Duty Editor takes the newest story first, not the most important one. The check of facts is with role 4; the period gave it to the Duty Editors and correspondents.
+- The Monitor reads and does not listen. The Translators work into English, two for each headline.
+- The Planner plans a day, not a week, and a check in code replaces the approval of the schedule.
+- Period recordings were edited; `radio-lab` plays podcast episodes whole and unmodified because of today's licence terms.
+
+## 4. Agents, cards and handoffs
+
+An agent is one persona with a name, one responsibility, stated limits, at least one skill, and a card.
+
+| Kind | Meaning | Today | Planned |
+|---|---|---|---|
+| LLM agent | Calls a local model; may use tools | 3, 13 | M12: 6, 8. M13: 14 |
+| Tool agent | No LLM; another process calls it | 9 | No change |
+| Mechanical agent | Code inside its host | The other 13, of which 16 has no code yet | 11 from M12, 10 from M13 |
+
+An agent can change its kind; its card stays.
+
+**Cards.** Today there are two A2A cards, built in code: writer host (`write`, `translate`; the instance on the director board `translate` only) and speech host (`speak`). Planned for M10: one card file for each persona. Each skill names code that runs, and a test checks it; each limit is marked period or project, as in the grounding. The status page, the A2A cards and the public site read the same files. The contract stays: one A2A card for each host, with the skills of its personas (writer host: 3 and 13; speech host: 9). Role 7 has no skill that others can call.
+
+**Handoffs**
+
+- News: Tape machines > Copytaster > Duty Editor > Chief Sub-Editor > Sub-Editor > Chief Sub-Editor.
+- Japanese news: Monitor > Copytaster > Duty Editor > Chief Sub-Editor > both Translators > Language Supervisor > Chief Sub-Editor. Only when the first news source supplied the stories; no English story, no Japanese part.
+- Failed news: Chief Sub-Editor > Duty Editor > Programme announcer.
+- Recordings: News Talks Editor and Programme announcer ask the Library.
+- Speech: Chief Sub-Editor, Library (English side of the pairs) and Programme announcer > Newsreader, helped by the Pronunciation Unit.
+- Air: Programme Planner (from M11) > Programme announcer > Programme Engineer > Programme as Broadcast record.
+
+## 5. Outside the personas
+
+These are the building and its equipment, not staff, as are the start of a run, checkpoints and resume. OpenTelemetry and the replay corpus are development tools.
+
+| Element | Today | Planned |
+|---|---|---|
+| Audio output agent | None. Mute is an MCP tool and the button of the touch display | M11: an agent of its own over MCP: mute, unmute, level, state. The radio plays on without it |
+| Status page | None; `status` over MCP | M10: over AG-UI, which persona works now; no headline and no fetched text |
+| LAN page | The current programme, with sign-in | M11: each block |
+| Touch display | The entry on air, readings, mute button | M11: each block; its button calls the audio output agent |
+| Text stream | None | After M13: safe text for agents on the LAN, listen only |
+| MCP tools | `status`, `history`, `mute`, `unmute`, `pending_questions`, `answer` | M10: the last two go. M11: `status` and `history` go; mute moves to the audio output agent |
+
+## 6. Changelog
+
+- 3.0.0 (2026-12-29): 16 personas mapped onto agents, with kinds, cards and handoffs; today apart from planned; project rules apart from period practices; the column "Fit" removed.
 - 2.1.1 (2026-12-13): modern mapping follows lab-radio.md 2.9.0 (nippon.com title-only, programme-level as-run records).
 - 2.1.0 (2026-12-13): the modern mapping follows lab-radio.md 2.8.0 (news executor builds the bulletin; `RunningOrderExecutor` holds continuity and the running order; `speak` reply `{id, seconds}`; DevUI dropped). Period roles, artifacts and practices unchanged; the freeze now covers only them.
 - 2.0.0 (2026-12-13): updated once for lab-radio.md 2.0.0 (playout as a hosted service, writer in process until the cross-board milestone, static ident and date line, no milestone column) and frozen. The newsroom alignment documents are archived.
