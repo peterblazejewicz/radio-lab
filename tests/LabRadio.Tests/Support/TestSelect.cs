@@ -17,8 +17,9 @@ internal static class TestSelect
     /// <param name="stateRoot">The state root.</param>
     /// <param name="time">The clock.</param>
     /// <param name="change">Changes to the configuration values.</param>
+    /// <param name="logger">The logger of the executor; none when it is not given.</param>
     /// <returns>The executor.</returns>
-    public static SelectExecutor Create(string stateRoot, TimeProvider time, Action<Dictionary<string, string?>>? change = null)
+    public static SelectExecutor Create(string stateRoot, TimeProvider time, Action<Dictionary<string, string?>>? change = null, ILogger<SelectExecutor>? logger = null)
     {
         StateRootPaths paths = new(stateRoot);
         return new SelectExecutor(
@@ -30,6 +31,6 @@ internal static class TestSelect
             new FetchStateStore(paths),
             TestSettings.FeedList(TestSettings.Configuration(stateRoot, change: change), time),
             time,
-            NullLogger<SelectExecutor>.Instance);
+            logger ?? NullLogger<SelectExecutor>.Instance);
     }
 }

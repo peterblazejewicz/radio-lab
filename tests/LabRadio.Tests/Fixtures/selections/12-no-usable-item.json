@@ -1,0 +1,27 @@
+{
+  "covers": "no news feed has a usable item: an empty selection, also when a headline is stored",
+  "programme_id": "2026-12-15",
+  "now": "2026-12-15T06:45:00+00:00",
+  "feed_settings": {},
+  "stores": {
+    "mainichi-en": [
+      {"item_id": "https://feed.example/en-1", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Harborton ferry returns to its old pier", "lead": "HARBORTON (Kyodo) -- The ferry service resumed on Monday.", "published_at": "2026-12-15T05:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-1"},
+      {"item_id": "https://feed.example/en-2", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Village bakery wins a bread contest", "lead": "An invented lead.", "published_at": "2026-12-13T05:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-2"}
+    ],
+    "nippon-en": [
+      {"item_id": "https://news.example/n-1", "feed_id": "nippon-en", "source_name": "nippon.com", "title": "How villages dye cloth with indigo", "lead": "", "published_at": "2026-12-07T05:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://news.example/n-1"}
+    ],
+    "mainichi-ja": [
+      {"item_id": "https://feed.example/ja-1", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "図書館が夜間の貸し出しを開始", "lead": "", "published_at": "2026-12-15T05:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000001000c"}
+    ]
+  },
+  "fetch_states": [],
+  "as_run": [],
+  "locked_store": null,
+  "result": {
+    "feed_id": null,
+    "item_ids": [],
+    "headline_ids": [],
+    "log_line": "Select chose no feed; mainichi-en: 2 stored, 0 usable; nippon-en: 1 stored, 0 usable."
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "covers": "a headline with a place of a chosen title is left out, also when the title leaves out the kind of place or has another form of the name; another place keeps it",
+  "programme_id": "2026-12-15",
+  "now": "2026-12-15T06:45:00+00:00",
+  "feed_settings": {},
+  "stores": {
+    "mainichi-en": [
+      {"item_id": "https://feed.example/en-1", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Library in Kyoto reopens", "lead": "An invented lead.", "published_at": "2026-12-15T05:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-1"},
+      {"item_id": "https://feed.example/en-2", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Lantern festival returns to Ishikawa", "lead": "An invented lead.", "published_at": "2026-12-15T04:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-2"},
+      {"item_id": "https://feed.example/en-3", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "US museum lends a painting", "lead": "An invented lead.", "published_at": "2026-12-15T03:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-3"}
+    ],
+    "mainichi-ja": [
+      {"item_id": "https://feed.example/ja-1", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "京都の図書館が再開", "lead": "", "published_at": "2026-12-15T05:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000001000c"},
+      {"item_id": "https://feed.example/ja-2", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "石川県で灯籠祭りが復活", "lead": "", "published_at": "2026-12-15T04:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000002000c"},
+      {"item_id": "https://feed.example/ja-3", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "米国の美術館が絵画を貸し出し", "lead": "", "published_at": "2026-12-15T03:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000003000c"},
+      {"item_id": "https://feed.example/ja-4", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "大阪の図書館が再開", "lead": "", "published_at": "2026-12-15T02:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000004000c"},
+      {"item_id": "https://feed.example/ja-5", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "東京都の図書館が再開", "lead": "", "published_at": "2026-12-15T01:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000005000c"}
+    ]
+  },
+  "fetch_states": [],
+  "as_run": [],
+  "locked_store": null,
+  "result": {
+    "feed_id": "mainichi-en",
+    "item_ids": ["https://feed.example/en-1", "https://feed.example/en-2", "https://feed.example/en-3"],
+    "headline_ids": ["https://feed.example/ja-4", "https://feed.example/ja-5"],
+    "log_line": "Select chose mainichi-en; mainichi-en: 3 stored, 3 usable; mainichi-ja: 5 stored, 2 usable."
+  }
+}

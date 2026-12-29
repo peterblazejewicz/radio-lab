@@ -1,0 +1,31 @@
+{
+  "covers": "three items leave five places: the newest five of seven headlines fill them, and the log line counts all seven",
+  "programme_id": "2026-12-15",
+  "now": "2026-12-15T06:45:00+00:00",
+  "feed_settings": {},
+  "stores": {
+    "mainichi-en": [
+      {"item_id": "https://feed.example/en-1", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Harborton ferry returns to its old pier", "lead": "An invented lead.", "published_at": "2026-12-15T05:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-1"},
+      {"item_id": "https://feed.example/en-2", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Village bakery wins a bread contest", "lead": "An invented lead.", "published_at": "2026-12-15T04:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-2"},
+      {"item_id": "https://feed.example/en-3", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Museum opens a room of paper lanterns", "lead": "An invented lead.", "published_at": "2026-12-15T03:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-3"}
+    ],
+    "mainichi-ja": [
+      {"item_id": "https://feed.example/ja-6", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "町の合唱団が駅で演奏", "lead": "", "published_at": "2026-12-15T00:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000006000c"},
+      {"item_id": "https://feed.example/ja-2", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "商店街が花の市を開く", "lead": "", "published_at": "2026-12-15T04:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000002000c"},
+      {"item_id": "https://feed.example/ja-4", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "小学校で凧揚げ大会", "lead": "", "published_at": "2026-12-15T02:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000004000c"},
+      {"item_id": "https://feed.example/ja-1", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "図書館が夜間の貸し出しを開始", "lead": "", "published_at": "2026-12-15T05:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000001000c"},
+      {"item_id": "https://feed.example/ja-7", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "農家が静かな耕運機を試す", "lead": "", "published_at": "2026-12-14T23:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261214/k00/00m/010/000007000c"},
+      {"item_id": "https://feed.example/ja-3", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "港の灯台を公開", "lead": "", "published_at": "2026-12-15T03:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000003000c"},
+      {"item_id": "https://feed.example/ja-5", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "川沿いの桜並木を手入れ", "lead": "", "published_at": "2026-12-15T01:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000005000c"}
+    ]
+  },
+  "fetch_states": [],
+  "as_run": [],
+  "locked_store": null,
+  "result": {
+    "feed_id": "mainichi-en",
+    "item_ids": ["https://feed.example/en-1", "https://feed.example/en-2", "https://feed.example/en-3"],
+    "headline_ids": ["https://feed.example/ja-1", "https://feed.example/ja-2", "https://feed.example/ja-3", "https://feed.example/ja-4", "https://feed.example/ja-5"],
+    "log_line": "Select chose mainichi-en; mainichi-en: 3 stored, 3 usable; mainichi-ja: 7 stored, 7 usable."
+  }
+}

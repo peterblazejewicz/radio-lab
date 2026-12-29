@@ -1,0 +1,23 @@
+{
+  "covers": "the first news feed has no usable item and the second one is disabled: a development run uses it",
+  "programme_id": "2026-12-15.1",
+  "now": "2026-12-15T06:45:00+00:00",
+  "feed_settings": {"LabRadio:Feeds:1:Enabled": "false"},
+  "stores": {
+    "mainichi-en": [
+      {"item_id": "https://feed.example/en-1", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Harborton ferry returns to its old pier", "lead": "An invented lead.", "published_at": "2026-12-13T05:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-1"}
+    ],
+    "nippon-en": [
+      {"item_id": "https://news.example/n-1", "feed_id": "nippon-en", "source_name": "nippon.com", "title": "How villages dye cloth with indigo", "lead": "", "published_at": "2026-12-15T05:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://news.example/n-1"}
+    ]
+  },
+  "fetch_states": [],
+  "as_run": [],
+  "locked_store": null,
+  "result": {
+    "feed_id": "nippon-en",
+    "item_ids": ["https://news.example/n-1"],
+    "headline_ids": [],
+    "log_line": "Select chose nippon-en; mainichi-en: 1 stored, 0 usable; nippon-en: 1 stored, 1 usable."
+  }
+}
