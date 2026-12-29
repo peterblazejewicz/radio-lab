@@ -219,6 +219,8 @@ prepare a bulletin from hand-written English and Japanese feeds with a fake writ
   gives the as-run records of M3, and FR-005 and FR-006 keep it from blocking the days after.
 - The store of one show cannot be read: this show is passed over, the others play.
 - A redirect of a feed to another host is not followed; the log names the new host, and the operator changes the entry.
+- A redirect of a feed on its own host to a path that robots.txt disallows is not followed: no request for that path, and the
+  feed waits until its normal next fetch.
 - A stop of the director while the stock is filled: the present download ends; the next start sends no second request.
 - Development run: its plays do not count as aired and do not change whose turn it is. The first one of a lasting show lets
   the show join the turn (FR-002).
