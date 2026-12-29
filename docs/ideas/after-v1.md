@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| Version | 1.3.1 |
+| Version | 1.4.0 |
 | Date | 2026-12-29 |
 | Status | Parked. Not input to a specification |
 | Decisions | [lab-radio.md](lab-radio.md) |
 | Research | [lab-radio-research.md](../research/lab-radio-research.md) |
 
-This document keeps the ideas, decisions and tests that v1 does not build. They were decided or researched before review round 3 (2026-12-13), which moved them here from `lab-radio.md` 1.2.0. Each needs a fresh decision before it enters a milestone; no budget covers any of them. More podcasts, an episode archive and a non-stop broadcast left this document on 2026-12-27: they are M9 and M10 of [lab-radio.md](lab-radio.md) (section 3.7).
+This document keeps the ideas, decisions and tests that v1 does not build. They were decided or researched before review round 3 (2026-12-13), which moved them here from `lab-radio.md` 1.2.0. Each needs a fresh decision before it enters a milestone; no budget covers any of them. More podcasts, an episode archive and a non-stop broadcast left this document on 2026-12-27: they are M9 and M11 of [lab-radio.md](lab-radio.md) (section 3.7). On 2026-12-29 a use for FunctionGemma and stories read in Japanese left it too (section 3.8 there), and the MCP desk was dropped: MCP has two uses only.
 
 ## 1. Later milestones
 
@@ -16,17 +16,16 @@ The old milestone names (M6–M9 of `lab-radio.md` 1.2.0) are kept as names, not
 
 | Milestone | MAF concept | Contents |
 |---|---|---|
-| MCP desk | Write MCP tools; an agent exposed as an MCP tool (`McpServerTool.Create(agent.AsAIFunction())`) | The director's MCP desk; the chat is any capable MCP client on the workstation, so the writer model stays out of the human path |
 | Fan-out and critic | Concurrent agents over two model hosts | A second model host, a different model family; a group-chat critic with a turn cap (`RoundRobinGroupChatManager`); the OSS watch content (section 3) |
 | Radio asks you | Request ports with defaults and expiry | Spoken comprehension questions about the pairs; the answers adjust only the level of later pairs; optional AG-UI desk lesson (E-2: a chat-protocol desk workflow behind one `MapAGUIServer` route, with a keyed session store) |
-| Handoff and Magentic | Handoff and Magentic as measured experiments | An LLM orchestrator (Magentic, or agents as tools) on a capable model, against the code workflow as the fallback; the role view calls it the experimental duty editor |
+| Handoff and Magentic | Handoff and Magentic as measured experiments | An LLM orchestrator (Magentic, or agents as tools) on a capable model, against the code workflow as the fallback |
 
 ## 2. Deferred features
 
 | Feature | Decided or researched before | Notes |
 |---|---|---|
 | Playout as an A2A agent | Playout was a code-only `AIAgent` behind A2A in v1 until 2026-12-13 | v1 uses a hosted service; an agent repeats the M0 lesson. Revisit if a second consumer of playout appears |
-| Weekly judge | A more capable model checks a weekly sample: 10 bulletins with outcome `played`, joined through the as-run log to the brief and the source item, and 20 aired Japanese sentences; every claim, name and number must be in the source; results to `history`, the weekly pass rate to `status` | v1 keeps the replay corpus and the as-run to source join |
+| Weekly judge | A more capable model checks a weekly sample: 10 bulletins with outcome `played`, joined through the as-run log to the brief and the source item, and 20 aired Japanese sentences; every claim, name and number must be in the source; results to `history`, the weekly pass rate to `status` | v1 keeps the replay corpus and the as-run to source join. Not the judge of M13 (languages), which rejects single translations before air |
 | Pair matching by embeddings | A small embedding model ranks pairs by closeness between their English and the bulletin; vectors built at import; candidates `bge-small-en-v1.5` (MIT) and `all-MiniLM-L6-v2` (Apache-2.0) through a hand-written ONNX `IEmbeddingGenerator` (research §5.8) | Unchecked option: llama-server's OpenAI-compatible embeddings endpoint through an existing Microsoft.Extensions.AI generator. Expect few gains over keyword overlap: the vocabulary gap stays |
 | Pronunciation name table | A lab-written name table (name → IPA) overrides the G2P for known names, with a miss log; grows by commit only. The override is not a lookup: sherpa-onnx has no inline phoneme syntax, so the merge needs word segmentation and alignment with the G2P output; its specification must state that algorithm | First after-v1 item if K3 counts fewer than 16 of 20 Japanese names as recognisable |
 | Measured levels | Measure integrated loudness and true peak once per file (FFmpeg `ebur128` as a child process, GPL build: separate process only); one constant gain per entry toward −18 LUFS (Tatoeba clips are already normalised once at import, to −16 LUFS; this item sets one target for all files), true peak at or below −1 dBTP; files never change; level the LAN page too | K7 (levels without modification): 20 pair clips, 5 bulletins, 3 episodes; every applied gain equals min(target gain, peak headroom); every entry at or below −1 dBTP; 3 of 3 episode file hashes unchanged |
@@ -38,7 +37,7 @@ The old milestone names (M6–M9 of `lab-radio.md` 1.2.0) are kept as names, not
 | Cross-feed dedupe | `Select` removes the same story from two feeds by title-token overlap | Needed when nippon.com and Mainichi air together |
 | Source as a remote agent | A custom `AIAgent` for the source, after a second consumer exists (Wikipedia) | |
 | Japanese speech agent (E2) | E2 test: 20 JMA and kantei sentences through an in-house kana annotator and the Kokoro `jf_alpha` voice (libmoonshine, its own process); a capable model marks reading errors; one-off acceptance test. In production the agent receives Japanese text only, never translates, and rejects a sentence with an unreadable span, over the 128-unit input limit, or not in Japanese; a model re-checks a sample at intervals | Open: the Japanese G2P dictionary licence in moonshine-voice. Test: the in-house kana route must report unreadable digits and names instead of dropping them |
-| Classifier model | FunctionGemma 270M as the baseline (internal lab measurement, provisional: beside E2B on the GPU board, 44 of 46 correct calls, 0 of 91 false calls, p50 about 250 ms); added only when a topic class gets its own behaviour, kept only if it beats a keyword rule; the handoff stand-in for the Handoff and Magentic milestone | Any small model suited to the boards may replace it |
+| Classifier model | FunctionGemma 270M as the baseline (internal lab measurement, provisional: beside E2B on the GPU board, 44 of 46 correct calls, 0 of 91 false calls, p50 about 250 ms); added only when a topic class gets its own behaviour, kept only if it beats a keyword rule; the handoff stand-in for the Handoff and Magentic milestone | Any small model suited to the boards may replace it. M12 (music) measures FunctionGemma for another task, the tool calls of the music requests (lab-radio.md section 3.8) |
 | Second model host | A different model family as an independent critic, chosen by a short bake-off; one warm llama-server. Recovery: a health probe and systemd restart, callers fall back to the GPU board's writer | Test: the host stays responsive for a day of warm-server use |
 | Contribution queue | Cut from v1; keep a friction log of MAF .NET problems | At most a weekly static segment |
 | Vector store and story arcs | Optional after the Handoff and Magentic milestone | The data drive must not bring them back by default |
@@ -148,5 +147,6 @@ The source agent can take Wikipedia later (as a remote source agent). See resear
 
 - Wikimedia's REST and Action API endpoints (summary, extract, featured feed) are offered resources, so they fit the access rule. The User-Agent carries a project URL (Decided).
 - Japanese Wikipedia text is far above N4. No simplified-Japanese Wikimedia project exists. Credit line: "Wikipedia: <title>, CC BY-SA 4.0".
+- Stories for children by Niimi Nankichi with a Japanese human reading are in M11 (non-stop radio), lab-radio.md section 3.8.
 - Classic literature in Japanese translation (Aozora Bunko) is far above N5–N4. Gutenberg pairs have English human audio (LibriVox) but no Japanese human audio.
 - Wikimedia client: the User-Agent carries a project URL as its contact, no personal email; respect `Retry-After` and the rate limits for unauthenticated clients.
