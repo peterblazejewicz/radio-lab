@@ -1,17 +1,17 @@
 # Lab radio: research synthesis
 | | |
 |---|---|
-| Version | 1.7.4 |
+| Version | 1.7.5 |
 | Date | 2026-12-29 |
 | Status | Research synthesis, evidence for the idea document. Milestone numbers in this document are those of the day each finding was made; the current plan is in `lab-radio.md` section 8 |
-| Changelog | 1.7.4 (2026-12-29): Japan Eats! fails its show check, robots.txt of its audio host (§4.4). 1.7.3 (2026-12-28): the digital terms of The Mainichi read by hand, private use allowed (§8.1); structured output against the model server (§9.11). 1.7.2 (2026-12-28): four more show checks (§4.4), terms of the show sites and of the Japanese feed of The Mainichi (§8.1, §8.3). 1.7.1 (2026-12-28): the first four show checks (§4.4). 1.7.0 (2026-12-27): shows for the content expansion (§4.4), MAF facts for overlapping runs, structured output and evaluation (§9.11). 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
+| Changelog | 1.7.5 (2026-12-29): milestone numbers M10–M13. 1.7.4 (2026-12-29): Japan Eats! fails its show check, robots.txt of its audio host (§4.4). 1.7.3 (2026-12-28): the digital terms of The Mainichi read by hand, private use allowed (§8.1); structured output against the model server (§9.11). 1.7.2 (2026-12-28): four more show checks (§4.4), terms of the show sites and of the Japanese feed of The Mainichi (§8.1, §8.3). 1.7.1 (2026-12-28): the first four show checks (§4.4). 1.7.0 (2026-12-27): shows for the content expansion (§4.4), MAF facts for overlapping runs, structured output and evaluation (§9.11). 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
 | Idea | [lab-radio.md](../ideas/lab-radio.md); parked: [after-v1.md](../ideas/after-v1.md) |
 
 This document holds the evidence behind the idea document. It replaces the earlier research reports, their adversarial reviews, and the evidence parts of the earlier Japan-sources idea document. It records findings only. It does not rank the findings and it gives no scores.
 
 Short names used below:
 
-- The current milestones are M0–M10 of `lab-radio.md` section 8 (M10 not built). Findings written earlier use the numbers of their day (M0–M7 before 2026-12-12, M0–M9 from 2026-12-12 to review round 3); milestone names are the reliable key.
+- The current milestones are M0–M13 of `lab-radio.md` section 8 (M10–M13 not built). Findings written earlier use the numbers of their day (M0–M7 before 2026-12-12, M0–M9 from 2026-12-12 to review round 3, M10 for the non-stop radio until 2026-12-29); milestone names are the reliable key.
 - G2P is grapheme-to-phoneme conversion. RTF is real-time factor (lower is faster). PDL1.0 is the Japanese Public Data License 1.0 (公共データ利用規約 第1.0版). SRT is the SubRip subtitle format. ASR is speech recognition.
 - E4B and E2B are the Gemma 4 E4B and E2B models.
 
