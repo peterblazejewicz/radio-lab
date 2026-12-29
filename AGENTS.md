@@ -4,8 +4,8 @@ Rules for every agent and every human contributor of this repository.
 
 | | |
 |---|---|
-| Version | 1.19.0 |
-| Date | 2026-12-28 |
+| Version | 1.20.0 |
+| Date | 2026-12-29 |
 
 ## Documents
 
@@ -13,7 +13,7 @@ Rules for every agent and every human contributor of this repository.
 - Research: [docs/research/lab-radio-research.md](docs/research/lab-radio-research.md)
 - After v1 (parked, not a decision source): [docs/ideas/after-v1.md](docs/ideas/after-v1.md)
 - Gate records (pre-specification experiments G1–G4): [docs/experiments/](docs/experiments/). Spike code is a disposable experiment and is never tracked (rule 8.10).
-- Role view (background for illustrations): [docs/grounding/](docs/grounding/). The period roles, artifacts and practices are frozen historical grounding; the modern mapping names in the role map follow the decision document and may be amended.
+- Personas: [docs/grounding/](docs/grounding/), the source of the agents (constitution, principle VII). New newsroom work first names its persona. A period fact changes only with a source, an adaptation only by a dated decision. The role map follows the decision document.
 - Superseded documents and forensic reports live in `.archive/`, which is never tracked.
 
 ## Agent workflow
