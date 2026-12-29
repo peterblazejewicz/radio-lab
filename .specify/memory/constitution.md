@@ -11,17 +11,21 @@ The radio is a vehicle. The outcome is hands-on skill with Microsoft Agent Frame
 .NET: agents, workflows, A2A and MCP, on real lab boards (lab-radio §1, §3.1 "North star").
 The product serves one listener persona, a JLPT N5–N4 learner, listening first.
 
+The project recreates the personas of a 1940s BBC newsroom as agents, along one chain:
+groundings > personas > agents (principle VII).
+
 The project is not a radio operator and offers no service. One individual runs this software at
 home to re-create how radio operators worked in the past, with MAF and agentic AI driving a
 personal, local broadcast. The words "station", "broadcast", "programme" and "on air" name that
 re-creation. Use is private and non-commercial: programmes and fetched content MUST NOT leave the
-home network. The repository and the site publish source and documentation, never a programme;
-they hold third-party data only as AGENTS.md L.6 allows. A design that serves a public audience is
-out of scope.
+home network. An agent outside the radio can pass on what it reads, so a surface for such agents
+carries no fetched text: no headline, no title, no sentence pair. The repository and the site
+publish source and documentation, never a programme; they hold third-party data only as AGENTS.md
+L.6 allows. A design that serves a public audience is out of scope.
 
 Decision rule: when two designs meet the specification, choose the one that exercises the
-current milestone's MAF concept. A feature that teaches no MAF and serves no listener need is
-cut (lab-radio §10).
+current milestone's MAF concept. A feature that teaches no MAF, recreates no persona and serves
+no listener need is cut (lab-radio §10).
 
 ## Core Principles
 
@@ -35,18 +39,23 @@ cut (lab-radio §10).
   of lab-radio §5.2 and the encoding of lab-radio §3.5 ("Envelope encoding"). Apache-2.0 tests
   use a fake A2A speech server.
 - Playout, an `IHostedService` in the director host, is the only component that opens the
-  audio sink (`pw-play`). Playout owns the single in-process as-run log service, which is the
-  only writer of the as-run log; other in-process callers record a programme-level skip only
-  through that service. Playout is idempotent by (`programme_id`, `entry_index`) (lab-radio
-  §3.5, "Playout", "As-run log").
+  audio sink (`pw-play`). From M11 (non-stop radio) the audio output agent, which is not part of
+  the radio, is the only component that sets mute and level of that sink at run time; it opens no
+  audio stream, and the radio plays on without it. Playout owns the single in-process as-run log
+  service, which is the only writer of the as-run log; other in-process callers record a
+  programme-level skip only through that service. Playout is idempotent by (`programme_id`,
+  `entry_index`) (lab-radio §3.5, "Playout", "As-run log").
 - No host reads the state root of another host by path. Audio moves by `id` (lab-radio §5.2).
 - Every endpoint is a trust boundary from M0 (lab-radio §3.5, "LAN trust rule", "LAN page
-  sign-in"). Every A2A, MCP and control HTTP endpoint, agent cards and display routes
-  included, requires the control bearer token. The LAN page and its audio require the sign-in
-  cookie; only the sign-in page and its POST are open. No token appears in a URL, and no URL
-  is signed (lab-radio §10). Each host binds only the addresses that its environment gives;
-  unset means loopback. The speech host binds loopback only in v1, and display routes refuse
-  a non-loopback remote address.
+  sign-in"). Every endpoint requires a credential; only the sign-in page and its POST are open.
+  Each endpoint accepts only the credentials that lab-radio §3.5 names for it, and no two
+  credentials have the same value. The control bearer token opens the A2A, MCP and control HTTP
+  endpoints of the radio, agent cards and display routes included. The sign-in cookie opens the
+  pages for the browser, with their data and audio. A read-only token opens only the read-only
+  surfaces for agents outside the radio, never a route that changes state. The audio output agent
+  has a token of its own. No token appears in a URL, and no URL is signed (lab-radio §10). Each
+  host binds only the addresses that its environment gives; unset means loopback. The speech host
+  binds loopback only in v1, and display routes refuse a non-loopback remote address.
 
 Rationale: each slice is testable alone; the GPL process boundary keeps the rest of the
 repository Apache-2.0; no endpoint depends on the LAN for its security.
@@ -54,9 +63,12 @@ repository Apache-2.0; no endpoint depends on the LAN for its security.
 ### II. Code First, LLM Only for Judgment, Fail Closed
 
 - Deterministic code owns orchestration (a MAF `Workflow` of typed executors), fetching,
-  filtering, selection, clocks, continuity, playout and validation. The writer
-  (`ChatClientAgent`; behind A2A from M6) is the only LLM that the radio calls at run time.
-- Every writer output passes `RestatementGate`, which is code, before air. A failing item is
+  filtering, selection, clocks, continuity, playout and validation. Only the LLM agents that
+  lab-radio §3.5 names call a model at run time (today the writer and the translators, behind
+  A2A). Code checks first; a model may reject a text that passed, and never approves or corrects
+  one.
+- Every text that a model writes for air passes a gate, which is code, before air:
+  `RestatementGate` for a story, `TranslationGate` for a translation. A failing item is
   dropped. It is never rewritten, and a gate drop is never retried (lab-radio §3.4).
   The speech agent's expansion of written forms before G2P (lab-radio §3.3 "Pronunciation")
   changes reading order and spelling, never a value, and is not a rewrite.
@@ -75,8 +87,9 @@ Rationale: the LLM work is small and unreliable; code keeps the programme correc
 ### III. Test-First (NON-NEGOTIABLE)
 
 - Red, green, refactor. A failing test exists before the production code for: contracts (A2A
-  envelopes; MCP tools from M4), `RestatementGate` and its normalisation (NFKC, macron fold),
-  `TimeProvider` rules (clocks, budgets, hard out), and every failure and fallback path.
+  envelopes; MCP tools from M4; persona cards and status events from M10), `RestatementGate` and
+  its normalisation (NFKC, macron fold), `TimeProvider` rules (clocks, budgets, hard out), and
+  every failure and fallback path.
 - Every acceptance criterion and gate is a counted measure with a pass threshold
   (AGENTS.md 1.3), for example "pass: 6 of 6 runs reach `RunningOrderExecutor`".
 - `dotnet test` needs no board, no audio device and no live model: fakes, a fake
@@ -127,7 +140,9 @@ values out of the repository.
   (lab-radio §8). A record is added in the milestone that first uses it (lab-radio §3.5,
   "Handoff records").
 - Code and contracts use modern broadcast terms (`RunningOrder`, `AsRunEntry`, continuity,
-  playout, ident). Period role names never appear in code (AGENTS.md W.3; lab-radio §10).
+  playout, ident). Period role names never appear in code: no identifier, contract field, log
+  line or comment (AGENTS.md W.3; lab-radio §10). They appear on the persona cards, on the pages
+  that show a card, in documents and in illustrations.
 
 Rationale: Purpose, inside a fixed session budget.
 
@@ -145,6 +160,38 @@ Rationale: Purpose, inside a fixed session budget.
 - Licence hygiene is AGENTS.md L.4–L.7.
 
 Rationale: the radio exists only within the terms of its sources.
+
+### VII. Groundings, Personas, Agents
+
+- The grounding (`docs/grounding/`) gives the 1940s role, the persona adapts it, the agent does
+  the work. The grounding does not decide scope: lab-radio §8 says which persona is built, and
+  when.
+- **Adaptation.** A persona keeps the mechanics of the 1940s role; its context may change, for
+  example another desk, another direction of translation, or a day in place of a week. The
+  grounding marks each rule as period, with its source, or as project.
+- **Agent.** Every persona has one agent, also when its work is purely mechanical; an agent may
+  run as several instances. An agent is one persona with a name, one responsibility, stated
+  limits, at least one skill, and a card. An LLM agent calls a model. A tool agent calls none,
+  and another process calls it. A mechanical agent is code inside its host; it needs no
+  `AIAgent`, no endpoint and no process of its own. An agent can change its kind; its card stays.
+- **Persona first.** New work of the newsroom names its persona before it is specified. When
+  none fits, the grounding is extended first.
+- **Card.** One card file for each persona is the only source for the status page, the A2A cards
+  and the site. Each skill names code that runs. Each limit is marked period or project, and a
+  limit that no code enforces says so.
+- **Outside agents.** An agent outside the radio does no work of the radio. It can read the
+  surfaces made for it and control the audio output.
+- Scope: product code under `src/`, and the card files. Exclusions: tools that run offline,
+  tests, deployment, and the building with its equipment (start of a run, checkpoints, pages,
+  displays, the audio output agent). Example: the component that chooses and orders the stories
+  has a modern class name and the card of the Duty Editor. Counter-example: a new step of the
+  news path that no card names. Enforcement: a test ties each skill on each card to code;
+  "persona first" by review only.
+- Transition: this principle applies from the specification of M10 (agents). M10 brings the code
+  of M0–M9 into line, as an exception to "Rule introduction" (Governance). A persona whose work
+  has no code yet gets its card together with that code.
+
+Rationale: recreating the newsroom is the purpose; a role that only illustrates exercises no MAF.
 
 ## .NET and MAF Technical Standards
 
@@ -245,7 +292,7 @@ Rationale: the radio exists only within the terms of its sources.
   for a decision and never corrected. Every hardware or runtime fact that is not yet verified
   is marked as an assumption, with the task that verifies it. One pass per run of a Spec Kit
   step: no second check after the corrections.
-- **Constitution Check.** Each `plan.md` lists principles I–VI with a pass, or a Complexity
+- **Constitution Check.** Each `plan.md` lists principles I–VII with a pass, or a Complexity
   Tracking row (Governance).
 - **Debug order.** Local with fakes and replays; then a local process against remote agents;
   the board last (lab-radio §7.2).
@@ -286,7 +333,7 @@ Rationale: the radio exists only within the terms of its sources.
   amended.
 - **Values by reference.** A change to a cited lab-radio section that keeps the principle's
   meaning needs no amendment. A change that alters the meaning needs one.
-- **Exceptions.** A deviation from principle II, IV or V is recorded in the feature's
+- **Exceptions.** A deviation from principle II, IV, V or VII is recorded in the feature's
   `plan.md` Complexity Tracking table: the principle, the reason, the scope and the simpler
   alternative that was rejected. No exception waives a rule that a principle cites from
   AGENTS.md. Principles I, III and VI take no exceptions; they change only by a MAJOR
@@ -304,4 +351,4 @@ Rationale: the radio exists only within the terms of its sources.
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 1.9.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-28
+**Version**: 2.0.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-29
