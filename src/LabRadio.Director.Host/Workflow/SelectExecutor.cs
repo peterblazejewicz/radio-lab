@@ -43,7 +43,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
     private static readonly string[][] s_placeKinds =
     [
         ["prefecture"], ["city"], ["region"], ["metropolitan", "area"], ["peninsula"], ["island"], ["islands"], ["mountains"],
-        ["ocean"], ["strait"], ["trough"], ["canal"], ["expressway"], ["airport"], ["nuclear", "power", "plant"],
+        ["ocean"], ["sea"], ["strait"], ["trough"], ["canal"], ["expressway"], ["airport"], ["nuclear", "power", "plant"],
     ];
 
     private readonly ItemStore _store;

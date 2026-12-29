@@ -443,6 +443,7 @@ public sealed class SelectFeedChoiceTests : IDisposable
     [InlineData("Library near nuclear power plant reopens", "柏崎刈羽原発の図書館が再開", true)]
     [InlineData("Library ship nears Taiwan", "台湾海峡に図書館船", false)]
     [InlineData("Library ship in Pacific", "太平洋に図書館船", false)]
+    [InlineData("Library ship in South China", "南シナ海に図書館船", false)]
     [InlineData("Library drills for Nankai quake", "南海トラフに備え図書館で訓練", false)]
     [InlineData("Library ship reaches Panama", "パナマ運河に図書館船", false)]
     [InlineData("Library in Chugoku reopens", "中国山地の図書館が再開", false)]
