@@ -275,7 +275,7 @@ internal sealed class EpisodeStore(StateRootPaths paths, IOptions<PodcastSetting
             ? [.. new DirectoryInfo(paths.Episodes).EnumerateFiles().Where(f => f.Extension == StateRootPaths.Mp3Extension)]
             : [];
 
-    /// <summary>Deletes the part files that interrupted downloads left behind; the episode files stay.</summary>
+    /// <summary>Deletes the part files that interrupted downloads left behind, also those of earlier builds (<c>*.part</c>); the episode files stay.</summary>
     public void DeletePartFiles()
     {
         if (!Directory.Exists(paths.Episodes))
@@ -283,7 +283,8 @@ internal sealed class EpisodeStore(StateRootPaths paths, IOptions<PodcastSetting
             return;
         }
 
-        foreach (string part in Directory.EnumerateFiles(paths.Episodes, "*" + StateRootPaths.EpisodePartSuffix))
+        foreach (string part in Directory.EnumerateFiles(paths.Episodes, "*" + StateRootPaths.EpisodePartSuffix)
+            .Concat(Directory.EnumerateFiles(paths.Episodes, "*" + StateRootLayout.PartExtension)))
         {
             File.Delete(part);
         }

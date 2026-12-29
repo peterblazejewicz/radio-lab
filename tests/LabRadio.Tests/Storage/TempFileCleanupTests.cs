@@ -90,8 +90,8 @@ public sealed class TempFileCleanupTests : IDisposable
     }
 
     /// <summary>
-    /// At start-up every <c>*.part.mp3</c> file of the episodes folder is deleted through the episode store; the file of the newest episode,
-    /// which has not aired, stays.
+    /// At start-up every <c>*.part.mp3</c> file of the episodes folder, and a <c>*.part</c> file of an earlier build, is deleted through the
+    /// episode store; the file of the newest episode, which has not aired, stays.
     /// </summary>
     [Fact]
     public async Task StartAsync_EpisodePartFiles_AreDeletedAndEpisodeFilesStayAsync()
@@ -104,6 +104,7 @@ public sealed class TempFileCleanupTests : IDisposable
         [
             Path.Combine(episodes, new string('a', 64) + ".part.mp3"),
             Path.Combine(episodes, new string('b', 64) + ".part.mp3"),
+            Path.Combine(episodes, new string('c', 64) + ".part"),
         ];
         foreach (string file in deleted)
         {
