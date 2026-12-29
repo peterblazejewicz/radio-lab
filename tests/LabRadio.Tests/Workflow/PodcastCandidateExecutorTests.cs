@@ -83,7 +83,7 @@ public sealed class PodcastCandidateExecutorTests
         EpisodeRecord stored = Assert.Single(await rig.StoredEpisodesAsync());
         Assert.Equal((sha256, 14.4), (stored.Sha256, stored.Seconds));
         Assert.Single(rig.Enclosures.RequestsTo(EnclosurePath));
-        Assert.Empty(Directory.EnumerateFiles(Path.Combine(rig.Host.StateRoot, "episodes"), "*.part"));
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(rig.Host.StateRoot, "episodes"), "*.part*"));
         Assert.Empty(rig.Speech.Calls);
         Assert.Empty(rig.Model.Requests);
     }
@@ -389,7 +389,7 @@ public sealed class PodcastCandidateExecutorTests
         // Assert
         Assert.InRange(partWhileStalled, 1, FirstBytes);
         Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.DownloadFailed, 0), (result.Status, result.Reason, result.Entries.Count));
-        Assert.Empty(Directory.EnumerateFiles(episodes, "*.part"));
+        Assert.Empty(Directory.EnumerateFiles(episodes, "*.part*"));
         Assert.Equal(["Podcast segment Omitted (DownloadFailed)."], ResultLines(rig));
     }
 

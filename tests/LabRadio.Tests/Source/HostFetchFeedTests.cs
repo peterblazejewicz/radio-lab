@@ -429,6 +429,63 @@ public sealed class HostFetchFeedTests
     }
 
     /// <summary>
+    /// A feed that redirects on its own host first to an allowed path and then to one whose query robots.txt disallows: the first redirect
+    /// is followed, the second gets no request. The feed waits as after a disallowed feed path: its normal next fetch, with no backoff
+    /// of the host. The log names the feed and not the path.
+    /// </summary>
+    /// <param name="feed">The feed of the test feed list.</param>
+    /// <param name="nextMinutes">The next fetch, in minutes after the start.</param>
+    /// <param name="intervalSeconds">The interval of the feed.</param>
+    [Theory]
+    [InlineData(FeedRig.Mainichi, 162, 10800)]
+    [InlineData(FeedRig.Nippon, 648, 43200)]
+    [InlineData(FeedRig.Podcast, 1452, 86400)]
+    public async Task FetchFeed_RedirectToADisallowedPath_SendsNoRequestThereAsync(int feed, int nextMinutes, int intervalSeconds)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync(feed: feed);
+        string path = rig.Feed.Url.AbsolutePath;
+        rig.Server.Script(Robots, FeedAnswer.Text("User-agent: *\nDisallow: " + RedirectTarget + "?\n"));
+        rig.Server.Script(path, FeedAnswer.Redirect(SecondPath));
+        rig.Server.Script(SecondPath, FeedAnswer.Redirect(RedirectTarget + "?full=1"));
+
+        // Act
+        FeedFetch fetch = await FetchAsync(rig, rig.Etiquette());
+
+        // Assert
+        Assert.Equal([Robots, path, SecondPath], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal((FeedFetchKind.Disallowed, s_start.AddMinutes(nextMinutes)), (fetch.Kind, fetch.NextFetchAt));
+        FetchState state = await rig.StateAsync();
+        Assert.Equal((s_start.AddMinutes(nextMinutes), "302"), (rig.Entry(state).NextFetchAt, rig.Entry(state).LastOutcome));
+        Assert.Equal((intervalSeconds, null, 3), (state.CurrentInterval, state.BackoffUntil, state.RequestCount));
+        Assert.Contains(rig.Feed.Id, Assert.Single(rig.Logs.Messages, m => m.StartsWith("robots.txt does not allow", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.DoesNotContain(rig.Logs.Messages, m => m.Contains(RedirectTarget, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The normal next fetch after a redirect to a disallowed path counts from the refusal, not from the start of the attempt: with a
+    /// <c>Crawl-delay</c> of 1 h before the feed request it is 162 min after that hour.
+    /// </summary>
+    [Fact]
+    public async Task FetchNewsFeedAsync_RedirectToADisallowedPathAfterACrawlDelay_CountsFromTheRefusalAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        rig.Server.Script(Robots, FeedAnswer.Text("User-agent: *\nCrawl-delay: 3600\nDisallow: " + RedirectTarget + "\n"));
+        rig.Server.Script(rig.Feed.Url.AbsolutePath, FeedAnswer.Redirect(RedirectTarget));
+        Task<FeedFetch> attempt = FetchAsync(rig, rig.Etiquette());
+        await Task.WhenAny(attempt, rig.Time.WaitForTimerAsync(TimeSpan.FromHours(1), TestContext.Current.CancellationToken));
+
+        // Act
+        rig.Time.Advance(TimeSpan.FromHours(1));
+        FeedFetch fetch = await attempt.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([Robots, rig.Feed.Url.AbsolutePath], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal((FeedFetchKind.Disallowed, s_start.AddMinutes(60 + 162)), (fetch.Kind, fetch.NextFetchAt));
+    }
+
+    /// <summary>
     /// The feed request waits the <c>Crawl-delay</c> of the rules after the robots.txt request, capped at 24 h: the new read and the
     /// spacing are stored before the wait; one second before its end no feed request is sent; the spacing after the feed request is stored.
     /// </summary>

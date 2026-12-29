@@ -149,7 +149,8 @@ start-up with exit 78); recommended values: `LabRadio__Programme__PairsBudget=00
    environment, then run `dotnet run --project src/LabRadio.Pairs.Import -c Release`. The first
    run requests every clip with at least 8 s between requests and takes about 6 hours; a later
    run requests only clips it does not have. Ctrl+C stops it after the last finished clip; the
-   next run continues from there.
+   next run continues from there. The import does not check a redirect of a clip against robots.txt
+   yet: start no new run before the topic `clip-redirect-robots` of the M9 exit record is fixed.
 3. Exit codes: 0 the run ended (failed clips are logged and tried by the next run); 69 the clip
    host answered 403 or 451, now or in an earlier run; 75 robots.txt is unreachable; 78 a setting
    or an input is missing or invalid, or FFmpeg does not run; 130 interrupted.
@@ -1009,6 +1010,7 @@ Director log lines new or changed in M9:
 | `Items of feed <id> skipped: <check>, number <n>.` | one line for each failed check of a read; `host_not_configured`: an audio host is missing in `EnclosureHosts`, the show check lists the hosts; read the robots.txt of a new one first |
 | `Feed <id> is gone (<status>); it alone waits until <time>.` | 404 or 410; the other feeds of the host go on |
 | `Feed <id> redirects to another host, <host>; the redirect is not followed.` | change the `Url` |
+| `robots.txt does not allow the path of <id>, or a path that it redirects to; ...` | no request for that path; the feed tries again at its normal next fetch. `last_outcome` of the feed in `status` is a redirect status such as `302` when the redirect is refused. Change the `Url`, or take the entry out |
 | `Feed <id> is held until <time>, past the preparation start; ...` | the host waits; the show gets no fetch on this day |
 | `Enclosure host stopped (<reason>): <host> refused ...` | see "Stops" |
 | `Select read no items of <id> (<failure>).` | the items of the Japanese feed are unreadable; the bulletin has English items only |

@@ -398,6 +398,23 @@ public sealed class FetchEtiquetteRobotsTests
         Assert.Equal(goodRead, (await rig.StateAsync()).RobotsGoodRead);
     }
 
+    /// <summary>A read of robots.txt that fails with a 503 is followed by the <c>Crawl-delay</c> of the stored rules: the next request to the host waits 10 s.</summary>
+    [Fact]
+    public async Task FetchNewsFeedAsync_RobotsServerErrorWithStoredCrawlDelay_KeepsTheSpacingAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        await SeedAsync(rig, new RobotsCache(s_start.AddDays(-2), RobotsStatus.Rules, "User-agent: *\nCrawl-delay: 10\nAllow: /\n"), failedAt: null);
+        rig.Server.Script(Robots, FeedAnswer.Status(503));
+
+        // Act
+        await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([Robots], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal(s_start.AddSeconds(10), (await rig.StateAsync()).NextRequestAt);
+    }
+
     /// <summary>A 204 with an empty body is a read with no restrictions: the feed is fetched although the stored read disallowed it.</summary>
     [Fact]
     public async Task FetchNewsFeedAsync_Robots204EmptyBody_FetchesWithNoRestrictionsAsync()

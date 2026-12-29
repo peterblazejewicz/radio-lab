@@ -380,6 +380,24 @@ public sealed class HostFetchEnclosureTests
         Assert.Equal(0, rig.Marks);
     }
 
+    /// <summary>A read of robots.txt that fails with a 503 is followed by the <c>Crawl-delay</c> of the stored rules: the next request to the host waits 10 s.</summary>
+    [Fact]
+    public async Task DownloadEnclosureAsync_RobotsServerErrorWithStoredCrawlDelay_KeepsTheSpacingAsync()
+    {
+        // Arrange
+        using EnclosureRig rig = await EnclosureRig.StartAsync();
+        RobotsCache stored = new(s_start.AddDays(-2), RobotsStatus.Rules, "User-agent: *\nCrawl-delay: 10\nAllow: /\n");
+        await rig.Store.WriteAsync(FetchState.New(EnclosureOnlyHost, s_start, TimeSpan.FromMinutes(30)) with { RobotsGoodRead = stored }, TestContext.Current.CancellationToken);
+        rig.Server.Script(Robots, ClipAnswer.Status(503));
+
+        // Act
+        await rig.DownloadAsync(rig.Server.EnclosureUrl(EpisodeName));
+
+        // Assert
+        Assert.Equal([Robots], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal(s_start.AddSeconds(10), (await rig.StateAsync(EnclosureOnlyHost)).NextRequestAt);
+    }
+
     /// <summary>
     /// A robots.txt answer of 503 or 429 with <c>Retry-After</c> holds the host to the end of the wait; no enclosure request is sent.
     /// </summary>

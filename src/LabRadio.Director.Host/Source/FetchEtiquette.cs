@@ -31,7 +31,10 @@ internal enum FeedFetchKind
     /// <summary>The daily request cap of the host is reached: no request until the next UTC day.</summary>
     Capped,
 
-    /// <summary>robots.txt disallows the feed path, cannot be read, or holds requests with <c>Retry-After</c>: no feed request.</summary>
+    /// <summary>
+    /// robots.txt cannot be read or holds requests with <c>Retry-After</c>: no feed request. Or it disallows the path of the feed or of a
+    /// redirect: no request for that path.
+    /// </summary>
     Disallowed,
 }
 
@@ -262,7 +265,7 @@ internal sealed class FetchEtiquette : IDisposable
         RobotsTxt? rules = stored?.Rules();
         if (state.IsRobotsReadDue(now))
         {
-            (state, FetchExchange robots, bool late) = await this.SendAsync(state, new Uri(url, RobotsPolicy.RobotsPath), validators: null, RobotsPolicy.CrawlDelay(rules, TimeSpan.Zero), endBy, cancellationToken).ConfigureAwait(false);
+            (state, FetchExchange robots, bool late) = await this.SendAsync(state, new Uri(url, RobotsPolicy.RobotsPath), validators: null, rules, endBy, cancellationToken).ConfigureAwait(false);
 
             // A request may wait for the spacing of the last one, so the time is taken again after each send.
             now = this._time.GetUtcNow();
@@ -293,16 +296,16 @@ internal sealed class FetchEtiquette : IDisposable
             await this._store.WriteAsync(state, cancellationToken).ConfigureAwait(false);
         }
 
-        if (rules?.IsAllowed(UserAgent.ProductToken, url.PathAndQuery) == false)
+        (state, FetchExchange exchange, bool sendLate) = await this.SendAsync(state, url, state.Validators.GetValueOrDefault(key), rules, endBy, cancellationToken, feed, programmeDay).ConfigureAwait(false);
+        now = this._time.GetUtcNow();
+        if (exchange.Failure == RobotsPolicy.DisallowedFailure)
         {
             DateTimeOffset next = this.NormalNext(now, feed, floor, nextDay);
             await this.WriteNextAsync(state, key, next, cancellationToken).ConfigureAwait(false);
-            this._logger.LogWarning("robots.txt does not allow the path of {FeedId}; no feed request.", feed.Id);
+            this._logger.LogWarning("robots.txt does not allow the path of {FeedId}, or a path that it redirects to; no request for that path.", feed.Id);
             return new FeedFetch(FeedFetchKind.Disallowed, next);
         }
 
-        (state, FetchExchange exchange, bool sendLate) = await this.SendAsync(state, url, state.Validators.GetValueOrDefault(key), RobotsPolicy.CrawlDelay(rules, TimeSpan.Zero), endBy, cancellationToken, feed, programmeDay).ConfigureAwait(false);
-        now = this._time.GetUtcNow();
         if (exchange.Refused)
         {
             return sendLate
@@ -509,9 +512,11 @@ internal sealed class FetchEtiquette : IDisposable
     /// checked, the request waits for the spacing of the last one, and it is counted and the state written, so an open request is
     /// already counted after a restart. The spacing, the crawl delay after the start and after the end of each request, is written
     /// before and after it. Late is true when a request was refused because it could not end before the end bound. A request for a feed is
-    /// also stored in the state of the feed, and a redirect of it to another host is logged.
+    /// also stored in the state of the feed, and a redirect of it to another host is logged; a path that the robots.txt rules in use
+    /// disallow, also that of a redirect hop, gets no request and is the failure <see cref="RobotsPolicy.DisallowedFailure"/>. A read
+    /// of robots.txt keeps only the crawl delay of the rules.
     /// </summary>
-    private async Task<(FetchState State, FetchExchange Exchange, bool Late)> SendAsync(FetchState state, Uri url, FeedValidators? validators, TimeSpan crawlDelay, DateTimeOffset endBy, CancellationToken cancellationToken, FeedDefinition? feed = null, DateOnly? programmeDay = null)
+    private async Task<(FetchState State, FetchExchange Exchange, bool Late)> SendAsync(FetchState state, Uri url, FeedValidators? validators, RobotsTxt? rules, DateTimeOffset endBy, CancellationToken cancellationToken, FeedDefinition? feed = null, DateOnly? programmeDay = null)
     {
         FeedSettings settings = this._settings.Value;
         EtiquetteSender sender = new(this._httpFactory.CreateClient(HttpClientName), this._time, this._userAgent, settings.RedirectLimit, settings.MaxBodyBytes, settings.RequestTimeout);
@@ -527,9 +532,22 @@ internal sealed class FetchEtiquette : IDisposable
         }
 
         string? feedUrl = feed?.Url.AbsoluteUri;
-        HostTurn turn = new(this, state, crawlDelay, endBy, feedUrl, programmeDay);
-        FetchExchange exchange = await sender.SendAsync(new FetchRequest(url, headers, feed is null ? null : HopAllowed), (_, token) => turn.CountAsync(mark: null, token), (_, answered) => turn.SpacedAsync(answered, cancellationToken), cancellationToken).ConfigureAwait(false);
+        HostTurn turn = new(this, state, RobotsPolicy.CrawlDelay(rules, TimeSpan.Zero), endBy, feedUrl, programmeDay);
+        bool disallowed = false;
+        FetchExchange exchange = await sender.SendAsync(new FetchRequest(url, headers, feed is null ? null : HopAllowed), BeforeAsync, (_, answered) => turn.SpacedAsync(answered, cancellationToken), cancellationToken).ConfigureAwait(false);
+        if (disallowed)
+        {
+            // Nothing was sent to the path, so the state keeps the outcome of the last request.
+            return (turn.State, FetchExchange.Fail(RobotsPolicy.DisallowedFailure), turn.Late);
+        }
+
         return (exchange.Refused ? turn.State : turn.State.WithOutcome(LastOutcome(exchange, turn.State.LastOutcome), feedUrl), exchange, turn.Late);
+
+        async Task<bool> BeforeAsync(Uri next, CancellationToken token)
+        {
+            disallowed = feed is not null && rules?.IsAllowed(UserAgent.ProductToken, next.PathAndQuery) == false;
+            return !disallowed && await turn.CountAsync(mark: null, token).ConfigureAwait(false);
+        }
 
         bool HopAllowed(Uri from, Uri to)
         {
@@ -625,7 +643,7 @@ internal sealed class FetchEtiquette : IDisposable
             RobotsTxt? rules = state.RobotsGoodRead?.Rules();
             if (state.IsRobotsReadDue(now))
             {
-                (state, FetchExchange robots, _) = await this.SendAsync(state, new Uri(url, RobotsPolicy.RobotsPath), validators: null, RobotsPolicy.CrawlDelay(rules, TimeSpan.Zero), DateTimeOffset.MaxValue, cancellationToken).ConfigureAwait(false);
+                (state, FetchExchange robots, _) = await this.SendAsync(state, new Uri(url, RobotsPolicy.RobotsPath), validators: null, rules, DateTimeOffset.MaxValue, cancellationToken).ConfigureAwait(false);
                 if (robots.Refused)
                 {
                     return (null, robots);
