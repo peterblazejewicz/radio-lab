@@ -19,8 +19,9 @@ namespace LabRadio.Director.Host.Podcast;
 /// it whose programme has not ended, and while one of its records is of an episode of a configured show that has neither aired nor failed
 /// in two scheduled programmes; a dated show gives up such an episode when it is over the age limit. A file that no record names stays
 /// while the store of any show cannot be read, because it can be its own. A running order that cannot be read, of a programme with no
-/// programme-level record, or a file that cannot be opened stops every removal and every download. The caller holds the programme gate,
-/// so no download and no other removal runs meanwhile. A running order from two or more UTC days ago counts as ended and is not read.
+/// programme-level record, an as-run log that cannot be opened or a folder that cannot be listed stops every removal and every download.
+/// The caller holds the programme gate, so no download and no other removal runs meanwhile. A running order from two or more UTC days
+/// ago counts as ended and is not read.
 /// </summary>
 /// <param name="store">The episode store: the records and the files.</param>
 /// <param name="orders">The running orders, which name the files of programmes that have not ended.</param>
@@ -173,7 +174,7 @@ internal sealed class EpisodeArchive(
         bool allStoresRead = true;
         foreach (string feedId in store.FeedIds())
         {
-            if (await store.ReadAsync(feedId, cancellationToken).ConfigureAwait(false) is not { } episodes)
+            if (await store.TryReadAsync(feedId, cancellationToken).ConfigureAwait(false) is not { } episodes)
             {
                 allStoresRead = false;
                 continue;

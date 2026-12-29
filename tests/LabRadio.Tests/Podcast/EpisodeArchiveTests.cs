@@ -553,11 +553,14 @@ public sealed class EpisodeArchiveTests : IDisposable
     /// While the store of a show cannot be read, a configured one or not, a file that no other record names stays, because it can be its
     /// own; the aired files of the other shows still make room.
     /// </summary>
-    /// <param name="feedId">The show with the damaged store.</param>
+    /// <param name="feedId">The show with the unreadable store.</param>
+    /// <param name="isLocked">Whether the store is held open; else it is malformed.</param>
     [Theory]
-    [InlineData("show-b")]
-    [InlineData(GoneFeedId)]
-    public async Task MakeRoomAsync_UnreadableStore_KeepsTheFilesThatNoRecordNamesAsync(string feedId)
+    [InlineData("show-b", false)]
+    [InlineData(GoneFeedId, false)]
+    [InlineData("show-b", true)]
+    [InlineData(GoneFeedId, true)]
+    public async Task MakeRoomAsync_UnreadableStore_KeepsTheFilesThatNoRecordNamesAsync(string feedId, bool isLocked)
     {
         // Arrange
         EpisodeRecord[] a = [.. Enumerable.Range(1, 7).Select(n => this.Stored(n))];
@@ -565,7 +568,13 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.SeedAsync(s_showA.Id, a);
         await this.PlayedAsync(s_showA.Id, a[0], daysAgo: 2);
         await this.SeedAsync(feedId);
-        await File.WriteAllTextAsync(this._paths.EpisodeStore(feedId), "{", TestContext.Current.CancellationToken);
+        string store = this._paths.EpisodeStore(feedId);
+        if (!isLocked)
+        {
+            await File.WriteAllTextAsync(store, "{", TestContext.Current.CancellationToken);
+        }
+
+        using FileStream? held = isLocked ? new(store, FileMode.Open, FileAccess.Read, FileShare.None) : null;
         EpisodeArchive archive = this.Archive();
 
         // Act
@@ -607,12 +616,11 @@ public sealed class EpisodeArchiveTests : IDisposable
     }
 
     /// <summary>
-    /// A store, the as-run log or a running order that cannot be opened stops every removal and every download, with one warning for each
-    /// call that names the exception type only.
+    /// The as-run log or a running order that cannot be opened stops every removal and every download, with one warning for each call that
+    /// names the exception type only.
     /// </summary>
     /// <param name="locked">The file that another handle holds.</param>
     [Theory]
-    [InlineData("store")]
     [InlineData("log")]
     [InlineData("order")]
     public async Task Archive_LockedFile_StopsRemovalsAndDownloadsAsync(string locked)
@@ -622,12 +630,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.SeedAsync(DatedFeedId, aired);
         await this.PlayedAsync(DatedFeedId, aired, daysAgo: 1);
         await this.WriteOrderAsync(ProgrammeId, aired);
-        string path = locked switch
-        {
-            "store" => this._paths.EpisodeStore(DatedFeedId),
-            "log" => this._paths.AsRun,
-            _ => this._paths.RunningOrder(ProgrammeId),
-        };
+        string path = locked == "log" ? this._paths.AsRun : this._paths.RunningOrder(ProgrammeId);
         using FileStream handle = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         EpisodeArchive archive = this.Archive();
 

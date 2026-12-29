@@ -130,16 +130,22 @@ public sealed class PodcastCandidateExecutorTests
         Assert.Empty(rig.Meter.Calls);
     }
 
-    /// <summary>A show whose store is malformed or cannot be opened is passed over and logged; the other show plays.</summary>
+    /// <summary>
+    /// A show whose store is malformed or cannot be opened is passed over and logged; the other show plays, from its stored file or after a
+    /// download.
+    /// </summary>
     /// <param name="isLocked">Whether the store is held open; else it is malformed.</param>
+    /// <param name="isStored">Whether the episode of the other show is stored; else it was never requested.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task HandleAsync_StoreOfOneShowUnreadable_TheOtherShowPlaysAsync(bool isLocked)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task HandleAsync_StoreOfOneShowUnreadable_TheOtherShowPlaysAsync(bool isLocked, bool isStored)
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync(s_showA, s_showB);
-        EpisodeRecord other = rig.Episode(2, storedFrames: 25, show: s_showB);
+        EpisodeRecord other = rig.Episode(2, storedFrames: isStored ? 25 : null, show: s_showB);
         await SeedAsync(rig, s_showA, rig.Episode(1, storedFrames: 25, show: s_showA));
         await SeedAsync(rig, s_showB, other);
         string store = new StateRootPaths(rig.Host.StateRoot).EpisodeStore(s_showA.Id);
@@ -155,9 +161,11 @@ public sealed class PodcastCandidateExecutorTests
 
         // Assert
         Assert.Equal((SegmentStatus.Ready, null), (result.Status, result.Reason));
-        Assert.Equal((s_showB.Id, other.Sha256), (result.Entries[0].FeedId, result.Entries[0].AudioKey));
+        SegmentEntry entry = Assert.Single(result.Entries);
+        Assert.Equal((s_showB.Id, other.EpisodeId, other.Sha256 ?? entry.AudioKey), (entry.FeedId, entry.RefIds[0], entry.AudioKey));
+        Assert.Equal(isStored ? 0 : 1, rig.Enclosures.RequestsTo("/episodes/2.mp3").Count);
         Assert.Contains("Show passed over: feed show-a, store_unreadable.", Lines(rig, PassedOverPrefix));
-        Assert.Equal(isLocked ? ["Episode store of show-a not read (IOException)."] : Array.Empty<string>(), Lines(rig, "Episode store of "));
+        Assert.Equal(isLocked ? ["Episode store of show-a not read (IOException)."] : Array.Empty<string>(), Lines(rig, "Episode store of ").Distinct());
     }
 
     /// <summary>

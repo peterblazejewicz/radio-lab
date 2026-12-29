@@ -491,15 +491,21 @@ public sealed class EpisodeStockTests
         Assert.Empty(rig.Enclosures.Requests);
     }
 
-    /// <summary>A look that fails while it holds the gate releases it, and the next look goes on.</summary>
-    [Fact]
-    public async Task LookAsync_StoreLocked_ReleasesTheGateAsync()
+    /// <summary>
+    /// A look that fails while it holds the gate, the first one after the programme or a later one, releases it, and the next look goes on.
+    /// </summary>
+    /// <param name="looksBefore">The number of looks before the store is locked.</param>
+    /// <param name="requested">The episodes requested at the end.</param>
+    [Theory]
+    [InlineData(0, new[] { "1" })]
+    [InlineData(1, new[] { "1", "2" })]
+    public async Task LookAsync_StoreLocked_ReleasesTheGateAsync(int looksBefore, string[] requested)
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync();
         await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA), Unrequested(rig, 2, s_showA));
         EpisodeStock stock = Stock(rig);
-        await LookAsync(stock, 1);
+        await LookAsync(stock, looksBefore);
 
         // Act
         using (new FileStream(new StateRootPaths(rig.Host.StateRoot).EpisodeStore(s_showA.Id), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -510,7 +516,7 @@ public sealed class EpisodeStockTests
         await LookAsync(stock, 1);
 
         // Assert
-        Assert.Equal(["1", "2"], Requested(rig));
+        Assert.Equal(requested, Requested(rig));
     }
 
     /// <summary>
