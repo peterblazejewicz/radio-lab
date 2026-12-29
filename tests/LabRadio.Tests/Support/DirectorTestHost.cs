@@ -167,8 +167,6 @@ internal sealed class DirectorTestHost : IDisposable
         values[LanPageSettings.SignInAttemptsKey] = "5";
         values[LanPageSettings.SignInWindowKey] = "00:15:00";
         values[McpSettings.HistoryMaxPageSizeKey] = "100";
-        values[QuestionSettings.LifetimeKey] = "00:05:00";
-        values[QuestionSettings.SweepIntervalKey] = "00:00:05";
         return values;
     }
 

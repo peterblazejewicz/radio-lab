@@ -47,46 +47,22 @@ public sealed class McpTrustTests
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.DoesNotContain(host.Logs.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// A call of a question tool with no token or a wrong token gets 401 with no body and no tool runs: no tool log line, and the open
-    /// question is still open and not in the reply.
-    /// </summary>
-    /// <param name="tool">The tool.</param>
-    /// <param name="credential">The bearer credential, or null for no header.</param>
-    [Theory]
-    [InlineData("pending_questions", null)]
-    [InlineData("pending_questions", WrongToken)]
-    [InlineData("answer", null)]
-    [InlineData("answer", WrongToken)]
-    public async Task PostMcp_QuestionToolMissingOrWrongToken_Gives401AndRunsNoToolAsync(string tool, string? credential)
+    /// <summary>The route that asked the removed question is not there, also with the control token.</summary>
+    [Fact]
+    public async Task PostAsk_ControlToken_Gives404Async()
     {
         // Arrange
-        using QuestionRig rig = await QuestionRig.StartAsync();
-        string id = await rig.AskAsync();
-        string arguments = tool == "answer" ? $$"""{"question_id":"{{id}}","choice":"yes"}""" : "{}";
-        string call = $$$"""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"{{{tool}}}","arguments":{{{arguments}}}}}""";
-        using HttpRequestMessage request = new(HttpMethod.Post, Route)
-        {
-            Content = new StringContent(call, Encoding.UTF8, "application/json"),
-        };
-        request.Headers.Accept.ParseAdd("application/json");
-        request.Headers.Accept.ParseAdd("text/event-stream");
-        if (credential is not null)
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
-        }
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(s_speech, new FakeAudioPlayer());
 
         // Act
-        using HttpResponseMessage response = await rig.Host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        using HttpResponseMessage response = await host.PostAsync("/control/ask");
 
         // Assert
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        Assert.Empty(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal));
-        Assert.Equal(id, Assert.Single(await rig.Questions.ListAsync(TestContext.Current.CancellationToken)).QuestionId);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     /// <summary>A request with the sign-in cookie of a real sign-in and no bearer gets 401 and no tool runs.</summary>
@@ -179,7 +155,9 @@ public sealed class McpTrustTests
         Assert.Equal("MCP tool mute ended: nothing_to_mute", Assert.Single(host.Logs.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal)));
     }
 
-    /// <summary>A call of each of the four tools writes one tool log line with its outcome, <c>ok</c> for a read reply.</summary>
+    /// <summary>
+    /// A call of each of the four tools writes one tool log line with its outcome, <c>ok</c> for a read reply, below the warning level.
+    /// </summary>
     /// <param name="tool">The tool.</param>
     /// <param name="outcome">The outcome of the call with nothing on air.</param>
     [Theory]
@@ -190,7 +168,9 @@ public sealed class McpTrustTests
     public async Task CallTool_EachTool_WritesOneLogLineWithTheReplyOutcomeAsync(string tool, string outcome)
     {
         // Arrange
-        using DirectorTestHost host = await DirectorTestHost.StartAsync(s_speech, new FakeAudioPlayer());
+        using ListLoggerProvider warnings = new(LogLevel.Warning);
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech, new FakeAudioPlayer(), configure: builder => builder.Logging.AddProvider(warnings));
         using McpTestClient client = await McpTestClient.ConnectAsync(host);
 
         // Act
@@ -200,6 +180,7 @@ public sealed class McpTrustTests
         Assert.False(reply.IsError);
         string line = Assert.Single(host.Logs.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal));
         Assert.Equal($"MCP tool {tool} ended: {outcome}", line);
+        Assert.DoesNotContain(warnings.Messages, m => m.StartsWith(ToolLogPrefix, StringComparison.Ordinal));
     }
 
     /// <summary>Every reply of the four tools and an error reply carry schema version 5 as their first field.</summary>

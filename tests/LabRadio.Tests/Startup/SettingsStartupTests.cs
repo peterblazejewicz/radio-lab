@@ -9,8 +9,8 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Tests.Startup;
 
 /// <summary>
-/// Start-up fails on each missing podcast, archive, programme, LAN page, MCP and question setting, on a question setting out of its range, on a
-/// positive podcast gain, a broken budget sum, an interval on the podcast feed and an address of the translator that does not fit the feed list.
+/// Start-up fails on each missing podcast, archive, programme, LAN page and MCP setting, on a positive podcast gain, a broken budget sum,
+/// an interval on the podcast feed and an address of the translator that does not fit the feed list.
 /// </summary>
 public sealed class SettingsStartupTests : IDisposable
 {
@@ -220,47 +220,45 @@ public sealed class SettingsStartupTests : IDisposable
         Assert.Contains(PodcastIntervalKey, Assert.Single(errors), StringComparison.Ordinal);
     }
 
-    /// <summary>Each question setting missing stops start-up with exit 78 and one line that names it.</summary>
-    /// <param name="removed">The key removed.</param>
-    [Theory]
-    [InlineData(QuestionLifetimeKey)]
-    [InlineData(QuestionSweepIntervalKey)]
-    public async Task Start_EachQuestionSettingMissing_Exits78AndNamesKeyAsync(string removed)
+    /// <summary>The two settings of the removed question stub are not needed: without them the host starts.</summary>
+    [Fact]
+    public async Task Start_WithoutOldQuestionSettings_StartsAsync()
     {
-        // Arrange
-        Dictionary<string, string?> values = this.Valid();
-        values.Remove(removed);
-
-        // Act
-        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+        // Arrange & Act
+        Exception? failure = await Record.ExceptionAsync(async () =>
+        {
+            using DirectorTestHost host = await DirectorTestHost.StartAsync(
+                s_speech,
+                new FakeAudioPlayer(),
+                adjust: v =>
+                {
+                    v.Remove(QuestionLifetimeKey);
+                    v.Remove(QuestionSweepIntervalKey);
+                }).ConfigureAwait(true);
+        });
 
         // Assert
-        Assert.Equal(ConfigExitCode, exitCode);
-        Assert.Contains(removed, Assert.Single(errors), StringComparison.Ordinal);
+        Assert.Null(failure);
     }
 
-    /// <summary>Each question setting below and above its range stops start-up with exit 78 and one line that names the key, never the value.</summary>
-    /// <param name="key">The changed key.</param>
-    /// <param name="value">The invalid value.</param>
+    /// <summary>A value that is left in the environment for an old question setting has no effect, valid or not.</summary>
+    /// <param name="key">The old key.</param>
+    /// <param name="value">The value.</param>
     [Theory]
-    [InlineData(QuestionLifetimeKey, "00:00:09.999")]
-    [InlineData(QuestionLifetimeKey, "01:00:00.001")]
-    [InlineData(QuestionSweepIntervalKey, "00:00:00.999")]
+    [InlineData(QuestionLifetimeKey, "00:05:00")]
+    [InlineData(QuestionLifetimeKey, "not-a-duration")]
+    [InlineData(QuestionSweepIntervalKey, "00:00:05")]
     [InlineData(QuestionSweepIntervalKey, "00:01:00.001")]
-    public async Task Start_EachQuestionSettingOutOfRange_Exits78AndNamesOnlyKeyAsync(string key, string value)
+    public async Task Start_OldQuestionSettingLeftOver_StartsAsync(string key, string value)
     {
-        // Arrange
-        Dictionary<string, string?> values = this.Valid();
-        values[key] = value;
-
-        // Act
-        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+        // Arrange & Act
+        Exception? failure = await Record.ExceptionAsync(async () =>
+        {
+            using DirectorTestHost host = await DirectorTestHost.StartAsync(s_speech, new FakeAudioPlayer(), adjust: v => v[key] = value).ConfigureAwait(true);
+        });
 
         // Assert
-        Assert.Equal(ConfigExitCode, exitCode);
-        string line = Assert.Single(errors);
-        Assert.Contains(key, line, StringComparison.Ordinal);
-        Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+        Assert.Null(failure);
     }
 
     /// <summary>

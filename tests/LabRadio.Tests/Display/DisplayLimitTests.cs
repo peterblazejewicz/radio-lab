@@ -25,10 +25,9 @@ public sealed class DisplayLimitTests
     private const string StateRoute = "/control/display";
     private const string MuteRoute = "/control/display/mute";
     private const string UnmuteRoute = "/control/display/unmute";
-    private const string AskRoute = "/control/ask";
+    private const string PrepareRoute = "/control/prepare";
     private const string EndpointCategory = "Microsoft.AspNetCore.Routing.EndpointMiddleware";
     private const int Limit = 4;
-    private const int Questions = 8;
     private const string PairId = "900001";
 
     /// <summary>The entries of the running order.</summary>
@@ -124,35 +123,25 @@ public sealed class DisplayLimitTests
     }
 
     /// <summary>
-    /// The question route and the display routes have separate bounds: while four display requests are served eight questions open and the
-    /// ninth gets the refusal of its own route, and with eight questions open a state request is answered.
+    /// The bound of the display routes is theirs alone: while four display requests are served another control route is answered. The
+    /// unknown show in the query makes it answer without a run.
     /// </summary>
     [Fact]
-    public async Task PostAsk_FourDisplayRequestsAreServed_KeepsItsOwnBoundAsync()
+    public async Task PostPrepare_FourDisplayRequestsAreServed_IsAnsweredAsync()
     {
         // Arrange
-        using Run run = await Run.StartAsync(builder => builder.Services.AddQuestionSweeper());
+        using Run run = await Run.StartAsync();
         run.Reads.HeldId = PairId;
         Task<(HttpStatusCode Status, string Body)>[] served = [.. Enumerable.Range(0, Limit).Select(_ => run.SendAsync(HttpMethod.Get, StateRoute))];
         await Eventually.HoldsAsync(() => run.Served == Limit);
 
         // Act
-        List<HttpStatusCode> asked = [];
-        for (int i = 0; i < Questions; i++)
-        {
-            asked.Add((await run.SendAsync(HttpMethod.Post, AskRoute)).Status);
-        }
-
-        (HttpStatusCode Status, string Body) oneMore = await run.SendAsync(HttpMethod.Post, AskRoute);
+        (HttpStatusCode Status, string Body) other = await run.SendAsync(HttpMethod.Post, PrepareRoute + "?feed=no-such-show");
         run.Reads.Release();
         await Task.WhenAll(served);
-        await run.EndedAsync(Limit + Questions + 1);
-        (HttpStatusCode Status, string Body) state = await run.SendAsync(HttpMethod.Get, StateRoute);
 
         // Assert
-        Assert.All(asked, status => Assert.Equal(HttpStatusCode.Accepted, status));
-        Assert.Equal((HttpStatusCode.Conflict, """{"outcome":"too_many_open"}"""), oneMore);
-        Assert.Equal(HttpStatusCode.OK, state.Status);
+        Assert.Equal((HttpStatusCode.BadRequest, """{"error":"unknown_feed"}"""), other);
     }
 
     /// <summary>
@@ -257,9 +246,8 @@ public sealed class DisplayLimitTests
         public int Exported => this._exporter.Spans.Count(s => s.TraceId == this._trace);
 
         /// <summary>Starts the host and waits until the sentence is on air.</summary>
-        /// <param name="configure">More changes to the host builder.</param>
         /// <param name="logsEndpoints">Whether the framework writes its line for each served request, which <see cref="Served"/> counts; the program does not.</param>
-        public static async Task<Run> StartAsync(Action<WebApplicationBuilder>? configure = null, bool logsEndpoints = true)
+        public static async Task<Run> StartAsync(bool logsEndpoints = true)
         {
             Run run = new();
 
@@ -278,8 +266,6 @@ public sealed class DisplayLimitTests
                 {
                     builder.Logging.AddFilter(EndpointCategory, LogLevel.Information);
                 }
-
-                configure?.Invoke(builder);
             }).ConfigureAwait(false);
             await run.Runner.WaitForHangAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
             return run;

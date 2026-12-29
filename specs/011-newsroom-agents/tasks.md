@@ -133,16 +133,16 @@ Short paths: `Director/` is `src/LabRadio.Director.Host/`, `Tests/` is `tests/La
 
 ### Tests first
 
-- [ ] T035 [P] [US3] SC-007 (1), (2) and (6) in `Tests/Mcp/McpToolListTests.cs`: exactly four tools; a call of `pending_questions` and of `answer` gets the error of an unknown tool, with the control token; a search finds 0 uses of the stub in `src/`, `deploy/labradio.env.example` and `README.md` (`pending_questions`, the route, the settings and the types; `answer` alone is an ordinary word) (FR-013)
-- [ ] T036 [P] [US3] SC-007 (3) in `Tests/Mcp/McpTrustTests.cs`: `POST /control/ask` with the control token gets 404. (4) and (5) in `Tests/Startup/SettingsStartupTests.cs`: the director starts without the two question settings, and with a valid and an invalid value in them (FR-013, FR-014)
+- [X] T035 [P] [US3] SC-007 (1), (2) and (6) in `Tests/Mcp/McpToolListTests.cs`: exactly four tools; a call of `pending_questions` and of `answer` gets the error of an unknown tool, with the control token; a search finds 0 uses of the stub in `src/`, `deploy/labradio.env.example` and `README.md` (`pending_questions`, the route, the settings and the types; `answer` alone is an ordinary word) (FR-013)
+- [X] T036 [P] [US3] SC-007 (3) in `Tests/Mcp/McpTrustTests.cs`: `POST /control/ask` with the control token gets 404. (4) and (5) in `Tests/Startup/SettingsStartupTests.cs`: the director starts without the two question settings, and with a valid and an invalid value in them (FR-013, FR-014)
 
 ### Implementation
 
-- [ ] T037 [US3] One change. Product: `Director/Questions/`, `Director/Mcp/QuestionTools.cs`, `Director/Configuration/QuestionSettings.cs`, five codes of `Director/Mcp/ToolErrors.cs` and their lines in `Director/DirectorApp.cs` go. Tests: the rows FR-013 of plan.md "Changed expectations" and `Tests/Support/`: `QuestionRig.cs` and `QuestionTestWorkflows.cs` go, `DirectorTestHost.cs` and `DirectorTestServices.cs` lose the settings and the sweeper, `FailingClock.cs` gets values of its own; it and `ThrowingLoggerProvider.cs` stay for User Story 4 (research.md R5) (FR-013, FR-014, FR-034)
-- [ ] T038 [US3] The two question keys leave `deploy/labradio.env.example`; `README.md` names four tools. T035 and T036 pass (FR-013, FR-033)
-- [ ] T039 [US3] Delivery gate of User Story 3 with `scripts/verify.sh` (as T003)
-- [ ] T040 [US3] Review gate of User Story 3, findings in `specs/011-newsroom-agents/tasks.md` (as T004)
-- [ ] T041 [US3] Commit of User Story 3 with a complete `THIRD-PARTY-NOTICES.md` (as T005)
+- [X] T037 [US3] One change. Product: `Director/Questions/`, `Director/Mcp/QuestionTools.cs`, `Director/Configuration/QuestionSettings.cs`, five codes of `Director/Mcp/ToolErrors.cs` and their lines in `Director/DirectorApp.cs` go. Tests: the rows FR-013 of plan.md "Changed expectations" and `Tests/Support/`: `QuestionRig.cs` and `QuestionTestWorkflows.cs` go, `DirectorTestHost.cs` and `DirectorTestServices.cs` lose the settings and the sweeper, `FailingClock.cs` gets values of its own; it and `ThrowingLoggerProvider.cs` stay for User Story 4 (research.md R5) (FR-013, FR-014, FR-034)
+- [X] T038 [US3] The two question keys leave `deploy/labradio.env.example`; `README.md` names four tools. T035 and T036 pass (FR-013, FR-033)
+- [X] T039 [US3] Delivery gate of User Story 3 with `scripts/verify.sh` (as T003)
+- [X] T040 [US3] Review gate of User Story 3, findings in `specs/011-newsroom-agents/tasks.md` (as T004)
+- [X] T041 [US3] Commit of User Story 3 with a complete `THIRD-PARTY-NOTICES.md` (as T005)
 
 **Checkpoint**: the MCP server has its final tools of M10.
 

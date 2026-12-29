@@ -3,7 +3,6 @@
 
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
-using LabRadio.Director.Host.Questions;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Startup;
 using LabRadio.Tests.Fakes;
@@ -17,9 +16,8 @@ internal static class DirectorTestServices
     /// <summary>
     /// Registers a clock-sync probe that reports synchronised, so start-up does not wait on the real clock, and an available
     /// <see cref="FakeEpisodeMeter"/>, so no host test loads the system audio library. Leaves the feed source service, the
-    /// preparation scheduler, the question sweeper and the stock of episodes out, so no host test fetches, prepares, sweeps or fills by
-    /// itself unless it opts in with <see cref="AddFeedSourceService"/>, <see cref="AddPreparationScheduler"/> or
-    /// <see cref="AddQuestionSweeper"/>, or registers <see cref="EpisodeStock"/>.
+    /// preparation scheduler and the stock of episodes out, so no host test fetches, prepares or fills by itself unless it opts in with
+    /// <see cref="AddFeedSourceService"/> or <see cref="AddPreparationScheduler"/>, or registers <see cref="EpisodeStock"/>.
     /// </summary>
     /// <param name="services">The services of the director host.</param>
     /// <returns>The services.</returns>
@@ -27,7 +25,7 @@ internal static class DirectorTestServices
     {
         foreach (ServiceDescriptor hosted in services.Where(d => d.ServiceType == typeof(IHostedService)
             && (d.ImplementationType == typeof(FeedSourceService) || d.ImplementationType == typeof(PreparationScheduler)
-                || d.ImplementationType == typeof(QuestionSweeper) || d.ImplementationType == typeof(EpisodeStock))).ToList())
+                || d.ImplementationType == typeof(EpisodeStock))).ToList())
         {
             services.Remove(hosted);
         }
@@ -48,13 +46,4 @@ internal static class DirectorTestServices
     /// <returns>The services.</returns>
     public static IServiceCollection AddFeedSourceService(this IServiceCollection services) =>
         services.AddHostedService<FeedSourceService>();
-
-    /// <summary>
-    /// Opts a test host in to the question sweeper that <see cref="AddDirectorTestServices"/> leaves out: it ends expired questions, and
-    /// every session at the host stop.
-    /// </summary>
-    /// <param name="services">The services of the director host.</param>
-    /// <returns>The services.</returns>
-    public static IServiceCollection AddQuestionSweeper(this IServiceCollection services) =>
-        services.AddHostedService<QuestionSweeper>();
 }
