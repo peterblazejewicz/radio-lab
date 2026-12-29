@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Text.Json;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Source;
-using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Source;
@@ -24,7 +25,7 @@ public sealed class EpisodeStoreTests : IDisposable
     private const string FirstUrlHash = "e2eb9007a1e5e1c92d57d5ab5cf81d2ac06b5ce268fe823d7c3bcc98f9e46815";
     private const string Sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private const string EpisodeFileName = Sha256 + ".mp3";
-    private const string PartFileName = FirstUrlHash + ".part";
+    private const string PartFileName = FirstUrlHash + ".part.mp3";
     private const string RequestedAtField = "requested_at";
     private const string Sha256Field = "sha256";
     private const string RequestedText = "2026-12-20T06:41:00+00:00";
@@ -40,13 +41,12 @@ public sealed class EpisodeStoreTests : IDisposable
     private const string HostNotConfiguredCheck = "host_not_configured";
     private const string HasUserInfoCheck = "has_user_info";
     private const string PortNotDefaultCheck = "port_not_default";
-    private const string NoEnclosureCheck = "no_enclosure";
     private const string EnclosureHost = "media.example";
-    private const string OtherHost = "other.example";
     private const string UserInfo = "guest";
     private const string NewTitle = "<new title>";
     private const int FeedSecondsOfFirst = 659;
     private const int NewFeedSeconds = 700;
+    private const long NewFeedBytes = 5272000;
     private static readonly DateOnly s_terms = new(2026, 12, 13);
     private static readonly DateTimeOffset s_fetched = new(2026, 12, 20, 5, 50, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset s_published = new(2026, 12, 20, 5, 0, 0, TimeSpan.Zero);
@@ -183,7 +183,7 @@ public sealed class EpisodeStoreTests : IDisposable
         using EpisodeStore store = this.CreateStore();
 
         // Act
-        Task act = store.MarkRequestedAsync(FeedId, FirstId, s_requested, TestContext.Current.CancellationToken);
+        Task act = store.MarkRequestedAsync(FeedId, FirstId, FirstUrl, s_requested, TestContext.Current.CancellationToken);
 
         // Assert
         await Assert.ThrowsAsync<JsonException>(() => act);
@@ -199,7 +199,23 @@ public sealed class EpisodeStoreTests : IDisposable
         using EpisodeStore store = this.CreateStore();
 
         // Act
-        Task act = store.MarkRequestedAsync(FeedId, "https://podcast.example/episodes/9999", s_requested, TestContext.Current.CancellationToken);
+        Task act = store.MarkRequestedAsync(FeedId, "https://podcast.example/episodes/9999", FirstUrl, s_requested, TestContext.Current.CancellationToken);
+
+        // Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() => act);
+        Assert.Equal(UnrequestedJson, await File.ReadAllTextAsync(Path.Combine(this.Folder, StoreFile), TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A write for an episode whose enclosure URL is another one by now throws and writes nothing.</summary>
+    [Fact]
+    public async Task MarkRequestedAsync_OtherUrl_ThrowsAndWritesNothingAsync()
+    {
+        // Arrange
+        await this.WriteStoreAsync(UnrequestedJson);
+        using EpisodeStore store = this.CreateStore();
+
+        // Act
+        Task act = store.MarkRequestedAsync(FeedId, FirstId, SecondUrl, s_requested, TestContext.Current.CancellationToken);
 
         // Assert
         await Assert.ThrowsAsync<InvalidOperationException>(() => act);
@@ -218,7 +234,7 @@ public sealed class EpisodeStoreTests : IDisposable
         using EpisodeStore store = this.CreateStore();
 
         // Act
-        await store.MarkRequestedAsync(FeedId, FirstId, s_requested, TestContext.Current.CancellationToken);
+        await store.MarkRequestedAsync(FeedId, FirstId, FirstUrl, s_requested, TestContext.Current.CancellationToken);
 
         // Assert
         JsonElement[] episodes = await this.ReadRawAsync();
@@ -237,7 +253,7 @@ public sealed class EpisodeStoreTests : IDisposable
         // Arrange
         await this.WriteStoreAsync(UnrequestedJson);
         using EpisodeStore store = this.CreateStore();
-        await store.MarkRequestedAsync(FeedId, FirstId, s_requested, TestContext.Current.CancellationToken);
+        await store.MarkRequestedAsync(FeedId, FirstId, FirstUrl, s_requested, TestContext.Current.CancellationToken);
 
         // Act
         await store.MarkStoredAsync(FeedId, FirstId, Sha256, 659.3, TestContext.Current.CancellationToken);
@@ -260,14 +276,14 @@ public sealed class EpisodeStoreTests : IDisposable
     public async Task MarkRequestedAsync_ConcurrentWrites_KeepEveryWriteAsync()
     {
         // Arrange
-        string[] ids = [.. Enumerable.Range(1, 8).Select(n => "https://podcast.example/episodes/" + n.ToString("D4", System.Globalization.CultureInfo.InvariantCulture))];
+        string[] ids = [.. Enumerable.Range(1, 8).Select(n => "https://podcast.example/episodes/" + n.ToString("D4", CultureInfo.InvariantCulture))];
         string records = string.Join(',', ids.Select(id => $$"""{"episode_id":"{{id}}","show":"<show title>","title":"<episode title>","enclosure_url":"https://media.example/audio/0001.mp3","feed_seconds":null,"published_at":null,"fetched_at":"2026-12-20T05:50:00+00:00","credit":"<credit line>","publisher_link":"https://podcast.example/","terms_checked_on":"2026-12-13"}"""));
         await this.WriteStoreAsync("""{"episodes":[""" + records + "]}");
         using EpisodeStore store = this.CreateStore();
         CancellationToken ct = TestContext.Current.CancellationToken;
 
         // Act
-        await Task.WhenAll(ids.Select(id => Task.Run(() => store.MarkRequestedAsync(FeedId, id, s_requested, ct), ct)));
+        await Task.WhenAll(ids.Select(id => Task.Run(() => store.MarkRequestedAsync(FeedId, id, FirstUrl, s_requested, ct), ct)));
 
         // Assert
         JsonElement[] episodes = await this.ReadRawAsync();
@@ -409,22 +425,21 @@ public sealed class EpisodeStoreTests : IDisposable
 
     /// <summary>
     /// An enclosure that is not HTTPS, not <c>audio/mpeg</c>, with user info, on a port other than the HTTPS default or on a host that is
-    /// not configured is skipped and logged with its check and its host, never its user info or query string; the other item of the read
-    /// is still stored.
+    /// not configured is skipped; the one line names the feed, the check and the number, and nothing of the URL. The other item of the
+    /// read is still stored.
     /// </summary>
     /// <param name="url">The enclosure URL.</param>
     /// <param name="type">The enclosure type.</param>
     /// <param name="check">The expected check name.</param>
-    /// <param name="host">The expected logged host.</param>
     [Theory]
-    [InlineData("http://media.example/audio/0001.mp3?" + Query, MpegType, NotHttpsCheck, EnclosureHost)]
-    [InlineData("https://media.example/audio/0001.mp3?" + Query, "audio/mp4", TypeNotMpegCheck, EnclosureHost)]
-    [InlineData("https://media.example/audio/0001.mp3?" + Query, null, TypeNotMpegCheck, EnclosureHost)]
-    [InlineData("https://other.example/audio/0001.mp3?" + Query, MpegType, HostNotConfiguredCheck, OtherHost)]
-    [InlineData("https://media.example.other.example/audio/0001.mp3?" + Query, MpegType, HostNotConfiguredCheck, "media.example.other.example")]
-    [InlineData("https://" + UserInfo + "@media.example/audio/0001.mp3?" + Query, MpegType, HasUserInfoCheck, EnclosureHost)]
-    [InlineData("https://media.example:8443/audio/0001.mp3?" + Query, MpegType, PortNotDefaultCheck, EnclosureHost)]
-    public async Task MergeAsync_FailedCheck_SkipsAndLogsTheCheckAndHostAsync(string url, string? type, string check, string host)
+    [InlineData("http://media.example/audio/0001.mp3?" + Query, MpegType, NotHttpsCheck)]
+    [InlineData("https://media.example/audio/0001.mp3?" + Query, "audio/mp4", TypeNotMpegCheck)]
+    [InlineData("https://media.example/audio/0001.mp3?" + Query, null, TypeNotMpegCheck)]
+    [InlineData("https://other.example/audio/0001.mp3?" + Query, MpegType, HostNotConfiguredCheck)]
+    [InlineData("https://media.example.other.example/audio/0001.mp3?" + Query, MpegType, HostNotConfiguredCheck)]
+    [InlineData("https://" + UserInfo + "@media.example/audio/0001.mp3?" + Query, MpegType, HasUserInfoCheck)]
+    [InlineData("https://media.example:8443/audio/0001.mp3?" + Query, MpegType, PortNotDefaultCheck)]
+    public async Task MergeAsync_FailedCheck_SkipsAndLogsTheCheckAndNumberAsync(string url, string? type, string check)
     {
         // Arrange
         using EpisodeStore store = this.CreateStore();
@@ -436,11 +451,7 @@ public sealed class EpisodeStoreTests : IDisposable
         // Assert
         EpisodeRecord record = Assert.Single(await store.ReadAsync(FeedId, TestContext.Current.CancellationToken) ?? []);
         Assert.Equal(SecondId, record.EpisodeId);
-        string line = Assert.Single(this._errors.Messages);
-        Assert.Contains(check, line, StringComparison.Ordinal);
-        Assert.Contains(host, line, StringComparison.Ordinal);
-        Assert.DoesNotContain(Query, line, StringComparison.Ordinal);
-        Assert.DoesNotContain(UserInfo, line, StringComparison.Ordinal);
+        Assert.Equal(["Items of feed podcast-a skipped: " + check + ", number 1."], this._errors.Messages);
     }
 
     /// <summary>An item that was skipped for its URL is stored when a later read of the feed gives a URL that passes the checks.</summary>
@@ -459,6 +470,45 @@ public sealed class EpisodeStoreTests : IDisposable
         Assert.Equal((FirstUrl, s_laterFetch), (record.EnclosureUrl, record.FetchedAt));
     }
 
+    /// <summary>
+    /// A read that skips 1,000 items logs one line for each failed check with the number of its items, also when the enclosures are on
+    /// different hosts; the item that passes is stored.
+    /// </summary>
+    [Fact]
+    public async Task MergeAsync_ThousandSkippedItems_LogsOneLinePerCheckWithItsNumberAsync()
+    {
+        // Arrange
+        using EpisodeStore store = this.CreateStore();
+        List<FeedItem> items = [Item(FirstId)];
+        Dictionary<string, FeedEnclosure> enclosures = new() { [FirstId] = new FeedEnclosure(FirstUrl, MpegType, null, null) };
+        for (int i = 0; i < 1000; i++)
+        {
+            string id = "skipped-" + i;
+            items.Add(Item(id));
+            if (i % 5 is 0 or 1)
+            {
+                enclosures[id] = new FeedEnclosure($"https://host-{i}.example/audio.mp3", MpegType, null, null);
+            }
+            else if (i % 5 == 2)
+            {
+                enclosures[id] = new FeedEnclosure(FirstUrl, "audio/mp4", null, null);
+            }
+        }
+
+        // Act
+        await store.MergeAsync(Feed(), new FeedDocument(items, TimeSpan.Zero, enclosures), s_fetched, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(
+            [
+                "Items of feed podcast-a skipped: host_not_configured, number 400.",
+                "Items of feed podcast-a skipped: no_enclosure, number 400.",
+                "Items of feed podcast-a skipped: type_not_mpeg, number 200.",
+            ],
+            this._errors.Messages.Order(StringComparer.Ordinal));
+        Assert.Equal(FirstId, Assert.Single(await store.ReadAsync(FeedId, TestContext.Current.CancellationToken) ?? []).EpisodeId);
+    }
+
     /// <summary>An item with no enclosure is skipped and logged as <c>no_enclosure</c>.</summary>
     [Fact]
     public async Task MergeAsync_ItemWithoutEnclosure_SkipsAndLogsNoEnclosureAsync()
@@ -474,7 +524,7 @@ public sealed class EpisodeStoreTests : IDisposable
         IReadOnlyList<EpisodeRecord>? episodes = await store.ReadAsync(FeedId, TestContext.Current.CancellationToken);
         Assert.NotNull(episodes);
         Assert.Empty(episodes);
-        Assert.Contains(NoEnclosureCheck, Assert.Single(this._errors.Messages), StringComparison.Ordinal);
+        Assert.Equal(["Items of feed podcast-a skipped: no_enclosure, number 1."], this._errors.Messages);
     }
 
     /// <summary>The host match is exact: a configured host in upper case does not match the lower-case host of the URL.</summary>
@@ -514,22 +564,128 @@ public sealed class EpisodeStoreTests : IDisposable
         Assert.Equal(new DateOnly(2026, 11, 1), record.TermsCheckedOn);
     }
 
-    /// <summary>A later read refreshes only the title and the feed seconds; the marks, the URL and the first fetch time stay.</summary>
+    /// <summary>
+    /// A later read refreshes the title, the length and the stated size of a requested episode; its marks, its URL and its first fetch
+    /// time stay.
+    /// </summary>
     [Fact]
-    public async Task MergeAsync_KnownEpisode_RefreshesOnlyTitleAndFeedSecondsAsync()
+    public async Task MergeAsync_KnownEpisode_RefreshesTitleLengthAndSizeAsync()
     {
         // Arrange
         await this.WriteStoreAsync(ContractJson);
         using EpisodeStore store = this.CreateStore();
-        FeedDocument document = Document(NewTitle, (FirstId, SecondUrl, MpegType, NewFeedSeconds));
+        FeedDocument document = OneItem(NewTitle, SecondUrl, NewFeedSeconds, NewFeedBytes);
 
         // Act
         await store.MergeAsync(Feed(), document, s_laterFetch, TestContext.Current.CancellationToken);
 
         // Assert
         EpisodeRecord record = Assert.Single(await store.ReadAsync(FeedId, TestContext.Current.CancellationToken) ?? []);
-        EpisodeRecord expected = new(FirstId, ShowTitle, NewTitle, FirstUrl, NewFeedSeconds, s_published, s_fetched, CreditLine, Publisher, s_terms, s_requested, Sha256, 659.3);
+        EpisodeRecord expected = new(FirstId, ShowTitle, NewTitle, FirstUrl, NewFeedSeconds, s_published, s_fetched, CreditLine, Publisher, s_terms, s_requested, Sha256, 659.3, NewFeedBytes);
         Assert.Equal(expected, record);
+    }
+
+    /// <summary>A new URL of a later read replaces the stored one until the episode is requested, also when that request gave no file.</summary>
+    /// <param name="requested">Whether the episode was requested before the later read.</param>
+    /// <param name="expectedUrl">The expected stored URL.</param>
+    [Theory]
+    [InlineData(false, SecondUrl)]
+    [InlineData(true, FirstUrl)]
+    public async Task MergeAsync_NewUrl_IsStoredOnlyBeforeTheRequestAsync(bool requested, string expectedUrl)
+    {
+        // Arrange
+        using EpisodeStore store = this.CreateStore();
+        await store.MergeAsync(Feed(), Document((FirstId, FirstUrl, MpegType, null)), s_fetched, TestContext.Current.CancellationToken);
+        if (requested)
+        {
+            await store.MarkRequestedAsync(FeedId, FirstId, FirstUrl, s_requested, TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        await store.MergeAsync(Feed(), Document((FirstId, SecondUrl, MpegType, null)), s_laterFetch, TestContext.Current.CancellationToken);
+
+        // Assert
+        EpisodeRecord record = Assert.Single(await store.ReadAsync(FeedId, TestContext.Current.CancellationToken) ?? []);
+        Assert.Equal((expectedUrl, s_fetched), (record.EnclosureUrl, record.FetchedAt));
+    }
+
+    /// <summary>The size that the feed states is stored with a new episode, and a later read that states none clears it.</summary>
+    [Fact]
+    public async Task MergeAsync_StatedSize_IsStoredAndClearedAsync()
+    {
+        // Arrange
+        using EpisodeStore store = this.CreateStore();
+
+        // Act
+        await store.MergeAsync(Feed(), OneItem(NewTitle, FirstUrl, null, NewFeedBytes), s_fetched, TestContext.Current.CancellationToken);
+        IReadOnlyList<EpisodeRecord>? first = await store.ReadAsync(FeedId, TestContext.Current.CancellationToken);
+        await store.MergeAsync(Feed(), OneItem(NewTitle, FirstUrl, null, null), s_laterFetch, TestContext.Current.CancellationToken);
+        IReadOnlyList<EpisodeRecord>? second = await store.ReadAsync(FeedId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(NewFeedBytes, Assert.Single(first ?? []).FeedBytes);
+        Assert.Null(Assert.Single(second ?? []).FeedBytes);
+    }
+
+    /// <summary>
+    /// A merge keeps every requested episode, with or without a file and however old, and of the others the newest up to the configured
+    /// number. An episode with no publication time, or with one later than its first read, counts from its first read.
+    /// </summary>
+    [Fact]
+    public async Task MergeAsync_MoreThanTheNumber_KeepsTheRequestedAndTheNewestOthersAsync()
+    {
+        // Arrange
+        EpisodeRecord lost = Stored("lost", s_published.AddDays(-90), s_fetched) with { RequestedAt = s_requested };
+        EpisodeRecord withFile = Stored("with-file", s_published.AddDays(-80), s_fetched) with { RequestedAt = s_requested, Sha256 = Sha256, Seconds = 659.3 };
+        EpisodeRecord older = Stored("older", s_published.AddDays(-3), s_fetched);
+        EpisodeRecord newer = Stored("newer", s_published.AddDays(-2), s_fetched);
+        EpisodeRecord undated = Stored("undated", null, s_fetched.AddDays(-5));
+        EpisodeRecord dateAhead = Stored("date-ahead", s_published.AddDays(30), s_fetched.AddDays(-4));
+        await EpisodeStoreSeed.WriteShowAsync(this._stateRoot, FeedId, lost, older, newer, undated, dateAhead, withFile);
+        using EpisodeStore store = this.CreateStore(maxEpisodes: 2);
+
+        // Act
+        await store.MergeAsync(Feed(), Document((FirstId, FirstUrl, MpegType, null)), s_laterFetch, TestContext.Current.CancellationToken);
+
+        // Assert
+        IReadOnlyList<EpisodeRecord>? episodes = await store.ReadAsync(FeedId, TestContext.Current.CancellationToken);
+        Assert.Equal(["lost", "newer", "with-file", FirstId], episodes?.Select(e => e.EpisodeId));
+    }
+
+    /// <summary>Of episodes with the same time, those whose ids come first in ordinal order stay.</summary>
+    [Fact]
+    public async Task MergeAsync_MoreThanTheNumberAtOneTime_KeepsTheFirstIdsAsync()
+    {
+        // Arrange
+        using EpisodeStore store = this.CreateStore(maxEpisodes: 2);
+        FeedDocument document = Document(("b", FirstUrl, MpegType, null), ("a", FirstUrl, MpegType, null), ("C", FirstUrl, MpegType, null));
+
+        // Act
+        await store.MergeAsync(Feed(), document, s_fetched, TestContext.Current.CancellationToken);
+
+        // Assert
+        IReadOnlyList<EpisodeRecord>? episodes = await store.ReadAsync(FeedId, TestContext.Current.CancellationToken);
+        Assert.Equal(["a", "C"], episodes?.Select(e => e.EpisodeId));
+    }
+
+    /// <summary>A later read that still lists the dropped episodes, and nothing new, writes nothing: the store file keeps its bytes.</summary>
+    [Fact]
+    public async Task MergeAsync_DroppedEpisodesStillListed_WritesNothingAsync()
+    {
+        // Arrange
+        using EpisodeStore store = this.CreateStore(maxEpisodes: 1);
+        FeedDocument document = Document((FirstId, FirstUrl, MpegType, null), (SecondId, SecondUrl, MpegType, null));
+        await store.MergeAsync(Feed(), document, s_fetched, TestContext.Current.CancellationToken);
+        string file = Path.Combine(this.Folder, StoreFile);
+        string marked = await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken) + "\n\n";
+        await File.WriteAllTextAsync(file, marked, TestContext.Current.CancellationToken);
+
+        // Act
+        await store.MergeAsync(Feed(), document, s_laterFetch, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(marked, await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+        Assert.Equal(FirstId, Assert.Single(await store.ReadAsync(FeedId, TestContext.Current.CancellationToken) ?? []).EpisodeId);
     }
 
     /// <summary>A read that changes no stored episode writes nothing: the store file keeps its bytes.</summary>
@@ -590,7 +746,20 @@ public sealed class EpisodeStoreTests : IDisposable
         TimeSpan.Zero,
         entries.ToDictionary(e => e.Id, e => new FeedEnclosure(e.Url, e.Type, null, e.Seconds), StringComparer.Ordinal));
 
-    private EpisodeStore CreateStore() => new(new StateRootPaths(this._stateRoot), this._loggers.CreateLogger<EpisodeStore>());
+    /// <summary>A read of one item, the first episode, with its title, URL, length and stated size.</summary>
+    private static FeedDocument OneItem(string title, string url, int? seconds, long? bytes) => new(
+        [Item(FirstId, title)],
+        TimeSpan.Zero,
+        new Dictionary<string, FeedEnclosure> { [FirstId] = new(url, MpegType, bytes, seconds) });
+
+    /// <summary>A stored episode that was never requested.</summary>
+    private static EpisodeRecord Stored(string id, DateTimeOffset? publishedAt, DateTimeOffset fetchedAt) =>
+        new(id, ShowTitle, "title " + id, SecondUrl, null, publishedAt, fetchedAt, CreditLine, Publisher, s_terms);
+
+    private EpisodeStore CreateStore(int maxEpisodes = 1000) => TestSettings.CreateEpisodeStore(
+        this._stateRoot,
+        this._loggers.CreateLogger<EpisodeStore>(),
+        values => values[PodcastSettings.MaxEpisodesPerShowKey] = maxEpisodes.ToString(CultureInfo.InvariantCulture));
 
     private async Task WriteStoreAsync(string json)
     {

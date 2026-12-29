@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
-using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
@@ -22,18 +21,9 @@ public sealed class TempFileCleanupTests : IDisposable
     private static readonly Uri s_enclosure1 = new("https://podcast.example/episodes/1.mp3");
 
     private readonly string _folder = Directory.CreateTempSubdirectory("labradio-atomic-").FullName;
-    private readonly ListLoggerProvider _logs = new();
-    private readonly ILoggerFactory _loggers;
-
-    /// <summary>Initializes a new instance of the <see cref="TempFileCleanupTests"/> class.</summary>
-    public TempFileCleanupTests() => this._loggers = LoggerFactory.Create(b => b.AddProvider(this._logs));
 
     /// <inheritdoc/>
-    public void Dispose()
-    {
-        this._loggers.Dispose();
-        Directory.Delete(this._folder, recursive: true);
-    }
+    public void Dispose() => Directory.Delete(this._folder, recursive: true);
 
     /// <summary>
     /// At start-up every <c>*.tmp</c> file of the state root and every <c>*.part</c> file of the audio folder is deleted; other files
@@ -66,8 +56,8 @@ public sealed class TempFileCleanupTests : IDisposable
 
         using HttpClient http = new();
         AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
-        using EpisodeStore episodes = new(paths, NullLogger<EpisodeStore>.Instance);
-        TempFileCleanup cleanup = this.Cleanup(paths, downloader, episodes);
+        using EpisodeStore episodes = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
+        TempFileCleanup cleanup = new(paths, downloader, episodes);
 
         // Act
         await cleanup.StartAsync(TestContext.Current.CancellationToken);
@@ -89,8 +79,8 @@ public sealed class TempFileCleanupTests : IDisposable
         await File.WriteAllTextAsync(key, "<key />", TestContext.Current.CancellationToken);
         using HttpClient http = new();
         AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
-        using EpisodeStore episodes = new(paths, NullLogger<EpisodeStore>.Instance);
-        TempFileCleanup cleanup = this.Cleanup(paths, downloader, episodes);
+        using EpisodeStore episodes = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
+        TempFileCleanup cleanup = new(paths, downloader, episodes);
 
         // Act
         await cleanup.StartAsync(TestContext.Current.CancellationToken);
@@ -100,8 +90,8 @@ public sealed class TempFileCleanupTests : IDisposable
     }
 
     /// <summary>
-    /// At start-up every <c>*.part</c> file of the episodes folder is deleted through the episode store; the file of the newest episode,
-    /// which has not aired, stays.
+    /// At start-up every <c>*.part.mp3</c> file of the episodes folder, and a <c>*.part</c> file of an earlier build, is deleted through the
+    /// episode store; the file of the newest episode, which has not aired, stays.
     /// </summary>
     [Fact]
     public async Task StartAsync_EpisodePartFiles_AreDeletedAndEpisodeFilesStayAsync()
@@ -112,8 +102,9 @@ public sealed class TempFileCleanupTests : IDisposable
         Directory.CreateDirectory(episodes);
         string[] deleted =
         [
-            Path.Combine(episodes, new string('a', 64) + ".part"),
-            Path.Combine(episodes, new string('b', 64) + ".part"),
+            Path.Combine(episodes, new string('a', 64) + ".part.mp3"),
+            Path.Combine(episodes, new string('b', 64) + ".part.mp3"),
+            Path.Combine(episodes, new string('c', 64) + ".part"),
         ];
         foreach (string file in deleted)
         {
@@ -124,8 +115,8 @@ public sealed class TempFileCleanupTests : IDisposable
         await EpisodeStoreSeed.WriteAsync(this._folder, episode);
         using HttpClient http = new();
         AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
-        using EpisodeStore store = new(paths, NullLogger<EpisodeStore>.Instance);
-        TempFileCleanup cleanup = this.Cleanup(paths, downloader, store);
+        using EpisodeStore store = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
+        TempFileCleanup cleanup = new(paths, downloader, store);
 
         // Act
         await cleanup.StartAsync(TestContext.Current.CancellationToken);
@@ -136,61 +127,36 @@ public sealed class TempFileCleanupTests : IDisposable
     }
 
     /// <summary>
-    /// At start-up the retention sweep of the podcast feed runs: the file of an episode that aired in a scheduled programme and a file
-    /// that no record names are deleted.
+    /// At start-up every episode file stays and the part files go: a file that has not aired, one that aired, one of a dated show that
+    /// aired, one of a show that is not configured, and one that no record names. No store is read, so a damaged one changes nothing.
     /// </summary>
     [Fact]
-    public async Task StartAsync_AiredAndUnnamedEpisodeFiles_AreDeletedAsync()
+    public async Task StartAsync_EpisodeArchive_EveryEpisodeFileStaysAsync()
     {
         // Arrange
         StateRootPaths paths = new(this._folder);
-        EpisodeRecord aired = EpisodeStoreSeed.Episode(this._folder, 1, s_enclosure1, s_t0, storedFrames: 4);
-        await EpisodeStoreSeed.WriteAsync(this._folder, aired);
-        await EpisodeStoreSeed.AsRunAsync(this._folder, "2026-12-15", s_t0, "https://podcast.example/episodes/1");
-        string unnamed = Path.Combine(this._folder, "episodes", new string('c', 64) + ".mp3");
-        await File.WriteAllBytesAsync(unnamed, [1], TestContext.Current.CancellationToken);
+        EpisodeRecord fresh = EpisodeStoreSeed.Episode(this._folder, 1, s_enclosure1, s_t0, storedFrames: 4, tag: "fresh");
+        EpisodeRecord aired = EpisodeStoreSeed.Episode(this._folder, 2, s_enclosure1, s_t0, storedFrames: 4, tag: "aired");
+        EpisodeRecord gone = EpisodeStoreSeed.Episode(this._folder, 3, s_enclosure1, s_t0, storedFrames: 4, tag: "gone");
+        await EpisodeStoreSeed.WriteAsync(this._folder, fresh, aired);
+        await EpisodeStoreSeed.WriteShowAsync(this._folder, "show-gone", gone);
+        await EpisodeStoreSeed.WriteShowAsync(this._folder, "show-damaged");
+        await File.WriteAllTextAsync(paths.EpisodeStore("show-damaged"), "{", TestContext.Current.CancellationToken);
+        await EpisodeStoreSeed.AsRunAsync(this._folder, "2026-12-14", s_t0.AddDays(-1), aired.EpisodeId);
+        string unnamed = new('c', 64);
+        await File.WriteAllBytesAsync(paths.EpisodeFile(unnamed), [1], TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(paths.EpisodePart(new string('a', 64)), [1], TestContext.Current.CancellationToken);
         using HttpClient http = new();
         AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
-        using EpisodeStore store = new(paths, NullLogger<EpisodeStore>.Instance);
-        TempFileCleanup cleanup = this.Cleanup(paths, downloader, store);
+        using EpisodeStore store = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
+        TempFileCleanup cleanup = new(paths, downloader, store);
 
         // Act
         await cleanup.StartAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.False(File.Exists(Path.Combine(this._folder, "episodes", aired.Sha256 + ".mp3")));
-        Assert.False(File.Exists(unnamed));
+        Assert.Equal(
+            new[] { fresh.Sha256, aired.Sha256, gone.Sha256, unnamed }.Select(sha256 => sha256 + ".mp3").Order(StringComparer.Ordinal),
+            Directory.EnumerateFiles(paths.Episodes).Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal));
     }
-
-    /// <summary>
-    /// An episode store that cannot be opened does not stop start-up: the podcast sweep is skipped with one warning that names the
-    /// exception type, the episode files stay, and the part files are deleted before it.
-    /// </summary>
-    [Fact]
-    public async Task StartAsync_EpisodeStoreLocked_StartsAndKeepsTheEpisodeFilesAsync()
-    {
-        // Arrange
-        StateRootPaths paths = new(this._folder);
-        EpisodeRecord episode = EpisodeStoreSeed.Episode(this._folder, 1, s_enclosure1, s_t0, storedFrames: 4);
-        await EpisodeStoreSeed.WriteAsync(this._folder, episode);
-        await EpisodeStoreSeed.AsRunAsync(this._folder, "2026-12-15", s_t0, EpisodeStoreSeed.EpisodeId(1));
-        string part = Path.Combine(this._folder, "episodes", new string('a', 64) + ".part");
-        await File.WriteAllBytesAsync(part, [1], TestContext.Current.CancellationToken);
-        using HttpClient http = new();
-        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
-        using EpisodeStore store = new(paths, NullLogger<EpisodeStore>.Instance);
-        TempFileCleanup cleanup = this.Cleanup(paths, downloader, store);
-        using FileStream locked = new(paths.EpisodeStore(EpisodeStoreSeed.FeedId), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-
-        // Act
-        await cleanup.StartAsync(TestContext.Current.CancellationToken);
-
-        // Assert
-        Assert.False(File.Exists(part));
-        Assert.True(File.Exists(Path.Combine(this._folder, "episodes", episode.Sha256 + ".mp3")));
-        Assert.Equal(["Start-up sweep of the episode files failed (IOException); start-up goes on without it."], this._logs.Messages);
-    }
-
-    private TempFileCleanup Cleanup(StateRootPaths paths, AudioDownloader downloader, EpisodeStore store) =>
-        new(paths, downloader, store, new AsRunReader(paths, NullLogger<AsRunReader>.Instance), TestSettings.FeedList(TestSettings.Configuration(this._folder), TimeProvider.System), this._loggers.CreateLogger<TempFileCleanup>());
 }

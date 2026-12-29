@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using LabRadio.Director.Host.Source;
 using LabRadio.Shared.Fetch;
 using LabRadio.Tests.Fakes;
@@ -19,6 +20,10 @@ public sealed class HostFetchFeedTests
     private const string InfoUrlKey = "LabRadio:Feed:InfoUrl";
     private const string Robots = "/robots.txt";
     private const string RedirectTarget = "/rss2";
+    private const string SecondPath = "/second";
+
+    /// <summary>The minutes after the start at which both feeds of a host are asked for, on two programme days.</summary>
+    private static readonly int[] s_visits = [12, 23, 1452, 1463];
     private static readonly DateTimeOffset s_start = FeedRig.Start;
     private static readonly TimeSpan s_slotTime = TimeSpan.FromHours(7);
     private static readonly TimeSpan s_preparationLead = TimeSpan.FromMinutes(15);
@@ -66,7 +71,7 @@ public sealed class HostFetchFeedTests
         Assert.Equal(FeedFetchKind.Failed, fetch.Kind);
         Assert.Equal(s_start.AddMinutes(nextMinutes), fetch.NextFetchAt);
         FetchState state = await rig.StateAsync();
-        Assert.Equal(s_start.AddMinutes(nextMinutes), state.NextFetchAt);
+        Assert.Equal(s_start.AddMinutes(nextMinutes), rig.Entry(state).NextFetchAt);
         Assert.Equal(s_start.AddMinutes(10), state.BackoffUntil);
         Assert.Equal(intervalSeconds, state.CurrentInterval);
     }
@@ -149,7 +154,7 @@ public sealed class HostFetchFeedTests
         // Assert
         Assert.Equal(FeedFetchKind.Fetched, fetch.Kind);
         Assert.Equal(s_start.AddMinutes(nextMinutes), fetch.NextFetchAt);
-        Assert.Equal(s_start.AddMinutes(nextMinutes), (await rig.StateAsync()).NextFetchAt);
+        Assert.Equal(s_start.AddMinutes(nextMinutes), rig.Entry(await rig.StateAsync()).NextFetchAt);
     }
 
     /// <summary>
@@ -245,7 +250,7 @@ public sealed class HostFetchFeedTests
         FetchState after = await rig.StateAsync();
         Assert.Equal(ETag, after.Validators[rig.Feed.Url.ToString()].Etag);
         Assert.Equal(LastModified, after.Validators[rig.Feed.Url.ToString()].LastModified);
-        Assert.Equal(before.FeedFloor, after.FeedFloor);
+        Assert.Equal(rig.Entry(before).FeedFloor, rig.Entry(after).FeedFloor);
         Assert.Equal(first.NextFetchAt.AddMinutes(nextMinutes), second.NextFetchAt);
     }
 
@@ -282,7 +287,7 @@ public sealed class HostFetchFeedTests
         Assert.Equal(s_start.AddMinutes(nextMinutes), fetch.NextFetchAt);
         FetchState state = await rig.StateAsync();
         Assert.Equal(s_start.AddMinutes(backoffMinutes), state.BackoffUntil);
-        Assert.Equal(s_start.AddMinutes(nextMinutes), state.NextFetchAt);
+        Assert.Equal(s_start.AddMinutes(nextMinutes), rig.Entry(state).NextFetchAt);
         Assert.Equal(intervalSeconds, state.CurrentInterval);
     }
 
@@ -387,7 +392,7 @@ public sealed class HostFetchFeedTests
         Assert.Equal([Robots, path], cappedPaths);
         Assert.Equal(20, atTheCap.RequestCount);
         Assert.Equal(s_start.AddMinutes(nextMinutes), capped.NextFetchAt);
-        Assert.Equal(s_start.AddMinutes(nextMinutes), atTheCap.NextFetchAt);
+        Assert.Equal(s_start.AddMinutes(nextMinutes), rig.Entry(atTheCap).NextFetchAt);
         Assert.Equal(FeedFetchKind.Fetched, nextDay.Kind);
         FetchState state = await rig.StateAsync();
         Assert.Equal(new DateOnly(2026, 12, 16), state.RequestDay);
@@ -421,6 +426,63 @@ public sealed class HostFetchFeedTests
         Assert.Equal(FeedFetchKind.Disallowed, fetch.Kind);
         Assert.Equal([Robots], rig.Server.Requests.Select(r => r.Path));
         Assert.Equal(s_start.AddMinutes(nextMinutes), fetch.NextFetchAt);
+    }
+
+    /// <summary>
+    /// A feed that redirects on its own host first to an allowed path and then to one whose query robots.txt disallows: the first redirect
+    /// is followed, the second gets no request. The feed waits as after a disallowed feed path: its normal next fetch, with no backoff
+    /// of the host. The log names the feed and not the path.
+    /// </summary>
+    /// <param name="feed">The feed of the test feed list.</param>
+    /// <param name="nextMinutes">The next fetch, in minutes after the start.</param>
+    /// <param name="intervalSeconds">The interval of the feed.</param>
+    [Theory]
+    [InlineData(FeedRig.Mainichi, 162, 10800)]
+    [InlineData(FeedRig.Nippon, 648, 43200)]
+    [InlineData(FeedRig.Podcast, 1452, 86400)]
+    public async Task FetchFeed_RedirectToADisallowedPath_SendsNoRequestThereAsync(int feed, int nextMinutes, int intervalSeconds)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync(feed: feed);
+        string path = rig.Feed.Url.AbsolutePath;
+        rig.Server.Script(Robots, FeedAnswer.Text("User-agent: *\nDisallow: " + RedirectTarget + "?\n"));
+        rig.Server.Script(path, FeedAnswer.Redirect(SecondPath));
+        rig.Server.Script(SecondPath, FeedAnswer.Redirect(RedirectTarget + "?full=1"));
+
+        // Act
+        FeedFetch fetch = await FetchAsync(rig, rig.Etiquette());
+
+        // Assert
+        Assert.Equal([Robots, path, SecondPath], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal((FeedFetchKind.Disallowed, s_start.AddMinutes(nextMinutes)), (fetch.Kind, fetch.NextFetchAt));
+        FetchState state = await rig.StateAsync();
+        Assert.Equal((s_start.AddMinutes(nextMinutes), "302"), (rig.Entry(state).NextFetchAt, rig.Entry(state).LastOutcome));
+        Assert.Equal((intervalSeconds, null, 3), (state.CurrentInterval, state.BackoffUntil, state.RequestCount));
+        Assert.Contains(rig.Feed.Id, Assert.Single(rig.Logs.Messages, m => m.StartsWith("robots.txt does not allow", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.DoesNotContain(rig.Logs.Messages, m => m.Contains(RedirectTarget, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The normal next fetch after a redirect to a disallowed path counts from the refusal, not from the start of the attempt: with a
+    /// <c>Crawl-delay</c> of 1 h before the feed request it is 162 min after that hour.
+    /// </summary>
+    [Fact]
+    public async Task FetchNewsFeedAsync_RedirectToADisallowedPathAfterACrawlDelay_CountsFromTheRefusalAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        rig.Server.Script(Robots, FeedAnswer.Text("User-agent: *\nCrawl-delay: 3600\nDisallow: " + RedirectTarget + "\n"));
+        rig.Server.Script(rig.Feed.Url.AbsolutePath, FeedAnswer.Redirect(RedirectTarget));
+        Task<FeedFetch> attempt = FetchAsync(rig, rig.Etiquette());
+        await Task.WhenAny(attempt, rig.Time.WaitForTimerAsync(TimeSpan.FromHours(1), TestContext.Current.CancellationToken));
+
+        // Act
+        rig.Time.Advance(TimeSpan.FromHours(1));
+        FeedFetch fetch = await attempt.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([Robots, rig.Feed.Url.AbsolutePath], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal((FeedFetchKind.Disallowed, s_start.AddMinutes(60 + 162)), (fetch.Kind, fetch.NextFetchAt));
     }
 
     /// <summary>
@@ -487,7 +549,7 @@ public sealed class HostFetchFeedTests
         FetchState state = await rig.StateAsync();
         Assert.Equal(s_start.AddSeconds(86400), state.NextRequestAt);
         Assert.Equal(s_start.AddMinutes(1452), fetch.NextFetchAt);
-        Assert.Equal(s_start.AddMinutes(1452), state.NextFetchAt);
+        Assert.Equal(s_start.AddMinutes(1452), rig.Entry(state).NextFetchAt);
     }
 
     /// <summary>
@@ -507,7 +569,7 @@ public sealed class HostFetchFeedTests
         rig.Time.SetUtcNow(fetchAt);
 
         // Act
-        FeedFetch fetch = await rig.Etiquette(new FixedRandom(0.5)).FetchPodcastFeedAsync(rig.Feed, preparationStart, nextPreparationStart, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette(new FixedRandom(0.5)).FetchPodcastFeedAsync(rig.Feed, new DateOnly(2027, 3, 13), preparationStart, nextPreparationStart, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Fetched, fetch.Kind);
@@ -536,18 +598,491 @@ public sealed class HostFetchFeedTests
         FetchEtiquette etiquette = rig.Etiquette();
 
         // Act & Assert
-        await Assert.ThrowsAsync<ArgumentException>(() => etiquette.FetchPodcastFeedAsync(rig.Feed, FeedRig.Start, FeedRig.Start.AddDays(1), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => etiquette.FetchPodcastFeedAsync(rig.Feed, new DateOnly(2026, 12, 15), FeedRig.Start, FeedRig.Start.AddDays(1), TestContext.Current.CancellationToken));
         Assert.Empty(rig.Server.Requests);
     }
+
+    /// <summary>
+    /// Two podcast feeds on one host are each fetched once on each of two programme days, at their own times and with their own
+    /// validators; robots.txt is read once a day for both, and each fetch keeps its programme day.
+    /// </summary>
+    [Fact]
+    public async Task FetchFeed_TwoPodcastsOnOneHost_EachOnceADayAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync(feed: FeedRig.Podcast);
+        FeedDefinition second = Second(rig) with { FetchLead = TimeSpan.FromMinutes(20) };
+        FetchEtiquetteRegistry registry = rig.Registry(rig.Feed, second);
+        FeedAnswer own = Body(FeedRig.Podcast);
+        rig.Server.Script(rig.Feed.Url.AbsolutePath, own with { ETag = "\"first\"" }, own);
+        rig.Server.Script(SecondPath, own with { ETag = "\"second\"" }, own);
+        List<(TimeSpan At, string Path)> sent = [];
+
+        // Act
+        foreach (int minutes in s_visits)
+        {
+            rig.Time.SetUtcNow(s_start.AddMinutes(minutes));
+            foreach (FeedDefinition feed in new[] { rig.Feed, second })
+            {
+                int before = rig.Server.Requests.Count;
+                await FetchAsync(rig, registry.For(rig.Host), feed);
+                sent.AddRange(rig.Server.Requests.Skip(before).Select(r => (rig.Time.GetUtcNow() - s_start, r.Path)));
+            }
+        }
+
+        // Assert
+        TimeSpan[] times = [TimeSpan.FromMinutes(12), TimeSpan.FromMinutes(12), TimeSpan.FromMinutes(12), TimeSpan.FromMinutes(1452), TimeSpan.FromMinutes(1452), TimeSpan.FromMinutes(1463)];
+        Assert.Equal([Robots, rig.Feed.Url.AbsolutePath, SecondPath, Robots, rig.Feed.Url.AbsolutePath, SecondPath], sent.Select(s => s.Path));
+        Assert.Equal(times, sent.Select(s => s.At));
+        Assert.Equal("\"first\"", rig.Server.RequestsTo(rig.Feed.Url.AbsolutePath)[1].Header("if-none-match"));
+        Assert.Equal("\"second\"", rig.Server.RequestsTo(SecondPath)[1].Header("if-none-match"));
+        FetchState state = await rig.StateAsync();
+        Assert.Equal(
+            [(new DateOnly(2026, 12, 16), s_start.AddMinutes(1452), "200"), (new DateOnly(2026, 12, 16), s_start.AddMinutes(1463), "200")],
+            new[] { rig.Feed, second }.Select(f => state.Feeds![f.Url.AbsoluteUri]).Select(e => (e.LastProgrammeDay!.Value, e.LastRequestAt!.Value, e.LastOutcome!)));
+    }
+
+    /// <summary>
+    /// Never two requests at once on a host with two feeds: the open request of one holds the only slot of the request gate that the other
+    /// one takes, so the fetch of the other, started meanwhile, sends its request after that one ended.
+    /// </summary>
+    [Fact]
+    public async Task FetchFeed_TwoFeedsOnOneHostAtOnce_SendsOneRequestAtATimeAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        FeedDefinition second = Second(rig);
+        FetchEtiquetteRegistry registry = rig.Registry(rig.Feed, second);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Server.Script(rig.Feed.Url.AbsolutePath, FeedAnswer.Feed() with { Hold = release.Task });
+        rig.Server.Script(SecondPath, FeedAnswer.Feed());
+        Task<FeedFetch> open = FetchAsync(rig, registry.For(rig.Host));
+        await rig.Server.WaitForRequestsAsync(2);
+
+        // Act
+        int freeSlots = HostFetchEnclosureTests.GateSlots(registry.For(second.Url.Host));
+        Task<FeedFetch> other = FetchAsync(rig, registry.For(second.Url.Host), second);
+        release.SetResult();
+        FeedFetch[] fetches = [await open.ConfigureAwait(true), await other.ConfigureAwait(true)];
+
+        // Assert
+        Assert.Equal(0, freeSlots);
+        Assert.Equal(1, rig.Server.MaxInFlight);
+        Assert.All(fetches, f => Assert.Equal(FeedFetchKind.Fetched, f.Kind));
+        Assert.Equal([Robots, rig.Feed.Url.AbsolutePath, SecondPath], rig.Server.Requests.Select(r => r.Path));
+    }
+
+    /// <summary>The feeds of a host share its daily cap: after 18 requests robots.txt and one feed are sent, and the other feed is not.</summary>
+    [Fact]
+    public async Task FetchFeed_TwoFeedsOnOneHostAtTheCap_ShareTheCapAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        FeedDefinition second = Second(rig);
+        FetchEtiquetteRegistry registry = rig.Registry(rig.Feed, second);
+        await SeedAsync(rig, requestCount: 18);
+
+        // Act
+        FeedFetch first = await FetchAsync(rig, registry.For(rig.Host));
+        FeedFetch capped = await FetchAsync(rig, registry.For(rig.Host), second);
+
+        // Assert
+        Assert.Equal(FeedFetchKind.Fetched, first.Kind);
+        Assert.Equal(FeedFetchKind.Capped, capped.Kind);
+        Assert.Equal([Robots, rig.Feed.Url.AbsolutePath], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal(20, (await rig.StateAsync()).RequestCount);
+    }
+
+    /// <summary>
+    /// A feed that is gone (404 or 410) waits alone: the doubled interval, or on a podcast feed the next programme day. The host is not
+    /// held, its backoff stays at its start, and the other feed of the host is fetched at once.
+    /// </summary>
+    /// <param name="feed">The feed of the test feed list.</param>
+    /// <param name="status">The answer of the feed.</param>
+    /// <param name="nextMinutes">The next fetch of the feed, in minutes after the start.</param>
+    /// <param name="backoffSeconds">The backoff of the host, still at its start.</param>
+    [Theory]
+    [InlineData(FeedRig.Mainichi, 404, 360, 10800)]
+    [InlineData(FeedRig.Mainichi, 410, 360, 10800)]
+    [InlineData(FeedRig.Podcast, 404, 1452, 86400)]
+    public async Task FetchFeed_OneFeedOfTheHostGone_HoldsOnlyThatFeedAsync(int feed, int status, int nextMinutes, int backoffSeconds)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync(feed: feed);
+        FeedDefinition second = Second(rig);
+        FetchEtiquetteRegistry registry = rig.Registry(rig.Feed, second);
+        rig.Server.Script(rig.Feed.Url.AbsolutePath, FeedAnswer.Status(status));
+        rig.Server.Script(SecondPath, Body(feed));
+
+        // Act
+        FeedFetch gone = await FetchAsync(rig, registry.For(rig.Host));
+        FetchState afterGone = await rig.StateAsync();
+        FeedFetch other = await FetchAsync(rig, registry.For(rig.Host), second);
+        FeedFetch again = await FetchAsync(rig, registry.For(rig.Host));
+
+        // Assert
+        Assert.Equal((FeedFetchKind.Failed, s_start.AddMinutes(nextMinutes)), (gone.Kind, gone.NextFetchAt));
+        Assert.Null(afterGone.BackoffUntil);
+        Assert.Equal(backoffSeconds, afterGone.CurrentInterval);
+        Assert.Equal(FeedFetchKind.Fetched, other.Kind);
+        Assert.Equal((FeedFetchKind.NotDue, s_start.AddMinutes(nextMinutes)), (again.Kind, again.NextFetchAt));
+        Assert.Equal([Robots, rig.Feed.Url.AbsolutePath, SecondPath], rig.Server.Requests.Select(r => r.Path));
+        FetchState state = await rig.StateAsync();
+        Assert.Equal(s_start.AddMinutes(nextMinutes), rig.Entry(state).NextFetchAt);
+        Assert.Null(state.Feeds![second.Url.AbsoluteUri].GoneInterval);
+    }
+
+    /// <summary>
+    /// The wait of a feed that stays gone doubles from its interval of 180 min: 360 min, 720 min, then 24 h; a good fetch, or a 304, ends
+    /// it, so the next 404 waits 360 min again.
+    /// </summary>
+    /// <param name="good">The status of the good fetch.</param>
+    [Theory]
+    [InlineData(200)]
+    [InlineData(304)]
+    public async Task FetchNewsFeedAsync_FeedStaysGone_DoublesItsWaitUntilAGoodFetchAsync(int good)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        FeedAnswer gone = FeedAnswer.Status(404);
+        rig.Server.Script(rig.Feed.Url.AbsolutePath, gone, gone, gone, gone, good == 200 ? Body(FeedRig.Mainichi) : FeedAnswer.Status(good), gone);
+        FetchEtiquette etiquette = rig.Etiquette();
+        List<TimeSpan> waits = [];
+        List<double?> goneIntervals = [];
+
+        // Act
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            DateTimeOffset at = rig.Time.GetUtcNow();
+            FeedFetch fetch = await FetchAsync(rig, etiquette);
+            waits.Add(fetch.NextFetchAt - at);
+            goneIntervals.Add(rig.Entry(await rig.StateAsync()).GoneInterval);
+            rig.Time.SetUtcNow(fetch.NextFetchAt);
+        }
+
+        // Assert
+        Assert.Equal([360, 720, 1440, 1440, 162, 360], waits.Select(w => (int)w.TotalMinutes));
+        Assert.Equal([21600, 43200, 86400, 86400, null, 21600], goneIntervals);
+    }
+
+    /// <summary>
+    /// A 404 with a <c>Retry-After</c> gets both waits: the host is held to the end of the <c>Retry-After</c>, and the feed waits the
+    /// later of that and its doubled interval.
+    /// </summary>
+    /// <param name="retryAfter">The <c>Retry-After</c> in seconds.</param>
+    /// <param name="nextMinutes">The next fetch of the gone feed, in minutes after the start.</param>
+    [Theory]
+    [InlineData(3600, 360)]
+    [InlineData(28800, 480)]
+    public async Task FetchFeed_GoneFeedWithRetryAfter_HoldsTheHostTooAsync(int retryAfter, int nextMinutes)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        FeedDefinition second = Second(rig);
+        FetchEtiquetteRegistry registry = rig.Registry(rig.Feed, second);
+        rig.Server.Script(rig.Feed.Url.AbsolutePath, FeedAnswer.Status(404) with { RetryAfter = retryAfter.ToString(CultureInfo.InvariantCulture) });
+
+        // Act
+        FeedFetch gone = await FetchAsync(rig, registry.For(rig.Host));
+        FeedFetch other = await FetchAsync(rig, registry.For(rig.Host), second);
+
+        // Assert
+        Assert.Equal(s_start.AddMinutes(nextMinutes), gone.NextFetchAt);
+        Assert.Equal((FeedFetchKind.NotDue, s_start.AddSeconds(retryAfter)), (other.Kind, other.NextFetchAt));
+        Assert.Empty(rig.Server.RequestsTo(SecondPath));
+    }
+
+    /// <summary>A 403 for one feed, or for the robots.txt of a host that serves feeds, stops the host: no request for its other feed.</summary>
+    /// <param name="robots">True for the answer to robots.txt, false for that to the feed.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FetchFeed_ForbiddenOnAHostWithTwoFeeds_StopsBothAsync(bool robots)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        FeedDefinition second = Second(rig);
+        FetchEtiquetteRegistry registry = rig.Registry(rig.Feed, second);
+        rig.Server.Script(robots ? Robots : rig.Feed.Url.AbsolutePath, FeedAnswer.Status(403));
+
+        // Act
+        FeedFetch first = await FetchAsync(rig, registry.For(rig.Host));
+        int before = rig.Server.Requests.Count;
+        rig.Time.Advance(TimeSpan.FromDays(2));
+        FeedFetch other = await FetchAsync(rig, registry.For(rig.Host), second);
+
+        // Assert
+        Assert.Equal(FeedFetchKind.Stopped, first.Kind);
+        Assert.Equal(FeedFetchKind.Stopped, other.Kind);
+        Assert.Equal("http_403", (await rig.StateAsync()).StopReason);
+        Assert.Equal(robots ? 1 : 2, before);
+        Assert.Equal(before, rig.Server.Requests.Count);
+    }
+
+    /// <summary>
+    /// A <c>Retry-After</c>, or the doubled interval of an error without one, for one feed holds both feeds of the host: the other one
+    /// sends nothing before the end of the hold and is fetched at it.
+    /// </summary>
+    /// <param name="retryAfter">The <c>Retry-After</c> in seconds, or null for none.</param>
+    /// <param name="holdMinutes">The hold of the host in minutes.</param>
+    [Theory]
+    [InlineData("7200", 120)]
+    [InlineData(null, 360)]
+    public async Task FetchFeed_OneFeedOfTheHostFails_HoldsBothAsync(string? retryAfter, int holdMinutes)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        FeedDefinition second = Second(rig);
+        FetchEtiquetteRegistry registry = rig.Registry(rig.Feed, second);
+        rig.Server.Script(rig.Feed.Url.AbsolutePath, FeedAnswer.Status(503) with { RetryAfter = retryAfter });
+        rig.Server.Script(SecondPath, FeedAnswer.Feed());
+        await FetchAsync(rig, registry.For(rig.Host));
+
+        // Act
+        FeedFetch held = await FetchAsync(rig, registry.For(rig.Host), second);
+        int during = rig.Server.RequestsTo(SecondPath).Count;
+        rig.Time.Advance(TimeSpan.FromMinutes(holdMinutes));
+        FeedFetch after = await FetchAsync(rig, registry.For(rig.Host), second);
+
+        // Assert
+        Assert.Equal((FeedFetchKind.NotDue, s_start.AddMinutes(holdMinutes)), (held.Kind, held.NextFetchAt));
+        Assert.Equal(0, during);
+        Assert.Equal(FeedFetchKind.Fetched, after.Kind);
+    }
+
+    /// <summary>
+    /// The backoff of a host starts at the shortest interval of its feeds, whatever their order: an error of the feed of 720 min holds
+    /// the host 360 min, twice the 180 min of the other feed. The feed that failed still waits its own interval.
+    /// </summary>
+    /// <param name="longFirst">Whether the feed with the longer interval is first in the feed list.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FetchFeed_FeedsOfDifferentIntervals_BackOffFromTheShortestAsync(bool longFirst)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        FeedDefinition second = Second(rig) with { Interval = TimeSpan.FromMinutes(720) };
+        FetchEtiquetteRegistry registry = longFirst ? rig.Registry(second, rig.Feed) : rig.Registry(rig.Feed, second);
+        rig.Server.Script(SecondPath, FeedAnswer.Status(500));
+
+        // Act
+        FeedFetch failed = await FetchAsync(rig, registry.For(rig.Host), second);
+        FeedFetch other = await FetchAsync(rig, registry.For(rig.Host));
+
+        // Assert
+        Assert.Equal(s_start.AddMinutes(720), failed.NextFetchAt);
+        Assert.Equal((FeedFetchKind.NotDue, s_start.AddMinutes(360)), (other.Kind, other.NextFetchAt));
+        Assert.Equal(21600, (await rig.StateAsync()).CurrentInterval);
+    }
+
+    /// <summary>
+    /// A host that served only audio until now backs off from its shortest feed interval, not from the shorter start of an audio host: the
+    /// first error of the feed of 180 min holds the host 360 min.
+    /// </summary>
+    [Fact]
+    public async Task FetchNewsFeedAsync_AudioHostBecomesFeedHost_BacksOffFromTheFeedIntervalAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        await SeedAsync(rig, requestCount: 0);
+        await rig.Store.WriteAsync((await rig.StateAsync()) with { CurrentInterval = 1800 }, TestContext.Current.CancellationToken);
+        rig.Server.Script(rig.Feed.Url.AbsolutePath, FeedAnswer.Status(500));
+
+        // Act
+        await FetchAsync(rig, rig.Etiquette());
+
+        // Assert
+        FetchState state = await rig.StateAsync();
+        Assert.Equal(21600, state.CurrentInterval);
+        Assert.Equal(s_start.AddMinutes(360), state.BackoffUntil);
+    }
+
+    /// <summary>
+    /// A podcast feed gets no second request on a programme day, also when it is asked for directly: the first request ended with the
+    /// process, so the stored next fetch is in the past, and the preparation start has moved to 11:45.
+    /// </summary>
+    [Fact]
+    public async Task FetchPodcastFeedAsync_DayWithARequest_SendsNoSecondOneAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync(feed: FeedRig.Podcast);
+        await SeedAsync(rig, requestCount: 2);
+        DateOnly day = new(2026, 12, 15);
+        FeedFetchState requested = new(s_start.AddHours(-3), 0, LastProgrammeDay: day, LastRequestAt: s_start.AddHours(-3));
+        await rig.Store.WriteAsync((await rig.StateAsync()).WithFeed(rig.Feed.Url.AbsoluteUri, requested), TestContext.Current.CancellationToken);
+        DateTimeOffset preparationStart = s_start.AddMinutes(345);
+
+        // Act
+        FeedFetch fetch = await rig.Etiquette().FetchPodcastFeedAsync(rig.Feed, day, preparationStart, preparationStart.AddDays(1), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((FeedFetchKind.NotDue, preparationStart), (fetch.Kind, fetch.NextFetchAt));
+        Assert.Empty(rig.Server.Requests);
+    }
+
+    /// <summary>
+    /// A redirect of a feed to another host is not followed, also one to <c>http</c>, and also when the target is the feed's own host with
+    /// a final dot: no request goes there, the feed fails, and the log names the feed and the other host, with no path and no query of the
+    /// target.
+    /// </summary>
+    /// <param name="origin">The origin of the target, with PORT for the port of the feed.</param>
+    /// <param name="host">The host that the log names.</param>
+    [Theory]
+    [InlineData("https://moved.example", "moved.example")]
+    [InlineData("http://moved.example", "moved.example")]
+    [InlineData("https://127.0.0.1.:PORT", "127.0.0.1.;")]
+    public async Task FetchFeed_RedirectToAnotherHost_IsNotFollowedAndNamesTheHostAsync(string origin, string host)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        rig.Server.Script(rig.Feed.Url.AbsolutePath, FeedAnswer.Redirect(origin.Replace("PORT", rig.Feed.Url.Port.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) + "/new-path?key=placeholder"));
+
+        // Act
+        FeedFetch fetch = await FetchAsync(rig, rig.Etiquette());
+
+        // Assert
+        Assert.Equal(FeedFetchKind.Failed, fetch.Kind);
+        Assert.Equal([Robots, rig.Feed.Url.AbsolutePath], rig.Server.Requests.Select(r => r.Path));
+        Assert.Contains(rig.Feed.Id, Assert.Single(rig.Logs.Messages, m => m.Contains(host, StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.DoesNotContain(rig.Logs.Messages, m => m.Contains("new-path", StringComparison.Ordinal) || m.Contains("placeholder", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A host whose robots.txt answered 403 while it served only audio, and that now serves a feed, is asked for robots.txt before the
+    /// feed, although the read is an hour old: a 403 stops it, rules replace the read, and after a server error the old read is no good
+    /// read to go on with.
+    /// </summary>
+    /// <param name="status">The new answer to robots.txt.</param>
+    /// <param name="kind">What the attempt does.</param>
+    /// <param name="requests">The requests sent.</param>
+    [Theory]
+    [InlineData(403, "Stopped", 1)]
+    [InlineData(200, "Fetched", 2)]
+    [InlineData(503, "Disallowed", 1)]
+    public async Task FetchFeed_AudioHostWithForbiddenRobotsBecomesFeedHost_ReadsRobotsAgainAsync(int status, string kind, int requests)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        await SeedAsync(rig, requestCount: 0);
+        RobotsCache forbidden = new(s_start.AddHours(-1), RobotsStatus.Unavailable, null);
+        FetchState seeded = (await rig.StateAsync()) with { Robots = forbidden, RobotsGoodRead = forbidden, RobotsForbidden = true, RobotsFailedAt = status == 503 ? s_start.AddHours(-12) : null };
+        await rig.Store.WriteAsync(seeded, TestContext.Current.CancellationToken);
+        rig.Server.Script(Robots, status == 200 ? FeedAnswer.Text(FakeFeedServer.AllowAll) : FeedAnswer.Status(status));
+
+        // Act
+        FeedFetch fetch = await FetchAsync(rig, rig.Etiquette());
+
+        // Assert
+        Assert.Equal(kind, fetch.Kind.ToString());
+        Assert.Equal(requests, rig.Server.Requests.Count);
+        Assert.Equal(Robots, rig.Server.Requests[0].Path);
+        Assert.Null((await rig.StateAsync()).RobotsForbidden);
+    }
+
+    /// <summary>A host that is met for the first time gets a provider when it is asked for, and always the same one, also for many callers at once.</summary>
+    [Fact]
+    public async Task For_HostThatNoFeedNames_MakesOneProviderAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        FetchEtiquetteRegistry registry = rig.Registry(rig.Feed);
+
+        // Act
+        FetchEtiquette[] providers = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => Task.Run(() => registry.For("cdn.example"))));
+
+        // Assert
+        Assert.Single(providers.Distinct());
+        Assert.NotSame(registry.For(rig.Host), providers[0]);
+        Assert.Equal(TimeSpan.FromMinutes(30), providers[0].BackoffStart);
+    }
+
+    /// <summary>Every line that an attempt writes about a feed has the feed id, whatever the attempt meets.</summary>
+    /// <param name="scenario">What the attempt meets.</param>
+    [Theory]
+    [InlineData("fetched")]
+    [InlineData("gone")]
+    [InlineData("error")]
+    [InlineData("retry_after")]
+    [InlineData("unreadable")]
+    [InlineData("forbidden")]
+    [InlineData("stopped_earlier")]
+    [InlineData("capped")]
+    [InlineData("late")]
+    [InlineData("robots_forbidden")]
+    [InlineData("robots_disallows")]
+    [InlineData("robots_error")]
+    [InlineData("robots_error_stored_read")]
+    [InlineData("robots_invalid_delay")]
+    public async Task FetchFeed_EachLogLineOfAnAttempt_NamesTheFeedAsync(string scenario)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        string path = rig.Feed.Url.AbsolutePath;
+        await SeedAsync(rig, requestCount: scenario == "capped" ? 20 : 0);
+        switch (scenario)
+        {
+            case "gone":
+                rig.Server.Script(path, FeedAnswer.Status(404));
+                break;
+            case "error":
+                rig.Server.Script(path, FeedAnswer.Status(500));
+                break;
+            case "retry_after":
+                rig.Server.Script(path, FeedAnswer.Status(503) with { RetryAfter = "7200" });
+                break;
+            case "unreadable":
+                rig.Server.Script(path, FeedAnswer.Text("not a feed"));
+                break;
+            case "forbidden":
+                rig.Server.Script(path, FeedAnswer.Status(403));
+                break;
+            case "stopped_earlier":
+                await rig.Store.WriteAsync((await rig.StateAsync()) with { StopReason = "http_403" }, TestContext.Current.CancellationToken);
+                break;
+            case "robots_forbidden":
+                rig.Server.Script(Robots, FeedAnswer.Status(403));
+                break;
+            case "robots_disallows":
+                rig.Server.Script(Robots, FeedAnswer.Text("User-agent: *\nDisallow: /\n"));
+                break;
+            case "robots_error":
+                rig.Server.Script(Robots, FeedAnswer.Status(503));
+                break;
+            case "robots_error_stored_read":
+                rig.Server.Script(Robots, FeedAnswer.Status(503));
+                await rig.Store.WriteAsync(
+                    (await rig.StateAsync()) with { RobotsGoodRead = new RobotsCache(s_start.AddDays(-1), RobotsStatus.Unavailable, null), RobotsFailedAt = s_start.AddHours(-12) },
+                    TestContext.Current.CancellationToken);
+                break;
+            case "robots_invalid_delay":
+                rig.Server.Script(Robots, FeedAnswer.Text("User-agent: *\nCrawl-delay: 30s\n"));
+                break;
+        }
+
+        // Act
+        await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, scenario == "late" ? s_start : DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+
+        // Assert
+        string[] lines = [.. rig.Logs.Messages.Where(m => !m.Contains("HTTP", StringComparison.Ordinal))];
+        Assert.NotEmpty(lines);
+        Assert.All(lines, m => Assert.Contains(rig.Feed.Id, m, StringComparison.Ordinal));
+    }
+
+    /// <summary>A second feed on the host of the rig's feed, with its other values.</summary>
+    private static FeedDefinition Second(FeedRig rig) => rig.Feed with { Id = "second-feed", Url = new Uri(rig.Server.BaseUrl, SecondPath) };
 
     /// <summary>
     /// One attempt of the rig's feed, bounded as its caller bounds it: none for a news feed; for the podcast feed the day's preparation
     /// start, with the next day's preparation start one day later in the UTC programme zone of the rig.
     /// </summary>
-    private static Task<FeedFetch> FetchAsync(FeedRig rig, FetchEtiquette etiquette) =>
-        rig.Feed.Role == FeedRole.Podcast
-            ? etiquette.FetchPodcastFeedAsync(rig.Feed, EndBy(rig), EndBy(rig).AddDays(1), TestContext.Current.CancellationToken)
-            : etiquette.FetchNewsFeedAsync(rig.Feed, EndBy(rig), TestContext.Current.CancellationToken);
+    private static Task<FeedFetch> FetchAsync(FeedRig rig, FetchEtiquette etiquette) => FetchAsync(rig, etiquette, rig.Feed);
+
+    /// <summary>One attempt of a feed on the host and with the role of the rig's feed, with the same bounds.</summary>
+    private static Task<FeedFetch> FetchAsync(FeedRig rig, FetchEtiquette etiquette, FeedDefinition feed) =>
+        feed.Role == FeedRole.Podcast
+            ? etiquette.FetchPodcastFeedAsync(feed, DateOnly.FromDateTime(EndBy(rig).UtcDateTime), EndBy(rig), EndBy(rig).AddDays(1), TestContext.Current.CancellationToken)
+            : etiquette.FetchNewsFeedAsync(feed, EndBy(rig), TestContext.Current.CancellationToken);
 
     /// <summary>No bound for a news feed; for the podcast feed the next preparation start (the UTC slot minus the preparation lead).</summary>
     private static DateTimeOffset EndBy(FeedRig rig)

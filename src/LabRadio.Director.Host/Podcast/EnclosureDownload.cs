@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using LabRadio.Contracts;
@@ -15,10 +16,11 @@ namespace LabRadio.Director.Host.Podcast;
 /// <summary>The end of an enclosure download: a complete part file, or the reason the podcast is omitted; never both, never neither.</summary>
 internal sealed record EnclosureOutcome
 {
-    private EnclosureOutcome((string Sha256, string PartPath)? part, SegmentReason? failure)
+    private EnclosureOutcome((string Sha256, string PartPath)? part, SegmentReason? failure, bool isHostRefused)
     {
         this.Part = part;
         this.Failure = failure;
+        this.IsHostRefused = isHostRefused;
     }
 
     /// <summary>Gets the SHA-256 of the stored bytes and the path of the complete part file; null when the download failed.</summary>
@@ -26,6 +28,12 @@ internal sealed record EnclosureOutcome
 
     /// <summary>Gets the reason the podcast is omitted; null when the download ended with a complete part file.</summary>
     public SegmentReason? Failure { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the host takes no request now, so another enclosure on it would get none either; false also when
+    /// only the path of this enclosure is disallowed.
+    /// </summary>
+    public bool IsHostRefused { get; }
 
     /// <summary>Gets a value indicating whether the download ended with a complete part file; else it failed with a reason.</summary>
     [MemberNotNullWhen(true, nameof(Part))]
@@ -36,40 +44,61 @@ internal sealed record EnclosureOutcome
     /// <param name="sha256">The SHA-256 of the stored bytes.</param>
     /// <param name="partPath">The path of the part file.</param>
     /// <returns>The outcome.</returns>
-    public static EnclosureOutcome Complete(string sha256, string partPath) => new((sha256, partPath), null);
+    public static EnclosureOutcome Complete(string sha256, string partPath) => new((sha256, partPath), null, isHostRefused: false);
 
     /// <summary>A failed download.</summary>
     /// <param name="reason">The reason the podcast is omitted.</param>
+    /// <param name="isHostRefused">Whether the host takes no request now.</param>
     /// <returns>The outcome.</returns>
-    public static EnclosureOutcome Failed(SegmentReason reason) => new(null, reason);
+    public static EnclosureOutcome Failed(SegmentReason reason, bool isHostRefused) => new(null, reason, isHostRefused);
 }
 
 /// <summary>
 /// Downloads the enclosure of an episode through the etiquette provider of its host into the episode store's part file. A URL that is
 /// not <c>https</c>, carries user info, names a port other than the default or is not on an enclosure host of the feed fails with no
 /// request and no part file. A redirect is followed only to a URL that passes the same checks, within the redirect limit. The request
-/// time is written to the store before the request is sent, so a crash after the send still counts the URL as requested; a stopped,
+/// time is written to the store before the request is sent, so a crash after the send still counts the URL as requested; when a feed read
+/// has dropped the episode or changed its URL by then, nothing is sent and the download fails with no request time. A stopped,
 /// held or capped host and a path that robots.txt disallows get no request and no request time. A stopped host omits the podcast as a
 /// stopped source; every other failure as a failed download. Only a 200 answer of type <c>audio/mpeg</c> whose stated length is within
 /// the size cap has its body read; the body is hashed and counted as it is written, cut at the first byte over the cap, must match a
-/// stated length, and is flushed to disk. There is no retry. The caller's token is the only time bound of the request. Any exception
-/// other than a transport error passes to the caller, also a cancellation of no token of the caller. On every failure the part file is
-/// discarded. The outcome of a sent request is logged with the host of the enclosure URL, never its path or query, the status and the
-/// bytes written.
+/// stated length, and is flushed to disk. There is no retry. A download takes at most a third of the podcast budget; at that limit it is a
+/// failed download, and its host is held as after any failed request. Any exception other than a transport error passes to the caller,
+/// also a cancellation of no token of the caller. On every failure the part file is discarded. The outcome of a sent request is logged
+/// with the host of the enclosure URL, never its path or query, the status and the bytes written, a complete one with its ids. A requested
+/// episode that ends without a complete part file, a cancelled download included, is not requested again: its loss is logged once with the
+/// feed id, the episode id and the outcome. The caller hands a complete part file to <see cref="StoreAsync"/>, which measures and keeps it.
 /// </summary>
 /// <param name="store">The episode store: the part file and the request time.</param>
 /// <param name="providers">The etiquette providers of the hosts.</param>
+/// <param name="meter">The meter of a downloaded file.</param>
 /// <param name="settings">The podcast settings: the redirect limit and the size cap.</param>
+/// <param name="programme">The programme settings: the podcast budget.</param>
 /// <param name="time">The clock of the request time.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegistry providers, IOptions<PodcastSettings> settings, TimeProvider time, ILogger<EnclosureDownload> logger)
+internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegistry providers, IEpisodeMeter meter, IOptions<PodcastSettings> settings, IOptions<ProgrammeSettings> programme, TimeProvider time, ILogger<EnclosureDownload> logger)
 {
     private const string ShortBodyFailure = "short_body";
+
+    /// <summary>The logged outcome of a redirect that the daily request cap of its host refused.</summary>
+    private const string DailyCapOutcome = "daily_cap";
+
+    /// <summary>The logged outcome of a download that a cancellation or an unexpected exception ended, or of its measuring.</summary>
+    private const string InterruptedOutcome = "interrupted";
+
+    /// <summary>The logged outcome of a downloaded episode that the meter cannot read.</summary>
+    private const string UnreadableOutcome = "unreadable";
+
+    /// <summary>The podcast budget over the time limit of one download: two downloads that hang leave a third for the measuring and for a stored episode.</summary>
+    private const int BudgetShares = 3;
+
+    /// <summary>Gets the most time that one download takes, its wait for the host included.</summary>
+    public TimeSpan TimeLimit => programme.Value.PodcastBudget / BudgetShares;
 
     /// <summary>Downloads the enclosure of an episode into its part file.</summary>
     /// <param name="feed">The podcast feed: its id and enclosure hosts.</param>
     /// <param name="episode">The episode.</param>
-    /// <param name="cancellationToken">The caller's token; it bounds the headers and the body.</param>
+    /// <param name="cancellationToken">The caller's token; its cancellation is raised and holds no host.</param>
     /// <returns>The complete part file, or the reason the podcast is omitted.</returns>
     public async Task<EnclosureOutcome> DownloadAsync(FeedDefinition feed, EpisodeRecord episode, CancellationToken cancellationToken)
     {
@@ -78,11 +107,14 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
         if (!Sendable(url))
         {
             logger.LogWarning("Enclosure URL not sent: it must be https on the default port, with no user info, on an enclosure host of the feed.");
-            return EnclosureOutcome.Failed(SegmentReason.DownloadFailed);
+            return EnclosureOutcome.Failed(SegmentReason.DownloadFailed, isHostRefused: false);
         }
 
         long? statedLength = null;
         bool complete = false;
+        bool requested = false;
+        bool superseded = false;
+        string outcome = InterruptedOutcome;
         FileStream part = store.OpenPart(episode.EnclosureUrl);
         string partPath = part.Name;
         try
@@ -103,50 +135,138 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
                     (_, next) => Sendable(next),
                     podcast.EnclosureRedirectLimit,
                     podcast.MaxEnclosureBytes,
+                    this.TimeLimit,
                     cancellationToken).ConfigureAwait(false);
 
-                if (exchange.Failure == FetchEtiquette.HostStoppedFailure)
+                string? failure = exchange.Failure ?? (statedLength is { } length && sink.Count != length ? ShortBodyFailure : null);
+                outcome = failure ?? (exchange.Refused ? DailyCapOutcome : ((int)exchange.Status).ToString(CultureInfo.InvariantCulture));
+                bool hostRefused = !requested && (exchange.Refused || failure != RobotsPolicy.DisallowedFailure);
+                if (failure == FetchEtiquette.HostStoppedFailure)
                 {
-                    return EnclosureOutcome.Failed(SegmentReason.SourceStopped);
+                    return EnclosureOutcome.Failed(SegmentReason.SourceStopped, hostRefused);
                 }
 
-                string? failure = exchange.Failure ?? (statedLength is { } length && sink.Count != length ? ShortBodyFailure : null);
                 if (exchange.Status != HttpStatusCode.OK || failure is not null)
                 {
                     logger.LogWarning("Episode download failed from {Host} ({Status}, {Failure}, {Bytes} bytes).", url.Host, (int)exchange.Status, failure ?? "none", sink.Count);
-                    return EnclosureOutcome.Failed(SegmentReason.DownloadFailed);
+                    return EnclosureOutcome.Failed(SegmentReason.DownloadFailed, hostRefused);
                 }
 
                 part.Flush(flushToDisk: true);
                 sha256 = sink.Sha256();
                 if (logger.IsEnabled(LogLevel.Information))
                 {
-                    logger.LogInformation("Episode downloaded from {Host} ({Status}, {Bytes} bytes).", url.Host, (int)exchange.Status, sink.Count);
+                    logger.LogInformation("Episode downloaded from {Host} ({Status}, {Bytes} bytes): feed {FeedId}, episode {EpisodeId}.", url.Host, (int)exchange.Status, sink.Count, feed.Id, episode.EpisodeId);
                 }
             }
 
             complete = true;
             return EnclosureOutcome.Complete(sha256, partPath);
         }
+        catch (InvalidOperationException) when (superseded)
+        {
+            logger.LogInformation("Enclosure not requested: a feed read dropped the episode or changed its URL.");
+            return EnclosureOutcome.Failed(SegmentReason.DownloadFailed, isHostRefused: false);
+        }
         finally
         {
             if (!complete)
             {
                 this.DiscardPart(episode.EnclosureUrl);
+                if (requested)
+                {
+                    this.LogLost(feed.Id, episode.EpisodeId, outcome);
+                }
             }
         }
 
-        Task MarkRequestedAsync(CancellationToken token) => store.MarkRequestedAsync(feed.Id, episode.EpisodeId, time.GetUtcNow(), token);
+        async Task MarkRequestedAsync(CancellationToken token)
+        {
+            try
+            {
+                await store.MarkRequestedAsync(feed.Id, episode.EpisodeId, episode.EnclosureUrl, time.GetUtcNow(), token).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+                superseded = true;
+                throw;
+            }
+
+            requested = true;
+        }
 
         bool Sendable(Uri target) => feed.FailedEnclosureCheck(target) is null;
     }
+
+    /// <summary>
+    /// Measures a downloaded part file, commits it and writes its record. A part file that is not committed is deleted, and an episode
+    /// that gets no record of its file is logged as lost.
+    /// </summary>
+    /// <param name="feedId">The feed id.</param>
+    /// <param name="episode">The episode.</param>
+    /// <param name="part">The complete part file of its download.</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>The measured seconds; null when the file cannot be read.</returns>
+    public async Task<double?> StoreAsync(string feedId, EpisodeRecord episode, (string Sha256, string PartPath) part, CancellationToken cancellationToken)
+    {
+        bool committed = false;
+        bool recorded = false;
+        string outcome = InterruptedOutcome;
+        try
+        {
+            if (await meter.MeasureAsync(part.PartPath, cancellationToken).ConfigureAwait(false) is not { } measured)
+            {
+                outcome = UnreadableOutcome;
+                return null;
+            }
+
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation("Podcast episode measured: {Seconds} s; feed seconds {FeedSeconds}.", measured.Seconds, (object?)episode.FeedSeconds ?? "none");
+            }
+
+            // The commit keeps a file that is there, so a damaged one goes first.
+            if (store.IsStored(part.Sha256) && !await store.IsIntactAsync(part.Sha256, cancellationToken).ConfigureAwait(false))
+            {
+                store.DeleteEpisodeFile(part.Sha256);
+            }
+
+            store.CommitPart(episode.EnclosureUrl, part.Sha256);
+            committed = true;
+
+            // A committed file always gets its record, so no token cancels the write; a cancellation meanwhile still ends the run.
+            await store.MarkStoredAsync(feedId, episode.EpisodeId, part.Sha256, measured.Seconds, CancellationToken.None).ConfigureAwait(false);
+            recorded = true;
+            cancellationToken.ThrowIfCancellationRequested();
+            return measured.Seconds;
+        }
+        finally
+        {
+            if (!committed)
+            {
+                this.DiscardPart(episode.EnclosureUrl);
+            }
+
+            if (!recorded)
+            {
+                this.LogLost(feedId, episode.EpisodeId, outcome);
+            }
+        }
+    }
+
+    /// <summary>Logs the loss of an episode that was requested and has no stored file; it is not requested again.</summary>
+    /// <param name="feedId">The feed id.</param>
+    /// <param name="episodeId">The episode id.</param>
+    /// <param name="outcome">What ended its download, its measuring or its storing.</param>
+    private void LogLost(string feedId, string episodeId, string outcome) =>
+        logger.LogWarning("Episode lost: feed {FeedId}, episode {EpisodeId}, {Outcome}.", feedId, episodeId, outcome);
 
     /// <summary>
     /// Deletes the part file of an enclosure. A failed delete is logged and does not replace the failure that led here; the start-up
     /// sweep deletes leftover part files.
     /// </summary>
     /// <param name="enclosureUrl">The enclosure URL.</param>
-    public void DiscardPart(string enclosureUrl)
+    private void DiscardPart(string enclosureUrl)
     {
         try
         {

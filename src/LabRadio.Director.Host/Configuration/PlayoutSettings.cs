@@ -66,7 +66,12 @@ internal sealed class PlayoutSettings
         return failures;
     }
 
-    private static double? ReadGain(IConfiguration configuration, string key, List<string> failures)
+    /// <summary>Reads a gain of −40 to 0 dB, or adds a failure that names the key.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="key">The key.</param>
+    /// <param name="failures">The failure messages.</param>
+    /// <returns>The gain, or null when it is missing or invalid.</returns>
+    internal static double? ReadGain(IConfiguration configuration, string key, List<string> failures)
     {
         if (double.TryParse(configuration[key], NumberStyles.Float, CultureInfo.InvariantCulture, out double gain)
             && gain is >= MinGainDb and <= MaxGainDb)

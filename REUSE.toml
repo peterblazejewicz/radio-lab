@@ -27,6 +27,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "2014-2021 Adobe (http://www.adobe.com/)"
 SPDX-License-Identifier = "OFL-1.1"
 
+# Common English words of the gate, from SCOWL; changes in the README beside the file.
+[[annotations]]
+path = "src/LabRadio.Director.Host/Gate/Data/common-words.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "The SCOWL authors, see LICENSES/LicenseRef-SCOWL.txt"
+SPDX-License-Identifier = "LicenseRef-SCOWL"
+
 # Vendored Spec Kit files (github/spec-kit).
 [[annotations]]
 path = [".specify/**", ".claude/skills/speckit-*/**"]

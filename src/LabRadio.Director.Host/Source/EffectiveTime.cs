@@ -1,6 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Contracts;
+
 namespace LabRadio.Director.Host.Source;
 
 /// <summary>
@@ -16,4 +18,12 @@ internal static class EffectiveTime
     /// <returns>The earlier of the two; the fetch time when there is no publication time.</returns>
     public static DateTimeOffset Of(DateTimeOffset? publishedAt, DateTimeOffset fetchedAt) =>
         publishedAt < fetchedAt ? publishedAt.Value : fetchedAt;
+
+    /// <summary>Orders episodes from the newest: by effective instant, then by episode id in ordinal order.</summary>
+    /// <param name="episodes">The episodes.</param>
+    /// <returns>The episodes, the newest first.</returns>
+    public static IEnumerable<EpisodeRecord> NewestFirst(IEnumerable<EpisodeRecord> episodes) =>
+        episodes
+            .OrderByDescending(e => Of(e.PublishedAt, e.FetchedAt))
+            .ThenBy(e => e.EpisodeId, StringComparer.Ordinal);
 }

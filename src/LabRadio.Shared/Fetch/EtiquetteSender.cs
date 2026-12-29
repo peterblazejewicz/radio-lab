@@ -93,7 +93,7 @@ public sealed class EtiquetteSender(HttpClient http, TimeProvider time, string u
                     {
                         exchange = FetchExchange.Fail(RedirectLimitFailure);
                     }
-                    else if (next is null || next.Scheme != Uri.UriSchemeHttps || !(hopAllowed ?? SameHost)(current, next))
+                    else if (next is null || !(hopAllowed ?? SameHost)(current, next) || next.Scheme != Uri.UriSchemeHttps)
                     {
                         exchange = FetchExchange.Fail(RedirectRefusedFailure);
                     }

@@ -66,6 +66,18 @@ internal static class TestSettings
         return Options.Create(settings);
     }
 
+    /// <summary>An episode store over a state root with the podcast settings of the valid test configuration.</summary>
+    /// <param name="stateRoot">The state root.</param>
+    /// <param name="logger">The logger of the store.</param>
+    /// <param name="change">Changes to the values of the configuration.</param>
+    /// <returns>The store.</returns>
+    public static EpisodeStore CreateEpisodeStore(string stateRoot, ILogger<EpisodeStore> logger, Action<Dictionary<string, string?>>? change = null)
+    {
+        PodcastSettings settings = new();
+        Assert.Empty(settings.Populate(Configuration(stateRoot, change)));
+        return new EpisodeStore(new StateRootPaths(stateRoot), Options.Create(settings), logger);
+    }
+
     /// <summary>An item store over a state root with the join window, the feed list and the preparation lead of the valid test configuration.</summary>
     /// <param name="stateRoot">The state root.</param>
     /// <param name="time">The clock of the merge and of the suffix of a store renamed aside.</param>

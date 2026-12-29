@@ -46,4 +46,10 @@ public enum GateRule
 
     /// <summary>The brief is empty.</summary>
     Empty,
+
+    /// <summary>A translation has a Japanese character.</summary>
+    JapaneseText,
+
+    /// <summary>One of two translations names a kind of institution that the other does not.</summary>
+    Institution,
 }

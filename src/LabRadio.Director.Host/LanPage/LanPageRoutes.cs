@@ -7,6 +7,7 @@ using System.Text;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Pairs;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Storage;
 using LabRadio.ServiceDefaults.Authentication;
@@ -77,14 +78,14 @@ internal static class LanPageRoutes
         return Results.StatusCode(StatusCodes.Status303SeeOther);
     }
 
-    private static async Task<IResult> PageAsync(CurrentProgrammeResolver resolver, PairPool pool, CancellationToken cancellationToken)
+    private static async Task<IResult> PageAsync(CurrentProgrammeResolver resolver, PairPool pool, ProgrammeClock clock, CancellationToken cancellationToken)
     {
         CurrentProgramme current = await resolver.ResolveAsync(cancellationToken).ConfigureAwait(false);
         HashSet<long> missing = [.. MissingEnglish(current.Order)];
         Dictionary<string, string> english = missing.Count == 0
             ? []
             : pool.EnglishOf(missing).ToDictionary(p => PairRecord.RefId(p.Key), p => p.Value, StringComparer.Ordinal);
-        return Html(PageRenderer.Page(current, english), StatusCodes.Status200OK);
+        return Html(PageRenderer.Page(current, english, clock), StatusCodes.Status200OK);
     }
 
     /// <summary>

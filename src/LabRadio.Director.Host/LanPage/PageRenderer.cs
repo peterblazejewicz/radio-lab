@@ -36,7 +36,7 @@ internal static class PageRenderer
     /// <summary>The credit of the synthetic English voice.</summary>
     private const string KokoroCredit = "English voice: Kokoro, a synthetic voice, https://huggingface.co/hexgrad/Kokoro-82M, Apache-2.0";
 
-    private const string SlotFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
+    private const string SlotFormat = "yyyy-MM-dd HH:mm";
 
     /// <summary>
     /// Encodes markup characters and everything outside the ranges of English and Japanese text, which stays readable in the page
@@ -72,8 +72,9 @@ internal static class PageRenderer
     /// <summary>The page: the current programme by unit with its marks and credits, or the state of the day without one.</summary>
     /// <param name="current">The current programme or the day state.</param>
     /// <param name="poolEnglish">The English sentence of each pool pair by pair id, for a pair whose English the running order lacks.</param>
+    /// <param name="clock">The programme clock, for the local time of the next start.</param>
     /// <returns>The HTML.</returns>
-    public static string Page(CurrentProgramme current, IReadOnlyDictionary<string, string> poolEnglish)
+    public static string Page(CurrentProgramme current, IReadOnlyDictionary<string, string> poolEnglish, ProgrammeClock clock)
     {
         StringBuilder html = Start();
         html.Append("<main ").Append(StateAttribute).Append("=\"").Append(RecordJson.NameOf(current.State)).Append("\">");
@@ -90,8 +91,8 @@ internal static class PageRenderer
             case ProgrammeDayState.NextProgramme:
             case ProgrammeDayState.InPreparation:
                 Heading(html, current.ProgrammeId!);
-                html.Append(current.State == ProgrammeDayState.InPreparation ? "<p>In preparation; it starts at (UTC):</p>" : "<p>Next programme; it starts at (UTC):</p>")
-                    .Append("<p data-slot=\"\">").Append(current.StartAt!.Value.UtcDateTime.ToString(SlotFormat, CultureInfo.InvariantCulture)).Append("</p>");
+                html.Append(current.State == ProgrammeDayState.InPreparation ? "<p>In preparation; it starts at:</p>" : "<p>Next programme; it starts at:</p>")
+                    .Append("<p data-slot=\"\">").Append(clock.LocalTime(current.StartAt!.Value).ToString(SlotFormat, CultureInfo.InvariantCulture)).Append("</p>");
                 break;
             default:
                 Programme(html, current.Order!, current.Segments, poolEnglish);
@@ -130,7 +131,7 @@ internal static class PageRenderer
                 }
                 else if (entry.Kind == EntryKind.Episode)
                 {
-                    html.Append("<p data-room-speaker-only=\"\">On the room speaker only: ").Append(Encode(entry.DisplayText)).Append('.');
+                    html.Append("<p data-room-speaker-only=\"\">On the room speaker only: ").Append(entry.Replay ? RunningOrderExecutor.RepeatMark : string.Empty).Append(Encode(entry.DisplayText)).Append('.');
                     if (entry.Credit is not null)
                     {
                         html.Append(' ').Append(Encode(entry.Credit)).Append('.');

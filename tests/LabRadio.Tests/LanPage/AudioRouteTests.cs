@@ -4,7 +4,10 @@
 using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Storage;
+using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.LanPage;
@@ -126,6 +129,56 @@ public sealed class AudioRouteTests
         Assert.Equal(state, LanPageRig.State(await LanPageRig.PageAsync(host)));
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Empty(await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// No GET route of the host gives the bytes of the episode file of the current programme, asked with both credentials: each route
+    /// with the key, the file name and the path of the file from the audio folder in place of its parameters, and the path of the file
+    /// itself under the root and under the page. A route with a parameter answers 404.
+    /// </summary>
+    [Fact]
+    public async Task EveryRoute_EpisodeFileOfTheCurrentProgramme_IsNotServedAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await LanPageRig.StartAsync();
+        byte[] episode = GeneratedMp3.Build(4);
+        string key = GeneratedMp3.Sha256(episode);
+        StateRootPaths paths = new(host.StateRoot);
+        Directory.CreateDirectory(paths.Episodes);
+        await File.WriteAllBytesAsync(paths.EpisodeFile(key), episode, TestContext.Current.CancellationToken);
+        RunningOrder order = LanPageRig.Programme();
+        await LanPageRig.WriteAsync(host, order with { Entries = [.. order.Entries.Select(e => e.Kind == EntryKind.Episode ? e with { AudioKey = key } : e)] });
+        string cookie = await LanPageRig.CookieAsync(host);
+        string file = key + ".mp3";
+        RoutePattern[] patterns =
+        [
+            .. host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+                .Where(e => e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains(HttpMethods.Get) != false)
+                .Select(e => e.RoutePattern),
+        ];
+        string[] withParameter =
+        [
+            .. from pattern in patterns
+               where pattern.Parameters.Count > 0
+               from value in new[] { key, file, "..%2Fepisodes%2F" + file }
+               select pattern.Parameters.Aggregate("/" + pattern.RawText!.TrimStart('/'), (route, p) => route.Replace("{" + p.Name + "}", value, StringComparison.Ordinal)),
+        ];
+        string[] missing = [.. withParameter, "/episodes/" + file, "/page/episodes/" + file, "/page/" + file];
+        string[] others = [.. patterns.Where(p => p.Parameters.Count == 0).Select(p => "/" + p.RawText!.TrimStart('/'))];
+
+        // Act
+        Dictionary<string, (HttpStatusCode Status, byte[] Body)> replies = new(StringComparer.Ordinal);
+        foreach (string route in missing.Concat(others))
+        {
+            using HttpResponseMessage response = await LanPageRig.SendAsync(host, route, cookie, HostTestConfig.ControlToken);
+            replies[route] = (response.StatusCode, await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+        }
+
+        // Assert
+        Assert.Contains(AudioRoute + key, withParameter);
+        Assert.Contains("/page", others);
+        Assert.All(missing, route => Assert.Equal(HttpStatusCode.NotFound, replies[route].Status));
+        Assert.All(replies.Values, r => Assert.Equal(-1, r.Body.AsSpan().IndexOf(episode)));
     }
 
     /// <summary>A key of the current programme gets its WAV as <c>audio/wav</c>, with range support and no content sniffing.</summary>

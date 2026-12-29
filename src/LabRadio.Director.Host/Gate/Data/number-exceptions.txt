@@ -1,0 +1,3 @@
+# Words and names that hold a numeral but no number of the headline; the reader skips each as a whole. Regular expressions.
+一時(?!間) 一本化 一連 一人前 十分(?!間) 八百屋 八百長 千秋楽 三日月 七五三 四半期 四半世紀 二階堂
+六本木 四日市 十日町 廿日市 八戸 二戸 三戸 三次市 千代 千歳 十勝 八丁堀 九十九里 五箇山 五十嵐 八十島 百十四銀行

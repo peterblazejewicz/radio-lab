@@ -23,6 +23,40 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
         records.Any(r => r.IsProgrammeLevel)
         || order?.Entries.All(e => records.Any(r => r.EntryIndex == e.Index && r.Event == AsRunEvent.Ended)) == true;
 
+    /// <summary>
+    /// Finds the last airing and the failed plays of each episode in the <c>ended</c> <c>episode</c> records of scheduled programmes; a
+    /// development run does not count. A failed play is a record with the reason that the player failed.
+    /// </summary>
+    /// <param name="records">The records of the as-run log.</param>
+    /// <param name="unnamedFeedId">The feed for which a record without a feed id counts, null for none; builds before the feed id wrote such records.</param>
+    /// <returns>One airing for each episode of each feed that played or failed.</returns>
+    public static IReadOnlyList<EpisodeAiring> EpisodeAirings(IEnumerable<AsRunEntry> records, string? unnamedFeedId) =>
+    [
+        .. Scheduled(records)
+            .Where(r => r.Event == AsRunEvent.Ended && r.Kind == EntryKind.Episode)
+            .Where(r => r.Outcome == AsRunOutcome.Played || (r.Outcome == AsRunOutcome.Failed && r.Reason == AsRunReason.PlayerFailed))
+            .SelectMany(r => r.RefIds, (r, episodeId) => (FeedId: r.FeedId ?? unnamedFeedId, EpisodeId: episodeId, Record: r))
+            .Where(r => r.FeedId is not null)
+            .GroupBy(r => (FeedId: r.FeedId!, r.EpisodeId), r => r.Record)
+            .Select(episode =>
+            {
+                AsRunEntry[] failed = [.. episode.Where(r => r.Outcome == AsRunOutcome.Failed)];
+                return new EpisodeAiring(
+                    episode.Key.FeedId,
+                    episode.Key.EpisodeId,
+                    episode.Where(r => r.Outcome == AsRunOutcome.Played).Max(r => (DateTimeOffset?)r.At),
+                    failed.Select(r => r.ProgrammeId).Distinct(StringComparer.Ordinal).Count(),
+                    failed.Max(r => (DateTimeOffset?)r.At));
+            }),
+    ];
+
+    /// <summary>Finds the feeds of which any run, a development run included, has played an episode to its end.</summary>
+    /// <param name="records">The records of the as-run log.</param>
+    /// <param name="unnamedFeedId">The feed for which a record without a feed id counts, null for none; builds before the feed id wrote such records.</param>
+    /// <returns>The feed ids.</returns>
+    public static IReadOnlySet<string> PlayedFeedIds(IEnumerable<AsRunEntry> records, string? unnamedFeedId) =>
+        Played(records, EntryKind.Episode).Select(r => r.FeedId ?? unnamedFeedId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+
     /// <summary>Gets every record, in file order.</summary>
     /// <returns>The records.</returns>
     public IReadOnlyList<AsRunEntry> Records() => JsonLines.Read<AsRunEntry>(paths.AsRun, logger);
@@ -52,13 +86,12 @@ internal sealed class AsRunReader(StateRootPaths paths, ILogger<AsRunReader> log
     public IReadOnlySet<string> AiredItemIds() =>
         Played(Scheduled(this.Records()), EntryKind.NewsItem).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>
-    /// Gets the aired episode ids: the ref ids of <c>ended</c> <c>episode</c> records with outcome <c>played</c> under scheduled
-    /// programmes; a development run's plays do not count.
-    /// </summary>
-    /// <returns>The episode ids.</returns>
-    public IReadOnlySet<string> AiredEpisodeIds() =>
-        Played(Scheduled(this.Records()), EntryKind.Episode).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
+    /// <summary>Gets the item ids that a scheduled programme played in the last hours.</summary>
+    /// <param name="now">The time now.</param>
+    /// <param name="window">The oldest age of an airing that counts.</param>
+    /// <returns>The item ids.</returns>
+    public IReadOnlySet<string> AiredItemIdsWithin(DateTimeOffset now, TimeSpan window) =>
+        Played(Scheduled(this.Records()), EntryKind.NewsItem).Where(r => now - r.At <= window).SelectMany(r => r.RefIds).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Gets the airings of each pair: the <c>ended</c> <c>pair_japanese</c> records with outcome <c>played</c>, per ref id. The English

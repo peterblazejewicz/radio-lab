@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.ServiceDefaults.Telemetry;
+using LabRadio.Tests.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using OpenTelemetry;
@@ -31,8 +32,8 @@ public sealed class ReplyMarksTests
     public async Task RunAsync_MarksSetByTheChatClient_ReachTheAgentResponseAsync(WriteSource source, bool recorded)
     {
         // Arrange
-        List<System.Diagnostics.Activity> exported = [];
-        using TracerProvider provider = Sdk.CreateTracerProviderBuilder().AddSource(AgentSourceName).AddInMemoryExporter(exported).Build();
+        SpanRecorder spans = new();
+        using TracerProvider provider = Sdk.CreateTracerProviderBuilder().AddSource(AgentSourceName).AddProcessor(spans).Build();
         using MarkingChatClient chat = new(source, recorded);
         AIAgent agent = new ChatClientAgent(chat, instructions: "Write.", name: AgentName).AsBuilder().UseLabRadioTelemetry().Build();
 
@@ -43,8 +44,7 @@ public sealed class ReplyMarksTests
         Assert.NotNull(response.AdditionalProperties);
         Assert.Equal(source, response.AdditionalProperties[OriginMark]);
         Assert.Equal(recorded, response.AdditionalProperties[RecordedMark]);
-        provider.ForceFlush();
-        Assert.Contains(exported, span => span.DisplayName.Contains(AgentName, StringComparison.Ordinal));
+        Assert.Contains(spans.Ended, span => span.DisplayName.Contains(AgentName, StringComparison.Ordinal));
     }
 
     /// <summary>A chat client that answers every request with a response that carries both marks.</summary>

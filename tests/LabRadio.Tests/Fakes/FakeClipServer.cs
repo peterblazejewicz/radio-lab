@@ -76,10 +76,11 @@ internal sealed record ClipAnswer(
 
 /// <summary>One request that reached the fake clip server.</summary>
 /// <param name="Scheme">The scheme of the listener.</param>
+/// <param name="Host">The <c>Host</c> header.</param>
 /// <param name="Path">The path and query.</param>
 /// <param name="Headers">The request headers, names in lower case.</param>
 /// <param name="Start">The fake-clock time at which it arrived.</param>
-internal sealed record ClipRequest(string Scheme, string Path, IReadOnlyDictionary<string, string> Headers, DateTimeOffset Start)
+internal sealed record ClipRequest(string Scheme, string Host, string Path, IReadOnlyDictionary<string, string> Headers, DateTimeOffset Start)
 {
     /// <summary>Gets the fake-clock time at which its answer ended; null while open or when the client gave up.</summary>
     public DateTimeOffset? End { get; set; }
@@ -241,7 +242,7 @@ internal sealed class FakeClipServer : IDisposable
     }
 
     /// <summary>Queues answers for a path, one per request; an empty queue gives the default answer.</summary>
-    /// <param name="path">The path.</param>
+    /// <param name="path">The path, for every host; or a host and a path, for that host only and before the answers of the path. The host has its port when that is not the default one of the scheme.</param>
     /// <param name="answers">The answers.</param>
     public void Script(string path, params ClipAnswer[] answers)
     {
@@ -253,9 +254,9 @@ internal sealed class FakeClipServer : IDisposable
     }
 
     /// <summary>The requests to one path.</summary>
-    /// <param name="path">The path.</param>
+    /// <param name="path">The path, on any host; or a host and a path. The host has its port when that is not the default one of the scheme.</param>
     /// <returns>The requests in arrival order.</returns>
-    public IReadOnlyList<ClipRequest> RequestsTo(string path) => [.. this._requests.Where(r => r.Path == path)];
+    public IReadOnlyList<ClipRequest> RequestsTo(string path) => [.. this._requests.Where(r => r.Path == path || r.Host + r.Path == path)];
 
     /// <summary>Waits until the given number of requests has arrived.</summary>
     /// <param name="count">The number of requests.</param>
@@ -277,9 +278,10 @@ internal sealed class FakeClipServer : IDisposable
         this._signal.Dispose();
     }
 
-    private ClipAnswer Next(string path)
+    private ClipAnswer Next(string host, string path)
     {
-        if (this._scripts.TryGetValue(path, out ConcurrentQueue<ClipAnswer>? queue) && queue.TryDequeue(out ClipAnswer? answer))
+        if ((this._scripts.TryGetValue(host + path, out ConcurrentQueue<ClipAnswer>? queue) && queue.TryDequeue(out ClipAnswer? answer))
+            || (this._scripts.TryGetValue(path, out queue) && queue.TryDequeue(out answer)))
         {
             return answer;
         }
@@ -312,10 +314,11 @@ internal sealed class FakeClipServer : IDisposable
         {
             string path = context.Request.Path + context.Request.QueryString;
             Dictionary<string, string> headers = context.Request.Headers.ToDictionary(h => h.Key.ToLowerInvariant(), h => h.Value.ToString(), StringComparer.Ordinal);
-            request = new ClipRequest(context.Request.Scheme, path, headers, this._time.GetUtcNow());
+            string host = context.Request.Host.Value ?? string.Empty;
+            request = new ClipRequest(context.Request.Scheme, host, path, headers, this._time.GetUtcNow());
             this._requests.Enqueue(request);
             this._signal.Release();
-            ClipAnswer answer = this.Next(context.Request.Path);
+            ClipAnswer answer = this.Next(host, context.Request.Path);
             if (answer.Hold is { } hold)
             {
                 await hold.WaitAsync(context.RequestAborted).ConfigureAwait(false);

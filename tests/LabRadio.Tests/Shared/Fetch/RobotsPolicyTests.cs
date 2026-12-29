@@ -68,6 +68,50 @@ public sealed class RobotsPolicyTests
         Assert.Null(decision.FailedAt);
     }
 
+    /// <summary>
+    /// On a host that serves only audio a 403 is a good read that restricts nothing: it replaces the stored read and ends the failure
+    /// period.
+    /// </summary>
+    [Fact]
+    public void Decide_ForbiddenOnAnAudioOnlyHost_CountsAsNoRestrictions()
+    {
+        // Arrange
+        FakeTimeProvider time = new(s_start);
+        RobotsCache stored = new(s_start - TimeSpan.FromDays(2), RobotsStatus.Rules, "User-agent: *\nDisallow: /\n");
+        DateTimeOffset failedAt = s_start - TimeSpan.FromHours(1);
+
+        // Act
+        RobotsDecision decision = RobotsPolicy.Decide(Reply(403, null), stored, failedAt, time.GetUtcNow(), audioOnly: true);
+
+        // Assert
+        RobotsCache expected = new(s_start, RobotsStatus.Unavailable, null);
+        Assert.Equal(RobotsReply.Unavailable, decision.Reply);
+        Assert.Equal(expected, decision.GoodRead);
+        Assert.Equal(expected, decision.InUse);
+        Assert.Null(decision.FailedAt);
+    }
+
+    /// <summary>A 403 stops a host that serves more than audio, and a 451 stops every host, one that serves only audio included.</summary>
+    /// <param name="status">The reply status.</param>
+    /// <param name="audioOnly">Whether the host serves only audio.</param>
+    [Theory]
+    [InlineData(403, false)]
+    [InlineData(451, false)]
+    [InlineData(451, true)]
+    public void Decide_RefusalThatNoAudioRuleLifts_StopsTheSource(int status, bool audioOnly)
+    {
+        // Arrange
+        FakeTimeProvider time = new(s_start);
+
+        // Act
+        RobotsDecision decision = RobotsPolicy.Decide(Reply(status, null), null, null, time.GetUtcNow(), audioOnly);
+
+        // Assert
+        Assert.Equal(RobotsReply.Stopped, decision.Reply);
+        Assert.Null(decision.InUse);
+        Assert.Null(decision.GoodRead);
+    }
+
     /// <summary>The first 429 or 503 after a good read starts the pause: the failure time is now and no request but robots.txt is allowed.</summary>
     /// <param name="status">The reply status.</param>
     [Theory]

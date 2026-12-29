@@ -18,6 +18,10 @@ public sealed class AsRunLogTests : IDisposable
     private const string ItemA = "https://news.example/articles/a";
     private const string ItemB = "https://news.example/articles/b";
     private const string ItemC = "https://news.example/articles/c";
+    private const string Episode1 = "https://podcast.example/episodes/1";
+    private const string Episode2 = "https://podcast.example/episodes/2";
+    private const string ShowA = "show-a";
+    private const string ShowB = "show-b";
     private const string AudioKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private const string ProgrammeIdField = "programme_id";
     private const string EntryIndexField = "entry_index";
@@ -256,27 +260,152 @@ public sealed class AsRunLogTests : IDisposable
     }
 
     /// <summary>
-    /// The aired episodes are the ref ids of <c>ended</c> <c>played</c> <c>episode</c> records under scheduled programmes; a development
-    /// run's record, a <c>skipped</c> or <c>failed</c> record, a <c>link</c> record and a <c>news_item</c> record are not in it.
+    /// The last airing of each episode comes from the <c>ended</c> <c>played</c> <c>episode</c> records under scheduled programmes, with
+    /// its feed id and its latest time; a development run's record, a <c>skipped</c> or <c>failed</c> record, a <c>link</c> record and a
+    /// <c>news_item</c> record give none.
     /// </summary>
     [Fact]
-    public async Task AiredEpisodeIds_MixedRecords_HoldsScheduledPlayedEpisodesOnlyAsync()
+    public async Task EpisodeAirings_MixedRecords_GivesTheLastScheduledPlayOfEachEpisodeAsync()
     {
         // Arrange
         await this.WriteLinesAsync(
-            Line("2026-12-15", "episode", "https://podcast.example/episodes/1", "played", null),
-            Line("2026-12-16", "episode", "https://podcast.example/episodes/2", "played", null),
-            Line("2026-12-16.1", "episode", "https://podcast.example/episodes/3", "played", null),
-            Line("2026-12-16", "episode", "https://podcast.example/episodes/4", "skipped", "hard_out"),
-            Line("2026-12-16", "episode", "https://podcast.example/episodes/5", "failed", "player_failed"),
+            Line("2026-12-15", "episode", Episode1, "played", null, ShowA, "2026-12-15T07:20:00+00:00"),
+            Line("2026-12-16", "episode", Episode2, "played", null, ShowA, "2026-12-16T07:20:00+00:00"),
+            Line("2026-12-16.1", "episode", "https://podcast.example/episodes/3", "played", null, ShowA),
+            Line("2026-12-16", "episode", "https://podcast.example/episodes/4", "skipped", "hard_out", ShowA),
+            Line("2026-12-16", "episode", "https://podcast.example/episodes/5", "failed", "player_failed", ShowA),
             Line("2026-12-16", "link", "https://podcast.example/episodes/6", "played", null),
-            Line("2026-12-16", "news_item", "https://podcast.example/episodes/7", "played", null));
+            Line("2026-12-16", "news_item", "https://podcast.example/episodes/7", "played", null),
+            Line("2026-12-17", "episode", Episode1, "played", null, ShowA, "2026-12-17T07:20:00+00:00"));
 
         // Act
-        IReadOnlySet<string> aired = this._reader.AiredEpisodeIds();
+        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._reader.Records(), ShowB);
 
         // Assert
-        Assert.Equal(["https://podcast.example/episodes/1", "https://podcast.example/episodes/2"], aired.Order(StringComparer.Ordinal));
+        Assert.Equal(
+            [
+                (ShowA, Episode1, new DateTimeOffset(2026, 12, 17, 7, 20, 0, TimeSpan.Zero)),
+                (ShowA, Episode2, new DateTimeOffset(2026, 12, 16, 7, 20, 0, TimeSpan.Zero)),
+            ],
+            airings.Where(a => a.LastPlayedAt is not null).Select(a => (a.FeedId, a.EpisodeId, a.LastPlayedAt!.Value)).OrderBy(a => a.EpisodeId, StringComparer.Ordinal));
+    }
+
+    /// <summary>Two feeds with the same episode id have an airing each, with its own time.</summary>
+    [Fact]
+    public async Task EpisodeAirings_EqualEpisodeIdsOfTwoFeeds_StayApartAsync()
+    {
+        // Arrange
+        await this.WriteLinesAsync(
+            Line("2026-12-15", "episode", Episode1, "played", null, ShowA, "2026-12-15T07:20:00+00:00"),
+            Line("2026-12-16", "episode", Episode1, "played", null, ShowB, "2026-12-16T07:20:00+00:00"));
+
+        // Act
+        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._reader.Records(), ShowA);
+
+        // Assert
+        Assert.Equal(
+            [
+                new EpisodeAiring(ShowA, Episode1, new DateTimeOffset(2026, 12, 15, 7, 20, 0, TimeSpan.Zero), 0, null),
+                new EpisodeAiring(ShowB, Episode1, new DateTimeOffset(2026, 12, 16, 7, 20, 0, TimeSpan.Zero), 0, null),
+            ],
+            airings.OrderBy(a => a.FeedId, StringComparer.Ordinal));
+    }
+
+    /// <summary>A record with no feed id counts for the feed that the caller names, together with the records that carry that feed id.</summary>
+    [Fact]
+    public async Task EpisodeAirings_RecordWithoutFeedId_CountsForTheNamedFeedAsync()
+    {
+        // Arrange
+        await this.WriteLinesAsync(
+            Line("2026-12-15", "episode", Episode1, "failed", "player_failed", feedId: null, "2026-12-15T07:20:00+00:00"),
+            Line("2026-12-16", "episode", Episode1, "played", null, feedId: null, "2026-12-16T07:20:00+00:00"),
+            Line("2026-12-17", "episode", Episode1, "failed", "player_failed", ShowB, "2026-12-17T07:20:00+00:00"));
+
+        // Act
+        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._reader.Records(), ShowB);
+
+        // Assert
+        Assert.Equal(
+            [new EpisodeAiring(ShowB, Episode1, new DateTimeOffset(2026, 12, 16, 7, 20, 0, TimeSpan.Zero), 2, new DateTimeOffset(2026, 12, 17, 7, 20, 0, TimeSpan.Zero))],
+            airings);
+    }
+
+    /// <summary>With no feed named for them, records with no feed id count for no feed.</summary>
+    [Fact]
+    public async Task EpisodeAirings_RecordWithoutFeedIdAndNoNamedFeed_CountsForNoFeedAsync()
+    {
+        // Arrange
+        await this.WriteLinesAsync(Line("2026-12-16", "episode", Episode1, "played", null, feedId: null, "2026-12-16T07:20:00+00:00"));
+
+        // Act
+        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._reader.Records(), unnamedFeedId: null);
+        IReadOnlySet<string> played = AsRunReader.PlayedFeedIds(this._reader.Records(), unnamedFeedId: null);
+
+        // Assert
+        Assert.Empty(airings);
+        Assert.Empty(played);
+    }
+
+    /// <summary>
+    /// The failed plays of an episode are the scheduled programmes in which it ended <c>failed</c> with <c>player_failed</c>, each counted
+    /// once, with the latest time; a development run and another reason do not count.
+    /// </summary>
+    [Fact]
+    public async Task EpisodeAirings_PlayerFailedRecords_CountsTheScheduledProgrammesAsync()
+    {
+        // Arrange
+        await this.WriteLinesAsync(
+            Line("2026-12-15", "episode", Episode1, "failed", "player_failed", ShowA, "2026-12-15T07:20:00+00:00"),
+            Line("2026-12-15", "episode", Episode1, "failed", "player_failed", ShowA, "2026-12-15T07:30:00+00:00"),
+            Line("2026-12-16", "episode", Episode1, "failed", "player_failed", ShowA, "2026-12-16T07:20:00+00:00"),
+            Line("2026-12-17.1", "episode", Episode1, "failed", "player_failed", ShowA, "2026-12-17T07:20:00+00:00"),
+            Line("2026-12-17", "episode", Episode1, "failed", "sink_unavailable", ShowA, "2026-12-17T08:20:00+00:00"),
+            Line("2026-12-17.1", "episode", Episode2, "failed", "player_failed", ShowA, "2026-12-17T07:20:00+00:00"));
+
+        // Act
+        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._reader.Records(), ShowB);
+
+        // Assert
+        Assert.Equal([new EpisodeAiring(ShowA, Episode1, null, 2, new DateTimeOffset(2026, 12, 16, 7, 20, 0, TimeSpan.Zero))], airings);
+    }
+
+    /// <summary>
+    /// The feeds that have played are those with a <c>played</c> <c>episode</c> record of any run, development runs included; a record with
+    /// no feed id counts for the feed that the caller names, and a failed or skipped play for none.
+    /// </summary>
+    [Fact]
+    public async Task PlayedFeedIds_MixedRecords_HoldsTheFeedsWithAPlayOfAnyRunAsync()
+    {
+        // Arrange
+        await this.WriteLinesAsync(
+            Line("2026-12-15", "episode", Episode1, "played", null),
+            Line("2026-12-16.1", "episode", Episode1, "played", null, ShowA),
+            Line("2026-12-16", "episode", Episode1, "failed", "player_failed", "failed-show"),
+            Line("2026-12-16", "episode", Episode2, "skipped", "hard_out", "skipped-show"),
+            Line("2026-12-16", "news_item", ItemA, "played", null, "news-feed"));
+
+        // Act
+        IReadOnlySet<string> played = AsRunReader.PlayedFeedIds(this._reader.Records(), ShowB);
+
+        // Assert
+        Assert.Equal([ShowA, ShowB], played.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>The <c>started</c> and the <c>ended</c> record of an entry with a feed id carry that feed id, as the last field.</summary>
+    [Fact]
+    public async Task RecordEntryAsync_EntryWithFeedId_WritesTheFeedIdInBothRecordsAsync()
+    {
+        // Arrange
+        RunningOrder order = Order();
+        RunningOrderEntry episode = order.Entries[2] with { Kind = EntryKind.Episode, RefIds = [Episode1], FeedId = ShowA };
+
+        // Act
+        await this._log.RecordStartedAsync(order, episode, TestContext.Current.CancellationToken);
+        await this._log.RecordEntryAsync(order, episode, AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(2, this.Lines().Length);
+        Assert.All(this.Lines(), line => Assert.EndsWith(",\"reason\":null,\"feed_id\":\"show-a\"}", line, StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -386,10 +515,10 @@ public sealed class AsRunLogTests : IDisposable
             new RunningOrderEntry(2, 2, EntryKind.NewsItem, AudioKey, 3.5, 0, 0, "Another invented brief.", "The Mainichi", [ItemB]),
         ]);
 
-    private static string Line(string programmeId, string kind, string refId, string outcome, string? reason) =>
+    private static string Line(string programmeId, string kind, string refId, string outcome, string? reason, string? feedId = null, string at = "2026-12-15T07:00:52+00:00") =>
         "{\"programme_id\":\"" + programmeId + "\",\"entry_index\":4,\"event\":\"ended\",\"kind\":\"" + kind + "\",\"ref_ids\":[\"" + refId
-        + "\"],\"scheduled_at\":\"2026-12-15T07:00:00+00:00\",\"at\":\"2026-12-15T07:00:52+00:00\",\"outcome\":\"" + outcome + "\",\"reason\":"
-        + (reason is null ? "null" : "\"" + reason + "\"") + "}";
+        + "\"],\"scheduled_at\":\"2026-12-15T07:00:00+00:00\",\"at\":\"" + at + "\",\"outcome\":\"" + outcome + "\",\"reason\":"
+        + (reason is null ? "null" : "\"" + reason + "\"") + (feedId is null ? string.Empty : ",\"feed_id\":\"" + feedId + "\"") + "}";
 
     private async Task WriteLinesAsync(params string[] lines)
     {

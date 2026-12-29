@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace LabRadio.Tests.Fakes;
 
-/// <summary>What the fake model server does with one chat request.</summary>
+/// <summary>What the fake model server does with one model call.</summary>
 internal enum ModelStepKind
 {
     /// <summary>Answers with a reply.</summary>
@@ -32,13 +32,14 @@ internal enum ModelStepKind
     Cut,
 }
 
-/// <summary>One scripted chat answer.</summary>
+/// <summary>One scripted answer of a model call.</summary>
 /// <param name="Kind">The behaviour.</param>
 /// <param name="Text">The reply text, or the whole body of a <see cref="ModelStepKind.Raw"/> step.</param>
 /// <param name="Reasoning">The <c>reasoning_content</c> of the reply, or null for none.</param>
 /// <param name="StatusCode">The HTTP status of a <see cref="ModelStepKind.Status"/> or <see cref="ModelStepKind.Raw"/> step.</param>
-/// <param name="FinishReason">The finish reason of the reply.</param>
-internal sealed record ModelStep(ModelStepKind Kind, string Text = "", string? Reasoning = null, int StatusCode = 200, string FinishReason = "stop")
+/// <param name="FinishReason">The finish reason of a chat reply.</param>
+/// <param name="StopType">The stop type of a completion reply: <c>eos</c>, <c>word</c> or <c>limit</c>.</param>
+internal sealed record ModelStep(ModelStepKind Kind, string Text = "", string? Reasoning = null, int StatusCode = 200, string FinishReason = "stop", string StopType = "eos")
 {
     /// <summary>Gets a step that closes the connection.</summary>
     public static ModelStep Abort { get; } = new(ModelStepKind.Abort);
@@ -74,13 +75,13 @@ internal sealed record ModelStep(ModelStepKind Kind, string Text = "", string? R
 internal sealed record ModelRequest(string Path, string Body, string? Authorization);
 
 /// <summary>
-/// An OpenAI-compatible model server on loopback Kestrel: <c>/v1/chat/completions</c> with scripted replies,
-/// <c>reasoning_content</c>, delays, aborts and HTTP statuses, <c>/v1/models</c> with one model, and <c>/health</c> with scripted
-/// statuses; it records every request.
+/// A model server on loopback Kestrel in the form of llama-server: the OpenAI-compatible <c>/v1/chat/completions</c> and the native
+/// <c>/completion</c>, which share one script of replies, delays, aborts and HTTP statuses, <c>/v1/models</c> with one model, and
+/// <c>/health</c> with scripted statuses; it records every request.
 /// </summary>
 internal sealed class FakeModelServer : IDisposable
 {
-    /// <summary>The reply text when the chat script is empty.</summary>
+    /// <summary>The reply text when the script is empty.</summary>
     public const string DefaultReply = "A default reply.";
 
     /// <summary>The name of the one model that the server reports.</summary>
@@ -92,7 +93,7 @@ internal sealed class FakeModelServer : IDisposable
     private readonly ConcurrentQueue<ModelRequest> _requests = new();
     private readonly ConcurrentQueue<ModelRequest> _healthRequests = new();
     private readonly ConcurrentQueue<ModelRequest> _modelListRequests = new();
-    private readonly SemaphoreSlim _chatSignal = new(0);
+    private readonly SemaphoreSlim _callSignal = new(0);
 
     private FakeModelServer(WebApplication app, Uri baseUrl)
     {
@@ -103,7 +104,7 @@ internal sealed class FakeModelServer : IDisposable
     /// <summary>Gets the base URL, with a trailing slash.</summary>
     public Uri BaseUrl { get; }
 
-    /// <summary>Gets the chat requests in arrival order.</summary>
+    /// <summary>Gets the model calls, of both routes, in arrival order.</summary>
     public IReadOnlyList<ModelRequest> Requests => [.. this._requests];
 
     /// <summary>Gets the health requests in arrival order.</summary>
@@ -128,7 +129,8 @@ internal sealed class FakeModelServer : IDisposable
         builder.Logging.ClearProviders();
         WebApplication app = builder.Build();
         FakeModelServer? server = null;
-        app.MapPost("/v1/chat/completions", (HttpContext context) => server!.ChatAsync(context));
+        app.MapPost("/v1/chat/completions", (HttpContext context) => server!.AnswerAsync(context, ChatBody));
+        app.MapPost("/completion", (HttpContext context) => server!.AnswerAsync(context, CompletionBody));
         app.MapGet("/v1/models", (HttpContext context) => server!.ModelListAsync(context));
         app.MapGet("/health", (HttpContext context) => server!.HealthAsync(context));
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -137,7 +139,7 @@ internal sealed class FakeModelServer : IDisposable
         return server;
     }
 
-    /// <summary>Queues chat behaviours, one per request; an empty queue answers <see cref="DefaultReply"/>.</summary>
+    /// <summary>Queues behaviours, one per model call; an empty queue answers <see cref="DefaultReply"/>.</summary>
     /// <param name="steps">The behaviours.</param>
     public void Script(params ModelStep[] steps)
     {
@@ -157,7 +159,7 @@ internal sealed class FakeModelServer : IDisposable
         }
     }
 
-    /// <summary>Waits until the given number of chat requests has arrived.</summary>
+    /// <summary>Waits until the given number of model calls has arrived.</summary>
     /// <param name="count">The number of requests.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the requests have arrived.</returns>
@@ -165,7 +167,7 @@ internal sealed class FakeModelServer : IDisposable
     {
         while (this._requests.Count < count)
         {
-            await this._chatSignal.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await this._callSignal.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -174,10 +176,10 @@ internal sealed class FakeModelServer : IDisposable
     {
         this._app.StopAsync().GetAwaiter().GetResult();
         this._app.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        this._chatSignal.Dispose();
+        this._callSignal.Dispose();
     }
 
-    private static string ReplyBody(ModelStep step)
+    private static string ChatBody(ModelStep step)
     {
         Dictionary<string, object?> message = new() { ["role"] = "assistant", ["content"] = step.Text };
         if (step.Reasoning is not null)
@@ -196,12 +198,26 @@ internal sealed class FakeModelServer : IDisposable
         });
     }
 
-    private async Task ChatAsync(HttpContext context)
+    private static string CompletionBody(ModelStep step) => JsonSerializer.Serialize(new Dictionary<string, object?>
+    {
+        ["index"] = 0,
+        ["content"] = step.Text,
+        ["id_slot"] = 0,
+        ["stop"] = true,
+        ["model"] = ModelName,
+        ["tokens_predicted"] = 5,
+        ["tokens_evaluated"] = 10,
+        ["truncated"] = false,
+        ["stop_type"] = step.StopType,
+        ["stopping_word"] = string.Empty,
+    });
+
+    private async Task AnswerAsync(HttpContext context, Func<ModelStep, string> replyBody)
     {
         using StreamReader reader = new(context.Request.Body);
         string body = await reader.ReadToEndAsync(context.RequestAborted).ConfigureAwait(false);
         this._requests.Enqueue(new ModelRequest(context.Request.Path, body, context.Request.Headers.Authorization.FirstOrDefault()));
-        this._chatSignal.Release();
+        this._callSignal.Release();
         if (this.Redirects(context))
         {
             return;
@@ -242,7 +258,7 @@ internal sealed class FakeModelServer : IDisposable
 
         context.Response.StatusCode = (int)HttpStatusCode.OK;
         context.Response.ContentType = "application/json";
-        await context.Response.WriteAsync(ReplyBody(step), context.RequestAborted).ConfigureAwait(false);
+        await context.Response.WriteAsync(replyBody(step), context.RequestAborted).ConfigureAwait(false);
     }
 
     private bool Redirects(HttpContext context)

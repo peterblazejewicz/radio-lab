@@ -20,8 +20,9 @@ namespace LabRadio.Tests.Support;
 /// A director host wired to a fake speech server, a writer host, fake unless a test gives one, and a fake enclosure server on a fake clock, for the workflow,
 /// executor, runner and trace tests of the programme preparation. The podcast feed's enclosure host is <c>localhost</c>; the enclosure
 /// client sends every connection to the fake enclosure server, so an enclosure URL names the host on the default HTTPS port, and the
-/// feed client sends there only its connections to the configured enclosure hosts, which read their robots.txt.
-/// The episode meter is a <see cref="FakeEpisodeMeter"/>.
+/// feed client sends there only its connections to the configured enclosure hosts of every podcast feed, which read their robots.txt.
+/// The episode meter is a <see cref="FakeEpisodeMeter"/>. The as-run log starts with a play of each lasting show in a development run,
+/// so these shows may take part in the choice of an episode.
 /// </summary>
 internal sealed class ProgrammeRig : IDisposable
 {
@@ -37,6 +38,9 @@ internal sealed class ProgrammeRig : IDisposable
     /// <summary>The enclosure host of the podcast feed.</summary>
     public const string EnclosureHost = "localhost";
 
+    /// <summary>The id of the episode of the development plays with which the as-run log starts; no store has it.</summary>
+    private const string FirstPlayedEpisodeId = EpisodeStoreSeed.EpisodeIdOrigin + "first-play";
+
     private readonly IDictionary<string, string?> _values;
     private readonly Action<WebApplicationBuilder> _configure;
     private readonly bool _ownsServers;
@@ -44,11 +48,13 @@ internal sealed class ProgrammeRig : IDisposable
     /// <summary>The preparation that <see cref="KillAtAsync"/> blocked; null without one.</summary>
     private Task? _killed;
     private readonly WriterHostRig? _writerHost;
+    private readonly FakeWriterServer? _translator;
 
     private ProgrammeRig(
         DirectorTestHost host,
         FakeSpeechServer speech,
         FakeWriterServer model,
+        FakeWriterServer? translator,
         WriterHostRig? writerHost,
         FakeClipServer enclosures,
         FakeEpisodeMeter meter,
@@ -65,6 +71,7 @@ internal sealed class ProgrammeRig : IDisposable
         this.Meter = meter;
         this.Speech = speech;
         this.Model = model;
+        this._translator = translator;
         this._writerHost = writerHost;
         this.Time = time;
     }
@@ -83,6 +90,9 @@ internal sealed class ProgrammeRig : IDisposable
 
     /// <summary>Gets the fake writer host, whose script takes the answers of its model.</summary>
     public FakeWriterServer Model { get; }
+
+    /// <summary>Gets the fake writer host that only translates, of a rig that was started with it.</summary>
+    public FakeWriterServer Translator => this._translator ?? throw new InvalidOperationException("The rig was started without a translator.");
 
     /// <summary>Gets the writer host of a rig that was started with one.</summary>
     public WriterHostRig WriterHost => this._writerHost ?? throw new InvalidOperationException("The rig was started without a writer host.");
@@ -122,6 +132,12 @@ internal sealed class ProgrammeRig : IDisposable
     public static FeedItem NipponItem(string key, string title, string lead = "A lead.") =>
         new("https://news.example/" + key, DirectorTestHost.NipponFeedId, DirectorTestHost.NipponSourceName, title, lead, Now.AddHours(-1), Now.AddMinutes(-30), "https://news.example/" + key);
 
+    /// <summary>An item of the feed of Japanese headlines, on the host of the first news feed.</summary>
+    /// <param name="key">The last segment of its id.</param>
+    /// <param name="title">The title.</param>
+    /// <returns>The item.</returns>
+    public static FeedItem JapaneseItem(string key, string title) => Item(key, title, string.Empty) with { FeedId = DirectorTestHost.JapaneseFeedId };
+
     /// <summary>Starts the servers and the host.</summary>
     /// <param name="adjust">Changes to the configuration values.</param>
     /// <param name="configure">More changes to the host builder.</param>
@@ -138,6 +154,7 @@ internal sealed class ProgrammeRig : IDisposable
     /// </param>
     /// <param name="meter">The episode meter; null for an available one that answers <see cref="FakeEpisodeMeter.DefaultMeasurement"/>.</param>
     /// <param name="writerHost">The writer host that the director calls in place of the fake one; the rig owns it.</param>
+    /// <param name="translator">Whether the feed list has the feed of Japanese headlines, with a fake writer host that only translates.</param>
     /// <returns>The rig.</returns>
     public static async Task<ProgrammeRig> StartAsync(
         Action<IDictionary<string, string?>>? adjust = null,
@@ -146,7 +163,8 @@ internal sealed class ProgrammeRig : IDisposable
         Exception? speechFault = null,
         string? enclosureClientName = FetchEtiquette.EnclosureHttpClientName,
         FakeEpisodeMeter? meter = null,
-        WriterHostRig? writerHost = null)
+        WriterHostRig? writerHost = null,
+        bool translator = false)
     {
         TrackingTimeProvider time = new(now ?? Now);
         FakeSpeechServer speech = await FakeSpeechServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
@@ -155,24 +173,24 @@ internal sealed class ProgrammeRig : IDisposable
         enclosures.EnclosurePathPrefix = EnclosurePathPrefix;
         enclosures.Robots = FakeClipServer.RobotsWithoutDelay;
         FakeEpisodeMeter episodeMeter = meter ?? new FakeEpisodeMeter();
-        string hostKeyPrefix = FeedListSettings.Key(PodcastFeedEntry, FeedListSettings.EnclosureHostsField) + ":";
+        const string HostKeyPart = ":" + FeedListSettings.EnclosureHostsField + ":";
         string firstHostKey = FeedListSettings.EnclosureHostKey(PodcastFeedEntry, 0);
-        HashSet<string> enclosureHosts = new(StringComparer.Ordinal);
-        Dictionary<string, string?> used = [];
-        DirectorTestHost host = await DirectorTestHost.StartAsync(
-            speech.BaseUrl,
-            new FakeAudioPlayer(),
-            time,
-            adjust: values =>
-            {
-                values[WriterClientSettings.BaseUrlKey] = (writerHost?.BaseUrl ?? model.BaseUrl).ToString();
-                values[firstHostKey] = EnclosureHost;
-                adjust?.Invoke(values);
-                enclosureHosts.UnionWith(values.Where(v => v.Key.StartsWith(hostKeyPrefix, StringComparison.Ordinal)).Select(v => v.Value).OfType<string>());
-                used = new(values);
-            },
-            configure: Configure).ConfigureAwait(false);
-        return new ProgrammeRig(host, speech, model, writerHost, enclosures, episodeMeter, time, used, Configure, ownsServers: true);
+        Dictionary<string, string?> values = DirectorTestHost.ValidConfig(Directory.CreateTempSubdirectory("labradio-director-").FullName, speech.BaseUrl);
+        values[WriterClientSettings.BaseUrlKey] = (writerHost?.BaseUrl ?? model.BaseUrl).ToString();
+        values[firstHostKey] = EnclosureHost;
+        FakeWriterServer? translatorServer = null;
+        if (translator)
+        {
+            translatorServer = await FakeWriterServer.StartTranslatorAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+            DirectorTestHost.AddJapaneseFeed(values, PodcastFeedEntry + 1);
+            values[WriterClientSettings.TranslatorBaseUrlKey] = translatorServer.BaseUrl.ToString();
+        }
+
+        adjust?.Invoke(values);
+        HashSet<string> enclosureHosts = values.Where(v => v.Key.Contains(HostKeyPart, StringComparison.Ordinal)).Select(v => v.Value).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        await PlayLastingShowsAsync(values, time.GetUtcNow().AddDays(-1)).ConfigureAwait(false);
+        DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, Configure).ConfigureAwait(false);
+        return new ProgrammeRig(host, speech, model, translatorServer, writerHost, enclosures, episodeMeter, time, values, Configure, ownsServers: true);
 
         void Configure(WebApplicationBuilder builder)
         {
@@ -190,6 +208,20 @@ internal sealed class ProgrammeRig : IDisposable
             }
 
             configure?.Invoke(builder);
+        }
+    }
+
+    /// <summary>Writes the play of an episode of each configured lasting show in a development run, each in a run of its own.</summary>
+    private static async Task PlayLastingShowsAsync(Dictionary<string, string?> values, DateTimeOffset at)
+    {
+        for (int index = 0; values.ContainsKey(FeedListSettings.Key(index, FeedListSettings.IdField)); index++)
+        {
+            if (values.GetValueOrDefault(FeedListSettings.Key(index, FeedListSettings.KindField)) == FeedListSettings.LastingKind)
+            {
+                string feedId = values[FeedListSettings.Key(index, FeedListSettings.IdField)]!;
+                string programmeId = ProgrammeIds.Development(ProgrammeIds.Scheduled(at), index + 1);
+                await EpisodeStoreSeed.AsRunShowAsync(values[HostSettings.StateRootKey]!, programmeId, at, feedId, FirstPlayedEpisodeId).ConfigureAwait(false);
+            }
         }
     }
 
@@ -214,7 +246,7 @@ internal sealed class ProgrammeRig : IDisposable
 
         Action<WebApplicationBuilder> both = this._configure + configure;
         DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, both).ConfigureAwait(false);
-        return new ProgrammeRig(host, this.Speech, this.Model, this._writerHost, this.Enclosures, this.Meter, time, values, both, ownsServers: false);
+        return new ProgrammeRig(host, this.Speech, this.Model, this._translator, this._writerHost, this.Enclosures, this.Meter, time, values, both, ownsServers: false);
     }
 
     /// <summary>Runs one preparation through the host's runner with the window of <see cref="Window"/> (start 07:00, hard out 22:00).</summary>
@@ -348,14 +380,15 @@ internal sealed class ProgrammeRig : IDisposable
         return Assert.IsType<ProgrammeOutcome>(Assert.Single(context.Outputs));
     }
 
-    /// <summary>An episode of the podcast feed whose enclosure is on the fake enclosure server, fetched at the fake time of now.</summary>
+    /// <summary>An episode of a podcast feed whose enclosure is on the fake enclosure server, fetched at the fake time of now.</summary>
     /// <param name="number">The episode number.</param>
     /// <param name="storedFrames">The frames of the stored file, written into the state root; null for no file.</param>
     /// <param name="feedSeconds">The length of the feed; null for none.</param>
     /// <param name="tag">The ID3 text that makes the stored file's SHA-256 distinct; null for none.</param>
+    /// <param name="show">The podcast feed, whose first enclosure host has the enclosure; null for that of the test feed list on <see cref="EnclosureHost"/>.</param>
     /// <returns>The record.</returns>
-    public EpisodeRecord Episode(int number, int? storedFrames = null, int? feedSeconds = 60, string? tag = null) =>
-        EpisodeStoreSeed.Episode(this.Host.StateRoot, number, EnclosureUrl(EnclosureHost, number + ".mp3"), this.Time.GetUtcNow(), feedSeconds, storedFrames, tag);
+    public EpisodeRecord Episode(int number, int? storedFrames = null, int? feedSeconds = 60, string? tag = null, FeedDefinition? show = null) =>
+        EpisodeStoreSeed.Episode(this.Host.StateRoot, number, EnclosureUrl(show?.EnclosureHosts[0] ?? EnclosureHost, number + ".mp3"), this.Time.GetUtcNow(), feedSeconds, storedFrames, tag, show);
 
     /// <summary>The URL of an enclosure of the fake enclosure server on the default HTTPS port of a host.</summary>
     /// <param name="host">The host.</param>
@@ -376,10 +409,11 @@ internal sealed class ProgrammeRig : IDisposable
             .HandleAsync(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []), new FakeWorkflowContext(window), TestContext.Current.CancellationToken)
             .AsTask();
 
-    /// <summary>Reads the episode store of the podcast feed.</summary>
+    /// <summary>Reads the episode store of a podcast feed.</summary>
+    /// <param name="feedId">The feed id; by default that of the test feed list.</param>
     /// <returns>The episodes in store order.</returns>
-    public async Task<IReadOnlyList<EpisodeRecord>> StoredEpisodesAsync() =>
-        await this.Services.GetRequiredService<EpisodeStore>().ReadAsync(EpisodeStoreSeed.FeedId, TestContext.Current.CancellationToken).ConfigureAwait(false)
+    public async Task<IReadOnlyList<EpisodeRecord>> StoredEpisodesAsync(string feedId = EpisodeStoreSeed.FeedId) =>
+        await this.Services.GetRequiredService<EpisodeStore>().ReadAsync(feedId, TestContext.Current.CancellationToken).ConfigureAwait(false)
         ?? throw new InvalidOperationException("The episode store is unreadable.");
 
     /// <summary>Stores items in the feed's item store.</summary>
@@ -402,6 +436,7 @@ internal sealed class ProgrammeRig : IDisposable
         if (this._ownsServers)
         {
             this.Model.Dispose();
+            this._translator?.Dispose();
             this._writerHost?.Dispose();
             this.Enclosures.Dispose();
             this.Speech.Dispose();

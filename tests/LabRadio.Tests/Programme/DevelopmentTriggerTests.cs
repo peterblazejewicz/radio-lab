@@ -5,11 +5,13 @@ using System.Net;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Programme;
@@ -26,6 +28,8 @@ public sealed class DevelopmentTriggerTests
     private const string Route = "/control/prepare";
     private const string Started = """{"outcome":"started","programme_id":"2026-12-15.1"}""";
     private const string Busy = """{"outcome":"busy"}""";
+    private const string UnknownFeed = """{"error":"unknown_feed"}""";
+    private const string NamedShow = "named-show";
     private const string OffAir = """{"outcome":"off_air"}""";
 
     /// <summary>The log line of a run that ended written: the runner has handed the programme to playout and its backstop is gone.</summary>
@@ -387,6 +391,128 @@ public sealed class DevelopmentTriggerTests
         Assert.Equal(Started, await second.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// A trigger with the id of a configured show, dated or lasting, gives that id to the run; a trigger without one gives none, so the
+    /// turn of the shows decides.
+    /// </summary>
+    /// <param name="query">The query of the request.</param>
+    /// <param name="expected">The feed id in the start message of the run.</param>
+    [Theory]
+    [InlineData("", null)]
+    [InlineData("?feed=named-show", NamedShow)]
+    [InlineData("?feed=radio-podcast-en", "radio-podcast-en")]
+    public async Task PostPrepare_NamedShow_StartsTheRunWithTheShowAsync(string query, string? expected)
+    {
+        // Arrange
+        TaskCompletionSource<PrepareProgramme> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now, configure: b => b.Services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(_ => _ =>
+        {
+            ExecutorBinding only = new StartMessageExecutor(started).BindExecutor();
+            return new WorkflowBuilder(only).WithOutputFrom(only).Build();
+        }), adjust: AddNamedShow);
+
+        // Act
+        using HttpResponseMessage response = await rig.Host.PostAsync(Route + query);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(Started, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        PrepareProgramme message = await started.Task.WaitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(("2026-12-15.1", expected), (message.ProgrammeId, message.FeedId));
+    }
+
+    /// <summary>
+    /// A run that names a show plays the stored episode of that show, and not the newer one of the show before it in the list.
+    /// </summary>
+    [Fact]
+    public async Task PostPrepare_NamedShow_PlaysItsEpisodeAsync()
+    {
+        // Arrange
+        FeedDefinition show = LastingShow();
+        using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now, adjust: AddNamedShow);
+        await rig.SeedEpisodesAsync(rig.Episode(1, storedFrames: 25, tag: "other"));
+        await EpisodeStoreSeed.WriteShowAsync(rig.Host.StateRoot, NamedShow, rig.Episode(2, storedFrames: 25, tag: "named", show: show));
+
+        // Act
+        using HttpResponseMessage response = await rig.Host.PostAsync(Route + "?feed=" + NamedShow);
+        await Eventually.HoldsAsync(() => rig.Host.Logs.Messages.Any(m => m.StartsWith(PreparationEndedLog, StringComparison.Ordinal)));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        RunningOrder? order = await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15.1", TestContext.Current.CancellationToken);
+        Assert.NotNull(order);
+        RunningOrderEntry episode = Assert.Single(order.Entries, e => e.Kind == EntryKind.Episode);
+        Assert.Equal((NamedShow, "https://podcast.example/episodes/2"), (episode.FeedId, Assert.Single(episode.RefIds)));
+    }
+
+    /// <summary>A run that names a show plays its stored episode although it aired in a scheduled programme, and its running order says so.</summary>
+    [Fact]
+    public async Task PostPrepare_NamedShowWhoseEpisodeAired_PlaysItAgainAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now, adjust: AddNamedShow);
+        await EpisodeStoreSeed.WriteShowAsync(rig.Host.StateRoot, NamedShow, rig.Episode(2, storedFrames: 25, show: LastingShow()));
+        await EpisodeStoreSeed.AsRunShowAsync(rig.Host.StateRoot, "2026-12-14", ProgrammeRig.Now.AddDays(-1), NamedShow, EpisodeStoreSeed.EpisodeId(2));
+
+        // Act
+        using HttpResponseMessage response = await rig.Host.PostAsync(Route + "?feed=" + NamedShow);
+        await Eventually.HoldsAsync(() => rig.Host.Logs.Messages.Any(m => m.StartsWith(PreparationEndedLog, StringComparison.Ordinal)));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        RunningOrder? order = await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15.1", TestContext.Current.CancellationToken);
+        Assert.NotNull(order);
+        RunningOrderEntry episode = Assert.Single(order.Entries, e => e.Kind == EntryKind.Episode);
+        Assert.Equal((NamedShow, "https://podcast.example/episodes/2", true), (episode.FeedId, Assert.Single(episode.RefIds), episode.Replay));
+        Assert.Empty(rig.Enclosures.Requests);
+    }
+
+    /// <summary>
+    /// A <c>feed</c> that is not the id of one configured show, is empty or comes twice gives 400 with an error that does not repeat it,
+    /// and starts nothing: the gate stays free, and the next run has the first sequence number.
+    /// </summary>
+    /// <param name="query">The query of the request.</param>
+    [Theory]
+    [InlineData("?feed=unknown-show")]
+    [InlineData("?feed=NAMED-SHOW")]
+    [InlineData("?feed=mainichi-en")]
+    [InlineData("?feed=")]
+    [InlineData("?feed")]
+    [InlineData("?feed=named-show&feed=named-show")]
+    public async Task PostPrepare_FeedIsNotOneShow_GivesUnknownFeedAndStartsNothingAsync(string query)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now, adjust: AddNamedShow);
+        await WaitForGateFreeAsync(rig);
+
+        // Act
+        using HttpResponseMessage response = await rig.Host.PostAsync(Route + query);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(UnknownFeed, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        using HttpResponseMessage next = await rig.Host.PostAsync(Route);
+        Assert.Equal(Started, await next.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>While the gate is held an unknown show still gives 400, and a configured one gives 409 busy.</summary>
+    [Fact]
+    public async Task PostPrepare_NamedShowWhileTheGateIsHeld_ChecksTheShowFirstAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now, adjust: AddNamedShow);
+        await rig.Services.GetRequiredService<ProgrammeGate>().TakeAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        using HttpResponseMessage unknown = await rig.Host.PostAsync(Route + "?feed=unknown-show");
+        using HttpResponseMessage known = await rig.Host.PostAsync(Route + "?feed=" + NamedShow);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, known.StatusCode);
+        Assert.Equal(Busy, await known.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
     /// <summary>Waits until the run's task has freed the programme gate (it releases it just after its last record or log line), then posts.</summary>
     private static async Task<HttpResponseMessage> PostWhenGateFreeAsync(ProgrammeRig rig)
     {
@@ -410,9 +536,15 @@ public sealed class DevelopmentTriggerTests
         });
     }
 
+    private static FeedDefinition LastingShow() => DirectorTestHost.Show(NamedShow) with { Kind = ShowKind.Lasting, MaxItemAge = null };
+
+    /// <summary>Adds the lasting show that a request names after the podcast feed of the test feed list.</summary>
+    private static void AddNamedShow(IDictionary<string, string?> values) => DirectorTestHost.AddShow(values, 3, LastingShow());
+
     /// <summary>Starts a rig with a scripted player on the rig's clock, and the scheduler when asked.</summary>
-    private static Task<ProgrammeRig> StartAsync(DateTimeOffset now, bool scheduler = false, Action<WebApplicationBuilder>? configure = null) =>
+    private static Task<ProgrammeRig> StartAsync(DateTimeOffset now, bool scheduler = false, Action<WebApplicationBuilder>? configure = null, Action<IDictionary<string, string?>>? adjust = null) =>
         ProgrammeRig.StartAsync(
+            adjust,
             configure: b =>
             {
                 b.Services.AddSingleton<IAudioPlayer>(sp => new ScriptedAudioPlayer((FakeTimeProvider)sp.GetRequiredService<TimeProvider>(), TimeSpan.FromSeconds(5)));
@@ -455,4 +587,14 @@ public sealed class DevelopmentTriggerTests
         rig.Services.GetRequiredService<AsRunReader>().RecordsOf(programmeId).Count(r => r.Outcome == AsRunOutcome.Played);
 
     private static string OrderPath(ProgrammeRig rig, string programmeId) => Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, programmeId + ".json");
+
+    /// <summary>Keeps the start message of the run and ends the run without a programme.</summary>
+    private sealed class StartMessageExecutor(TaskCompletionSource<PrepareProgramme> started) : Executor<PrepareProgramme, ProgrammeOutcome>("start-message")
+    {
+        public override ValueTask<ProgrammeOutcome> HandleAsync(PrepareProgramme message, IWorkflowContext context, CancellationToken cancellationToken = default)
+        {
+            started.TrySetResult(message);
+            return ValueTask.FromResult(ProgrammeOutcome.Skipped(message.ProgrammeId, AsRunReason.ContentOmitted));
+        }
+    }
 }

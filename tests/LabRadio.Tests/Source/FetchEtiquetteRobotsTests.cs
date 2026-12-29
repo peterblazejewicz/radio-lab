@@ -297,6 +297,26 @@ public sealed class FetchEtiquetteRobotsTests
     }
 
     /// <summary>
+    /// A robots.txt 429 with a <c>Retry-After</c> of 10 min, shorter than the feed's interval, does not bring the next fetch of a news feed
+    /// forward: it comes after the interval of 3 h less its jitter.
+    /// </summary>
+    [Fact]
+    public async Task FetchNewsFeedAsync_RobotsHoldShorterThanTheInterval_KeepsTheIntervalAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        rig.Server.Script(Robots, FeedAnswer.Status(429) with { RetryAfter = "600" });
+
+        // Act
+        FeedFetch held = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(FeedFetchKind.Disallowed, held.Kind);
+        Assert.Equal(s_start.AddMinutes(162), held.NextFetchAt);
+        Assert.Equal(s_start.AddMinutes(162), rig.Entry(await rig.StateAsync()).NextFetchAt);
+    }
+
+    /// <summary>
     /// A robots.txt 200 with a <c>Retry-After</c> of 3 h and a <c>Crawl-delay</c> of 24 h holds the feed; the attempt at the end of the
     /// hold still waits the <c>Crawl-delay</c> from the robots.txt request: one second before its end no feed request is sent.
     /// </summary>
@@ -351,7 +371,7 @@ public sealed class FetchEtiquetteRobotsTests
         Assert.Equal(FeedFetchKind.Disallowed, fetch.Kind);
         Assert.Equal(s_start.AddHours(13), fetch.NextFetchAt);
         FetchState state = await rig.StateAsync();
-        Assert.Equal(s_start.AddHours(13), state.NextFetchAt);
+        Assert.Equal(s_start.AddHours(13), rig.Entry(state).NextFetchAt);
         Assert.Equal(s_start.AddHours(3), state.RobotsFailedAt);
     }
 
@@ -376,6 +396,23 @@ public sealed class FetchEtiquetteRobotsTests
         Assert.Equal(FeedFetchKind.Disallowed, fetch.Kind);
         Assert.Equal([Robots], rig.Server.Requests.Select(r => r.Path));
         Assert.Equal(goodRead, (await rig.StateAsync()).RobotsGoodRead);
+    }
+
+    /// <summary>A read of robots.txt that fails with a 503 is followed by the <c>Crawl-delay</c> of the stored rules: the next request to the host waits 10 s.</summary>
+    [Fact]
+    public async Task FetchNewsFeedAsync_RobotsServerErrorWithStoredCrawlDelay_KeepsTheSpacingAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        await SeedAsync(rig, new RobotsCache(s_start.AddDays(-2), RobotsStatus.Rules, "User-agent: *\nCrawl-delay: 10\nAllow: /\n"), failedAt: null);
+        rig.Server.Script(Robots, FeedAnswer.Status(503));
+
+        // Act
+        await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([Robots], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal(s_start.AddSeconds(10), (await rig.StateAsync()).NextRequestAt);
     }
 
     /// <summary>A 204 with an empty body is a read with no restrictions: the feed is fetched although the stored read disallowed it.</summary>

@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Source;
 using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Hosting;
@@ -63,6 +64,9 @@ internal sealed class DirectorTestHost : IDisposable
     /// <summary>The feed id of entry 0 of the test feed list, the first news feed.</summary>
     public const string MainichiFeedId = "mainichi-en";
 
+    /// <summary>The feed id of the feed of Japanese headlines that a test adds.</summary>
+    public const string JapaneseFeedId = "mainichi-ja";
+
     /// <summary>The source name of entry 0 of the test feed list.</summary>
     public const string MainichiSourceName = "The Mainichi";
 
@@ -74,6 +78,28 @@ internal sealed class DirectorTestHost : IDisposable
 
     /// <summary>The source name of entry 1 of the test feed list.</summary>
     public const string NipponSourceName = "nippon.com";
+
+    /// <summary>
+    /// The podcast feed, entry 2 of the test feed list. Its terms date is the start of the default fake clock, so it is not after today
+    /// on any test clock.
+    /// </summary>
+    public static readonly FeedDefinition PodcastShow = new()
+    {
+        Id = EpisodeStoreSeed.FeedId,
+        Url = new Uri("https://podcast.example/feed.xml"),
+        SourceName = "Example Radio",
+        Role = FeedRole.Podcast,
+        Kind = ShowKind.Dated,
+        Gain = 0,
+        MaxItemAge = TimeSpan.FromHours(6),
+        FetchLead = TimeSpan.FromMinutes(30),
+        EnclosureHosts = ["media.example"],
+        ShowTitle = EpisodeStoreSeed.Show,
+        Publisher = "Example Publisher",
+        Credit = EpisodeStoreSeed.Credit,
+        PublisherLink = new Uri(EpisodeStoreSeed.PublisherLink),
+        TermsCheckedOn = EpisodeStoreSeed.TermsCheckedOn,
+    };
 
     /// <summary>
     /// The sink-control timeout of the test configuration: a due time that no other timer
@@ -121,6 +147,10 @@ internal sealed class DirectorTestHost : IDisposable
         values[PodcastSettings.MaxEnclosureBytesKey] = "16777216";
         values[PodcastSettings.EnclosureRedirectLimitKey] = "3";
         values[PodcastSettings.FitAllowanceKey] = "00:03:00";
+        values[PodcastSettings.MaxEpisodesPerShowKey] = "1000";
+        values[ArchiveSettings.MaxBytesKey] = "10737418240";
+        values[ArchiveSettings.StockHoursKey] = "24";
+        values[ArchiveSettings.StockDownloadsPerDayKey] = "4";
         values[WriterClientSettings.BaseUrlKey] = "http://127.0.0.1:18082/";
         values[WriterClientSettings.ItemBudgetKey] = "00:00:20";
         values[WriterClientSettings.CallTimeoutKey] = "00:00:08";
@@ -144,7 +174,7 @@ internal sealed class DirectorTestHost : IDisposable
 
     /// <summary>
     /// Adds a valid feed list on <c>example</c> hosts: the first news feed with the wire drop, the second news feed with the enabled
-    /// flag, and the podcast feed. Its terms date is the start of the default fake clock, so it is not after today on any test clock.
+    /// flag, and the podcast feed.
     /// </summary>
     private static void AddFeedList(Dictionary<string, string?> values)
     {
@@ -164,18 +194,68 @@ internal sealed class DirectorTestHost : IDisposable
         values[FeedListSettings.Key(1, FeedListSettings.IntervalField)] = "12:00:00";
         values[FeedListSettings.Key(1, FeedListSettings.WireDropField)] = "false";
         values[FeedListSettings.Key(1, FeedListSettings.EnabledField)] = "true";
-        values[FeedListSettings.Key(2, FeedListSettings.IdField)] = "radio-podcast-en";
-        values[FeedListSettings.Key(2, FeedListSettings.UrlField)] = "https://podcast.example/feed.xml";
-        values[FeedListSettings.Key(2, FeedListSettings.SourceNameField)] = "Example Radio";
-        values[FeedListSettings.Key(2, FeedListSettings.RoleField)] = FeedListSettings.PodcastRole;
-        values[FeedListSettings.Key(2, FeedListSettings.MaxItemAgeField)] = "06:00:00";
-        values[FeedListSettings.Key(2, FeedListSettings.FetchLeadField)] = "00:30:00";
-        values[FeedListSettings.EnclosureHostKey(2, 0)] = "media.example";
-        values[FeedListSettings.Key(2, FeedListSettings.ShowTitleField)] = "Example Show";
-        values[FeedListSettings.Key(2, FeedListSettings.PublisherField)] = "Example Publisher";
-        values[FeedListSettings.Key(2, FeedListSettings.CreditField)] = "Example credit line";
-        values[FeedListSettings.Key(2, FeedListSettings.PublisherLinkField)] = "https://publisher.example/show";
-        values[FeedListSettings.Key(2, FeedListSettings.TermsCheckedOnField)] = "2000-01-01";
+        AddShow(values, 2, PodcastShow);
+    }
+
+    /// <summary>
+    /// A podcast feed that is not in the test feed list, on hosts of its own and with a source name, title, publisher, credit line and
+    /// publisher link of its own; the other values are those of <see cref="PodcastShow"/>.
+    /// </summary>
+    /// <param name="id">The feed id, also a label of its host names.</param>
+    /// <returns>The feed.</returns>
+    public static FeedDefinition Show(string id) => PodcastShow with
+    {
+        Id = id,
+        Url = new Uri("https://" + id + ".example/feed.xml"),
+        SourceName = "Source of " + id,
+        EnclosureHosts = ["media." + id + ".example"],
+        ShowTitle = "Title of " + id,
+        Publisher = "Publisher of " + id,
+        Credit = "Credit line of " + id,
+        PublisherLink = new Uri("https://publisher." + id + ".example/show"),
+    };
+
+    /// <summary>Writes a podcast feed as one entry of the feed list.</summary>
+    /// <param name="values">The configuration values.</param>
+    /// <param name="index">The index of the entry; entries 0 to 2 are those of the test feed list.</param>
+    /// <param name="show">The feed.</param>
+    public static void AddShow(IDictionary<string, string?> values, int index, FeedDefinition show)
+    {
+        values[FeedListSettings.Key(index, FeedListSettings.IdField)] = show.Id;
+        values[FeedListSettings.Key(index, FeedListSettings.UrlField)] = show.Url.ToString();
+        values[FeedListSettings.Key(index, FeedListSettings.SourceNameField)] = show.SourceName;
+        values[FeedListSettings.Key(index, FeedListSettings.RoleField)] = FeedListSettings.PodcastRole;
+        values[FeedListSettings.Key(index, FeedListSettings.KindField)] = show.Kind == ShowKind.Lasting ? FeedListSettings.LastingKind : FeedListSettings.DatedKind;
+        values[FeedListSettings.Key(index, FeedListSettings.GainField)] = show.Gain?.ToString(CultureInfo.InvariantCulture);
+        values[FeedListSettings.Key(index, FeedListSettings.MaxItemAgeField)] = show.MaxItemAge?.ToString("c", CultureInfo.InvariantCulture);
+        values[FeedListSettings.Key(index, FeedListSettings.FetchLeadField)] = show.FetchLead?.ToString("c", CultureInfo.InvariantCulture);
+        for (int host = 0; host < show.EnclosureHosts.Count; host++)
+        {
+            values[FeedListSettings.EnclosureHostKey(index, host)] = show.EnclosureHosts[host];
+        }
+
+        values[FeedListSettings.Key(index, FeedListSettings.ShowTitleField)] = show.ShowTitle;
+        values[FeedListSettings.Key(index, FeedListSettings.PublisherField)] = show.Publisher;
+        values[FeedListSettings.Key(index, FeedListSettings.CreditField)] = show.Credit;
+        values[FeedListSettings.Key(index, FeedListSettings.PublisherLinkField)] = show.PublisherLink?.ToString();
+        values[FeedListSettings.Key(index, FeedListSettings.TermsCheckedOnField)] = show.TermsCheckedOn?.ToString("O", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Writes the feed of Japanese headlines, on the host of the first news feed, as one entry of the feed list, and the address of the
+    /// writer host that it needs: a closed loopback port.
+    /// </summary>
+    /// <param name="values">The configuration values.</param>
+    /// <param name="index">The index of the entry; entries 0 to 2 are those of the test feed list.</param>
+    public static void AddJapaneseFeed(IDictionary<string, string?> values, int index)
+    {
+        values[WriterClientSettings.TranslatorBaseUrlKey] = "http://127.0.0.1:18084/";
+        values[FeedListSettings.Key(index, FeedListSettings.IdField)] = JapaneseFeedId;
+        values[FeedListSettings.Key(index, FeedListSettings.UrlField)] = "https://feed.example/japanese.rss";
+        values[FeedListSettings.Key(index, FeedListSettings.SourceNameField)] = MainichiSourceName;
+        values[FeedListSettings.Key(index, FeedListSettings.RoleField)] = FeedListSettings.NewsJapaneseRole;
+        values[FeedListSettings.Key(index, FeedListSettings.MaxItemAgeField)] = "1.00:00:00";
+        values[FeedListSettings.Key(index, FeedListSettings.IntervalField)] = "04:00:00";
     }
 
     /// <summary>

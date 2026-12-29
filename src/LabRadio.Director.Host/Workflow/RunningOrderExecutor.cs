@@ -28,7 +28,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="director">The director settings: the segment limit of a phrase-index entry.</param>
 /// <param name="programme">The programme settings.</param>
 /// <param name="playout">The playout settings.</param>
-/// <param name="feeds">The feed list: the show title and publisher of the podcast link.</param>
+/// <param name="feeds">The feed list: the shows, whose title, publisher, credit, publisher link and gain the podcast unit gets.</param>
 /// <param name="time">The clock of the budget.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class RunningOrderExecutor(
@@ -52,6 +52,9 @@ internal sealed class RunningOrderExecutor(
 
     /// <summary>The sign-off.</summary>
     public const string SignOff = "This is Lab Radio. That is the end of today's programme.";
+
+    /// <summary>What the page and the display put before the text of an episode that has aired before; it is never spoken.</summary>
+    public const string RepeatMark = "Repeat: ";
 
     /// <summary>The key of the slots in the executor's private workflow state; fixed, so a rename of the class keeps saved state.</summary>
     public const string SlotsKey = "slots";
@@ -131,8 +134,9 @@ internal sealed class RunningOrderExecutor(
             IReadOnlyList<SegmentEntry> pairsUnit = pairCount > 0
                 ? await this.WithLinkAsync(PairsLink(pairCount), pairs.Entries, window.SpeechReady, linked.Token).ConfigureAwait(false)
                 : pairs.Entries;
-            IReadOnlyList<SegmentEntry> podcastUnit = podcast.Entries.Count > 0
-                ? await this.WithLinkAsync(this.PodcastLink(), podcast.Entries, window.SpeechReady, linked.Token).ConfigureAwait(false)
+            FeedDefinition? show = podcast.Entries.Count > 0 ? this.ShowOf(podcast.Entries[0]) : null;
+            IReadOnlyList<SegmentEntry> podcastUnit = show is not null
+                ? await this.WithLinkAsync(PodcastLink(show.ShowTitle!, show.Publisher!), [.. podcast.Entries.Select(e => e with { Credit = show.Credit, PublisherLink = show.PublisherLink!.OriginalString })], window.SpeechReady, linked.Token).ConfigureAwait(false)
                 : podcast.Entries;
             PhraseEntry? signOff = await this.ContinuityAsync(SignOff, window.SpeechReady, linked.Token).ConfigureAwait(false);
             if (signOff is null)
@@ -140,7 +144,7 @@ internal sealed class RunningOrderExecutor(
                 logger.LogWarning("No sign-off: it is left out of the running order.");
             }
 
-            RunningOrder order = new(window.ProgrammeId, window.StartAt, window.HardOutAt, this.Entries(ident, news.Entries, pairsUnit, podcastUnit, signOff));
+            RunningOrder order = new(window.ProgrammeId, window.StartAt, window.HardOutAt, this.Entries(ident, news.Entries, pairsUnit, podcastUnit, signOff, this._playout.PodcastGainDb + (show?.Gain ?? 0)));
             await store.WriteAsync(order, linked.Token).ConfigureAwait(false);
             return ProgrammeOutcome.Written(window.ProgrammeId);
         }
@@ -182,11 +186,20 @@ internal sealed class RunningOrderExecutor(
     internal static string PairsLink(int count) =>
         $"Now, {s_numberWords[count - 1]} {(count == 1 ? "sentence" : "sentences")} in Japanese.";
 
-    /// <summary>The podcast link from the podcast feed's show title and publisher.</summary>
-    private string PodcastLink()
+    /// <summary>
+    /// The configured show of an episode; an entry without a feed id is of the first dated show. Null when the show is not in the feed
+    /// list: the episode then keeps the credit and the publisher link of its entry and has no link.
+    /// </summary>
+    private FeedDefinition? ShowOf(SegmentEntry episode)
     {
-        FeedDefinition feed = this._feeds.Feeds.First(f => f.Role == FeedRole.Podcast);
-        return PodcastLink(feed.ShowTitle!, feed.Publisher!);
+        string? feedId = episode.FeedId ?? this._feeds.UnnamedEpisodeFeedId;
+        FeedDefinition? show = this._feeds.Feeds.FirstOrDefault(f => f.Role == FeedRole.Podcast && f.Id == feedId);
+        if (show is null)
+        {
+            logger.LogWarning("Show {FeedId} is not configured: its episode airs without a link.", episode.FeedId);
+        }
+
+        return show;
     }
 
     /// <summary>The wording of the podcast link.</summary>
@@ -247,34 +260,38 @@ internal sealed class RunningOrderExecutor(
         }
     }
 
-    private List<RunningOrderEntry> Entries(PhraseEntry ident, IReadOnlyList<SegmentEntry> news, IReadOnlyList<SegmentEntry> pairs, IReadOnlyList<SegmentEntry> podcast, PhraseEntry? signOff)
+    private List<RunningOrderEntry> Entries(PhraseEntry ident, IReadOnlyList<SegmentEntry> news, IReadOnlyList<SegmentEntry> pairs, IReadOnlyList<SegmentEntry> podcast, PhraseEntry? signOff, double episodeGainDb)
     {
-        // Unit 0 the ident; then the date line, the attribution and the first item; one unit per further item; one unit for all
-        // pairs; one unit for the podcast; the sign-off last.
-        List<(int Unit, EntryKind Kind, string AudioKey, double Seconds, string Text, string? Credit, IReadOnlyList<string> RefIds, string? PublisherLink)> rows =
-            [(0, EntryKind.Ident, ident.Id, ident.Seconds, Ident, null, [], null)];
+        // Unit 0 the ident; then the date line, the attribution and the first item; one unit per further item; one unit for the
+        // attribution of the items from Japanese and all of them; one unit for all pairs; one unit for the podcast; the sign-off last.
+        List<(int Unit, EntryKind Kind, string AudioKey, double Seconds, string Text, string? Credit, IReadOnlyList<string> RefIds, string? PublisherLink, string? FeedId, bool Replay)> rows =
+            [(0, EntryKind.Ident, ident.Id, ident.Seconds, Ident, null, [], null, null, false)];
         int unit = 0;
         bool sawItem = false;
+        bool fromJapanese = false;
         foreach (SegmentEntry entry in news)
         {
-            if (unit == 0 || (entry.Kind == EntryKind.NewsItem && sawItem))
+            // Only the items from Japanese have an attribution after an item.
+            bool secondAttribution = entry.Kind == EntryKind.Attribution && sawItem;
+            if (unit == 0 || secondAttribution || (entry.Kind == EntryKind.NewsItem && sawItem && !fromJapanese))
             {
                 unit++;
             }
 
+            fromJapanese |= secondAttribution;
             sawItem |= entry.Kind == EntryKind.NewsItem;
-            rows.Add((unit, entry.Kind, entry.AudioKey, entry.Seconds, entry.DisplayText, entry.Credit, entry.RefIds, entry.PublisherLink));
+            rows.Add((unit, entry.Kind, entry.AudioKey, entry.Seconds, entry.DisplayText, entry.Credit, entry.RefIds, entry.PublisherLink, entry.FeedId, entry.Replay));
         }
 
         foreach (IReadOnlyList<SegmentEntry> segment in new[] { pairs, podcast }.Where(s => s.Count > 0))
         {
             unit++;
-            rows.AddRange(segment.Select(e => (unit, e.Kind, e.AudioKey, e.Seconds, e.DisplayText, e.Credit, e.RefIds, e.PublisherLink)));
+            rows.AddRange(segment.Select(e => (unit, e.Kind, e.AudioKey, e.Seconds, e.DisplayText, e.Credit, e.RefIds, e.PublisherLink, e.FeedId, e.Replay)));
         }
 
         if (signOff is not null)
         {
-            rows.Add((unit + 1, EntryKind.SignOff, signOff.Id, signOff.Seconds, SignOff, null, [], null));
+            rows.Add((unit + 1, EntryKind.SignOff, signOff.Id, signOff.Seconds, SignOff, null, [], null, null, false));
         }
 
         // The pair pause between a Japanese sentence and its English one, the entry gap after any other entry, none after the last.
@@ -293,13 +310,15 @@ internal sealed class RunningOrderExecutor(
                 r.Kind switch
                 {
                     EntryKind.PairJapanese => this._playout.TatoebaGainDb,
-                    EntryKind.Episode => this._playout.PodcastGainDb,
+                    EntryKind.Episode => episodeGainDb,
                     _ => this._playout.SpeechGainDb,
                 },
                 r.Text,
                 r.Credit,
                 r.RefIds,
-                r.PublisherLink)),
+                r.PublisherLink,
+                r.FeedId,
+                r.Replay)),
         ];
     }
 }

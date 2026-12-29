@@ -1,0 +1,10 @@
+half
+twice
+dozens
+hundreds
+thousands
+millions
+billions
+trillions
+noon
+midnight

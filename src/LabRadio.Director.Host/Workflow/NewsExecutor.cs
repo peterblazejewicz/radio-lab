@@ -16,14 +16,15 @@ namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
 /// The news executor: writer, gate, then <c>speak</c> and download per item, under
-/// <c>Programme:NewsBudget</c>. It ends with exactly one <see cref="SegmentResult"/>, ready or omitted with the reason of the
-/// failure; only a cancelled run token propagates.
+/// <c>Programme:NewsBudget</c>. After the English items come those from Japanese, each from two translations and their gate, while the
+/// bulletin has room; none of them airs without an English item. It ends with exactly one <see cref="SegmentResult"/>, ready or omitted
+/// with the reason of the failure; only a cancelled run token propagates.
 /// </summary>
 /// <param name="id">The executor id.</param>
 /// <param name="resumed">Whether the run continues or replaces an interrupted one: the writer host may then answer an item from its record.</param>
 /// <param name="writer">The client of the writer agent.</param>
 /// <param name="readiness">The readiness wait of the writer.</param>
-/// <param name="gateData">The stop list and the alias table of the restatement gate, which is built for the chosen feed.</param>
+/// <param name="gateData">The data of the two gates, each of which is built for the feed of its items.</param>
 /// <param name="gateLog">The gate result log.</param>
 /// <param name="speech">The speech client.</param>
 /// <param name="downloader">The audio downloader.</param>
@@ -128,32 +129,106 @@ internal sealed class NewsExecutor(
                 return SegmentReason.ContinuityFailed;
             }
 
-            PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, text, cancellationToken).ConfigureAwait(false);
-            if (audio is null)
-            {
-                logger.LogWarning("Item {ItemId} dropped: speak or download failed.", item.ItemId);
-                continue;
-            }
-
-            SegmentEntry entry = new(EntryKind.NewsItem, audio.Id, audio.Seconds, text, item.SourceName, [item.ItemId]);
-            if (bulletin.Length(this._programme.EntryGap) + Length(entry, this._programme.EntryGap) >= BulletinLimit)
-            {
-                if (logger.IsEnabled(LogLevel.Information))
-                {
-                    logger.LogInformation("Item {ItemId} discarded: the bulletin would reach {Limit} s.", item.ItemId, BulletinLimit.TotalSeconds);
-                }
-
-                break;
-            }
-
-            bulletin.Add(entry, text);
-            if (bulletin.Items == MaxItems)
+            if (await this.RenderItemAsync(item, text, cancellationToken).ConfigureAwait(false) is { } entry && !this.TryAdd(bulletin, item, text, entry))
             {
                 break;
             }
         }
 
-        return bulletin.Items > 0 ? null : SegmentReason.AllItemsDropped;
+        if (bulletin.Items == 0)
+        {
+            return SegmentReason.AllItemsDropped;
+        }
+
+        if (!bulletin.Full)
+        {
+            await this.AddFromJapaneseAsync(selected.FromJapanese, bulletin, cancellationToken).ConfigureAwait(false);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Adds the items from Japanese after the English ones; their attribution goes in together with the first of them. Only the end of the
+    /// news budget or of the run leaves this part with an exception: any other fault ends the part, and the bulletin airs as it is.
+    /// </summary>
+    private async Task AddFromJapaneseAsync(IReadOnlyList<FeedItem> items, Bulletin bulletin, CancellationToken cancellationToken)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            FeedDefinition feed = this._feeds.Single(f => f.Role == FeedRole.NewsJapanese);
+            TranslationGate gate = new(gateData);
+            SegmentEntry? attribution = null;
+            foreach (FeedItem item in items)
+            {
+                if (await this.TranslateAsync(item, gate, bulletin.Window!.ProgrammeId, cancellationToken).ConfigureAwait(false) is not { } text)
+                {
+                    continue;
+                }
+
+                attribution ??= await this.RenderLineAsync(EntryKind.Attribution, DateLine.JapaneseAttribution(feed.SourceName), cancellationToken).ConfigureAwait(false);
+                if (attribution is null)
+                {
+                    return;
+                }
+
+                if (await this.RenderItemAsync(item, text, cancellationToken).ConfigureAwait(false) is not { } entry)
+                {
+                    continue;
+                }
+
+                SegmentEntry[] entries = bulletin.Entries.Contains(attribution) ? [entry] : [attribution, entry];
+                if (!this.TryAdd(bulletin, item, text, entries))
+                {
+                    return;
+                }
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError("Items from Japanese ended ({Failure}).", ex.GetType().Name);
+        }
+    }
+
+    /// <summary>Renders the text of an item.</summary>
+    /// <returns>The entry; null when the item is dropped.</returns>
+    private async Task<SegmentEntry?> RenderItemAsync(FeedItem item, string text, CancellationToken cancellationToken)
+    {
+        PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, text, cancellationToken).ConfigureAwait(false);
+        if (audio is null)
+        {
+            logger.LogWarning("Item {ItemId} dropped: speak or download failed.", item.ItemId);
+            return null;
+        }
+
+        return new SegmentEntry(EntryKind.NewsItem, audio.Id, audio.Seconds, text, item.SourceName, [item.ItemId]);
+    }
+
+    /// <summary>Adds the entries of an item unless the bulletin would then reach its length limit.</summary>
+    /// <returns>True while the bulletin takes a further item.</returns>
+    private bool TryAdd(Bulletin bulletin, FeedItem item, string text, params SegmentEntry[] entries)
+    {
+        TimeSpan gap = this._programme.EntryGap;
+        if (entries.Aggregate(bulletin.Length(gap), (sum, e) => sum + Length(e, gap)) >= BulletinLimit)
+        {
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation("Item {ItemId} discarded: the bulletin would reach {Limit} s.", item.ItemId, BulletinLimit.TotalSeconds);
+            }
+
+            bulletin.Full = true;
+            return false;
+        }
+
+        bulletin.Entries.AddRange(entries);
+        bulletin.Texts.Add(text);
+        bulletin.Full = bulletin.Items == MaxItems;
+        return !bulletin.Full;
     }
 
     private async Task<string?> WriteAsync(FeedItem item, RestatementGate gate, string programmeId, CancellationToken cancellationToken)
@@ -168,18 +243,34 @@ internal sealed class NewsExecutor(
         // The host stamps the item id; the gate's only source text is the title.
         Brief brief = new(item.ItemId, text);
         GateCheck check = gate.Check(brief, [item.Title]);
-        await gateLog.AppendAsync(check.ToResult(programmeId, item.FeedId, time.GetUtcNow()), cancellationToken).ConfigureAwait(false);
-        if (check.Verdict == GateVerdict.Drop)
-        {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.LogInformation("Item {ItemId} dropped by the gate: rule {Rule}.", item.ItemId, check.Rule);
-            }
+        await this.RecordAsync(check, item, programmeId, cancellationToken).ConfigureAwait(false);
+        return check.Verdict == GateVerdict.Drop ? null : brief.Text;
+    }
 
+    /// <summary>Asks for the two translations of a headline and lets the gate choose.</summary>
+    /// <returns>The chosen text; null when the item is dropped.</returns>
+    private async Task<string?> TranslateAsync(FeedItem item, TranslationGate gate, string programmeId, CancellationToken cancellationToken)
+    {
+        TranslationCallResult translated = await writer.TranslateAsync(item.ItemId, item.Title, resumed, cancellationToken).ConfigureAwait(false);
+        if (translated is not { First: { } first, Second: { } second })
+        {
+            logger.LogWarning("Item {ItemId} dropped: writer error {Error}.", item.ItemId, translated.Failure);
             return null;
         }
 
-        return brief.Text;
+        (string? text, GateCheck check) = gate.Choose(item.ItemId, item.Title, first, second);
+        await this.RecordAsync(check, item, programmeId, cancellationToken).ConfigureAwait(false);
+        return text;
+    }
+
+    /// <summary>Appends the row of a gate check and logs a drop.</summary>
+    private async Task RecordAsync(GateCheck check, FeedItem item, string programmeId, CancellationToken cancellationToken)
+    {
+        await gateLog.AppendAsync(check.ToResult(programmeId, item.FeedId, time.GetUtcNow()), cancellationToken).ConfigureAwait(false);
+        if (check.Verdict == GateVerdict.Drop && logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("Item {ItemId} dropped by the gate: rule {Rule}.", item.ItemId, check.Rule);
+        }
     }
 
     private async Task<bool> RenderContinuityAsync(Bulletin bulletin, CancellationToken cancellationToken)
@@ -191,18 +282,30 @@ internal sealed class NewsExecutor(
         ];
         foreach ((EntryKind kind, string text) in lines)
         {
-            PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, text, cancellationToken).ConfigureAwait(false);
-            if (audio is null)
+            if (await this.RenderLineAsync(kind, text, cancellationToken).ConfigureAwait(false) is not { } entry)
             {
-                logger.LogWarning("Continuity line {Kind} could not be rendered.", kind);
                 return false;
             }
 
-            await phrases.UpdateAsync(text, audio.Id, audio.Seconds, cancellationToken).ConfigureAwait(false);
-            bulletin.Entries.Add(new SegmentEntry(kind, audio.Id, audio.Seconds, text, null, []));
+            bulletin.Entries.Add(entry);
         }
 
         return true;
+    }
+
+    /// <summary>Renders a continuity line and puts it into the phrase index.</summary>
+    /// <returns>The entry; null when the line could not be rendered.</returns>
+    private async Task<SegmentEntry?> RenderLineAsync(EntryKind kind, string text, CancellationToken cancellationToken)
+    {
+        PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, text, cancellationToken).ConfigureAwait(false);
+        if (audio is null)
+        {
+            logger.LogWarning("Continuity line {Kind} could not be rendered.", kind);
+            return null;
+        }
+
+        await phrases.UpdateAsync(text, audio.Id, audio.Seconds, cancellationToken).ConfigureAwait(false);
+        return new SegmentEntry(kind, audio.Id, audio.Seconds, text, null, []);
     }
 
     private async Task<SegmentResult> ReadyAsync(Bulletin bulletin, CancellationToken cancellationToken)
@@ -253,11 +356,8 @@ internal sealed class NewsExecutor(
 
         public int Items => this.Texts.Count;
 
-        public void Add(SegmentEntry entry, string text)
-        {
-            this.Entries.Add(entry);
-            this.Texts.Add(text);
-        }
+        /// <summary>Whether the bulletin takes no further item, by number or by length.</summary>
+        public bool Full { get; set; }
 
         public TimeSpan Length(TimeSpan gap) => this.Entries.Aggregate(TimeSpan.Zero, (sum, e) => sum + NewsExecutor.Length(e, gap));
     }

@@ -17,8 +17,14 @@ namespace LabRadio.Director.Host.Writer;
 /// <param name="Failure">The typed error code or the failure kind when there is no text; never a message, an address or a text.</param>
 internal sealed record WriterCallResult(string? Text, string? Failure);
 
+/// <summary>The outcome of the two translations of one headline.</summary>
+/// <param name="First">The text of the translator, which can be empty; null on a failure.</param>
+/// <param name="Second">The text of the writer host, empty when it was not asked because the first one is blank; null on a failure.</param>
+/// <param name="Failure">The typed error code or the failure kind when a text is missing; never a message, an address or a text.</param>
+internal sealed record TranslationCallResult(string? First, string? Second, string? Failure);
+
 /// <summary>
-/// Calls the writer agent over A2A: one retry after <c>Writer:RetryDelay</c> when the writer host or its model server gave no answer;
+/// Calls the writer agent over A2A, in the writer host and, for a Japanese headline, also in the translator: one retry after <c>Writer:RetryDelay</c> when the writer host or its model server gave no answer;
 /// the call timeout, the retry delay and the item budget run on the time provider.
 /// </summary>
 internal sealed class WriterClient
@@ -26,9 +32,13 @@ internal sealed class WriterClient
     /// <summary>The name of the HTTP client of the calls and the health checks; it carries the token and has no timeout of its own.</summary>
     public const string HttpClientName = "writer";
 
+    /// <summary>The failure of two translations by one model, which cannot check each other.</summary>
+    private const string SameModelFile = "same_model_file";
+
     private const int Attempts = 2;
 
-    private readonly AIAgent _agent;
+    private readonly AIAgent _writer;
+    private readonly AIAgent? _translator;
     private readonly WriterClientSettings _settings;
     private readonly TimeProvider _time;
     private readonly ILogger<WriterClient> _logger;
@@ -44,9 +54,11 @@ internal sealed class WriterClient
         this._time = time;
         this._logger = logger;
 
+        this._writer = AgentAt(this._settings.BaseUrl);
+        this._translator = this._settings.TranslatorBaseUrl is { } translator ? AgentAt(translator) : null;
+
         // No card fetch: the interface URL comes from configuration.
-        A2AAgent a2a = new(new A2AHttpJsonClient(new Uri(this._settings.BaseUrl, WriteEnvelope.AgentPath), http));
-        this._agent = a2a.WithCallTelemetry();
+        AIAgent AgentAt(Uri baseUrl) => new A2AAgent(new A2AHttpJsonClient(new Uri(baseUrl, WriteEnvelope.AgentPath), http)).WithCallTelemetry();
     }
 
     /// <summary>Asks the writer agent for the text of one item.</summary>
@@ -57,7 +69,47 @@ internal sealed class WriterClient
     /// <returns>The outcome; every fault of the call but the caller's cancellation is a result, not an exception.</returns>
     public async Task<WriterCallResult> WriteAsync(string itemId, string title, bool resumed, CancellationToken cancellationToken)
     {
-        string key = AgentCalls.NewKey(WriteEnvelope.WriteOp, title);
+        (WriteResult? result, string? failure) = await this.AskAsync(this._writer, WriteEnvelope.WriteOp, itemId, title, resumed, cancellationToken).ConfigureAwait(false);
+        return new WriterCallResult(result?.Text, failure);
+    }
+
+    /// <summary>
+    /// Asks the translator for the English text of a Japanese headline and then the writer host, one call at a time, each within the limits
+    /// of <see cref="WriteAsync"/>. The writer host is not asked when the translator gave no text, because the headline needs both.
+    /// </summary>
+    /// <param name="itemId">The item id, for the log only.</param>
+    /// <param name="title">The headline.</param>
+    /// <param name="resumed">Whether the run takes up an interrupted preparation: a recorded reply may then answer the first call too.</param>
+    /// <param name="cancellationToken">The caller's token; its cancellation propagates and is not retried.</param>
+    /// <returns>The outcome; every fault of a call but the caller's cancellation is a result, not an exception.</returns>
+    public async Task<TranslationCallResult> TranslateAsync(string itemId, string title, bool resumed, CancellationToken cancellationToken)
+    {
+        // A headline comes only from the feed that needs the address of the translator, so the agent is there.
+        (WriteResult? first, string? failure) = await this.AskAsync(this._translator!, WriteEnvelope.TranslateOp, itemId, title, resumed, cancellationToken).ConfigureAwait(false);
+        if (first is null)
+        {
+            return new TranslationCallResult(null, null, failure);
+        }
+
+        if (string.IsNullOrWhiteSpace(first.Text))
+        {
+            return new TranslationCallResult(first.Text, string.Empty, null);
+        }
+
+        (WriteResult? second, failure) = await this.AskAsync(this._writer, WriteEnvelope.TranslateOp, itemId, title, resumed, cancellationToken).ConfigureAwait(false);
+        if (second?.ModelFile == first.ModelFile)
+        {
+            failure = SameModelFile;
+        }
+
+        return failure is null ? new TranslationCallResult(first.Text, second!.Text, null) : new TranslationCallResult(null, null, failure);
+    }
+
+    /// <summary>Asks one agent for the text of one title, with the one retry, within the item budget.</summary>
+    /// <returns>The result, or the failure when there is none.</returns>
+    private async Task<(WriteResult? Result, string? Failure)> AskAsync(AIAgent agent, string op, string itemId, string title, bool resumed, CancellationToken cancellationToken)
+    {
+        string key = AgentCalls.NewKey(op, title);
         using CancellationTokenSource itemBudget = new(this._settings.ItemBudget, this._time);
         using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, itemBudget.Token);
         for (int attempt = 1; ; attempt++)
@@ -77,7 +129,7 @@ internal sealed class WriterClient
                 }
 
                 // The reply to the first call can be lost after the writer host recorded it, so the retry may be answered from the record.
-                WriteEnvelope? reply = await this.CallAsync(WriteEnvelope.Request(key, title, allowRecorded: resumed || attempt > 1), bounded.Token).ConfigureAwait(false);
+                WriteEnvelope? reply = await this.CallAsync(agent, WriteEnvelope.Request(op, key, title, allowRecorded: resumed || attempt > 1), bounded.Token).ConfigureAwait(false);
                 if (reply?.Result is { } result)
                 {
                     if (this._logger.IsEnabled(LogLevel.Information))
@@ -91,7 +143,7 @@ internal sealed class WriterClient
                             result.Recorded);
                     }
 
-                    return new WriterCallResult(result.Text, null);
+                    return (result, null);
                 }
 
                 failure = reply?.Error is { } error ? RecordJson.NameOf(error.Code) : AgentCalls.InvalidReply;
@@ -104,7 +156,7 @@ internal sealed class WriterClient
             catch (OperationCanceledException ex) when (itemBudget.IsCancellationRequested)
             {
                 this._logger.LogWarning("Writer call for item {ItemId} ended at {Key}.", itemId, WriterClientSettings.ItemBudgetKey);
-                return new WriterCallResult(null, ex.GetType().Name);
+                return (null, ex.GetType().Name);
             }
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
             {
@@ -124,14 +176,14 @@ internal sealed class WriterClient
             this._logger.LogWarning("Writer call attempt {Attempt} for item {ItemId} failed ({Failure}).", attempt, itemId, failure);
             if (!noAnswer || attempt == Attempts)
             {
-                return new WriterCallResult(null, failure);
+                return (null, failure);
             }
         }
     }
 
     /// <summary>Sends one call, which ends at the call timeout.</summary>
-    /// <returns>The reply; null when it is not a valid one or answers another key.</returns>
-    private async Task<WriteEnvelope?> CallAsync(WriteEnvelope request, CancellationToken cancellationToken)
+    /// <returns>The reply; null when it is not a valid one or answers another key or operation.</returns>
+    private async Task<WriteEnvelope?> CallAsync(AIAgent agent, WriteEnvelope request, CancellationToken cancellationToken)
     {
         ChatMessage message = new(ChatRole.User, WriteEnvelopeCodec.Serialize(request));
         AgentRunOptions options = new()
@@ -145,8 +197,12 @@ internal sealed class WriterClient
 
         using CancellationTokenSource callTimeout = new(this._settings.CallTimeout, this._time);
         using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, callTimeout.Token);
-        AgentSession session = await this._agent.CreateSessionAsync(bounded.Token).ConfigureAwait(false);
-        AgentResponse response = await this._agent.RunAsync(message, session, options, bounded.Token).ConfigureAwait(false);
-        return WriteEnvelopeCodec.TryParseReply(response.Text, out WriteEnvelope? reply) && reply.IdempotencyKey == request.IdempotencyKey ? reply : null;
+        AgentSession session = await agent.CreateSessionAsync(bounded.Token).ConfigureAwait(false);
+        AgentResponse response = await agent.RunAsync(message, session, options, bounded.Token).ConfigureAwait(false);
+        return WriteEnvelopeCodec.TryParseReply(response.Text, out WriteEnvelope? reply) && reply.IdempotencyKey == request.IdempotencyKey && Answers(reply, request.Op) ? reply : null;
     }
+
+    /// <summary>Whether a reply is under the operation of the request; a host that does not have the operation says so under <c>write</c>.</summary>
+    private static bool Answers(WriteEnvelope reply, string op) =>
+        reply.Op == op || reply is { Op: WriteEnvelope.WriteOp, Error.Code: WriteErrorCode.UnsupportedOp };
 }

@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| Version | 1.2.0 |
-| Date | 2026-12-13 |
-| Status | Parked. Not input to the v1 specification |
+| Version | 1.3.1 |
+| Date | 2026-12-29 |
+| Status | Parked. Not input to a specification |
 | Decisions | [lab-radio.md](lab-radio.md) |
 | Research | [lab-radio-research.md](../research/lab-radio-research.md) |
 
-This document keeps the ideas, decisions and tests that v1 does not build. They were decided or researched before review round 3 (2026-12-13), which moved them here from `lab-radio.md` 1.2.0. Each needs a fresh decision before it enters a milestone; the budget for v1 does not cover any of them.
+This document keeps the ideas, decisions and tests that v1 does not build. They were decided or researched before review round 3 (2026-12-13), which moved them here from `lab-radio.md` 1.2.0. Each needs a fresh decision before it enters a milestone; no budget covers any of them. More podcasts, an episode archive and a non-stop broadcast left this document on 2026-12-27: they are M9 and M10 of [lab-radio.md](lab-radio.md) (section 3.7).
 
 ## 1. Later milestones
 
@@ -30,7 +30,7 @@ The old milestone names (M6–M9 of `lab-radio.md` 1.2.0) are kept as names, not
 | Pair matching by embeddings | A small embedding model ranks pairs by closeness between their English and the bulletin; vectors built at import; candidates `bge-small-en-v1.5` (MIT) and `all-MiniLM-L6-v2` (Apache-2.0) through a hand-written ONNX `IEmbeddingGenerator` (research §5.8) | Unchecked option: llama-server's OpenAI-compatible embeddings endpoint through an existing Microsoft.Extensions.AI generator. Expect few gains over keyword overlap: the vocabulary gap stays |
 | Pronunciation name table | A lab-written name table (name → IPA) overrides the G2P for known names, with a miss log; grows by commit only. The override is not a lookup: sherpa-onnx has no inline phoneme syntax, so the merge needs word segmentation and alignment with the G2P output; its specification must state that algorithm | First after-v1 item if K3 counts fewer than 16 of 20 Japanese names as recognisable |
 | Measured levels | Measure integrated loudness and true peak once per file (FFmpeg `ebur128` as a child process, GPL build: separate process only); one constant gain per entry toward −18 LUFS (Tatoeba clips are already normalised once at import, to −16 LUFS; this item sets one target for all files), true peak at or below −1 dBTP; files never change; level the LAN page too | K7 (levels without modification): 20 pair clips, 5 bulletins, 3 episodes; every applied gain equals min(target gain, peak headroom); every entry at or below −1 dBTP; 3 of 3 episode file hashes unchanged |
-| More podcasts | Let's Talk in Japanese! (N5 and N4 episodes; anchor.fm and Spotify terms), Japanese Podcast – Easy Everyday News, Nihongo con Teppei, NHKラジオニュース. Excluded: News in Easy Japanese (Lingopie), no evidence of a human voice | Each needs its terms check before it airs |
+| Podcasts that M9 cannot take yet | Let's Talk in Japanese! and the other shows on anchor.fm (the terms are to be read by hand; robots.txt redirects off the host), Nihongo con Teppei for beginners (audio over HTTP only), Real Gaijin (served as `binary/octet-stream`), the shows on Podbean (EASY JAPANESE PODCAST, Kinboshi Sumo, theTokyoBill: its terms bar offline readers and collections, so they need permission), Yuru gengogaku radio (the certificate of its website is for another host name, research §4.4), NHKラジオニュース (podcast terms not read), Japan Eats! (the robots.txt of its audio host does not allow the episodes, research §4.4). Excluded: News in Easy Japanese (Lingopie), no evidence of a human voice | Each needs its show check (lab-radio.md section 9.2) and a change of the rule that stops it |
 | Pointer feeds | BBC Asia filtered to Japan and Japan Forward as titles with credit on the LAN page, routed by `AddSwitch` on `terms_class` (v1 until 2026-12-13) | Cut in review round 4; `AddSwitch` in v1 routes the news `SegmentResult` by status (round 5) |
 | Room-speaker replay | A replay on the room speaker with its own `replay_id`, inside the on-air hours, not counted for the cooldown (v1 until 2026-12-13) | Cut in review round 4 |
 | Browser replay of past programmes | The LAN page plays the stored files of past programmes (speech and Tatoeba only, never the podcast), not on the as-run log (v1 M4 until 2026-12-13) | Cut in review round 8; v1 plays the current programme only |

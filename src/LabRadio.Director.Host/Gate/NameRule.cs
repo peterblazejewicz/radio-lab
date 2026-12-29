@@ -32,7 +32,13 @@ internal sealed class NameRule
     /// <summary>Whether a part is a name candidate: capitalised and not on the stop list.</summary>
     /// <param name="part">The part.</param>
     /// <returns>True for a candidate.</returns>
-    public bool IsCandidate(WordPart part) => part.Capitalised && !this._data.StopWords.Contains(part.Form);
+    public bool IsCandidate(WordPart part) => IsCandidate(this._data, part);
+
+    /// <summary>Whether a part is a name candidate, for a check that has no source name: capitalised and not on the stop list.</summary>
+    /// <param name="data">The stop list.</param>
+    /// <param name="part">The part.</param>
+    /// <returns>True for a candidate.</returns>
+    public static bool IsCandidate(GateData data, WordPart part) => part.Capitalised && !data.StopWords.Contains(part.Form);
 
     /// <summary>Returns the first output part that fails, or null.</summary>
     /// <param name="output">The parts of the brief text.</param>
@@ -65,7 +71,10 @@ internal sealed class NameRule
     }
 
     /// <summary>Whether the parts hold the form as a run whose first part is capitalised (so the pronoun "us" is not "US").</summary>
-    private static bool ContainsRun(IReadOnlyList<WordPart> parts, IReadOnlyList<WordPart> form)
+    /// <param name="parts">The parts of a text.</param>
+    /// <param name="form">The parts of the form.</param>
+    /// <returns>True when the form is there.</returns>
+    internal static bool ContainsRun(IReadOnlyList<WordPart> parts, IReadOnlyList<WordPart> form)
     {
         for (int i = 0; i + form.Count <= parts.Count; i++)
         {

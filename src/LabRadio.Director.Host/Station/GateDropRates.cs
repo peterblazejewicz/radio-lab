@@ -11,7 +11,9 @@ namespace LabRadio.Director.Host.Station;
 /// <param name="Name">Drops by the name rule.</param>
 /// <param name="Overlap">Drops by the overlap rule.</param>
 /// <param name="Empty">Drops by the empty rule.</param>
-internal sealed record RuleDrops(int Number, int Name, int Overlap, int Empty);
+/// <param name="JapaneseText">Drops of a translation with a Japanese character.</param>
+/// <param name="Institution">Drops of a translation by the institution rule.</param>
+internal sealed record RuleDrops(int Number, int Name, int Overlap, int Empty, int JapaneseText, int Institution);
 
 /// <summary>The gate rows of one feed in the window.</summary>
 /// <param name="FeedId">The feed.</param>
@@ -55,7 +57,13 @@ internal sealed class GateDropRates(GateResultLog log, TimeProvider time)
                 .Select(g => new FeedDrops(
                     g.Key,
                     g.Count(),
-                    new RuleDrops(Drops(g, GateRule.Number), Drops(g, GateRule.Name), Drops(g, GateRule.Overlap), Drops(g, GateRule.Empty)))),
+                    new RuleDrops(
+                        Drops(g, GateRule.Number),
+                        Drops(g, GateRule.Name),
+                        Drops(g, GateRule.Overlap),
+                        Drops(g, GateRule.Empty),
+                        Drops(g, GateRule.JapaneseText),
+                        Drops(g, GateRule.Institution)))),
         ];
         return new GateDrops(WindowDays, skipped, feeds);
     }

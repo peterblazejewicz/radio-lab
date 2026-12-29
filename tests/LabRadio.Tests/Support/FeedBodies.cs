@@ -3,10 +3,12 @@
 
 using System.Globalization;
 using System.Text;
+using System.Xml.Linq;
+using LabRadio.Contracts;
 
 namespace LabRadio.Tests.Support;
 
-/// <summary>Small invented RSS 1.0 and RSS 2.0 bodies with a chosen <c>ttl</c> and <c>syn</c> period, for the etiquette and reader tests.</summary>
+/// <summary>Small invented RSS 1.0 and RSS 2.0 bodies with a chosen <c>ttl</c> and <c>syn</c> period, for the etiquette and reader tests, and podcast bodies of chosen episodes.</summary>
 internal static class FeedBodies
 {
     /// <summary>The <c>item_id</c> of the one item of every body.</summary>
@@ -40,6 +42,30 @@ internal static class FeedBodies
             + $"<link>{ItemId}</link><guid>{ItemId}</guid><description>A short invented lead.</description>"
             + "<pubDate>Tue, 15 Dec 2026 05:00:00 GMT</pubDate></item>"
             + "</channel></rss>";
+
+    /// <summary>
+    /// An RSS 2.0 podcast feed with one item per episode, in the given order: id, title, enclosure and, when the record has them, the
+    /// publication time, the length and the stated size.
+    /// </summary>
+    /// <param name="episodes">The episodes.</param>
+    /// <returns>The body text.</returns>
+    public static string Podcast(params EpisodeRecord[] episodes)
+    {
+        XNamespace itunes = "http://www.itunes.com/dtds/podcast-1.0.dtd";
+        return new XElement(
+            "rss",
+            new XAttribute("version", "2.0"),
+            new XElement(
+                "channel",
+                new XElement("title", "Example"),
+                episodes.Select(e => new XElement(
+                    "item",
+                    new XElement("title", e.Title),
+                    new XElement("guid", e.EpisodeId),
+                    e.PublishedAt is { } published ? new XElement("pubDate", published.ToString("R", CultureInfo.InvariantCulture)) : null,
+                    new XElement("enclosure", new XAttribute("url", e.EnclosureUrl), new XAttribute("type", "audio/mpeg"), e.FeedBytes is { } bytes ? new XAttribute("length", bytes) : null),
+                    e.FeedSeconds is { } seconds ? new XElement(itunes + "duration", seconds) : null)))).ToString();
+    }
 
     /// <summary>A valid feed of exactly <paramref name="bytes"/> UTF-8 bytes, padded with an XML comment.</summary>
     /// <param name="bytes">The size; at least the size of <see cref="Rdf"/> plus 7.</param>

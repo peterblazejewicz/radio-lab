@@ -585,6 +585,26 @@ public sealed class ClipFetchPolicyTests
     }
 
     /// <summary>
+    /// A 403 for the first robots.txt read ends the run with exit 69 and no clip request: the clip host gets no exception for a host
+    /// that serves only audio.
+    /// </summary>
+    [Fact]
+    public async Task Run_RobotsForbiddenOnTheFirstRead_StopsWithNoClipRequestAsync()
+    {
+        // Arrange
+        using ImportRig rig = await ImportRig.StartAsync();
+        rig.Server.Script(Robots, ClipAnswer.Status(403));
+
+        // Act
+        ImportResult result = await rig.RunAsync();
+
+        // Assert
+        Assert.Equal(StoppedExitCode, result.ExitCode);
+        Assert.Equal([Robots], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal("http_403", Assert.Single(result.Events("run_ended")).GetProperty("stop_reason").GetString());
+    }
+
+    /// <summary>
     /// A robots.txt 503 or transport error ends the run with exit 75, requests nothing more and stores a backoff of twice the
     /// crawl delay; only the 503 stores the time of the first failure.
     /// </summary>

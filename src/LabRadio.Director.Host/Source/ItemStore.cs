@@ -49,7 +49,7 @@ internal sealed class ItemStore(StateRootPaths paths, IOptions<FeedSettings> fee
         try
         {
             List<FeedItem> stored = [.. await this.ReadAsync(feedId, cancellationToken).ConfigureAwait(false)];
-            TimeSpan maxItemAge = feeds.Value.Feeds.Single(f => f.Id == feedId).MaxItemAge;
+            TimeSpan maxItemAge = feeds.Value.Feeds.Single(f => f.Id == feedId).MaxItemAge!.Value;
             DateTimeOffset oldest = time.GetUtcNow() - feed.Value.JoinWindow - maxItemAge - LastGoodBulletinStore.MaxAge - programme.Value.PreparationLead;
             HashSet<string> listed = [.. items.Select(i => i.ItemId)];
             stored.RemoveAll(i => i.FetchedAt < oldest && !listed.Contains(i.ItemId));

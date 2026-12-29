@@ -9,6 +9,8 @@ namespace LabRadio.Tests.Contracts;
 /// <summary>Tests for the write envelope codec and the health body of the writer host.</summary>
 public sealed class WriteEnvelopeCodecTests
 {
+    private const string WriteOp = "write";
+    private const string TranslateOp = "translate";
     private const string Key = "write:1";
     private const string KeyField = "idempotency_key";
     private const string EnvelopeField = "envelope";
@@ -23,53 +25,58 @@ public sealed class WriteEnvelopeCodecTests
     private const string ResultJson = "{\"text\":\"An invented text.\",\"prompt_sha256\":\"" + Hash + "\",\"model_file\":\"writer.gguf\",\"source\":\"model\",\"recorded\":true}";
     private const string ErrorJson = "{\"code\":\"model_timeout\",\"message\":\"The model server did not answer in time.\"}";
 
-    /// <summary>The agent name, the routes, the operation, the version and the title limit have their contract values.</summary>
+    private static readonly string[] s_bothOps = [WriteOp, TranslateOp];
+
+    /// <summary>The agent name, the routes, the operations, the version and the title limit have their contract values.</summary>
     [Fact]
     public void Constants_Contract_HaveTheWireValues()
     {
         // Arrange & Act
-        (string Name, string Path, string Health, string Op, int Version, int Limit) actual =
-            (WriteEnvelope.AgentName, WriteEnvelope.AgentPath, WriterHealthReply.Route, WriteEnvelope.WriteOp, WriteEnvelope.CurrentVersion, WritePayload.MaxTitleLength);
+        (string Name, string Path, string Health, string Write, string Translate, int Version, int Limit) actual =
+            (WriteEnvelope.AgentName, WriteEnvelope.AgentPath, WriterHealthReply.Route, WriteEnvelope.WriteOp, WriteEnvelope.TranslateOp, WriteEnvelope.CurrentVersion, WritePayload.MaxTitleLength);
 
         // Assert
-        Assert.Equal(("labradio.writer", "/writer", "/health", "write", 1, 1000), actual);
+        Assert.Equal(("labradio.writer", "/writer", "/health", "write", "translate", 1, 1000), actual);
     }
 
     /// <summary>A request is written in the exact wire form and reads back equal.</summary>
     [Theory]
-    [InlineData(false, RequestJson)]
-    [InlineData(true, "{\"op\":\"write\",\"version\":1,\"idempotency_key\":\"write:1\",\"payload\":{\"title\":\"An invented title\",\"allow_recorded\":true}}")]
-    public void Request_RoundTrips_HasTheWireForm(bool allowRecorded, string expected)
+    [InlineData(WriteOp, false, RequestJson)]
+    [InlineData(TranslateOp, false, "{\"op\":\"translate\",\"version\":1,\"idempotency_key\":\"write:1\",\"payload\":{\"title\":\"An invented title\",\"allow_recorded\":false}}")]
+    [InlineData(WriteOp, true, "{\"op\":\"write\",\"version\":1,\"idempotency_key\":\"write:1\",\"payload\":{\"title\":\"An invented title\",\"allow_recorded\":true}}")]
+    public void Request_RoundTrips_HasTheWireForm(string op, bool allowRecorded, string expected)
     {
         // Arrange
-        WriteEnvelope request = WriteEnvelope.Request(Key, Title, allowRecorded);
+        WriteEnvelope request = WriteEnvelope.Request(op, Key, Title, allowRecorded);
 
         // Act
         string json = WriteEnvelopeCodec.Serialize(request);
 
         // Assert
         Assert.Equal(expected, json);
-        Assert.True(WriteEnvelopeCodec.TryParseRequest(json, out WriteEnvelope? parsed, out WriteEnvelope? error));
+        Assert.True(WriteEnvelopeCodec.TryParseRequest(json, s_bothOps, out WriteEnvelope? parsed, out WriteEnvelope? error));
         Assert.Equal(request, parsed);
         Assert.Null(error);
     }
 
     /// <summary>A success reply is written in the exact wire form and reads back equal; its text can be empty.</summary>
     [Theory]
-    [InlineData("An invented text.", WriteSource.Model, true, "\"source\":\"model\",\"recorded\":true")]
-    [InlineData("An invented text.", WriteSource.Model, false, "\"source\":\"model\",\"recorded\":false")]
-    [InlineData("", WriteSource.Corpus, true, "\"source\":\"corpus\",\"recorded\":true")]
-    public void Success_RoundTrips_HasTheWireForm(string text, WriteSource source, bool recorded, string expectedEnd)
+    [InlineData(WriteOp, "An invented text.", WriteSource.Model, true, "\"source\":\"model\",\"recorded\":true")]
+    [InlineData(WriteOp, "An invented text.", WriteSource.Model, false, "\"source\":\"model\",\"recorded\":false")]
+    [InlineData(WriteOp, "", WriteSource.Corpus, true, "\"source\":\"corpus\",\"recorded\":true")]
+    [InlineData(TranslateOp, "An invented text.", WriteSource.Model, true, "\"source\":\"model\",\"recorded\":true")]
+    [InlineData(TranslateOp, "", WriteSource.Model, true, "\"source\":\"model\",\"recorded\":true")]
+    public void Success_RoundTrips_HasTheWireForm(string op, string text, WriteSource source, bool recorded, string expectedEnd)
     {
         // Arrange
-        WriteEnvelope reply = WriteEnvelope.Success(Key, new WriteResult(text, Hash, "writer.gguf", source, recorded));
+        WriteEnvelope reply = WriteEnvelope.Success(op, Key, new WriteResult(text, Hash, "writer.gguf", source, recorded));
 
         // Act
         string json = WriteEnvelopeCodec.Serialize(reply);
 
         // Assert
         Assert.Equal(
-            "{\"op\":\"write\",\"version\":1,\"idempotency_key\":\"write:1\",\"result\":{\"text\":\"" + text + "\",\"prompt_sha256\":\"" + Hash + "\",\"model_file\":\"writer.gguf\"," + expectedEnd + "}}",
+            "{\"op\":\"" + op + "\",\"version\":1,\"idempotency_key\":\"write:1\",\"result\":{\"text\":\"" + text + "\",\"prompt_sha256\":\"" + Hash + "\",\"model_file\":\"writer.gguf\"," + expectedEnd + "}}",
             json);
         Assert.True(WriteEnvelopeCodec.TryParseReply(json, out WriteEnvelope? parsed));
         Assert.Equal(reply, parsed);
@@ -89,7 +96,7 @@ public sealed class WriteEnvelopeCodecTests
     public void Failure_EachCode_HasItsNameAndMessage(WriteErrorCode code, string name, string message)
     {
         // Arrange
-        WriteEnvelope reply = WriteEnvelope.Failure(Key, code);
+        WriteEnvelope reply = WriteEnvelope.Failure(WriteOp, Key, code);
 
         // Act
         string json = WriteEnvelopeCodec.Serialize(reply);
@@ -116,7 +123,7 @@ public sealed class WriteEnvelopeCodecTests
     public void Failure_NullKeyAndDetail_WritesBoth()
     {
         // Arrange
-        WriteEnvelope reply = WriteEnvelope.Failure(null, WriteErrorCode.InvalidEnvelope, KeyField);
+        WriteEnvelope reply = WriteEnvelope.Failure(WriteOp, null, WriteErrorCode.InvalidEnvelope, KeyField);
 
         // Act
         string json = WriteEnvelopeCodec.Serialize(reply);
@@ -135,7 +142,7 @@ public sealed class WriteEnvelopeCodecTests
         const string Json = "{\"op\":\"write\",\"version\":1,\"idempotency_key\":\"write:1\",\"extra\":[1],\"payload\":{\"title\":\"An invented title\",\"allow_recorded\":true,\"more\":{}}}";
 
         // Act
-        bool accepted = WriteEnvelopeCodec.TryParseRequest(Json, out WriteEnvelope? parsed, out _);
+        bool accepted = WriteEnvelopeCodec.TryParseRequest(Json, s_bothOps, out WriteEnvelope? parsed, out _);
 
         // Assert
         Assert.True(accepted);
@@ -169,13 +176,54 @@ public sealed class WriteEnvelopeCodecTests
     public void TryParseRequest_InvalidRequest_ReportsTheFirstFailedCheck(string json, WriteErrorCode code, string? detail, string? echoedKey)
     {
         // Arrange & Act
-        bool accepted = WriteEnvelopeCodec.TryParseRequest(json, out WriteEnvelope? request, out WriteEnvelope? error);
+        bool accepted = WriteEnvelopeCodec.TryParseRequest(json, s_bothOps, out WriteEnvelope? request, out WriteEnvelope? error);
 
         // Assert
         Assert.False(accepted);
         Assert.Null(request);
-        Assert.Equal(WriteEnvelope.Failure(echoedKey, code, detail), error);
+        Assert.Equal(WriteEnvelope.Failure(WriteOp, echoedKey, code, detail), error);
         Assert.Equal(("write", 1), (error!.Op, error.Version));
+    }
+
+    /// <summary>An operation that the agent does not have is refused under <c>write</c>, the operation that every version of the agent and its callers know.</summary>
+    [Theory]
+    [InlineData(WriteOp, TranslateOp)]
+    [InlineData(TranslateOp, WriteOp)]
+    public void TryParseRequest_OpOfAnotherAgent_IsRefusedUnderWrite(string supportedOp, string sentOp)
+    {
+        // Arrange
+        string json = RequestJson.Replace("\"op\":\"write\"", "\"op\":\"" + sentOp + "\"", StringComparison.Ordinal);
+
+        // Act
+        bool accepted = WriteEnvelopeCodec.TryParseRequest(json, [supportedOp], out WriteEnvelope? request, out WriteEnvelope? error);
+
+        // Assert
+        Assert.False(accepted);
+        Assert.Null(request);
+        Assert.Equal(
+            "{\"op\":\"write\",\"version\":1,\"idempotency_key\":\"write:1\",\"error\":{\"code\":\"unsupported_op\",\"message\":\"The operation is not supported.\",\"detail\":\"" + sentOp + "\"}}",
+            WriteEnvelopeCodec.Serialize(error!));
+    }
+
+    /// <summary>Every other refusal of a <c>translate</c> request repeats its operation.</summary>
+    [Theory]
+    [InlineData("{\"op\":\"translate\"}", WriteErrorCode.InvalidEnvelope, VersionField, null)]
+    [InlineData("{\"op\":\"translate\",\"version\":1}", WriteErrorCode.InvalidEnvelope, KeyField, null)]
+    [InlineData("{\"op\":\"translate\",\"version\":2,\"idempotency_key\":\"write:1\"}", WriteErrorCode.UnsupportedVersion, "2", Key)]
+    [InlineData("{\"op\":\"translate\",\"version\":1,\"idempotency_key\":\"bad key\"}", WriteErrorCode.InvalidEnvelope, KeyField, null)]
+    [InlineData("{\"op\":\"translate\",\"version\":1,\"idempotency_key\":\"write:1\"}", WriteErrorCode.InvalidEnvelope, PayloadField, Key)]
+    [InlineData("{\"op\":\"translate\",\"version\":1,\"idempotency_key\":\"write:1\",\"payload\":{}}", WriteErrorCode.InvalidEnvelope, TitleField, Key)]
+    [InlineData("{\"op\":\"translate\",\"version\":1,\"idempotency_key\":\"write:1\",\"payload\":{\"title\":\"a\"}}", WriteErrorCode.InvalidEnvelope, AllowRecordedField, Key)]
+    [InlineData("{\"op\":\"translate\",\"version\":1,\"idempotency_key\":\"write:1\",\"payload\":{\"title\":\"\",\"allow_recorded\":true}}", WriteErrorCode.InvalidTitle, null, Key)]
+    public void TryParseRequest_InvalidTranslateRequest_RepeatsTheOperation(string json, WriteErrorCode code, string? detail, string? echoedKey)
+    {
+        // Arrange & Act
+        bool accepted = WriteEnvelopeCodec.TryParseRequest(json, s_bothOps, out _, out WriteEnvelope? error);
+
+        // Assert
+        Assert.False(accepted);
+        Assert.Equal(WriteEnvelope.Failure(TranslateOp, echoedKey, code, detail), error);
+        Assert.Equal("translate", error!.Op);
     }
 
     /// <summary>A key has 1 to 128 characters of the allowed set; another key is refused and not echoed.</summary>
@@ -193,12 +241,12 @@ public sealed class WriteEnvelopeCodecTests
         string json = JsonSerializer.Serialize(new { op = "write", version = 1, idempotency_key = key, payload = new { title = Title, allow_recorded = false } });
 
         // Act
-        bool accepted = WriteEnvelopeCodec.TryParseRequest(json, out WriteEnvelope? request, out WriteEnvelope? error);
+        bool accepted = WriteEnvelopeCodec.TryParseRequest(json, s_bothOps, out WriteEnvelope? request, out WriteEnvelope? error);
 
         // Assert
         Assert.Equal(valid, accepted);
         Assert.Equal(valid ? key : null, request?.IdempotencyKey);
-        Assert.Equal(valid ? null : WriteEnvelope.Failure(null, WriteErrorCode.InvalidEnvelope, KeyField), error);
+        Assert.Equal(valid ? null : WriteEnvelope.Failure(WriteOp, null, WriteErrorCode.InvalidEnvelope, KeyField), error);
     }
 
     /// <summary>A title that is empty, only white space or longer than 1000 UTF-16 code units is refused; one of 1000 is accepted.</summary>
@@ -213,15 +261,15 @@ public sealed class WriteEnvelopeCodecTests
     {
         // Arrange
         string title = string.Concat(Enumerable.Repeat(part, count));
-        string json = WriteEnvelopeCodec.Serialize(WriteEnvelope.Request(Key, title, allowRecorded: false));
+        string json = WriteEnvelopeCodec.Serialize(WriteEnvelope.Request(WriteOp, Key, title, allowRecorded: false));
 
         // Act
-        bool accepted = WriteEnvelopeCodec.TryParseRequest(json, out WriteEnvelope? request, out WriteEnvelope? error);
+        bool accepted = WriteEnvelopeCodec.TryParseRequest(json, s_bothOps, out WriteEnvelope? request, out WriteEnvelope? error);
 
         // Assert
         Assert.Equal(valid, accepted);
         Assert.Equal(valid ? title : null, request?.Payload?.Title);
-        Assert.Equal(valid ? null : WriteEnvelope.Failure(Key, WriteErrorCode.InvalidTitle), error);
+        Assert.Equal(valid ? null : WriteEnvelope.Failure(WriteOp, Key, WriteErrorCode.InvalidTitle), error);
     }
 
     /// <summary>A lone surrogate, escaped or not, in a value or a name, gives a typed error and no exception.</summary>
@@ -233,11 +281,11 @@ public sealed class WriteEnvelopeCodecTests
     public void TryParseRequest_LoneSurrogate_ReturnsInvalidEnvelope(string json, string field, string? echoedKey)
     {
         // Arrange & Act
-        bool accepted = WriteEnvelopeCodec.TryParseRequest(json, out _, out WriteEnvelope? error);
+        bool accepted = WriteEnvelopeCodec.TryParseRequest(json, s_bothOps, out _, out WriteEnvelope? error);
 
         // Assert
         Assert.False(accepted);
-        Assert.Equal(WriteEnvelope.Failure(echoedKey, WriteErrorCode.InvalidEnvelope, field), error);
+        Assert.Equal(WriteEnvelope.Failure(WriteOp, echoedKey, WriteErrorCode.InvalidEnvelope, field), error);
     }
 
     /// <summary>A lone surrogate in the JSON text itself, which no UTF-8 body can hold, gives a refusal and no exception.</summary>
@@ -249,16 +297,16 @@ public sealed class WriteEnvelopeCodecTests
         string reply = Reply("\"result\":" + ResultJson.Replace("An invented text.", "a \ud800 b", StringComparison.Ordinal));
 
         // Act
-        bool requestAccepted = WriteEnvelopeCodec.TryParseRequest(request, out _, out WriteEnvelope? error);
+        bool requestAccepted = WriteEnvelopeCodec.TryParseRequest(request, s_bothOps, out _, out WriteEnvelope? error);
         bool replyAccepted = WriteEnvelopeCodec.TryParseReply(reply, out _);
 
         // Assert
         Assert.False(requestAccepted);
-        Assert.Equal(WriteEnvelope.Failure(null, WriteErrorCode.InvalidEnvelope, EnvelopeField), error);
+        Assert.Equal(WriteEnvelope.Failure(WriteOp, null, WriteErrorCode.InvalidEnvelope, EnvelopeField), error);
         Assert.False(replyAccepted);
     }
 
-    /// <summary>A reply needs the operation, the version, a valid or null key and exactly one of result and error.</summary>
+    /// <summary>A reply needs one of the two operations, the version, a valid or null key and exactly one of result and error.</summary>
     [Theory]
     [InlineData("{\"op\":\"write\",\"version\":1,\"idempotency_key\":\"write:1\",\"result\":" + ResultJson + "}", true)]
     [InlineData("{\"op\":\"write\",\"version\":1,\"idempotency_key\":\"write:1\",\"error\":" + ErrorJson + "}", true)]
@@ -266,6 +314,8 @@ public sealed class WriteEnvelopeCodecTests
     [InlineData("{\"op\":\"write\",\"version\":1,\"idempotency_key\":\"write:1\",\"extra\":1,\"result\":" + ResultJson + "}", true)]
     [InlineData("{\"op\":\"write\",\"version\":1,\"idempotency_key\":\"write:1\"}", false)]
     [InlineData("{\"op\":\"write\",\"version\":1,\"idempotency_key\":\"write:1\",\"result\":" + ResultJson + ",\"error\":" + ErrorJson + "}", false)]
+    [InlineData("{\"op\":\"translate\",\"version\":1,\"idempotency_key\":\"write:1\",\"result\":" + ResultJson + "}", true)]
+    [InlineData("{\"op\":\"translate\",\"version\":1,\"idempotency_key\":\"write:1\",\"error\":" + ErrorJson + "}", true)]
     [InlineData("{\"op\":\"speak\",\"version\":1,\"idempotency_key\":\"write:1\",\"result\":" + ResultJson + "}", false)]
     [InlineData("{\"op\":\"write\",\"version\":2,\"idempotency_key\":\"write:1\",\"result\":" + ResultJson + "}", false)]
     [InlineData("{\"op\":\"write\",\"version\":1,\"idempotency_key\":\"bad key\",\"result\":" + ResultJson + "}", false)]

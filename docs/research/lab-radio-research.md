@@ -1,17 +1,17 @@
 # Lab radio: research synthesis
 | | |
 |---|---|
-| Version | 1.6.4 |
-| Date | 2026-12-27 |
-| Status | Research synthesis, evidence for the idea document. Milestone numbers in this document are those of the day each finding was made; the current plan is in `lab-radio.md` 2.9.0 |
-| Changelog | 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
+| Version | 1.7.4 |
+| Date | 2026-12-29 |
+| Status | Research synthesis, evidence for the idea document. Milestone numbers in this document are those of the day each finding was made; the current plan is in `lab-radio.md` section 8 |
+| Changelog | 1.7.4 (2026-12-29): Japan Eats! fails its show check, robots.txt of its audio host (§4.4). 1.7.3 (2026-12-28): the digital terms of The Mainichi read by hand, private use allowed (§8.1); structured output against the model server (§9.11). 1.7.2 (2026-12-28): four more show checks (§4.4), terms of the show sites and of the Japanese feed of The Mainichi (§8.1, §8.3). 1.7.1 (2026-12-28): the first four show checks (§4.4). 1.7.0 (2026-12-27): shows for the content expansion (§4.4), MAF facts for overlapping runs, structured output and evaluation (§9.11). 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
 | Idea | [lab-radio.md](../ideas/lab-radio.md); parked: [after-v1.md](../ideas/after-v1.md) |
 
 This document holds the evidence behind the idea document. It replaces the earlier research reports, their adversarial reviews, and the evidence parts of the earlier Japan-sources idea document. It records findings only. It does not rank the findings and it gives no scores.
 
 Short names used below:
 
-- The current milestones are M0–M8 of `lab-radio.md` section 8 (M8 a stretch). Findings written earlier use the numbers of their day (M0–M7 before 2026-12-12, M0–M9 from 2026-12-12 to review round 3); milestone names are the reliable key.
+- The current milestones are M0–M10 of `lab-radio.md` section 8 (M10 not built). Findings written earlier use the numbers of their day (M0–M7 before 2026-12-12, M0–M9 from 2026-12-12 to review round 3); milestone names are the reliable key.
 - G2P is grapheme-to-phoneme conversion. RTF is real-time factor (lower is faster). PDL1.0 is the Japanese Public Data License 1.0 (公共データ利用規約 第1.0版). SRT is the SubRip subtitle format. ASR is speech recognition.
 - E4B and E2B are the Gemma 4 E4B and E2B models.
 
@@ -214,6 +214,56 @@ Corrected: an earlier report gave cues of "3–5 s". The measured median is abou
 Corrected: "6,332 Japanese sentences have audio" is true but overstates what can be used. Only 1,309 recordings carry a reuse licence.
 
 **Implication for the design:** no feed gives Japan news at N5–N4 in a human voice with text. Synced text from podcasts means machine transcripts with cue-level times. Tatoeba's 1,309 licensed recordings are the only human-voiced, exactly aligned source with a human English side.
+
+### 4.4 Shows for a non-stop broadcast (2026-12-26)
+
+One request per feed, then a HEAD request for its newest MP3, hop by hop, each after the robots.txt of its host. Hours are the sum of `itunes:duration`; sizes in MB (10^6 bytes) are those of the newest episode. (Read) A human voice is confirmed only for the shows under "Show checks" below. The terms of the hosts are in §8.3.
+
+**The audio passes the fetch rules**
+
+| Show | Feed | MP3 episodes | Hours | Median min | Feed MB | Episode MB |
+|---|---|---|---|---|---|---|
+| Japanese with Teppei and Noriko (learner) | `https://teppeinorikojapanese.com/feed/podcast/` | 652 | not stated | not stated | 0.5 | 62.9 |
+| Kanami Sensei, JLPT N5 (learner) | `https://feeds.transistor.fm/kanami-sensei-nihongo-jlpt-n5` | 7 | 1.1 | 10.8 | 0.05 | 15.6 |
+| Kanami Sensei, before N5 (learner) | `https://feeds.transistor.fm/kanami-sensei-nihongo-beginners` | 7 | 1.1 | 10.4 | 0.05 | 15.6 |
+| EASY JAPANESE PODCAST (learner, mostly N3) | `https://feed.podbean.com/easyjapanese/feed.xml` | 999 | 173.6 | 10.0 | 8.3 | 24.6 |
+| Aozora Bunko readings (Japanese) | `https://api.robotstart.jp/api/v1/feeds/36800492/get-feeds/podcast` | 202 | 18.2 | 4.1 | 0.4 | 2.7 |
+| Japan Eats! (English) | `https://rss.art19.com/japan-eats` | 398 | 330.4 | 50.0 | 2.2 | not stated |
+| Sumo Kaboom (English) | `https://feeds.fireside.fm/sumokaboom/rss` | 327 | 242.1 | 43.2 | 2.1 | 73.6 |
+| Kinboshi Sumo (English) | `https://feed.podbean.com/kinboshisumo/feed.xml` | 88 | 59.5 | 39.7 | 0.3 | 31.8 |
+| New Books in Japanese Studies (English) | `https://feeds.simplecast.com/mGaZ_JzH` | 537 | 498.6 | 54.8 | 5.5 | 48.8 |
+| theTokyoBill (English) | `https://feed.podbean.com/thetokyobill/feed.xml` | 20 | 2.5 | 7.2 | 0.06 | 6.3 |
+| Investing in Japan (English) | `https://feeds.transistor.fm/investing-in-japan-podcast` | 25 | 14.5 | 35.0 | 0.2 | 33.5 |
+| Risu Japan (English) | `https://feeds.transistor.fm/risu-japan` | 10 | 9.7 | 62.1 | 0.1 | 91.6 |
+
+- The eleven shows that state a length give 1,351 hours together; without the three on Podbean, which is left out (§8.3), 8 shows give 1,116 hours.
+- Japan Eats! failed later: "Show checks", 2026-12-29.
+- Not used (2026-12-27): Yuru gengogaku radio (`https://api.robotstart.jp/api/v1/feeds/35d00481/get-feeds/podcast`, 500 episodes, 398.1 h). The website that its feed names sends a certificate for another host name, so its terms cannot be read over a trusted connection. Its feed and audio, on other hosts, passed the fetch rules; check again when the website is repaired.
+- Three more shows passed and are not in the table: Koelab podcast (its newest episode is a business diary), Life in Japan (mostly in French) and Pure Life Podcast (travel in general).
+- Podbean served three shows from three numbered hosts (`s395`, `s410` and `s422.podbean.com`), so a list of exact hosts does not hold.
+- Podbean and Transistor each carry two or more of these shows on one feed host.
+
+**Show checks** (the rule is in `lab-radio.md` §9.2)
+
+| Show | Terms read | File checked | Audio hosts, redirects included | Heard | Result |
+|---|---|---|---|---|---|
+| Japanese with Teppei and Noriko | 2026-12-27 | 2026-12-27 | `teppeinorikojapanese.com` | 2026-12-28, 3 of 3 | Pass |
+| Kanami Sensei, JLPT N5 | 2026-12-27 | 2026-12-27 | `media.transistor.fm`, `audio.transistor.fm` | 2026-12-28, 3 of 3 | Pass |
+| Japan Eats! | 2026-12-27 | 2026-12-27 | `rss.art19.com`, `content.production.cdn.art19.com` (seen 2026-12-28) | 2026-12-28, 3 of 3 | Fail, 2026-12-29: the robots.txt of the second host has `Disallow: /episodes` for every agent but those of two companies |
+| Sumo Kaboom | 2026-12-27 | 2026-12-27 | `aphid.fireside.fm`, `cdn.fireside.fm` | 2026-12-28, 3 of 3 | Pass |
+| New Books in Japanese Studies | 2026-12-27 | 2026-12-28 | `injector.simplecastaudio.com` | 2026-12-28, 3 of 3 | Pass |
+| Kanami Sensei, before N5 | 2026-12-27 | 2026-12-28 | `media.transistor.fm`, `audio.transistor.fm` | 2026-12-28, 3 of 3 | Pass |
+| Miku Real Japanese | 2026-12-28 | 2026-12-28 | `www.buzzsprout.com`, `audio.buzzsprout.com` (403 for robots.txt) | 2026-12-28, 3 of 3 | Pass |
+| Risu Japan | 2026-12-28 | 2026-12-28 | `media.transistor.fm`, `audio.transistor.fm` | 2026-12-28, 3 of 3 | Pass |
+| Investing in Japan | 2026-12-28 | 2026-12-28 | `media.transistor.fm`, `audio.transistor.fm` | not heard | Left out for its terms (§8.3) |
+
+Heard: one minute each of the newest, a middle and the oldest episode; counted when the voice is human and the language is the stated one. Six of the seven shows that pass state 840.3 hours together; Japanese with Teppei and Noriko states none. The feed of Miku Real Japanese is `https://rss.buzzsprout.com/1739827.rss` (231 episodes, 87.7 h).
+
+**The audio host answers 403 for robots.txt:** Japanese with Shun (61.6 h), Oyasumi Japanese with Shun (25.2 h) and Miku Real Japanese (87.7 h), all learner Japanese; Krewe of Japan (150.0 h), Sightseeing Japan (193.0 h), Hakkeyoi (58.8 h), Disability News Japan (31.4 h); also ALEX kowai hanashi, RTI Japanese and Hafu Voices. Their audio was not requested on 2026-12-26; Miku Real Japanese passed its show check later.
+
+**Other:** Nihongo con Teppei for beginners has 1,633 MP3 episodes over HTTP only. Real Gaijin arrives as `binary/octet-stream`. The audio host of Abroad in Japan (402.4 h) bars AI agents by name and allows `*`; the audio was not requested. The robots.txt of anchor.fm redirects off the host.
+
+**Implication for the design:** learner Japanese is the scarce kind; most hours are English. The feeds and episodes are larger than the start values of M3.
 
 ## 5. Japanese TTS and readings
 
@@ -441,6 +491,7 @@ Corrected: "All 38 LibriVox Japanese books are Japanese originals" is wrong by o
 | Jiji | "Any use of this content without the prior permission of the copyright holder is prohibited." AI development or training is named as an example. | The blanket clause applies, not the AI clause. |
 | NHK | NHK ONE terms 第8条 (revised 2026-10-01): the AI clause needs both an AI-development purpose **and** circumvention of technical measures (robots.txt, login). The general clause bans 「転載、複写、複製…改変…その他一切の二次利用」 except what copyright law allows. Also bans bypassing access control and analysing the mechanism. RSS page: 「個人の方の利用のためのみ」, no redistribution. Silent on scripts and scheduled fetching. | The AI clause does not cover it. Private rewriting is a copyright-law question. A script that gets an EASY token has no permission. |
 | Mainichi | RSS: "Use of our RSS service for commercial purposes is prohibited." Copyright: prohibited "for all purposes other than personal or non-commercial". | The only Japanese publisher that states personal use in these words. |
+| Mainichi, Japanese content (read 2026-12-28: https://www.mainichi.co.jp/database/copyright.html, https://www.mainichi.co.jp/database/usage_guide.html) | Private copies are allowed, public transmission is not. Also without need of permission: no change or summary that alters the sense of the article (「記事の趣旨を変えるような内容の改変や要約はできません」), and the source is always named. The bar on AI training data stands in the paid clipping contract for organisations. | No clause on AI use, translation, RSS or automated access. The terms of the digital service (https://mainichi.jp/info/kiyaku/digital/), read by hand 2026-12-28: private use is allowed. No agent read them (robots.txt bars agents), so no wording is quoted here. **Decided 2026-12-28:** the radio uses the feed for private listening only; the accepted error rate of the translation is said in the spoken phrase and in the documents. |
 | nippon.com | No reproduction without approval "unless as otherwise provided for in the relevant laws of Japan (e.g. fair use, or printing a copy for personal use)". No automated-access clause. | Depends on the law. |
 | Japan Forward | Licence "solely … for your personal, noncommercial use"; bans automated data mining. | Depends on the clause. |
 | Asahi | RSS: no modifying the feed, no reposting text alone, no redistribution by program, no commercial use. AJW: no use beyond "private use allowed by the Copyright Law". | — |
@@ -463,6 +514,21 @@ Corrected: "All 38 LibriVox Japanese books are Japanese originals" is wrong by o
 - No feed carries a `podcast:license` tag. Most say "All rights reserved". Personal listening is the normal use (Inferred). Creator pages state no terms.
 - Spotify User Guidelines forbid automated collection and "otherwise ingesting Spotify Content into a machine learning or AI model". The SRTs sit on Spotify's CDN and the feeds on `anchor.fm`. Whether this binds a feed reader with no Spotify account is unclear (Inferred). The plain words cover "send SRT cues to a local LLM".
 - Keeping podcast mp3s, SRTs and their translations on lab storage is a private copy (Inferred). They belong to a personal-only licence class and must stay out of any shared repository.
+
+**Hosts of the candidate shows (2026-12-27).** (Read, except where marked)
+
+| Host | Terms | Clause | Result |
+|---|---|---|---|
+| Transistor | https://transistor.fm/terms | Bars "any automated process to extract, harvest or scrape" content from its application; listeners and feeds not named | Accepted |
+| Fireside | https://fireside.fm/terms (2021-02-04) | Bars robots and other automatic devices that access or copy its site and content; listeners not named | Accepted |
+| Simplecast | https://www.simplecast.com/terms-conditions/ (2026-02-09) | Bars automated means that download or extract; accepted by account holders; listeners not named (about a third read word for word, the rest as a summary) | Accepted |
+| ART19 | https://art19.com/aup | Leaves the use of a feed to the terms of its owner; bars crawling that disrupts a system | Accepted |
+| Buzzsprout | https://www.buzzsprout.com/tos | No clause on scraping, feeds or private copies | Accepted |
+| Acast | https://acast.com/en/legal | No terms for listeners; the creator terms, which bar robots on the platform, bind podcasters (read in part) | Accepted |
+| Podbean | https://www.podbean.com/podbean-general-TOU (effective 2027-01-01), https://www.podbean.com/podbean-aup (2026-03-18) | Binds listeners; personal, non-commercial use only; bars any "scraper, or offline reader" and the systematic retrieval of content to build a collection | Left out |
+| RedCircle | Not read: the site answers 403 to automated clients | — | Open |
+
+The sites of Japanese with Teppei and Noriko (which hosts its own audio), Kanami Sensei, Sumo Kaboom, New Books Network and Heritage Radio Network (Japan Eats!) show no terms for their podcasts, nor do those of Miku Real Japanese and Risu Japan (2026-12-28). **Investing in Japan is left out:** the terms of its site (https://www.yukihomes.com/terms-of-service, last updated 2026-11-24) bind everyone who uses the site, count "sound files" as content and bar every robot and "any manual process or means to monitor or copy" it; podcasts and feeds are not named. The acceptance rule is in `lab-radio.md` §3.7. It is a reading of the terms, not legal advice.
 
 ### 8.4 Open data and literature
 
@@ -673,6 +739,20 @@ Timing (Inferred): at RTF 0.48–1.27, one minute of bulletin in one call is 30�
 - Consequence (Inferred; the timeout part Measured in G4: an `HttpClient` timeout is an `OperationCanceledException` while the run's token is not cancelled): a branch that must not end the run catches its own errors and its own timeout and always sends one result; the record is one concrete type with a status, because routing is not polymorphic and checkpointed messages serialize through `PortableValue` JSON.
 
 **Implication for the design:** in MAF, the thing that only orchestrates is a code `Workflow`, not an agent. A domain slice behind A2A must be a hand-written `AIAgent` or a chat-protocol workflow with string or `AIContent` output. **Decided:** boundary first (each slice is a separately deployable host; code does the work; a small LLM only where judgment is needed); only other agents query the source slice in v1; a fixed workflow in M1 and an LLM planner only as an experiment (now after v1, `after-v1.md`). (Superseded for v1: the source is an in-process hosted service in the director host.)
+
+### 9.11 Overlapping runs, sub-workflows, structured output and evaluation (Read at tag `dotnet-1.29.0`, 2026-12-27)
+
+"Run" marks what a small program against the pinned packages showed.
+
+- **Overlapping runs.** A run owns its `Workflow` instance until it is disposed; a second run on the same instance throws `InvalidOperationException` (Run). Runs on separate instances overlap in the default environment (Run). `InProcessExecution.Concurrent` allows one shared instance when every executor comes from a factory or is declared shareable; the state of a `StatefulExecutor` belongs to the run (Run: 20 overlapping runs kept separate state).
+- **Checkpoints.** The key is session id plus checkpoint id, and the host chooses the session id. `GetLatestCheckpointAsync(sessionId)` exists; nothing lists the sessions, so the host keeps its own record of unfinished runs. A finished run has a latest checkpoint too. A changed graph throws `InvalidDataException` on resume (Run). `FileSystemJsonCheckpointStore` is documented as not thread-safe.
+- **Sub-workflows** (`BindAsExecutor`). Typed input and output, and a resume from JSON checkpoints, work (Run). The parent waits for all its children before the next superstep (Run), each parent checkpoint holds the checkpoint history of the child (upstream issue #9371, open), and the state of a child goes on from one input to the next (Run).
+- **Structured output.** `RunAsync<T>` is stable. The pinned adapter sends `response_format` with `json_schema` (Run, against a fake server). llama-server documents this form; on the GPU board Gemma 4 kept the schema 5 of 5 times with the line "Answer with a JSON object." in the prompt, 3 of 5 without it (Internal lab measurement, 2026-12-28). The MAF A2A packages do not carry a response format, so the call belongs in the writer host.
+- **Evaluation.** `LocalEvaluator`, `FunctionEvaluator` and `EvaluateAsync` are stable and need no model and no cloud service.
+- **Open upstream issues to plan for:** `StateManager` is not thread-safe, so parallel branches must not write workflow state (#8627, #10848); an event stream can go silent after a long executor turn (#7694, reported on 1.13.0, not checked on 1.29.0); a failed superstep leaves pending state, so a new run starts from the checkpoint (#9922).
+- **Many runs in one process.** 6,000 disposed three-step runs with checkpoints kept managed memory flat (Run; telemetry, agents and native memory not covered).
+
+**Implication for the design:** one run per block, started by the host, with the block id as the session id.
 
 ## 10. Human input: AG-UI, DevUI, request ports, session stores
 

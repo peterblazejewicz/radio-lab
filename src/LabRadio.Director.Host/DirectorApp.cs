@@ -83,6 +83,7 @@ internal static class DirectorApp
         AddSettings<FeedSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<FeedListSettings>(services, (settings, configuration, time) => settings.Populate(configuration, time));
         AddSettings<PodcastSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
+        AddSettings<ArchiveSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<WriterClientSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<PlayoutSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<LanPageSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
@@ -133,7 +134,7 @@ internal static class DirectorApp
             services.AddSingleton<ITimeSyncProbe, UncheckedTimeSyncProbe>();
         }
 
-        services.AddSingleton(_ => GateData.LoadEmbedded());
+        services.AddSingleton(_ => GateData.Load());
         services.AddSingleton(_ => GateData.LoadWireCredits());
         services.AddHostedService<StartupChecks>();
 
@@ -285,8 +286,8 @@ internal static class DirectorApp
     }
 
     /// <summary>
-    /// Registers the writer clients, the gate result log, the stores, the enclosure download, the episode meter, the builder of the programme
-    /// workflow, its runner, the programme gate and clock, and the daily scheduler.
+    /// Registers the writer clients, the gate result log, the stores, the episode archive, the enclosure download, the episode meter, the
+    /// builder of the programme workflow, its runner, the programme gate and clock, the daily scheduler and the stock of episodes.
     /// </summary>
     private static void AddPreparation(IServiceCollection services)
     {
@@ -299,6 +300,7 @@ internal static class DirectorApp
         services.AddSingleton<PhraseIndex>();
         services.AddSingleton<LastGoodBulletinStore>();
         services.AddSingleton<RunningOrderStore>();
+        services.AddSingleton<EpisodeArchive>();
         services.AddSingleton<SegmentSummaryStore>();
         services.AddSingleton<PairPool>();
         services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(sp => resumed => ProgrammeWorkflow.Build(sp, resumed));
@@ -312,6 +314,9 @@ internal static class DirectorApp
         // After playout, so the host stops them first: the scheduler, then the runner's wait for a development run.
         services.AddHostedService(sp => sp.GetRequiredService<PreparationRunner>());
         services.AddHostedService<PreparationScheduler>();
+
+        // Last: its downloads begin after every other service has started.
+        services.AddHostedService<EpisodeStock>();
     }
 
     private static AuthenticationHeaderValue Bearer(IServiceProvider services) =>

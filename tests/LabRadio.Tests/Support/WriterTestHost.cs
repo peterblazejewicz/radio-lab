@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using A2A;
 using LabRadio.Contracts;
 using LabRadio.ServiceDefaults.Authentication;
@@ -34,6 +35,9 @@ internal sealed class WriterTestHost : IDisposable
 
     /// <summary>The placeholder model server address, for tests that make no model call.</summary>
     private static readonly Uri s_modelPlaceholder = new("http://127.0.0.1:18082/");
+
+    /// <summary>The hand-written tokenizer of the tests, in the file format of the real one.</summary>
+    private static readonly string s_tokenizerFile = Path.Combine(AppContext.BaseDirectory, "Fixtures", "tokenizer", "small-tokenizer.json");
 
     private readonly WebApplication _app;
 
@@ -67,6 +71,7 @@ internal sealed class WriterTestHost : IDisposable
         builder.Logging.AddProvider(logs);
         builder.AddWriter();
         SkipLogExport(builder);
+        builder.Services.AddSingleton(LoadTokenizer());
         builder.Services.AddSingleton(time ?? TimeProvider.System);
         configure?.Invoke(builder);
         WebApplication app = builder.Build();
@@ -85,7 +90,7 @@ internal sealed class WriterTestHost : IDisposable
         return client;
     }
 
-    /// <summary>Sends one <c>write</c> request through the A2A client agent, as another host does, and reads the reply.</summary>
+    /// <summary>Sends one request through the A2A client agent, as another host does, and reads the reply.</summary>
     /// <param name="client">A client of the host.</param>
     /// <param name="request">The request envelope.</param>
     /// <param name="cancellationToken">The caller's token.</param>
@@ -117,6 +122,7 @@ internal sealed class WriterTestHost : IDisposable
     {
         Dictionary<string, string?> values = HostTestConfig.Valid(stateRoot);
         values[HostSettings.PublicBaseUrlKey] = "http://writer.example:18083";
+        values[ModelSettings.RoleKey] = ModelSettings.WriterRole;
         values[ModelSettings.ModeKey] = ModelSettings.LiveMode;
         values[ModelSettings.BaseUrlKey] = (modelBaseUrl ?? s_modelPlaceholder).ToString();
         values[ModelSettings.ApiKeyKey] = ModelApiKey;
@@ -126,6 +132,21 @@ internal sealed class WriterTestHost : IDisposable
         values[ModelSettings.ProbeTimeoutKey] = "00:00:03";
         return values;
     }
+
+    /// <summary>Changes a valid configuration into that of a host with the role <c>translator</c>, which has another model, token cap and a tokenizer file.</summary>
+    /// <param name="values">The configuration values.</param>
+    public static void UseTranslatorRole(Dictionary<string, string?> values)
+    {
+        values[ModelSettings.RoleKey] = ModelSettings.TranslatorRole;
+        values[ModelSettings.TokenizerFileKey] = s_tokenizerFile;
+        values[ModelSettings.FileKey] = "test-translator.gguf";
+        values[ModelSettings.MaxOutputTokensKey] = "200";
+    }
+
+    /// <summary>Loads the tokenizer of the tests, which takes the place of the real one because its hash is not the pinned one.</summary>
+    /// <returns>The encoder.</returns>
+    public static UnigramEncoder LoadTokenizer() =>
+        UnigramEncoder.Load(s_tokenizerFile, Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(s_tokenizerFile))));
 
     /// <summary>Runs the writer host through <see cref="StartupExit"/> with only error logs collected; a host that starts stops at once.</summary>
     /// <param name="values">The configuration values.</param>
@@ -172,7 +193,8 @@ internal sealed class WriterTestHost : IDisposable
         Assert.Empty(settings.Populate(new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
         ILoggerFactory loggers = loggerFactory ?? NullLoggerFactory.Instance;
         ReplayCorpus corpus = new(stateRoot, loggers.CreateLogger<ReplayCorpus>());
-        return new WriterService(http, WriterPrompt.LoadEmbedded(), corpus, Options.Create(settings), time, loggers);
+        UnigramEncoder? encoder = settings.Role == ModelSettings.TranslatorRole ? LoadTokenizer() : null;
+        return new WriterService(http, WriterPrompt.ForRole(settings.Role), encoder, corpus, Options.Create(settings), time, loggers);
     }
 
     /// <summary>Sends no log line to the collector, which no test has: the refused export would hold the end of each host for seconds.</summary>

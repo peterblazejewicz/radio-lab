@@ -4,8 +4,8 @@ Rules for every agent and every human contributor of this repository.
 
 | | |
 |---|---|
-| Version | 1.17.0 |
-| Date | 2026-12-25 |
+| Version | 1.19.0 |
+| Date | 2026-12-28 |
 
 ## Documents
 
@@ -98,7 +98,7 @@ These rules apply to every agent and every human contributor. They apply to ever
 ### 6. Third-party personal data
 
 - 6.1 Do not write names, handles or name spellings (in any script) of private persons: dataset contributors, translators, podcast hosts, maintainers, testers. Write "one contributor", "the host", "the maintainer".
-- 6.2 Allowed: the public title of a work or show even if it contains a name; the public URL or package id of a cited work even if it contains an account name; authors of published historical works; holders of public office in quoted official text.
+- 6.2 Allowed: the public title of a work or show even if it contains a name; the public URL or package id of a cited work even if it contains an account name; authors of published historical works; holders of public office in quoted official text; copyright holders named in a notice that a licence requires, in `LICENSES/` only, without contact details.
 - 6.3 Do not state facts about a private person's business or conduct. State the fact about the source ("human scripts are sold separately").
 - 6.4 Fixtures built from third-party data keep only the fields the test needs. Remove contributor and account fields; attribute by the public URL of the item (rule 6.2, rule L.6).
 
@@ -154,7 +154,7 @@ Checklist (agent and human, before every commit):
 - [ ] Machines by role or class; no address, hostname, account, size, count or purchase plan.
 - [ ] No absolute path.
 - [ ] No private project, experiment id, internal path, private hash, or identifier copied from private code.
-- [ ] No private third-party name or handle outside a public title or URL.
+- [ ] No private third-party name or handle outside a public title or URL, or a required copyright notice (rule 6.2).
 - [ ] No secret; config values are placeholders.
 - [ ] Fixtures, logs and traces are redacted.
 - [ ] The leak check passes on the staged diff.
@@ -163,7 +163,7 @@ Generic patterns (Perl-compatible regex, case-insensitive unless marked). The ho
 
 The patterns live in `.githooks/leak-patterns.txt` (one per line; prefix `(v)` = vendored folders exempt, `(w)` = warn only).
 
-Local deny-list. Each clone keeps `.git/info/leak-denylist` (never tracked, never cloned): one extended regex per line for the values that only this lab knows, such as its hostnames, its addresses, private project and namespace names, private experiment id formats, product names of its machines, personal names, the country and national words. The hook reads it if it exists. The file itself is a secret: do not copy it into a tracked file, an issue, or a commit message.
+Local deny-list. Each clone keeps `.git/info/leak-denylist` (never tracked, never cloned): one extended regex per line for the values that only this lab knows, such as its hostnames, its addresses, private project and namespace names, private experiment id formats, product names of its machines, personal names, the country and national words. The hook reads it if it exists. It does not apply to two files of `src/LabRadio.Director.Host/Gate/Data/`, `common-words.txt` and `japanese-names.txt`: a list of ordinary English words and a list of places and organisations of the world, which hold such values by chance (decided 2026-12-28); the generic patterns still apply to them. The file itself is a secret: do not copy it into a tracked file, an issue, or a commit message.
 
 Hooks: enable them once per clone with `git config core.hooksPath .githooks`. `.githooks/pre-commit` checks forbidden paths, the generic patterns, the local deny-list, and a no-reply commit e-mail. `.githooks/commit-msg` checks the commit message with the same generic patterns and the local deny-list (rule 8.7). `.githooks/pre-push` runs the pattern, deny-list and forbidden-path checks on each commit, annotated tag and ref name that a push sends and the remote does not have yet, merge commits included, and blocks the push on a hit; the no-reply e-mail check stays in pre-commit. The three hooks share `.githooks/leak-scan.sh`. The e-mail pattern excludes the two allowed addresses (the co-author trailer address and `git@github.com`).
 

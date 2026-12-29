@@ -29,6 +29,7 @@ public sealed class NewsExecutorTests
     private const string DateLineText = "Here is the news from Japan of Tuesday, December fifteenth.";
     private const string AttributionText = "From The Mainichi.";
     private const string NipponAttributionText = "From nippon.com.";
+    private const string PhraseText = "From Japanese headlines of The Mainichi, translated by a language model.";
     private static readonly TimeSpan s_gap = TimeSpan.FromMilliseconds(500);
 
     /// <summary>Eight passing items give at most 5 items, under 60 s summed.</summary>
@@ -690,6 +691,331 @@ public sealed class NewsExecutorTests
         // Assert
         Assert.Equal((SegmentStatus.Omitted, SegmentReason.ExecutorFailed), (result.Status, result.Reason));
     }
+
+    /// <summary>
+    /// The items from Japanese follow the English ones after the phrase, each with its own id and the credit of its feed; each is asked of
+    /// the translator, then of the writer host, and has one gate row of its feed; the phrase goes into the phrase index.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_EnglishAndJapaneseItems_PutsThePhraseBeforeTheFirstItemFromJapaneseAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        rig.Model.Script(WriterStep.Reply("The hall opens."), WriterStep.Reply("A library reopens."), WriterStep.Reply("A park closes."));
+        rig.Translator.Script(WriterStep.Reply("The library reopens."), WriterStep.Reply("The park closes 9 days."));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(1, "図書館が再開", "公園が休業"), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        string[] texts = [DateLineText, AttributionText, "The hall opens.", PhraseText, "The library reopens.", "A park closes."];
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal([EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem], result.Entries.Select(e => e.Kind));
+        Assert.Equal(texts, result.Entries.Select(e => e.DisplayText));
+        Assert.Equal(texts, rig.Speech.Calls.Select(c => c.Text));
+        Assert.Equal(["https://feed.example/en1", "https://feed.example/ja1", "https://feed.example/ja2"], result.Entries.SelectMany(e => e.RefIds));
+        Assert.Equal([null, null, "The Mainichi", null, "The Mainichi", "The Mainichi"], result.Entries.Select(e => e.Credit));
+        Assert.Equal(["図書館が再開", "公園が休業"], rig.Translator.Requests.Select(r => r.Title));
+        Assert.Equal([("write", "Hall 1 opens"), ("translate", "図書館が再開"), ("translate", "公園が休業")], rig.Model.Requests.Select(r => (r.MetadataOp, r.Title)));
+        Assert.Equal(
+            [
+                new GateResult("https://feed.example/ja1", GateVerdict.Pass, null, null, 0, "2026-12-15", "mainichi-ja", ProgrammeRig.Now),
+                new GateResult("https://feed.example/ja2", GateVerdict.Pass, null, null, 0, "2026-12-15", "mainichi-ja", ProgrammeRig.Now),
+            ],
+            rig.Services.GetRequiredService<GateResultLog>().ReadLatest().Skip(1));
+        Assert.NotNull(await rig.Services.GetRequiredService<PhraseIndex>().LookupAsync(PhraseText, TestContext.Current.CancellationToken));
+        BulletinInvariant.Holds(result.Entries, s_gap);
+    }
+
+    /// <summary>With no English item left, no headline is translated and the present fallback airs.</summary>
+    /// <param name="english">The number of selected English items; each drops.</param>
+    /// <param name="reason">The reason of the omitted result.</param>
+    [Theory]
+    [InlineData(0, SegmentReason.NoItems)]
+    [InlineData(1, SegmentReason.AllItemsDropped)]
+    public async Task HandleAsync_NoEnglishItemLeft_TranslatesNothingAndTakesTheLastGoodBulletinAsync(int english, SegmentReason reason)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        LastGoodBulletin stored = await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
+        rig.Model.Script(WriterStep.Reply("Kawa opened 9 halls."));
+        FakeWorkflowContext context = new(ProgrammeRig.Window());
+
+        // Act
+        SegmentResult news = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(english, "図書館が再開"), context, TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<LastGoodBulletinExecutor>(LoaderId).HandleAsync(news, context, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Omitted, reason), (news.Status, news.Reason));
+        Assert.Empty(news.Entries);
+        Assert.Empty(rig.Translator.Requests);
+        Assert.Equal(english, rig.Model.Requests.Count);
+        Assert.Equal((SegmentStatus.Fallback, reason), (result.Status, result.Reason));
+        Assert.Equal(stored.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));
+    }
+
+    /// <summary>A phrase that cannot be rendered leaves out every item from Japanese, with no further translation; the English part airs.</summary>
+    [Fact]
+    public async Task HandleAsync_PhraseNotRendered_AirsTheEnglishPartOnlyAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        rig.Model.Script(WriterStep.Reply("The hall opens."), WriterStep.Reply("A library reopens."));
+        rig.Translator.Script(WriterStep.Reply("The library reopens."));
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, SpeechStep.Success, SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(1, "図書館が再開", "公園が休業"), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal([DateLineText, AttributionText, "The hall opens."], result.Entries.Select(e => e.DisplayText));
+        Assert.Equal([DateLineText, AttributionText, "The hall opens.", PhraseText], rig.Speech.Calls.Select(c => c.Text));
+        Assert.Single(rig.Translator.Requests);
+    }
+
+    /// <summary>An item from Japanese that cannot be rendered is dropped; the phrase, rendered once, stands before the next one.</summary>
+    [Fact]
+    public async Task HandleAsync_FirstItemFromJapaneseNotRendered_PutsThePhraseBeforeTheNextOneAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        rig.Model.Script(WriterStep.Reply("The hall opens."), WriterStep.Reply("A library reopens."), WriterStep.Reply("A park closes."));
+        rig.Translator.Script(WriterStep.Reply("The library reopens."), WriterStep.Reply("The park closes."));
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, SpeechStep.Success, SpeechStep.Success, SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(1, "図書館が再開", "公園が休業"), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([DateLineText, AttributionText, "The hall opens.", PhraseText, "The park closes."], result.Entries.Select(e => e.DisplayText));
+        Assert.Single(rig.Speech.Calls, c => c.Text == PhraseText);
+    }
+
+    /// <summary>The bulletin has at most 5 items of both languages together; a full one asks for no translation.</summary>
+    /// <param name="english">The number of English items.</param>
+    /// <param name="translated">The number of headlines that are translated.</param>
+    [Theory]
+    [InlineData(3, 2)]
+    [InlineData(4, 1)]
+    [InlineData(5, 0)]
+    public async Task HandleAsync_MoreItemsThanTheBulletinTakes_StopsAtFiveInAllAsync(int english, int translated)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        rig.Model.Script([.. Enumerable.Range(1, english).Select(i => WriterStep.Reply($"A hall opens, number {i}.")), .. Enumerable.Repeat(WriterStep.Reply("A library reopens."), 3)]);
+        rig.Translator.Script([.. Enumerable.Repeat(WriterStep.Reply("The library reopens."), 3)]);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(english, "図書館が再開", "図書館が再開へ", "図書館の再開"), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(5, result.Entries.Count(e => e.Kind == EntryKind.NewsItem));
+        Assert.Equal(translated, result.Entries.Count(e => e.DisplayText == "The library reopens."));
+        Assert.Equal(translated, rig.Translator.Requests.Count);
+        Assert.Equal(translated > 0 ? 1 : 0, result.Entries.Count(e => e.DisplayText == PhraseText));
+        BulletinInvariant.Holds(result.Entries, s_gap);
+    }
+
+    /// <summary>
+    /// The phrase counts in the 60 s and is checked with the first item from Japanese: when both do not fit, neither airs, and a later item
+    /// that does not fit is left out. An English item that did not fit has filled the bulletin, so no headline is translated.
+    /// </summary>
+    /// <param name="seconds">The length of each entry, with a gap of 0.5 s after it.</param>
+    /// <param name="english">The number of English items.</param>
+    /// <param name="entries">The number of entries of the bulletin.</param>
+    /// <param name="translated">The number of headlines that are translated.</param>
+    [Theory]
+    [InlineData(9, 1, 6, 2)]
+    [InlineData(10, 1, 5, 2)]
+    [InlineData(11.5, 1, 3, 1)]
+    [InlineData(14, 1, 3, 1)]
+    [InlineData(14, 3, 4, 0)]
+    public async Task HandleAsync_PhraseAndItemsReachSixtySeconds_KeepsWhatFitsAsync(double seconds, int english, int entries, int translated)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        rig.Speech.Seconds = seconds;
+        rig.Model.Script([.. Enumerable.Range(1, english).Select(i => WriterStep.Reply($"A hall opens, number {i}.")), .. Enumerable.Repeat(WriterStep.Reply("A library reopens."), 2)]);
+        rig.Translator.Script([.. Enumerable.Repeat(WriterStep.Reply("The library reopens."), 2)]);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(english, "図書館が再開", "図書館が再開へ"), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal(entries, result.Entries.Count);
+        Assert.Equal(EntryKind.NewsItem, result.Entries[^1].Kind);
+        Assert.Equal(translated, rig.Translator.Requests.Count);
+        BulletinInvariant.Holds(result.Entries, s_gap);
+    }
+
+    /// <summary>
+    /// One of the two hosts down, one of them without the operation, or one model behind both drops the item with its failure in the log and
+    /// no gate row; the English bulletin airs.
+    /// </summary>
+    /// <param name="fault">What is wrong.</param>
+    /// <param name="failure">The failure in the log.</param>
+    [Theory]
+    [InlineData("translator down", "HttpRequestException")]
+    [InlineData("writer host down", "HttpRequestException")]
+    [InlineData("translator model down", "model_unreachable")]
+    [InlineData("old writer host", "unsupported_op")]
+    [InlineData("one model file", "same_model_file")]
+    public async Task HandleAsync_NoTwoTranslations_DropsTheItemOnlyAsync(string fault, string failure)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values => values[WriterClientSettings.RetryDelayKey] = "00:00:00", translator: true);
+        WriterStep[] down = [WriterStep.Abort, WriterStep.Abort];
+        WriterStep[] modelDown = [WriterStep.TypedError(WriteErrorCode.ModelUnreachable), WriterStep.TypedError(WriteErrorCode.ModelUnreachable)];
+        rig.Translator.Script(fault switch { "translator down" => down, "translator model down" => modelDown, _ => [WriterStep.Reply("The library reopens.")] });
+        rig.Model.Script([WriterStep.Reply("The hall opens."), .. fault == "writer host down" ? down : [WriterStep.Reply("A library reopens.")]]);
+        if (fault == "old writer host")
+        {
+            rig.Model.Ops = [WriteEnvelope.WriteOp];
+        }
+
+        if (fault == "one model file")
+        {
+            rig.Translator.ReplyModelFile = FakeWriterServer.ModelFile;
+        }
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(1, "図書館が再開"), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal([DateLineText, AttributionText, "The hall opens."], result.Entries.Select(e => e.DisplayText));
+        Assert.Contains($"Item https://feed.example/ja1 dropped: writer error {failure}.", rig.Host.Logs.Messages);
+        Assert.Equal("https://feed.example/en1", Assert.Single(rig.Services.GetRequiredService<GateResultLog>().ReadLatest()).ItemId);
+    }
+
+    /// <summary>A headline whose translations fail the gate, or whose first one is empty, is dropped with one gate row; the next one is tried.</summary>
+    /// <param name="first">The text of the translator.</param>
+    /// <param name="rule">The rule of the gate row.</param>
+    /// <param name="token">The token of the gate row.</param>
+    [Theory]
+    [InlineData("The library lent 9 books.", GateRule.Number, "9")]
+    [InlineData("", GateRule.Empty, "")]
+    public async Task HandleAsync_TranslationsFailTheGate_DropsTheItemWithOneRowAsync(string first, GateRule rule, string token)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        rig.Translator.Script(WriterStep.Reply(first), WriterStep.Reply("The park closes."));
+        rig.Model.Script([WriterStep.Reply("The hall opens."), .. first.Length == 0 ? Array.Empty<WriterStep>() : [WriterStep.Reply("A library lent 8 books.")], WriterStep.Reply("A park closes.")]);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(1, "図書館が再開", "公園が休業"), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([DateLineText, AttributionText, "The hall opens.", PhraseText, "The park closes."], result.Entries.Select(e => e.DisplayText));
+        Assert.Equal(
+            new GateResult("https://feed.example/ja1", GateVerdict.Drop, rule, token, 0, "2026-12-15", "mainichi-ja", ProgrammeRig.Now),
+            Assert.Single(rig.Services.GetRequiredService<GateResultLog>().ReadLatest(), r => r.ItemId == "https://feed.example/ja1"));
+    }
+
+    /// <summary>The news budget that ends in a translation leaves the English bulletin, with no phrase.</summary>
+    [Fact]
+    public async Task HandleAsync_NewsBudgetExpiresInATranslation_EndsReadyWithTheEnglishItemsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(
+            values =>
+            {
+                values[ProgrammeSettings.NewsBudgetKey] = "00:00:30";
+                values[WriterClientSettings.HealthWaitKey] = "00:00:10";
+            },
+            translator: true);
+        rig.Model.Script(WriterStep.Reply("The hall opens."));
+        rig.Translator.Script(WriterStep.Hang);
+
+        // Act
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(1, "図書館が再開"), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken).AsTask();
+        await rig.Translator.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromSeconds(30));
+        SegmentResult result = await run.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal([DateLineText, AttributionText, "The hall opens."], result.Entries.Select(e => e.DisplayText));
+    }
+
+    /// <summary>A fault of the director in the part from Japanese, here a gate log that is no longer writable, does not cost the English bulletin.</summary>
+    [Fact]
+    public async Task HandleAsync_FaultInThePartFromJapanese_AirsTheEnglishPartAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        rig.Model.Script(WriterStep.Reply("The hall opens."), WriterStep.Reply("A library reopens."));
+        rig.Translator.Script(WriterStep.Hang, WriterStep.Reply("The library reopens."));
+
+        // Act
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(1, "図書館が再開"), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken).AsTask();
+        await rig.Translator.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+        string gateResults = new StateRootPaths(rig.Host.StateRoot).GateResults;
+        File.Delete(gateResults);
+        Directory.CreateDirectory(gateResults);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(8));
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
+        SegmentResult result = await run.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Equal([DateLineText, AttributionText, "The hall opens."], result.Entries.Select(e => e.DisplayText));
+        Assert.Contains(rig.Host.Logs.Messages, m => m.StartsWith("Items from Japanese ended (", StringComparison.Ordinal));
+    }
+
+    /// <summary>A run token that is cancelled in a translation ends the run with no result.</summary>
+    [Fact]
+    public async Task HandleAsync_RunTokenCancelledInATranslation_ThrowsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        rig.Model.Script(WriterStep.Reply("The hall opens."));
+        rig.Translator.Script(WriterStep.Hang);
+        using CancellationTokenSource runToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        // Act
+        Task<SegmentResult> run = rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(1, "図書館が再開"), new FakeWorkflowContext(ProgrammeRig.Window()), runToken.Token).AsTask();
+        await rig.Translator.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+        await runToken.CancelAsync();
+
+        // Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+    }
+
+    /// <summary>Without the feed of Japanese headlines a run has the calls, the entries and the log lines that it had before there was one.</summary>
+    [Fact]
+    public async Task HandleAsync_NoJapaneseFeed_GivesThePresentBulletinAndLogLinesAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        rig.Model.Script(WriterStep.Reply("The hall opens."), WriterStep.TypedError(WriteErrorCode.ModelError));
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(2), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([DateLineText, AttributionText, "The hall opens."], result.Entries.Select(e => e.DisplayText));
+        Assert.Equal(["write", "write"], rig.Model.Requests.Select(r => r.MetadataOp));
+        Assert.Equal(
+            [
+                "Writer ready after 1 polls.",
+                $"Writer call attempt 1 for item https://feed.example/en1, key {rig.Model.Requests[0].IdempotencyKey}.",
+                $"Item https://feed.example/en1 written: prompt {FakeWriterServer.PromptSha256}, model file fake-model.gguf, source model, recorded True.",
+                $"Writer call attempt 1 for item https://feed.example/en2, key {rig.Model.Requests[1].IdempotencyKey}.",
+                "Writer call attempt 1 for item https://feed.example/en2 failed (model_error).",
+                "Item https://feed.example/en2 dropped: writer error model_error.",
+            ],
+            rig.Host.Logs.Messages.Where(m => m.StartsWith("Writer ", StringComparison.Ordinal) || m.StartsWith("Item", StringComparison.Ordinal)));
+    }
+
+    /// <summary>English items <c>en1</c>, <c>en2</c>, … of the first news feed and items <c>ja1</c>, <c>ja2</c>, … with the given Japanese headlines.</summary>
+    private static SelectedItems Mixed(int english, params string[] headlines) =>
+        new([.. Enumerable.Range(1, english).Select(i => ProgrammeRig.Item($"en{i}", $"Hall {i} opens"))], english > 0 ? DirectorTestHost.MainichiFeedId : null)
+        {
+            FromJapanese = [.. headlines.Select((headline, i) => ProgrammeRig.JapaneseItem($"ja{i + 1}", headline))],
+        };
 
     /// <summary>The role and the text of each message of a chat request body.</summary>
     private static IEnumerable<(string? Role, string? Text)> Messages(string body)

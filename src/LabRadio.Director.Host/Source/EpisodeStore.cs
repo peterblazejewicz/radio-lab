@@ -5,8 +5,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
+using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Source;
 
@@ -17,8 +19,9 @@ namespace LabRadio.Director.Host.Source;
 /// the requested marks and let a URL be requested twice. An episode file is named by the SHA-256 of its bytes and never changed.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
-/// <param name="logger">The logger of an unreadable store.</param>
-internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> logger) : IDisposable
+/// <param name="podcast">The podcast settings: the number of never requested episodes that the store of a show keeps.</param>
+/// <param name="logger">The logger of an unreadable store and of the skipped items.</param>
+internal sealed class EpisodeStore(StateRootPaths paths, IOptions<PodcastSettings> podcast, ILogger<EpisodeStore> logger) : IDisposable
 {
     /// <summary>The only media type of an enclosure that is stored: the merge and the download accept no other.</summary>
     public const string MediaType = "audio/mpeg";
@@ -28,9 +31,6 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
 
     /// <summary>The check logged when an enclosure type is not <c>audio/mpeg</c>.</summary>
     private const string TypeNotMpegCheck = "type_not_mpeg";
-
-    /// <summary>The host logged for a skipped enclosure whose URL has none.</summary>
-    private const string UnknownHost = "unknown";
 
     private readonly SemaphoreSlim _lock = new(1, 1);
 
@@ -56,11 +56,32 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
     }
 
     /// <summary>
+    /// Reads the stored episodes of a feed for a caller that goes on without them; a store that cannot be opened is logged and may be
+    /// readable the next time.
+    /// </summary>
+    /// <param name="feedId">The feed id.</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>The episodes in store order; empty when the feed has no store; null when the store is unreadable or cannot be opened.</returns>
+    public async Task<IReadOnlyList<EpisodeRecord>?> TryReadAsync(string feedId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await this.ReadAsync(feedId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Episode store of {FeedId} not read ({Failure}).", feedId, ex.GetType().Name);
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Merges a read of the podcast feed into the store. An item whose first enclosure has a URL that may be requested, by the check of the
     /// feed definition, and is of type <c>audio/mpeg</c> (parameters ignored, case ignored) is added with the show, credit, publisher link
-    /// and terms date of the feed definition; a known episode id keeps everything but its title and feed seconds, which are refreshed. Any
-    /// other item is skipped and logged with the failed check and the enclosure host, never the user info or the query string. The file is
-    /// written only when it changes.
+    /// and terms date of the feed definition; a known episode id gets the title, feed seconds and stated size of the read, and its URL
+    /// only while the episode was never requested; the rest stays. Any other item is skipped; one line per failed check gives the number of
+    /// these items. Every requested episode stays in the store, and of the others the newest up to the configured number, in the order in
+    /// which episodes are chosen. The file is written only when it changes.
     /// </summary>
     /// <param name="feed">The podcast feed definition.</param>
     /// <param name="document">The parsed feed body.</param>
@@ -72,41 +93,52 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            List<EpisodeRecord> episodes;
+            IReadOnlyList<EpisodeRecord> stored;
             try
             {
-                episodes = [.. await this.ReadLockedAsync(feed.Id, cancellationToken).ConfigureAwait(false)];
+                stored = await this.ReadLockedAsync(feed.Id, cancellationToken).ConfigureAwait(false);
             }
             catch (JsonException)
             {
                 return false;
             }
 
-            bool changed = false;
+            List<EpisodeRecord> episodes = [.. stored];
+            Dictionary<string, int> indexes = new(StringComparer.Ordinal);
+            for (int i = 0; i < episodes.Count; i++)
+            {
+                indexes.TryAdd(episodes[i].EpisodeId, i);
+            }
+
+            List<string> failedChecks = [];
             foreach (FeedItem item in document.Items)
             {
                 if (!document.Enclosures.TryGetValue(item.ItemId, out FeedEnclosure? enclosure))
                 {
-                    logger.LogWarning("Item of feed {FeedId} skipped: {Check}.", feed.Id, NoEnclosureCheck);
+                    failedChecks.Add(NoEnclosureCheck);
                     continue;
                 }
 
-                if (FailedCheck(feed, enclosure, out string host) is { } check)
+                if (FailedCheck(feed, enclosure) is { } check)
                 {
-                    logger.LogWarning("Enclosure of feed {FeedId} skipped: {Check}, host {Host}.", feed.Id, check, host);
+                    failedChecks.Add(check);
                     continue;
                 }
 
-                int index = episodes.FindIndex(e => e.EpisodeId == item.ItemId);
-                if (index >= 0)
+                if (indexes.TryGetValue(item.ItemId, out int index))
                 {
                     EpisodeRecord known = episodes[index];
-                    EpisodeRecord refreshed = known with { Title = item.Title, FeedSeconds = enclosure.FeedSeconds };
-                    changed |= refreshed != known;
-                    episodes[index] = refreshed;
+                    episodes[index] = known with
+                    {
+                        Title = item.Title,
+                        EnclosureUrl = known.RequestedAt is null ? enclosure.Url : known.EnclosureUrl,
+                        FeedSeconds = enclosure.FeedSeconds,
+                        FeedBytes = enclosure.Length,
+                    };
                     continue;
                 }
 
+                indexes.Add(item.ItemId, episodes.Count);
                 episodes.Add(new EpisodeRecord(
                     item.ItemId,
                     feed.ShowTitle!,
@@ -117,11 +149,19 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
                     fetchedAt,
                     feed.Credit!,
                     feed.PublisherLink!.OriginalString,
-                    feed.TermsCheckedOn!.Value));
-                changed = true;
+                    feed.TermsCheckedOn!.Value,
+                    FeedBytes: enclosure.Length));
             }
 
-            if (changed)
+            FeedReader.LogSkipped(logger, feed.Id, failedChecks);
+            HashSet<string> dropped =
+            [
+                .. EffectiveTime.NewestFirst(episodes.Where(e => e.RequestedAt is null))
+                    .Skip(podcast.Value.MaxEpisodesPerShow)
+                    .Select(e => e.EpisodeId),
+            ];
+            episodes.RemoveAll(e => e.RequestedAt is null && dropped.Contains(e.EpisodeId));
+            if (!episodes.SequenceEqual(stored))
             {
                 await AtomicFile.WriteJsonAsync(paths.EpisodeStore(feed.Id), new StoreFile(episodes), cancellationToken).ConfigureAwait(false);
             }
@@ -137,13 +177,18 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
     /// <summary>Sets the time of the enclosure request of an episode; the whole file is in place when the task completes.</summary>
     /// <param name="feedId">The feed id.</param>
     /// <param name="episodeId">The episode id.</param>
+    /// <param name="enclosureUrl">The enclosure URL to be requested.</param>
     /// <param name="requestedAt">The time of the request.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the file is in place.</returns>
     /// <exception cref="JsonException">The store is unreadable; nothing is written.</exception>
-    /// <exception cref="InvalidOperationException">The store holds no such episode; nothing is written.</exception>
-    public Task MarkRequestedAsync(string feedId, string episodeId, DateTimeOffset requestedAt, CancellationToken cancellationToken) =>
-        this.UpdateAsync(feedId, episodeId, e => e with { RequestedAt = requestedAt }, cancellationToken);
+    /// <exception cref="InvalidOperationException">The store holds no such episode, or a feed read has changed its URL; nothing is written.</exception>
+    public Task MarkRequestedAsync(string feedId, string episodeId, string enclosureUrl, DateTimeOffset requestedAt, CancellationToken cancellationToken) =>
+        this.UpdateAsync(
+            feedId,
+            episodeId,
+            e => e.EnclosureUrl == enclosureUrl ? e with { RequestedAt = requestedAt } : throw new InvalidOperationException("The episode has another enclosure URL."),
+            cancellationToken);
 
     /// <summary>Sets the stored file of an episode: its SHA-256 and its measured seconds, together.</summary>
     /// <param name="feedId">The feed id.</param>
@@ -194,30 +239,43 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
     /// <returns>True when the file exists.</returns>
     public bool IsStored(string sha256) => File.Exists(paths.EpisodeFile(sha256));
 
+    /// <summary>Whether the bytes of an episode file have the SHA-256 of its name.</summary>
+    /// <param name="sha256">The SHA-256 of the file (64 lower-case hexadecimal characters).</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>False when the bytes differ or the file cannot be read.</returns>
+    public async Task<bool> IsIntactAsync(string sha256, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using FileStream file = File.OpenRead(paths.EpisodeFile(sha256));
+            return Convert.ToHexStringLower(await SHA256.HashDataAsync(file, cancellationToken).ConfigureAwait(false)) == sha256;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Deletes an episode file; nothing happens when there is none.</summary>
     /// <param name="sha256">The SHA-256 of the file (64 lower-case hexadecimal characters).</param>
     public void DeleteEpisodeFile(string sha256) => File.Delete(paths.EpisodeFile(sha256));
 
-    /// <summary>Deletes every episode file but one; the part files stay.</summary>
-    /// <param name="keptSha256">The SHA-256 of the file that stays; null to delete every episode file.</param>
-    public void DeleteEpisodeFilesExcept(string? keptSha256)
-    {
-        if (!Directory.Exists(paths.Episodes))
-        {
-            return;
-        }
+    /// <summary>Gets the feed ids of every episode store, those of shows that are no longer configured included.</summary>
+    /// <returns>The feed ids; empty when there is no store.</returns>
+    /// <exception cref="UnauthorizedAccessException">A folder cannot be listed, so it is not known whether it holds a store.</exception>
+    public IReadOnlyList<string> FeedIds() =>
+        Directory.Exists(paths.Source)
+            ? [.. Directory.EnumerateDirectories(paths.Source).Select(f => Path.GetFileName(f)).Where(id => Directory.EnumerateFiles(Path.Combine(paths.Source, id)).Contains(paths.EpisodeStore(id)))]
+            : [];
 
-        string? kept = keptSha256 is null ? null : paths.EpisodeFile(keptSha256);
-        foreach (string file in Directory.EnumerateFiles(paths.Episodes, "*" + StateRootPaths.Mp3Extension))
-        {
-            if (file != kept)
-            {
-                File.Delete(file);
-            }
-        }
-    }
+    /// <summary>Gets the episode files and the part files.</summary>
+    /// <returns>The files with their sizes; empty when there is no episodes folder.</returns>
+    public IReadOnlyList<FileInfo> Files() =>
+        Directory.Exists(paths.Episodes)
+            ? [.. new DirectoryInfo(paths.Episodes).EnumerateFiles().Where(f => f.Extension == StateRootPaths.Mp3Extension)]
+            : [];
 
-    /// <summary>Deletes the part files that interrupted downloads left behind; the episode files stay.</summary>
+    /// <summary>Deletes the part files that interrupted downloads left behind, also those of earlier builds (<c>*.part</c>); the episode files stay.</summary>
     public void DeletePartFiles()
     {
         if (!Directory.Exists(paths.Episodes))
@@ -225,7 +283,8 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
             return;
         }
 
-        foreach (string part in Directory.EnumerateFiles(paths.Episodes, "*" + StateRootLayout.PartExtension))
+        foreach (string part in Directory.EnumerateFiles(paths.Episodes, "*" + StateRootPaths.EpisodePartSuffix)
+            .Concat(Directory.EnumerateFiles(paths.Episodes, "*" + StateRootLayout.PartExtension)))
         {
             File.Delete(part);
         }
@@ -234,11 +293,10 @@ internal sealed class EpisodeStore(StateRootPaths paths, ILogger<EpisodeStore> l
     /// <inheritdoc/>
     public void Dispose() => this._lock.Dispose();
 
-    /// <summary>The first failed check of an enclosure, or null when it passes; <paramref name="host"/> is the URL's host for the log.</summary>
-    private static string? FailedCheck(FeedDefinition feed, FeedEnclosure enclosure, out string host)
+    /// <summary>The first failed check of an enclosure, or null when it passes.</summary>
+    private static string? FailedCheck(FeedDefinition feed, FeedEnclosure enclosure)
     {
-        host = Uri.TryCreate(enclosure.Url, UriKind.Absolute, out Uri? url) ? url.Host : UnknownHost;
-        if (feed.FailedEnclosureCheck(url) is { } check)
+        if (feed.FailedEnclosureCheck(Uri.TryCreate(enclosure.Url, UriKind.Absolute, out Uri? url) ? url : null) is { } check)
         {
             return check;
         }

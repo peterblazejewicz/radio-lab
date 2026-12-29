@@ -110,7 +110,7 @@ public sealed class WriterHealthTests : IDisposable
         server.Script(ModelStep.Hang);
         using WriterTestHost host = await WriterTestHost.StartAsync(WriterTestHost.ValidConfig(this._stateRoot, server.BaseUrl), time);
         using HttpClient client = host.CreateClient();
-        Task<WriteEnvelope> write = WriterTestHost.WriteAsync(client, WriteEnvelope.Request("k1", "Hall opens", allowRecorded: false), TestContext.Current.CancellationToken);
+        Task<WriteEnvelope> write = WriterTestHost.WriteAsync(client, WriteEnvelope.Request(WriteEnvelope.WriteOp, "k1", "Hall opens", allowRecorded: false), TestContext.Current.CancellationToken);
         await server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
 
         // Act

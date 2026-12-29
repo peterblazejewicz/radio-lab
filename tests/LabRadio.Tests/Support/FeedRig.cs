@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Source;
@@ -11,9 +12,9 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Tests.Support;
 
 /// <summary>
-/// The fetch etiquette against the fake feed server on a fake clock, for one of the three feeds of the test feed list moved onto the
-/// server at its fixture path: the production feed client registration, pinned to the server's certificate, and a state root that
-/// outlives each etiquette instance, so a new instance is a restart.
+/// The fetch etiquette against the fake feed server on a fake clock, for one feed of the test feed list, or a podcast feed that a
+/// test adds to it, moved onto the server at its fixture path: the production feed client registration, pinned to the server's
+/// certificate, and a state root that outlives each etiquette instance, so a new instance is a restart.
 /// </summary>
 internal sealed class FeedRig : IDisposable
 {
@@ -30,7 +31,7 @@ internal sealed class FeedRig : IDisposable
     public static readonly DateTimeOffset Start = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);
 
     private readonly ServiceProvider _services;
-    private readonly List<FetchEtiquette> _created = [];
+    private readonly List<IDisposable> _created = [];
 
     private FeedRig(FakeFeedServer server, TrackingTimeProvider time, string stateRoot, IOptions<FeedSettings> settings, FeedDefinition feed, ServiceProvider services, ListLoggerProvider logs)
     {
@@ -69,9 +70,9 @@ internal sealed class FeedRig : IDisposable
     public string Host => this.Feed.Url.Host;
 
     /// <summary>Starts the server and builds the feed client.</summary>
-    /// <param name="change">Changes to the configuration values.</param>
+    /// <param name="change">Changes to the configuration values. The rig sets the URL of the chosen feed after them.</param>
     /// <param name="handler">Makes a handler that the feed client sends each request through, before the server; null for none.</param>
-    /// <param name="feed">The index of the feed in the test feed list: <see cref="Mainichi"/>, <see cref="Nippon"/> or <see cref="Podcast"/>.</param>
+    /// <param name="feed">The index of the feed in the test feed list: <see cref="Mainichi"/>, <see cref="Nippon"/>, <see cref="Podcast"/>, or a later index for a podcast feed that <paramref name="change"/> adds.</param>
     /// <returns>The rig.</returns>
     public static async Task<FeedRig> StartAsync(Action<Dictionary<string, string?>>? change = null, Func<DelegatingHandler>? handler = null, int feed = Mainichi)
     {
@@ -79,15 +80,15 @@ internal sealed class FeedRig : IDisposable
         {
             Mainichi => FakeFeedServer.FeedPath,
             Nippon => FakeFeedServer.NipponPath,
-            Podcast => FakeFeedServer.PodcastPath,
+            >= Podcast => FakeFeedServer.PodcastPath,
             _ => throw new ArgumentOutOfRangeException(nameof(feed)),
         };
         FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         string stateRoot = Directory.CreateTempSubdirectory("labradio-feed-").FullName;
         IConfiguration configuration = TestSettings.Configuration(stateRoot, change: values =>
         {
-            values[FeedListSettings.Key(feed, FeedListSettings.UrlField)] = new Uri(server.BaseUrl, path).ToString();
             change?.Invoke(values);
+            values[FeedListSettings.Key(feed, FeedListSettings.UrlField)] = new Uri(server.BaseUrl, path).ToString();
         });
         IOptions<FeedSettings> settings = TestSettings.Feed(configuration);
         TrackingTimeProvider time = new(Start);
@@ -106,6 +107,46 @@ internal sealed class FeedRig : IDisposable
         return new FeedRig(server, time, stateRoot, settings, feeds.Value.Feeds[feed], services.BuildServiceProvider(), logs);
     }
 
+    /// <summary>The state of the rig's feed in the state of its host.</summary>
+    /// <param name="state">The state of the host.</param>
+    /// <returns>The feed's own entry.</returns>
+    public FeedFetchState Entry(FetchState state) => state.Feeds![this.Feed.Url.AbsoluteUri];
+
+    /// <summary>
+    /// Creates a registry over the rig's state root whose feed list has the given feeds, which may share a host. They take the place of
+    /// the entries of the test feed list: a news feed its URL and interval, a podcast feed the whole entry.
+    /// </summary>
+    /// <param name="feeds">One feed, or two of the same role, in list order.</param>
+    /// <returns>The registry.</returns>
+    public FetchEtiquetteRegistry Registry(params FeedDefinition[] feeds)
+    {
+        IConfiguration configuration = TestSettings.Configuration(this.StateRoot, change: values =>
+        {
+            for (int i = 0; i < feeds.Length; i++)
+            {
+                if (feeds[i].Role == FeedRole.Podcast)
+                {
+                    DirectorTestHost.AddShow(values, Podcast + i, feeds[i]);
+                }
+                else
+                {
+                    values[FeedListSettings.Key(i, FeedListSettings.UrlField)] = feeds[i].Url.ToString();
+                    values[FeedListSettings.Key(i, FeedListSettings.IntervalField)] = feeds[i].Interval!.Value.ToString("c", CultureInfo.InvariantCulture);
+                }
+            }
+        });
+        FetchEtiquetteRegistry registry = new(
+            TestSettings.FeedList(configuration, this.Time),
+            this._services.GetRequiredService<IHttpClientFactory>(),
+            this.Store,
+            this.Settings,
+            this.Time,
+            new FixedRandom(0),
+            this._services.GetRequiredService<ILogger<FetchEtiquette>>());
+        this._created.Add(registry);
+        return registry;
+    }
+
     /// <summary>Creates an etiquette instance over the rig's state root; a second instance is a restart.</summary>
     /// <param name="random">The jitter source; null gives the factor 0.9.</param>
     /// <returns>The etiquette.</returns>
@@ -117,7 +158,8 @@ internal sealed class FeedRig : IDisposable
             this.Settings,
             this.Time,
             random ?? new FixedRandom(0),
-            this._services.GetRequiredService<ILogger<FetchEtiquette>>());
+            this._services.GetRequiredService<ILogger<FetchEtiquette>>(),
+            this.Feed.Interval ?? FeedDefinition.PodcastInterval);
         this._created.Add(etiquette);
         return etiquette;
     }

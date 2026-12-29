@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
 
 namespace LabRadio.Tests.Support;
@@ -9,7 +10,7 @@ namespace LabRadio.Tests.Support;
 internal static class StateRootCopy
 {
     /// <summary>
-    /// Copies a state root to a new temporary folder. The <c>*.part</c> and <c>*.tmp</c> files stay behind: start-up deletes them, and
+    /// Copies a state root to a new temporary folder. The <c>*.part</c>, <c>*.part.mp3</c> and <c>*.tmp</c> files stay behind: start-up deletes them, and
     /// one that is still open for writing cannot be copied on every system.
     /// </summary>
     /// <param name="stateRoot">The state root.</param>
@@ -24,7 +25,7 @@ internal static class StateRootCopy
 
         foreach (string file in Directory.EnumerateFiles(stateRoot, "*", SearchOption.AllDirectories))
         {
-            if (Path.GetExtension(file) is not (StateRootLayout.PartExtension or AtomicFile.TempExtension))
+            if (Path.GetExtension(file) is not (StateRootLayout.PartExtension or AtomicFile.TempExtension) && !file.EndsWith(StateRootPaths.EpisodePartSuffix, StringComparison.Ordinal))
             {
                 File.Copy(file, Path.Combine(copy, Path.GetRelativePath(stateRoot, file)));
             }

@@ -39,6 +39,8 @@ SPDX-License-Identifier: Apache-2.0
   <ItemGroup>
     <None Include="Fixtures/running-orders/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/feeds/*.rdf;Fixtures/feeds/*.xml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/headlines/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/tokenizer/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/tatoeba/*.tsv;Fixtures/tatoeba/*.csv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

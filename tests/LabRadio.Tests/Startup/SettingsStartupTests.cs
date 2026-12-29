@@ -9,8 +9,8 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Tests.Startup;
 
 /// <summary>
-/// Start-up fails on each missing podcast, programme, LAN page, MCP and question setting, on a question setting out of its range, on a
-/// positive podcast gain, a broken budget sum and an interval on the podcast feed.
+/// Start-up fails on each missing podcast, archive, programme, LAN page, MCP and question setting, on a question setting out of its range, on a
+/// positive podcast gain, a broken budget sum, an interval on the podcast feed and an address of the translator that does not fit the feed list.
 /// </summary>
 public sealed class SettingsStartupTests : IDisposable
 {
@@ -24,6 +24,7 @@ public sealed class SettingsStartupTests : IDisposable
     private const string PodcastIntervalKey = "LabRadio:Feeds:2:Interval";
     private const string QuestionLifetimeKey = "LabRadio:Question:Lifetime";
     private const string QuestionSweepIntervalKey = "LabRadio:Question:SweepInterval";
+    private const string TranslatorBaseUrlKey = "LabRadio:Translator:BaseUrl";
     private const int ConfigExitCode = 78;
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-settings-startup-").FullName;
@@ -42,6 +43,12 @@ public sealed class SettingsStartupTests : IDisposable
     [InlineData(PodcastBudgetKey, PodcastBudgetKey)]
     [InlineData(PodcastGainKey, PodcastGainKey)]
     [InlineData("LabRadio:Feeds:2:MaxItemAge", "LabRadio:Feeds:2:MaxItemAge")]
+    [InlineData("LabRadio:Feeds:2:Kind", "LabRadio:Feeds:2:Kind")]
+    [InlineData("LabRadio:Feeds:2:Gain", "LabRadio:Feeds:2:Gain")]
+    [InlineData("LabRadio:Podcast:MaxEpisodesPerShow", "LabRadio:Podcast:MaxEpisodesPerShow")]
+    [InlineData("LabRadio:Archive:MaxBytes", "LabRadio:Archive:MaxBytes")]
+    [InlineData("LabRadio:Archive:StockHours", "LabRadio:Archive:StockHours")]
+    [InlineData("LabRadio:Archive:StockDownloadsPerDay", "LabRadio:Archive:StockDownloadsPerDay")]
     [InlineData("LabRadio:Podcast:FitAllowance", "LabRadio:Podcast:FitAllowance")]
     [InlineData("LabRadio:Feeds:2:FetchLead", "LabRadio:Feeds:2:FetchLead")]
     [InlineData("LabRadio:Feeds:1:Enabled", "LabRadio:Feeds:1:Enabled")]
@@ -159,6 +166,44 @@ public sealed class SettingsStartupTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), settings.PreparationLead);
     }
 
+    /// <summary>The start values of the shows, the sizes and the budgets are valid together.</summary>
+    [Fact]
+    public async Task Start_StartValuesOfTheShows_AreValidTogetherAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v =>
+            {
+                SetBudgets(v, pairsBudget: "00:04:00", preparationLead: "00:40:00");
+                v[PodcastBudgetKey] = "00:15:00";
+                v["LabRadio:Feed:MaxBodyBytes"] = "16777216";
+                v["LabRadio:Podcast:MaxEnclosureBytes"] = "134217728";
+                v["LabRadio:Podcast:MaxEpisodesPerShow"] = "1000";
+                v["LabRadio:Feeds:2:Kind"] = "dated";
+                v["LabRadio:Feeds:2:Gain"] = "0";
+                DirectorTestHost.AddShow(v, 3, DirectorTestHost.Show("lasting-show"));
+                v["LabRadio:Feeds:3:Kind"] = "lasting";
+                v["LabRadio:Feeds:3:Gain"] = "0";
+                v.Remove("LabRadio:Feeds:3:MaxItemAge");
+            }).ConfigureAwait(true);
+
+        // Act
+        PodcastSettings podcast = host.Services.GetRequiredService<IOptions<PodcastSettings>>().Value;
+        ProgrammeSettings programme = host.Services.GetRequiredService<IOptions<ProgrammeSettings>>().Value;
+        FeedSettings feed = host.Services.GetRequiredService<IOptions<FeedSettings>>().Value;
+        IEnumerable<string> feedIds = host.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds.Select(f => f.Id);
+
+        // Assert
+        Assert.Equal(134217728, podcast.MaxEnclosureBytes);
+        Assert.Equal(1000, podcast.MaxEpisodesPerShow);
+        Assert.Equal(TimeSpan.FromMinutes(15), programme.PodcastBudget);
+        Assert.Equal(TimeSpan.FromMinutes(40), programme.PreparationLead);
+        Assert.Equal(16777216, feed.MaxBodyBytes);
+        Assert.Equal(["mainichi-en", "nippon-en", "radio-podcast-en", "lasting-show"], feedIds);
+    }
+
     /// <summary>An interval set on the podcast feed stops start-up and names the key.</summary>
     [Fact]
     public async Task Start_IntervalOnPodcastFeed_Exits78AndNamesKeyAsync()
@@ -216,6 +261,75 @@ public sealed class SettingsStartupTests : IDisposable
         string line = Assert.Single(errors);
         Assert.Contains(key, line, StringComparison.Ordinal);
         Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// With the feed of Japanese headlines the address of the translator missing or invalid, and without that feed the address set, stops
+    /// start-up with exit 78 and one line that names the key, never the value.
+    /// </summary>
+    /// <param name="japaneseFeed">Whether the feed list has the feed of Japanese headlines.</param>
+    /// <param name="value">The address; null for none.</param>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(true, "")]
+    [InlineData(true, "http://translator.example/path")]
+    [InlineData(true, "http://user:placeholder@translator/")]
+    [InlineData(false, "http://translator.example/")]
+    public async Task Start_TranslatorAddressDoesNotFitTheFeedList_Exits78AndNamesOnlyKeyAsync(bool japaneseFeed, string? value)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        if (japaneseFeed)
+        {
+            DirectorTestHost.AddJapaneseFeed(values, 3);
+        }
+
+        values[TranslatorBaseUrlKey] = value;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(TranslatorBaseUrlKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("translator.example", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>Without the feed of Japanese headlines an empty address of the translator counts as none.</summary>
+    [Fact]
+    public async Task Start_EmptyTranslatorAddressWithoutJapaneseFeed_StartsAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech, new FakeAudioPlayer(), adjust: v => v[TranslatorBaseUrlKey] = string.Empty).ConfigureAwait(true);
+
+        // Act
+        WriterClientSettings settings = host.Services.GetRequiredService<IOptions<WriterClientSettings>>().Value;
+
+        // Assert
+        Assert.Null(settings.TranslatorBaseUrl);
+    }
+
+    /// <summary>With the feed of Japanese headlines and the address of the translator the host starts.</summary>
+    [Fact]
+    public async Task Start_JapaneseFeedWithTranslatorAddress_StartsAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v =>
+            {
+                DirectorTestHost.AddJapaneseFeed(v, 3);
+                v[TranslatorBaseUrlKey] = "http://translator.example";
+            }).ConfigureAwait(true);
+
+        // Act
+        WriterClientSettings settings = host.Services.GetRequiredService<IOptions<WriterClientSettings>>().Value;
+
+        // Assert
+        Assert.Equal(new Uri("http://translator.example/"), settings.TranslatorBaseUrl);
     }
 
     private static void SetBudgets(IDictionary<string, string?> values, string pairsBudget, string preparationLead)

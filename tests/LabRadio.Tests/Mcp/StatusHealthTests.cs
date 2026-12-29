@@ -13,7 +13,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.Mcp;
 
 /// <summary>
-/// The health part of the <c>status</c> reply: the speech host, the writer host and the model server that the writer host reports, with
+/// The health part of the <c>status</c> reply: the speech host, the writer host, the translator and the model server that each reports, with
 /// the configured timeouts on the fake clock (download timeout 5 s, writer call timeout 8 s), and a stopped feed (values as literals).
 /// </summary>
 public sealed class StatusHealthTests
@@ -155,6 +155,58 @@ public sealed class StatusHealthTests
         AssertWriter(reply, "unreachable", "unknown");
     }
 
+    /// <summary>
+    /// With the feed of Japanese headlines the translator and its model server have fields of their own, which do not change those of the
+    /// writer host.
+    /// </summary>
+    [Theory]
+    [InlineData(200, """{"model_server":"ready"}""", "ready", "ready")]
+    [InlineData(200, """{"model_server":"unreachable"}""", "ready", "unreachable")]
+    [InlineData(200, """{"model_server":"not_used"}""", "ready", "not_used")]
+    [InlineData(503, """{"model_server":"ready"}""", "not_ready", "unknown")]
+    public async Task Status_TranslatorAnswers_GivesItsStateBesideTheWriterAsync(int status, string body, string translator, string modelServer)
+    {
+        // Arrange
+        using FakeWriterServer writer = await FakeWriterServer.StartAsync(TestContext.Current.CancellationToken);
+        using FakeWriterServer second = await FakeWriterServer.StartTranslatorAsync(TestContext.Current.CancellationToken);
+        second.ScriptHealth(status);
+        second.HealthBody = body;
+        using DirectorTestHost host = await StartAsync(writer, translator: second);
+        using McpTestClient client = await McpTestClient.ConnectAsync(host);
+
+        // Act
+        McpReply reply = await client.CallAsync("status");
+
+        // Assert
+        AssertWriter(reply, "ready", "ready");
+        AssertTranslator(reply, translator, modelServer);
+        Assert.Single(second.HealthRequests);
+    }
+
+    /// <summary>The translator is asked at once with the writer host: one step of the call timeout ends both.</summary>
+    [Fact]
+    public async Task Status_WriterAndTranslatorHang_AsksBothAtOnceAsync()
+    {
+        // Arrange
+        using FakeWriterServer writer = await FakeWriterServer.StartAsync(TestContext.Current.CancellationToken);
+        writer.HealthHangs = true;
+        using FakeWriterServer second = await FakeWriterServer.StartTranslatorAsync(TestContext.Current.CancellationToken);
+        second.HealthHangs = true;
+        FakeTimeProvider time = new(PlayoutRig.StartAt);
+        using DirectorTestHost host = await StartAsync(writer, time, translator: second);
+        using McpTestClient client = await McpTestClient.ConnectAsync(host);
+
+        // Act
+        Task<McpReply> call = client.CallAsync("status");
+        await Eventually.HoldsAsync(() => writer.HealthRequests.Count == 1 && second.HealthRequests.Count == 1);
+        time.Advance(s_callTimeout);
+        McpReply reply = await call.ConfigureAwait(true);
+
+        // Assert
+        AssertWriter(reply, "unreachable", "unknown");
+        AssertTranslator(reply, "unreachable", "unknown");
+    }
+
     /// <summary>A writer host that refuses the control token of the director is not ready, and the model server is unknown.</summary>
     [Fact]
     public async Task Status_WriterHostRefusesTheToken_IsNotReadyAndModelServerUnknownAsync()
@@ -195,8 +247,25 @@ public sealed class StatusHealthTests
         Assert.Equal(2, feed.GetProperty("requests_today").GetInt32());
     }
 
-    /// <summary>Starts a director host that calls the fake writer host.</summary>
-    private static Task<DirectorTestHost> StartAsync(FakeWriterServer writer, TimeProvider? time = null, string controlToken = HostTestConfig.ControlToken, Uri? speech = null) =>
+    /// <summary>The feed of Japanese headlines is listed with its role.</summary>
+    [Fact]
+    public async Task Status_JapaneseFeed_IsListedWithItsRoleAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            StationRig.SpeechPlaceholder, new FakeAudioPlayer(), new FakeTimeProvider(PlayoutRig.StartAt), adjust: values => DirectorTestHost.AddJapaneseFeed(values, 3));
+        using McpTestClient client = await McpTestClient.ConnectAsync(host);
+
+        // Act
+        McpReply reply = await client.CallAsync("status");
+
+        // Assert
+        JsonElement feed = Health(reply).GetProperty("feeds")[3];
+        Assert.Equal(("mainichi-ja", "news_japanese"), (feed.GetProperty("feed_id").GetString(), feed.GetProperty("role").GetString()));
+    }
+
+    /// <summary>Starts a director host that calls the fake writer host and, when given, the fake translator for the feed of Japanese headlines.</summary>
+    private static Task<DirectorTestHost> StartAsync(FakeWriterServer writer, TimeProvider? time = null, string controlToken = HostTestConfig.ControlToken, Uri? speech = null, FakeWriterServer? translator = null) =>
         DirectorTestHost.StartAsync(
             speech ?? StationRig.SpeechPlaceholder,
             new FakeAudioPlayer(),
@@ -205,12 +274,23 @@ public sealed class StatusHealthTests
             {
                 values[WriterClientSettings.BaseUrlKey] = writer.BaseUrl.ToString();
                 values[HostSettings.ControlTokenKey] = controlToken;
+                if (translator is not null)
+                {
+                    DirectorTestHost.AddJapaneseFeed(values, 3);
+                    values[WriterClientSettings.TranslatorBaseUrlKey] = translator.BaseUrl.ToString();
+                }
             });
 
     private static void AssertWriter(McpReply reply, string writer, string modelServer)
     {
         JsonElement health = Health(reply);
         Assert.Equal((writer, modelServer), (health.GetProperty("writer").GetString(), health.GetProperty("model_server").GetString()));
+    }
+
+    private static void AssertTranslator(McpReply reply, string translator, string modelServer)
+    {
+        JsonElement health = Health(reply);
+        Assert.Equal((translator, modelServer), (health.GetProperty("translator").GetString(), health.GetProperty("translator_model_server").GetString()));
     }
 
     private static JsonElement Health(McpReply reply)

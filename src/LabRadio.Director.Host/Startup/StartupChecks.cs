@@ -13,13 +13,13 @@ namespace LabRadio.Director.Host.Startup;
 
 /// <summary>
 /// The start-up checks that read data, registered as the first hosted service so they finish before anything is
-/// scheduled: the alias table, the stop list and the wire list, then the episode meter, then the clock-sync
-/// wait. A failure throws <see cref="StartupCheckException"/> (exit 78). The episode meter is only logged: the podcast is optional, so
-/// a missing meter does not stop start-up.
+/// scheduled: the alias table, the stop list, the lists for the Japanese headlines and the wire list, then the episode meter, then the
+/// clock-sync wait. A failure throws <see cref="StartupCheckException"/> (exit 78). The episode meter is only logged: the podcast is
+/// optional, so a missing meter does not stop start-up.
 /// </summary>
 /// <param name="probe">The clock-sync probe.</param>
 /// <param name="settings">The programme and clock settings.</param>
-/// <param name="gateData">The stop list and the alias table.</param>
+/// <param name="gateData">The stop list, the alias table and the lists for the Japanese headlines; a rule breach in one of them stops start-up.</param>
 /// <param name="wireCredits">The wire list of <c>Select</c>; an empty list stops start-up.</param>
 /// <param name="meter">The episode meter, whose availability is logged.</param>
 /// <param name="time">The clock.</param>
@@ -47,7 +47,7 @@ internal sealed class StartupChecks(
             throw new StartupCheckException(string.Join(" ", failures));
         }
 
-        logger.LogInformation("Alias table, stop list and wire list checks passed.");
+        logger.LogInformation("Checks of the alias table, the stop list, the lists for the Japanese headlines and the wire list passed.");
         if (!meter.IsAvailable)
         {
             logger.LogWarning(

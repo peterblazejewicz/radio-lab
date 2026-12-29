@@ -5,6 +5,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
@@ -12,28 +13,34 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
-/// The podcast candidate: it deletes the episode files that retention names, chooses the episode of the programme from the episode
-/// store, reuses its stored file or downloads and measures it, under <c>Programme:PodcastBudget</c>. The episode fits when the
-/// programme start plus the fit allowance plus its seconds is at most the hard out: before any request on the measured seconds of a
-/// stored file, else on the feed's seconds when the feed gives them, and after a download on the measured seconds; a downloaded file
-/// that does not fit is kept for a later programme. With no meter available it sends no request. A result of any kind and status
-/// only starts it. It ends with exactly one <see cref="SegmentResult"/>, ready with one episode entry or omitted with a reason; only
-/// a cancelled run token propagates. It makes no <c>speak</c> call. It logs the chosen episode id, each fit check with its numbers,
-/// the source of the seconds and the verdict, and the measured seconds against the feed's.
+/// The podcast candidate: it removes the files of dated shows that are done, orders the episodes of all shows (see
+/// <see cref="EpisodeChoice"/>) and takes the first one that it can make ready, under <c>Programme:PodcastBudget</c>: an intact stored file, or
+/// an enclosure that it downloads and measures. After a failed or refused download, a file that cannot be read, or one whose measured
+/// seconds do not fit before the hard out, it takes the next one; a downloaded file that does not fit is kept for a later programme. One
+/// programme makes at most two downloads, its earlier runs included; then only stored episodes count. A download counts when its request
+/// time was written: an episode of a held or stopped host, one whose path robots.txt disallows, or one that a feed read dropped meanwhile,
+/// is no download, and a host that takes no request now is not asked again in the run. Before each download the archive makes room for an
+/// episode of the size limit; when it cannot, the run sends no request. With no meter available it sends no request either. A result of
+/// any kind and status only starts it. It ends with exactly one <see cref="SegmentResult"/>, ready with one episode entry that names its
+/// show, or omitted with the reason of the last episode tried; only a cancelled run token propagates. It makes no <c>speak</c> call. It
+/// logs each show passed over with its reason, each episode tried, each fit check with its numbers, the source of the seconds and the
+/// verdict, the measured seconds against the feed's, and the episode that is to air.
 /// </summary>
 /// <param name="id">The executor id.</param>
 /// <param name="store">The episode store.</param>
-/// <param name="download">The enclosure download.</param>
-/// <param name="meter">The meter of a downloaded file.</param>
-/// <param name="asRun">The as-run log: the episodes that scheduled programmes aired.</param>
-/// <param name="feeds">The feed list: the podcast feed.</param>
+/// <param name="archive">The archive of episode files: the room for a download.</param>
+/// <param name="download">The enclosure download, which also measures and stores the file.</param>
+/// <param name="meter">The meter of a downloaded file, without which no request is sent.</param>
+/// <param name="asRun">The as-run log: the airings and the shows that have played.</param>
+/// <param name="feeds">The feed list: the shows.</param>
 /// <param name="programme">The programme settings.</param>
-/// <param name="podcast">The podcast settings: the fit allowance.</param>
+/// <param name="podcast">The podcast settings: the fit allowance and the size cap.</param>
 /// <param name="time">The clock of the podcast budget and of the episode age.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class PodcastCandidateExecutor(
     string id,
     EpisodeStore store,
+    EpisodeArchive archive,
     EnclosureDownload download,
     IEpisodeMeter meter,
     AsRunReader asRun,
@@ -46,9 +53,18 @@ internal sealed class PodcastCandidateExecutor(
     private const string FeedSecondsSource = "feed";
     private const string MeasuredSecondsSource = "measured";
 
+    /// <summary>The logged kind of an episode that has not aired in a scheduled programme.</summary>
+    private const string NewKind = "new";
+
+    /// <summary>The logged kind of an episode that has aired in a scheduled programme.</summary>
+    private const string ReplayKind = "replay";
+
+    /// <summary>The most downloads of one programme.</summary>
+    private const int MaxDownloads = 2;
+
     private readonly ProgrammeSettings _programme = programme.Value;
     private readonly TimeSpan _fitAllowance = podcast.Value.FitAllowance;
-    private readonly FeedDefinition? _feed = feeds.Value.Feeds.FirstOrDefault(f => f.Role == FeedRole.Podcast);
+    private readonly FeedDefinition[] _shows = [.. feeds.Value.Feeds.Where(f => f.Role == FeedRole.Podcast)];
 
     /// <inheritdoc/>
     public override async ValueTask<SegmentResult> HandleAsync(SegmentResult message, IWorkflowContext context, CancellationToken cancellationToken = default)
@@ -88,89 +104,190 @@ internal sealed class PodcastCandidateExecutor(
 
     private static SegmentResult Omitted(SegmentReason reason) => new(SegmentKind.Podcast, SegmentStatus.Omitted, reason, []);
 
-    private static SegmentResult Ready(EpisodeRecord episode, string sha256, double seconds) =>
-        new(SegmentKind.Podcast, SegmentStatus.Ready, null, [new SegmentEntry(EntryKind.Episode, sha256, seconds, episode.Show + ": " + episode.Title, episode.Credit, [episode.EpisodeId], episode.PublisherLink)]);
+    private static SegmentResult Ready(FeedDefinition show, EpisodeRecord episode, string sha256, double seconds, bool isReplay) =>
+        new(SegmentKind.Podcast, SegmentStatus.Ready, null, [new SegmentEntry(EntryKind.Episode, sha256, seconds, show.ShowTitle + ": " + episode.Title, episode.Credit, [episode.EpisodeId], episode.PublisherLink, FeedId: show.Id, Replay: isReplay)]);
 
     /// <summary>
-    /// Sweeps the episode files, chooses the episode and makes its file ready: the stored file, or a download that is measured and
-    /// then committed; each with the fit check.
+    /// Removes the dated files that are done, orders the episodes of the shows and takes the first one whose file is or can be made ready.
     /// </summary>
     private async Task<SegmentResult> PrepareAsync(PrepareProgramme window, CancellationToken cancellationToken)
     {
-        if (this._feed is not { } feed)
+        await archive.RemoveDatedAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<AsRunEntry> records = asRun.Records();
+        string? unnamedFeedId = feeds.Value.UnnamedEpisodeFeedId;
+        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(records, unnamedFeedId);
+        List<ShowEpisodes> shows = [];
+        foreach (FeedDefinition show in this._shows)
         {
-            return Omitted(SegmentReason.NoEpisode);
+            shows.Add(new ShowEpisodes(show, await store.TryReadAsync(show.Id, cancellationToken).ConfigureAwait(false)));
         }
 
-        // One read of the as-run log serves the sweep and the choice, so both see the same aired episodes.
-        IReadOnlySet<string> aired = asRun.AiredEpisodeIds();
-        await EpisodeRetention.SweepAsync(store, feed.Id, aired, cancellationToken).ConfigureAwait(false);
-        if (await store.ReadAsync(feed.Id, cancellationToken).ConfigureAwait(false) is not { } episodes
-            || EpisodeChoice.Choose(episodes, window.ProgrammeId, aired, time.GetUtcNow(), feed, store.IsStored) is not { } episode)
+        (IReadOnlyList<EpisodeCandidate> candidates, IReadOnlyList<(string FeedId, string Reason)> passedOver) = EpisodeChoice.Choose(
+            window,
+            shows,
+            airings,
+            AsRunReader.PlayedFeedIds(records, unnamedFeedId),
+            time.GetUtcNow(),
+            this._fitAllowance,
+            podcast.Value.MaxEnclosureBytes,
+            store.IsStored);
+        foreach ((string feedId, string reason) in passedOver)
         {
-            return Omitted(SegmentReason.NoEpisode);
+            this.LogPassedOver(feedId, reason);
         }
 
+        SegmentResult result = await this.WalkAsync(window, candidates, EarlierDownloads(), cancellationToken).ConfigureAwait(false);
+
+        // The other shows with a candidate before the episode that plays had episodes to try and none came through.
+        SegmentEntry? played = result.Entries.SingleOrDefault();
+        foreach (string feedId in candidates
+            .TakeWhile(c => c.Show.Id != played?.FeedId || c.Episode.EpisodeId != played.RefIds[0])
+            .Select(c => c.Show.Id)
+            .Where(id => id != played?.FeedId)
+            .Distinct(StringComparer.Ordinal))
+        {
+            this.LogPassedOver(feedId, EpisodeChoice.NoEpisodeReason);
+        }
+
+        return result;
+
+        // The downloads of earlier runs of a scheduled programme; a development run counts only its own.
+        int EarlierDownloads() => ProgrammeIds.IsDevelopment(window.ProgrammeId)
+            ? 0
+            : shows.SelectMany(s => s.Episodes ?? []).Count(e => e.RequestedAt >= window.StartAt - this._programme.PreparationLead);
+    }
+
+    /// <summary>Takes the first candidate that has an intact stored file, or that a download within the limit makes ready.</summary>
+    private async Task<SegmentResult> WalkAsync(PrepareProgramme window, IReadOnlyList<EpisodeCandidate> candidates, int downloads, CancellationToken cancellationToken)
+    {
+        HashSet<string> refusedHosts = new(StringComparer.Ordinal);
+        SegmentReason reason = SegmentReason.NoEpisode;
+
+        // The walk ends at the first stored episode with an intact file, so that file must outlive the room made for the downloads before it.
+        string? fallbackSha256 = null;
+        foreach (EpisodeCandidate stored in candidates.Where(c => c.IsStored))
+        {
+            if (await store.IsIntactAsync(stored.Episode.Sha256!, cancellationToken).ConfigureAwait(false))
+            {
+                fallbackSha256 = stored.Episode.Sha256;
+                break;
+            }
+
+            logger.LogWarning("Episode file damaged: feed {FeedId}, episode {EpisodeId}.", stored.Show.Id, stored.Episode.EpisodeId);
+        }
+
+        bool hasRoom = true;
+        foreach ((FeedDefinition show, EpisodeRecord candidate, bool isStored, bool isReplay) in candidates)
+        {
+            EpisodeRecord episode = candidate;
+            if (isStored && episode.Sha256 != fallbackSha256)
+            {
+                reason = SegmentReason.EpisodeUnreadable;
+                continue;
+            }
+
+            if (isStored)
+            {
+                this.LogTried(episode);
+                double seconds = episode.Seconds!.Value;
+                _ = this.Fits(window, seconds, MeasuredSecondsSource);
+                this.LogToAir(show.Id, episode, isReplay, "stored");
+                return Ready(show, episode, episode.Sha256!, seconds, isReplay);
+            }
+
+            if (!hasRoom || downloads >= MaxDownloads || refusedHosts.Contains(new Uri(episode.EnclosureUrl).Host))
+            {
+                continue;
+            }
+
+            if (!meter.IsAvailable)
+            {
+                reason = SegmentReason.EpisodeUnreadable;
+                continue;
+            }
+
+            hasRoom = await archive.MakeRoomAsync(podcast.Value.MaxEnclosureBytes, fallbackSha256, cancellationToken).ConfigureAwait(false);
+            if (!hasRoom)
+            {
+                continue;
+            }
+
+            this.LogTried(episode);
+            if (episode.FeedSeconds is { } feedSeconds)
+            {
+                _ = this.Fits(window, feedSeconds, FeedSecondsSource);
+            }
+
+            EnclosureOutcome downloaded = await download.DownloadAsync(show, episode, cancellationToken).ConfigureAwait(false);
+            EpisodeRecord? now = null;
+            while (!downloaded.IsComplete
+                && (now = await this.ReadEpisodeAsync(show.Id, episode.EpisodeId, cancellationToken).ConfigureAwait(false)) is { RequestedAt: null }
+                && now.EnclosureUrl != episode.EnclosureUrl)
+            {
+                // A feed read changed the URL before the request, so nothing was sent.
+                episode = now;
+                downloaded = await download.DownloadAsync(show, episode, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!downloaded.IsComplete)
+            {
+                if (now is { RequestedAt: not null })
+                {
+                    downloads++;
+                }
+                else if (downloaded.IsHostRefused)
+                {
+                    refusedHosts.Add(new Uri(episode.EnclosureUrl).Host);
+                }
+
+                reason = downloaded.Failure.Value;
+                continue;
+            }
+
+            downloads++;
+            if (await download.StoreAsync(show.Id, episode, downloaded.Part.Value, cancellationToken).ConfigureAwait(false) is not { } measured)
+            {
+                reason = SegmentReason.EpisodeUnreadable;
+            }
+            else if (!this.Fits(window, measured, MeasuredSecondsSource))
+            {
+                reason = SegmentReason.EpisodeTooLong;
+            }
+            else
+            {
+                this.LogToAir(show.Id, episode, isReplay, "not stored");
+                return Ready(show, episode, downloaded.Part.Value.Sha256, measured, isReplay);
+            }
+        }
+
+        return Omitted(reason);
+    }
+
+    /// <summary>The record of an episode as it is now; null when the store no longer holds it.</summary>
+    private async Task<EpisodeRecord?> ReadEpisodeAsync(string feedId, string episodeId, CancellationToken cancellationToken) =>
+        (await store.ReadAsync(feedId, cancellationToken).ConfigureAwait(false))?.FirstOrDefault(e => e.EpisodeId == episodeId);
+
+    private void LogPassedOver(string feedId, string reason)
+    {
         if (logger.IsEnabled(LogLevel.Information))
         {
-            logger.LogInformation("Podcast episode chosen: {EpisodeId}.", episode.EpisodeId);
+            logger.LogInformation("Show passed over: feed {FeedId}, {Reason}.", feedId, reason);
         }
+    }
 
-        string? stored = episode.Sha256 is { } sha256 && store.IsStored(sha256) ? sha256 : null;
-        if ((stored is not null ? episode.Seconds : episode.FeedSeconds) is { } seconds
-            && !this.Fits(window, seconds, stored is not null ? MeasuredSecondsSource : FeedSecondsSource))
+    private void LogTried(EpisodeRecord episode)
+    {
+        if (logger.IsEnabled(LogLevel.Information))
         {
-            return Omitted(SegmentReason.EpisodeTooLong);
+            logger.LogInformation("Podcast episode tried: {EpisodeId}.", episode.EpisodeId);
         }
+    }
 
-        if (stored is not null)
+    private void LogToAir(string feedId, EpisodeRecord episode, bool isReplay, string stored)
+    {
+        if (logger.IsEnabled(LogLevel.Information))
         {
-            return Ready(episode, stored, episode.Seconds!.Value);
-        }
-
-        if (!meter.IsAvailable)
-        {
-            return Omitted(SegmentReason.EpisodeUnreadable);
-        }
-
-        // A stopped host is answered by the download before any request.
-        EnclosureOutcome downloaded = await download.DownloadAsync(feed, episode, cancellationToken).ConfigureAwait(false);
-        if (!downloaded.IsComplete)
-        {
-            return Omitted(downloaded.Failure.Value);
-        }
-
-        (string Sha256, string PartPath) part = downloaded.Part.Value;
-
-        bool committed = false;
-        try
-        {
-            if (await meter.MeasureAsync(part.PartPath, cancellationToken).ConfigureAwait(false) is not { } measured)
-            {
-                return Omitted(SegmentReason.EpisodeUnreadable);
-            }
-
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.LogInformation("Podcast episode measured: {Seconds} s; feed seconds {FeedSeconds}.", measured.Seconds, (object?)episode.FeedSeconds ?? "none");
-            }
-
-            store.CommitPart(episode.EnclosureUrl, part.Sha256);
-            committed = true;
-
-            // A committed file always gets its record, so no token cancels the write; a cancellation meanwhile still ends the run.
-            await store.MarkStoredAsync(feed.Id, episode.EpisodeId, part.Sha256, measured.Seconds, CancellationToken.None).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // A file that does not fit stays stored for a later programme.
-            return this.Fits(window, measured.Seconds, MeasuredSecondsSource) ? Ready(episode, part.Sha256, measured.Seconds) : Omitted(SegmentReason.EpisodeTooLong);
-        }
-        finally
-        {
-            if (!committed)
-            {
-                download.DiscardPart(episode.EnclosureUrl);
-            }
+            logger.LogInformation("Episode to air: feed {FeedId}, episode {EpisodeId}, {Kind}, {Stored}.", feedId, episode.EpisodeId, isReplay ? ReplayKind : NewKind, stored);
         }
     }
 
@@ -180,7 +297,7 @@ internal sealed class PodcastCandidateExecutor(
     /// </summary>
     private bool Fits(PrepareProgramme window, double seconds, string source)
     {
-        bool fits = window.StartAt + this._fitAllowance + TimeSpan.FromSeconds(seconds) <= window.HardOutAt;
+        bool fits = EpisodeChoice.Fits(window, this._fitAllowance, seconds);
         if (logger.IsEnabled(LogLevel.Information))
         {
             logger.LogInformation(

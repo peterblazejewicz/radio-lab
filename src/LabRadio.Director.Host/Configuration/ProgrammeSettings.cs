@@ -39,7 +39,7 @@ internal sealed class ProgrammeSettings
     /// <summary>Configuration key of the budget of the pairs executor.</summary>
     public const string PairsBudgetKey = "LabRadio:Programme:PairsBudget";
 
-    /// <summary>Configuration key of the budget of the podcast executor, the only time bound of the enclosure download.</summary>
+    /// <summary>Configuration key of the budget of the podcast executor; one enclosure download ends at a third of it.</summary>
     public const string PodcastBudgetKey = "LabRadio:Programme:PodcastBudget";
 
     /// <summary>Configuration key of the pause between the Japanese clip of a pair and its English sentence.</summary>

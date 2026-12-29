@@ -9,6 +9,7 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Fetch;
 using LabRadio.Shared.Storage;
+using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -16,8 +17,8 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.Contracts;
 
 /// <summary>
-/// State files written by earlier builds read unchanged: the as-run log, the running order, the pair pool, the item store and the
-/// host fetch state.
+/// State files written by earlier builds read unchanged: the as-run log, the running order, the pair pool, the item store, the episode
+/// store and the host fetch state.
 /// Each file is a literal in the form of that build.
 /// </summary>
 public sealed class CompatibilityTests : IDisposable
@@ -50,6 +51,15 @@ public sealed class CompatibilityTests : IDisposable
         {"programme_id":"2026-12-24","entry_index":2,"event":"ended","kind":"pair_japanese","ref_ids":["9000008"],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:02:33+00:00","outcome":"played","reason":null}
         """;
 
+    private const string EighthBuildAsRunLines = """
+        {"programme_id":"2026-12-26.1","entry_index":5,"event":"started","kind":"episode","ref_ids":["episode-8"],"scheduled_at":"2026-12-26T06:10:00+00:00","at":"2026-12-26T06:11:00+00:00","outcome":null,"reason":null}
+        {"programme_id":"2026-12-26.1","entry_index":5,"event":"ended","kind":"episode","ref_ids":["episode-8"],"scheduled_at":"2026-12-26T06:10:00+00:00","at":"2026-12-26T06:22:00+00:00","outcome":"played","reason":null}
+        {"programme_id":"2026-12-26","entry_index":5,"event":"started","kind":"episode","ref_ids":["episode-9"],"scheduled_at":"2026-12-26T07:00:00+00:00","at":"2026-12-26T07:01:10+00:00","outcome":null,"reason":null}
+        {"programme_id":"2026-12-26","entry_index":5,"event":"ended","kind":"episode","ref_ids":["episode-9"],"scheduled_at":"2026-12-26T07:00:00+00:00","at":"2026-12-26T07:12:10+00:00","outcome":"played","reason":null}
+        """;
+
+    private const string EpisodeStoreJson = """{"episodes":[{"episode_id":"episode-9","show":"Invented Show","title":"Invented episode","enclosure_url":"https://media.example/9.mp3","feed_seconds":660,"published_at":"2026-12-26T05:00:00+00:00","fetched_at":"2026-12-26T06:30:00+00:00","credit":"Invented credit line","publisher_link":"https://podcast.example/","terms_checked_on":"2026-12-20","requested_at":"2026-12-26T06:46:00+00:00","sha256":"FILE","seconds":659.3},{"episode_id":"episode-8","show":"Invented Show","title":"Earlier invented episode","enclosure_url":"https://media.example/8.mp3","feed_seconds":null,"published_at":null,"fetched_at":"2026-12-25T06:30:00+00:00","credit":"Invented credit line","publisher_link":"https://podcast.example/","terms_checked_on":"2026-12-20","requested_at":null,"sha256":null,"seconds":null}]}""";
+
     private const string EpisodeOrderJson = """{"programme_id":"2026-12-26","start_at":"2026-12-26T07:00:00+00:00","hard_out_at":"2026-12-26T08:00:00+00:00","entries":[{"index":0,"unit":0,"kind":"ident","audio_key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","seconds":3,"gap_after":0.5,"gain_db":-6,"display_text":"An invented ident.","credit":null,"ref_ids":[]},{"index":1,"unit":1,"kind":"link","audio_key":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","seconds":2.4,"gap_after":0.5,"gain_db":-6,"display_text":"An invented link.","credit":null,"ref_ids":[]},{"index":2,"unit":1,"kind":"pair_japanese","audio_key":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","seconds":2.16,"gap_after":3,"gain_db":-9,"display_text":"An invented Japanese sentence.","credit":"Invented pair credit","ref_ids":["9000001"]},{"index":3,"unit":1,"kind":"pair_english","audio_key":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","seconds":2,"gap_after":0.5,"gain_db":-3,"display_text":"An invented English sentence.","credit":"Invented pair credit","ref_ids":["9000001"]},{"index":4,"unit":2,"kind":"link","audio_key":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","seconds":3.6,"gap_after":0.5,"gain_db":-6,"display_text":"Another invented link.","credit":null,"ref_ids":[]},{"index":5,"unit":2,"kind":"episode","audio_key":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","seconds":659.3,"gap_after":0.5,"gain_db":-12,"display_text":"Invented Show: Invented episode","credit":"Invented credit line","ref_ids":["episode-9"],"publisher_link":"https://podcast.example/"},{"index":6,"unit":3,"kind":"sign_off","audio_key":"1111111111111111111111111111111111111111111111111111111111111111","seconds":3,"gap_after":0,"gain_db":-6,"display_text":"An invented sign-off.","credit":null,"ref_ids":[]}]}""";
 
     private const string PoolLines = """
@@ -62,6 +72,11 @@ public sealed class CompatibilityTests : IDisposable
     private const string ItemStoreJson = """{"items":[{"item_id":"https://news.example/articles/1","feed_id":"mainichi-en","source_name":"The Mainichi","title":"Invented title","lead":"Invented lead.","published_at":"2026-12-15T06:30:00+00:00","fetched_at":"2026-12-15T06:45:00+00:00","url":"https://news.example/articles/1#top"},{"item_id":"https://news.example/articles/2","feed_id":"mainichi-en","source_name":"The Mainichi","title":"Second invented title","lead":"","published_at":null,"fetched_at":"2026-12-15T06:46:00+00:00","url":"https://news.example/articles/2"}]}""";
 
     private const string M1HostFile = """{"host":"HOST","stop_reason":"http_403","next_fetch_at":"2026-12-15T09:00:00+00:00","current_interval":21600,"feed_floor":3600,"request_day":"2026-12-15","request_count":7,"robots":{"fetched_at":"2026-12-15T05:00:00+00:00","status":"rules","body":"User-agent: *\nAllow: /\n"},"validators":{"https://feed.example/rss":{"etag":"\"v1\"","last_modified":"Mon, 14 Dec 2026 23:00:00 GMT"}}}""";
+
+    /// <summary>A host file of the eighth build: a hold until 09:00, 18 requests of the day and a good robots.txt read of 05:30. STOP is its stop reason.</summary>
+    private const string EighthBuildHostFile = """{"host":"HOST","stop_reason":STOP,"next_fetch_at":"2026-12-15T09:30:00+00:00","current_interval":21600,"feed_floor":7200,"request_day":"2026-12-15","request_count":18,"robots":{"fetched_at":"2026-12-15T05:30:00+00:00","status":"rules","body":"User-agent: *\nAllow: /\n"},"validators":{"FEED":{"etag":"\u0022v8\u0022","last_modified":"Mon, 14 Dec 2026 23:00:00 GMT"}},"robots_good_read":{"fetched_at":"2026-12-15T05:30:00+00:00","status":"rules","body":"User-agent: *\nAllow: /\n"},"robots_failed_at":null,"next_request_at":"2026-12-15T05:31:00+00:00","backoff_until":"2026-12-15T09:00:00+00:00","last_request_at":"2026-12-15T05:31:00+00:00","last_outcome":"503"}""";
+
+    private const string OtherFeedUrl = "https://feed.example/other";
 
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-compat-").FullName;
 
@@ -127,7 +142,9 @@ public sealed class CompatibilityTests : IDisposable
         Assert.Equal(5, reader.Records().Count);
         Assert.Equal(["https://news.example/articles/7"], reader.AiredItemIds());
         Assert.Equal([("9000007", 1)], reader.PairAirings(scheduledOnly: true).Select(a => (a.Key, a.Value)));
-        Assert.Equal(["episode-7"], reader.AiredEpisodeIds());
+        Assert.Equal(
+            [new EpisodeAiring("first-dated-show", "episode-7", new DateTimeOffset(2026, 12, 23, 7, 10, 50, TimeSpan.Zero), 0, null)],
+            AsRunReader.EpisodeAirings(reader.Records(), "first-dated-show"));
         Assert.Equal(["2026-12-22"], reader.TerminalProgrammes());
         Assert.True(AsRunReader.HasEnded(aired, order));
         Assert.True(AsRunReader.HasEnded(skipped, order: null));
@@ -182,6 +199,94 @@ public sealed class CompatibilityTests : IDisposable
             [EntryKind.Ident, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.Link, EntryKind.Episode, EntryKind.SignOff],
             order!.Entries.Select(e => e.Kind));
         Assert.Equal(EpisodeOrderJson, await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// An as-run log of the build before the feed id is written back unchanged; its episode of a scheduled programme aired for the show
+    /// that the caller names, and that of the development run counts only as a play of that show.
+    /// </summary>
+    [Fact]
+    public async Task AsRunReader_EighthBuildLog_CountsItsEpisodesForTheNamedShowAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.AsRun)!);
+        await File.WriteAllTextAsync(paths.AsRun, EighthBuildAsRunLines, TestContext.Current.CancellationToken);
+        AsRunReader reader = new(paths, NullLogger<AsRunReader>.Instance);
+
+        // Act
+        IReadOnlyList<AsRunEntry> records = reader.Records();
+
+        // Assert
+        Assert.Equal(EighthBuildAsRunLines.Split('\n'), records.Select(r => JsonSerializer.Serialize(r, RecordJson.Options)));
+        Assert.All(records, r => Assert.Null(r.FeedId));
+        Assert.Equal(
+            [new EpisodeAiring("first-dated-show", "episode-9", new DateTimeOffset(2026, 12, 26, 7, 12, 10, TimeSpan.Zero), 0, null)],
+            AsRunReader.EpisodeAirings(records, "first-dated-show"));
+        Assert.Equal(["first-dated-show"], AsRunReader.PlayedFeedIds(records.Take(2), "first-dated-show"));
+    }
+
+    /// <summary>An episode store of the build before the stated size reads with every field, and its episode file is found.</summary>
+    [Fact]
+    public async Task ReadAsync_EighthBuildEpisodeStoreWithItsFile_ReadsEveryFieldAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        byte[] file = GeneratedMp3.Build(25);
+        string sha256 = GeneratedMp3.Sha256(file);
+        Directory.CreateDirectory(paths.Episodes);
+        await File.WriteAllBytesAsync(Path.Combine(this._stateRoot, "episodes", sha256 + ".mp3"), file, TestContext.Current.CancellationToken);
+        string storeFile = Path.Combine(this._stateRoot, "source", "radio-podcast-en", "episodes.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(storeFile)!);
+        await File.WriteAllTextAsync(storeFile, EpisodeStoreJson.Replace("FILE", sha256, StringComparison.Ordinal), TestContext.Current.CancellationToken);
+        using EpisodeStore store = TestSettings.CreateEpisodeStore(this._stateRoot, NullLogger<EpisodeStore>.Instance);
+
+        // Act
+        IReadOnlyList<EpisodeRecord>? episodes = await store.ReadAsync("radio-podcast-en", TestContext.Current.CancellationToken);
+
+        // Assert
+        DateOnly terms = new(2026, 12, 20);
+        Assert.Equal(
+            [
+                new EpisodeRecord("episode-9", "Invented Show", "Invented episode", "https://media.example/9.mp3", 660, new DateTimeOffset(2026, 12, 26, 5, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 26, 6, 30, 0, TimeSpan.Zero), "Invented credit line", "https://podcast.example/", terms, new DateTimeOffset(2026, 12, 26, 6, 46, 0, TimeSpan.Zero), sha256, 659.3),
+                new EpisodeRecord("episode-8", "Invented Show", "Earlier invented episode", "https://media.example/8.mp3", null, null, new DateTimeOffset(2026, 12, 25, 6, 30, 0, TimeSpan.Zero), "Invented credit line", "https://podcast.example/", terms),
+            ],
+            episodes);
+        Assert.True(store.IsStored(sha256));
+    }
+
+    /// <summary>
+    /// An episode that aired in a scheduled programme of the build before the feed id is not chosen again: the older one of the dated show
+    /// plays, also when a lasting show is before that show in the feed list.
+    /// </summary>
+    /// <param name="lastingShowFirst">Whether a lasting show is the first podcast feed of the list.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_EpisodeAiredByTheEighthBuild_IsNotChosenAgainAsync(bool lastingShowFirst)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
+        {
+            if (lastingShowFirst)
+            {
+                DirectorTestHost.AddShow(values, 2, DirectorTestHost.Show("lasting-show") with { Kind = ShowKind.Lasting, MaxItemAge = null });
+                DirectorTestHost.AddShow(values, 3, DirectorTestHost.PodcastShow);
+            }
+        });
+        EpisodeRecord aired = rig.Episode(1, storedFrames: 25, tag: "aired");
+        EpisodeRecord older = rig.Episode(2, storedFrames: 25, tag: "older");
+        await rig.SeedEpisodesAsync(aired, older with { PublishedAt = aired.PublishedAt!.Value.AddHours(-2) });
+        const string Aired = """{"programme_id":"2026-12-14","entry_index":5,"event":"ended","kind":"episode","ref_ids":["https://podcast.example/episodes/1"],"scheduled_at":"2026-12-14T07:00:00+00:00","at":"2026-12-14T07:12:10+00:00","outcome":"played","reason":null}""";
+        string asRun = new StateRootPaths(rig.Host.StateRoot).AsRun;
+        Directory.CreateDirectory(Path.GetDirectoryName(asRun)!);
+        await File.AppendAllTextAsync(asRun, Aired + "\n", TestContext.Current.CancellationToken);
+
+        // Act
+        SegmentResult podcast = await rig.CandidateAsync(ProgrammeRig.Window());
+
+        // Assert
+        Assert.Equal(["https://podcast.example/episodes/2"], podcast.Entries.SelectMany(e => e.RefIds));
     }
 
     /// <summary>A pool without readings reads with every record, each with no readings, and is written back byte for byte.</summary>
@@ -278,6 +383,174 @@ public sealed class CompatibilityTests : IDisposable
         Assert.Equal(FeedFetchKind.Stopped, fetch.Kind);
         Assert.Empty(rig.Server.Requests);
     }
+
+    /// <summary>
+    /// A host file of the build before the state of each feed reads with every field and is written back unchanged, and its stop still
+    /// holds: no request.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_EighthBuildHostFileWithStop_KeepsEveryFieldAndSendsNoRequestAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        string json = await WriteEighthBuildHostFileAsync(rig, "\"http_451\"");
+        rig.Time.SetUtcNow(new DateTimeOffset(2026, 12, 16, 9, 30, 0, TimeSpan.Zero));
+
+        // Act
+        FetchState? state = await rig.Store.ReadAsync(rig.Host, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(json, JsonSerializer.Serialize(state, RecordJson.Options));
+        Assert.Equal("http_451", state!.StopReason);
+        Assert.Equal(FeedFetchKind.Stopped, fetch.Kind);
+        Assert.Empty(rig.Server.Requests);
+    }
+
+    /// <summary>
+    /// The hold, the next fetch, the floor, the count of the day and the validators of an eighth-build host file still hold: nothing is
+    /// sent before the next fetch time, then one conditional request, and at the cap of 20 the next one is not sent.
+    /// </summary>
+    [Fact]
+    public async Task FetchNewsFeedAsync_EighthBuildHostFile_KeepsItsWaitsCountAndValidatorsAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        await WriteEighthBuildHostFileAsync(rig, "null");
+        rig.Server.Script(rig.Feed.Url.AbsolutePath, FeedAnswer.Status(503) with { RetryAfter = "60" }, FeedAnswer.Redirect("/moved"));
+        FetchEtiquette etiquette = rig.Etiquette();
+        rig.Time.SetUtcNow(new DateTimeOffset(2026, 12, 15, 9, 29, 59, TimeSpan.Zero));
+
+        // Act
+        FeedFetch early = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        int before = rig.Server.Requests.Count;
+        rig.Time.SetUtcNow(early.NextFetchAt);
+        FeedFetch due = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+        rig.Time.SetUtcNow(due.NextFetchAt);
+        FeedFetch capped = await etiquette.FetchNewsFeedAsync(rig.Feed, DateTimeOffset.MaxValue, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(FeedFetchKind.NotDue, early.Kind);
+        Assert.Equal(new DateTimeOffset(2026, 12, 15, 9, 30, 0, TimeSpan.Zero), early.NextFetchAt);
+        Assert.Equal(0, before);
+        Assert.Equal(new DateTimeOffset(2026, 12, 15, 11, 30, 0, TimeSpan.Zero), due.NextFetchAt);
+        Assert.Equal(FeedFetchKind.Capped, capped.Kind);
+        Assert.Equal([rig.Feed.Url.AbsolutePath, rig.Feed.Url.AbsolutePath], rig.Server.Requests.Select(r => r.Path));
+        Assert.Equal("\"v8\"", rig.Server.Requests[0].Header("if-none-match"));
+        Assert.Equal("Mon, 14 Dec 2026 23:00:00 GMT", rig.Server.Requests[0].Header("if-modified-since"));
+        Assert.Equal(20, (await rig.StateAsync()).RequestCount);
+    }
+
+    /// <summary>
+    /// The next fetch and the floor of an eighth-build host file belong to the feed that has validators in it. They stay with that feed
+    /// when another feed of the host is written first, and the other feed does not take them.
+    /// </summary>
+    [Fact]
+    public async Task WithFeed_EighthBuildHostFileAndAnotherFeedFirst_KeepsTheWaitOfItsOwnFeedAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        await WriteEighthBuildHostFileAsync(rig, "null");
+        FetchState read = await rig.StateAsync();
+        FeedFetchState other = new(new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), 0);
+
+        // Act
+        FeedFetchState? otherBefore = read.Feed(OtherFeedUrl);
+        await rig.Store.WriteAsync(read.WithFeed(OtherFeedUrl, other), TestContext.Current.CancellationToken);
+        FetchState written = await rig.StateAsync();
+
+        // Assert
+        FeedFetchState own = new(new DateTimeOffset(2026, 12, 15, 9, 30, 0, TimeSpan.Zero), 7200);
+        Assert.Null(otherBefore);
+        Assert.Equal(own, read.Feed(rig.Feed.Url.AbsoluteUri));
+        Assert.Equal(own, written.Feed(rig.Feed.Url.AbsoluteUri));
+        Assert.Equal(other, written.Feed(OtherFeedUrl));
+    }
+
+    /// <summary>An eighth-build host file with no validators, of a feed that was never read, gives its next fetch to every feed of the host.</summary>
+    [Fact]
+    public async Task Feed_EighthBuildHostFileWithoutValidators_HoldsEveryFeedAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        await WriteEighthBuildHostFileAsync(rig, "null");
+        FetchState read = (await rig.StateAsync()) with { Validators = new Dictionary<string, FeedValidators>(StringComparer.Ordinal) };
+
+        // Act
+        FeedFetchState?[] feeds = [read.Feed(rig.Feed.Url.AbsoluteUri), read.Feed(OtherFeedUrl)];
+
+        // Assert
+        Assert.All(feeds, f => Assert.Equal(new FeedFetchState(new DateTimeOffset(2026, 12, 15, 9, 30, 0, TimeSpan.Zero), 7200), f));
+    }
+
+    /// <summary>
+    /// A host file of this build with two feeds and the mark of a refused robots.txt has the literal form of the new fields, and the record
+    /// of the eighth build, whose first nine fields must be there, reads its stop, hold, count and validators; the next fetch and the floor
+    /// that it reads are the later and the larger one of the two feeds.
+    /// </summary>
+    [Fact]
+    public async Task WriteAsync_HostFileOfThisBuild_ReadsWithTheEighthBuildRecordAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        await WriteEighthBuildHostFileAsync(rig, "\"http_403\"");
+        FetchState state = (await rig.StateAsync())
+            .WithFeed(rig.Feed.Url.AbsoluteUri, new FeedFetchState(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero), 3600))
+            .WithFeed(OtherFeedUrl, new FeedFetchState(new DateTimeOffset(2026, 12, 16, 6, 12, 0, TimeSpan.Zero), 60, 86400, new DateOnly(2026, 12, 15), new DateTimeOffset(2026, 12, 15, 6, 12, 0, TimeSpan.Zero), "404")) with
+        {
+            RobotsForbidden = true,
+        };
+
+        // Act
+        await rig.Store.WriteAsync(state, TestContext.Current.CancellationToken);
+        string json = await File.ReadAllTextAsync(HostFile(rig), TestContext.Current.CancellationToken);
+        EighthBuildFetchState? earlier = JsonSerializer.Deserialize<EighthBuildFetchState>(json, RecordJson.Options);
+
+        // Assert
+        const string Feeds = ""","feeds":{"FEED":{"next_fetch_at":"2026-12-15T12:00:00+00:00","feed_floor":3600},"https://feed.example/other":{"next_fetch_at":"2026-12-16T06:12:00+00:00","feed_floor":60,"gone_interval":86400,"last_programme_day":"2026-12-15","last_request_at":"2026-12-15T06:12:00+00:00","last_outcome":"404"}},"robots_forbidden":true}""";
+        Assert.EndsWith(Feeds.Replace("FEED", rig.Feed.Url.AbsoluteUri, StringComparison.Ordinal), json, StringComparison.Ordinal);
+        Assert.Equal(
+            ["host", "stop_reason", "next_fetch_at", "current_interval", "feed_floor", "request_day", "request_count", "robots", "validators"],
+            JsonElement.Parse(json).EnumerateObject().Select(p => p.Name).Take(9));
+        Assert.NotNull(earlier);
+        Assert.Equal((rig.Host, "http_403", 21600.0, new DateOnly(2026, 12, 15), 18), (earlier.Host, earlier.StopReason, earlier.CurrentInterval, earlier.RequestDay, earlier.RequestCount));
+        Assert.Equal((new DateTimeOffset(2026, 12, 16, 6, 12, 0, TimeSpan.Zero), 3600.0), (earlier.NextFetchAt, earlier.FeedFloor));
+        Assert.Equal(new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.Zero), earlier.BackoffUntil);
+        Assert.Equal(new FeedValidators("\"v8\"", "Mon, 14 Dec 2026 23:00:00 GMT"), Assert.Single(earlier.Validators).Value);
+        Assert.Equal(state.RobotsGoodRead, earlier.RobotsGoodRead);
+    }
+
+    /// <summary>Writes the eighth-build host file of the rig's feed and returns its text.</summary>
+    private static async Task<string> WriteEighthBuildHostFileAsync(FeedRig rig, string stopReason)
+    {
+        string json = EighthBuildHostFile
+            .Replace("HOST", rig.Host, StringComparison.Ordinal)
+            .Replace("FEED", rig.Feed.Url.AbsoluteUri, StringComparison.Ordinal)
+            .Replace("STOP", stopReason, StringComparison.Ordinal);
+        Directory.CreateDirectory(Path.GetDirectoryName(HostFile(rig))!);
+        await File.WriteAllTextAsync(HostFile(rig), json, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return json;
+    }
+
+    private static string HostFile(FeedRig rig) => Path.Combine(rig.StateRoot, "source", "hosts", rig.Host + ".json");
+
+    /// <summary>The host fetch state as the eighth build declares it: no state of each feed and no mark of a refused robots.txt.</summary>
+    private sealed record EighthBuildFetchState(
+        string Host,
+        string? StopReason,
+        DateTimeOffset NextFetchAt,
+        double CurrentInterval,
+        double FeedFloor,
+        DateOnly RequestDay,
+        int RequestCount,
+        RobotsCache? Robots,
+        IReadOnlyDictionary<string, FeedValidators> Validators,
+        RobotsCache? RobotsGoodRead = null,
+        DateTimeOffset? RobotsFailedAt = null,
+        DateTimeOffset? NextRequestAt = null,
+        DateTimeOffset? BackoffUntil = null,
+        DateTimeOffset? LastRequestAt = null,
+        string? LastOutcome = null);
 
     /// <summary>The pool record as the seventh build declares it: no readings.</summary>
     private sealed record SeventhBuildPairRecord(

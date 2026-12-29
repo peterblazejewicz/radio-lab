@@ -52,7 +52,10 @@ public sealed class StateRootPathsTests
         Assert.Equal(("episodes", "episodes/" + sha256 + ".mp3"), relative);
     }
 
-    /// <summary>A download in progress is a part file in the episodes folder, named by the SHA-256 of the enclosure URL.</summary>
+    /// <summary>
+    /// A download in progress is a part file in the episodes folder, named by the SHA-256 of the enclosure URL. It ends in <c>.mp3</c>,
+    /// because the decoder goes by the name when it does not know the first bytes.
+    /// </summary>
     [Fact]
     public void EpisodePart_UrlHash_IsAPartFileUnderEpisodes()
     {
@@ -64,7 +67,7 @@ public sealed class StateRootPathsTests
         string relative = paths.Relative(paths.EpisodePart(urlHash));
 
         // Assert
-        Assert.Equal("episodes/" + urlHash + ".part", relative);
+        Assert.Equal("episodes/" + urlHash + ".part.mp3", relative);
     }
 
     /// <summary>The episode store of a podcast feed is one JSON file in the feed's source folder.</summary>

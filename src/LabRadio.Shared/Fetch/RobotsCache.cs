@@ -9,7 +9,7 @@ public enum RobotsStatus
     /// <summary>A 2xx answer: its body gives the rules; an empty body restricts nothing.</summary>
     Rules,
 
-    /// <summary>A 4xx answer other than 403, 429 and 451: no rules, everything allowed.</summary>
+    /// <summary>A 4xx answer other than 403, 429 and 451, or a 403 of a host that serves only audio: no rules, everything allowed.</summary>
     Unavailable,
 
     /// <summary>Any other answer or a failed request: no read; only a last read has this status, never a good read.</summary>

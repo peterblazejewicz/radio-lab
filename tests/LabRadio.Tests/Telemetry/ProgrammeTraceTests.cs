@@ -119,9 +119,9 @@ public sealed class ProgrammeTraceTests
     }
 
     /// <summary>
-    /// A downloaded episode that fits by the feed's seconds and not by its measured seconds: the candidate logs the chosen episode id,
+    /// A downloaded episode that fits by the feed's seconds and not by its measured seconds: the candidate logs the id of the episode tried,
     /// each fit check with the start, the allowance, the seconds and their source, the hard out and the verdict, the download outcome
-    /// with the enclosure host, the status and the bytes, and the measured seconds against the feed's; no line holds the query string of
+    /// with the enclosure host, the status, the bytes, the feed id and the episode id, and the measured seconds against the feed's; no line holds the query string of
     /// the enclosure URL.
     /// </summary>
     [Fact]
@@ -141,9 +141,9 @@ public sealed class ProgrammeTraceTests
         Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.EpisodeTooLong), (result.Status, result.Reason));
         Assert.Equal(
             [
-                "Podcast episode chosen: https://podcast.example/episodes/1.",
+                "Podcast episode tried: https://podcast.example/episodes/1.",
                 "Podcast fit: start 2026-12-15T07:00:00.0000000+00:00 + allowance 00:03:00 + 45 s (feed) against hard out 2026-12-15T07:03:50.0000000+00:00: fits.",
-                "Episode downloaded from localhost (200, 5200 bytes).",
+                "Episode downloaded from localhost (200, 5200 bytes): feed radio-podcast-en, episode https://podcast.example/episodes/1.",
                 "Podcast episode measured: 60 s; feed seconds 45.",
                 "Podcast fit: start 2026-12-15T07:00:00.0000000+00:00 + allowance 00:03:00 + 60 s (measured) against hard out 2026-12-15T07:03:50.0000000+00:00: too long.",
                 "Podcast segment Omitted (EpisodeTooLong).",
@@ -205,7 +205,7 @@ public sealed class ProgrammeTraceTests
         Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.DownloadFailed), (result.Status, result.Reason));
         Assert.Equal(
             [
-                "Podcast episode chosen: https://podcast.example/episodes/1.",
+                "Podcast episode tried: https://podcast.example/episodes/1.",
                 "Podcast fit: start 2026-12-15T07:00:00.0000000+00:00 + allowance 00:03:00 + 60 s (feed) against hard out 2026-12-15T22:00:00.0000000+00:00: fits.",
                 "Episode download failed from localhost (206, headers_refused, 0 bytes).",
                 "Podcast segment Omitted (DownloadFailed).",

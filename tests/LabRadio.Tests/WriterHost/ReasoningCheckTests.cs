@@ -28,7 +28,7 @@ public sealed class ReasoningCheckTests : IDisposable
         using WriterService service = WriterTestHost.CreateService(http, this._stateRoot, server.BaseUrl, new FakeTimeProvider());
 
         // Act
-        WriteEnvelope reply = await service.WriteAsync("key-1", new WritePayload("Hall opens", AllowRecorded: false), TestContext.Current.CancellationToken);
+        WriteEnvelope reply = await service.WriteAsync(WriteEnvelope.WriteOp, "key-1", new WritePayload("Hall opens", AllowRecorded: false), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(WriteErrorCode.Reasoning, reply.Error?.Code);
@@ -46,7 +46,7 @@ public sealed class ReasoningCheckTests : IDisposable
         using WriterService service = WriterTestHost.CreateService(http, this._stateRoot, server.BaseUrl, new FakeTimeProvider());
 
         // Act
-        WriteEnvelope reply = await service.WriteAsync("key-1", new WritePayload("Hall opens", AllowRecorded: false), TestContext.Current.CancellationToken);
+        WriteEnvelope reply = await service.WriteAsync(WriteEnvelope.WriteOp, "key-1", new WritePayload("Hall opens", AllowRecorded: false), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal("The hall opens.", reply.Result?.Text);
@@ -77,7 +77,7 @@ public sealed class ReasoningCheckTests : IDisposable
         using WriterService service = WriterTestHost.CreateService(http, this._stateRoot, server.BaseUrl, new FakeTimeProvider());
 
         // Act
-        WriteEnvelope reply = await service.WriteAsync("key-1", new WritePayload("Hall opens", AllowRecorded: false), TestContext.Current.CancellationToken);
+        WriteEnvelope reply = await service.WriteAsync(WriteEnvelope.WriteOp, "key-1", new WritePayload("Hall opens", AllowRecorded: false), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(WriteErrorCode.Reasoning, reply.Error?.Code);

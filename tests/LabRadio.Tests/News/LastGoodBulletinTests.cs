@@ -266,6 +266,44 @@ public sealed class LastGoodBulletinTests : IDisposable
         Assert.Equal(ready.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));
     }
 
+    /// <summary>
+    /// A stored bulletin with items from Japanese airs as the fallback with their phrase; it keeps the texts and the ids of the items of
+    /// both languages.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_BulletinWithItemsFromJapaneseThenFallback_KeepsThePhraseAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        rig.Translator.Script(WriterStep.Reply("The library reopens."));
+        rig.Model.Script(WriterStep.Reply("The hall opens."), WriterStep.Reply("A library reopens."));
+        SegmentResult ready = await rig.Create<NewsExecutor>("news").HandleAsync(
+            new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId) { FromJapanese = [ProgrammeRig.JapaneseItem("b", "図書館が再開")] },
+            new FakeWorkflowContext(ProgrammeRig.Window()),
+            TestContext.Current.CancellationToken);
+        FakeWorkflowContext context = new(ProgrammeRig.Window(speechReady: false, programmeId: "2026-12-16"));
+
+        // Act
+        SegmentResult news = await rig.Create<NewsExecutor>("news").HandleAsync(new SelectedItems([], null), context, TestContext.Current.CancellationToken);
+        SegmentResult result = await rig.Create<LastGoodBulletinExecutor>(LoaderId).HandleAsync(news, context, TestContext.Current.CancellationToken);
+
+        // Assert
+        LastGoodBulletin stored = (await rig.Services.GetRequiredService<LastGoodBulletinStore>().ReadAsync(TestContext.Current.CancellationToken))!;
+        Assert.Equal(["The hall opens.", "The library reopens."], stored.EnglishText);
+        Assert.Equal(["https://feed.example/a", "https://feed.example/b"], stored.RefIds);
+        Assert.Equal((SegmentStatus.Fallback, SegmentReason.SpeechUnavailable), (result.Status, result.Reason));
+        Assert.Equal(
+            [
+                "Here is the news from Japan of Tuesday, December fifteenth.",
+                "From The Mainichi.",
+                "The hall opens.",
+                "From Japanese headlines of The Mainichi, translated by a language model.",
+                "The library reopens.",
+            ],
+            result.Entries.Select(e => e.DisplayText));
+        Assert.Equal(ready.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));
+    }
+
     private Task<LastGoodBulletin> StoreAsync(DateTimeOffset buildTime) => StateSeed.BulletinAsync(this._stateRoot, buildTime);
 
     /// <summary>Stores a bulletin 1 h old with valid WAVs whose item entry has the given seconds.</summary>

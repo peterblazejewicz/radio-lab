@@ -170,9 +170,10 @@ internal sealed class PreparationRunner : IHostedService
     /// <c>missed_slot</c> under the development id; else the run goes on in the background, cancelled by the host stop.
     /// </summary>
     /// <param name="day">The current on-air day.</param>
+    /// <param name="feedId">The feed id of the one show that the run may play; null when the turn of the shows decides.</param>
     /// <param name="cancellationToken">The request token.</param>
     /// <returns>The development id.</returns>
-    public async Task<string> StartDevelopmentAsync(ProgrammeDay day, CancellationToken cancellationToken)
+    public async Task<string> StartDevelopmentAsync(ProgrammeDay day, string? feedId, CancellationToken cancellationToken)
     {
         bool handedOver = false;
         try
@@ -190,7 +191,7 @@ internal sealed class PreparationRunner : IHostedService
                 return id;
             }
 
-            this._development = Task.Run(() => this.RunDevelopmentAsync(id, now, day.HardOutAt), CancellationToken.None);
+            this._development = Task.Run(() => this.RunDevelopmentAsync(id, now, day.HardOutAt, feedId), CancellationToken.None);
             handedOver = true;
             return id;
         }
@@ -215,13 +216,14 @@ internal sealed class PreparationRunner : IHostedService
     /// <returns>The outcome; a skip has been recorded through the as-run log.</returns>
     /// <exception cref="OperationCanceledException">The host stops or the caller cancelled.</exception>
     public Task<ProgrammeOutcome> RunAsync(string programmeId, DateTimeOffset startAt, DateTimeOffset hardOutAt, CancellationToken cancellationToken) =>
-        this.RunAsync(programmeId, startAt, hardOutAt, resumed: false, checkpoint: null, cancellationToken);
+        this.RunAsync(programmeId, startAt, hardOutAt, feedId: null, resumed: false, checkpoint: null, cancellationToken);
 
     /// <summary>The one run path; only how the run is opened depends on <paramref name="resumed"/> and <paramref name="checkpoint"/>.</summary>
     private async Task<ProgrammeOutcome> RunAsync(
         string programmeId,
         DateTimeOffset startAt,
         DateTimeOffset hardOutAt,
+        string? feedId,
         bool resumed,
         StoredCheckpoint? checkpoint,
         CancellationToken cancellationToken)
@@ -241,7 +243,7 @@ internal sealed class PreparationRunner : IHostedService
         try
         {
             // Opened inside the run's activity; the disposal waits for the end of the run.
-            StreamingRun run = await this.OpenAsync(programmeId, startAt, hardOutAt, resumed, checkpoint, end.Token).ConfigureAwait(false);
+            StreamingRun run = await this.OpenAsync(programmeId, startAt, hardOutAt, feedId, resumed, checkpoint, end.Token).ConfigureAwait(false);
             await using (run.ConfigureAwait(false))
             {
                 // Executors see only the run-loop token, which CancelRunAsync cancels; it is started, not awaited.
@@ -373,7 +375,7 @@ internal sealed class PreparationRunner : IHostedService
 
         // Counted before the run opens, so that a kill at any later moment has used this start.
         await this._counter.WriteAsync(day.ProgrammeId, starts + 1, cancellationToken).ConfigureAwait(false);
-        return await this.RunAsync(day.ProgrammeId, day.StartAt, day.HardOutAt, resumed, checkpoint, cancellationToken).ConfigureAwait(false);
+        return await this.RunAsync(day.ProgrammeId, day.StartAt, day.HardOutAt, feedId: null, resumed, checkpoint, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Ends a scheduled day without a run: records the skip with its reason.</summary>
@@ -415,6 +417,7 @@ internal sealed class PreparationRunner : IHostedService
         string programmeId,
         DateTimeOffset startAt,
         DateTimeOffset hardOutAt,
+        string? feedId,
         bool resumed,
         StoredCheckpoint? checkpoint,
         CancellationToken cancellationToken)
@@ -441,7 +444,7 @@ internal sealed class PreparationRunner : IHostedService
         // What an earlier run left is of no use to this one.
         this.DeleteCheckpoints(programmeId);
         bool ready = await this._readiness.IsReadyAsync(cancellationToken).ConfigureAwait(false);
-        PrepareProgramme start = new(programmeId, startAt, hardOutAt, ready);
+        PrepareProgramme start = new(programmeId, startAt, hardOutAt, ready, feedId);
         return await InProcessExecution.RunStreamingAsync(this._buildWorkflow(resumed), start, this._checkpointManager, programmeId, cancellationToken).ConfigureAwait(false);
     }
 
@@ -482,14 +485,14 @@ internal sealed class PreparationRunner : IHostedService
     }
 
     /// <summary>The background part of a development run; every failure is contained and logged.</summary>
-    private async Task RunDevelopmentAsync(string programmeId, DateTimeOffset startAt, DateTimeOffset hardOutAt)
+    private async Task RunDevelopmentAsync(string programmeId, DateTimeOffset startAt, DateTimeOffset hardOutAt, string? feedId)
     {
         try
         {
             await this.PrepareAsync(
                 programmeId,
                 startAt,
-                async () => await this.RunAsync(programmeId, startAt, hardOutAt, this._stopping).ConfigureAwait(false),
+                async () => await this.RunAsync(programmeId, startAt, hardOutAt, feedId, resumed: false, checkpoint: null, this._stopping).ConfigureAwait(false),
                 this._stopping).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (this._stopping.IsCancellationRequested)

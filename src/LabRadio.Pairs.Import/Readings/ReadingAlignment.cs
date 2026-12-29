@@ -4,6 +4,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using LabRadio.Contracts;
+using LabRadio.Shared.Text;
 
 namespace LabRadio.Pairs.Import.Readings;
 
@@ -39,12 +40,6 @@ internal static class ReadingAlignment
         return (parts, aligned);
     }
 
-    /// <summary>Whether a character is a kanji; the repetition mark counts as one.</summary>
-    /// <param name="character">The character.</param>
-    /// <returns>True for a kanji.</returns>
-    public static bool IsKanji(Rune character) =>
-        character.Value is 0x3005 or (>= 0x3400 and <= 0x4DBF) or (>= 0x4E00 and <= 0x9FFF) or (>= 0xF900 and <= 0xFAFF) or (>= 0x20000 and <= 0x3FFFF);
-
     /// <summary>Writes the katakana of a text as hiragana; the long-vowel mark and every other character stay.</summary>
     /// <param name="text">The text.</param>
     /// <returns>The text in hiragana.</returns>
@@ -56,7 +51,7 @@ internal static class ReadingAlignment
         List<(string Text, bool Kanji)> runs = [];
         foreach (Rune character in word.EnumerateRunes())
         {
-            bool kanji = IsKanji(character);
+            bool kanji = JapaneseCharacters.IsKanji(character);
             if (runs.Count > 0 && runs[^1].Kanji == kanji)
             {
                 runs[^1] = (runs[^1].Text + character, kanji);

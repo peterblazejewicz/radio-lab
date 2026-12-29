@@ -19,6 +19,8 @@ public sealed class WriterHostSettingsTests : IDisposable
     private const string PublicBaseUrlKey = "LabRadio:PublicBaseUrl";
     private const string FirstBindAddressKey = "LabRadio:WriterHost:BindAddresses:0";
     private const string SecondBindAddressKey = "LabRadio:WriterHost:BindAddresses:1";
+    private const string RoleKey = "LabRadio:Model:Role";
+    private const string TokenizerFileKey = "LabRadio:Model:TokenizerFile";
     private const string ModeKey = "LabRadio:Model:Mode";
     private const string BaseUrlKey = "LabRadio:Model:BaseUrl";
     private const string ApiKeyKey = "LabRadio:Model:ApiKey";
@@ -57,6 +59,7 @@ public sealed class WriterHostSettingsTests : IDisposable
     [InlineData(OtlpEndpointKey)]
     [InlineData(OtlpHeadersKey)]
     [InlineData(PublicBaseUrlKey)]
+    [InlineData(RoleKey)]
     [InlineData(ModeKey)]
     [InlineData(BaseUrlKey)]
     [InlineData(ApiKeyKey)]
@@ -116,6 +119,8 @@ public sealed class WriterHostSettingsTests : IDisposable
     [InlineData(PublicBaseUrlKey, "http://writer.example:18083/#")]
     [InlineData(FirstBindAddressKey, "127.0.0.1")]
     [InlineData(FirstBindAddressKey, "writer.example")]
+    [InlineData(RoleKey, "reader")]
+    [InlineData(RoleKey, "Translator")]
     [InlineData(ModeKey, "record")]
     [InlineData(ModeKey, "Live")]
     [InlineData(BaseUrlKey, "ftp://model-server.example/")]
@@ -149,6 +154,94 @@ public sealed class WriterHostSettingsTests : IDisposable
         string line = Assert.Single(errors);
         Assert.Contains(key, line, StringComparison.Ordinal);
         Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>The valid configuration of the role <c>translator</c> starts.</summary>
+    [Fact]
+    public async Task Start_TranslatorRole_Exits0Async()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.ValidTranslator();
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await WriterTestHost.RunStartupAsync(
+            values,
+            builder => builder.Services.AddSingleton(WriterTestHost.LoadTokenizer()));
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.Empty(errors);
+    }
+
+    /// <summary>The role <c>translator</c> without a tokenizer file stops start-up with exit 78 and one line that names the key.</summary>
+    [Fact]
+    public async Task Start_TranslatorWithNoTokenizerKey_Exits78AndNamesKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.ValidTranslator();
+        Assert.True(values.Remove(TokenizerFileKey));
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await WriterTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Contains(TokenizerFileKey + " is missing", Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    /// <summary>A tokenizer path with no file stops start-up with exit 78 and one line that names the key, never the path.</summary>
+    [Fact]
+    public async Task Start_TokenizerFileNotThere_Exits78AndNamesOnlyKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.ValidTranslator();
+        values[TokenizerFileKey] = Path.Combine(this._stateRoot, "no-tokenizer.json");
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await WriterTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(TokenizerFileKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("no-tokenizer.json", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>A tokenizer file with other bytes than the pinned one stops start-up with exit 78 and one line that names the key and the pinned hash, never the path.</summary>
+    [Fact]
+    public async Task Start_TokenizerFileWithAnotherHash_Exits78AndNamesOnlyKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.ValidTranslator();
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await WriterTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(TokenizerFileKey, line, StringComparison.Ordinal);
+        Assert.Contains("7d59e63a3188c11f74698e68ecb2360471536f1218ca3a01b13e619e8d19f18a", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(Path.GetFileName(values[TokenizerFileKey]!), line, StringComparison.Ordinal);
+    }
+
+    /// <summary>A tokenizer file with the role <c>writer</c>, which has no use for one, stops start-up with exit 78 and one line that names the key, never the path.</summary>
+    [Fact]
+    public async Task Start_WriterWithTokenizerFile_Exits78AndNamesOnlyKeyAsync()
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        string path = this.ValidTranslator()[TokenizerFileKey]!;
+        values[TokenizerFileKey] = path;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await WriterTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(TokenizerFileKey, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(Path.GetFileName(path), line, StringComparison.Ordinal);
     }
 
     /// <summary>An API key longer than 512 characters is refused, and the line says that one is present without holding it.</summary>
@@ -264,6 +357,22 @@ public sealed class WriterHostSettingsTests : IDisposable
         Assert.Equal(TimeSpan.FromMilliseconds(500), model.ProbeTimeout);
     }
 
+    /// <summary>The role and the tokenizer file are read; the role <c>writer</c> has no such file.</summary>
+    [Fact]
+    public void Options_EachRole_AreRead()
+    {
+        // Arrange
+        Dictionary<string, string?> translatorValues = this.ValidTranslator();
+
+        // Act
+        (_, ModelSettings writer) = Read(this.Valid());
+        (_, ModelSettings translator) = Read(translatorValues);
+
+        // Assert
+        Assert.Equal(("writer", null), (writer.Role, writer.TokenizerFile));
+        Assert.Equal(("translator", translatorValues[TokenizerFileKey]), (translator.Role, translator.TokenizerFile));
+    }
+
     /// <summary>Reads both settings from the services that the writer host registers.</summary>
     private static (WriterHostSettings Host, ModelSettings Model) Read(Dictionary<string, string?> values)
     {
@@ -274,4 +383,11 @@ public sealed class WriterHostSettingsTests : IDisposable
     }
 
     private Dictionary<string, string?> Valid() => WriterTestHost.ValidConfig(this._stateRoot);
+
+    private Dictionary<string, string?> ValidTranslator()
+    {
+        Dictionary<string, string?> values = this.Valid();
+        WriterTestHost.UseTranslatorRole(values);
+        return values;
+    }
 }

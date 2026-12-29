@@ -25,6 +25,7 @@ internal static class TestSelect
             ProgrammeWorkflow.SelectId,
             TestSettings.CreateItemStore(stateRoot, time, NullLogger<ItemStore>.Instance),
             GateData.LoadWireCredits(),
+            TestGate.Data,
             new AsRunReader(paths, NullLogger<AsRunReader>.Instance),
             new FetchStateStore(paths),
             TestSettings.FeedList(TestSettings.Configuration(stateRoot, change: change), time),
