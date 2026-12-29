@@ -31,6 +31,9 @@ SPDX-License-Identifier: Apache-2.0
     <ProjectReference Include="..\..\src\LabRadio.Writer.Host\LabRadio.Writer.Host.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Shared/SkillTests.cs" Link="Personas/SkillTests.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>

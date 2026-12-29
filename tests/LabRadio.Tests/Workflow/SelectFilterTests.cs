@@ -9,6 +9,7 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -98,6 +99,7 @@ public sealed class SelectFilterTests : IDisposable
 
     /// <summary>Of the fixture's items, wire copy and other credits are dropped and the repeat link is kept once.</summary>
     [Fact]
+    [Skill("filter_items", typeof(SelectExecutor))]
     public async Task HandleAsync_FixtureItems_KeepsOwnItemsOnlyAsync()
     {
         // Arrange

@@ -9,6 +9,7 @@ using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 using LabRadio.Writer.Host.Configuration;
 using LabRadio.Writer.Host.Model;
@@ -34,6 +35,7 @@ public sealed class NewsExecutorTests
 
     /// <summary>Eight passing items give at most 5 items, under 60 s summed.</summary>
     [Fact]
+    [Skill("build_bulletin", typeof(NewsExecutor))]
     public async Task HandleAsync_EightPassingItems_KeepsFiveItemsUnderSixtySecondsAsync()
     {
         // Arrange

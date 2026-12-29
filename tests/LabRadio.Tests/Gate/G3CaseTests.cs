@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Gate;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Gate;
@@ -20,6 +21,7 @@ public sealed class G3CaseTests
     /// <param name="rule">The expected rule, or null on a pass.</param>
     /// <param name="token">The expected token, or null on a pass.</param>
     [Theory]
+    [Skill("check_text", typeof(RestatementGate))]
 
     // Numbers: magnitudes, clock times, ordinals, the bare "one", units and added or changed values.
     [InlineData("The board approved a $4M upgrade.", "Board backs 4 million dollar upgrade", GateVerdict.Pass, null, null)]

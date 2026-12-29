@@ -8,6 +8,7 @@ using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.ServiceDefaults.Telemetry;
+using LabRadio.Shared.Personas;
 using LabRadio.Writer.Host.Agent;
 using LabRadio.Writer.Host.Configuration;
 using LabRadio.Writer.Host.Model;
@@ -56,6 +57,7 @@ internal static class WriterApp
         services.AddHttpClient(ModelHttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
             .AddTypedClient<ModelServerProbe>();
+        services.AddSingleton(_ => PersonaCards.Load());
         services.AddSingleton(sp => WriterPrompt.ForRole(sp.GetRequiredService<IOptions<ModelSettings>>().Value.Role));
         services.AddSingleton(sp => UnigramEncoder.Load(sp.GetRequiredService<IOptions<ModelSettings>>().Value.TokenizerFile!, UnigramEncoder.Sha256));
         services.AddSingleton(sp => new ReplayCorpus(
@@ -77,13 +79,17 @@ internal static class WriterApp
         return builder;
     }
 
-    /// <summary>Checks the frozen prompts of the role and loads the tokenizer file that it needs, then adds authentication and maps the agent, its card and the health route, each under the control token.</summary>
+    /// <summary>Checks the persona cards and the frozen prompts of the role and loads the tokenizer file that it needs, then adds authentication and maps the agent, its card and the health route, each under the control token.</summary>
     /// <param name="app">The application.</param>
     /// <returns>The application.</returns>
-    /// <exception cref="StartupCheckException">An embedded prompt or the tokenizer file is not the pinned one.</exception>
+    /// <exception cref="StartupCheckException">A persona card is faulty, the callable skills are not the operations of the role, or an embedded prompt or the tokenizer file is not the pinned one.</exception>
     public static WebApplication MapWriter(this WebApplication app)
     {
         IReadOnlyDictionary<string, WriterPrompt> prompts = app.Services.GetRequiredService<IReadOnlyDictionary<string, WriterPrompt>>();
+        PersonaCards cards = app.Services.GetRequiredService<PersonaCards>();
+        PersonaHost host = app.Services.GetRequiredService<IOptions<ModelSettings>>().Value.Role == ModelSettings.TranslatorRole ? PersonaHost.Translator : PersonaHost.Writer;
+        StartupCheckException.ThrowIfAny(cards.HostFailures(host, prompts.Keys));
+
         if (prompts.FirstOrDefault(prompt => prompt.Value.Failure is not null) is { Key: { } op, Value: { } changed })
         {
             throw new StartupCheckException($"The prompt of the operation {op}: {changed.Failure}");
@@ -95,7 +101,7 @@ internal static class WriterApp
         app.UseAuthorization();
         app.MapA2AHttpJson(WriteEnvelope.AgentName, WriteEnvelope.AgentPath).RequireAuthorization();
         app.MapWellKnownAgentCard(
-            WriterCard.Create(app.Services.GetRequiredService<IOptions<WriterHostSettings>>().Value.PublicBaseUrl, prompts.Keys),
+            WriterCard.Create(app.Services.GetRequiredService<IOptions<WriterHostSettings>>().Value.PublicBaseUrl, cards.CallableSkills(host)),
             WriteEnvelope.AgentPath).RequireAuthorization();
         app.MapGet(WriterHealthReply.Route, async (ModelServerProbe probe, CancellationToken cancellationToken) =>
             Results.Json(new WriterHealthReply(await probe.CheckAsync(cancellationToken).ConfigureAwait(false)), RecordJson.Options)).RequireAuthorization();

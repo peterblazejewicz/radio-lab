@@ -3,6 +3,7 @@
 
 using LabRadio.Speech.Host.FrontEnd;
 using LabRadio.Speech.Host.Tests.Support;
+using LabRadio.Tests.Personas;
 
 namespace LabRadio.Speech.Host.Tests.FrontEnd;
 
@@ -86,6 +87,7 @@ public sealed class WordCheckTests
 
     /// <summary>Rule 2: a word that phonemises to punctuation, space or stress marks only names the word, before rule 3.</summary>
     [Fact]
+    [Skill("check_phonemes", typeof(WordCheck))]
     public void TryPhonemize_WordWithoutPhonemes_ReportedBeforeTokenMap()
     {
         // Arrange

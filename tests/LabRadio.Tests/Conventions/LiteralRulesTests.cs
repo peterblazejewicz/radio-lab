@@ -156,6 +156,7 @@ public sealed class LiteralRulesTests
 
     private static bool IsSupportCode(string relative) =>
         relative.StartsWith("tests/LabRadio.Tests/Fakes/", StringComparison.Ordinal)
+        || relative.StartsWith("tests/Shared/", StringComparison.Ordinal)
         || (relative.StartsWith("tests/", StringComparison.Ordinal) && relative.Contains("/Support/", StringComparison.Ordinal));
 
     private static IEnumerable<string> SourceFiles(string root, string folder) =>

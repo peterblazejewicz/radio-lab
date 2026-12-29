@@ -1,0 +1,38 @@
+{
+  "id": "voice",
+  "number": 9,
+  "name": "Newsreader",
+  "responsibility": "Reads the finished texts aloud with a synthetic voice.",
+  "kind": "tool",
+  "hosts": [
+    "speech"
+  ],
+  "skills": [
+    {
+      "name": "speak",
+      "description": "Renders English text to stored audio; the reply holds the audio id and its duration.",
+      "component": "SpeechAgent",
+      "callable": true
+    }
+  ],
+  "limits": [
+    {
+      "text": "Writes no news. Reads the text that it is given.",
+      "mark": "period",
+      "source": "YB45 p. 29",
+      "enforced": true
+    },
+    {
+      "text": "Stores the audio and never plays it.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Returns no audio when it cannot speak a text. Never fills in words of its own.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

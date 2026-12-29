@@ -1,0 +1,44 @@
+{
+  "id": "continuity",
+  "number": 6,
+  "name": "Programme announcer",
+  "responsibility": "Puts the parts of a programme in order and joins them with the opening line, the links and the closing line.",
+  "kind": "mechanical",
+  "hosts": [
+    "director"
+  ],
+  "skills": [
+    {
+      "name": "build_running_order",
+      "description": "Builds the running order: the opening line, the news, the sentence pairs, the podcast episode and the closing line, with links between them.",
+      "component": "RunningOrderExecutor",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "Changes no news text and no choice of stories.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Builds no programme without the opening line, which says that the voice is synthetic.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Uses fixed phrases only. No language model writes them.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Leaves out a link that cannot be spoken. Nothing takes its place.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

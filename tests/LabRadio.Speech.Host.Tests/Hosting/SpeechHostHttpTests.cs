@@ -6,8 +6,13 @@ using System.Text;
 using System.Text.Json;
 using A2A;
 using LabRadio.Contracts;
+using LabRadio.Shared.Personas;
+using LabRadio.Speech.Host.Agent;
 using LabRadio.Speech.Host.Tests.Support;
+using LabRadio.Tests.Personas;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using OpenTelemetry;
 using OpenTelemetry.Trace;
 
@@ -16,6 +21,7 @@ namespace LabRadio.Speech.Host.Tests.Hosting;
 /// <summary>HTTP tests of the speech host: token on every route, the agent card and the audio route.</summary>
 public sealed class SpeechHostHttpTests : IDisposable
 {
+    private const string CardMark = "From the card: ";
     private const string SpeechFolder = "speech";
     private const string AudioFolder = "audio";
     private const string AudioPrefix = "/audio/";
@@ -87,6 +93,7 @@ public sealed class SpeechHostHttpTests : IDisposable
 
     /// <summary>With the token, <c>speak</c> runs the agent once (the control case of the 401 tests).</summary>
     [Fact]
+    [Skill("speak", typeof(SpeechAgent))]
     public async Task Speak_WithToken_RunsTheAgentAsync()
     {
         // Arrange
@@ -98,6 +105,7 @@ public sealed class SpeechHostHttpTests : IDisposable
 
             // Assert
             Assert.Null(reply.Error);
+            Assert.Equal(("076ff2894f3798888cb5ab22d2f7b01dffdaa06f183fac1cad0fa104f5d94cb8", 1.2), (reply.Result?.Id, reply.Result?.Seconds ?? 0));
             Assert.Equal(1, this._factory.Synthesiser.Calls);
         }
     }
@@ -146,10 +154,11 @@ public sealed class SpeechHostHttpTests : IDisposable
             // Assert
             Assert.Equal(ServiceName, card.Name);
             Assert.False(string.IsNullOrWhiteSpace(card.Description));
-            Assert.False(string.IsNullOrWhiteSpace(card.Version));
+            Assert.Equal("0.1.0", card.Version);
             AgentInterface endpoint = Assert.Single(card.SupportedInterfaces);
             Assert.Equal(ProtocolBindingNames.HttpJson, endpoint.ProtocolBinding);
             Assert.Equal(SpeechHostFactory.PublicBaseUrl + "/speech", endpoint.Url);
+            Assert.Equal("1.0", endpoint.ProtocolVersion);
             Assert.False(card.Capabilities.Streaming ?? false);
             AgentSkill skill = Assert.Single(card.Skills);
             Assert.Equal("speak", skill.Id);
@@ -158,6 +167,29 @@ public sealed class SpeechHostHttpTests : IDisposable
             Assert.Equal([TextPlain], card.DefaultInputModes);
             Assert.Equal([TextPlain], card.DefaultOutputModes);
         }
+    }
+
+    /// <summary>The one skill on the card has the name of its operation as id and name, and the description of the persona card that holds the skill.</summary>
+    [Fact]
+    public async Task Get_CardWithChangedPersonaCards_HoldsTheirSkillTextAsync()
+    {
+        // Arrange
+        PersonaCards cards = PersonaCards.FromFiles(PersonaCards.EmbeddedFiles()
+            .Select(f => (f.Name, f.Text.Replace("\"description\": \"", "\"description\": \"" + CardMark, StringComparison.Ordinal))));
+        using WebApplicationFactory<Program> host = this._factory.WithWebHostBuilder(web =>
+            web.ConfigureTestServices(services => services.AddSingleton(cards)));
+        using HttpClient client = host.CreateDefaultClient(new SpeechHostFactory.StatusRecorder(SpeechHostFactory.ControlToken));
+
+        // Act
+        string json = await client.GetStringAsync(new Uri(CardPath, UriKind.Relative), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        AgentCard card = JsonSerializer.Deserialize<AgentCard>(json, A2AJsonUtilities.DefaultOptions)!;
+
+        // Assert
+        AgentSkill skill = Assert.Single(card.Skills);
+        Assert.Equal(
+            ("speak", "speak", cards.Cards.SelectMany(c => c.Skills).Single(s => s.Name == "speak").Description),
+            (skill.Id, skill.Name, skill.Description));
+        Assert.StartsWith(CardMark, skill.Description, StringComparison.Ordinal);
     }
 
     /// <summary>An id that is not 64 lower-case hexadecimal characters gives 400.</summary>

@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Gate;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Gate;
@@ -256,6 +257,7 @@ public sealed class TranslationGateTests
     /// <param name="rule">The rule.</param>
     /// <param name="token">The token.</param>
     [Theory]
+    [Skill("check_translation", typeof(TranslationGate))]
     [InlineData("図 350 Zorvath school", "", GateRule.Empty, "")]
     [InlineData("Zorvath school 350 図", "Kelmbor shrine 350 図", GateRule.JapaneseText, "図")]
     [InlineData("Zorvath school, half of 350", "Kelmbor shrine 350", GateRule.Number, "350")]

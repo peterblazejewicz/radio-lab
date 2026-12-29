@@ -1,0 +1,44 @@
+{
+  "id": "news_writing",
+  "number": 3,
+  "name": "Sub-Editor",
+  "responsibility": "Turns the title of a news item into short English for the ear.",
+  "kind": "llm",
+  "hosts": [
+    "writer"
+  ],
+  "skills": [
+    {
+      "name": "write",
+      "description": "Writes the text of one news title; the request and the reply are JSON envelopes in one text part.",
+      "component": "WriterService",
+      "callable": true
+    }
+  ],
+  "limits": [
+    {
+      "text": "Works only from the title. Adds no fact and no guess.",
+      "mark": "project",
+      "source": null,
+      "enforced": false
+    },
+    {
+      "text": "A text with a number that is not in the title does not air. The word 'one' and words such as 'thousands' or 'half' are not checked.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "A text that copies eight or more words in a row from the title, names not counted, does not air.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "A text that names the source does not air. A fixed phrase names it.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

@@ -9,6 +9,7 @@ using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Startup;
 using LabRadio.ServiceDefaults.Hosting;
+using LabRadio.Shared.Personas;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -17,9 +18,11 @@ using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Startup;
 
-/// <summary>Tests for the start-up checks: the clock-sync wait and the episode meter probe.</summary>
+/// <summary>Tests for the start-up checks: the persona cards, the clock-sync wait and the episode meter probe.</summary>
 public sealed class StartupChecksTests : IDisposable
 {
+    private const string FailurePrefix = "Start-up check failed";
+    private const string BulletinFile = "bulletin.json";
     private const string SyncWaitKey = "LabRadio:Clock:SyncWait";
     private const string SyncPollIntervalKey = "LabRadio:Clock:SyncPollInterval";
     private const string SyncWait = "00:00:20";
@@ -258,7 +261,46 @@ public sealed class StartupChecksTests : IDisposable
 
         // Assert
         Assert.Equal(ConfigExitCode, exitCode);
-        Assert.Contains(errors, line => line.StartsWith("Start-up check failed", StringComparison.Ordinal) && line.Contains(SyncWaitKey, StringComparison.Ordinal));
+        Assert.Contains(errors, line => line.StartsWith(FailurePrefix, StringComparison.Ordinal) && line.Contains(SyncWaitKey, StringComparison.Ordinal));
+    }
+
+    /// <summary>A missing persona card ends the director with exit code 78 and one line that names the card.</summary>
+    [Fact]
+    public async Task RunStartup_MissingPersonaCard_Exits78AndNamesTheCardAsync()
+    {
+        // Arrange
+        PersonaCards cards = PersonaCards.FromFiles(PersonaCards.EmbeddedFiles().Where(f => f.Name != BulletinFile));
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await this.RunWithCardsAsync(cards);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Equal(
+            FailurePrefix + ": Card bulletin: the card is missing.",
+            Assert.Single(errors, line => line.StartsWith(FailurePrefix, StringComparison.Ordinal)));
+    }
+
+    /// <summary>Persona cards that are not valid end the director with exit code 78 and one line that names each card and field.</summary>
+    [Fact]
+    public async Task RunStartup_InvalidPersonaCards_Exits78AndNamesEachCardAndFieldAsync()
+    {
+        // Arrange
+        PersonaCards cards = PersonaCards.FromFiles(PersonaCards.EmbeddedFiles().Select(f => f.Name switch
+        {
+            BulletinFile => (f.Name, f.Text.Replace("\"mechanical\"", "\"human\"", StringComparison.Ordinal)),
+            "voice.json" => (f.Name, f.Text.Replace("\"number\": 9", "\"number\": 99", StringComparison.Ordinal)),
+            _ => f,
+        }));
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await this.RunWithCardsAsync(cards);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Equal(
+            FailurePrefix + ": Card bulletin: kind: is not a known value. Card voice: number: is not the number of a persona.",
+            Assert.Single(errors, line => line.StartsWith(FailurePrefix, StringComparison.Ordinal)));
     }
 
     /// <summary>
@@ -371,6 +413,10 @@ public sealed class StartupChecksTests : IDisposable
         await this._time.WaitForTimerAsync(s_poll, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Runs the start of the director with other persona cards.</summary>
+    private Task<(int ExitCode, IReadOnlyCollection<string> Errors)> RunWithCardsAsync(PersonaCards cards) =>
+        DirectorTestHost.RunStartupAsync(DirectorTestHost.ValidConfig(this._stateRoot, s_speech), builder => builder.Services.AddSingleton(cards));
+
     private StartupChecks Create(ITimeSyncProbe probe)
     {
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(this._stateRoot, s_speech);
@@ -378,7 +424,7 @@ public sealed class StartupChecksTests : IDisposable
         values[SyncPollIntervalKey] = SyncPollInterval;
         ProgrammeSettings settings = new();
         Assert.Empty(settings.Populate(new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
-        return new StartupChecks(probe, Options.Create(settings), GateData.Load(), GateData.LoadWireCredits(), new FakeEpisodeMeter(), this._time, NullLogger<StartupChecks>.Instance);
+        return new StartupChecks(probe, Options.Create(settings), PersonaCards.Load(), GateData.Load(), GateData.LoadWireCredits(), new FakeEpisodeMeter(), this._time, NullLogger<StartupChecks>.Instance);
     }
 
     /// <summary>A probe that never completes until its token is cancelled.</summary>

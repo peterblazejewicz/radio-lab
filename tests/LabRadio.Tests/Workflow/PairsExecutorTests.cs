@@ -10,6 +10,7 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Workflow;
@@ -46,6 +47,7 @@ public sealed class PairsExecutorTests
     /// </summary>
     /// <param name="status">The status of the news result.</param>
     [Theory]
+    [Skill("choose_pairs", typeof(PairsExecutor))]
     [InlineData(SegmentStatus.Ready)]
     [InlineData(SegmentStatus.Fallback)]
     [InlineData(SegmentStatus.Omitted)]

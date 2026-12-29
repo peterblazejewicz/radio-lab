@@ -26,6 +26,7 @@ using LabRadio.Director.Host.Writer;
 using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Telemetry;
+using LabRadio.Shared.Personas;
 using LabRadio.Shared.Processes;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -134,6 +135,7 @@ internal static class DirectorApp
             services.AddSingleton<ITimeSyncProbe, UncheckedTimeSyncProbe>();
         }
 
+        services.AddSingleton(_ => PersonaCards.Load());
         services.AddSingleton(_ => GateData.Load());
         services.AddSingleton(_ => GateData.LoadWireCredits());
         services.AddHostedService<StartupChecks>();

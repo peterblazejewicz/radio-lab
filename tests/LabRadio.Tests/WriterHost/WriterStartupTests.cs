@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using LabRadio.Shared.Personas;
 using LabRadio.Tests.Support;
 using LabRadio.Writer.Host;
 using LabRadio.Writer.Host.Model;
@@ -13,7 +14,7 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace LabRadio.Tests.WriterHost;
 
-/// <summary>Tests for the start of the writer host: the prompt check, the addresses it listens on and what it does not register.</summary>
+/// <summary>Tests for the start of the writer host: the checks of the persona cards and of the prompts, the addresses it listens on and what it does not register.</summary>
 public sealed class WriterStartupTests : IDisposable
 {
     private const int ConfigExitCode = 78;
@@ -22,6 +23,41 @@ public sealed class WriterStartupTests : IDisposable
 
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
+
+    /// <summary>A faulty persona card stops start-up with exit 78 and one line that names the card and the field.</summary>
+    [Fact]
+    public async Task Start_FaultyPersonaCard_Exits78AndNamesTheCardAndTheFieldAsync()
+    {
+        // Arrange
+        PersonaCards cards = WithNewsWriting("\"llm\"", "\"human\"");
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await this.StartAsync(translator: false, builder => builder.Services.AddSingleton(cards));
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Equal("Start-up check failed: Card news_writing: kind: is not a known value.", Assert.Single(errors));
+    }
+
+    /// <summary>Valid persona cards whose callable skills are not the operations of the host stop start-up with exit 78 and one line that names the difference.</summary>
+    /// <param name="translator">Whether the host has the role <c>translator</c>; the skill <c>write</c> is on a card of this role only.</param>
+    /// <param name="expected">The line.</param>
+    [Theory]
+    [InlineData(false, "Start-up check failed: Operation write: no card of the host writer has it as a callable skill.")]
+    [InlineData(true, "Start-up check failed: Callable skill write: it is no operation of the host translator.")]
+    public async Task Start_CallableSkillsNotTheOperations_Exits78Async(bool translator, string expected)
+    {
+        // Arrange
+        PersonaCards cards = WithNewsWriting("\"writer\"", "\"translator\"");
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await this.StartAsync(translator, builder => builder.Services.AddSingleton(cards));
+
+        // Assert
+        Assert.Empty(cards.Failures);
+        Assert.Equal(ConfigExitCode, exitCode);
+        Assert.Equal(expected, Assert.Single(errors));
+    }
 
     /// <summary>Each prompt of a role that is not the frozen one stops start-up with exit 78 and one line that names its operation and both hashes, and no text of the prompt.</summary>
     /// <param name="translator">Whether the host has the role <c>translator</c>; its prompt has no sections.</param>
@@ -115,8 +151,20 @@ public sealed class WriterStartupTests : IDisposable
         Assert.Null(provider);
     }
 
+    /// <summary>The persona cards with one text replaced in the card of the news writing.</summary>
+    private static PersonaCards WithNewsWriting(string text, string replacement) =>
+        PersonaCards.FromFiles(PersonaCards.EmbeddedFiles()
+            .Select(f => f.Name == "news_writing.json" ? (f.Name, f.Text.Replace(text, replacement, StringComparison.Ordinal)) : f));
+
     /// <summary>Starts a host of a role with one prompt in place of the frozen one.</summary>
     private Task<(int ExitCode, IReadOnlyCollection<string> Errors)> StartWithPromptAsync(bool translator, string op, WriterPrompt prompt)
+    {
+        Dictionary<string, WriterPrompt> prompts = new(WriterPrompt.ForRole(translator ? "translator" : "writer")) { [op] = prompt };
+        return this.StartAsync(translator, builder => builder.Services.AddSingleton<IReadOnlyDictionary<string, WriterPrompt>>(prompts));
+    }
+
+    /// <summary>Starts a host of a role with the tokenizer of the tests.</summary>
+    private Task<(int ExitCode, IReadOnlyCollection<string> Errors)> StartAsync(bool translator, Action<WebApplicationBuilder> configure)
     {
         Dictionary<string, string?> values = WriterTestHost.ValidConfig(this._stateRoot);
         if (translator)
@@ -124,11 +172,10 @@ public sealed class WriterStartupTests : IDisposable
             WriterTestHost.UseTranslatorRole(values);
         }
 
-        Dictionary<string, WriterPrompt> prompts = new(WriterPrompt.ForRole(translator ? "translator" : "writer")) { [op] = prompt };
         return WriterTestHost.RunStartupAsync(values, builder =>
         {
-            builder.Services.AddSingleton<IReadOnlyDictionary<string, WriterPrompt>>(prompts);
             builder.Services.AddSingleton(WriterTestHost.LoadTokenizer());
+            configure(builder);
         });
     }
 

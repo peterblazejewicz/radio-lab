@@ -5,6 +5,7 @@ using System.Globalization;
 using LabRadio.Director.Host.Source;
 using LabRadio.Shared.Fetch;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Source;
@@ -221,6 +222,7 @@ public sealed class HostFetchFeedTests
     /// <param name="feed">The feed of the test feed list.</param>
     /// <param name="nextMinutes">The next fetch after the 304, in minutes after the first next fetch.</param>
     [Theory]
+    [Skill("read_feeds", typeof(FetchEtiquette))]
     [InlineData(FeedRig.Mainichi, 162)]
     [InlineData(FeedRig.Nippon, 648)]
     [InlineData(FeedRig.Podcast, 1440)]

@@ -1,0 +1,44 @@
+{
+  "id": "item_filter",
+  "number": 2,
+  "name": "Copytaster",
+  "responsibility": "Leaves out the items that cannot go into a bulletin and passes on the rest.",
+  "kind": "mechanical",
+  "hosts": [
+    "director"
+  ],
+  "skills": [
+    {
+      "name": "filter_items",
+      "description": "Leaves out repeated items, old items, for the daily programme items that have aired, and, where a feed needs it, agency copy.",
+      "component": "SelectExecutor",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "Writes no text for the broadcast and changes no fact.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "For one bulletin, passes on no item twice, and no item over the age limit of its feed.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "For the daily programme, leaves out an item that has aired in a daily programme.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Adds nothing when only a few items are left.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "id": "translation_check",
+  "number": 14,
+  "name": "Language Supervisor",
+  "responsibility": "Compares the two translations with the headline and with each other, and lets one of them air or none.",
+  "kind": "mechanical",
+  "hosts": [
+    "director"
+  ],
+  "skills": [
+    {
+      "name": "check_translation",
+      "description": "Compares two translations of a headline with the headline and with each other: the numbers, the names and the kinds of institution.",
+      "component": "TranslationGate",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "Chooses one of the two texts or drops both. Never rewrites.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Lets no text air with a number that is not in the headline. The word 'one' is not checked.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Lets no text air with a name that neither the headline nor the other translation explains, common English words not counted.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "No code compares the meaning of a translation with that of the headline.",
+      "mark": "project",
+      "source": null,
+      "enforced": false
+    }
+  ]
+}

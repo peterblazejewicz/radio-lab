@@ -5,6 +5,7 @@ using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Tests.Personas;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -55,6 +56,7 @@ public sealed class AsRunLogTests : IDisposable
 
     /// <summary>One entry call writes one <c>ended</c> line with the contract fields; <c>scheduled_at</c> is the programme start and <c>at</c> the write time.</summary>
     [Fact]
+    [Skill("record_as_run", typeof(AsRunLog))]
     public async Task RecordEntryAsync_OneCall_WritesOneEndedLineWithContractFieldsAsync()
     {
         // Arrange

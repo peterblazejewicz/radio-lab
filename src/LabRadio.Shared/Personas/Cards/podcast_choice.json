@@ -1,0 +1,44 @@
+{
+  "id": "podcast_choice",
+  "number": 15,
+  "name": "News Talks Editor",
+  "responsibility": "Chooses the podcast episode of a programme.",
+  "kind": "mechanical",
+  "hosts": [
+    "director"
+  ],
+  "skills": [
+    {
+      "name": "choose_episode",
+      "description": "Chooses the episodes that fit into the programme, in the order in which to try them.",
+      "component": "EpisodeChoice",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "The episode must fit into the schedule.",
+      "mark": "period",
+      "source": "S p. 17",
+      "enforced": true
+    },
+    {
+      "text": "Never edits an episode.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Takes only shows with a recorded check of their terms of use.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Goes by the order of the shows and their turns, not by the news of the day.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

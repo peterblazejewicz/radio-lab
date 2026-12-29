@@ -4,6 +4,7 @@
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 using LabRadio.Writer.Host.Agent;
 
@@ -63,6 +64,7 @@ public sealed class WriterServiceTests : IDisposable
     /// <param name="userMessage">The user message.</param>
     /// <param name="promptSha256">The hash of the prompt.</param>
     [Theory]
+    [Skill("write", typeof(WriterService))]
     [InlineData(WriteOp, "Ferry adds a late run", Instructions, "Title: Ferry adds a late run", PromptSha256)]
     [InlineData(TranslateOp, JapaneseTitle, TranslateInstructions, JapaneseTitle, SecondTranslationSha256)]
     public async Task WriteAsync_OneTitle_SendsTheFrozenRequestAsync(string op, string title, string instructions, string userMessage, string promptSha256)
@@ -124,6 +126,7 @@ public sealed class WriterServiceTests : IDisposable
     /// <param name="stopType">How the answer of the first model ended.</param>
     /// <param name="expected">The text of the result.</param>
     [Theory]
+    [Skill("translate", typeof(WriterService))]
     [InlineData("eos", "The new bridge.")]
     [InlineData("word", "The new bridge.")]
     [InlineData("limit", "")]

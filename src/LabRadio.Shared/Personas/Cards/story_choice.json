@@ -1,0 +1,56 @@
+{
+  "id": "story_choice",
+  "number": 5,
+  "name": "Duty Editor",
+  "responsibility": "Chooses the source, the stories and their order, and decides what airs when there is no fresh news.",
+  "kind": "mechanical",
+  "hosts": [
+    "director"
+  ],
+  "skills": [
+    {
+      "name": "choose_stories",
+      "description": "Chooses the news source of a bulletin, its stories and their order.",
+      "component": "SelectExecutor",
+      "callable": false
+    },
+    {
+      "name": "last_good_bulletin",
+      "description": "Puts the last good bulletin in the place of the news when no fresh bulletin is ready.",
+      "component": "LastGoodBulletinExecutor",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "Goes by time, not by importance: in the daily programme, the newest story of a source comes first.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Chooses at most eight stories.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Takes the English stories of a bulletin from one source.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Leaves out a Japanese headline that shares a number or a known name with an English story of the bulletin.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Uses the last good bulletin only when it is at most 48 hours old.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

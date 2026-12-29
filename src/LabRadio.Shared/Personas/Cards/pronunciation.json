@@ -1,0 +1,38 @@
+{
+  "id": "pronunciation",
+  "number": 7,
+  "name": "Pronunciation Unit",
+  "responsibility": "Checks that the voice can say every word of a text before it is spoken.",
+  "kind": "mechanical",
+  "hosts": [
+    "speech"
+  ],
+  "skills": [
+    {
+      "name": "check_phonemes",
+      "description": "Checks the characters of a text, and that each of its words has phonemes, the sounds of speech.",
+      "component": "WordCheck",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "No code confirms the reading of a name",
+      "mark": "project",
+      "source": null,
+      "enforced": false
+    },
+    {
+      "text": "Refuses a text when one of its words has no phonemes.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Checks English only. Refuses a text with Japanese characters.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

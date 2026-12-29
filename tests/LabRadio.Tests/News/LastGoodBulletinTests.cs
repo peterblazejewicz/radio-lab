@@ -7,6 +7,7 @@ using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -235,6 +236,7 @@ public sealed class LastGoodBulletinTests : IDisposable
     /// date line and the attribution "From nippon.com.", although that run was given the first feed's items.
     /// </summary>
     [Fact]
+    [Skill("last_good_bulletin", typeof(LastGoodBulletinExecutor))]
     public async Task HandleAsync_NipponBulletinStoredThenFallback_KeepsItsDateLineAndAttributionAsync()
     {
         // Arrange

@@ -8,6 +8,7 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Time.Testing;
 
@@ -44,6 +45,7 @@ public sealed class SelectFeedChoiceTests : IDisposable
 
     /// <summary>Mainichi with usable own items is chosen, and the nippon.com items are not sent.</summary>
     [Fact]
+    [Skill("choose_stories", typeof(SelectExecutor))]
     public async Task HandleAsync_MainichiHasOwnItems_SendsMainichiItemsOnlyAsync()
     {
         // Arrange
@@ -382,6 +384,7 @@ public sealed class SelectFeedChoiceTests : IDisposable
     /// section, and one with no section in its link, is left out. The log line has the counts.
     /// </summary>
     [Fact]
+    [Skill("read_japanese_headlines", typeof(SelectExecutor))]
     public async Task HandleAsync_JapaneseFeed_SendsItemsOfAllowedSectionsAsync()
     {
         // Arrange

@@ -5,8 +5,10 @@ using System.Diagnostics;
 using System.Text.Json.Nodes;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Playout;
@@ -41,6 +43,7 @@ public sealed class PlayoutServiceTests
     /// with the volume 10^(−6/20); one <c>ended</c> <c>played</c> record per entry; each <c>gap_after</c> waited.
     /// </summary>
     [Fact]
+    [Skill("play_programme", typeof(PlayoutService))]
     public async Task AirAsync_ReadySink_PlaysLeadInThenEachUnitWholeWithGainAsync()
     {
         // Arrange

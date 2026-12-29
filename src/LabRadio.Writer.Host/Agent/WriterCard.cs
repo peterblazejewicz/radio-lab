@@ -3,6 +3,7 @@
 
 using A2A;
 using LabRadio.Contracts;
+using LabRadio.Shared.Personas;
 
 namespace LabRadio.Writer.Host.Agent;
 
@@ -12,11 +13,11 @@ internal static class WriterCard
     private const string AgentVersion = "1.0.0";
     private const string TextMode = "text/plain";
 
-    /// <summary>Creates the card: one HTTP+JSON interface, one skill for each operation, no streaming and no push notifications.</summary>
+    /// <summary>Creates the card: one HTTP+JSON interface, the callable skills of the host, no streaming and no push notifications.</summary>
     /// <param name="publicBaseUrl">The configured base URL under which other hosts reach this one.</param>
-    /// <param name="ops">The operations of the host.</param>
+    /// <param name="skills">The callable skills of the persona cards of the host.</param>
     /// <returns>The card.</returns>
-    public static AgentCard Create(Uri publicBaseUrl, IEnumerable<string> ops) => new()
+    public static AgentCard Create(Uri publicBaseUrl, IEnumerable<PersonaSkill> skills) => new()
     {
         Name = WriteEnvelope.AgentName,
         Description = "Restates the title of a news item as one or two spoken sentences, or translates a Japanese one into English.",
@@ -32,12 +33,11 @@ internal static class WriterCard
         Capabilities = new AgentCapabilities { Streaming = false, PushNotifications = false },
         Skills =
         [
-            .. ops.Select(op => new AgentSkill
+            .. skills.Select(skill => new AgentSkill
             {
-                Id = op,
-                Name = op,
-                Description = (op == WriteEnvelope.TranslateOp ? "Translates one Japanese news title into English" : "Writes the text of one news title")
-                    + "; the request and the reply are JSON envelopes in one text part.",
+                Id = skill.Name,
+                Name = skill.Name,
+                Description = skill.Description,
                 Tags = ["news"],
             }),
         ],

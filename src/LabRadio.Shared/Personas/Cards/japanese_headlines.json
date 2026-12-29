@@ -1,0 +1,44 @@
+{
+  "id": "japanese_headlines",
+  "number": 12,
+  "name": "Monitor",
+  "responsibility": "Reads the headlines of a Japanese feed and passes on those of the allowed sections.",
+  "kind": "mechanical",
+  "hosts": [
+    "director"
+  ],
+  "skills": [
+    {
+      "name": "read_japanese_headlines",
+      "description": "Reads the stored Japanese headlines and passes on those of the allowed sections, unchanged.",
+      "component": "SelectExecutor",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "Passes a headline on or leaves it out. Never rewrites it.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Passes on headlines of the allowed sections only.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Does not translate.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "When the stored headlines cannot be read, the English stories still air.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

@@ -8,6 +8,7 @@ using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.ServiceDefaults.Telemetry;
+using LabRadio.Shared.Personas;
 using LabRadio.Speech.Host.Agent;
 using LabRadio.Speech.Host.Assets;
 using LabRadio.Speech.Host.Configuration;
@@ -24,6 +25,7 @@ builder.AddSpeechSettings();
 builder.AddLabRadioTelemetry(SpeechEnvelope.AgentName);
 builder.Services.AddControlTokenAuthentication();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(_ => PersonaCards.Load());
 
 // Start-up chain (resolved below, before serving). The synthesis profile runs the asset hash check; the front
 // end and the model resolve the profile first, so no native code touches an asset before its hash is checked.
@@ -71,10 +73,13 @@ builder.AddA2AServer(SpeechEnvelope.AgentName, options => options.ServerOptions 
 
 WebApplication app = builder.Build();
 
-// The guard validates the settings; then the asset check, then the front end and the model, before the host
-// serves. A failed check ends the process with exit code 78.
+// The guard validates the settings; then the check of the persona cards, the asset check, and the front end and the
+// model, before the host serves. A failed check ends the process with exit code 78.
 return await StartupExit.RunAsync(app, () =>
 {
+    PersonaCards cards = app.Services.GetRequiredService<PersonaCards>();
+    StartupCheckException.ThrowIfAny(cards.HostFailures(PersonaHost.Speech, [SpeechEnvelope.SpeakOp]));
+
     SpeechSettings speechSettings = app.Services.GetRequiredService<IOptions<SpeechSettings>>().Value;
     _ = app.Services.GetRequiredService<SpeechService>();
     app.Services.GetRequiredService<AudioStore>().DeletePartFiles();
@@ -83,7 +88,7 @@ return await StartupExit.RunAsync(app, () =>
     app.UseAuthorization();
 
     app.MapA2AHttpJson(SpeechEnvelope.AgentName, SpeechEnvelope.AgentPath).RequireAuthorization();
-    app.MapWellKnownAgentCard(AgentCardFactory.Create(speechSettings.PublicBaseUrl), SpeechEnvelope.AgentPath).RequireAuthorization();
+    app.MapWellKnownAgentCard(AgentCardFactory.Create(speechSettings.PublicBaseUrl, cards.CallableSkills(PersonaHost.Speech)), SpeechEnvelope.AgentPath).RequireAuthorization();
     app.MapGet(SpeechEnvelope.AudioRoute, (string id, AudioStore store) =>
             !SpeechEnvelopeCodec.IsValidId(id) ? Results.BadRequest()
             : store.Find(id) is string path ? Results.File(path, "audio/wav")
