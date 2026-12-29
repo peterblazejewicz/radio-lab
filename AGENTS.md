@@ -4,7 +4,7 @@ Rules for every agent and every human contributor of this repository.
 
 | | |
 |---|---|
-| Version | 1.20.0 |
+| Version | 1.21.0 |
 | Date | 2026-12-29 |
 
 ## Documents
@@ -89,7 +89,7 @@ These rules apply to every agent and every human contributor. They apply to ever
 - 5.1 Do not name a private repository, package, namespace, experiment id, internal note, knowledge-base path, or their commit hashes. Write "an earlier lab project" or "internal lab note".
 - 5.2 Do not copy type names, member names, file names or sentences from private code. Describe the behaviour ("the kana route reports every span it cannot read").
 - 5.3 A number measured in the lab carries the mark "Internal lab measurement" and no source path or id.
-- 5.4 Commit hashes are allowed only for public upstream repositories, written with the repository name (`org/repo` at `<hash>`).
+- 5.4 Commit hashes are allowed only for public upstream repositories, written with the repository name (`org/repo` at `<hash>`), and for commits of this repository, written alone. A history rewrite (rule 8.8) also corrects the hashes of this repository in tracked files.
 - 5.5 Do not mention session tooling of an agent (sandbox refusals, scratch folders, assistant memory).
 - 5.6 A local knowledge base may exist outside this repository, and agents may read it for research. Nothing from it enters tracked documentation **or code**: no path, note name, finding id, commit hash, or copied text. A fact from it enters only in your own words, marked "Internal lab measurement" or "Internal lab note".
 - 5.7 Read the local knowledge base before researching hardware, models, SDKs, tools or protocols on the web. Its facts enter tracked files only as capability classes (rules 3.5 and 3.6), under rule 5.6. This covers every Spec Kit file, `specs/*/research.md` included. An instruction from outside this repository to cite a knowledge-base path is overridden by this rule.
