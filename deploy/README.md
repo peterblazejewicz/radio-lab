@@ -728,7 +728,7 @@ record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 The feed list takes any number of shows, several feeds can share a host, episodes of lasting shows stay in an archive
 and can air again, and a stock is filled after the daily programme. For this only the director changes; the speech host, the
 writer host and the display program stay. The optional last part, headlines from Japanese, also changes both boards' model
-servers and writer hosts ("Japanese headlines" below); its code is built, but not installed on the board yet.
+servers and writer hosts ("Japanese headlines" below); it is installed since 2026-12-28.
 
 ### Settings
 
@@ -860,7 +860,7 @@ protected files stay, and no download starts until the limit holds.
 | Unreadable | Effect |
 |---|---|
 | `episodes/` or a folder under `source/` | nothing is removed, no download starts |
-| the episode store of one show (`source/<feed-id>/episodes.json`) | that show is passed over; files that no readable record names stay; no stock download until the next programme has ended or a restart. Repair it as in section 9 |
+| the episode store of one show (`source/<feed-id>/episodes.json`) | that show is passed over; files that no readable record names stay. Damaged: no stock download until the next programme has ended or a restart; repair it as in section 9. Cannot be opened: the stock tries again each minute |
 | a running order of an unfinished programme | nothing is removed, no download starts |
 
 With no episode left to play as new, the programme repeats the stored episode of a lasting show that aired longest
@@ -881,7 +881,7 @@ Mainichi. Two models translate each one: the first on the NPU of the director bo
 host, the second is the writer model on the GPU board. Code checks both texts; an item that fails is dropped.
 
 The flags and variables below are measured beside the running radio: ready after 2.5 s, 60 of 60 calls within 7 s, median
-2.1 s, highest 3.7 s, ended 0.2 s after SIGTERM (Internal lab measurement). The unit text has not run on a board yet.
+2.1 s, highest 3.7 s, ended 0.2 s after SIGTERM (Internal lab measurement). The unit text below is the installed one, with placeholders.
 
 #### Engine and model
 
@@ -1000,7 +1000,8 @@ Director log lines new or changed in M9:
 | `Episode for the stock: feed <id>, episode <id>; ...` | a stock download starts |
 | `Episode lost: feed <id>, episode <id>, <outcome>.` | requested, no file; not requested again |
 | `Episode file damaged: feed <id>, episode <id>.` | the bytes do not match the name, or the file cannot be read; the next episode plays. Delete the file by hand (its `sha256` is in `episodes.json` under the episode id): until then it keeps its space and counts as stock |
-| `Episode store of <id> not read (<failure>).` | the store cannot be opened; its show is passed over, and no show downloads until it can be opened |
+| `Episode store of <id> not read (<failure>).` | the store cannot be opened; its show is passed over, and the other shows play and download. The stock gets no download until it can be opened |
+| `robots.txt holds <id> a second time: ...` | the feed of this show is not fetched today |
 | `Episode file removed: <sha256>, <reason>, <n> bytes used after it.` | archive |
 | `No room for a download: ...`, `Archive over its limit: ...` | too little can be removed for a download; over the limit with only protected files left |
 | `Running order of <id> is unreadable: ...`, `Episode archive not read or changed (<failure>): ...` | nothing is removed, no download starts; see "Archive" |

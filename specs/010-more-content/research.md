@@ -101,7 +101,8 @@ showed. Director paths are relative to `src/LabRadio.Director.Host/`.
   sends no notice to `MuteControl`. The scheduler waits for the gate, so a preparation is never lost to it.
 - **After a refusal**: a host that took no request, or a URL that failed, is not tried again before the next programme has ended; else
   it would be asked each minute and keep the other shows out. When the trim or the room fails, or the store of a configured show is
-  damaged (its requests and its stock are not known), nothing more is downloaded that day.
+  damaged (its requests and its stock are not known), nothing more is downloaded that day. A store that cannot be opened makes the
+  look fail, and the next look, a minute later, tries again.
 - **Count of the day**: all `requested_at` from the end of the day's programme on, which is the time of its last record or its hard out. A restart keeps it. A development run in that
   time counts too; it can only lower the number.
 - **Development run during a download**: it gets `busy`, as during a programme. A cancelled download would lose its episode.
@@ -117,7 +118,8 @@ showed. Director paths are relative to `src/LabRadio.Director.Host/`.
 - **Backoff start of a host**: the shortest interval of its feeds (today the last feed of the list wins).
 - **Hold of a podcast host**: on a shared host, a failure of one feed can hold the others into the next day. The day's fetch of
   such a feed is planned at the later of the drawn time and the end of the hold, when that is before the preparation start. A
-  hold set by another feed of the host on the same day delays the fetch in the same way. This
+  hold set by another feed of the host on the same day delays the fetch in the same way, and so does, once a day, a hold that
+  the feed's own read of robots.txt got. This
   repeats no fetch: none was sent on that day. A fetch that failed or came too late is not repeated (lab-radio 3.0.2 §3.2, decided
   2026-12-27).
 - **Moved programme time**: a day is done when `last_programme_day` is that day. It is written with the first request for the feed

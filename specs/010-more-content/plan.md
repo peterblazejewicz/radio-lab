@@ -80,7 +80,7 @@ Re-checked 2026-12-28 after the placement of Story 4: no principle without a pas
 |---|---|---|---|
 | Purpose | pass | pass | lab-radio §8 gives M9 its MAF concepts in part 4 and a listener feature in parts 1 to 3; evaluation in part 4; structured output has no place, because the measured prompts give plain text (R12) |
 | I. Boundaries, GPL isolation, endpoint trust | pass | pass | playout alone opens the sink and writes the as-run log; the choice reads it through `AsRunReader`; the new op is on the writer's route with its token, and its second instance binds loopback only; no route serves an episode; the speech host does not change |
-| II. Code first, fail closed | pass | exceptions, Complexity Tracking | code picks show and episode; a model only words or translates a headline, behind the checks, and never judges one; two models are called: Complexity Tracking; an order or store that cannot be read removes nothing; each download has a time limit on `TimeProvider`, which closes the exception of M3 |
+| II. Code first, fail closed | pass | exceptions, Complexity Tracking | code picks show and episode; a model only words or translates a headline, behind the checks, and never judges one; two models are called: Complexity Tracking; an order that cannot be read removes nothing, a store that cannot be read no file that only its records can name; each download has a time limit on `TimeProvider`, which closes the exception of M3 |
 | III. Test-first | pass | pass | contract tests of settings, records, routes and the op first; every criterion is a count; the evaluation set runs on recorded answers |
 | IV. Determinism, clocks, runtime safety | pass | exceptions, Complexity Tracking | all times on `TimeProvider`; the stock and age rules compare stored instants, listed in the scan's allow-list; the new keys have no default |
 | V. Simplicity, milestone discipline | pass | exceptions, Complexity Tracking | no new package, project or interface; one new hosted service; Story 4 follows the measured setup and adds a second model server and a second instance of the writer host; bounded reads of the as-run log stay in M10 |
@@ -212,6 +212,7 @@ They go beside the present cases; the sums do not change.
 | Story 4: `WriterHostSettingsTests.Start_EachKeyMissing_…` | one more required key, the role | FR-042 |
 | Story 4: `DirectorModelScanTests` | `Gate/Data/japanese-names.txt` is exempt by name: two rows hold the name of a company that the scan takes for a model client | FR-039 |
 | `DirectorStartTests`, service order | the stock service at the end | FR-023 |
+| `StateRootPathsTests.EpisodePart_UrlHash_…`, `EpisodeStoreTests`, `EnclosureDownloadTests`, `TempFileCleanupTests`, helpers of `EpisodeChoiceTests` and `PodcastCandidateExecutorTests`, `StateRootCopy` | a part file is `<url-hash>.part.mp3`, so that the decoder takes it (bug `part-file-not-decoded`) | FR-018 |
 
 `FetchStateStoreTests` and `CompatibilityTests.ReadAsync_FirstBuildHostFileWithStop_…` stay as they are. A test that fails and is not in
 this table is a finding, not an expectation to change.

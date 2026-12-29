@@ -210,6 +210,7 @@ prepare a bulletin from hand-written English and Japanese feeds with a fake writ
 - A crash in the middle of a download: the part file is removed at start-up; the episode counts as requested and is
   lost.
 - Two records name the same file (equal content in two feeds): the file stays while one of them still needs it.
+  Exception: the record of a show whose store cannot be read does not count (accepted, 2026-12-29).
 - A show is taken out of the configuration: it no longer plays and no longer gets a request; its files count toward the
   limit and are the first to be removed. Its as-run records stay readable. When it returns, its marks still hold.
 - The storage limit is lowered: after the next start, as soon as no programme is prepared or on air, files are removed
