@@ -1,10 +1,10 @@
 # Lab radio: research synthesis
 | | |
 |---|---|
-| Version | 1.7.3 |
-| Date | 2026-12-28 |
+| Version | 1.7.4 |
+| Date | 2026-12-29 |
 | Status | Research synthesis, evidence for the idea document. Milestone numbers in this document are those of the day each finding was made; the current plan is in `lab-radio.md` section 8 |
-| Changelog | 1.7.3 (2026-12-28): the digital terms of The Mainichi read by hand, private use allowed (§8.1); structured output against the model server (§9.11). 1.7.2 (2026-12-28): four more show checks (§4.4), terms of the show sites and of the Japanese feed of The Mainichi (§8.1, §8.3). 1.7.1 (2026-12-28): the first four show checks (§4.4). 1.7.0 (2026-12-27): shows for the content expansion (§4.4), MAF facts for overlapping runs, structured output and evaluation (§9.11). 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
+| Changelog | 1.7.4 (2026-12-29): Japan Eats! fails its show check, robots.txt of its audio host (§4.4). 1.7.3 (2026-12-28): the digital terms of The Mainichi read by hand, private use allowed (§8.1); structured output against the model server (§9.11). 1.7.2 (2026-12-28): four more show checks (§4.4), terms of the show sites and of the Japanese feed of The Mainichi (§8.1, §8.3). 1.7.1 (2026-12-28): the first four show checks (§4.4). 1.7.0 (2026-12-27): shows for the content expansion (§4.4), MAF facts for overlapping runs, structured output and evaluation (§9.11). 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
 | Idea | [lab-radio.md](../ideas/lab-radio.md); parked: [after-v1.md](../ideas/after-v1.md) |
 
 This document holds the evidence behind the idea document. It replaces the earlier research reports, their adversarial reviews, and the evidence parts of the earlier Japan-sources idea document. It records findings only. It does not rank the findings and it gives no scores.
@@ -237,6 +237,7 @@ One request per feed, then a HEAD request for its newest MP3, hop by hop, each a
 | Risu Japan (English) | `https://feeds.transistor.fm/risu-japan` | 10 | 9.7 | 62.1 | 0.1 | 91.6 |
 
 - The eleven shows that state a length give 1,351 hours together; without the three on Podbean, which is left out (§8.3), 8 shows give 1,116 hours.
+- Japan Eats! failed later: "Show checks", 2026-12-29.
 - Not used (2026-12-27): Yuru gengogaku radio (`https://api.robotstart.jp/api/v1/feeds/35d00481/get-feeds/podcast`, 500 episodes, 398.1 h). The website that its feed names sends a certificate for another host name, so its terms cannot be read over a trusted connection. Its feed and audio, on other hosts, passed the fetch rules; check again when the website is repaired.
 - Three more shows passed and are not in the table: Koelab podcast (its newest episode is a business diary), Life in Japan (mostly in French) and Pure Life Podcast (travel in general).
 - Podbean served three shows from three numbered hosts (`s395`, `s410` and `s422.podbean.com`), so a list of exact hosts does not hold.
@@ -248,7 +249,7 @@ One request per feed, then a HEAD request for its newest MP3, hop by hop, each a
 |---|---|---|---|---|---|
 | Japanese with Teppei and Noriko | 2026-12-27 | 2026-12-27 | `teppeinorikojapanese.com` | 2026-12-28, 3 of 3 | Pass |
 | Kanami Sensei, JLPT N5 | 2026-12-27 | 2026-12-27 | `media.transistor.fm`, `audio.transistor.fm` | 2026-12-28, 3 of 3 | Pass |
-| Japan Eats! | 2026-12-27 | 2026-12-27 | `rss.art19.com`, `content.production.cdn.art19.com` (seen 2026-12-28) | 2026-12-28, 3 of 3 | Pass |
+| Japan Eats! | 2026-12-27 | 2026-12-27 | `rss.art19.com`, `content.production.cdn.art19.com` (seen 2026-12-28) | 2026-12-28, 3 of 3 | Fail, 2026-12-29: the robots.txt of the second host has `Disallow: /episodes` for every agent but those of two companies |
 | Sumo Kaboom | 2026-12-27 | 2026-12-27 | `aphid.fireside.fm`, `cdn.fireside.fm` | 2026-12-28, 3 of 3 | Pass |
 | New Books in Japanese Studies | 2026-12-27 | 2026-12-28 | `injector.simplecastaudio.com` | 2026-12-28, 3 of 3 | Pass |
 | Kanami Sensei, before N5 | 2026-12-27 | 2026-12-28 | `media.transistor.fm`, `audio.transistor.fm` | 2026-12-28, 3 of 3 | Pass |
@@ -256,7 +257,7 @@ One request per feed, then a HEAD request for its newest MP3, hop by hop, each a
 | Risu Japan | 2026-12-28 | 2026-12-28 | `media.transistor.fm`, `audio.transistor.fm` | 2026-12-28, 3 of 3 | Pass |
 | Investing in Japan | 2026-12-28 | 2026-12-28 | `media.transistor.fm`, `audio.transistor.fm` | not heard | Left out for its terms (§8.3) |
 
-Heard: one minute each of the newest, a middle and the oldest episode; counted when the voice is human and the language is the stated one. Seven of the eight shows that passed state 1,170.7 hours together; Japanese with Teppei and Noriko states none. The feed of Miku Real Japanese is `https://rss.buzzsprout.com/1739827.rss` (231 episodes, 87.7 h).
+Heard: one minute each of the newest, a middle and the oldest episode; counted when the voice is human and the language is the stated one. Six of the seven shows that pass state 840.3 hours together; Japanese with Teppei and Noriko states none. The feed of Miku Real Japanese is `https://rss.buzzsprout.com/1739827.rss` (231 episodes, 87.7 h).
 
 **The audio host answers 403 for robots.txt:** Japanese with Shun (61.6 h), Oyasumi Japanese with Shun (25.2 h) and Miku Real Japanese (87.7 h), all learner Japanese; Krewe of Japan (150.0 h), Sightseeing Japan (193.0 h), Hakkeyoi (58.8 h), Disability News Japan (31.4 h); also ALEX kowai hanashi, RTI Japanese and Hafu Voices. Their audio was not requested on 2026-12-26; Miku Real Japanese passed its show check later.
 

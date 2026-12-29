@@ -32,7 +32,7 @@ A 1940s radio newsroom is the role view ([role map](docs/grounding/radio-lab-rol
 
 ## Status
 
-Milestones M0–M8 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a stub question is answered over MCP or expires with its default; a touch display shows the entry on air, with readings above the kanji, and mutes the room speaker. M9 (more content) is built, its checks on the board are open: several podcast shows, an episode archive with a stock and repeats, and shows that share or change hosts. The code of its last part, Japanese headlines in English, is built, but not installed or measured on the board yet; its gate was missed, and the measured error rate (28 % of the aired texts, Internal lab measurement) is accepted. Open: the nippon.com wording check; until it passes, no scheduled programme uses that feed. Next: M10 (non-stop radio).
+Milestones M0–M9 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a stub question is answered over MCP or expires with its default; a touch display shows the entry on air, with readings above the kanji, and mutes the room speaker. Several podcast shows take turns, with an episode archive, a stock and repeats; on days with few English items, Japanese headlines in English fill the bulletin. The gate of that last part was missed, and the measured error rate (28 % of the aired texts, Internal lab measurement) is accepted, and so are 7 shows with 840 stated hours for a target of 8 and 1,000. Open: the nippon.com wording check; until it passes, no scheduled programme uses that feed. Next: M10 (non-stop radio).
 
 ## Documents
 
@@ -40,7 +40,7 @@ Milestones M0–M8 are built: the director board prepares and airs the daily pro
 - [docs/research/lab-radio-research.md](docs/research/lab-radio-research.md) — research
 - [docs/ideas/after-v1.md](docs/ideas/after-v1.md) — parked features
 - [docs/grounding/](docs/grounding/) — newsroom role view
-- [docs/experiments/](docs/experiments/) — gate records (G1–G4) and milestone exit records (M0–M8)
+- [docs/experiments/](docs/experiments/) — gate records (G1–G4) and milestone exit records (M0–M9)
 - [AGENTS.md](AGENTS.md) — workflow, writing, licence and privacy rules
 
 ## Set-up

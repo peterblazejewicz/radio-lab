@@ -740,7 +740,7 @@ line that names the key. Ranges are in `deploy/labradio.env.example`.
 | `LabRadio__Feeds__<n>__Kind` | new, podcast entries only: `dated` or `lasting` | `dated` for the present show; `lasting` for shows whose episodes keep their value |
 | `LabRadio__Feeds__<n>__Gain` | new, podcast entries only: dB, -40 to 0, added to `LabRadio__Playback__Gain__Podcast` | `0`, then by ear |
 | `LabRadio__Feeds__<n>__MaxItemAge` | on a podcast entry: `dated` only; set on a `lasting` show it stops start-up | the present value |
-| `LabRadio__Feeds__<n>__EnclosureHosts__<m>` | a family `*.<domain>` is valid too | from the show check |
+| `LabRadio__Feeds__<n>__EnclosureHosts__<m>` | a family `*.<domain>` is valid too | from the show check; a host added later only when its robots.txt allows the path of the audio |
 | `LabRadio__Archive__MaxBytes` | new | `10737418240` |
 | `LabRadio__Archive__StockHours` | new | `24` |
 | `LabRadio__Archive__StockDownloadsPerDay` | new | `4` |
@@ -785,7 +785,7 @@ One `podcast` entry is one show; the example file lists its keys. A new show nee
 
 Before an entry is added, the show passes its check (`specs/010-more-content/quickstart.md` §2): terms of the show
 and of its host read and recorded with the date; audio of the newest, a middle and the oldest episode human-voiced
-and in the stated language; audio `audio/mpeg` over HTTPS, every host noted; feed and episode sizes within the limits;
+and in the stated language; audio `audio/mpeg` over HTTPS, every host noted, its robots.txt allows the path; feed and episode sizes within the limits;
 a host family only as allowed below; the row in `THIRD-PARTY-NOTICES.md`. Real fetches follow section 10.
 
 A new show joins the turn and gets stock only after a run played one of its episodes to the end. Code enforces this
@@ -860,7 +860,7 @@ protected files stay, and no download starts until the limit holds.
 | Unreadable | Effect |
 |---|---|
 | `episodes/` or a folder under `source/` | nothing is removed, no download starts |
-| the episode store of one show (`source/<feed-id>/episodes.json`) | that show is passed over; files that no readable record names stay. Damaged: no stock download until the next programme has ended or a restart; repair it as in section 9. Cannot be opened: the stock tries again each minute |
+| the episode store of one show (`source/<feed-id>/episodes.json`) | that show is passed over; files that no readable record names stay. Damaged: no stock download until the next programme has ended or a restart; repair it as in section 9. Cannot be opened: the stock tries again each minute. Exception: the limit was lowered, and the archive is still over it after the first look after the programme, because the files of this show stay. Then no stock download starts until the next programme has ended or a restart |
 | a running order of an unfinished programme | nothing is removed, no download starts |
 
 With no episode left to play as new, the programme repeats the stored episode of a lasting show that aired longest
@@ -1000,13 +1000,13 @@ Director log lines new or changed in M9:
 | `Episode for the stock: feed <id>, episode <id>; ...` | a stock download starts |
 | `Episode lost: feed <id>, episode <id>, <outcome>.` | requested, no file; not requested again |
 | `Episode file damaged: feed <id>, episode <id>.` | the bytes do not match the name, or the file cannot be read; the next episode plays. Delete the file by hand (its `sha256` is in `episodes.json` under the episode id): until then it keeps its space and counts as stock |
-| `Episode store of <id> not read (<failure>).` | the store cannot be opened; its show is passed over, and the other shows play and download. The stock gets no download until it can be opened |
-| `robots.txt holds <id> a second time: ...` | the feed of this show is not fetched today |
+| `Episode store of <id> not read (<failure>).` | the store cannot be opened; its show is passed over, and the other shows play and download. The stock gets no download until it can be opened; see "Archive" for a lowered limit |
+| `robots.txt holds <id> a second time: ...` | the feed of this show is not fetched today. The count is not stored: a restart before the preparation start begins it again; the feed still gets at most one request a day |
 | `Episode file removed: <sha256>, <reason>, <n> bytes used after it.` | archive |
 | `No room for a download: ...`, `Archive over its limit: ...` | too little can be removed for a download; over the limit with only protected files left |
 | `Running order of <id> is unreadable: ...`, `Episode archive not read or changed (<failure>): ...` | nothing is removed, no download starts; see "Archive" |
 | `Look at the episode stock failed (<failure>).` | the stock tries again a minute later |
-| `Items of feed <id> skipped: <check>, number <n>.` | one line for each failed check of a read; `host_not_configured`: an audio host is missing in `EnclosureHosts`, the show check lists the hosts |
+| `Items of feed <id> skipped: <check>, number <n>.` | one line for each failed check of a read; `host_not_configured`: an audio host is missing in `EnclosureHosts`, the show check lists the hosts; read the robots.txt of a new one first |
 | `Feed <id> is gone (<status>); it alone waits until <time>.` | 404 or 410; the other feeds of the host go on |
 | `Feed <id> redirects to another host, <host>; the redirect is not followed.` | change the `Url` |
 | `Feed <id> is held until <time>, past the preparation start; ...` | the host waits; the show gets no fetch on this day |

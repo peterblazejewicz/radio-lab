@@ -254,7 +254,7 @@ this table is a finding, not an expectation to change.
 - **The terms of the Japanese feed** allow private use (digital terms read by hand 2026-12-28, research document §8.1). A term forbids a
   change that alters the sense; decided 2026-12-28: private listening only, the error rate is said in the phrase and the documents.
 - **Fewer than 8 shows, or fewer than 1,000 hours.** Three large shows carry the hours (specification, Assumptions). The show checks
-  start first.
+  start first. This happened: 7 shows, 840.3 hours, accepted 2026-12-29 (SC-011).
 - **An audio host that fails** is held for an hour or more, and all its shows with it; other shows and the stock cover that day.
 - **A long programme** of up to an hour or more holds the gate; the daily start and `FitAllowance` do not change.
 - **The first days**: with an empty archive, two failed downloads still mean no podcast, and only NHK plays until the development runs

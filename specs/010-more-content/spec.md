@@ -11,14 +11,14 @@ planned for the same story, has no place in it: the measured prompts give plain 
 
 **Gates touched**: Show check, M9 entry (passed 2026-12-28) and before each later show; Japanese headlines, M9 part 4 entry
 (missed; error rate accepted, decided 2026-12-28, [gate record](../../docs/experiments/2026-12-28-m9-japanese-headlines.md));
-Content, M9 exit (open); all lab-radio §9.2. The cases of K2, K4, K5 and K6 keep passing.
+Content, M9 exit (missed in part, accepted 2026-12-29, SC-011); all lab-radio §9.2. The cases of K2, K4, K5 and K6 keep passing.
 
 **Input**: User description: "M9 (more content), feature 010: the daily programme plays episodes from many podcast
 shows, new and archived, and as an optional last part restates Japanese headlines in English. Source:
 docs/ideas/lab-radio.md 3.0.0, sections 3.2, 3.7, 8 (M9 row and parts), 9.2 (M9 gates) and 12 (M9 specification
 topics). One user story per M9 part, in that order. M10 is out of scope: one programme a day stays."
 
-Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio") 3.4.0, §3.2
+Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio") 3.5.0, §3.2
 ("Podcasts", "Fetch etiquette"), §3.5 ("As-run log"), §3.7, §8 (M9 row and parts), §9.2, §11 and §12. Research:
 [docs/research/lab-radio-research.md](../../docs/research/lab-radio-research.md) §3.3, §4.4, §8.3, §8.6 and §9.11. M9
 builds on the specifications of M0 ([001](../001-skeleton-speech-agent/spec.md)) to M8
@@ -266,7 +266,9 @@ Shows (User Story 1):
   replay.
 - **FR-007**: When a download fails, the candidate MUST go on in the same order, the same show first, inside the
   podcast budget. One preparation MUST start at most 2 downloads; after that only stored episodes count, so a replay can
-  then air before a dated episode that is not stored.
+  then air before a dated episode that is not stored. Exception: when a preparation runs again after a restart, its earlier
+  downloads of a show whose store cannot be read do not count. Their number is not known, and to count them as 2 would stop
+  the downloads of the other shows.
 - **FR-008**: When no episode is left, the podcast MUST be omitted with the reason of the last episode that was tried,
   or `no_episode` when none was.
 - **FR-009**: The spoken link, the LAN page, the display, the credit and the publisher link MUST be those of the show
@@ -334,7 +336,8 @@ Hosts (User Story 3):
 - **FR-030**: When the programme time moves, the feed of a show MUST still be fetched on that day when no request for
   the day was made and the etiquette allows it (carried item `slot-change-skips-podcast`). When a hold of its host, also one
   that another feed of the host got on the same day, blocks the fetch of the day, the feed MUST be fetched once after the
-  hold, if that is before the preparation start (lab-radio 3.1.0 §3.2).
+  hold, if that is before the preparation start (lab-radio 3.1.0 §3.2). A hold that the feed's own read of robots.txt got
+  delays the fetch in the same way, once a day.
 - **FR-031**: The fetch state of the M8 build MUST be read with its stops, waits, counts and validators.
 
 Japanese headlines (User Story 4):
@@ -458,6 +461,8 @@ For all stories:
 - **SC-011**: pass (Content gate, exit, on the board): at least 8 shows, NHK not counted, have each played an episode
   (development runs count); 1 archived episode replayed with 0 requests; the shows that passed their check state at
   least 1,000 hours together; the archive stays within its limit in 3 of 3 runs that would pass it.
+  **Shows and hours missed, accepted, decided 2026-12-29:** 7 shows played, 840.3 hours stated. The audio host of the eighth,
+  Japan Eats!, does not allow the episode path in its robots.txt. Replay and limit pass.
 - **SC-012**: pass (board): 3 programmes, each with another show, play their episode to its end, and every entry ends before the
   hard out: 3 of 3; at most 20 requests to any host on each day of these programmes. Development runs count; the programmes need not
   follow each other, and updates of the boards in between are allowed. SC-002 proves the turns.
@@ -508,8 +513,8 @@ Facts and limits:
 - With lasting back catalogues of hundreds of hours, NHK and replays are rare in M9; SC-011 therefore checks the replay
   with a development run.
 - 1,000 hours need the three large English shows of research §4.4 (Japan Eats!, Sumo Kaboom, New Books in Japanese
-  Studies: 1,071 hours together); if one fails its check, others must make up for it. Shows that wait for FR-029 need
-  their own show check and terms reading.
+  Studies: 1,071 hours together); if one fails its check, others must make up for it (Japan Eats! failed 2026-12-29: SC-011).
+  Shows that wait for FR-029 need their own show check and terms reading.
 - Not verified: whether the audio hosts of the first shows stay the same from episode to episode (show check).
 - About 3 of 10 aired items from Japanese say something wrong (SC-013). The checks compare the two texts, so an error that both
   models make, or one that is no name, number or institution, airs. The phrase of FR-036 tells the listener that a model translated

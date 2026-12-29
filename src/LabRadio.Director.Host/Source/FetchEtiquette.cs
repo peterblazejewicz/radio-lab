@@ -58,7 +58,9 @@ internal sealed record FeedFetch(FeedFetchKind Kind, DateTimeOffset NextFetchAt,
 /// is one programme day, and after every outcome its next fetch is the next programme day's fetch time, the preparation start minus the
 /// fetch lead jittered by ±10 % of the lead, never earlier than the backoff end or the floors; only after a hold from robots.txt that
 /// ends before the caller's end bound it is the end of the hold. A feed request is sent only when it can end before that bound. The
-/// per-host state lives in <see cref="FetchStateStore"/>, so a restart keeps every rule.
+/// per-host state lives in <see cref="FetchStateStore"/>, so a restart keeps every rule. Only the caller's limit of one more
+/// attempt a day after such a hold is kept in memory: a restart before the preparation start begins the count again. The podcast feed
+/// still gets at most one request a day.
 /// </summary>
 internal sealed class FetchEtiquette : IDisposable
 {

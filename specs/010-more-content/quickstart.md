@@ -18,7 +18,8 @@ For each show, with a check tool under `spikes/` that applies the fetch etiquett
 
 1. Read the terms of the show and of its host; record both with the date in the research document.
 2. Hear one minute of the newest, a middle and the oldest episode. Pass: 3 of 3 human-voiced and in the stated language.
-3. One HEAD for the newest episode, redirects included. Pass: `audio/mpeg` over HTTPS. Note each host.
+3. One HEAD for the newest episode, redirects included. Pass: `audio/mpeg` over HTTPS, and the robots.txt of each host allows the
+   path. Note each host. A host that shows up later gets the same check before it enters `EnclosureHosts`.
 4. Read the feed: size, stated episode sizes and lengths, hours in total, the host of every enclosure. Pass: within the limits
    of [contracts/configuration.md](contracts/configuration.md). More than one audio host, or a feed host that another show has:
    the show waits for Story 3.
