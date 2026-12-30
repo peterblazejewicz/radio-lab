@@ -15,7 +15,10 @@ check of SC-022 and the simulated parts of SC-011, SC-017 to SC-019 and SC-021.
 
 ## 2. Stock gate, first part (SC-001), before the build of Story 1 starts
 
-On the director board, M10 build: read `stock_hours` of the MCP tool `status`, once. Record the hours. Fewer than 21 do not stop the build.
+On the director board, M10 build: read `stock_hours` of the MCP tool `status`, once, and the keys `LabRadio__Archive__StockHours` and
+`LabRadio__Archive__StockDownloadsPerDay` of its environment file. Record the hours. Fewer than 21 do not stop the build. The M10 build
+then gets 10 downloads a day, its highest valid value, and a target of at least 21 hours: change the two keys and restart the director,
+only while nothing named in §3 runs on the board.
 
 ## 3. Update of the director board to a build of M11
 
@@ -26,17 +29,17 @@ At any hour, but only while no preparation, programme, development run or stock 
    setting there ([contracts/configuration.md](contracts/configuration.md)).
 2. Dry run, with that copy as the environment and the present state root:
 
-   ```text
+```text
    <install-root>/director-m11/LabRadio.Director.Host --dry-run
-   ```
+```
 
    Pass (SC-001, second part): at least 21 stored hours that have not aired, and at most 20 requests to any host on any UTC day: 2 of 2.
    The checksums and write times of the state root are the same before and after, and the request counts of `source/hosts/` too. On a miss of
    the hours the update waits, and the M10 build goes on filling the stock.
 3. Stop the director. Keep a copy of the build, of the environment file and of the state root: the M11 build removes running orders
    that ended more than 7 days ago.
-4. Put the new build and the new environment file in place and start the unit. Pass: the unit is active, and `GET /control/status` (before
-   Story 4 the MCP tool `status`) shows the blocks of the day.
+4. Put the new build and the new environment file in place and start the unit. Pass: the unit is active, and the MCP tool `status` names
+   the block on air, or the next one. From Story 4 on, `GET /control/status` shows the blocks of the day.
 5. Rollback: stop, put the three copies back, start. The M10 build does not start with the M11 environment file, because it needs the slot.
 
 The speech host gets its new build in the same way; its environment does not change.
@@ -59,13 +62,20 @@ curl -X POST -H @<header-file> http://localhost:PORT/control/resume
 2. In the middle of the third block restart the unit, once.
 3. From the as-run log. Pass: 6 of 6 blocks; the next `started` record within 60 s of the stop command; the fourth block starts from 60 s
    before to 10 s after its planned start; every entry but the cut one is `played`, also those during which speech was made; one sign-off.
-4. A start with the logs of a simulated year, on a copy of the state root and with an empty timetable. Pass: ready within 60 s, 3 of 3
-   (SC-011).
+4. A start with the logs of a simulated year (SC-011). A generator under `spikes/` (untracked, AGENTS.md 8.10) writes them: about 300,000
+   as-run records, and the check results of four news blocks a day. The exit record pins it by SHA-256.
+   1. Copy the state root without its audio files to a folder of its own and put the two logs there. Copy the environment file; set that
+      folder and an empty timetable in the copy.
+   2. Stop the unit, so that never two directors run. Start the same build by hand with the copy, three times. Pass: the first reply of
+      `status`, which needs both logs, comes within 60 s of the start, 3 of 3.
+   3. Stop it, start the unit, remove the folder.
+5. Resume the broadcast.
 
 ## 6. Audio output agent and display (SC-018, SC-019), director board
 
-1. Install the director build of Story 4 and the agent, with its unit and its environment file, together: never do two programs set the
-   mute. The new keys go into the file of the display before its build.
+1. Keep the copies of §3, step 3, for the director and the display. Install the director build of Story 4 and the agent, with its unit and
+   its environment file, together: never do two programs set the mute. The new keys go into the file of the display before its build.
+   Rollback: stop and disable the agent, then §3, step 5, for both.
 2. Before the display uses it: processor time of the agent over 10 minutes with the device connected. Record it; no pass limit.
 3. During a development run with an episode:
 
@@ -99,10 +109,11 @@ moments: before the first entry, in the first block, over a change of block, dur
 
 ## 9. Stories (SC-021), only after the terms were read
 
-1. Read the terms of the audio host by hand; record the date, the clauses and the decision. If they forbid the use, stop here.
+1. Read the terms of the audio host by hand; record the date, the clauses and the decision. If they forbid the use, stop here; SC-010
+   then counts its 11 cases without a story.
 2. On the workstation write the story list ([contracts/records.md](contracts/records.md)) and run the import, `LabRadio.Pairs.Import stories`.
    Pass: every stored line has all fields; the report names each story that was left out, with its reason.
-3. Copy the audio files, then the list, to the state root of the board.
+3. Update the director as in §3, steps 3 and 4 (rollback: step 5). Copy the audio files, then the list, to the state root of the board.
 4. Development run of 5 minutes, which no episode fits once its ident, news and pairs have aired: a story or pairs fill it. Repeat with
    another length until a story airs. Pass: its announcement and the whole recording; 0 requests to its host from the board.
 

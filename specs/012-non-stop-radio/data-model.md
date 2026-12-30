@@ -44,17 +44,17 @@ Beside the state stands the reason of its block-level record, if it has one (`mi
 
 ## What may air: broadcast, pause, development run (`BroadcastControl`)
 
-| State (wire) | Holds when | Leaves by |
+| `Broadcast.state` (wire) | Holds when | Leaves by |
 |---|---|---|
 | `on_air` | a timetable is set and there is no pause | `pause` |
 | `pausing` | the pause is set and an entry, a preparation or a download of the broadcast still runs | the end of the last one; `resume` |
 | `paused` | the pause is set and nothing of the broadcast runs | `resume`, refused while a development run is on |
-| `none` | the timetable is empty | a change of the setting |
+| `none` | the timetable is empty and there is no pause | a change of the setting; `pause` |
 
 - **Pause** (`playout/pause.json`): the time since when. The file is there while the pause holds, over restarts and days.
-- **Development run** (`playout/development-run.json`): id of the first block, time of the request, minutes of a block, named show or none,
-  blocks with id, planned start and end. It is written before the reply and removed when the run has ended: after its sign-off, or at the
-  end of its last block. After a restart it goes on from this file.
+- **Development run** (`playout/development-run.json`): `requested_at`, the time of the request; `minutes` of a block; `feed_id`, the named
+  show or none; `blocks`, each with `id`, `start_at` and `end_at`. It is written before the reply and removed when the run has ended: after
+  its sign-off, or at the end of its last block. After a restart it goes on from this file.
 - The window of on-air time holds for both. The times of a development run lie inside it.
 
 ## Reservations (memory; `checkpoints/<block-id>/choices.json`)
@@ -62,6 +62,7 @@ Beside the state stands the reason of its block-level record, if it has one (`mi
 | Field of a choice file | Type | Rules |
 |---|---|---|
 | `block_id` | text | |
+| `block` | `end_at`, `news`, `pairs`, `shows`, `repeats` | the block as the timetable had it when the preparation started; the file is written then. After a restart, another definition in the timetable drops the preparation (research.md R5) |
 | `items` | ids | news items and Japanese headlines that the selection step took |
 | `pairs` | ids | |
 | `episodes` | list of feed id, episode id | in order; one that fails to download or to be measured is taken out again |
@@ -122,7 +123,7 @@ Fill counts as aired in a scheduled block. Its records have `fill` set. A feed i
 
 | Record | New | Rules |
 |---|---|---|
-| `RunningOrder` | – | `programme_id` holds the block id. Fill order: the same record in `<block-id>.fill.json`, indexes and units from `RunningOrder.FillIndexBase` (100,000) on, one unit added at a time |
+| `RunningOrder` | – | `programme_id` holds the block id. The ident entry is absent when the preparation could not get it. Fill order: the same record in `<block-id>.fill.json`, indexes and units from `RunningOrder.FillIndexBase` (100,000) on, one unit added at a time |
 | `RunningOrderEntry` | `fill` | true on every entry of a fill piece, planned or not |
 | `EntryKind`, `UnitKind` | `story` | |
 | `AsRunEntry` | `fill`; `seconds` | `seconds` only on a silence record: its length |
@@ -133,7 +134,9 @@ Fill counts as aired in a scheduled block. Its records have `fill` set. A feed i
 | `FeedFetchState` | `last_fetch_for` | the block whose preparation the last request of a podcast feed was for |
 
 A block has at most one block-level `ended` record. It stands beside records of fill, never beside records of planned entries. A silence
-record belongs to the block in whose time it starts and does not end it.
+record belongs to the block in whose time it starts and does not end it. A silence over several broadcast days gives one record for each,
+from the start of its window at the earliest, so it then belongs to the first block of the day. With an empty timetable only a development run
+has silence records, from its first entry on.
 
 ## As-run facts (`AsRunIndex`, memory)
 

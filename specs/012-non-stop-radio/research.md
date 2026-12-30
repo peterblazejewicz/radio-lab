@@ -23,7 +23,7 @@ fact from a package source or documentation that no run showed, **inferred** a c
 - **Rationale** (measured, `Microsoft.Agents.AI.Workflows` 1.29.0):
 
   | Case | Result |
-  |---|---|
+|---|---|
   | 200 pairs of overlapping runs with one shared manager, 200 with one manager each | 0 wrong outputs, 0 checkpoint files with a foreign id |
   | 2,000 runs, 32 at once, one shared manager | 0 wrong outputs, 0 faults |
   | one of two runs is cancelled, disposed or throws, 6 kinds, 50 pairs each | the other run: 0 wrong outputs, the same checkpoints as alone |
@@ -85,13 +85,20 @@ fact from a package source or documentation that no run showed, **inferred** a c
 - **Rules for a block**, as for a programme today: at most `PreparationCounter.MaxStarts` (5) starts; the preparation lead as time
   limit; `missed_slot` when now + lead is after end − `MinimumLength`. So that a block of the least length can be prepared at all,
   `MinimumLength` must be at most half the lead; start-up checks it.
-- **One call at a time to the speech host**: a lock in `SpeechClient`. The budget of a call starts when it has the lock.
+- **One call at a time to each host**: a lock in `SpeechClient`, and in `WriterClient` one for the writer host and one for the translator,
+  held for one text with its retry. The budgets of a call start when it has the lock. The writer program serves one call at a time too, but
+  there the wait counts against the limit of the call (read): two headlines at once, at the highest measured 3.7 s each, would pass the
+  7 s of the translator (Internal lab measurement) and lose one (decided 2026-12-30).
 - **Shared files**: `GateResultLog`, `PhraseIndex` and `LastGoodBulletinStore` have no lock today and `AudioDownloader` writes to a fixed
   `<id>.part`, which was safe with one run (read). With two writers at once `AtomicFile` failed in 500 of 500 tries and `JsonLines` in 252
   (measured, Windows). Each gets a lock of its own; the downloader one for each id.
 - **Resume**: a restart lists the checkpoint folders. A folder of a block that has not passed is resumed in the order of air, two at a
   time, when no pause holds it back; any other folder is deleted, as is one of another build (`BuildStamp.Current`). A preparation that a
   deployment cut starts again.
+- **Changed timetable** (it is read at start-up only): the choice file has the definition of its block, written when the preparation starts,
+  because the checkpoint is package JSON (R4). When the timetable has another end, other parts or other shows for that start, the folder is
+  deleted and the block is prepared again. A written running order stays and airs up to the end that the timetable gives now; one of a block
+  that is gone gets the records of a block that passed (R10).
 - **Alternatives**: a queue with worker tasks (two places in a loop do the same); a limit for each kind of step (nothing needs it).
 
 ## R6. Pause and development run (FR-016, FR-054)
@@ -101,10 +108,10 @@ fact from a package source or documentation that no run showed, **inferred** a c
   download.
 - **States**: `on_air`, `pausing` (something of the broadcast still runs), `paused`. A development run is refused as `busy` in the first
   two while a timetable is set.
-- **Development run**: its blocks have fixed times from the request, block i from now + i × length, so whether it ends inside the
-  window is known at the request. The first block starts when it is ready and loses the time of its preparation (about 40 s, Internal
-  lab measurement); no fill bridges that wait. The first two blocks are prepared at once. Its time limit for a preparation is the end of the
-  block, not the lead, and `missed_slot` does not apply.
+- **Development run**: its blocks have fixed times from the request, block i from now + i × length, so whether it ends inside the window
+  is known at the request. The first block starts when it is ready and loses the time of its preparation (about 40 s, Internal lab
+  measurement); no fill bridges that wait, and it gives no silence record of its own (R12). The first two blocks are prepared at once. Its
+  time limit for a preparation is the end of the block, not the lead, and `missed_slot` does not apply.
 - **Alternatives**: times that shift when the first block is ready (whether the run fits is then not known at the request); a
   setting that switches the timetable off (needs a restart, against the decision of 2026-12-30).
 
@@ -136,6 +143,10 @@ fact from a package source or documentation that no run showed, **inferred** a c
   before the pairs. Both downloads of FR-003 are thus counted in one step.
 - **Repeat**: the episode step reads the running order of the earlier block and takes its episodes in order, from stored files, without
   the fill, the dated shows and those that failed to play. When none is left it chooses by FR-003 from the shows of that block.
+- **No ident at the preparation**: when it comes neither from the store nor from the speech host, the running order is written without that
+  entry. Playout then has an ident that has not played (R10) and takes it from `StationPhrases` once its file is there.
+- **No running order** in one case, as today: the block has no part and no piece of fill (`content_omitted`). Its time is then that of a
+  failed block (R10).
 - **Rationale**: branches that always emit (gate K4) and the switch keep their tests; no budget rule changes.
 - **Alternatives**: pairs before episodes (exact, but no parallel branches, and longer); a graph for each kind of block (a graph that
   differs from the checkpoint throws at the resume); a further step for NHK (its own budget in the lead).
@@ -166,9 +177,11 @@ fact from a package source or documentation that no run showed, **inferred** a c
   and calls `GapFiller` for every gap. The queue of programme ids and the gate go.
 - **Order inside a block**: the ident, then the units of the running order that still fit, then run-time fill, then the sign-off in the
   last block. While the block is not ready: ident, then one short piece after another; when it is ready: its ident again, then its units.
-- **Ident not played**: only recordings of humans, one at a time, first those of the running order (episodes without their link,
-  Japanese clips of the pairs), then fill; the ident is tried again after each. Once it has played, the first unit that is
-  still open is the news, so it comes next. What stayed off the air gets `ident_unavailable`.
+  The ident airs only when something follows it: a block with nothing to play is silent, and the last one has ident and sign-off at its end.
+- **Ident not played**: only recordings of humans, one at a time, first those of the running order (episodes without their link, Japanese
+  clips of the pairs), then fill; the ident is tried again after each. An ident that the running order lacks goes into the fill order when its
+  file is there. Once it has played, the first unit that is still open is the news, so it comes next. What stayed off the air gets
+  `ident_unavailable`.
 - **Sink**: a failed entry forces a probe before the next one, as today. Without the sink the probe repeats every
   `Playback:ProbeInterval` until the end of the window or of the development run, whatever still fits. Only the first block of a day and
   the return of the sink have a probe and a lead-in.
@@ -198,7 +211,10 @@ fact from a package source or documentation that no run showed, **inferred** a c
 
 - **Decision**: at each `started` record, and at the end of the window, the time since the last sound is compared with 10 s. A longer
   gap inside the window gives one record: event `silence`, start, length and reason (`nothing_fits`, `sink_unavailable`, `paused`,
-  `not_running`). One silence is one record, also over several blocks; a pause gives one for each broadcast day.
+  `not_running`). One silence is one record, also over several blocks; over several broadcast days it gives one for each, inside its
+  window, with any reason.
+- **No broadcast, no record** (decided 2026-12-30): with an empty timetable there is no window to be silent in, so only a development run has
+  records, from its first entry on. The wait before that entry has none of its own; in a pause it is part of the `paused` silence.
 - **Director not running**: the last record gives the start. When a crash cut an entry, nothing says when; so while an entry plays the
   loop touches the file `playout/on-air` every 10 s, and the record starts at that time (at most 10 s wrong).
 - **Alternatives**: a record when a silence begins and one when it ends (two records for one fact); no touch file (the record of a
@@ -231,12 +247,13 @@ fact from a package source or documentation that no run showed, **inferred** a c
 
 ## R15. News through the day (FR-028 to FR-032)
 
-- **Decision**: `ItemFilter` leaves out aired, reserved and dropped items; the same three sets hold for headlines from Japanese. The last
-  good bulletin airs only when none of its items aired or is held by another block.
+- **Decision**: `ItemFilter` (Copytaster) leaves out aired and reserved items, `StoryChoice` (Duty Editor) the dropped ones, as lab-radio §3.8
+  gives them to the personas; the same three sets hold for headlines from Japanese. A news feed whose items were all dropped has no usable
+  item, so the next feed is asked. The last good bulletin airs only when none of its items aired or is held by another block.
 - **Fetches** (`FeedSourceService`): each podcast feed has a list of due times for the day: for a dated show the start of the preparation
   of each news block, for a lasting show that of the first block, each minus `FetchLead` with its jitter. `FeedFetchState` gets
-  `last_fetch_for`, the id of the block that the last request was for; the state refuses a second one for it. `last_programme_day` stays
-  readable.
+  `last_fetch_for`, the id of the block that the last request was for; the state refuses a second one for it. A
+  file with `last_programme_day` stays readable; the value has no effect.
 - **Phrase index**: a line that was spoken airs when the index cannot be written; `NewsExecutor.RenderLineAsync` logs it and goes on, as
   `RunningOrderExecutor` does.
 - **Requests to the NHK host**: robots.txt 1, four fetches, at most four bulletins: 9, under the cap of 20 (redirects count too).
@@ -280,7 +297,7 @@ fact from a package source or documentation that no run showed, **inferred** a c
 - **Rationale** (measured, on the workstation):
 
   | Question | Result |
-  |---|---|
+|---|---|
   | Cost of a poll every 500 ms, both programs warm | in 60 s 172 ms of processor time in the client and 234 ms in the server; without calls 94 and 62 ms |
   | Time of one call | median 0.5 ms, highest 2.9 ms in 1,000 |
   | Restart of the server | calls fail with `HttpRequestException` while it is down; the same client works again at once. The first connection fails when the server is down, so the display tries it again |
@@ -326,7 +343,7 @@ fact from a package source or documentation that no run showed, **inferred** a c
 ## R21. Checks that need the board
 
 | Fact | Status | Check |
-|---|---|---|
+  |---|---|---|
 | Speech is made while an episode plays, with 0 failed entries | not verified | SC-020, quickstart §5 |
 | Hours of new episodes in the archive | not counted | SC-001, quickstart §2 |
 | Mute and level come back with the device; time until then (M1: 20 to 50 s, one run, Internal lab measurement) | read, not tested | SC-019, quickstart §6 |

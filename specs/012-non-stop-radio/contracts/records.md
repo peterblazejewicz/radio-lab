@@ -18,8 +18,9 @@ The field stays `programme_id` in all records.
 
 `running-orders/<block-id>.json`, written once. New on an entry: `"fill": true`, absent when false; kind `story`.
 
-`running-orders/<block-id>.fill.json`: the same record. It appears with the first run-time entry of the block (an ident before a late block
-counts too) and grows by whole units; `index` and `unit` start at 100,000. Its `start_at` and `hard_out_at` are those of the block.
+`running-orders/<block-id>.fill.json`: the same record. It appears with the first run-time entry of the block (an ident before a late block,
+or one that the running order lacks, counts too) and grows by whole units; `index` and `unit` start at 100,000. Its `start_at` and
+`hard_out_at` are those of the block.
 
 ```json
 {"index":100001,"unit":100001,"kind":"link","audio_key":"…","seconds":2.9,"gap_after":0.5,"gain_db":0,"display_text":"…","credit":null,"ref_ids":[],"fill":true}
@@ -40,7 +41,7 @@ The ident and the sign-off in a fill order have no `fill` mark: they are not fil
 |---|---|
 | `paused` | an entry, or a block without a running order, that the pause kept off the air; a silence |
 | `nothing_fits` | a silence: no fill fits, or the stores have none |
-| `not_running` | a silence: the director did not run |
+| `not_running` | a silence: the director did not run; one record for each broadcast day |
 
 `sink_unavailable` also stands on a silence. `scheduled_at` is the planned start of the block. `(programme_id, entry_index)` stays unique
 over planned and run-time entries.
@@ -50,7 +51,7 @@ over planned and run-time entries.
 ```json
 playout/pause.json            {"since":"2026-12-30T09:12:00+00:00"}
 playout/development-run.json  {"requested_at":"…","minutes":10,"feed_id":null,"blocks":[{"id":"2026-12-30.1","start_at":"…","end_at":"…"}]}
-checkpoints/<id>/choices.json {"block_id":"…","items":[],"pairs":[],"episodes":[{"feed_id":"…","episode_id":"…"}],"downloads":1}
+checkpoints/<id>/choices.json {"block_id":"…","block":{"end_at":"…","news":true,"pairs":true,"shows":["show-a"],"repeats":null},"items":[],"pairs":[],"episodes":[{"feed_id":"…","episode_id":"…"}],"downloads":1}
 ```
 
 `playout/on-air` is empty; its write time counts. A pause file that cannot be read counts as a pause, with an error in the log, because

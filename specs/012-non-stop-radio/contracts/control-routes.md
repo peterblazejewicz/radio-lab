@@ -44,7 +44,8 @@ Checks in the order 400, `off_air`, `busy`. The run is stored before the reply.
 | both | 500 | – | the file could not be written; nothing changed |
 
 - A repeated pause changes nothing, also not `since`; so asking again tells whether the board is free.
-- With an empty timetable a pause is accepted and kept; it matters when a timetable is set.
+- With an empty timetable a pause is accepted and kept; it matters when a timetable is set. Until the resume the state is `paused`, not
+  `none`, on every surface.
 
 ## `GET /control/status`
 

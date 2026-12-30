@@ -11,8 +11,8 @@ and [M10](../../011-newsroom-agents/contracts/newsroom-status.md); what is not n
 | block on air | as a programme today: units, texts, credits, audio of generated speech and pair clips; run-time fill in the order in which it began. Episodes and stories: title, credit and link, "room speaker only" |
 | blocks of the day | for each: planned start in local time, parts (news, pairs), show titles or "Repeat of <HH:mm>", one state |
 | before the first and after the last block | the next start in local time |
-| empty timetable | "No broadcast is planned." |
-| paused | "The broadcast is paused.", beside the list of the blocks |
+| paused | "The broadcast is paused.", beside the list of the blocks; also with an empty timetable |
+| empty timetable, not paused | "No broadcast is planned." |
 | development run | its block as the block on air, marked as a development run |
 
 States as words: planned, in preparation, ready, on air, ended, filled. The audio route serves the entries of the block on air only, those
@@ -23,7 +23,7 @@ of its fill order included.
 | Field of `DisplayState` | Change |
 |---|---|
 | `phase`, `cue`, `entry` | unchanged; `cue.programme_id` is the block id |
-| `paused` | new, true or absent: the broadcast is paused and nothing plays |
+| `paused` | new, true or absent: the broadcast is paused, also with an empty timetable, and nothing plays |
 | `next_start_local` | when idle: planned start of the next block; null when nothing is planned or `paused` |
 | `muted`, `can_mute` | until Story 4; then gone |
 
@@ -31,7 +31,7 @@ of its fill order included.
 |---|---|
 | next block known | "Next programme: yyyy-MM-dd HH:mm", as today |
 | paused | "The broadcast is paused" |
-| nothing planned | the station name alone |
+| nothing planned, not paused | the station name alone |
 
 "Repeat: " (`RunningOrderExecutor.RepeatMark`) stands before an episode that has aired, in repeat blocks and fill too.
 
