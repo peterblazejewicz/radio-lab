@@ -205,6 +205,7 @@ public sealed class HandoffRecordTests
     [InlineData(SegmentReason.SourceStopped, "\"source_stopped\"")]
     [InlineData(SegmentReason.DownloadFailed, "\"download_failed\"")]
     [InlineData(SegmentReason.EpisodeUnreadable, "\"episode_unreadable\"")]
+    [InlineData(SegmentReason.NotPlanned, "\"not_planned\"")]
     public void SegmentReason_EachValue_HasContractText(SegmentReason reason, string expected)
     {
         // Arrange
@@ -304,6 +305,7 @@ public sealed class HandoffRecordTests
     [InlineData(EntryKind.PairEnglish, "\"pair_english\"")]
     [InlineData(EntryKind.Link, "\"link\"")]
     [InlineData(EntryKind.Episode, "\"episode\"")]
+    [InlineData(EntryKind.Story, "\"story\"")]
     public void EntryKind_EachValue_HasContractText(EntryKind kind, string expected)
     {
         // Arrange
@@ -520,6 +522,9 @@ public sealed class HandoffRecordTests
     [InlineData(AsRunReason.Shutdown, "\"shutdown\"")]
     [InlineData(AsRunReason.PlayerFailed, "\"player_failed\"")]
     [InlineData(AsRunReason.ContentOmitted, "\"content_omitted\"")]
+    [InlineData(AsRunReason.Paused, "\"paused\"")]
+    [InlineData(AsRunReason.NothingFits, "\"nothing_fits\"")]
+    [InlineData(AsRunReason.NotRunning, "\"not_running\"")]
     public void AsRunReason_EachValue_HasContractText(AsRunReason reason, string expected)
     {
         // Arrange
@@ -548,22 +553,117 @@ public sealed class HandoffRecordTests
         Assert.IsType<JsonException>(ex);
     }
 
-    /// <summary>The members that the podcast adds are the last of their enums, so no earlier value changes.</summary>
+    /// <summary>The members that later features add are the last of their enums, so no earlier value changes.</summary>
     [Fact]
-    public void Enums_PodcastMembers_AreTheLastOfEachEnum()
+    public void Enums_AddedMembers_AreTheLastOfEachEnum()
     {
         // Arrange
         // Act
         SegmentKind[] kinds = Enum.GetValues<SegmentKind>();
         EntryKind[] entryKinds = Enum.GetValues<EntryKind>();
+        UnitKind[] unitKinds = Enum.GetValues<UnitKind>();
         SegmentReason[] reasons = Enum.GetValues<SegmentReason>();
+        AsRunEvent[] events = Enum.GetValues<AsRunEvent>();
+        AsRunReason[] asRunReasons = Enum.GetValues<AsRunReason>();
 
         // Assert
         Assert.Equal(SegmentKind.Podcast, kinds[^1]);
-        Assert.Equal([EntryKind.Link, EntryKind.Episode], entryKinds[^2..]);
+        Assert.Equal([EntryKind.Link, EntryKind.Episode, EntryKind.Story], entryKinds[^3..]);
+        Assert.Equal([UnitKind.SignOff, UnitKind.Story], unitKinds[^2..]);
         Assert.Equal(
-            [SegmentReason.NoEpisode, SegmentReason.EpisodeTooLong, SegmentReason.SourceStopped, SegmentReason.DownloadFailed, SegmentReason.EpisodeUnreadable],
-            reasons[^5..]);
+            [SegmentReason.NoEpisode, SegmentReason.EpisodeTooLong, SegmentReason.SourceStopped, SegmentReason.DownloadFailed, SegmentReason.EpisodeUnreadable, SegmentReason.NotPlanned],
+            reasons[^6..]);
+        Assert.Equal([AsRunEvent.Started, AsRunEvent.Silence], events[^2..]);
+        Assert.Equal([AsRunReason.ContentOmitted, AsRunReason.Paused, AsRunReason.NothingFits, AsRunReason.NotRunning], asRunReasons[^4..]);
+    }
+
+    /// <summary>Every as-run event has its contract text.</summary>
+    [Theory]
+    [InlineData(AsRunEvent.Ended, "\"ended\"")]
+    [InlineData(AsRunEvent.Started, "\"started\"")]
+    [InlineData(AsRunEvent.Silence, "\"silence\"")]
+    public void AsRunEvent_EachValue_HasContractText(AsRunEvent asRunEvent, string expected)
+    {
+        // Arrange
+        AsRunEvent value = asRunEvent;
+
+        // Act
+        string json = JsonSerializer.Serialize(value, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(expected, json);
+    }
+
+    /// <summary>A fill order keeps the block's times, numbers its entries from the fill base and marks each with <c>fill</c> as the last field.</summary>
+    [Fact]
+    public void RunningOrder_FillOrder_RoundTripsAsContractExample()
+    {
+        // Arrange
+        const string Expected = """{"programme_id":"2026-12-30T0900","start_at":"2026-12-30T09:00:00+00:00","hard_out_at":"2026-12-30T10:00:00+00:00","entries":[{"index":100001,"unit":100001,"kind":"link","audio_key":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","seconds":2.9,"gap_after":0.5,"gain_db":0,"display_text":"An invented link.","credit":null,"ref_ids":[],"fill":true}]}""";
+        DateTimeOffset start = new(2026, 12, 30, 9, 0, 0, TimeSpan.Zero);
+        RunningOrder order = new(
+            "2026-12-30T0900",
+            start,
+            start.AddHours(1),
+            [new RunningOrderEntry(RunningOrder.FillIndexBase + 1, RunningOrder.FillIndexBase + 1, EntryKind.Link, AudioKey, 2.9, 0.5, 0, "An invented link.", null, [], Fill: true)]);
+
+        // Act
+        string json = JsonSerializer.Serialize(order, RecordJson.Options);
+        RunningOrder back = JsonSerializer.Deserialize<RunningOrder>(json, StateJson.Options)!;
+
+        // Assert
+        Assert.Equal(100_000, RunningOrder.FillIndexBase);
+        Assert.Equal(Expected, json);
+        Assert.True(back.Entries[0].Fill);
+    }
+
+    /// <summary>An as-run record of a fill entry has <c>fill</c> after its feed id and round-trips through the strict read of the state root.</summary>
+    [Fact]
+    public void AsRunEntry_FillRecord_RoundTripsWithFillLast()
+    {
+        // Arrange
+        const string Expected = """{"programme_id":"2026-12-30T0900","entry_index":100001,"event":"ended","kind":"episode","ref_ids":["https://podcast.example/episodes/1"],"scheduled_at":"2026-12-30T09:00:00+00:00","at":"2026-12-30T09:50:00+00:00","outcome":"skipped","reason":"paused","feed_id":"invented-show","fill":true}""";
+
+        // Act
+        AsRunEntry record = JsonSerializer.Deserialize<AsRunEntry>(Expected, StateJson.Options)!;
+        string json = JsonSerializer.Serialize(record, RecordJson.Options);
+
+        // Assert
+        Assert.Equal((true, AsRunReason.Paused, null), (record.Fill, record.Reason, record.Seconds));
+        Assert.Equal(Expected, json);
+    }
+
+    /// <summary>A silence record has no entry index and its length last; it does not stand for the whole block, so it ends none.</summary>
+    [Fact]
+    public void AsRunEntry_SilenceRecord_RoundTripsAndIsNotProgrammeLevel()
+    {
+        // Arrange
+        const string Expected = """{"programme_id":"2026-12-30T0900","entry_index":null,"event":"silence","kind":"programme","ref_ids":[],"scheduled_at":"2026-12-30T09:00:00+00:00","at":"2026-12-30T09:12:00+00:00","outcome":null,"reason":"nothing_fits","seconds":84.2}""";
+        DateTimeOffset scheduled = new(2026, 12, 30, 9, 0, 0, TimeSpan.Zero);
+        AsRunEntry silence = new("2026-12-30T0900", null, AsRunEvent.Silence, EntryKind.Programme, [], scheduled, scheduled.AddMinutes(12), null, AsRunReason.NothingFits, Seconds: 84.2);
+
+        // Act
+        string json = JsonSerializer.Serialize(silence, RecordJson.Options);
+        AsRunEntry back = JsonSerializer.Deserialize<AsRunEntry>(json, StateJson.Options)!;
+
+        // Assert
+        Assert.Equal(Expected, json);
+        Assert.Equal((AsRunEvent.Silence, 84.2, false), (back.Event, back.Seconds, back.Fill));
+        Assert.False(silence.IsProgrammeLevel);
+    }
+
+    /// <summary>The record that skips a whole block still stands for the block.</summary>
+    [Fact]
+    public void AsRunEntry_BlockLevelEndedRecord_IsProgrammeLevel()
+    {
+        // Arrange
+        DateTimeOffset scheduled = new(2026, 12, 30, 9, 0, 0, TimeSpan.Zero);
+
+        // Act
+        AsRunEntry record = new("2026-12-30T0900", null, AsRunEvent.Ended, EntryKind.Programme, [], scheduled, scheduled, AsRunOutcome.Skipped, AsRunReason.Paused);
+
+        // Assert
+        Assert.True(record.IsProgrammeLevel);
     }
 
     /// <summary>A ready podcast result with one episode entry round-trips with the publisher link.</summary>

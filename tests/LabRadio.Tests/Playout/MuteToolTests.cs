@@ -277,5 +277,5 @@ public sealed class MuteToolTests
     }
 
     private static IReadOnlyList<AsRunEntry> Records(DirectorTestHost host) =>
-        host.Services.GetRequiredService<AsRunReader>().RecordsOf(PlayoutRig.ProgrammeId);
+        host.Services.GetRequiredService<AsRunIndex>().RecordsOf(PlayoutRig.ProgrammeId);
 }

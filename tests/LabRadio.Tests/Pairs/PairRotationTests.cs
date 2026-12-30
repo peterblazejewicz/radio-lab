@@ -19,14 +19,14 @@ public sealed class PairRotationTests : IDisposable
     private const string AudioKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-rotation-").FullName;
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 20, 7, 0, 0, TimeSpan.Zero));
-    private readonly AsRunReader _reader;
+    private readonly AsRunIndex _reader;
     private readonly AsRunLog _log;
 
     /// <summary>Initializes a new instance of the <see cref="PairRotationTests"/> class.</summary>
     public PairRotationTests()
     {
         StateRootPaths paths = new(this._stateRoot);
-        this._reader = new AsRunReader(paths, NullLogger<AsRunReader>.Instance);
+        this._reader = new AsRunIndex(paths, this._time, NullLogger<AsRunIndex>.Instance);
         this._log = new AsRunLog(paths, this._reader, TestSettings.CreateNewsroomStatus(this._time), this._time);
     }
 

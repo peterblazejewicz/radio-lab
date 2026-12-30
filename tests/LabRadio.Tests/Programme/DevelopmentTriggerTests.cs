@@ -80,7 +80,7 @@ public sealed class DevelopmentTriggerTests
         await AirAsync(rig, "2026-12-15");
 
         // Assert
-        IReadOnlyList<AsRunEntry> records = rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15");
+        IReadOnlyList<AsRunEntry> records = rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15");
         AsRunEntry[] ended = [.. records.Where(r => r.Event == AsRunEvent.Ended)];
         Assert.All(ended, r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
         Assert.Equal(ended.Select(r => r.EntryIndex), records.Where(r => r.Event == AsRunEvent.Started).Select(r => r.EntryIndex));
@@ -344,7 +344,7 @@ public sealed class DevelopmentTriggerTests
         // Assert
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         Assert.Equal(Started, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15.1"));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15.1"));
         Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.MissedSlot, now), (record.Kind, record.Outcome, record.Reason, record.ScheduledAt));
         Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
         Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, "programmes")));
@@ -361,13 +361,13 @@ public sealed class DevelopmentTriggerTests
         // Arrange
         using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now);
         using HttpResponseMessage first = await rig.Host.PostAsync(Route);
-        await Eventually.HoldsAsync(() => rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15.1").Count == 1);
+        await Eventually.HoldsAsync(() => rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15.1").Count == 1);
 
         // Act
         using HttpResponseMessage second = await PostWhenGateFreeAsync(rig);
 
         // Assert
-        Assert.Equal(AsRunReason.ContentOmitted, Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15.1")).Reason);
+        Assert.Equal(AsRunReason.ContentOmitted, Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15.1")).Reason);
         Assert.Equal("""{"outcome":"started","programme_id":"2026-12-15.2"}""", await second.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
@@ -584,7 +584,7 @@ public sealed class DevelopmentTriggerTests
     }
 
     private static int Played(ProgrammeRig rig, string programmeId) =>
-        rig.Services.GetRequiredService<AsRunReader>().RecordsOf(programmeId).Count(r => r.Outcome == AsRunOutcome.Played);
+        rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(programmeId).Count(r => r.Outcome == AsRunOutcome.Played);
 
     private static string OrderPath(ProgrammeRig rig, string programmeId) => Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, programmeId + ".json");
 

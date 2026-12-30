@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
@@ -55,7 +56,7 @@ public sealed class TempFileCleanupTests : IDisposable
         }
 
         using HttpClient http = new();
-        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
+        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, new CallLocks(), NullLogger<AudioDownloader>.Instance);
         using EpisodeStore episodes = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
         TempFileCleanup cleanup = new(paths, downloader, episodes);
 
@@ -78,7 +79,7 @@ public sealed class TempFileCleanupTests : IDisposable
         string key = Path.Combine(keys, "key-0f8fad5b-d9cb-469f-a165-70867728950e.xml");
         await File.WriteAllTextAsync(key, "<key />", TestContext.Current.CancellationToken);
         using HttpClient http = new();
-        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
+        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, new CallLocks(), NullLogger<AudioDownloader>.Instance);
         using EpisodeStore episodes = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
         TempFileCleanup cleanup = new(paths, downloader, episodes);
 
@@ -114,7 +115,7 @@ public sealed class TempFileCleanupTests : IDisposable
         EpisodeRecord episode = EpisodeStoreSeed.Episode(this._folder, 1, s_enclosure1, s_t0, storedFrames: 4);
         await EpisodeStoreSeed.WriteAsync(this._folder, episode);
         using HttpClient http = new();
-        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
+        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, new CallLocks(), NullLogger<AudioDownloader>.Instance);
         using EpisodeStore store = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
         TempFileCleanup cleanup = new(paths, downloader, store);
 
@@ -147,7 +148,7 @@ public sealed class TempFileCleanupTests : IDisposable
         await File.WriteAllBytesAsync(paths.EpisodeFile(unnamed), [1], TestContext.Current.CancellationToken);
         await File.WriteAllBytesAsync(paths.EpisodePart(new string('a', 64)), [1], TestContext.Current.CancellationToken);
         using HttpClient http = new();
-        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, NullLogger<AudioDownloader>.Instance);
+        AudioDownloader downloader = new(http, paths.Audio, TimeSpan.FromSeconds(1), TimeProvider.System, new CallLocks(), NullLogger<AudioDownloader>.Instance);
         using EpisodeStore store = TestSettings.CreateEpisodeStore(this._folder, NullLogger<EpisodeStore>.Instance);
         TempFileCleanup cleanup = new(paths, downloader, store);
 

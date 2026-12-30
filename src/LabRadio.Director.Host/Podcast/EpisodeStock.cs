@@ -44,7 +44,7 @@ internal sealed class EpisodeStock(
     EpisodeArchive archive,
     EnclosureDownload download,
     IEpisodeMeter meter,
-    AsRunReader asRun,
+    AsRunIndex asRun,
     RunningOrderStore orders,
     ProgrammeClock clock,
     ProgrammeGate gate,
@@ -92,8 +92,7 @@ internal sealed class EpisodeStock(
             return;
         }
 
-        IReadOnlyList<AsRunEntry> records = asRun.Records();
-        if (await this.EndOfAsync(day, records, now, cancellationToken).ConfigureAwait(false) is not { } endedAt)
+        if (await this.EndOfAsync(day, now, cancellationToken).ConfigureAwait(false) is not { } endedAt)
         {
             return;
         }
@@ -116,7 +115,7 @@ internal sealed class EpisodeStock(
                 && settings.Value.StockHours > 0 && settings.Value.StockDownloadsPerDay > 0 && meter.IsAvailable;
             if (this._mayFill == true)
             {
-                await this.FillAsync(new PrepareProgramme(next.ProgrammeId, next.StartAt, next.HardOutAt, SpeechReady: true), endedAt, records, now, cancellationToken).ConfigureAwait(false);
+                await this.FillAsync(new PrepareProgramme(next.ProgrammeId, next.StartAt, next.HardOutAt, SpeechReady: true), endedAt, now, cancellationToken).ConfigureAwait(false);
             }
         }
         finally
@@ -156,9 +155,9 @@ internal sealed class EpisodeStock(
     /// When the scheduled programme of a day ended: at its last record once it has a programme-level record or all entries of its running
     /// order have ended, or else at its hard out; null while it has not ended. An unreadable running order counts as none.
     /// </summary>
-    private async Task<DateTimeOffset?> EndOfAsync(ProgrammeDay day, IReadOnlyList<AsRunEntry> records, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<DateTimeOffset?> EndOfAsync(ProgrammeDay day, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        AsRunEntry[] own = [.. records.Where(r => r.ProgrammeId == day.ProgrammeId)];
+        IReadOnlyList<AsRunEntry> records = asRun.RecordsOf(day.ProgrammeId);
         RunningOrder? order = null;
         try
         {
@@ -169,20 +168,19 @@ internal sealed class EpisodeStock(
             // Playout and the archive log it.
         }
 
-        DateTimeOffset? endedAt = AsRunReader.HasEnded(own, order) ? own.Max(r => (DateTimeOffset?)r.At) : null;
+        DateTimeOffset? endedAt = AsRunIndex.HasEnded(records, order) ? records.Max(r => (DateTimeOffset?)r.At) : null;
         return endedAt ?? (now >= day.HardOutAt ? day.HardOutAt : null);
     }
 
     /// <summary>Downloads one episode when the stock and the number of the day allow it.</summary>
     /// <param name="window">The next scheduled programme, which decides what fits.</param>
     /// <param name="endedAt">The end of the last scheduled programme, from which the downloads are counted.</param>
-    /// <param name="records">The records of the as-run log.</param>
     /// <param name="now">The time of the look.</param>
     /// <param name="cancellationToken">The token that ends the download.</param>
-    private async Task FillAsync(PrepareProgramme window, DateTimeOffset endedAt, IReadOnlyList<AsRunEntry> records, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task FillAsync(PrepareProgramme window, DateTimeOffset endedAt, DateTimeOffset now, CancellationToken cancellationToken)
     {
         string? unnamedFeedId = feeds.Value.UnnamedEpisodeFeedId;
-        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(records, unnamedFeedId);
+        IReadOnlyList<EpisodeAiring> airings = asRun.EpisodeAirings(unnamedFeedId);
         List<ShowEpisodes> lasting = [];
         Dictionary<string, IReadOnlyList<EpisodeRecord>> stock = new(StringComparer.Ordinal);
         int downloads = 0;
@@ -211,7 +209,7 @@ internal sealed class EpisodeStock(
 
         // The candidates come in the order of the turn, each show newest first, and the first of the fewest is taken.
         EpisodeCandidate? candidate = EpisodeChoice
-            .Choose(window, lasting, airings, AsRunReader.PlayedFeedIds(records, unnamedFeedId), now, podcast.Value.FitAllowance, podcast.Value.MaxEnclosureBytes, store.IsStored)
+            .Choose(window, lasting, airings, asRun.PlayedFeedIds(unnamedFeedId), now, podcast.Value.FitAllowance, podcast.Value.MaxEnclosureBytes, store.IsStored)
             .Candidates
             .Where(c => !c.IsStored && !this._refused.Contains(c.Episode.EnclosureUrl) && !this._refused.Contains(new Uri(c.Episode.EnclosureUrl).Host))
             .MinBy(c => stock[c.Show.Id].Count);

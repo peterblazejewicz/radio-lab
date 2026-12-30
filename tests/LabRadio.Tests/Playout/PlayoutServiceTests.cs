@@ -849,6 +849,6 @@ public sealed class PlayoutServiceTests
         Assert.Equal(
             (EntryKind.Programme, null, AsRunOutcome.Skipped, AsRunReason.RunningOrderUnreadable, readAt),
             (record.Kind, record.EntryIndex, record.Outcome, record.Reason, record.ScheduledAt));
-        Assert.Contains(PlayoutRig.ProgrammeId, rig.Reader.TerminalProgrammes());
+        Assert.Contains(PlayoutRig.ProgrammeId, rig.Reader.TerminalProgrammes().Keys);
     }
 }

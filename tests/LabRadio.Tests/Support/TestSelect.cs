@@ -25,7 +25,7 @@ internal static class TestSelect
     {
         StateRootPaths paths = new(stateRoot);
         ItemStore store = TestSettings.CreateItemStore(stateRoot, time, NullLogger<ItemStore>.Instance);
-        AsRunReader asRun = new(paths, NullLogger<AsRunReader>.Instance);
+        AsRunIndex asRun = new(paths, TimeProvider.System, NullLogger<AsRunIndex>.Instance);
         IOptions<FeedListSettings> feeds = TestSettings.FeedList(TestSettings.Configuration(stateRoot, change: change), time);
         return new SelectExecutor(
             ProgrammeWorkflow.SelectId,

@@ -209,7 +209,7 @@ public sealed class SpeechReportTests
 
         // Assert
         PersonaId[] working = [.. during.Where(s => s.State == WorkState.Working).Select(s => s.Id)];
-        AsRunEntry record = Assert.Single(programme.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        AsRunEntry record = Assert.Single(programme.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
         Assert.Equal(AsRunReason.PreparationTimeout, record.Reason);
         Assert.Contains(PersonaId.Pronunciation, working);
         Assert.Contains(PersonaId.Voice, working);

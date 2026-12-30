@@ -641,7 +641,7 @@ public sealed class ResumeTests
 
         // Assert
         Assert.Equal(DevelopmentId, id);
-        Assert.Equal(AsRunReason.MissedSlot, Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(id)).Reason);
+        Assert.Equal(AsRunReason.MissedSlot, Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(id)).Reason);
         Assert.False(Directory.Exists(CheckpointFolder(rig, id)));
     }
 
@@ -1162,7 +1162,7 @@ public sealed class ResumeTests
 
     private static string WithAnotherBuild(string checkpoint) => checkpoint.Replace(BuildStamp.Current, "another-build", StringComparison.Ordinal);
 
-    private static IReadOnlyList<AsRunEntry> Records(ProgrammeRig rig) => rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId);
+    private static IReadOnlyList<AsRunEntry> Records(ProgrammeRig rig) => rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(ProgrammeId);
 
     private static Task<int> StartsAsync(ProgrammeRig rig) =>
         rig.Services.GetRequiredService<PreparationCounter>().ReadAsync(ProgrammeId, TestContext.Current.CancellationToken);

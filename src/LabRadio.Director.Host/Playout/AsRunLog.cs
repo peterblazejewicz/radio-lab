@@ -14,10 +14,10 @@ namespace LabRadio.Director.Host.Playout;
 /// one programme-level record, never both.
 /// </summary>
 /// <param name="paths">The state-root paths.</param>
-/// <param name="reader">The as-run reader, for the one-or-the-other check.</param>
+/// <param name="index">The index of the log, for the one-or-the-other check.</param>
 /// <param name="newsroom">The status of the newsroom, which takes the report of each record.</param>
 /// <param name="time">The clock of the <c>at</c> field.</param>
-internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, NewsroomStatus newsroom, TimeProvider time) : IDisposable
+internal sealed class AsRunLog(StateRootPaths paths, AsRunIndex index, NewsroomStatus newsroom, TimeProvider time) : IDisposable
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
 
@@ -76,7 +76,7 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, Newsroo
         try
         {
             using PersonaWork work = newsroom.Begin(PersonaId.AsRunRecord);
-            if (reader.RecordsOf(programmeId).Count > 0)
+            if (index.HasRecord(programmeId))
             {
                 work.Undo();
                 return false;

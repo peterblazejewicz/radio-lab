@@ -72,7 +72,7 @@ public sealed class ReplayPreparationTests
     private static async Task<Prepared> ReadAsync(ProgrammeRig rig, string programmeId)
     {
         RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync(programmeId, TestContext.Current.CancellationToken).ConfigureAwait(false))!;
-        GateResult[] gate = [.. rig.Services.GetRequiredService<GateResultLog>().ReadLatest()
+        GateResult[] gate = [.. rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows
             .Where(r => r.ProgrammeId == programmeId)
             .Select(r => r with { ProgrammeId = string.Empty, At = default })];
         return new Prepared(

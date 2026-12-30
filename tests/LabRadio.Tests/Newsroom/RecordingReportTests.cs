@@ -429,7 +429,7 @@ public sealed class RecordingReportTests
         Action end = isTimeLimit ? () => started!.Time.Advance(TimeSpan.FromMinutes(1)) : () => throw new InvalidOperationException("in the archive");
 
         // The archive reads the as-run log first, and a damaged line in it is logged.
-        using ProgrammeRig rig = await StartAsync(builder => builder.Services.AddSingleton<ILogger<AsRunReader>>(new LineLogger<AsRunReader>(string.Empty, end)));
+        using ProgrammeRig rig = await StartAsync(builder => builder.Services.AddSingleton<ILogger<AsRunIndex>>(new LineLogger<AsRunIndex>(string.Empty, end)));
         started = rig;
         EpisodeRecord aired = rig.Episode(1, storedFrames: 25);
         await rig.SeedEpisodesAsync(aired);

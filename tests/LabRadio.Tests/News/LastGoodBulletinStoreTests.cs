@@ -73,4 +73,97 @@ public sealed class LastGoodBulletinStoreTests : IDisposable
         // Assert
         Assert.Null(read);
     }
+
+    /// <summary>
+    /// A write and a read that start in the middle of another write wait for it: both writes end well, and the read gives a whole new
+    /// bulletin, never the one from before.
+    /// </summary>
+    [Fact]
+    public async Task WriteAsync_WriteAndReadStartInTheMiddle_WaitForItAsync()
+    {
+        // Arrange
+        LastGoodBulletinStore store = this.CreateStore();
+        await store.WriteAsync(Bulletin("2026-12-14", []), TestContext.Current.CancellationToken);
+        Task? write = null;
+        Task<LastGoodBulletin?>? read = null;
+        LastGoodBulletin first = Bulletin("2026-12-15", new ListThatRuns(() =>
+        {
+            write = store.WriteAsync(Bulletin("2026-12-16", ["The second text."]), TestContext.Current.CancellationToken);
+            read = store.ReadAsync(TestContext.Current.CancellationToken);
+        }) { "The first text." });
+
+        // Act
+        await store.WriteAsync(first, TestContext.Current.CancellationToken);
+        await write!.ConfigureAwait(true);
+        LastGoodBulletin? meanwhile = await read!.ConfigureAwait(true);
+        LastGoodBulletin? last = await store.ReadAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Contains(meanwhile!.ProgrammeId, (string[])["2026-12-15", "2026-12-16"]);
+        Assert.Equal("2026-12-16", last!.ProgrammeId);
+        Assert.Equal(["The second text."], last.EnglishText);
+    }
+
+    /// <summary>
+    /// After a bulletin that could not be written and a file that could not be read, the next bulletin is written. A write and a read whose
+    /// caller gives up in the middle of it end then, and the bulletin stays whole.
+    /// </summary>
+    [Fact]
+    public async Task WriteAsync_AfterFailedAndCancelledCalls_WritesNextBulletinAsync()
+    {
+        // Arrange
+        LastGoodBulletinStore store = this.CreateStore();
+        string folder = Path.Combine(this._stateRoot, "news");
+        Directory.CreateDirectory(folder);
+        using CancellationTokenSource caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        Task? write = null;
+        Task? read = null;
+        LastGoodBulletin next = Bulletin("2026-12-16", new ListThatRuns(() =>
+        {
+            write = store.WriteAsync(Bulletin("2026-12-17", []), caller.Token);
+            read = store.ReadAsync(caller.Token);
+            caller.Cancel();
+            Task.WaitAny([write], TestContext.Current.CancellationToken);
+            Task.WaitAny([read], TestContext.Current.CancellationToken);
+        }) { "The next text." });
+
+        // Act
+        Exception? failedWrite;
+        using (new FileStream(Path.Combine(folder, "last-good-bulletin.json.tmp"), FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            failedWrite = await Record.ExceptionAsync(() => store.WriteAsync(Bulletin("2026-12-15", []), TestContext.Current.CancellationToken));
+        }
+
+        await File.WriteAllTextAsync(Path.Combine(folder, "last-good-bulletin.json"), "{", TestContext.Current.CancellationToken);
+        Exception? failedRead = await Record.ExceptionAsync(() => store.ReadAsync(TestContext.Current.CancellationToken));
+        await store.WriteAsync(next, TestContext.Current.CancellationToken);
+        Exception? cancelledWrite = await Record.ExceptionAsync(() => write!);
+        Exception? cancelledRead = await Record.ExceptionAsync(() => read!);
+
+        // Assert
+        Assert.IsType<IOException>(failedWrite);
+        Assert.IsType<JsonException>(failedRead);
+        Assert.IsAssignableFrom<OperationCanceledException>(cancelledWrite);
+        Assert.IsAssignableFrom<OperationCanceledException>(cancelledRead);
+        Assert.Equal("2026-12-16", (await store.ReadAsync(TestContext.Current.CancellationToken))?.ProgrammeId);
+    }
+
+    private static LastGoodBulletin Bulletin(string programmeId, IReadOnlyList<string> texts) =>
+        new(new DateTimeOffset(2026, 12, 15, 6, 50, 0, TimeSpan.Zero), programmeId, "A date line.", "Example News", texts, [], []);
+
+    private LastGoodBulletinStore CreateStore() => new(
+        new StateRootPaths(this._stateRoot),
+        TestSettings.Director(TestSettings.Configuration(this._stateRoot)),
+        TestSettings.CreateNewsroomStatus(TimeProvider.System),
+        NullLogger<LastGoodBulletinStore>.Instance);
+
+    /// <summary>A list that runs an action when the store writes it, which is in the middle of the file.</summary>
+    private sealed class ListThatRuns(Action action) : List<string>, IEnumerable<string>
+    {
+        IEnumerator<string> IEnumerable<string>.GetEnumerator()
+        {
+            action();
+            return this.GetEnumerator();
+        }
+    }
 }

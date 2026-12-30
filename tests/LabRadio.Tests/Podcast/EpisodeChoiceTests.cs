@@ -13,6 +13,7 @@ using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Podcast;
 
@@ -113,11 +114,11 @@ public sealed class EpisodeChoiceTests : IDisposable
         // Arrange
         EpisodeRecord[] episodes = [Episode("newest", s_t0.AddHours(2), s_t0.AddHours(2)), Episode("older", s_t0.AddHours(1), s_t0.AddHours(2))];
         await EpisodeStoreSeed.AsRunAsync(this._stateRoot, "2026-12-15.1", s_t0, "newest");
-        AsRunReader reader = new(new StateRootPaths(this._stateRoot), NullLogger<AsRunReader>.Instance);
+        AsRunIndex index = this.Index();
         EpisodeAiring[] airedInScheduled = [new(s_feed.Id, "newest", s_t0, 0, null)];
 
         // Act
-        EpisodeRecord? scheduled = Choose(episodes, ScheduledId, AsRunReader.EpisodeAirings(reader.Records(), s_feed.Id), s_now, s_feed, IsStored);
+        EpisodeRecord? scheduled = Choose(episodes, ScheduledId, index.EpisodeAirings(s_feed.Id), s_now, s_feed, IsStored);
         EpisodeRecord? development = Choose(episodes, DevelopmentId, airedInScheduled, s_now, s_feed, IsStored);
 
         // Assert
@@ -1135,9 +1136,11 @@ public sealed class EpisodeChoiceTests : IDisposable
     /// <summary>The choice of a scheduled programme over several shows from the as-run lines on disk.</summary>
     private (IReadOnlyList<EpisodeCandidate> Candidates, IReadOnlyList<(string FeedId, string Reason)> PassedOver) ChooseFromLog(ShowEpisodes[] shows)
     {
-        IReadOnlyList<AsRunEntry> records = new AsRunReader(new StateRootPaths(this._stateRoot), NullLogger<AsRunReader>.Instance).Records();
-        return ChooseFrom(shows, AsRunReader.EpisodeAirings(records, s_feed.Id), played: AsRunReader.PlayedFeedIds(records, s_feed.Id));
+        AsRunIndex index = this.Index();
+        return ChooseFrom(shows, index.EpisodeAirings(s_feed.Id), played: index.PlayedFeedIds(s_feed.Id));
     }
+
+    private AsRunIndex Index() => new(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<AsRunIndex>.Instance);
 
     /// <summary>The choice over several shows, by default of a scheduled programme with room for every episode, when every show has played.</summary>
     private static (IReadOnlyList<EpisodeCandidate> Candidates, IReadOnlyList<(string FeedId, string Reason)> PassedOver) ChooseFrom(

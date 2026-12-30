@@ -20,6 +20,8 @@ namespace LabRadio.Director.Host.Mcp;
 /// <param name="Outcome">The outcome; null on a <c>started</c> record.</param>
 /// <param name="Reason">The reason, or null.</param>
 /// <param name="FeedId">The feed id of the show of an <c>episode</c>; absent on the wire when the record has none.</param>
+/// <param name="Fill">True on the record of an entry of fill; absent on the wire otherwise.</param>
+/// <param name="Seconds">The length of a silence; absent on the wire otherwise.</param>
 /// <param name="Development">Whether the programme is a development run.</param>
 internal sealed record HistoryRecord(
     string ProgrammeId,
@@ -32,6 +34,8 @@ internal sealed record HistoryRecord(
     AsRunOutcome? Outcome,
     AsRunReason? Reason,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FeedId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Fill,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Seconds,
     bool Development);
 
 /// <summary>The reply of <c>history</c>: one page of the matching records in log order and the continuation of the next page.</summary>
@@ -125,6 +129,8 @@ internal sealed record HistoryPage(int SchemaVersion, IReadOnlyList<HistoryRecor
                 r.Outcome,
                 r.Reason,
                 r.FeedId,
+                r.Fill,
+                r.Seconds,
                 ProgrammeIds.IsDevelopment(r.ProgrammeId))),
         ];
         int next = offset + records.Length;

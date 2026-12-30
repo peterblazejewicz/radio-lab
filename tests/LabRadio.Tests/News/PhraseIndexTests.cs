@@ -6,6 +6,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.News;
@@ -15,6 +16,7 @@ public sealed class PhraseIndexTests : IDisposable
 {
     private const string Text = "This is Lab Radio calling, read by Kokoro, a synthetic voice.";
     private const string Id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private const string UnreadableLine = "Phrase index not readable";
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-phrases-").FullName;
 
     /// <inheritdoc/>
@@ -114,6 +116,96 @@ public sealed class PhraseIndexTests : IDisposable
         // Assert
         Assert.Equal(new PhraseEntry(Id, 3.5), await index.LookupAsync(Text, TestContext.Current.CancellationToken));
         Assert.Equal(new PhraseEntry(Id, 2.5), await index.LookupAsync("This is Lab Radio. That is the end of today's programme.", TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// An update and a lookup that start while another update has the index wait for it, so no entry is lost. The file cannot be read at
+    /// first: every read before the first update has written would be a line in the log, and only the one of that update is there.
+    /// </summary>
+    [Fact]
+    public async Task UpdateAsync_UpdateAndLookupStartInTheMiddle_BothReadWhatItWroteAsync()
+    {
+        // Arrange
+        const string SecondText = "This is Lab Radio. That is the end of today's programme.";
+        StateRootPaths paths = new(this._stateRoot);
+        this.WriteWav(TestClips.Build(1, StoredWav.SampleRate, 12_000));
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.PhraseIndex)!);
+        await File.WriteAllTextAsync(paths.PhraseIndex, "{", TestContext.Current.CancellationToken);
+        int unreadable = 0;
+        Task? update = null;
+        Task<PhraseEntry?>? lookup = null;
+        PhraseIndex? index = null;
+        index = new PhraseIndex(paths, new LineLogger<PhraseIndex>(UnreadableLine, () =>
+        {
+            if (Interlocked.Increment(ref unreadable) == 1)
+            {
+                update = index!.UpdateAsync(SecondText, Id, 2.5, TestContext.Current.CancellationToken);
+                lookup = index.LookupAsync(Text, TestContext.Current.CancellationToken);
+            }
+        }));
+
+        // Act
+        await index.UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
+        await update!.ConfigureAwait(true);
+        PhraseEntry? found = await lookup!.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(1, unreadable);
+        Assert.Equal(new PhraseEntry(Id, 3.5), found);
+        Assert.Equal(new PhraseEntry(Id, 3.5), await index.LookupAsync(Text, TestContext.Current.CancellationToken));
+        Assert.Equal(new PhraseEntry(Id, 2.5), await index.LookupAsync(SecondText, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// An update and a lookup whose caller gives up while another update has the index end then, and the update writes nothing. The next
+    /// update is stored after them, and after an update and a lookup that could not read the file.
+    /// </summary>
+    [Fact]
+    public async Task UpdateAsync_AfterCancelledAndFailedCalls_StoresNextTextAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        this.WriteWav(TestClips.Build(1, StoredWav.SampleRate, 12_000));
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.PhraseIndex)!);
+        await File.WriteAllTextAsync(paths.PhraseIndex, "{", TestContext.Current.CancellationToken);
+        using CancellationTokenSource caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        int unreadable = 0;
+        Task? update = null;
+        Task? lookup = null;
+        PhraseIndex? index = null;
+        index = new PhraseIndex(paths, new LineLogger<PhraseIndex>(UnreadableLine, () =>
+        {
+            if (Interlocked.Increment(ref unreadable) == 1)
+            {
+                update = index!.UpdateAsync("given up", Id, 1, caller.Token);
+                lookup = index.LookupAsync("given up", caller.Token);
+                caller.Cancel();
+                Task.WaitAny([update], TestContext.Current.CancellationToken);
+                Task.WaitAny([lookup], TestContext.Current.CancellationToken);
+            }
+        }));
+
+        // Act
+        await index.UpdateAsync("first", Id, 2, TestContext.Current.CancellationToken);
+        Exception? cancelledUpdate = await Record.ExceptionAsync(() => update!);
+        Exception? cancelledLookup = await Record.ExceptionAsync(() => lookup!);
+        Exception? failedUpdate;
+        Exception? failedLookup;
+        using (new FileStream(paths.PhraseIndex, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            failedUpdate = await Record.ExceptionAsync(() => index.UpdateAsync("failed", Id, 3, TestContext.Current.CancellationToken));
+            failedLookup = await Record.ExceptionAsync(() => index.LookupAsync("first", TestContext.Current.CancellationToken));
+        }
+
+        await index.UpdateAsync("last", Id, 4, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.IsAssignableFrom<OperationCanceledException>(cancelledUpdate);
+        Assert.IsAssignableFrom<OperationCanceledException>(cancelledLookup);
+        Assert.IsType<IOException>(failedUpdate);
+        Assert.IsType<IOException>(failedLookup);
+        using JsonDocument file = JsonDocument.Parse(await File.ReadAllTextAsync(paths.PhraseIndex, TestContext.Current.CancellationToken));
+        Assert.Equal(["first", "last"], file.RootElement.GetProperty("phrases").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
 
     private void WriteWav(byte[] bytes)

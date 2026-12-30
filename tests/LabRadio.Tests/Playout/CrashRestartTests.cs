@@ -6,6 +6,7 @@ using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Personas;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Options;
@@ -352,6 +353,26 @@ public sealed class CrashRestartTests
         AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
     }
 
+    /// <summary>A crash in the last entry of a running order: its <c>interrupted</c> record ends the programme, and playout has no work left.</summary>
+    [Fact]
+    public async Task AirAsync_CrashInTheLastEntry_EndsTheProgrammeWithNoWorkAsync()
+    {
+        // Arrange
+        RunningOrder whole = PlayoutRig.LinkAndEpisode(s_hardOut, linkSeconds: 4, episodeSeconds: 30);
+        RunningOrder order = whole with { Entries = [.. whole.Entries.Take(3)] };
+        using PlayoutRig first = await StartAsync(order);
+        await AirUntilHeldAsync(first, playsBefore: 3);
+        using PlayoutRig second = await CrashAsync(first);
+
+        // Act
+        await second.AirAsync();
+
+        // Assert
+        Assert.Equal([(0, AsRunOutcome.Played, null), (1, AsRunOutcome.Played, null), (2, AsRunOutcome.Interrupted, null)], Outcomes(second));
+        Assert.Empty(Played(second, order));
+        Assert.Equal("waiting - 0", second.Newsroom.Way(PersonaId.Playout));
+    }
+
     /// <summary>A stop of the host in the ident leaves only its <c>started</c> record; at the next start the ident plays again, whole.</summary>
     [Fact]
     public async Task StopAsync_InTheIdent_PlaysItAgainAtTheNextStartAsync()
@@ -424,7 +445,7 @@ public sealed class CrashRestartTests
         // Assert
         second.AssertResumed(step: 1);
         RunningOrder? order = await second.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", ct);
-        IReadOnlyList<AsRunEntry> records = second.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15");
+        IReadOnlyList<AsRunEntry> records = second.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15");
         Assert.Equal(new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), order!.StartAt);
         Assert.Equal(order.Entries.Select(e => (int?)e.Index), records.Where(r => r.Event == AsRunEvent.Started).Select(r => r.EntryIndex));
         Assert.Equal(order.Entries.Select(e => ((int?)e.Index, (AsRunOutcome?)AsRunOutcome.Played)), records.Where(r => r.Event == AsRunEvent.Ended).Select(r => (r.EntryIndex, r.Outcome)));

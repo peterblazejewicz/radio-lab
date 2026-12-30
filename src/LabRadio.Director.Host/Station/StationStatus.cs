@@ -40,7 +40,7 @@ internal sealed class StationStatus(
     GateDropRates drops,
     EpisodeArchive archive,
     EpisodeStore episodes,
-    AsRunReader asRun,
+    AsRunIndex asRun,
     IOptions<FeedListSettings> feeds,
     IOptions<ArchiveSettings> archiveSettings)
 {
@@ -77,15 +77,14 @@ internal sealed class StationStatus(
                 programme.Segments is { } summary ? [.. summary.Segments.Select(s => new SegmentReply(s.Kind, s.Status, s.Reason))] : null);
 
     /// <summary>
-    /// Reads the archive and the shows from the episode files, the stores and one read of the as-run log. What a store or the folder
-    /// holds is null while it cannot be read, and so are the stock hours when a part of the stock is not known.
+    /// Reads the archive and the shows from the episode files, the stores and the as-run log. What a store or the folder holds is null
+    /// while it cannot be read, and so are the stock hours when a part of the stock is not known.
     /// </summary>
     private async Task<(ArchiveReply Archive, IReadOnlyList<ShowReply> Shows)> ReadArchiveAsync(CancellationToken cancellationToken)
     {
-        IReadOnlyList<AsRunEntry> records = asRun.Records();
         string? unnamedFeedId = feeds.Value.UnnamedEpisodeFeedId;
-        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(records, unnamedFeedId);
-        IReadOnlySet<string> played = AsRunReader.PlayedFeedIds(records, unnamedFeedId);
+        IReadOnlyList<EpisodeAiring> airings = asRun.EpisodeAirings(unnamedFeedId);
+        IReadOnlySet<string> played = asRun.PlayedFeedIds(unnamedFeedId);
         (long UsedBytes, int EpisodeFiles)? usage = archive.ReadUsage();
         double? stockSeconds = usage is null ? null : 0;
         List<ShowReply> shows = [];

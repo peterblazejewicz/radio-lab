@@ -256,7 +256,7 @@ public sealed class ItemFilterTests : IDisposable
 
     private ItemFilter Create() => new(
         TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance),
-        new AsRunReader(new StateRootPaths(this._stateRoot), NullLogger<AsRunReader>.Instance),
+        new AsRunIndex(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<AsRunIndex>.Instance),
         GateData.LoadWireCredits());
 
     private Task<(int Stored, IReadOnlyList<FeedItem> Kept)> ReadAsync(FeedDefinition feed, bool development = false) =>

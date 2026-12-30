@@ -4,9 +4,11 @@
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Mcp;
-using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Mcp;
@@ -188,7 +190,29 @@ public sealed class HistoryTests
         Assert.Equal([WithFeedId, WithoutFeedId], RawRecords(reply));
     }
 
-    /// <summary>Each reply holds what the in-process as-run reader returns for the same filter, field by field.</summary>
+    /// <summary>The record of a fill entry gives its mark and a silence its length, both before the development mark.</summary>
+    [Fact]
+    public async Task History_FillAndSilenceRecords_GiveTheirFieldsAsync()
+    {
+        // Arrange
+        const string OfFill = """{"programme_id":"2026-12-24","entry_index":100001,"event":"ended","kind":"link","ref_ids":[],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:20:00+00:00","outcome":"played","reason":null,"fill":true,"development":false}""";
+        const string Silence = """{"programme_id":"2026-12-24","entry_index":null,"event":"silence","kind":"programme","ref_ids":[],"scheduled_at":"2026-12-24T07:00:00+00:00","at":"2026-12-24T07:30:00+00:00","outcome":null,"reason":"nothing_fits","seconds":84.2,"development":false}""";
+        AsRunEntry[] log =
+        [
+            new("2026-12-24", 100_001, AsRunEvent.Ended, EntryKind.Link, [], At(24, 7, 0, 0), At(24, 7, 20, 0), AsRunOutcome.Played, null, Fill: true),
+            new("2026-12-24", null, AsRunEvent.Silence, EntryKind.Programme, [], At(24, 7, 0, 0), At(24, 7, 30, 0), null, AsRunReason.NothingFits, Seconds: 84.2),
+        ];
+        using DirectorTestHost host = await StationRig.StartAsync(new FakeTimeProvider(At(24, 12, 0, 0)), root => StationRig.RecordsAsync(root, log));
+        using McpTestClient client = await McpTestClient.ConnectAsync(host);
+
+        // Act
+        McpReply reply = await client.CallAsync(HistoryTool, null);
+
+        // Assert
+        Assert.Equal([OfFill, Silence], RawRecords(reply));
+    }
+
+    /// <summary>Each reply holds what the log holds for the same filter, field by field.</summary>
     /// <param name="filter">The filter: none, a programme or a range.</param>
     [Theory]
     [InlineData("none")]
@@ -212,7 +236,7 @@ public sealed class HistoryTests
         McpReply reply = await client.CallAsync(HistoryTool, arguments);
 
         // Assert
-        string[] expected = [.. host.Services.GetRequiredService<AsRunReader>().Records().Where(match).Select(r => JsonSerializer.Serialize(r, RecordJson.Options))];
+        string[] expected = [.. JsonLines.Read<AsRunEntry>(new StateRootPaths(host.StateRoot).AsRun, NullLogger.Instance).Where(match).Select(r => JsonSerializer.Serialize(r, RecordJson.Options))];
         string[] actual =
         [
             .. reply.Structured!.Value.GetProperty("records").EnumerateArray()

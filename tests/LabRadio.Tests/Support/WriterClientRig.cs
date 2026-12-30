@@ -92,6 +92,7 @@ internal sealed class WriterClientRig : IDisposable
         builder.Services.AddSingleton<TimeProvider>(time);
         builder.Services.AddSingleton(PersonaCards.Load());
         builder.Services.AddSingleton<NewsroomStatus>();
+        builder.Services.AddSingleton<CallLocks>();
         DirectorApp.AddWriterClients(builder.Services);
         return new WriterClientRig(stateRoot, builder.Build(), server, translatorServer, time, logs);
     }

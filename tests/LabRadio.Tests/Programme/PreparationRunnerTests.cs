@@ -38,7 +38,7 @@ public sealed class PreparationRunnerTests
         // Assert
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15.1"), first);
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15.2"), second);
-        AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
+        AsRunIndex reader = rig.Services.GetRequiredService<AsRunIndex>();
         Assert.Empty(reader.RecordsOf("2026-12-15.1"));
         Assert.Empty(reader.RecordsOf("2026-12-15.2"));
     }
@@ -51,7 +51,7 @@ public sealed class PreparationRunnerTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."));
-        AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
+        AsRunIndex reader = rig.Services.GetRequiredService<AsRunIndex>();
 
         // Act
         ProgrammeOutcome outcome = await rig.RunAsync();
@@ -127,7 +127,7 @@ public sealed class PreparationRunnerTests
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.ContentOmitted), outcome);
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
         Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.ContentOmitted), (record.Kind, record.Outcome, record.Reason));
         Assert.Equal(ProgrammeRig.Window().StartAt, record.ScheduledAt);
     }
@@ -149,7 +149,7 @@ public sealed class PreparationRunnerTests
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.WorkflowFailed), outcome);
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
         Assert.Equal(AsRunReason.WorkflowFailed, record.Reason);
     }
 
@@ -183,7 +183,7 @@ public sealed class PreparationRunnerTests
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.RunningOrderFailed), outcome);
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
         Assert.Equal(AsRunReason.RunningOrderFailed, record.Reason);
         Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
     }
@@ -221,7 +221,7 @@ public sealed class PreparationRunnerTests
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.WorkflowFailed), outcome);
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
         Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.WorkflowFailed), (record.Kind, record.Outcome, record.Reason));
         Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
         Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith(ErrorEventLine, StringComparison.Ordinal));
@@ -241,7 +241,7 @@ public sealed class PreparationRunnerTests
         await rig.RunAsync();
 
         // Assert
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
         Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped), (record.Kind, record.Outcome));
         Assert.Equal("content_omitted", JsonSerializer.Serialize(record.Reason, RecordJson.Options).Trim('"'));
         Assert.DoesNotContain("news_omitted", await File.ReadAllTextAsync(Path.Combine(rig.Host.StateRoot, "as-run", "as-run.jsonl"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
@@ -270,7 +270,7 @@ public sealed class PreparationRunnerTests
 
         // Assert
         Assert.Equal([ProgrammeOutcome.Skipped("2026-12-15.1", AsRunReason.PreparationTimeout), ProgrammeOutcome.Skipped("2026-12-15.2", AsRunReason.PreparationTimeout)], outcomes);
-        AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
+        AsRunIndex reader = rig.Services.GetRequiredService<AsRunIndex>();
         foreach (string id in new[] { "2026-12-15.1", "2026-12-15.2" })
         {
             AsRunEntry record = Assert.Single(reader.RecordsOf(id));
@@ -298,7 +298,7 @@ public sealed class PreparationRunnerTests
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.PreparationTimeout), outcome);
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
         Assert.Equal(AsRunReason.PreparationTimeout, record.Reason);
     }
 
@@ -321,7 +321,7 @@ public sealed class PreparationRunnerTests
 
         // Assert
         Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
-        Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        Assert.Empty(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
         Assert.Equal("""{"programme_id":"2026-12-15","starts":1}""", await File.ReadAllTextAsync(rig.CounterPath, TestContext.Current.CancellationToken));
     }
 
@@ -346,7 +346,7 @@ public sealed class PreparationRunnerTests
         Assert.Equal(System.Net.HttpStatusCode.Accepted, response.StatusCode);
         Assert.Contains("Development run 2026-12-15.1 cancelled by the host stop.", rig.Host.Logs.Messages);
         Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, "2026-12-15.1.json")));
-        Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15.1"));
+        Assert.Empty(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15.1"));
     }
 
     /// <summary>
@@ -397,7 +397,7 @@ public sealed class PreparationRunnerTests
 
         // Assert
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TestContext.Current.CancellationToken));
-        Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        Assert.Empty(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
         Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
     }
 
@@ -422,7 +422,7 @@ public sealed class PreparationRunnerTests
             }
         });
         string programmeId = development ? "2026-12-15.1" : "2026-12-15";
-        AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
+        AsRunIndex reader = rig.Services.GetRequiredService<AsRunIndex>();
         TaskCompletionSource<IReadOnlyList<AsRunEntry>> atRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Services.GetRequiredService<ProgrammeGate>().OnHolderChanged(holder =>
         {
@@ -493,7 +493,7 @@ public sealed class PreparationRunnerTests
 
         // Assert
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preparation.WaitAsync(TestContext.Current.CancellationToken));
-        Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        Assert.Empty(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
     }
 
     /// <summary>
@@ -550,7 +550,7 @@ public sealed class PreparationRunnerTests
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.PreparationTimeout), outcome);
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
         Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.PreparationTimeout), (record.Kind, record.Outcome, record.Reason));
         Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
 
@@ -575,7 +575,7 @@ public sealed class PreparationRunnerTests
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.WorkflowFailed), outcome);
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
         Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.WorkflowFailed), (record.Kind, record.Outcome, record.Reason));
         Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
     }

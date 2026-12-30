@@ -36,7 +36,7 @@ namespace LabRadio.Director.Host.Podcast;
 internal sealed class EpisodeArchive(
     EpisodeStore store,
     RunningOrderStore orders,
-    AsRunReader asRun,
+    AsRunIndex asRun,
     NewsroomStatus newsroom,
     IOptions<FeedListSettings> feeds,
     IOptions<ArchiveSettings> settings,
@@ -169,14 +169,14 @@ internal sealed class EpisodeArchive(
     /// <summary>Reads the used size and the files that may go, in the order in which they go; null when a running order cannot be read.</summary>
     private async Task<(long UsedBytes, IReadOnlyList<RemovableFile> Removable)?> ReadAsync(string? keptSha256, CancellationToken cancellationToken)
     {
-        IReadOnlyList<AsRunEntry> records = asRun.Records();
-        if (await this.ReadNamedFilesAsync(records, cancellationToken).ConfigureAwait(false) is not { } named)
+        if (await this.ReadNamedFilesAsync(cancellationToken).ConfigureAwait(false) is not { } named)
         {
             newsroom.Fail(PersonaId.Recordings);
             return null;
         }
 
-        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(records, feeds.Value.UnnamedEpisodeFeedId);
+        // After the running orders, so that the last airing of a programme that ends in between counts.
+        IReadOnlyList<EpisodeAiring> airings = asRun.EpisodeAirings(feeds.Value.UnnamedEpisodeFeedId);
         List<(string Sha256, (RemovalReason Reason, DateTimeOffset? AiredAt)? MayGo)> verdicts = [];
         bool allStoresRead = true;
         foreach (string feedId in store.FeedIds())
@@ -221,17 +221,15 @@ internal sealed class EpisodeArchive(
     }
 
     /// <summary>The SHA-256 of each episode file that a running order names whose programme has not ended; null when one cannot be read.</summary>
-    private async Task<HashSet<string>?> ReadNamedFilesAsync(IReadOnlyList<AsRunEntry> records, CancellationToken cancellationToken)
+    private async Task<HashSet<string>?> ReadNamedFilesAsync(CancellationToken cancellationToken)
     {
         HashSet<string> named = new(StringComparer.Ordinal);
-        ILookup<string, AsRunEntry> recordsOf = records.ToLookup(r => r.ProgrammeId, StringComparer.Ordinal);
 
         // A programme ends at its hard out, less than a day after its start, so one from before yesterday has ended, with or without records.
         DateOnly lastEndedDay = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime).AddDays(-2);
         foreach (string programmeId in orders.ProgrammeIds())
         {
-            AsRunEntry[] own = [.. recordsOf[programmeId]];
-            if (ProgrammeIds.DateOf(programmeId) <= lastEndedDay || AsRunReader.HasEnded(own, order: null))
+            if (ProgrammeIds.DateOf(programmeId) <= lastEndedDay || asRun.HasEnded(programmeId, order: null))
             {
                 continue;
             }
@@ -252,7 +250,7 @@ internal sealed class EpisodeArchive(
                 return null;
             }
 
-            if (!AsRunReader.HasEnded(own, order))
+            if (!asRun.HasEnded(programmeId, order))
             {
                 named.UnionWith(order.Entries.Where(e => e.Kind == EntryKind.Episode).Select(e => e.AudioKey));
             }

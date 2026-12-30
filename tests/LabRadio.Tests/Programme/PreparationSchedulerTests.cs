@@ -71,7 +71,7 @@ public sealed class PreparationSchedulerTests
         await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(minutesToNextDue), TestContext.Current.CancellationToken);
 
         // Assert
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(ProgrammeId));
         Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.MissedSlot, s_slot), (record.Kind, record.Outcome, record.Reason, record.ScheduledAt));
         Assert.False(File.Exists(rig.CounterPath));
         Assert.Equal(0, rig.Speech.CardRequests);
@@ -106,7 +106,7 @@ public sealed class PreparationSchedulerTests
         await Eventually.HoldsAsync(() => File.Exists(rig.CounterPath));
 
         // Assert
-        Assert.DoesNotContain(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId), r => r.Reason == AsRunReason.MissedSlot);
+        Assert.DoesNotContain(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(ProgrammeId), r => r.Reason == AsRunReason.MissedSlot);
     }
 
     /// <summary>
@@ -126,7 +126,7 @@ public sealed class PreparationSchedulerTests
         await rig.Time.WaitForTimerAsync(TimeSpan.FromDays(1), TestContext.Current.CancellationToken);
 
         // Assert
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(ProgrammeId));
         Assert.Equal(AsRunReason.PreparationTimeout, record.Reason);
         Assert.False(File.Exists(rig.CounterPath));
         Assert.Equal(0, rig.Speech.CardRequests);
@@ -145,7 +145,7 @@ public sealed class PreparationSchedulerTests
         rig.Speech.Seconds = 10;
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."));
-        AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
+        AsRunIndex reader = rig.Services.GetRequiredService<AsRunIndex>();
 
         // Act
         using HttpResponseMessage response = await rig.Host.PostAsync("/control/prepare");

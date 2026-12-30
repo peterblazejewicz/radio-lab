@@ -41,7 +41,7 @@ internal sealed class PreparationRunner : IHostedService
 
     private readonly Func<bool, Microsoft.Agents.AI.Workflows.Workflow> _buildWorkflow;
     private readonly AsRunLog _asRun;
-    private readonly AsRunReader _reader;
+    private readonly AsRunIndex _index;
     private readonly RunningOrderStore _orders;
     private readonly PreparationCounter _counter;
     private readonly CheckpointStore _checkpoints;
@@ -61,7 +61,7 @@ internal sealed class PreparationRunner : IHostedService
     /// <summary>Initializes a new instance of the <see cref="PreparationRunner"/> class.</summary>
     /// <param name="buildWorkflow">Builds the programme workflow of one run; its argument says whether the run is a resumed one.</param>
     /// <param name="asRun">The as-run log service.</param>
-    /// <param name="reader">The as-run reader.</param>
+    /// <param name="index">The index of the as-run log.</param>
     /// <param name="orders">The running-order store.</param>
     /// <param name="counter">The preparation counter.</param>
     /// <param name="checkpoints">The checkpoint store of every run.</param>
@@ -78,7 +78,7 @@ internal sealed class PreparationRunner : IHostedService
     public PreparationRunner(
         Func<bool, Microsoft.Agents.AI.Workflows.Workflow> buildWorkflow,
         AsRunLog asRun,
-        AsRunReader reader,
+        AsRunIndex index,
         RunningOrderStore orders,
         PreparationCounter counter,
         CheckpointStore checkpoints,
@@ -95,7 +95,7 @@ internal sealed class PreparationRunner : IHostedService
     {
         this._buildWorkflow = buildWorkflow;
         this._asRun = asRun;
-        this._reader = reader;
+        this._index = index;
         this._orders = orders;
         this._counter = counter;
         this._checkpoints = checkpoints;
@@ -130,7 +130,7 @@ internal sealed class PreparationRunner : IHostedService
         {
             DateOnly today = this._clock.LocalDay(this._time.GetUtcNow());
             string[] scheduled = [this._clock.Day(today).ProgrammeId, this._clock.Day(today.AddDays(1)).ProgrammeId];
-            HashSet<string> done = [.. this._orders.ProgrammeIds(), .. this._reader.TerminalProgrammes()];
+            HashSet<string> done = [.. this._orders.ProgrammeIds(), .. this._index.TerminalProgrammes().Keys];
             foreach (string folder in Directory.GetDirectories(this._paths.Checkpoints))
             {
                 string id = Path.GetFileName(folder);
@@ -184,7 +184,7 @@ internal sealed class PreparationRunner : IHostedService
         bool handedOver = false;
         try
         {
-            int sequence = 1 + this._orders.ProgrammeIds().Concat(this._reader.ProgrammeIds())
+            int sequence = 1 + this._orders.ProgrammeIds().Concat(this._index.ProgrammeIds())
                 .Select(id => ProgrammeIds.SequenceOf(id, day.ProgrammeId) ?? 0)
                 .DefaultIfEmpty(0)
                 .Max();
@@ -355,7 +355,7 @@ internal sealed class PreparationRunner : IHostedService
             return null;
         }
 
-        if (this._reader.TerminalProgrammes().Contains(day.ProgrammeId))
+        if (this._index.TerminalProgrammes().ContainsKey(day.ProgrammeId))
         {
             this.LogNotResumed(day.ProgrammeId, ProgrammeEnded);
             return null;

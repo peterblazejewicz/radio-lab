@@ -61,7 +61,7 @@ public sealed class PreparationCounterTests
 
         // Assert
         Assert.Equal([after], seen);
-        Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
+        Assert.Empty(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(ProgrammeId));
     }
 
     /// <summary>
@@ -93,7 +93,7 @@ public sealed class PreparationCounterTests
         // Assert
         Assert.Empty(seen);
         Assert.Equal(CounterOne, await ReadCounterAsync(rig));
-        Assert.Equal(runningOrder ? 0 : 1, rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId).Count);
+        Assert.Equal(runningOrder ? 0 : 1, rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(ProgrammeId).Count);
         Assert.True(rig.Services.GetRequiredService<ProgrammeGate>().TryTake());
     }
 
@@ -114,7 +114,7 @@ public sealed class PreparationCounterTests
 
         // Assert
         Assert.Empty(seen);
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(ProgrammeId));
         Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.PreparationFailed), (record.Kind, record.Outcome, record.Reason));
         Assert.Equal(CounterFive, await ReadCounterAsync(rig));
     }
@@ -140,7 +140,7 @@ public sealed class PreparationCounterTests
         // Assert
         Assert.Equal([CounterFive], seen);
         Assert.Equal(CounterFive, await ReadCounterAsync(rig));
-        Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
+        Assert.Empty(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(ProgrammeId));
         Assert.Contains("Preparation counter of 2026-12-15 not readable (JsonException); it counts as 4 starts.", rig.Host.Logs.Messages);
     }
 

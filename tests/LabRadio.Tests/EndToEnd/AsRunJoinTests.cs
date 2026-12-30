@@ -6,9 +6,12 @@ using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
+using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.EndToEnd;
@@ -72,7 +75,7 @@ public sealed class AsRunJoinTests
         ProgrammeGate gate = rig.Services.GetRequiredService<ProgrammeGate>();
         ItemStore store = rig.Services.GetRequiredService<ItemStore>();
         RunningOrderStore orders = rig.Services.GetRequiredService<RunningOrderStore>();
-        AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
+        AsRunIndex reader = rig.Services.GetRequiredService<AsRunIndex>();
         ProgrammeClock clock = rig.Services.GetRequiredService<ProgrammeClock>();
         CancellationToken ct = TestContext.Current.CancellationToken;
         int itemNumber = 0;
@@ -167,7 +170,6 @@ public sealed class AsRunJoinTests
         PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
         ProgrammeGate gate = rig.Services.GetRequiredService<ProgrammeGate>();
         ItemStore store = rig.Services.GetRequiredService<ItemStore>();
-        AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
         ProgrammeClock clock = rig.Services.GetRequiredService<ProgrammeClock>();
         CancellationToken ct = TestContext.Current.CancellationToken;
         DateOnly reAirDay = s_firstDay.AddDays(2);
@@ -185,8 +187,9 @@ public sealed class AsRunJoinTests
         rig.Time.SetUtcNow(At(reAirDay.AddDays(14), s_preparedAt));
         await store.MergeAsync(DirectorTestHost.MainichiFeedId, [], ct);
 
-        // Assert
-        AsRunEntry reAired = Assert.Single(reader.RecordsOf(clock.Day(reAirDay).ProgrammeId), r => r is { Kind: EntryKind.NewsItem, Event: AsRunEvent.Ended });
+        // Assert: the records are from the file, because the director does not keep those of 14 days ago.
+        IReadOnlyList<AsRunEntry> records = JsonLines.Read<AsRunEntry>(new StateRootPaths(rig.Host.StateRoot).AsRun, NullLogger.Instance);
+        AsRunEntry reAired = Assert.Single(records, r => r.ProgrammeId == clock.Day(reAirDay).ProgrammeId && r is { Kind: EntryKind.NewsItem, Event: AsRunEvent.Ended });
         Assert.Equal(["https://feed.example/k6-0"], reAired.RefIds);
         foreach (string itemId in reAired.RefIds)
         {

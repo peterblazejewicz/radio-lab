@@ -81,14 +81,14 @@ internal sealed record CurrentProgramme(
 /// </summary>
 /// <param name="gate">The programme gate.</param>
 /// <param name="orders">The running-order store.</param>
-/// <param name="reader">The as-run reader.</param>
+/// <param name="index">The index of the as-run log.</param>
 /// <param name="segments">The segment summary store.</param>
 /// <param name="clock">The programme clock, for the slot of the day.</param>
 /// <param name="time">The clock.</param>
 internal sealed class CurrentProgrammeResolver(
     ProgrammeGate gate,
     RunningOrderStore orders,
-    AsRunReader reader,
+    AsRunIndex index,
     SegmentSummaryStore segments,
     ProgrammeClock clock,
     TimeProvider time)
@@ -103,15 +103,11 @@ internal sealed class CurrentProgrammeResolver(
     {
         DateTimeOffset now = time.GetUtcNow();
         string day = ProgrammeIds.Scheduled(now);
-        IReadOnlyList<AsRunEntry> records = reader.Records();
-        Dictionary<string, AsRunReason?> skipped = records
-            .Where(r => r.IsProgrammeLevel)
-            .GroupBy(r => r.ProgrammeId, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Last().Reason, StringComparer.Ordinal);
+        IReadOnlyDictionary<string, AsRunReason?> skipped = index.TerminalProgrammes();
         ProgrammeGateHolder? holder = gate.Current;
         if (holder is not null && await orders.ReadAsync(holder.ProgrammeId, cancellationToken).ConfigureAwait(false) is { } held)
         {
-            return await this.CurrentAsync(held, holder, records, skipped, cancellationToken).ConfigureAwait(false);
+            return await this.CurrentAsync(held, holder, cancellationToken).ConfigureAwait(false);
         }
 
         IReadOnlyList<string> written = orders.ProgrammeIds();
@@ -127,10 +123,10 @@ internal sealed class CurrentProgrammeResolver(
 
         if (newest is not null)
         {
-            return await this.CurrentAsync(newest, holder, records, skipped, cancellationToken).ConfigureAwait(false);
+            return await this.CurrentAsync(newest, holder, cancellationToken).ConfigureAwait(false);
         }
 
-        if (written.Count == 0 && records.Count == 0)
+        if (written.Count == 0 && index.ProgrammeIds().Count == 0)
         {
             return new CurrentProgramme(ProgrammeDayState.BeforeFirstProgramme, null, null, null, null, null, null, null);
         }
@@ -155,17 +151,16 @@ internal sealed class CurrentProgrammeResolver(
     /// A current programme: skipped with a programme-level record; else the phase of the gate while it holds the programme; else ended
     /// when every entry has an <c>ended</c> record, waiting to air when not.
     /// </summary>
-    private async Task<CurrentProgramme> CurrentAsync(
-        RunningOrder order,
-        ProgrammeGateHolder? holder,
-        IReadOnlyList<AsRunEntry> records,
-        Dictionary<string, AsRunReason?> skipped,
-        CancellationToken cancellationToken)
+    private async Task<CurrentProgramme> CurrentAsync(RunningOrder order, ProgrammeGateHolder? holder, CancellationToken cancellationToken)
     {
         string id = order.ProgrammeId;
+
+        // The end is asked first, so a programme-level record written in between still gives its reason.
+        bool hasEnded = index.HasEnded(id, order);
+        IReadOnlyDictionary<string, AsRunReason?> skipped = index.TerminalProgrammes();
         StatusPhase phase = skipped.ContainsKey(id) ? StatusPhase.Skipped
             : holder?.ProgrammeId == id ? PhaseOf(holder.Phase)
-            : AsRunReader.HasEnded([.. records.Where(r => r.ProgrammeId == id)], order) ? StatusPhase.Ended
+            : hasEnded ? StatusPhase.Ended
             : StatusPhase.WaitingToAir;
         SegmentSummary? summary = await segments.ReadAsync(id, cancellationToken).ConfigureAwait(false);
         return new CurrentProgramme(ProgrammeDayState.Current, id, order, phase, skipped.GetValueOrDefault(id), order.StartAt, order.HardOutAt, summary);

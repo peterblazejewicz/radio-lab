@@ -4,8 +4,10 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using LabRadio.Contracts;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.Playout;
 
@@ -24,14 +26,14 @@ public sealed class StartUpScanTests
     private static readonly DateTimeOffset s_restartAt = PlayoutRig.StartAt + TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// The as-run log is read twice from the start to the first player call, however many earlier programmes ended: once for the whole
-    /// scan, and once more for the programme that goes on. The log has a damaged line, and each read of it logs one line.
+    /// The as-run log is read whole once from the start to the first player call, however many earlier programmes ended: the programme that
+    /// goes on reads only what was added. The log has a damaged line, and each read of it logs one line.
     /// </summary>
     /// <param name="earlierProgrammes">The number of earlier programmes, each with every entry ended.</param>
     [Theory]
     [InlineData(1)]
     [InlineData(5)]
-    public async Task StartAsync_EarlierProgrammesEnded_ReadsTheLogTwiceBeforeTheFirstPlayAsync(int earlierProgrammes)
+    public async Task StartAsync_EarlierProgrammesEnded_ReadsTheLogOnceBeforeTheFirstPlayAsync(int earlierProgrammes)
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(s_restartAt);
@@ -55,7 +57,8 @@ public sealed class StartUpScanTests
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(2, reads);
+        Assert.Equal(1, reads);
+        Assert.Equal(1, rig.Reader.CompleteReads);
     }
 
     /// <summary>
@@ -89,7 +92,7 @@ public sealed class StartUpScanTests
             }
         }
 
-        int seeded = rig.Reader.Records().Count;
+        int seeded = Log(rig).Count;
 
         // Act
         await ScanAsync(rig);
@@ -119,7 +122,7 @@ public sealed class StartUpScanTests
         await rig.RecordPlayedAsync(ended, ended.Entries.Count);
         await rig.RecordPlayedAsync(stopped, FirstJapanese);
         await rig.Log.RecordEntryAsync(stopped, stopped.Entries[FirstJapanese], AsRunOutcome.Failed, AsRunReason.Shutdown, TestContext.Current.CancellationToken);
-        int seeded = rig.Reader.Records().Count;
+        int seeded = Log(rig).Count;
 
         // Act
         await ScanAsync(rig);
@@ -150,7 +153,7 @@ public sealed class StartUpScanTests
             await rig.Log.RecordStartedAsync(order, order.Entries[FirstJapanese], TestContext.Current.CancellationToken);
         }
 
-        int seeded = rig.Reader.Records().Count;
+        int seeded = Log(rig).Count;
 
         // Act
         await ScanAsync(rig);
@@ -168,6 +171,80 @@ public sealed class StartUpScanTests
                 .. Played(PlayoutRig.ProgrammeId, 4, 5, 6),
             ],
             Added(rig, seeded));
+    }
+
+    /// <summary>
+    /// A programme that a stop cut some days ago: while its records are kept whole each open entry gets its record; when they are over 8 days
+    /// old it gets none, also when its running order cannot be read.
+    /// </summary>
+    /// <param name="daysAgo">The days from the records to the start.</param>
+    /// <param name="readable">Whether the running order can be read.</param>
+    /// <param name="added">The number of new records.</param>
+    [Theory]
+    [InlineData(7, true, 5)]
+    [InlineData(9, true, 0)]
+    [InlineData(9, false, 0)]
+    public async Task StartAsync_CutProgrammeOfSomeDaysAgo_GetsRecordsOnlyWhileItsOwnAreKeptAsync(int daysAgo, bool readable, int added)
+    {
+        // Arrange
+        using PlayoutRig earlier = PlayoutRig.Create(PlayoutRig.StartAt);
+        RunningOrder order = Pairs(PlayoutRig.ProgrammeId);
+        await earlier.WriteAsync(order);
+        await earlier.RecordPlayedAsync(order, FirstJapanese);
+        if (!readable)
+        {
+            await earlier.WriteUnreadableOrderAsync();
+        }
+
+        using PlayoutRig rig = earlier.Restart(PlayoutRig.StartAt.AddDays(daysAgo));
+        int seeded = Log(rig).Count;
+
+        // Act
+        await ScanAsync(rig);
+
+        // Assert
+        Assert.Equal(added, Added(rig, seeded).Count());
+    }
+
+    /// <summary>A programme that is handed to playout when its records are over 8 days old gets no record either and does not hold the gate.</summary>
+    [Fact]
+    public async Task AirAsync_CutProgrammeOfNineDaysAgo_GetsNoRecordAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        RunningOrder order = Pairs(PlayoutRig.ProgrammeId);
+        await rig.WriteAsync(order);
+        await rig.RecordPlayedAsync(order, FirstJapanese);
+        int seeded = Log(rig).Count;
+        rig.Time.Advance(TimeSpan.FromDays(9));
+
+        // Act
+        await rig.AirAsync();
+
+        // Assert
+        Assert.Empty(Added(rig, seeded));
+        Assert.Null(rig.Gate.Current);
+    }
+
+    /// <summary>The scan does not handle a programme whose records are over 8 days old, so it reads no old running order: no air activity for it.</summary>
+    [Fact]
+    public async Task StartAsync_CutProgrammeOfNineDaysAgo_IsNotHandledAsync()
+    {
+        // Arrange
+        const string Old = DayBefore + ".7";
+        ConcurrentQueue<string?> aired = new();
+        using ActivityListener listener = Listen(aired);
+        using PlayoutRig earlier = PlayoutRig.Create(PlayoutRig.StartAt);
+        RunningOrder order = Pairs(Old, daysBefore: 1);
+        await earlier.WriteAsync(order);
+        await earlier.RecordPlayedAsync(order, FirstJapanese);
+        using PlayoutRig rig = earlier.Restart(PlayoutRig.StartAt.AddDays(9));
+
+        // Act
+        await ScanAsync(rig);
+
+        // Assert
+        Assert.DoesNotContain(Old, aired);
     }
 
     /// <summary>
@@ -193,7 +270,7 @@ public sealed class StartUpScanTests
         await rig.WriteAsync(order);
         await rig.RecordPlayedAsync(order, FirstJapanese);
         await rig.Log.RecordStartedAsync(order, order.Entries[FirstJapanese], TestContext.Current.CancellationToken);
-        int seeded = rig.Reader.Records().Count;
+        int seeded = Log(rig).Count;
 
         // Act
         rig.Service.Enqueue(PlayoutRig.ProgrammeId);
@@ -218,13 +295,7 @@ public sealed class StartUpScanTests
         const string Skipped = DayBefore + ".8";
         const string Open = DayBefore + ".9";
         ConcurrentQueue<string?> aired = new();
-        using ActivityListener listener = new()
-        {
-            ShouldListenTo = source => source.Name == "labradio.director",
-            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activity => aired.Enqueue(activity.GetTagItem("programme_id") as string),
-        };
-        ActivitySource.AddActivityListener(listener);
+        using ActivityListener listener = Listen(aired);
         using PlayoutRig rig = PlayoutRig.Create(s_restartAt);
         await WriteAllAsync(rig, Pairs(Skipped, daysBefore: 1), Pairs(Open, daysBefore: 1));
         await rig.Log.RecordProgrammeSkipAsync(Skipped, s_restartAt, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
@@ -273,9 +344,25 @@ public sealed class StartUpScanTests
         await rig.Service.StopAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Collects the programme id of each activity of the director that ends; other tests end some at the same time.</summary>
+    private static ActivityListener Listen(ConcurrentQueue<string?> aired)
+    {
+        ActivityListener listener = new()
+        {
+            ShouldListenTo = source => source.Name == "labradio.director",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity => aired.Enqueue(activity.GetTagItem("programme_id") as string),
+        };
+        ActivitySource.AddActivityListener(listener);
+        return listener;
+    }
+
+    /// <summary>The records of all programmes, in file order.</summary>
+    private static IReadOnlyList<AsRunEntry> Log(PlayoutRig rig) => JsonLines.Read<AsRunEntry>(rig.Paths.AsRun, NullLogger.Instance);
+
     /// <summary>The records of all programmes after the first <paramref name="seeded"/> ones, in file order.</summary>
     private static IEnumerable<(string ProgrammeId, int? EntryIndex, AsRunEvent Event, AsRunOutcome? Outcome, AsRunReason? Reason)> Added(PlayoutRig rig, int seeded) =>
-        rig.Reader.Records().Skip(seeded).Select(r => (r.ProgrammeId, r.EntryIndex, r.Event, r.Outcome, r.Reason));
+        Log(rig).Skip(seeded).Select(r => (r.ProgrammeId, r.EntryIndex, r.Event, r.Outcome, r.Reason));
 
     /// <summary>The <c>started</c> and the <c>ended</c> record of each entry that plays.</summary>
     private static IEnumerable<(string ProgrammeId, int? EntryIndex, AsRunEvent Event, AsRunOutcome? Outcome, AsRunReason? Reason)> Played(string programmeId, params int[] indexes) =>

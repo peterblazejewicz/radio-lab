@@ -43,7 +43,7 @@ public sealed class MuteAiredTests
         Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
         Assert.Equal(["item-1"], rig.Reader.AiredItemIds());
         Assert.Equal(["pair-1"], rig.Reader.PairAirings(scheduledOnly: true).Keys);
-        EpisodeAiring airing = Assert.Single(AsRunReader.EpisodeAirings(rig.Reader.Records(), "show-b"));
+        EpisodeAiring airing = Assert.Single(rig.Reader.EpisodeAirings("show-b"));
         Assert.Equal(("show-a", "episode-1"), (airing.FeedId, airing.EpisodeId));
         Assert.Equal(rig.Records().Last(r => r.Kind == EntryKind.Episode).At, airing.LastPlayedAt);
     }

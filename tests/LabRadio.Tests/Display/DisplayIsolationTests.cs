@@ -128,7 +128,7 @@ public sealed class DisplayIsolationTests
             Assert.Contains("\"phase\":\"idle\"", await unread!.Content.ReadAsStringAsync(ending).ConfigureAwait(false), StringComparison.Ordinal);
         }
 
-        AsRunEntry[] ended = [.. rig.Services.GetRequiredService<AsRunReader>().RecordsOf(order.ProgrammeId).Where(r => r.Event == AsRunEvent.Ended)];
+        AsRunEntry[] ended = [.. rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(order.ProgrammeId).Where(r => r.Event == AsRunEvent.Ended)];
         Assert.Equal(order.Entries.Select(e => (int?)e.Index), ended.Select(r => r.EntryIndex));
         Assert.All(ended, r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
         return (orderFile, await File.ReadAllBytesAsync(new StateRootPaths(rig.Host.StateRoot).AsRun, ending).ConfigureAwait(false));

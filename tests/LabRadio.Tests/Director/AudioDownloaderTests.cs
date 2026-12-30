@@ -1,9 +1,12 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Contracts;
+using LabRadio.Director.Host;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -211,7 +214,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         using ListLoggerProvider logs = new();
         using LoggerFactory loggers = new([logs]);
         using HttpClient http = new(new FixedBodyHandler(new byte[43])) { BaseAddress = new Uri("http://speech.example") };
-        AudioDownloader downloader = new(http, this._audioDir, s_downloadTimeout, new FakeTimeProvider(), loggers.CreateLogger<AudioDownloader>());
+        AudioDownloader downloader = new(http, this._audioDir, s_downloadTimeout, new FakeTimeProvider(), new CallLocks(), loggers.CreateLogger<AudioDownloader>());
 
         // Act
         string? path = await downloader.DownloadAsync(new string('e', 64), TestContext.Current.CancellationToken);
@@ -269,6 +272,125 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         Assert.Null(path);
     }
 
+    /// <summary>
+    /// Two downloaders of the host never fetch one id at once: the second one waits, also over the retry of the first one, and then finds
+    /// the file of the first one without a request. No lock stays for an id whose file is there.
+    /// </summary>
+    [Fact]
+    public async Task Download_SameIdTwiceAtOnce_SecondFindsFileOfFirstAsync()
+    {
+        // Arrange
+        string id = this._server.Seed("twice");
+        this._server.ScriptAudio(AudioBehaviour.Stall, AudioBehaviour.Valid);
+        FakeTimeProvider time = new();
+        using DirectorTestHost host = await this.StartHostAsync(time);
+
+        // Act
+        Task<string?> first = host.Services.GetRequiredService<AudioDownloader>().DownloadAsync(id, TestContext.Current.CancellationToken);
+        await this._server.WaitForStallAsync(TestContext.Current.CancellationToken);
+        Task<string?> second = host.Services.GetRequiredService<AudioDownloader>().DownloadAsync(id, TestContext.Current.CancellationToken);
+        time.Advance(s_downloadTimeout);
+        string?[] paths = [await first.ConfigureAwait(true), await second.ConfigureAwait(true)];
+
+        // Assert
+        string audio = Path.Combine(host.StateRoot, "audio");
+        string final = Path.Combine(audio, id + WavExtension);
+        Assert.Equal([final, final], paths);
+        Assert.Equal(2, this._server.AudioRequests);
+        Assert.Equal([final], Directory.GetFiles(audio));
+        Assert.Empty(host.Services.GetRequiredService<CallLocks>().Downloads);
+    }
+
+    /// <summary>A download waits for no download of another id.</summary>
+    [Fact]
+    public async Task Download_OtherIdIsHeld_DoesNotWaitAsync()
+    {
+        // Arrange
+        string held = this._server.Seed("held");
+        string id = this._server.Seed("other");
+        this._server.ScriptAudio(AudioBehaviour.Stall);
+        using DirectorTestHost host = await this.StartHostAsync(new FakeTimeProvider());
+        using CancellationTokenSource caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        // Act
+        Task<string?> first = host.Services.GetRequiredService<AudioDownloader>().DownloadAsync(held, caller.Token);
+        await this._server.WaitForStallAsync(TestContext.Current.CancellationToken);
+        string? path = await host.Services.GetRequiredService<AudioDownloader>().DownloadAsync(id, TestContext.Current.CancellationToken);
+        bool stillHeld = !first.IsCompleted;
+        await caller.CancelAsync();
+        Exception? cancelled = await Record.ExceptionAsync(() => first);
+
+        // Assert
+        Assert.Equal(Path.Combine(host.StateRoot, "audio", id + WavExtension), path);
+        Assert.True(stillHeld);
+        Assert.IsAssignableFrom<OperationCanceledException>(cancelled);
+    }
+
+    /// <summary>
+    /// A caller that gives up its wait frees no turn that another download has, and a download that ends with an exception gives its turn
+    /// back: the download after them gets the file.
+    /// </summary>
+    [Fact]
+    public async Task Download_CancelledWaitAndCancelledDownload_GiveNextOneItsTurnAsync()
+    {
+        // Arrange
+        string id = this._server.Seed("given-up");
+        this._server.ScriptAudio(AudioBehaviour.Stall, AudioBehaviour.Valid);
+        using DirectorTestHost host = await this.StartHostAsync(new FakeTimeProvider());
+        using CancellationTokenSource firstCaller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using CancellationTokenSource secondCaller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        // Act
+        Task<string?> first = host.Services.GetRequiredService<AudioDownloader>().DownloadAsync(id, firstCaller.Token);
+        await this._server.WaitForStallAsync(TestContext.Current.CancellationToken);
+        Task<string?> second = host.Services.GetRequiredService<AudioDownloader>().DownloadAsync(id, secondCaller.Token);
+        Task<string?> third = host.Services.GetRequiredService<AudioDownloader>().DownloadAsync(id, TestContext.Current.CancellationToken);
+        await secondCaller.CancelAsync();
+        Exception? cancelledWait = await Record.ExceptionAsync(() => second);
+        await firstCaller.CancelAsync();
+        Exception? cancelledDownload = await Record.ExceptionAsync(() => first);
+        string? path = await third.ConfigureAwait(true);
+
+        // Assert
+        Assert.IsAssignableFrom<OperationCanceledException>(cancelledWait);
+        Assert.IsAssignableFrom<OperationCanceledException>(cancelledDownload);
+        Assert.Equal(Path.Combine(host.StateRoot, "audio", id + WavExtension), path);
+        Assert.Equal(2, this._server.AudioRequests);
+    }
+
+    /// <summary>
+    /// After a download that failed, the one that waited has its turn, and one that comes only then waits for that one: two attempts of the
+    /// first one, two of the second one, and none of the third one.
+    /// </summary>
+    [Fact]
+    public async Task Download_FirstFailsWhileSecondWaits_ThirdWaitsForSecondAsync()
+    {
+        // Arrange
+        string id = this._server.Seed("failed-first");
+        this._server.ScriptAudio(AudioBehaviour.Stall, AudioBehaviour.Stall, AudioBehaviour.Stall, AudioBehaviour.Valid);
+        FakeTimeProvider time = new();
+        using DirectorTestHost host = await this.StartHostAsync(time);
+
+        // Act
+        Task<string?> first = host.Services.GetRequiredService<AudioDownloader>().DownloadAsync(id, TestContext.Current.CancellationToken);
+        await this._server.WaitForStallAsync(TestContext.Current.CancellationToken);
+        Task<string?> second = host.Services.GetRequiredService<AudioDownloader>().DownloadAsync(id, TestContext.Current.CancellationToken);
+        time.Advance(s_downloadTimeout);
+        await this._server.WaitForStallAsync(TestContext.Current.CancellationToken);
+        time.Advance(s_downloadTimeout);
+        string? failed = await first.ConfigureAwait(true);
+        await this._server.WaitForStallAsync(TestContext.Current.CancellationToken);
+        Task<string?> third = host.Services.GetRequiredService<AudioDownloader>().DownloadAsync(id, TestContext.Current.CancellationToken);
+        time.Advance(s_downloadTimeout);
+        string?[] paths = [await second.ConfigureAwait(true), await third.ConfigureAwait(true)];
+
+        // Assert
+        string final = Path.Combine(host.StateRoot, "audio", id + WavExtension);
+        Assert.Null(failed);
+        Assert.Equal([final, final], paths);
+        Assert.Equal(4, this._server.AudioRequests);
+    }
+
     /// <summary>Start-up deletes part files and keeps finished files.</summary>
     [Fact]
     public async Task DeletePartFiles_StartUp_DeletesPartFilesAndKeepsFinishedFilesAsync()
@@ -288,12 +410,18 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         Assert.True(File.Exists(final));
     }
 
+    private Task<DirectorTestHost> StartHostAsync(FakeTimeProvider time) => DirectorTestHost.StartAsync(
+        this._server.BaseUrl,
+        new FakeAudioPlayer(),
+        time,
+        values => values[DirectorSettings.DownloadTimeoutKey] = s_downloadTimeout.ToString("c", CultureInfo.InvariantCulture));
+
     private AudioDownloader CreateDownloader(Uri baseUrl, TimeProvider? time = null)
     {
         HttpClient http = new() { BaseAddress = baseUrl };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", HostTestConfig.ControlToken);
         this._clients.Add(http);
-        return new AudioDownloader(http, this._audioDir, s_downloadTimeout, time ?? new FakeTimeProvider(), NullLogger<AudioDownloader>.Instance);
+        return new AudioDownloader(http, this._audioDir, s_downloadTimeout, time ?? new FakeTimeProvider(), new CallLocks(), NullLogger<AudioDownloader>.Instance);
     }
 
     private sealed class FixedBodyHandler(byte[] body) : HttpMessageHandler

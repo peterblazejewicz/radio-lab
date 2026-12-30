@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Station;
+using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -19,14 +22,14 @@ namespace LabRadio.Director.Host.Mcp;
 /// <param name="logger">The logger of the tool log line.</param>
 /// <param name="mute">The mute control.</param>
 /// <param name="status">The station status.</param>
-/// <param name="reader">The as-run reader.</param>
+/// <param name="paths">The state-root paths, for the as-run log.</param>
 /// <param name="settings">The MCP settings.</param>
 [McpServerToolType]
 internal sealed class StationTools(
     ILogger<StationTools> logger,
     MuteControl mute,
     StationStatus status,
-    AsRunReader reader,
+    StateRootPaths paths,
     IOptions<McpSettings> settings)
 {
     /// <summary>The route of the MCP endpoint.</summary>
@@ -78,7 +81,7 @@ internal sealed class StationTools(
         (HistoryPage? Page, string? Error) result;
         try
         {
-            result = HistoryPage.Read(reader.Records(), programme_id, from, to, page_size, continuation, settings.Value.HistoryMaxPageSize);
+            result = HistoryPage.Read(JsonLines.Read<AsRunEntry>(paths.AsRun, logger), programme_id, from, to, page_size, continuation, settings.Value.HistoryMaxPageSize);
         }
         catch (Exception ex)
         {

@@ -372,9 +372,9 @@ public sealed class KillAndResumeTests
         Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith("A second ", StringComparison.Ordinal));
         Assert.Equal(
             itemKeys.Select(key => ("https://feed.example/" + key, GateVerdict.Pass)),
-            rig.Services.GetRequiredService<GateResultLog>().ReadLatest().Select(r => (r.ItemId, r.Verdict)));
+            rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows.Select(r => (r.ItemId, r.Verdict)));
         Assert.Equal([ProgrammeId], rig.Services.GetRequiredService<RunningOrderStore>().ProgrammeIds());
-        AsRunReader asRun = rig.Services.GetRequiredService<AsRunReader>();
+        AsRunIndex asRun = rig.Services.GetRequiredService<AsRunIndex>();
         Assert.Empty(asRun.RecordsOf(ProgrammeId));
 
         // Playout releases the gate when it has ended the programme.

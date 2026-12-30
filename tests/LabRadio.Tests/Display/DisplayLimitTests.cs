@@ -74,7 +74,7 @@ public sealed class DisplayLimitTests
         Assert.True(allHeld);
         Assert.Equal(
             [(Japanese, AsRunEvent.Started), (Japanese, AsRunEvent.Ended), (English, AsRunEvent.Started)],
-            run.Host.Services.GetRequiredService<AsRunReader>().RecordsOf(PlayoutRig.ProgrammeId).Skip(1).Select(r => (r.EntryIndex!.Value, r.Event)));
+            run.Host.Services.GetRequiredService<AsRunIndex>().RecordsOf(PlayoutRig.ProgrammeId).Skip(1).Select(r => (r.EntryIndex!.Value, r.Event)));
         Assert.False(run.Host.Services.GetRequiredService<MuteControl>().State.On);
         Assert.All(states, s => Assert.Equal(HttpStatusCode.OK, s.Status));
         Assert.Equal(HttpStatusCode.OK, next.Status);

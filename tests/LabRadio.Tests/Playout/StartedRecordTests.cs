@@ -76,7 +76,7 @@ public sealed class StartedRecordTests
         Assert.Equal(["https://news.example/1"], rig.Reader.PlayedItemIds());
         Assert.Empty(rig.Reader.PairAirings(scheduledOnly: true));
         Assert.Empty(rig.Reader.PairAirings(scheduledOnly: false));
-        Assert.Empty(AsRunReader.EpisodeAirings(rig.Reader.Records(), "show-a"));
+        Assert.Empty(rig.Reader.EpisodeAirings("show-a"));
     }
 
     /// <summary>

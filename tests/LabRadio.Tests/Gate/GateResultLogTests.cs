@@ -6,6 +6,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,7 +28,7 @@ public sealed class GateResultLogTests : IDisposable
     public async Task AppendAsync_Result_WritesOneRowWithProgrammeFeedAndTimeAsync()
     {
         // Arrange
-        GateResultLog log = new(new StateRootPaths(this._stateRoot), NullLogger<GateResultLog>.Instance);
+        GateResultLog log = new(new StateRootPaths(this._stateRoot));
         GateResult result = new("item-1", GateVerdict.Drop, GateRule.Name, "Kobe", 2, "2026-12-15", FeedId, s_at);
 
         // Act
@@ -43,30 +44,48 @@ public sealed class GateResultLogTests : IDisposable
         Assert.Equal("name", row.RootElement.GetProperty("rule").GetString());
     }
 
-    /// <summary>Readers dedupe by (<c>programme_id</c>, <c>item_id</c>); the last row wins.</summary>
+    /// <summary>Rows that many callers append at once are all in the file, each on a line of its own.</summary>
     [Fact]
-    public async Task ReadLatest_RepeatedItem_KeepsTheLastRowAsync()
+    public async Task AppendAsync_ManyCallersAtOnce_KeepsEveryRowAsync()
     {
         // Arrange
-        GateResultLog log = new(new StateRootPaths(this._stateRoot), NullLogger<GateResultLog>.Instance);
-        GateResult first = new("item-1", GateVerdict.Drop, GateRule.Overlap, "a b c d e f g h", 8, "2026-12-15.1", FeedId, s_at);
-        GateResult other = new("item-2", GateVerdict.Pass, null, null, 3, "2026-12-15.1", FeedId, s_at);
-        GateResult again = first with { Verdict = GateVerdict.Pass, Rule = null, Token = null, OverlapScore = 2, At = s_at.AddMinutes(5) };
-        GateResult otherProgramme = first with { ProgrammeId = "2026-12-15" };
-        await log.AppendAsync(first, TestContext.Current.CancellationToken);
-        await log.AppendAsync(other, TestContext.Current.CancellationToken);
-        await log.AppendAsync(again, TestContext.Current.CancellationToken);
-        await log.AppendAsync(otherProgramme, TestContext.Current.CancellationToken);
+        GateResultLog log = new(new StateRootPaths(this._stateRoot));
+        GateResult[] results = [.. Enumerable.Range(1, 20).Select(i => new GateResult($"item-{i}", GateVerdict.Pass, null, null, 3, "2026-12-15", FeedId, s_at))];
 
         // Act
-        IReadOnlyList<GateResult> rows = log.ReadLatest();
+        await Task.WhenAll(results.Select(result => log.AppendAsync(result, TestContext.Current.CancellationToken)));
 
         // Assert
-        Assert.Equal(3, rows.Count);
-        Assert.Contains(again, rows);
-        Assert.Contains(other, rows);
-        Assert.Contains(otherProgramme, rows);
-        Assert.DoesNotContain(first, rows);
+        (IReadOnlyList<GateResult> rows, int skipped) = this.ReadRows();
+        Assert.Equal(0, skipped);
+        Assert.Equal(results.ToHashSet(), rows.ToHashSet());
+        Assert.Equal(20, (await File.ReadAllLinesAsync(Path.Combine(this._stateRoot, "gate", "gate-results.jsonl"), TestContext.Current.CancellationToken)).Length);
+    }
+
+    /// <summary>After a row that could not be written and one whose caller gave up, the next row is written.</summary>
+    [Fact]
+    public async Task AppendAsync_AfterFailedAndCancelledRow_WritesNextRowAsync()
+    {
+        // Arrange
+        GateResultLog log = new(new StateRootPaths(this._stateRoot));
+        GateResult result = new("item-1", GateVerdict.Pass, null, null, 3, "2026-12-15", FeedId, s_at);
+        string file = Path.Combine(this._stateRoot, "gate", "gate-results.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+
+        // Act
+        Exception? failed;
+        using (new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            failed = await Record.ExceptionAsync(() => log.AppendAsync(result, TestContext.Current.CancellationToken));
+        }
+
+        Exception? cancelled = await Record.ExceptionAsync(() => log.AppendAsync(result, new CancellationToken(canceled: true)));
+        await log.AppendAsync(result, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.IsType<IOException>(failed);
+        Assert.IsAssignableFrom<OperationCanceledException>(cancelled);
+        Assert.Equal(result, Assert.Single(this.ReadRows().Records));
     }
 
     /// <summary>
@@ -98,6 +117,10 @@ public sealed class GateResultLogTests : IDisposable
                 ("https://news.example/c", GateVerdict.Pass, "nippon-en", "2026-12-15.1"),
                 ("https://news.example/d", GateVerdict.Drop, "nippon-en", "2026-12-15.1"),
             ],
-            rig.Services.GetRequiredService<GateResultLog>().ReadLatest().Select(r => (r.ItemId, r.Verdict, r.FeedId, r.ProgrammeId)));
+            rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows.Select(r => (r.ItemId, r.Verdict, r.FeedId, r.ProgrammeId)));
     }
+
+    /// <summary>The rows of the log file and the number of its lines that do not parse.</summary>
+    private (IReadOnlyList<GateResult> Records, int Skipped) ReadRows() =>
+        JsonLines.ReadCounted<GateResult>(new StateRootPaths(this._stateRoot).GateResults, NullLogger.Instance);
 }

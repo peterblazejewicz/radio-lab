@@ -13,9 +13,9 @@ namespace LabRadio.Director.Host.Source;
 /// item that a scheduled programme played, and wire copy where the feed drops it. The others are passed on unchanged and in order.
 /// </summary>
 /// <param name="store">The item store.</param>
-/// <param name="asRun">The as-run reader (the aired set).</param>
+/// <param name="asRun">The index of the as-run log (the aired set).</param>
 /// <param name="wireCredits">The wire list.</param>
-internal sealed class ItemFilter(ItemStore store, AsRunReader asRun, WireCredits wireCredits)
+internal sealed class ItemFilter(ItemStore store, AsRunIndex asRun, WireCredits wireCredits)
 {
     /// <summary>The dash forms that end a dateline: <c>--</c>, em dash, en dash and a spaced hyphen.</summary>
     private static readonly string[] s_datelineEnds = ["--", "—", "–", " - "];

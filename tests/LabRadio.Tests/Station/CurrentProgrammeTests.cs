@@ -231,7 +231,7 @@ public sealed class CurrentProgrammeTests : IDisposable
         return new CurrentProgrammeResolver(
             this._gate,
             new RunningOrderStore(paths),
-            new AsRunReader(paths, NullLogger<AsRunReader>.Instance),
+            new AsRunIndex(paths, new FakeTimeProvider(now), NullLogger<AsRunIndex>.Instance),
             new SegmentSummaryStore(paths),
             new ProgrammeClock(TestSettings.Programme(TestSettings.Configuration(this._stateRoot, change: change))),
             new FakeTimeProvider(now));

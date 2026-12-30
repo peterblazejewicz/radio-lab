@@ -110,4 +110,7 @@ public enum SegmentReason
 
     /// <summary>The downloaded episode cannot be measured, the stored file is damaged, or the meter is not available.</summary>
     EpisodeUnreadable,
+
+    /// <summary>The programme does not have this part.</summary>
+    NotPlanned,
 }

@@ -53,7 +53,10 @@ public sealed class WallClockDeadlineScanTests
         ["src/LabRadio.Director.Host/Programme/PreparationRunner.cs"] = 1,
 
         // The window of the gate drop rates starts on the scale of the row times kept in the gate result log.
-        ["src/LabRadio.Director.Host/Station/GateDropRates.cs"] = 1,
+        ["src/LabRadio.Director.Host/Gate/GateResultIndex.cs"] = 1,
+
+        // The age at which the whole records of a programme leave the memory is on the scale of the record times kept in the as-run log.
+        ["src/LabRadio.Director.Host/Playout/AsRunIndex.cs"] = 1,
 
         // After a failed attempt the next fetch is an instant on the same scale as the next fetch time in the fetch state.
         ["src/LabRadio.Director.Host/Source/FeedSourceService.cs"] = 1,

@@ -16,11 +16,11 @@ namespace LabRadio.Director.Host.Source;
 /// <see cref="MaxItems"/>, and the Japanese headlines that fill the places left and are no story of the bulletin.
 /// </summary>
 /// <param name="store">The item store (the titles of the stories that aired).</param>
-/// <param name="asRun">The as-run reader (the played and the aired set).</param>
+/// <param name="asRun">The index of the as-run log (the played and the aired set).</param>
 /// <param name="fetchState">The fetch state of the feed hosts (the stop reason).</param>
 /// <param name="gateData">The names and numbers that find the same story.</param>
 /// <param name="feeds">The feed list.</param>
-internal sealed class StoryChoice(ItemStore store, AsRunReader asRun, FetchStateStore fetchState, GateData gateData, IOptions<FeedListSettings> feeds)
+internal sealed class StoryChoice(ItemStore store, AsRunIndex asRun, FetchStateStore fetchState, GateData gateData, IOptions<FeedListSettings> feeds)
 {
     /// <summary>The most items sent to the news executor (policy value).</summary>
     public const int MaxItems = 8;

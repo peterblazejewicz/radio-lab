@@ -47,7 +47,7 @@ internal sealed class PlayoutRig : IDisposable
         this._playout = playout;
         this._ownsStateRoot = ownsStateRoot;
         this.Paths = new StateRootPaths(stateRoot);
-        this.Reader = new AsRunReader(this.Paths, this._loggers.CreateLogger<AsRunReader>());
+        this.Reader = new AsRunIndex(this.Paths, time, this._loggers.CreateLogger<AsRunIndex>());
         NewsroomStatus newsroom = new(PersonaCards.Load(), time, this._loggers.CreateLogger<NewsroomStatus>());
         this.Newsroom = new NewsroomChanges(newsroom);
         this.Log = new AsRunLog(this.Paths, this.Reader, newsroom, time);
@@ -90,7 +90,7 @@ internal sealed class PlayoutRig : IDisposable
     /// <summary>Gets the error lines of the mute control and of its file.</summary>
     public ListLoggerProvider Errors { get; } = new(LogLevel.Error);
 
-    /// <summary>Gets the warning and error lines of the mute control, of its file, of the as-run reader and of the PipeWire player.</summary>
+    /// <summary>Gets the warning and error lines of the mute control, of its file, of the as-run index and of the PipeWire player.</summary>
     public ListLoggerProvider Warnings { get; } = new(LogLevel.Warning);
 
     /// <summary>Gets the state root folder (deleted on dispose by the rig that owns it).</summary>
@@ -102,8 +102,8 @@ internal sealed class PlayoutRig : IDisposable
     /// <summary>Gets the state-root paths.</summary>
     public StateRootPaths Paths { get; }
 
-    /// <summary>Gets the as-run reader.</summary>
-    public AsRunReader Reader { get; }
+    /// <summary>Gets the index of the as-run log.</summary>
+    public AsRunIndex Reader { get; }
 
     /// <summary>Gets the as-run log service, also for records of an earlier session.</summary>
     public AsRunLog Log { get; }

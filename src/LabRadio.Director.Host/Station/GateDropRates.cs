@@ -28,30 +28,19 @@ internal sealed record FeedDrops(string FeedId, int ItemsChecked, RuleDrops Drop
 internal sealed record GateDrops(int WindowDays, int UnparsableLines, IReadOnlyList<FeedDrops> Feeds);
 
 /// <summary>
-/// The gate drop rates: one row per programme and item (the last one) over the whole log, then the rows whose time is within the
-/// window up to now, per feed and rule.
+/// The gate drop rates: the last row of each programme and item in the window up to now, per feed and rule.
 /// </summary>
-/// <param name="log">The gate result log.</param>
-/// <param name="time">The clock.</param>
-internal sealed class GateDropRates(GateResultLog log, TimeProvider time)
+/// <param name="index">The index of the gate result log.</param>
+internal sealed class GateDropRates(GateResultIndex index)
 {
-    /// <summary>The window of the drop rates in days.</summary>
-    public const int WindowDays = 7;
-
-    private static readonly TimeSpan s_window = TimeSpan.FromDays(WindowDays);
-
-    /// <summary>Counts the rows whose time is from now minus the window to now, both included.</summary>
+    /// <summary>Counts the rows in the window.</summary>
     /// <returns>The drop rates.</returns>
     public GateDrops Read()
     {
-        // The row time is an instant kept in the log, so the window starts on the wall clock.
-        DateTimeOffset now = time.GetUtcNow();
-        DateTimeOffset start = now - s_window;
-        (IReadOnlyList<GateResult> rows, int skipped) = log.ReadLatestCounted();
+        (IReadOnlyList<GateResult> rows, int skipped) = index.Recent();
         FeedDrops[] feeds =
         [
             .. rows
-                .Where(r => r.At >= start && r.At <= now)
                 .GroupBy(r => r.FeedId, StringComparer.Ordinal)
                 .OrderBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => new FeedDrops(
@@ -65,7 +54,7 @@ internal sealed class GateDropRates(GateResultLog log, TimeProvider time)
                         Drops(g, GateRule.JapaneseText),
                         Drops(g, GateRule.Institution)))),
         ];
-        return new GateDrops(WindowDays, skipped, feeds);
+        return new GateDrops(GateResultIndex.WindowDays, skipped, feeds);
     }
 
     private static int Drops(IEnumerable<GateResult> rows, GateRule rule) => rows.Count(r => r.Verdict == GateVerdict.Drop && r.Rule == rule);

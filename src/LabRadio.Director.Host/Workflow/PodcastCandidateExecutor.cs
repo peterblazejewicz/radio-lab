@@ -46,7 +46,7 @@ internal sealed class PodcastCandidateExecutor(
     EpisodeArchive archive,
     EnclosureDownload download,
     IEpisodeMeter meter,
-    AsRunReader asRun,
+    AsRunIndex asRun,
     NewsroomStatus newsroom,
     IOptions<FeedListSettings> feeds,
     IOptions<ProgrammeSettings> programme,
@@ -120,9 +120,8 @@ internal sealed class PodcastCandidateExecutor(
         // failure. The removals and the downloads are not the work of the choice, and one that fails does not make the choice fail.
         using PersonaWork choice = newsroom.Begin(PersonaId.PodcastChoice);
         await archive.RemoveDatedAsync(cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<AsRunEntry> records = asRun.Records();
         string? unnamedFeedId = feeds.Value.UnnamedEpisodeFeedId;
-        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(records, unnamedFeedId);
+        IReadOnlyList<EpisodeAiring> airings = asRun.EpisodeAirings(unnamedFeedId);
         List<ShowEpisodes> shows = [];
         foreach (FeedDefinition show in this._shows)
         {
@@ -133,7 +132,7 @@ internal sealed class PodcastCandidateExecutor(
             window,
             shows,
             airings,
-            AsRunReader.PlayedFeedIds(records, unnamedFeedId),
+            asRun.PlayedFeedIds(unnamedFeedId),
             time.GetUtcNow(),
             this._fitAllowance,
             podcast.Value.MaxEnclosureBytes,

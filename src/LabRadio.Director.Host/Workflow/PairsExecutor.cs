@@ -22,7 +22,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// </summary>
 /// <param name="id">The executor id.</param>
 /// <param name="pool">The pair pool.</param>
-/// <param name="asRun">The as-run reader: the airing count of each pair.</param>
+/// <param name="asRun">The index of the as-run log: the airing count of each pair.</param>
 /// <param name="speech">The speech client.</param>
 /// <param name="downloader">The audio downloader.</param>
 /// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
@@ -32,7 +32,7 @@ namespace LabRadio.Director.Host.Workflow;
 internal sealed class PairsExecutor(
     string id,
     PairPool pool,
-    AsRunReader asRun,
+    AsRunIndex asRun,
     SpeechClient speech,
     AudioDownloader downloader,
     NewsroomStatus newsroom,

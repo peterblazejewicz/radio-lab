@@ -4,30 +4,26 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
-using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 
 namespace LabRadio.Director.Host.Display;
 
 /// <summary>
 /// Builds the state that the display shows: the entry on air with its content, or the next start, and the mute state. It reads the pool
-/// once per cue and the as-run log only when the log or the day changed. Its lock is taken by display requests only, so a slow read holds
-/// up no other part of the host.
+/// once per cue. Its lock is taken by display requests only, so a slow read of the pool holds up no other part of the host.
 /// </summary>
 /// <param name="playout">The playout service: the cue.</param>
 /// <param name="findPair">Reads a pair of the pool by its id; null when the pool does not give it.</param>
 /// <param name="mute">The mute control.</param>
 /// <param name="clock">The programme clock, for the slots.</param>
-/// <param name="reader">The as-run reader.</param>
-/// <param name="paths">The state-root paths, for the length of the as-run log.</param>
+/// <param name="index">The index of the as-run log.</param>
 /// <param name="time">The clock.</param>
 internal sealed class DisplayStateBuilder(
     PlayoutService playout,
     Func<string, PairRecord?> findPair,
     MuteControl mute,
     ProgrammeClock clock,
-    AsRunReader reader,
-    StateRootPaths paths,
+    AsRunIndex index,
     TimeProvider time)
 {
     /// <summary>What the credit line of a pair gets when its readings are given: the change to the licensed text.</summary>
@@ -36,8 +32,6 @@ internal sealed class DisplayStateBuilder(
     private readonly Lock _lock = new();
     private (string ProgrammeId, int EntryIndex)? _pairCue;
     private PairRecord? _pair;
-    private (DateOnly Day, long LogLength)? _nextStartKey;
-    private DateTime _nextStart;
 
     /// <summary>Builds the present state. The cue is read once, so the content is that of the cue.</summary>
     /// <returns>The state.</returns>
@@ -95,22 +89,13 @@ internal sealed class DisplayStateBuilder(
 
     /// <summary>
     /// The next scheduled start in local time: that of the local day of now until its scheduled programme has an as-run record, then that of the next
-    /// day. The log only grows, so an equal length is an equal log; the length is taken before the read, so a record written during the
-    /// read is read again.
+    /// day.
     /// </summary>
     private DateTime NextStart()
     {
         DateOnly day = clock.LocalDay(time.GetUtcNow());
-        FileInfo log = new(paths.AsRun);
-        (DateOnly, long) key = (day, log.Exists ? log.Length : 0);
-        if (this._nextStartKey != key)
-        {
-            ProgrammeDay today = clock.Day(day);
-            ProgrammeDay next = reader.RecordsOf(today.ProgrammeId).Count == 0 ? today : clock.Day(day.AddDays(1));
-            this._nextStart = clock.LocalTime(next.StartAt);
-            this._nextStartKey = key;
-        }
-
-        return this._nextStart;
+        ProgrammeDay today = clock.Day(day);
+        ProgrammeDay next = index.HasRecord(today.ProgrammeId) ? clock.Day(day.AddDays(1)) : today;
+        return clock.LocalTime(next.StartAt);
     }
 }

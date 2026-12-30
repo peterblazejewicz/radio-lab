@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Net.Http.Headers;
 using LabRadio.Contracts;
+using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
@@ -320,6 +321,71 @@ public sealed class SpeechClientTests : IAsyncLifetime
         Assert.Equal(2, this._server.Calls.Count);
     }
 
+    /// <summary>
+    /// Two clients of the host never have two calls open: the second text goes out only when the first one has ended, its retry included.
+    /// The budget of the second text starts then: after a wait as long as the whole budget (30 s) it still has a call of 20 s and a retry.
+    /// </summary>
+    [Fact]
+    public async Task SpeakAsync_TwoClientsAtOnce_SecondWaitsForItsTurnAndHasItsWholeBudgetAsync()
+    {
+        // Arrange
+        this._server.Script(SpeechStep.Hang, SpeechStep.Hang, SpeechStep.Hang, SpeechStep.Success);
+        FakeTimeProvider time = new();
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, new FakeAudioPlayer(), time, values =>
+        {
+            values[DirectorSettings.CallTimeoutKey] = "00:00:20";
+            values[DirectorSettings.CallBudgetKey] = "00:00:30";
+        });
+
+        // Act
+        Task<SpeechCallResult> first = host.Services.GetRequiredService<SpeechClient>().SpeakAsync("The first text.", TestContext.Current.CancellationToken);
+        await this._server.WaitForCallsAsync(1, TestContext.Current.CancellationToken);
+        Task<SpeechCallResult> second = host.Services.GetRequiredService<SpeechClient>().SpeakAsync("The second text.", TestContext.Current.CancellationToken);
+        time.Advance(TimeSpan.FromSeconds(20));
+        await this._server.WaitForCallsAsync(2, TestContext.Current.CancellationToken);
+        time.Advance(TimeSpan.FromSeconds(10));
+        SpeechCallResult cut = await first.ConfigureAwait(true);
+        await Task.WhenAny(this._server.WaitForCallsAsync(3, TestContext.Current.CancellationToken), second);
+        time.Advance(TimeSpan.FromSeconds(20));
+        SpeechCallResult spoken = await second.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(SpeechCallStatus.Unavailable, cut.Status);
+        Assert.Equal(SpeechCallStatus.Ok, spoken.Status);
+        Assert.Equal(["The first text.", "The first text.", "The second text.", "The second text."], this._server.Calls.Select(c => c.Text));
+    }
+
+    /// <summary>
+    /// A caller that gives up its wait frees no turn that another call has, and a call that ends with an exception gives its turn back: the
+    /// text after them goes out.
+    /// </summary>
+    [Fact]
+    public async Task SpeakAsync_CancelledWaitAndCancelledCall_GiveNextTextItsTurnAsync()
+    {
+        // Arrange
+        this._server.Script(SpeechStep.Hang, SpeechStep.Success);
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(this._server.BaseUrl, new FakeAudioPlayer());
+        using CancellationTokenSource firstCaller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using CancellationTokenSource secondCaller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        // Act
+        Task<SpeechCallResult> first = host.Services.GetRequiredService<SpeechClient>().SpeakAsync("The first text.", firstCaller.Token);
+        await this._server.WaitForCallsAsync(1, TestContext.Current.CancellationToken);
+        Task<SpeechCallResult> second = host.Services.GetRequiredService<SpeechClient>().SpeakAsync("The second text.", secondCaller.Token);
+        Task<SpeechCallResult> third = host.Services.GetRequiredService<SpeechClient>().SpeakAsync("The third text.", TestContext.Current.CancellationToken);
+        await secondCaller.CancelAsync();
+        Exception? cancelledWait = await Record.ExceptionAsync(() => second);
+        await firstCaller.CancelAsync();
+        Exception? cancelledCall = await Record.ExceptionAsync(() => first);
+        SpeechCallResult spoken = await third.ConfigureAwait(true);
+
+        // Assert
+        Assert.IsAssignableFrom<OperationCanceledException>(cancelledWait);
+        Assert.IsAssignableFrom<OperationCanceledException>(cancelledCall);
+        Assert.Equal(SpeechCallStatus.Ok, spoken.Status);
+        Assert.Equal(["The first text.", "The third text."], this._server.Calls.Select(c => c.Text));
+    }
+
     /// <summary>A cancelled caller token is not a retry case and reaches the caller.</summary>
     [Fact]
     public async Task SpeakAsync_CancelledCallerToken_ReachesCallerWithoutRetryAsync()
@@ -421,6 +487,6 @@ public sealed class SpeechClientTests : IAsyncLifetime
         }).Build();
         DirectorSettings settings = new();
         Assert.Empty(settings.Populate(configuration));
-        return new SpeechClient(http, Options.Create(settings), time, NullLogger<SpeechClient>.Instance);
+        return new SpeechClient(http, Options.Create(settings), time, new CallLocks(), NullLogger<SpeechClient>.Instance);
     }
 }

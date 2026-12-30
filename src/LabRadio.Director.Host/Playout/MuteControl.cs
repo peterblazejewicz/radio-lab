@@ -48,7 +48,7 @@ internal sealed class MuteControl
     private readonly ProgrammeGate _gate;
     private readonly IAudioPlayer _player;
     private readonly MuteStore _store;
-    private readonly AsRunReader _reader;
+    private readonly AsRunIndex _index;
     private readonly RunningOrderStore _orders;
     private readonly TimeProvider _time;
     private readonly ILogger<MuteControl> _logger;
@@ -61,16 +61,16 @@ internal sealed class MuteControl
     /// <param name="gate">The programme gate: its holder is the programme in progress.</param>
     /// <param name="player">The audio player, which runs the sink command.</param>
     /// <param name="store">The mute file.</param>
-    /// <param name="reader">The as-run reader, for the end of a programme.</param>
+    /// <param name="index">The index of the as-run log, for the end of a programme.</param>
     /// <param name="orders">The running-order store, for the end of a programme.</param>
     /// <param name="time">The clock of the change time.</param>
     /// <param name="logger">The logger.</param>
-    public MuteControl(ProgrammeGate gate, IAudioPlayer player, MuteStore store, AsRunReader reader, RunningOrderStore orders, TimeProvider time, ILogger<MuteControl> logger)
+    public MuteControl(ProgrammeGate gate, IAudioPlayer player, MuteStore store, AsRunIndex index, RunningOrderStore orders, TimeProvider time, ILogger<MuteControl> logger)
     {
         this._gate = gate;
         this._player = player;
         this._store = store;
-        this._reader = reader;
+        this._index = index;
         this._orders = orders;
         this._time = time;
         this._logger = logger;
@@ -270,7 +270,6 @@ internal sealed class MuteControl
     /// <summary>Whether a programme has ended, by its as-run records and its running order.</summary>
     private async Task<bool> HasEndedAsync(string programmeId, CancellationToken cancellationToken)
     {
-        IReadOnlyList<AsRunEntry> records = this._reader.RecordsOf(programmeId);
         RunningOrder? order = null;
         try
         {
@@ -281,7 +280,7 @@ internal sealed class MuteControl
             // Playout gives an unreadable running order a programme-level record; until then the programme has not ended.
         }
 
-        return AsRunReader.HasEnded(records, order);
+        return this._index.HasEnded(programmeId, order);
     }
 
     /// <summary>Tries the pending sink unmute and file removal again; the caller holds the lock.</summary>

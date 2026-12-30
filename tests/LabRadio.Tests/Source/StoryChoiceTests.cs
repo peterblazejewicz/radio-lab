@@ -297,7 +297,7 @@ public sealed class StoryChoiceTests : IDisposable
         StateRootPaths paths = new(this._stateRoot);
         return new StoryChoice(
             TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance),
-            new AsRunReader(paths, NullLogger<AsRunReader>.Instance),
+            new AsRunIndex(paths, new FakeTimeProvider(s_now), NullLogger<AsRunIndex>.Instance),
             new FetchStateStore(paths),
             TestGate.Data,
             this._feeds);

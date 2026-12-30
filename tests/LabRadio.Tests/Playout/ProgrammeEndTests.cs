@@ -25,7 +25,7 @@ public sealed class ProgrammeEndTests
         ];
 
         // Act
-        bool ended = AsRunReader.HasEnded(records, s_order);
+        bool ended = AsRunIndex.HasEnded(records, s_order);
 
         // Assert
         Assert.True(ended);
@@ -43,7 +43,7 @@ public sealed class ProgrammeEndTests
         AsRunEntry[] records = [.. EveryEntryPlayed().Where(r => r.EntryIndex != missing)];
 
         // Act
-        bool ended = AsRunReader.HasEnded(records, s_order);
+        bool ended = AsRunIndex.HasEnded(records, s_order);
 
         // Assert
         Assert.False(ended);
@@ -58,7 +58,7 @@ public sealed class ProgrammeEndTests
         AsRunEntry[] records = [.. played[..^1], played[^1] with { Event = AsRunEvent.Started, Outcome = null }];
 
         // Act
-        bool ended = AsRunReader.HasEnded(records, s_order);
+        bool ended = AsRunIndex.HasEnded(records, s_order);
 
         // Assert
         Assert.False(ended);
@@ -75,7 +75,7 @@ public sealed class ProgrammeEndTests
         AsRunEntry[] records = [StationRig.ProgrammeSkip(PlayoutRig.ProgrammeId, PlayoutRig.StartAt, AsRunReason.HardOut, PlayoutRig.StartAt)];
 
         // Act
-        bool ended = AsRunReader.HasEnded(records, withOrder ? s_order : null);
+        bool ended = AsRunIndex.HasEnded(records, withOrder ? s_order : null);
 
         // Assert
         Assert.True(ended);
@@ -89,7 +89,7 @@ public sealed class ProgrammeEndTests
         AsRunEntry[] records = EveryEntryPlayed();
 
         // Act
-        bool ended = AsRunReader.HasEnded(records, order: null);
+        bool ended = AsRunIndex.HasEnded(records, order: null);
 
         // Assert
         Assert.False(ended);

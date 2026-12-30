@@ -200,7 +200,7 @@ public sealed class FailureCaseTests
     private static async Task<IReadOnlyList<SegmentResult>> RunCaseAsync(ProgrammeRig rig, Action arrange, Func<Task> drive, bool speechReady = true)
     {
         Microsoft.Agents.AI.Workflows.Workflow workflow = ProgrammeWorkflow.Build(rig.Services, resumed: false);
-        AsRunReader reader = rig.Services.GetRequiredService<AsRunReader>();
+        AsRunIndex reader = rig.Services.GetRequiredService<AsRunIndex>();
         List<SegmentResult> results = [];
         for (int run = 1; run <= Runs; run++)
         {

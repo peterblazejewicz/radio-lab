@@ -50,7 +50,7 @@ public sealed class FirstBulletinEndToEndTests
             });
         StateRootPaths paths = new(host.StateRoot);
         await Eventually.HoldsAsync(() => File.Exists(paths.Items(DirectorTestHost.MainichiFeedId)));
-        AsRunReader reader = host.Services.GetRequiredService<AsRunReader>();
+        AsRunIndex reader = host.Services.GetRequiredService<AsRunIndex>();
         RunningOrderStore orders = host.Services.GetRequiredService<RunningOrderStore>();
 
         // Act
@@ -80,7 +80,7 @@ public sealed class FirstBulletinEndToEndTests
     }
 
     /// <summary>Whether the development programme's running order exists and every entry has an <c>ended</c> <c>played</c> record.</summary>
-    private static bool AllPlayed(RunningOrderStore orders, AsRunReader reader)
+    private static bool AllPlayed(RunningOrderStore orders, AsRunIndex reader)
     {
         if (!orders.ProgrammeIds().Contains("2026-12-15.1"))
         {

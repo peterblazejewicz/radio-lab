@@ -161,6 +161,9 @@ internal static class DirectorApp
         services.AddHostedService<TempFileCleanup>();
         AddFeedSource(services);
 
+        // One instance for the clients and the downloader below and the writer client, which are built for each use.
+        services.AddSingleton<CallLocks>();
+
         // The speech and download clients have no timeout of their own: each call takes its configured timeout on the time provider.
         services.AddHttpClient<SpeechClient>(SpeechClient.HttpClientName, (sp, http) =>
         {
@@ -177,6 +180,7 @@ internal static class DirectorApp
             sp.GetRequiredService<StateRootPaths>().Audio,
             sp.GetRequiredService<IOptions<DirectorSettings>>().Value.DownloadTimeout,
             sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<CallLocks>(),
             sp.GetRequiredService<ILogger<AudioDownloader>>()));
 
         if (linux)
@@ -199,7 +203,7 @@ internal static class DirectorApp
             services.AddSingleton<IAudioPlayer, NoAudioPlayer>();
         }
 
-        services.AddSingleton<AsRunReader>();
+        services.AddSingleton<AsRunIndex>();
         services.AddSingleton<AsRunLog>();
         services.AddSingleton<MuteStore>();
         services.AddSingleton<MuteControl>();
@@ -313,6 +317,7 @@ internal static class DirectorApp
     {
         AddWriterClients(services);
         services.AddSingleton<GateResultLog>();
+        services.AddSingleton<GateResultIndex>();
         services.AddSingleton<ItemStore>();
         services.AddSingleton<ItemFilter>();
         services.AddSingleton<JapaneseHeadlines>();

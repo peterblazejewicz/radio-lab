@@ -36,7 +36,7 @@ internal sealed class PlayoutService : BackgroundService
     private readonly IAudioPlayer _player;
     private readonly RunningOrderStore _store;
     private readonly AsRunLog _asRun;
-    private readonly AsRunReader _reader;
+    private readonly AsRunIndex _index;
     private readonly StateRootPaths _paths;
     private readonly DirectorSettings _director;
     private readonly PlayoutSettings _playout;
@@ -46,8 +46,6 @@ internal sealed class PlayoutService : BackgroundService
     private readonly NewsroomStatus _newsroom;
     private readonly ILogger<PlayoutService> _logger;
     private IReadOnlyList<string> _adopted = [];
-    // The records of each programme as the start read them, in file order; null when no start-up scan is open.
-    private ILookup<string, AsRunEntry>? _startUpRecords;
     // Whether the programme has begun, so that its piece of work reports a failure by itself.
     private bool _hasBegun;
     private PlayoutState _state = PlayoutState.Idle;
@@ -56,7 +54,7 @@ internal sealed class PlayoutService : BackgroundService
     /// <param name="player">The audio player.</param>
     /// <param name="store">The running-order store.</param>
     /// <param name="asRun">The as-run log service, the only writer of the as-run log.</param>
-    /// <param name="reader">The as-run reader.</param>
+    /// <param name="index">The index of the as-run log.</param>
     /// <param name="paths">The state-root paths.</param>
     /// <param name="director">The director settings: lead-in and play margin.</param>
     /// <param name="playout">The playout settings: probe interval and idle-gap limit.</param>
@@ -69,7 +67,7 @@ internal sealed class PlayoutService : BackgroundService
         IAudioPlayer player,
         RunningOrderStore store,
         AsRunLog asRun,
-        AsRunReader reader,
+        AsRunIndex index,
         StateRootPaths paths,
         IOptions<DirectorSettings> director,
         IOptions<PlayoutSettings> playout,
@@ -82,7 +80,7 @@ internal sealed class PlayoutService : BackgroundService
         this._player = player;
         this._store = store;
         this._asRun = asRun;
-        this._reader = reader;
+        this._index = index;
         this._paths = paths;
         this._director = director.Value;
         this._playout = playout.Value;
@@ -111,12 +109,12 @@ internal sealed class PlayoutService : BackgroundService
     public void Enqueue(string programmeId) => this._programmes.Writer.TryWrite(programmeId);
 
     /// <summary>
-    /// Airs one programme. One that had ended before this call, or that has a record and no readable running order, airs nothing, gets
-    /// no record and does not hold the programme gate; every other one holds it before its first record. A running order that cannot be
-    /// read gets a programme-level <c>running_order_unreadable</c>. Content that a crash cut first gets its <c>interrupted</c> record,
-    /// whatever the time, which can end the programme. Then a running order found after its hard out with no record gets a
-    /// programme-level <c>hard_out</c>, one with some records an <c>ended</c> record per entry without one; else playout waits for
-    /// <c>start_at</c> and plays the entries that have not ended, a cut phrase from its start.
+    /// Airs one programme. One that had ended before this call, whose records are too old to be kept whole, or that has a record and no
+    /// readable running order, airs nothing, gets no record and does not hold the programme gate; every other one holds it before its first
+    /// record. A running order that cannot be read gets a programme-level <c>running_order_unreadable</c>. Content that a crash cut first
+    /// gets its <c>interrupted</c> record, whatever the time, which can end the programme. Then a running order found after its hard out
+    /// with no record gets a programme-level <c>hard_out</c>, one with some records an <c>ended</c> record per entry without one; else
+    /// playout waits for <c>start_at</c> and plays the entries that have not ended, a cut phrase from its start.
     /// </summary>
     /// <param name="programmeId">The programme id.</param>
     /// <param name="stoppingToken">
@@ -145,8 +143,7 @@ internal sealed class PlayoutService : BackgroundService
 
         // A programme that had ended before this call never holds the gate, so it cannot end the mute of the programme in progress. One
         // that this call ends holds it before the first record, so that its own mute ends with the release.
-        IReadOnlyList<AsRunEntry> records = this._startUpRecords is { } startUp ? [.. startUp[programmeId]] : this._reader.RecordsOf(programmeId);
-        if (order is null ? records.Count > 0 : AsRunReader.HasEnded(records, order))
+        if (order is null ? this._index.HasRecord(programmeId) : this._index.HasEnded(programmeId, order))
         {
             return;
         }
@@ -160,9 +157,9 @@ internal sealed class PlayoutService : BackgroundService
             return;
         }
 
-        await this.EndInterruptedAsync(order, records).ConfigureAwait(false);
-        records = this._reader.RecordsOf(programmeId);
-        if (AsRunReader.HasEnded(records, order))
+        await this.EndInterruptedAsync(order, this._index.RecordsOf(programmeId)).ConfigureAwait(false);
+        IReadOnlyList<AsRunEntry> records = this._index.RecordsOf(programmeId);
+        if (AsRunIndex.HasEnded(records, order))
         {
             return;
         }
@@ -202,9 +199,9 @@ internal sealed class PlayoutService : BackgroundService
 
     /// <summary>
     /// Applies the saved mute state to the sink, then runs the start-up scan before the background air starts: it adopts each running
-    /// order whose programme is not terminal, and keeps the records of its one read of the as-run log until the scan ends. The gate starts
-    /// held, so no preparation starts before those programmes are aired or ended; with none adopted, or when the scan fails, the gate is
-    /// released here, before this call returns.
+    /// order whose programme is not terminal and has no records that are too old to be kept whole. The gate starts held, so no preparation
+    /// starts before those programmes are aired or ended; with none adopted, or when the scan fails, the gate is released here, before
+    /// this call returns.
     /// </summary>
     /// <param name="cancellationToken">The host's start token.</param>
     /// <returns>A task that completes when the background air has started.</returns>
@@ -213,9 +210,7 @@ internal sealed class PlayoutService : BackgroundService
         await this._mute.StartUpAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            ILookup<string, AsRunEntry> records = this._reader.Records().ToLookup(r => r.ProgrammeId, StringComparer.Ordinal);
-            this._adopted = [.. this._store.ProgrammeIds().Where(id => !records[id].Any(r => r.IsProgrammeLevel))];
-            this._startUpRecords = this._adopted.Count > 0 ? records : null;
+            this._adopted = [.. this._store.ProgrammeIds().Where(id => !this._index.HasEnded(id, order: null))];
         }
         finally
         {
@@ -244,8 +239,6 @@ internal sealed class PlayoutService : BackgroundService
                 }
                 finally
                 {
-                    // Before the channel is served: its programmes need a fresh read.
-                    this._startUpRecords = null;
                     await this.ReleaseGateAsync().ConfigureAwait(false);
                 }
             }

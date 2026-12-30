@@ -89,7 +89,7 @@ public sealed class M2RunningOrderTests
         Assert.Equal(
             (EntryKind.Programme, null, AsRunOutcome.Skipped, AsRunReason.RunningOrderUnreadable, PlayoutRig.StartAt),
             (record.Kind, record.EntryIndex, record.Outcome, record.Reason, record.ScheduledAt));
-        Assert.Contains(ProgrammeId, rig.Reader.TerminalProgrammes());
+        Assert.Contains(ProgrammeId, rig.Reader.TerminalProgrammes().Keys);
     }
 
     private static async Task WriteAsync(PlayoutRig rig, string json)

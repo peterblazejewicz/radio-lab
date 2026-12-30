@@ -100,12 +100,12 @@ public sealed class SpeechReadinessTests
             Assert.NotNull(order);
             Assert.Equal([ident, new string('a', 64), new string('b', 64), new string('c', 64), signOff], order.Entries.Select(e => e.AudioKey));
             Assert.Equal(StateSeed.StoredDateLine, order.Entries[1].DisplayText);
-            Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+            Assert.Empty(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
         }
         else
         {
             Assert.Null(order);
-            AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+            AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
             Assert.Equal(AsRunReason.ContentOmitted, record.Reason);
         }
     }
