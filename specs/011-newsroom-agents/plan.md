@@ -36,7 +36,7 @@ for the page.
 client in a log, trace or file; no timer and no hosted service in the shared part; `dotnet test` with no board, audio device
 or live model; no real-time limit decides a test.
 
-**Scale/Scope**: 15 personas, 20 skills, 8 streams, about 400 changes for a programme (estimated); 3 sessions, range 2–4.
+**Scale/Scope**: 15 personas, 20 skills, 8 streams, usually about 400 changes for a programme (estimated); 3 sessions, range 2–4.
 
 No open clarification. Settled by the test of R7: the three AG-UI points in the assumptions of the specification.
 

@@ -10,7 +10,10 @@ namespace LabRadio.Tests.Gate;
 /// <summary>Tests for the numbers rule of the restatement gate.</summary>
 public sealed class NumberRuleTests
 {
-    /// <summary>Every number value of the output must be a source value of the same kind; one pass and one drop per form.</summary>
+    /// <summary>
+    /// Every number value of the output must be a source value of the same kind; one pass and one drop per form. Some numbers in words are not
+    /// read, so they pass.
+    /// </summary>
     /// <param name="text">The brief text.</param>
     /// <param name="title">The source title.</param>
     /// <param name="verdict">The expected verdict.</param>
@@ -31,6 +34,10 @@ public sealed class NumberRuleTests
     [InlineData("The shops close at 7 p.m. today.", "Shops close at 18:00 today", GateVerdict.Drop, "7 p.m.")]
     [InlineData("The shops close at 6 p.m. today.", "Shops close after 6 hours", GateVerdict.Drop, "6 p.m.")]
     [InlineData("One of the old bridges was rebuilt.", "Old bridge rebuilt", GateVerdict.Pass, null)]
+    [InlineData("In all, one third of the boats sailed out.", "Boats sail out", GateVerdict.Pass, null)]
+    [InlineData("In all, a quarter of the boats sailed out.", "Boats sail out", GateVerdict.Pass, null)]
+    [InlineData("In all, half of the boats sailed out.", "Boats sail out", GateVerdict.Pass, null)]
+    [InlineData("In all, thousands of boats sailed out.", "Boats sail out", GateVerdict.Pass, null)]
     [InlineData("The bridge closed for one month.", "Bridge closes for repairs", GateVerdict.Drop, "one")]
     [InlineData("It is the first snow of the year.", "Snow falls in the hills", GateVerdict.Drop, "first")]
     [InlineData("It is the first snow in 1 town.", "Snow falls in 1 town", GateVerdict.Pass, null)]

@@ -41,7 +41,7 @@
       "enforced": true
     },
     {
-      "text": "Leaves out a Japanese headline that shares a number or a known name with an English story of the bulletin.",
+      "text": "Leaves out a Japanese headline that shares a number or a known name with an English story of the bulletin. The check does not read every number in words: it does not count, for example, 'one' alone, as in 'One library reopens'.",
       "mark": "project",
       "source": null,
       "enforced": true

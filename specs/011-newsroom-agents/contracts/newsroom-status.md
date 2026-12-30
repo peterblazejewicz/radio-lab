@@ -77,6 +77,8 @@ own limit for slow readers, after about 5 minutes (Internal lab measurement).
 - Per persona: name, state as a word, start time in the local time of the programme (`LabRadio:Programme:TimeZone`), count.
   Opened: responsibility, kind, skills, limits, each limit with its mark, its source and, when no code enforces it, that
   statement.
+- After the personas, "Notes on the cards" explains the marks, the kinds, the short names of the sources, which the cards cite,
+  and the count.
 - Connection lost: when the stream ends, or after 30 s without an event. The page says so, marks the states as old and tries
   again every 5 s. A 401 leads to `/page/sign-in` (`LanPageRoutes.SignInRoute`).
 - `GET /page` (`LanPageRoutes.PageRoute`) has a link to it.

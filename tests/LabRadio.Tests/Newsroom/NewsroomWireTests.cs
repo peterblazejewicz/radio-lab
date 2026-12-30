@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Net;
+using System.Text;
 using System.Text.Json.Nodes;
 using AGUI.Abstractions;
 using LabRadio.Director.Host.Newsroom;
@@ -134,13 +135,16 @@ public sealed class NewsroomWireTests
         Assert.Equal(["POST"], response.Content.Headers.Allow);
     }
 
-    /// <summary>A POST with another content type than JSON gets 415.</summary>
-    [Fact]
-    public async Task Stream_AnotherContentType_Gives415Async()
+    /// <summary>A POST with another content type than JSON gets 415, also one that is written in JSON but is no application type.</summary>
+    /// <param name="contentType">The content type.</param>
+    [Theory]
+    [InlineData("text/plain")]
+    [InlineData("model/gltf+json")]
+    public async Task Stream_AnotherContentType_Gives415Async(string contentType)
     {
         // Arrange
         using DirectorTestHost host = await LanPageRig.StartAsync();
-        using HttpRequestMessage request = new(HttpMethod.Post, StreamRoute) { Content = new StringContent("{}") };
+        using HttpRequestMessage request = new(HttpMethod.Post, StreamRoute) { Content = new StringContent("{}", Encoding.UTF8, contentType) };
         request.Headers.Add("Cookie", await LanPageRig.CookieAsync(host));
 
         // Act

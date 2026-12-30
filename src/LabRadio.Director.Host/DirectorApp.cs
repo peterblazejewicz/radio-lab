@@ -221,13 +221,16 @@ internal static class DirectorApp
         return builder;
     }
 
-    /// <summary>Adds the page headers, authentication, the bounds of the display routes and the newsroom streams, the control and MCP routes under the control token, the LAN page routes and the newsroom stream.</summary>
+    /// <summary>Adds the page headers, the routing, authentication, the bounds of the display routes and the newsroom streams, the control and MCP routes under the control token, the LAN page routes and the newsroom stream.</summary>
     /// <param name="app">The application.</param>
     /// <returns>The application.</returns>
     public static WebApplication MapDirector(this WebApplication app)
     {
         app.UseLanPageHeaders();
         app.UseNewsroomRedaction();
+
+        // Without this call the routing comes first, and its lines have the trace ids of the client.
+        app.UseRouting();
         app.UseAuthentication();
         app.UseAuthorization();
 

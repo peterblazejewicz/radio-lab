@@ -100,7 +100,7 @@ Points in the code that decide a detail:
 - **State events** (measured): only a `StateSnapshotEvent` as the raw representation of the `ChatResponseUpdate` **inside**
   the `AgentResponseUpdate` is sent. Set on the outer update, or as `DataContent` without a mapping, the event is dropped
   with no error. A contract test on the wire is therefore the first test.
-- **Snapshots, no deltas**: a full state is 1.7 KB (measured), a programme makes about 400 changes (estimated), so about 0.7
+- **Snapshots, no deltas**: a full state is 1.7 KB (measured), a programme usually makes about 400 changes (estimated), so about 0.7
   MB for a programme on the LAN. A client then needs no patch code, and each event is complete. Alternative: `STATE_DELTA`,
   which the protocol advises for small changes of a large state; this one is small.
 - **Order**: subscribe and publish share one lock, so a stream starts exactly between two changes. Three clients, 1,000
@@ -112,7 +112,9 @@ Points in the code that decide a detail:
   nothing (23 s, measured). Therefore the overflow aborts the connection (`HttpContext.Abort`), outside the caller of the
   status. The place was free at once, and the other client got every change (measured). The abort is taken back when the run
   ends, so that it cannot meet a later request of the same connection.
-- **1,024 waiting changes**: more than one whole programme makes, so the speed of a machine never cuts a client that reads.
+- **1,024 waiting changes**: more than a programme usually makes. A preparation can make more, because an episode whose path
+  `robots.txt` disallows gives two changes and is not counted as a download: 2,002 with 1,000 such episodes. In that measurement a client that read got
+  all of them, because the file work between the changes gives it time.
 - **Stop of the director**: an open stream holds the stop until its time limit (6 s of 6 s in the test) unless it watches
   `ApplicationStopping`, and a blocked one also then (measured). So the stop cuts every stream at once. Alternative: a clean
   `RUN_FINISHED` first, then the cut after a wait (one more timer for an end that the page treats the same).
@@ -132,10 +134,10 @@ Points in the code that decide a detail:
 | a body that does not parse | 400, empty; in the environment `Development` its text comes back and is logged | `RouteHandlerOptions.ThrowOnBadRequest` false in every environment |
 | an unknown role in a message | in a Debug line of `Microsoft.AspNetCore.Http` | that category logs from Warning on; the rule replaces the one for `Microsoft.AspNetCore.Http.Result`, which it covers as a prefix |
 | the query | in the request lines of the hosting diagnostics | filtered already |
-| the headers `traceparent` and `tracestate` | on the request span, which the director exports | the request span of this route is not exported: its `Recorded` flag is removed, as in `DisplayRoutes.GetState`, but before the authentication, so that a refused request leaves no span either |
+| the headers `traceparent` and `tracestate` | on the request span, which the director exports | the request span of this route is not exported: its `Recorded` flag is removed, as in `DisplayRoutes.GetState`, but before the authentication, so that a refused request leaves no span either. The trace id and the parent id of `traceparent` were also on each exported log line of the request (measured), so its lines get the ids of a new trace, which is not exported; the routing comes after this, because it logs too. Left: in the environment `Development` the exception page of the framework comes first, so the line of a fault that leaves the route could still have them (read, not measured) |
 | run and thread id in the span of the package | only when its source is subscribed | it is not |
 | a message or tool that the package cannot convert | an exception that holds the text of the client | the route keeps only thread and run id, before the package converts the request |
-| an unknown `charset` of the content type | the framework fails with an exception that holds it | for a JSON content type the route sets `application/json`, before the authentication |
+| an unknown `charset` of the content type | the framework fails with an exception that holds it | the route drops the parameters of the content type, before the routing; the type stays, because the routing refuses a wrong one |
 
 The agent logs its own failures by type, because the package sends `RUN_ERROR` and logs nothing (measured).
 

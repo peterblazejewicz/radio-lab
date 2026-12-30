@@ -97,7 +97,7 @@ public sealed class TranslationGateTests
         AssertDropped(text, check, GateRule.Number, token);
     }
 
-    /// <summary>A number of the headline passes in any form; one that the text leaves out, or a bare "one", fails nothing.</summary>
+    /// <summary>A number of the headline passes in any form; one that the text leaves out, a bare "one", or a fraction that is not read, fails nothing.</summary>
     /// <param name="headline">The headline.</param>
     /// <param name="translation">Both translations.</param>
     [Theory]
@@ -108,6 +108,8 @@ public sealed class TranslationGateTests
     [InlineData("図書館が初の休館", "The library closes for the first time.")]
     [InlineData(Headline, "The library lent books.")]
     [InlineData(Headline, "One of the libraries lent 340 books.")]
+    [InlineData(Headline, "The library lent one third of its books.")]
+    [InlineData(Headline, "The library lent a quarter of its books.")]
     public void Choose_NumbersOfHeadline_Passes(string headline, string translation)
     {
         // Arrange & Act

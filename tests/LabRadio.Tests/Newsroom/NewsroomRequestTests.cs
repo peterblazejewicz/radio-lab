@@ -177,14 +177,16 @@ public sealed class NewsroomRequestTests : IDisposable
 
     /// <summary>
     /// Accepted and refused requests with a marked text in the body, the query, the headers of the trace and the content type: no text of a
-    /// client and no token is in a log line, its attributes or its scopes, also with the lines of the framework from Debug on, in an exported
-    /// span or in a file. No request for the stream has an exported span; one for another route has, with the text of its trace header.
+    /// client, no id of its trace and no token is in a log line, its attributes or its scopes, also with the lines of the framework from Debug
+    /// on, in an exported span or in a file. No request for the stream has an exported span, and its lines have the ids of a trace that is not
+    /// recorded; one for another route has a span, with the text of its trace header.
     /// </summary>
     [Fact]
     public async Task Search_AcceptedAndRefusedRequests_FindsNoTokenAndNoTextOfAClientAsync()
     {
         // Arrange
         ActivityTraceId trace = ActivityTraceId.CreateRandom();
+        ActivitySpanId clientSpan = ActivitySpanId.CreateRandom();
         ActivityTraceId otherTrace = ActivityTraceId.CreateRandom();
         List<LogRecord> logs = [];
         SpanRecorder spans = new();
@@ -224,7 +226,7 @@ public sealed class NewsroomRequestTests : IDisposable
         List<int> statuses = [];
         foreach (HttpRequestMessage request in requests)
         {
-            AddTrace(request, trace);
+            AddTrace(request, trace, clientSpan);
             request.RequestUri = new Uri($"{StreamRoute}?{Mark}={Mark}&token={DirectorTestHost.ReadOnlyToken}", UriKind.Relative);
             using NewsroomStream stream = await NewsroomStream.SendAsync(host.Client, request);
             statuses.Add((int)stream.Response.StatusCode);
@@ -232,7 +234,7 @@ public sealed class NewsroomRequestTests : IDisposable
 
         (await NewsroomStream.SendAsync(host.Client, brokenTrace)).Dispose();
         using HttpRequestMessage otherRoute = new(HttpMethod.Get, LanPageRig.SignInRoute);
-        AddTrace(otherRoute, otherTrace);
+        AddTrace(otherRoute, otherTrace, ActivitySpanId.CreateRandom());
         (await host.Client.SendAsync(otherRoute, TestContext.Current.CancellationToken)).Dispose();
         await Eventually.HoldsAsync(() => RequestSpans(spans, trace).Length == requests.Length && RequestSpans(spans, otherTrace).Length == 1);
         await host.StopAsync();
@@ -253,8 +255,12 @@ public sealed class NewsroomRequestTests : IDisposable
         string[] marked =
         [
             Mark, WrongToken, HostTestConfig.ControlToken, DirectorTestHost.LanPageToken, DirectorTestHost.ReadOnlyToken,
-            cookie[(cookie.IndexOf('=', StringComparison.Ordinal) + 1)..],
+            cookie[(cookie.IndexOf('=', StringComparison.Ordinal) + 1)..], trace.ToHexString(), clientSpan.ToHexString(),
         ];
+        Assert.DoesNotContain(logs, line => line.TraceId == trace);
+        Assert.All(
+            logs.Where(line => LogScopes.AttributesOf(line).Contains(new KeyValuePair<string, object?>("RequestPath", StreamRoute))),
+            line => Assert.True(line.TraceId != default && !line.TraceFlags.HasFlag(ActivityTraceFlags.Recorded)));
         Assert.DoesNotContain(lines.Concat(files), text => marked.Any(mark => text.Contains(mark, StringComparison.OrdinalIgnoreCase)));
     }
 
@@ -322,9 +328,9 @@ public sealed class NewsroomRequestTests : IDisposable
     }
 
     /// <summary>Puts a request into a trace of the test, with a marked text in each other header that tells of a trace.</summary>
-    private static void AddTrace(HttpRequestMessage request, ActivityTraceId trace)
+    private static void AddTrace(HttpRequestMessage request, ActivityTraceId trace, ActivitySpanId span)
     {
-        request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
+        request.Headers.Add("traceparent", $"00-{trace}-{span}-01");
         request.Headers.Add("tracestate", "vendor=" + Mark);
         request.Headers.Add("baggage", "key=" + Mark);
         request.Headers.Add("Request-Id", Mark);

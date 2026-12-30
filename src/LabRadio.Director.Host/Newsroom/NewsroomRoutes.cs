@@ -45,8 +45,8 @@ internal static class NewsroomRoutes
     private const int MaxBodyBytes = 16384;
 
     /// <summary>
-    /// Keeps the text that a client may put in the headers of a request for the stream out of the spans and the logs. It comes before the
-    /// authentication, so it covers a refused request too.
+    /// Keeps what a client may put in the headers of a request for the stream out of the spans and the logs. It comes before the routing and
+    /// the authentication, so it covers their log lines and a refused request too.
     /// </summary>
     /// <param name="app">The application.</param>
     public static void UseNewsroomRedaction(this WebApplication app) =>
@@ -57,10 +57,15 @@ internal static class NewsroomRoutes
                 // The span holds the trace headers of the client, so it is not exported.
                 Activity.Current?.ActivityTraceFlags &= ~ActivityTraceFlags.Recorded;
 
-                // JSON has no charset parameter, and the framework fails on an unknown one with an exception that holds it.
-                if (context.Request.HasJsonContentType())
+                // Each log line has the ids of the current activity: from here on those of a new trace, which is not exported either.
+                Activity.Current = null;
+                context.Response.RegisterForDispose(new Activity(StreamRoute).Start());
+
+                // JSON has no charset parameter, and the framework fails on an unknown one with an exception that holds it. The type stays as it
+                // is, because the routing refuses a wrong one.
+                if (context.Request.GetTypedHeaders().ContentType is { } contentType)
                 {
-                    context.Request.ContentType = MediaTypeNames.Application.Json;
+                    context.Request.ContentType = contentType.MediaType.Value;
                 }
             }
 

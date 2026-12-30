@@ -89,7 +89,7 @@ piece makes this reset.
 | `pronunciation` | one `speak` call with its retry | a call that gave a recording | the reply says that a word has no phonemes (`SpeechErrorCode.NoPhonemes`) | any other failed or cut call: undo. The call gave a recording, but its transfer fails: +1 stays |
 | `recordings` | the choice of the pairs; the check of the stored files; one download; its measuring; one removal | pairs chosen; +1 for an episode that is stored now, or taken from the archive | pool or files unreadable, stored file damaged, download failed or refused, no download in a preparation because the library that measures an episode is missing (one report for all episodes), episode unreadable, removal failed | no pool or no pair for the level: +0. A feed read changed the address first: undo |
 | `voice` | one `speak` call with its retry and the transfer of its audio | a recording received | no recording, for any reason but a word without phonemes; the speech host was not ready at the start of the preparation | a word without phonemes: undo |
-| `playout` | one programme, from its start time to its last entry | +1 for each entry played | an entry that did not play, the audio sink lost, running order unreadable, exception | an entry left out because of the hard out (`AsRunReason.HardOut`), also those after an ident that was left out for it (`AsRunReason.IdentUnavailable`). A programme whose time had passed at a restart: no piece |
+| `playout` | one programme, from its start time to its last entry | +1 for each entry played | an entry that did not play, the audio sink lost, running order unreadable, exception | an entry left out because of the hard out (`AsRunReason.HardOut`), also those after an ident that was left out for it (`AsRunReason.IdentUnavailable`). A programme whose time had passed at a restart: no piece. A running order whose content is not valid, of a programme that has records already: no piece |
 | `as_run_record` | one record | +1 | not written | – |
 | `japanese_headlines` | the read in the selection step | headlines passed on | exception | the first news feed was not chosen: no piece |
 | `translation` | one `translate` call with its retry, in either host | a text that is not blank | no text | – |
@@ -126,7 +126,7 @@ A fault inside the status is caught there and logged once by its type; the work 
 
 | Field | Rules |
 |---|---|
-| waiting changes | at most 1,024. A whole programme makes about 400 (estimated from the table above), so only a client that does not read reaches it; then the stream ends |
+| waiting changes | at most 1,024. A programme usually makes about 400 changes (estimated from the table above), but an episode whose path `robots.txt` disallows gives two and is not counted as a download, so a preparation can make more than 1,024: 2,002 with 1,000 such episodes (measured; a client that read got all of them). A client that does not read reaches the limit, and its stream ends |
 | repeat | 10 s without an event, measured on the monotonic clock: a waiting change is sent; when none waits, the present states, which are those of the last event |
 | end | the client leaves, it falls behind, or the director stops |
 

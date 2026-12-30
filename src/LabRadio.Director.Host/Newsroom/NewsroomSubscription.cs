@@ -13,7 +13,10 @@ namespace LabRadio.Director.Host.Newsroom;
 /// <param name="status">The status, which publishes to this subscriber inside its lock.</param>
 internal sealed class NewsroomSubscription(NewsroomStatus status) : IDisposable
 {
-    /// <summary>The most states that wait. A whole programme makes fewer changes, so only a client that does not read gets here.</summary>
+    /// <summary>
+    /// The most states that wait. A preparation can make more changes, two for each episode whose path robots.txt disallows, but its file work
+    /// between them gives a client that reads the time to take them.
+    /// </summary>
     private const int MaxWaiting = 1024;
 
     private readonly Channel<ImmutableArray<PersonaState>> _changes = Channel.CreateBounded<ImmutableArray<PersonaState>>(MaxWaiting);

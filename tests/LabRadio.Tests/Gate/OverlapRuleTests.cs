@@ -65,6 +65,27 @@ public sealed class OverlapRuleTests
         Assert.Equal(8, check.OverlapScore);
     }
 
+    /// <summary>
+    /// A capitalised word that is no common word counts as a name, also when only the title has it so: the copy of a title in sentence case
+    /// drops, that of one in title case passes.
+    /// </summary>
+    /// <param name="title">The title.</param>
+    /// <param name="text">The same words as the text.</param>
+    /// <param name="verdict">The expected verdict.</param>
+    /// <param name="score">The expected number of shared words.</param>
+    [Theory]
+    [InlineData("Town will cut bus fares for older riders from spring", "Town will cut bus fares for older riders from spring", GateVerdict.Drop, 9)]
+    [InlineData("Town Will Cut Bus Fares For Older Riders From Spring", "Town Will Cut Bus Fares For Older Riders From Spring", GateVerdict.Pass, 3)]
+    [InlineData("Town Will Cut Bus Fares For Older Riders From Spring", "Town will cut bus fares for older riders from spring", GateVerdict.Pass, 3)]
+    public void Check_CopiedTitle_DropsInSentenceCaseOnly(string title, string text, GateVerdict verdict, int score)
+    {
+        // Arrange & Act
+        GateCheck check = TestGate.Check(text, title);
+
+        // Assert
+        Assert.Equal((verdict, score), (check.Verdict, check.OverlapScore));
+    }
+
     /// <summary>The run limit is the policy constant 8.</summary>
     [Fact]
     public void RunLimit_Pinned_IsEightWords()
