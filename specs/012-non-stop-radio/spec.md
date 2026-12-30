@@ -17,7 +17,7 @@ out and as-run) and K6 (as-run join) keep passing.
 "M11 parts", section 9.2 (M11 checks), section 12 "M11 specification topics"; carried topics: section 6 of
 docs/experiments/2026-12-30-m10-exit.md branch: feat/m11"
 
-Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio") 4.1.1, §3.2 ("Podcasts", "Fetch
+Source of the decisions: [docs/ideas/lab-radio.md](../../docs/ideas/lab-radio.md) ("lab-radio") 4.2.0, §3.2 ("Podcasts", "Fetch
 etiquette"), §3.5 ("Clocks", "As-run log", "Mute", "LAN trust rule"), §3.7, §3.8, §8 (M11 row and parts), §9.2 and §12 ("M11
 specification topics"). Personas: the [grounding](../../docs/grounding/1940s-radio-newsroom.md) 2.0.2 and the
 [role map](../../docs/grounding/radio-lab-role-mapping.md) 3.1.0. Carried topics: the
@@ -47,6 +47,28 @@ the bug extension.
   fits, and the repeat block airs the episode whole.
 - Q: What fills the time that is left after the planned content of a block? → A: First a stored episode that has aired, the one
   heard longest ago first; if none fits, a new episode, then a story, then sentence pairs.
+
+### Session 2026-12-30 (analysis)
+
+- Q: Which persona leaves out the news items that a check dropped? → A: The Duty Editor, as decided on 2026-12-29. What
+  another block holds is left out by the Copytaster, beside what has aired.
+- Q: What does a call to the writer or the translator do while the other preparation has one open? → A: It waits for its turn
+  in the director, as a call to the speech host does, and its time limits start then.
+- Q: What follows when the first count of the stock is below 21 hours? → A: The M10 build on the board gets its highest number
+  of downloads a day, 10, and a target of at least 21 hours. The build of Story 1 does not wait for it.
+- Q: Who sets the mute in the builds before the audio output agent? → A: The director. "From M11" in the constitution means
+  from the build that brings the agent; its text is corrected with the other documents (FR-052).
+- Q: Which silences have no broadcast to belong to? → A: With an empty timetable there are no records outside a development
+  run, and the wait before the first entry of a development run gives none. A director that was off for several days gives one
+  for each broadcast day.
+- Q: What do page and display say when the broadcast is paused and the timetable is empty? → A: That it is paused, because a
+  new timetable would not start by itself.
+- Q: What counts when the terms forbid the stories? → A: The cases without a story: 11 of the 14 of SC-010.
+- Q: Does the ident air in a block that has no content and no fill? → A: No, the block stays silent. The last block of the day
+  airs ident and sign-off.
+- Q: What does a change of the timetable do to blocks that are prepared already? → A: The new timetable holds from the
+  restart. A running order that is written airs up to the new end of its block; an unfinished preparation of a block that
+  changed starts again.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -196,8 +218,9 @@ not read yet.
   for it is filled (FR-010).
 - The last block of the day fails: fill and the sign-off still air (FR-018), the sign-off only when the ident of that block has
   played.
-- The ident cannot be played: human recordings air without links, and the ident is tried again after each one; once it has played,
-  the news and the links air too (FR-021).
+- The ident cannot be played, or its recording is not there: human recordings air without links, and the ident is tried again
+  after each one; once it has played, the news and the links air too (FR-021).
+- The timetable is changed while a block is prepared or has its running order: the new one holds after the restart (FR-012).
 - The speech host is down: links are left out, pairs air in Japanese only, and the stored ident opens the block (FR-018, FR-021).
 - A download of the stock hangs: no entry and no preparation waits for it (FR-025).
 - Every story of the feeds has aired or was dropped: NHK takes the place, else there is no news (FR-030).
@@ -249,17 +272,22 @@ Runs, records and recovery (User Story 1):
   records. The host MUST start the runs, each on a new instance of the workflow; no run contains the run of another block.
 - **FR-010**: The preparation of a block MUST start at its planned start minus the preparation lead, also while another block
   plays and while another preparation runs. Two preparations MUST be able to run at once, each with its own state; a third one
-  that is due MUST wait. Their calls to the speech host stay one at a time (lab-radio §3.5 "Service lifecycle"). The start limit,
-  the time limit and the rule on a start that comes too late (`missed_slot`) of lab-radio §3.5 "Clocks" MUST hold for each block.
-  A preparation that fails MUST NOT touch the block on air or the other preparation.
-- **FR-011**: News items, pairs and episodes that a running preparation has chosen, or that the running order of a block that has
-  not ended names, MUST be reserved: no other block chooses them, and for the turn of the shows and the rotation of the pairs they
-  count as aired. Two preparations that run at once MUST NOT get the same one. The planned repeat of FR-004 is the one exception.
-  What a block did not air MUST be free again when it ends.
-- **FR-012**: After a restart the director MUST go on with the block of the present time by the rules of M5 (a cut phrase plays
-  again; cut content does not, and the rest of a cut episode is lost), MUST resume each unfinished preparation whose block has not
-  passed (while the broadcast is paused, only after it is resumed, FR-054), and MUST close every block that passed meanwhile with
-  records that give the reason; of an earlier broadcast day only those that have a running order.
+  that is due MUST wait. Their calls to the speech host stay one at a time (lab-radio §3.5 "Service lifecycle"), and so do
+  those to the writer host and to the translator, for each host by itself; the time limits of a call start with its turn. The
+  start limit, the time limit and the rule on a start that comes too late (`missed_slot`) of lab-radio §3.5 "Clocks" MUST hold
+  for each block. A preparation that fails MUST NOT touch the block on air or the other preparation.
+- **FR-011**: News items, pairs and episodes that a running preparation has chosen, or that the running order of a block that
+  has not ended names, MUST be reserved: no other block chooses them, and for the turn of the shows and the rotation of the
+  pairs they count as aired. Two preparations that run at once MUST NOT get the same one. The planned repeat of FR-004 is the
+  one exception. What a block did not air MUST be free again when it ends, an episode whose repeat is still to come as far as
+  FR-005 allows.
+- **FR-012**: After a restart the director MUST go on with the block of the present time by the rules of M5 (a cut phrase
+  plays again; cut content does not, and the rest of a cut episode is lost), MUST resume each unfinished preparation whose
+  block has not passed (while the broadcast is paused, only after it is resumed, FR-054), and MUST close every block that
+  passed meanwhile with records that give the reason; of an earlier broadcast day only those that have a running order. When
+  the timetable was changed, the new one MUST hold: a written running order airs up to the new end of its block, one of a
+  block that is gone is closed like that of a block that passed, and an unfinished preparation of a block that is gone or
+  changed is dropped; a changed one is prepared again.
 - **FR-013**: The checkpoints of a block MUST be removed when its running order is written or the block ends. Its running order
   and its other files MUST be kept for 7 days, and longer while it is unfinished. Generated speech MUST be removed when it was not
   used for 30 days and no kept running order, last good bulletin or fixed phrase needs it; the director and the speech host each
@@ -289,10 +317,11 @@ Continuous playout and fill (User Story 2):
 - **FR-017**: Blocks MUST follow each other with no lead-in and, unless an entry failed just before, no probe. A block that is
   ready MUST start when the piece on air has ended and no fill fits before its planned start, at most 60 seconds before that time.
   A late block MUST start after the piece that is on air when it gets ready, with the units that still fit.
-- **FR-018**: The ident MUST open each block, because it says that the voice is synthetic: also one that holds only fill, and a
-  late one again after the fill that bridged it. The sign-off MUST be the last entry of the broadcast day or of a development run
-  and air nowhere else; it MUST end at most 60 seconds before the end of the window, also when the last block failed. While the
-  ident of its block has not played, it is left out, with a reason (FR-021).
+- **FR-018**: The ident MUST open each block, because it says that the voice is synthetic: also one that holds only fill, and
+  a late one again after the fill that bridged it. A block with no content and no fill MUST stay silent, without the ident;
+  only the last one then airs ident and sign-off. The sign-off MUST be the last entry of the broadcast day or of a development
+  run and air nowhere else; it MUST end at most 60 seconds before the end of the window, also when the last block failed.
+  While the ident of its block has not played, it is left out, with a reason (FR-021).
 - **FR-019**: The preparation MUST add planned fill to the running order until no piece of fill fits before the end of the block.
   During the broadcast one component, that of the Programme announcer, MUST fill every other gap: after a skipped or failed entry,
   in the time of a late or failed block, after a restart and when the sink is back.
@@ -302,17 +331,21 @@ Continuous playout and fill (User Story 2):
   stories of at most 5 minutes MUST come first, so that it can start soon. A file that is missing or damaged is passed over.
 - **FR-021**: Fill MUST send no request to a host outside the lab. It MUST count as aired, and its records MUST say that it is
   fill. It MUST have the links and credits of planned content; a link that cannot be spoken is left out. While the ident of a
-  block has not played, no synthetic voice MUST air in it: only episodes, stories and the Japanese recordings of pairs, without
-  links. The ident MUST be tried again after each of them. Once it has played, the news of the block comes next, then the rest, as
-  far as the units still fit; what the missing ident kept off the air gets the reason `ident_unavailable`.
-- **FR-022**: Silence MUST be the outcome only when no fill fits, the sink is gone, the broadcast is paused or the director does
-  not run. Every silence of more than 10 seconds inside the window MUST give one record with its start, its length and its reason.
-  No other gap between two entries MUST be longer than 10 seconds.
+  block has not played, also because its recording is not there, no synthetic voice MUST air in it: only episodes, stories and
+  the Japanese recordings of pairs, without links. The ident MUST be tried again after each of them. Once it has played, the
+  news of the block comes next, then the rest, as far as the units still fit; what the missing ident kept off the air gets the
+  reason `ident_unavailable`.
+- **FR-022**: Silence MUST be the outcome only when no fill fits, the sink is gone, the broadcast is paused or the director
+  does not run. Every silence of more than 10 seconds inside the window MUST give one record with its start, its length and
+  its reason. No other gap between two entries MUST be longer than 10 seconds. A silence over several broadcast days MUST give
+  one record for each, inside its window. With an empty timetable only a development run has such records. The wait before the
+  first entry of a development run MUST give none of its own; during a pause it is part of that silence.
 - **FR-023**: When the sink is gone, playout MUST probe it at the configured interval until the end of the window, not only while
   the present block has units that fit. When it is back, playout MUST go on with the units that still fit, then fill, and the next
   block MUST start on time.
-- **FR-024**: The director MUST read the as-run log and the log of the check results whole at most once after each start. Every
-  later read MUST cover only what was added since, whatever the age of the logs.
+- **FR-024**: The director MUST read the as-run log and the log of the check results whole at most once after each start.
+  Every later read MUST cover only what was added since, whatever the age of the logs. The tool `history` still reads the file
+  for each call, until FR-037 ends it.
 - **FR-025**: The stock MUST be filled during the broadcast too, one download at a time, between the preparations: none while a
   preparation runs, and none that could still run when the next one starts. It MUST NOT delay an entry or a preparation. It MUST
   serve the lasting shows of the timetable, first the one whose stored new episodes last for the fewest of its coming blocks. The
@@ -342,9 +375,10 @@ News through the day (User Story 3):
 Station surfaces (User Story 4):
 
 - **FR-033**: The LAN page MUST show the block on air as it shows a programme today, fill included, and the list of the day's
-  blocks: planned start in local time, parts and show titles, and one state each (planned, in preparation, ready, on air, ended,
-  filled). Episodes and stories stay on the room speaker only. Before the first block and after the last one the page MUST show
-  the next start; with an empty timetable, that no broadcast is planned. While the broadcast is paused, it MUST say so.
+  blocks: planned start in local time, parts and show titles, and one state each (planned, in preparation, ready, on air,
+  ended, filled). Episodes and stories stay on the room speaker only. Before the first block and after the last one the page
+  MUST show the next start; with an empty timetable, that no broadcast is planned. While the broadcast is paused, it MUST say
+  so, also with an empty timetable.
 - **FR-034**: The display MUST show the entry on air through every block, fill included, and when idle the planned start of the
   next block, or that the broadcast is paused. The mark "Repeat" of M9 holds for repeat blocks and fill.
 - **FR-035**: The newsroom status MUST hold 16 personas and, besides the fields of M10 FR-016 (content of the status), the block
@@ -381,10 +415,10 @@ Station surfaces (User Story 4):
   token. This token MUST open nothing else, and no other credential of the radio opens this agent. A missing or invalid token MUST
   stop the start-up of the agent, and of the display program too, which also MUST refuse one that equals the control token. The
   agent binds only the addresses that its environment gives; unset means loopback.
-- **FR-042**: The button of the display MUST call the audio output agent, and the display MUST show its mute state at most 1 second
-  after a change. While the agent does not answer or the device is not connected, the display MUST show no button. From then
-  the director MUST change neither the mute nor the level of a sink, and an audio output agent that is absent, slow or broken MUST
-  NOT delay or change what airs.
+- **FR-042**: The button of the display MUST call the audio output agent, and the display MUST show its mute state at most 1
+  second after a change that the agent made, and at most 3 seconds after one that another program made. While the agent does
+  not answer or the device is not connected, the display MUST show no button. From then the director MUST change neither the
+  mute nor the level of a sink, and an audio output agent that is absent, slow or broken MUST NOT delay or change what airs.
 - **FR-043**: An accepted request MUST write no log line that says "refused" (carried topic `accepted-request-logged-as-refused`),
   and the newsroom page MUST say that all places are taken when the stream answers 429 (`ninth-client-message`).
 
@@ -402,10 +436,11 @@ Stories (User Story 5):
 For all stories:
 
 - **FR-047**: There MUST be 16 cards. The Programme Planner gets its card with the timetable; every card that M11 makes untrue
-  MUST change with it, at least those of the Duty Editor, the Programme announcer, the Library, the Programme Engineer and the
-  News Talks Editor (the timetable names its shows). The card check of M10 holds. New work has a persona: timetable and dry run,
-  Programme Planner; fill, recovery, the pause and the time of the day, Programme announcer; the supply of fill and the stories,
-  Library; the choice for each news block and the memory of dropped items, Duty Editor.
+  MUST change with it, at least those of the Copytaster, the Duty Editor, the Programme announcer, the Library, the Programme
+  Engineer and the News Talks Editor (the timetable names its shows). The card check of M10 holds. New work has a persona:
+  timetable and dry run, Programme Planner; fill, recovery, the pause and the time of the day, Programme announcer; the supply
+  of fill and the stories, Library; the choice for each news block and the memory of dropped items, Duty Editor; what another
+  block holds, Copytaster.
 - **FR-048**: Period names MUST NOT appear in code. There MUST be no time signal, because a block can start up to 60 seconds early.
 - **FR-049**: The running orders, logs, stores and fetch state of the M10 build MUST stay readable, and what aired then counts as
   aired.
@@ -413,11 +448,13 @@ For all stories:
   value. The bind address of FR-041 may be unset.
 - **FR-051**: `dotnet test` MUST need no board, no audio device and no live model. Inputs and fixtures are hand-written; no feed
   item, episode or story is committed.
-- **FR-052**: The documents MUST follow in the same milestone: lab-radio (§3.2, §3.3 and §3.5 where M11 replaces a row, with the
-  rule on a missing ident in §3.3 "Segment fallback", §3.7 with its Proposed rows settled and the pause in "No silence", §3.8,
-  §5.1, §5.2, §5.4, §8, §9.2, §12), the role map, the grounding (§6, the time signal), the research document, `deploy/README.md`
-  (its checks read the new status route and use the pause), `deploy/labradio.env.example`, `THIRD-PARTY-NOTICES.md` (new packages
-  and the stories), the README, and the constitution (Purpose, the exception for `history`; only through its own Spec Kit step).
+- **FR-052**: The documents MUST follow in the same milestone: lab-radio (§3.2, §3.3 and §3.5 where M11 replaces a row, with
+  the rule on a missing ident in §3.3 "Segment fallback", §3.7 with its Proposed rows settled and the pause in "No silence",
+  §3.8, §5.1, §5.2, §5.4, §8, §9.2, §12), the role map, the grounding (§6, the time signal), the research document,
+  `deploy/README.md` (its checks read the new status route and use the pause), `deploy/labradio.env.example`,
+  `THIRD-PARTY-NOTICES.md` (new packages and the stories), the README, and the constitution (Purpose, the exception for
+  `history`; Principle I, from which build the agent alone sets the mute, and no MCP endpoint of the radio; only through its
+  own Spec Kit step).
 
 Changes to earlier requirements:
 
@@ -450,10 +487,11 @@ Changes to earlier requirements:
 
 ### Measurable Outcomes
 
-- **SC-001**: pass (Stock gate): before the build starts, the hours of episodes that have not aired are counted on the board and
-  recorded: 1 of 1; fewer than 21 do not stop the build, because the stock fills during it. Before the first broadcast day on the
-  board: the archive holds at least 21 hours of episodes that have not aired, and the dry run of the timetable for 7 days needs at
-  most 20 requests to any host on any UTC day: 2 of 2. The dry run sends 0 requests and changes 0 files.
+- **SC-001**: pass (Stock gate): before the build starts, the hours of episodes that have not aired are counted on the board
+  and recorded: 1 of 1; fewer than 21 do not stop the build, because the stock fills during it, then with the highest number
+  of downloads a day that the M10 build allows. Before the first broadcast day on the board: the archive holds at least 21
+  hours of episodes that have not aired, and the dry run of the timetable for 7 days needs at most 20 requests to any host on
+  any UTC day: 2 of 2. The dry run sends 0 requests and changes 0 files.
 - **SC-002**: pass (start-up check), each fault stops start-up and names the key: (1) the first block is not at the start of the
   window; (2) a start is not later than the one before; (3) a start is outside the window; (4) a start is no time; (5) a block is
   shorter than half the preparation lead; (6) a fifth news block; (7) a show that is not configured; (8) a dated show; (9) neither
@@ -467,9 +505,10 @@ Changes to earlier requirements:
   of the first half takes no episode of the same day; (6) a repeat has the same episodes in the same order, with 0 requests; (7)
   an episode that was cut airs whole in the repeat; (8) one that failed to play does not; (9) the repeat of a failed block chooses
   from its shows; (10) no episode starts a third time, fill included; (11) the pairs of the repeat are others: 11 of 11.
-- **SC-004**: pass (reservation), while one block is on air: the next one does not take its (1) news item, (2) pair or (3) episode;
-  (4) the turn counts an episode that is still to play; (5) what a block did not air is free after its end; (6) what a preparation
-  chose stays reserved over a restart; (7) two preparations that choose at the same moment share nothing: 7 of 7.
+- **SC-004**: pass (reservation), while one block is on air: the next one does not take its (1) news item, (2) pair or (3)
+  episode; (4) the turn counts an episode that is still to play; (5) what a block did not air is free after its end, as far as
+  FR-005 allows; (6) what a preparation chose stays reserved over a restart; (7) two preparations that choose at the same
+  moment share nothing: 7 of 7.
 - **SC-005**: pass (Overlap gate), on a fake clock: 5 kill-and-resume runs with one block on air and the next in preparation,
   killed in the news step, the pairs step, the choice of the episodes, the build of the running order, and after the planned start
   of the late block: 5 of 5 end with one running order for each block, 0 duplicate records and 0 content entries played twice. The
@@ -488,8 +527,9 @@ Changes to earlier requirements:
   remote address, no credential and the read-only token: 9 of 9. On the board one pause, one development run and one resume, with
   no change of a setting: 1 of 1.
 - **SC-007**: pass (clean-up), after 40 simulated broadcast days: (1) 0 checkpoints of blocks that ended; (2) 0 files of ended
-  blocks older than 7 days; (3) 0 unneeded speech files older than 30 days in both hosts; (4) 0 missing files that a kept record
-  needs; (5) every pair clip and story is there; (6) the as-run log is complete: 6 of 6.
+  blocks older than 7 days; (3) 0 unneeded speech files older than 30 days in both hosts; (4) 0 missing files that a kept
+  record needs; (5) every pair clip and story is there; (6) the as-run log is complete: 6 of 6. Without Story 5, (5) counts
+  the pair clips.
 - **SC-008**: pass (Full day gate, simulated): 3 of 3 whole windows on a fake clock (enough new episodes; replays only; no new
   story in the feeds), each with 0 gaps over 10 seconds between an `ended` record and the next `started` record, 0 news items and
   0 NHK bulletins that a block had already played, at most 20 requests to any host on any UTC day, every block from 60 seconds
@@ -500,13 +540,14 @@ Changes to earlier requirements:
   (6) the sink is gone for 20 minutes; (7) an episode file does not play; (8) the speech host does not answer for 2 hours; (9) the
   writer host does not answer and there is no new NHK bulletin; (10) the archive and the pool of pairs are empty: 10 of 10 filled,
   or logged with a reason, and the block after the fault starts on time.
-- **SC-010**: pass (fill): (1) the episode that aired longest ago comes first, also when the block does not name its show; (2) one
-  that does not fit is passed over for the next one; (3) one that has not aired only when no aired one fits; (4) a story when no
-  episode fits; (5) pairs, down to one; (6) pairs first while a block is late, which then starts after one piece; (7) 0 requests;
-  (8) records marked as fill and counted as aired; (9) a link that cannot be spoken is left out; (10) no synthetic voice in a
-  block before its ident has played, the sign-off included; (11) a damaged file is passed over; (12) a story of 6 minutes does not
-  bridge a late block; (13) a story starts no third time on one day; (14) an ident that plays only at the third try is followed by
-  the news of the block, and the links air again: 14 of 14.
+- **SC-010**: pass (fill): (1) the episode that aired longest ago comes first, also when the block does not name its show; (2)
+  one that does not fit is passed over for the next one; (3) one that has not aired only when no aired one fits; (4) a story
+  when no episode fits; (5) pairs, down to one; (6) pairs first while a block is late, which then starts after one piece; (7)
+  0 requests; (8) records marked as fill and counted as aired; (9) a link that cannot be spoken is left out; (10) no synthetic
+  voice in a block before its ident has played, the sign-off included; (11) a damaged file is passed over; (12) a story of 6
+  minutes does not bridge a late block; (13) a story starts no third time on one day; (14) an ident that plays only at the
+  third try is followed by the news of the block, and the links air again: 14 of 14. When the terms of FR-044 forbid the
+  stories, (4), (12) and (13) do not apply: 11 of 11.
 - **SC-011**: pass (logs), from the counted reads of the windows of SC-008: at most 1 complete read of each log after a start and 0
   later: 3 of 3. On the director board a start with the logs of a simulated year is ready to play within 60 seconds: 3 of 3.
 - **SC-012**: pass (stock in the broadcast): (1) a download runs while a block is on air; (2) none while a preparation runs, never
