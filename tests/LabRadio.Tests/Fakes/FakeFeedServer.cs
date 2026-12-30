@@ -13,6 +13,7 @@ using LabRadio.Shared.Fetch;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 
 namespace LabRadio.Tests.Fakes;
 
@@ -157,7 +158,7 @@ internal sealed class FakeFeedServer : IDisposable
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
-            kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate));
+            kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(HttpsOptions(certificate)));
             kestrel.Listen(IPAddress.Loopback, 0);
         });
         WebApplication app = builder.Build();
@@ -255,6 +256,15 @@ internal sealed class FakeFeedServer : IDisposable
         this._certificate.Dispose();
         this._signal.Dispose();
     }
+
+    /// <summary>
+    /// The HTTPS options of a fake server. Its limit for a TLS handshake runs on real time and is 10 s by default, which a busy machine
+    /// can exceed; one day is longer than any test run. An infinite limit is no choice: Kestrel then fails every handshake.
+    /// </summary>
+    /// <param name="certificate">The server certificate.</param>
+    /// <returns>The options.</returns>
+    internal static HttpsConnectionAdapterOptions HttpsOptions(X509Certificate2 certificate) =>
+        new() { ServerCertificate = certificate, HandshakeTimeout = TimeSpan.FromDays(1) };
 
     /// <summary>Makes a self-signed loopback server certificate with a usable key.</summary>
     /// <returns>The certificate.</returns>

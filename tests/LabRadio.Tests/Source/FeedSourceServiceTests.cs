@@ -403,7 +403,7 @@ public sealed class FeedSourceServiceTests
         ProgrammeOutcome outcome = await rig.RunAsync();
         IReadOnlyList<EpisodeRecord> beforeTheAnswer = await rig.StoredEpisodesAsync();
         answered.SetResult();
-        await Eventually.HoldsAsync(() => File.ReadAllText(new StateRootPaths(rig.Host.StateRoot).EpisodeStore(PodcastFeedId)).Contains(FixtureEpisodeId, StringComparison.Ordinal));
+        await Eventually.HoldsAsync(() => IsStored(rig, FixtureEpisodeId));
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
@@ -535,6 +535,13 @@ public sealed class FeedSourceServiceTests
         Assert.IsType<FakeTimeProvider>(host.Services.GetRequiredService<TimeProvider>(), exactMatch: false);
         Assert.Empty(server.Requests);
     }
+
+    /// <summary>
+    /// Whether the podcast feed's store holds an episode. The store itself reads the file, under the lock of its writes: on Windows an open
+    /// file cannot be replaced, so a read of the file in a wait makes the one write of the feed's attempt fail, and the wait never ends.
+    /// </summary>
+    private static bool IsStored(ProgrammeRig rig, string episodeId) =>
+        rig.StoredEpisodesAsync().GetAwaiter().GetResult().Any(e => e.EpisodeId == episodeId);
 
     private static int ItemCount(string stateRoot, string feedId = DirectorTestHost.MainichiFeedId) =>
         File.ReadAllText(new StateRootPaths(stateRoot).Items(feedId)).Split("\"item_id\"").Length - 1;
