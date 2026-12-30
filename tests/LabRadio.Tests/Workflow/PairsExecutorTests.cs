@@ -125,6 +125,22 @@ public sealed class PairsExecutorTests
         Assert.Empty(rig.Speech.Calls);
     }
 
+    /// <summary>Zero candidates: a pool whose every clip is missing or damaged gives <c>omitted</c>, <c>no_candidates</c> too.</summary>
+    [Fact]
+    public async Task HandleAsync_NoRecordHasAValidClip_IsOmittedNoCandidatesAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [(9000001, 4), (9000002, 2)], withoutClip: 9000001, wrongRiffSize: 9000002);
+
+        // Act
+        SegmentResult result = await RunAsync(rig);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.NoCandidates, 0), (result.Status, result.Reason, result.Entries.Count));
+        Assert.Empty(rig.Speech.Calls);
+    }
+
     /// <summary>
     /// A failure before the choice, here the read of the programme window, gives <c>omitted</c>, <c>executor_failed</c>, also when it is
     /// an <see cref="OperationCanceledException"/> while the run token is not cancelled.

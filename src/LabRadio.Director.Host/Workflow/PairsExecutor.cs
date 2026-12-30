@@ -71,7 +71,12 @@ internal sealed class PairsExecutor(
             }
             else if (read.Candidates.Count == 0)
             {
-                choice.Done();
+                if (read.WithoutClip == 0)
+                {
+                    // The pool has no pair for the level; pairs whose clips are all lost are a failure.
+                    choice.Done();
+                }
+
                 result = Omitted(SegmentReason.NoCandidates);
             }
             else

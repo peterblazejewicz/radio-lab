@@ -40,7 +40,8 @@ public sealed class RecordingReportTests
 
     /// <summary>
     /// The choice of the pairs passes on the chosen ones, and none without a pool or without a pair for the level. It fails when the pool or
-    /// the record of the airings cannot be read.
+    /// the record of the airings cannot be read, and when there are pairs for the level but no clip of them is valid; one bad clip among good
+    /// ones is no failure.
     /// </summary>
     /// <param name="pool">What the choice finds.</param>
     /// <param name="end">The states after the start of the work.</param>
@@ -48,6 +49,8 @@ public sealed class RecordingReportTests
     [InlineData("six pairs", new[] { "working 06:45 5", "done 06:45 5" })]
     [InlineData("no pool", new[] { "done 06:45 0" })]
     [InlineData("no pair for the level", new[] { "done 06:45 0" })]
+    [InlineData("no valid clip", new[] { "failed 06:45 0" })]
+    [InlineData("one damaged clip", new[] { "working 06:45 5", "done 06:45 5" })]
     [InlineData("pool locked", new[] { "failed 06:45 0" })]
     [InlineData("no readable line", new[] { "failed 06:45 0" })]
     [InlineData("airings locked", new[] { "failed 06:45 0" })]
@@ -62,7 +65,16 @@ public sealed class RecordingReportTests
         }
         else if (pool != "no pool")
         {
-            await PairPoolSeed.WriteAsync(rig.Host.StateRoot, pool == "no pair for the level" ? [(9000001, 21)] : s_sixPairs);
+            await PairPoolSeed.WriteAsync(
+                rig.Host.StateRoot,
+                pool switch
+                {
+                    "no pair for the level" => [(9000001, 21)],
+                    "no valid clip" => [(9000001, 4), (9000002, 2)],
+                    _ => s_sixPairs,
+                },
+                withoutClip: pool == "no valid clip" ? 9000001 : null,
+                wrongRiffSize: pool is "no valid clip" or "one damaged clip" ? 9000002 : null);
         }
 
         using FileStream? locked = pool switch
@@ -270,6 +282,28 @@ public sealed class RecordingReportTests
         NewsroomChanges changes = rig.Host.Newsroom;
         Assert.Equal(["waiting - 0", "working 06:45 0", "waiting - 0", .. recordings], changes.Of(PersonaId.Recordings));
         Assert.Equal(choice, changes.Of(PersonaId.PodcastChoice)[^1]);
+        Assert.Empty(changes.Failed);
+        changes.AssertOthersWaited(PersonaId.Recordings, PersonaId.PodcastChoice);
+    }
+
+    /// <summary>A download that finds no room in the archive does not start and is no work: the check and the use of the stored episode are the only pieces.</summary>
+    [Fact]
+    public async Task Candidate_NoRoomForADownload_IsNoPieceAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(adjust: Small);
+        await SeedAsync(rig, s_showA, rig.Episode(1, show: s_showA));
+        await SeedAsync(rig, s_showB, await LargeAsync(rig, 7), await LargeAsync(rig, 8));
+
+        // Act
+        SegmentResult result = await PodcastAsync(rig);
+
+        // Assert
+        NewsroomChanges changes = rig.Host.Newsroom;
+        Assert.Equal(SegmentStatus.Ready, result.Status);
+        Assert.Empty(rig.Enclosures.Requests);
+        Assert.Single(rig.Host.Logs.Messages, m => m.StartsWith("No room for a download: ", StringComparison.Ordinal));
+        Assert.Equal(["waiting - 0", "working 06:45 0", "done 06:45 0", "working 06:45 0", "working 06:45 1", "done 06:45 1"], changes.Of(PersonaId.Recordings));
         Assert.Empty(changes.Failed);
         changes.AssertOthersWaited(PersonaId.Recordings, PersonaId.PodcastChoice);
     }

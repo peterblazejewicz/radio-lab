@@ -27,7 +27,8 @@ internal enum PoolStatus
 /// <summary>One read of the pool: its state and the candidates, in pool order.</summary>
 /// <param name="Status">The state of the pool file.</param>
 /// <param name="Candidates">The readable records within the level filter whose clip is valid; empty unless readable.</param>
-internal sealed record PoolRead(PoolStatus Status, IReadOnlyList<PairRecord> Candidates);
+/// <param name="WithoutClip">The number of readable records within the level filter that have no valid clip; 0 unless readable.</param>
+internal sealed record PoolRead(PoolStatus Status, IReadOnlyList<PairRecord> Candidates, int WithoutClip);
 
 /// <summary>
 /// Reads the pair pool of the state root: one record per line, an unreadable record skipped and counted, then the candidates for
@@ -46,7 +47,7 @@ internal sealed class PairPool(StateRootPaths paths, ILogger<PairPool> logger)
         if (!File.Exists(path))
         {
             logger.LogWarning("{File}: missing.", file);
-            return new PoolRead(PoolStatus.Missing, []);
+            return new PoolRead(PoolStatus.Missing, [], 0);
         }
 
         IReadOnlyList<PairRecord> records;
@@ -57,7 +58,7 @@ internal sealed class PairPool(StateRootPaths paths, ILogger<PairPool> logger)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning("{File}: read failed ({Failure}).", file, ex.GetType().Name);
-            return new PoolRead(PoolStatus.ReadError, []);
+            return new PoolRead(PoolStatus.ReadError, [], 0);
         }
 
         HashSet<long> seen = [];
@@ -69,17 +70,18 @@ internal sealed class PairPool(StateRootPaths paths, ILogger<PairPool> logger)
 
         if (readable.Count == 0)
         {
-            return new PoolRead(PoolStatus.NoReadableLine, []);
+            return new PoolRead(PoolStatus.NoReadableLine, [], 0);
         }
 
         List<PairRecord> level = [.. readable.Where(r => r.JaLength <= PairRecord.LevelFilter)];
         List<PairRecord> candidates = [.. level.Where(r => paths.ValidAudioFile(r.AudioKey) is not null)];
-        if (level.Count > candidates.Count)
+        int withoutClip = level.Count - candidates.Count;
+        if (withoutClip > 0)
         {
-            logger.LogWarning("{File}: {Count} record(s) without a valid clip.", file, level.Count - candidates.Count);
+            logger.LogWarning("{File}: {Count} record(s) without a valid clip.", file, withoutClip);
         }
 
-        return new PoolRead(PoolStatus.Readable, candidates);
+        return new PoolRead(PoolStatus.Readable, candidates, withoutClip);
     }
 
     /// <summary>

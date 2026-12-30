@@ -429,6 +429,56 @@ public sealed class NewsReportTests
         changes.AssertNoFetchedText();
     }
 
+    /// <summary>
+    /// The index of the station phrases cannot be written at the attribution of the Japanese source, so the headline is lost and the bulletin
+    /// airs with its story. A fault of the index is the failure of the bulletin; the time limit of the news that ends there is none.
+    /// </summary>
+    /// <param name="isCut">Whether the time limit ends, at the line on a damaged index; else the place of the index is taken.</param>
+    /// <param name="bulletin">The way of the bulletin.</param>
+    /// <param name="failed">The personas that fail.</param>
+    [Theory]
+    [InlineData(false, "waiting - 0, working 06:45 0, working 06:45 1, failed 06:45 1", PersonaId.Bulletin)]
+    [InlineData(true, DoneWithOne)]
+    public async Task News_JapaneseAttributionIsNotIndexed_BulletinFailsOnlyByAFaultAsync(bool isCut, string bulletin, params PersonaId[] failed)
+    {
+        // Arrange: the second call to the writer host is answered only at its second try, so the index can be broken before that.
+        ProgrammeRig? started = null;
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(
+            configure: builder => builder.Services.AddSingleton<ILogger<PhraseIndex>>(
+                new LineLogger<PhraseIndex>("Phrase index not readable", () => started!.Time.Advance(TimeSpan.FromMinutes(10)))),
+            translator: true);
+        started = rig;
+        rig.Model.Script(Reply("The hall opens."), WriterStep.Hang, Reply("A library reopens."));
+        rig.Translator.Script(Reply("The library reopens."));
+
+        // Act
+        Task<SegmentResult> run = NewsAsync(rig, Selected(["Hall opens"], "図書館が再開"));
+        await rig.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
+        string index = new StateRootPaths(rig.Host.StateRoot).PhraseIndex;
+        if (isCut)
+        {
+            await File.WriteAllTextAsync(index, "{", TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            File.Delete(index);
+            Directory.CreateDirectory(index);
+        }
+
+        rig.Time.Advance(TimeSpan.FromSeconds(8));
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
+        SegmentResult result = await run.ConfigureAwait(true);
+
+        // Assert
+        NewsroomChanges changes = rig.Host.Newsroom;
+        Assert.Equal(1, NewsItems(result));
+        Assert.Equal(isCut, rig.Host.Logs.Messages.Contains(ProgrammeSettings.NewsBudgetKey + " ended with 1 item(s) done."));
+        Assert.Equal(bulletin, changes.Way(PersonaId.Bulletin));
+        Assert.Equal(DoneWithOne, changes.Way(PersonaId.TranslationCheck));
+        Assert.Equal(failed, changes.Failed);
+        changes.AssertNoFetchedText();
+    }
+
     /// <summary>A ready bulletin that cannot be kept as the last good one airs all the same, and no persona fails.</summary>
     [Fact]
     public async Task News_LastGoodBulletinCannotBeStored_NoPersonaFailsAsync()
