@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Version | 2.0.0 |
-| Date | 2026-12-29 |
+| Version | 2.0.1 |
+| Date | 2026-12-30 |
 | Status | Source of the personas of `radio-lab`. Open for corrections until M10 (agents) ends. Decisions are in `lab-radio.md` |
 | Companion | [radio-lab-role-mapping.md](radio-lab-role-mapping.md) |
 | Idea | [lab-radio.md](../ideas/lab-radio.md) |
@@ -193,9 +193,9 @@ Each role is one responsibility. Each boundary and failure rule is marked **(per
 - **Responsibility:** the hand on the output. Balances the microphone and recordings so that the listener hears even loudness (the Peak Programme Meter, 1938), cues recordings, works the cue lights, and fades to silence on a fault.
 - **Inputs:** the studio microphone, recordings, the running order.
 - **Outputs:** levelled programme audio to the transmitter; cue lights to the studio.
-- **Hard boundaries:** a bulletin past its time is cut (period: S p. 29); the only output (project; editors could also cut the microphone, S pp. 25, 29); never changes words (project).
+- **Hard boundaries:** a bulletin past its time is cut (period: S p. 29); the only output to the speaker (project; editors could also cut the microphone, S pp. 25, 29); never changes words (project).
 - **Failure:** on a microphone fault, a skip or a cut, fades cleanly to silence or a standby, without clipping (project).
-- **Adapted:** code plays one entry at a time with a set gain. An entry that does not fit is left out, not cut.
+- **Adapted:** code plays one entry at a time with a set gain. A unit of the running order (one or more entries) that does not fit is left out whole, not cut.
 - **Visual context:** a dim control cubicle behind angled glass, a sloping desk with rotary faders, Peak Programme Meters, twin turntables, headphones, cue switches.
 
 ---
@@ -208,9 +208,9 @@ The persona is a registry clerk.
 - **Responsibility:** the record of what actually aired, with its changes, kept for later review.
 - **Inputs:** the scripts and running orders as aired.
 - **Outputs:** a permanent, read-only record.
-- **Hard boundaries:** never on the broadcast line; never changed after filing (project).
+- **Hard boundaries:** never changed after filing (project).
 - **Failure:** later review of the record drives changes to the next shift's work (project).
-- **Adapted:** code writes the record entry by entry during the programme. Other roles read what has aired.
+- **Adapted:** code writes the record entry by entry during the programme; an entry whose start cannot be written does not play. Other roles read what has aired.
 - **Visual context:** metal filing cabinets with dated folders marked "As Broadcast", a clerk filing a stamped script.
 
 ---
@@ -264,7 +264,7 @@ The persona is a registry clerk.
 - **Outputs:** the talk for the programme.
 - **Hard boundaries:** the programme "must fit exactly into the agreed time schedule" (period: S p. 17); never edits an episode; takes only shows that passed their check (project).
 - **Failure:** the next episode that fits, else a programme without a talk (project).
-- **Adapted:** chooses a podcast episode by rule: the shows take turns. No link between the talk and the news.
+- **Adapted:** chooses a podcast episode by rule: the lasting shows take turns, the dated shows follow in a set order. No link between the talk and the news.
 - **Visual context:** a chart of talks, discs in paper sleeves, a stop-watch.
 
 ---
@@ -328,6 +328,7 @@ Not verified: yellow tape paper; a separate teleprinter room; the location of th
 
 ## 8. Changelog
 
+- 2.0.1 (2026-12-30): Roles 10, 11 and 15 corrected to the code: the only output to the speaker, a whole unit is left out, the record is written before an entry plays, only the lasting shows take turns. Role 11: the limit "never on the broadcast line" (project) removed, because its record can stop an entry.
 - 2.0.0 (2026-12-29): the source of the personas, no longer frozen. Adaptation rule; rules marked period or project; Roles 3, 4, 5, 6, 8, 9, 10 and 11 corrected; Roles 12 to 16 added; flow diagram redrawn; Monitoring leaves section 6.
 - 1.2.1 (2026-12-13): frozen as background; the alignment link removed.
 - 1.2.0 (2026-12-12): review round 2. Role 7 and the pronunciation loop follow Singleton p.23; Role 4 initials each story (p.22); Role 11 marked as a record and registry, not a desk.

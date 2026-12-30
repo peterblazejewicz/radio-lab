@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Version | 1.4.0 |
-| Date | 2026-12-29 |
+| Version | 1.4.1 |
+| Date | 2026-12-30 |
 | Status | Parked. Not input to a specification |
 | Decisions | [lab-radio.md](lab-radio.md) |
 | Research | [lab-radio-research.md](../research/lab-radio-research.md) |
@@ -33,7 +33,7 @@ The old milestone names (M6–M9 of `lab-radio.md` 1.2.0) are kept as names, not
 | Pointer feeds | BBC Asia filtered to Japan and Japan Forward as titles with credit on the LAN page, routed by `AddSwitch` on `terms_class` (v1 until 2026-12-13) | Cut in review round 4; `AddSwitch` in v1 routes the news `SegmentResult` by status (round 5) |
 | Room-speaker replay | A replay on the room speaker with its own `replay_id`, inside the on-air hours, not counted for the cooldown (v1 until 2026-12-13) | Cut in review round 4 |
 | Browser replay of past programmes | The LAN page plays the stored files of past programmes (speech and Tatoeba only, never the podcast), not on the as-run log (v1 M4 until 2026-12-13) | Cut in review round 8; v1 plays the current programme only |
-| Persistent pending questions | A pending file in the state root, start-up reconciliation, and K2 with restart cases (v1 until 2026-12-13) | With "Radio asks you"; v1 keeps questions in memory |
+| Persistent pending questions | A pending file in the state root, start-up reconciliation, and K2 with restart cases (v1 until 2026-12-13) | With "Radio asks you"; the stub of M7 kept them in memory, removed with M10 |
 | Cross-feed dedupe | `Select` removes the same story from two feeds by title-token overlap | Needed when nippon.com and Mainichi air together |
 | Source as a remote agent | A custom `AIAgent` for the source, after a second consumer exists (Wikipedia) | |
 | Japanese speech agent (E2) | E2 test: 20 JMA and kantei sentences through an in-house kana annotator and the Kokoro `jf_alpha` voice (libmoonshine, its own process); a capable model marks reading errors; one-off acceptance test. In production the agent receives Japanese text only, never translates, and rejects a sentence with an unreadable span, over the 128-unit input limit, or not in Japanese; a model re-checks a sample at intervals | Open: the Japanese G2P dictionary licence in moonshine-voice. Test: the in-house kana route must report unreadable digits and names instead of dropping them |

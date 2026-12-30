@@ -42,17 +42,18 @@ reload.
 ## 4. Update of the boards
 
 Order: any (no call between the hosts changes). At any hour, but only while no preparation, programme, development run or stock
-download runs on that board (decided 2026-12-29).
+download runs on that board or uses one of its hosts (decided 2026-12-29).
 
 1. Keep a copy of the installed builds and environment files.
-2. Director board: add `LabRadio__ReadOnlyToken` to the environment file, a new random value of at least 32 characters;
-   delete the two `LabRadio__Question__*` lines. The key goes in before the build: without it the M10 director ends with exit
-   code 78. The M9 build ignores it.
+2. Director board: add `LabRadio__ReadOnlyToken` to the environment file, a new random value of at least 32 characters.
+   The key goes in before the build: without it the M10 director ends with exit code 78. The M9 build ignores it.
 3. Copy the builds of the director, both writer hosts and the speech host; start them. Pass: the units are active; `status`
    answers with the unchanged schema version; the MCP tool list has 4 tools; `POST /control/ask` with the control token gives
    404.
-4. Read the agent card of each host with the control token. Pass: the skills of
+4. Read the agent card of both writer hosts (`/writer/.well-known/agent-card.json`) and of the speech host
+   (`/speech/.well-known/agent-card.json`) with the control token. Pass: the skills of
    [contracts/persona-cards.md](contracts/persona-cards.md), 3 of 3.
+5. Director board: delete the two `LabRadio__Question__*` lines, after the M10 director is active: the M9 build needs them.
 
 ## 5. Exit checks on the director board (SC-014)
 

@@ -27,12 +27,13 @@ Content rules: only offered feeds, the resources they link to, official APIs and
 - **Speech** — a custom `AIAgent` behind A2A in its own executable (sherpa-onnx, Kokoro English voice, CPU). It isolates the native stack and the GPL-3.0-or-later G2P package.
 - **Playout** — a hosted service in the director host (`pw-play`, PipeWire), the only component that opens the speaker: air clock, hard out, gain, as-run log.
 - **Controls and observability** — MCP tools (`status`, `history`, `mute`, `unmute`), OpenTelemetry from every host, record and replay of model responses for local tests.
+- **Newsroom status** (M10) — a card for 15 of the 16 personas (responsibility, skills, limits) and the present state of each, as a page beside the LAN page; the states also as an AG-UI stream that a read-only token opens. It changes nothing and carries no fetched text.
 
 The project recreates the personas of a 1940s BBC newsroom as agents ([role map](docs/grounding/radio-lab-role-mapping.md)); code uses modern broadcast terms.
 
 ## Status
 
-Milestones M0–M9 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a touch display shows the entry on air, with readings above the kanji, and mutes the room speaker. Several podcast shows take turns, with an episode archive, a stock and repeats; on days with few English items, Japanese headlines in English fill the bulletin. The gate of that last part was missed, and the measured error rate (28 % of the aired texts, Internal lab measurement) is accepted, and so are 7 shows with 840 stated hours for a target of 8 and 1,000. Open: the nippon.com wording check; until it passes, no scheduled programme uses that feed. Next: M10 (agents), one agent for each persona; then M11 (non-stop radio), M12 (music) and M13 (languages).
+Milestones M0–M9 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a touch display shows the entry on air, with readings above the kanji, and mutes the room speaker. Several podcast shows take turns, with an episode archive, a stock and repeats; on days with few English items, Japanese headlines in English fill the bulletin. The gate of that last part was missed, and the measured error rate (28 % of the aired texts, Internal lab measurement) is accepted, and so are 7 shows with 840 stated hours for a target of 8 and 1,000. Open: the nippon.com wording check; until it passes, no scheduled programme uses that feed. In progress: M10 (agents), one agent for each persona, with the persona cards and the newsroom status. Next: M11 (non-stop radio), M12 (music) and M13 (languages).
 
 ## Documents
 

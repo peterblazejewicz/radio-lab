@@ -126,7 +126,7 @@ Points in the code that decide a detail:
 
 | Way into the radio | Measured | Decision |
 |---|---|---|
-| messages, tools, state | reach the agent | the agent does not read them |
+| messages, tools, state | reach the agent | the route drops them before the package converts the request; the agent reads nothing of a request |
 | thread and run id | come back in the first event, to that client only | left: the protocol asks for it |
 | a large body | up to 30,000,000 bytes | limit of 16,384 bytes on the route: 413 |
 | a body that does not parse | 400, empty; in the environment `Development` its text comes back and is logged | `RouteHandlerOptions.ThrowOnBadRequest` false in every environment |
@@ -134,6 +134,8 @@ Points in the code that decide a detail:
 | the query | in the request lines of the hosting diagnostics | filtered already |
 | the headers `traceparent` and `tracestate` | on the request span, which the director exports | the request span of this route is not exported: its `Recorded` flag is removed, as in `DisplayRoutes.GetState`, but before the authentication, so that a refused request leaves no span either |
 | run and thread id in the span of the package | only when its source is subscribed | it is not |
+| a message or tool that the package cannot convert | an exception that holds the text of the client | the route keeps only thread and run id, before the package converts the request |
+| an unknown `charset` of the content type | the framework fails with an exception that holds it | for a JSON content type the route sets `application/json`, before the authentication |
 
 The agent logs its own failures by type, because the package sends `RUN_ERROR` and logs nothing (measured).
 

@@ -220,16 +220,16 @@ report changes no result, no record and no log line of the class that makes it.
 
 Content of each document: plan.md "Documents to change". SC-017 counts the 8 documents of FR-033; each task gives the count that it reaches.
 
-- [ ] T076 [P] SC-015 in a new `Tests/Conventions/PeriodNameScanTests.cs`: the names of the card files and "Programme Planner", as words and as an identifier, are in 0 files under `src/` outside the card files; planted text shows that the scan finds both forms. The exempt ordinary uses are listed one by one, `translator` as the instance role among them (FR-030)
-- [ ] T077 [P] `docs/ideas/lab-radio.md`: §3.5, §3.8, §5.1, §5.2, §5.3, §7.1, K2 in §9.2 and §12, with version and changelog; the results in §8 and §9.2 follow in T090. 1 of 8 (FR-033, FR-034)
-- [ ] T078 [P] `docs/grounding/radio-lab-role-mapping.md`: "Today" with the three classes, the cards, the status page and four tools; version. 2 of 8 (FR-033)
-- [ ] T079 [P] `docs/grounding/1940s-radio-newsroom.md`: only the errors that T017 or T031 found, each with its source; without one, the implement report says so. 3 of 8 (FR-033)
-- [ ] T080 [P] `docs/research/lab-radio-research.md` §10.1: the findings on AG-UI, dated, each marked as measured, read or inferred. 4 of 8 (FR-033)
-- [ ] T081 [P] `deploy/README.md`: §13 says that M10 removed the questions; new section 16 with update, token, page, stream, log lines and rollback. `deploy/labradio.env.example` is compared with contracts/configuration.md. 6 of 8 (FR-024, FR-033)
-- [ ] T082 [P] `README.md`: tools and status of the milestones; `THIRD-PARTY-NOTICES.md` is compared with plan.md "New packages". 8 of 8 (FR-033)
-- [ ] T083 SC-016: delivery gate of Polish with `scripts/verify.sh` (as T003; quickstart.md §1); the only changed expectations since M9 are the rows of plan.md; 0 real feed items, headlines or episodes in tracked files (FR-032)
-- [ ] T084 Review gate of Polish, findings in `specs/011-newsroom-agents/tasks.md` (as T004)
-- [ ] T085 Commit of Polish with a complete `THIRD-PARTY-NOTICES.md` (as T005)
+- [X] T076 [P] SC-015 in a new `Tests/Conventions/PeriodNameScanTests.cs`: the names of the card files and "Programme Planner", as words and as an identifier, are in 0 files under `src/` outside the card files; planted text shows that the scan finds both forms. The exempt ordinary uses are listed one by one, `translator` as the instance role among them (FR-030)
+- [X] T077 [P] `docs/ideas/lab-radio.md`: §3.5, §3.8, §5.1, §5.2, §5.3, §7.1, K2 in §9.2 and §12, with version and changelog; the results in §8 and §9.2 follow in T090. 1 of 8 (FR-033, FR-034)
+- [X] T078 [P] `docs/grounding/radio-lab-role-mapping.md`: "Today" with the three classes, the cards, the status page and four tools; version. 2 of 8 (FR-033)
+- [X] T079 [P] `docs/grounding/1940s-radio-newsroom.md`: only the errors that T017 or T031 found, each with its source; without one, the implement report says so. 3 of 8 (FR-033)
+- [X] T080 [P] `docs/research/lab-radio-research.md` §10.1: the findings on AG-UI, dated, each marked as measured, read or inferred. 4 of 8 (FR-033)
+- [X] T081 [P] `deploy/README.md`: §13 says that M10 removed the questions; new section 16 with update, token, page, stream, log lines and rollback. `deploy/labradio.env.example` is compared with contracts/configuration.md. 6 of 8 (FR-024, FR-033)
+- [X] T082 [P] `README.md`: tools and status of the milestones; `THIRD-PARTY-NOTICES.md` is compared with plan.md "New packages". 8 of 8 (FR-033)
+- [X] T083 SC-016: delivery gate of Polish with `scripts/verify.sh` (as T003; quickstart.md §1); the only changed expectations since M9 are the rows of plan.md; 0 real feed items, headlines or episodes in tracked files (FR-032)
+- [X] T084 Review gate of Polish, findings in `specs/011-newsroom-agents/tasks.md` (as T004)
+- [X] T085 Commit of Polish with a complete `THIRD-PARTY-NOTICES.md` (as T005)
 
 ---
 
@@ -237,7 +237,7 @@ Content of each document: plan.md "Documents to change". SC-017 counts the 8 doc
 
 Starts after T085 and after the review of the whole branch (`cupid:review`, the hook after implement), with the build of the last commit.
 
-- [ ] T086 (stop) quickstart.md §4, steps 1 to 4, on both boards: copies for the rollback, the new token before the build, the M10 build of the director, both writer hosts and the speech host, published from a clean checkout. It waits until both boards are free. Pass: the units are active, 4 tools, 404 on the removed route, 3 of 3 agent cards (FR-007, FR-013, FR-024, FR-031)
+- [ ] T086 (stop) quickstart.md §4, steps 1 to 5, on both boards: copies for the rollback, the new token before the build, the two old question lines deleted after it, the M10 build of the director, both writer hosts and the speech host, published from a clean checkout. It waits until both boards are free. Pass: the units are active, 4 tools, 404 on the removed route, 3 of 3 agent cards (FR-007, FR-013, FR-024, FR-031)
 - [ ] T087 (stop) SC-014 by quickstart.md §5, steps 1 to 4, on the director board with one development run: 5 of 5 moments, 10 of 10 changes within 1 s, the sign-off, 0 titles. It waits for T086 and a free board (FR-016, FR-019, FR-021, FR-027)
 - [ ] T088 (stop) quickstart.md §5, step 5, after T087: how long a client that vanishes without closing keeps its place; a record with no pass limit (research.md R7) (FR-025)
 - [ ] T089 SC-017, the exit record `docs/experiments/<UTC date>-m10-exit.md` in its 3 parts: the redacted results of quickstart.md §1 to §5, the carried topics (slug, severity, reason), the process table (sessions against the plan of 3, range 2–4; late-task share; escaped defects) (FR-033)
