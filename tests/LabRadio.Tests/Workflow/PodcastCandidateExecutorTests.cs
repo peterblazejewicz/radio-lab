@@ -12,6 +12,7 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Fetch;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -56,6 +57,7 @@ public sealed class PodcastCandidateExecutorTests
     /// no part file left, and no <c>speak</c> or writer call.
     /// </summary>
     [Fact]
+    [Skill("download_episode", typeof(EnclosureDownload))]
     public async Task HandleAsync_FreshUnrequestedEpisode_DownloadsAndIsReadyAsync()
     {
         // Arrange

@@ -167,7 +167,7 @@ internal sealed class FakeClipServer : IDisposable
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
-            kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate));
+            kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(FakeFeedServer.HttpsOptions(certificate)));
             kestrel.Listen(IPAddress.Loopback, 0);
         });
         WebApplication app = builder.Build();

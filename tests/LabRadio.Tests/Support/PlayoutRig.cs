@@ -3,10 +3,12 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Personas;
 using LabRadio.Shared.Processes;
 using LabRadio.Tests.Fakes;
 using Microsoft.Extensions.Options;
@@ -46,7 +48,9 @@ internal sealed class PlayoutRig : IDisposable
         this._ownsStateRoot = ownsStateRoot;
         this.Paths = new StateRootPaths(stateRoot);
         this.Reader = new AsRunReader(this.Paths, this._loggers.CreateLogger<AsRunReader>());
-        this.Log = new AsRunLog(this.Paths, this.Reader, time);
+        NewsroomStatus newsroom = new(PersonaCards.Load(), time, this._loggers.CreateLogger<NewsroomStatus>());
+        this.Newsroom = new NewsroomChanges(newsroom);
+        this.Log = new AsRunLog(this.Paths, this.Reader, newsroom, time);
         this.Scripted = new ScriptedAudioPlayer(time, director.Margin);
         IAudioPlayer player = runner is null
             ? this.Scripted
@@ -70,6 +74,7 @@ internal sealed class PlayoutRig : IDisposable
             time,
             this.Gate,
             this.Mute,
+            newsroom,
             new LoggerFactory([this._playoutErrors]).CreateLogger<PlayoutService>());
     }
 
@@ -78,6 +83,9 @@ internal sealed class PlayoutRig : IDisposable
 
     /// <summary>Gets the mute control of the service.</summary>
     public MuteControl Mute { get; }
+
+    /// <summary>Gets every change of the states of the personas, those of records that a test writes through <see cref="Log"/> included.</summary>
+    public NewsroomChanges Newsroom { get; }
 
     /// <summary>Gets the error lines of the mute control and of its file.</summary>
     public ListLoggerProvider Errors { get; } = new(LogLevel.Error);

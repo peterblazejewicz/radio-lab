@@ -4,6 +4,7 @@
 using System.Text.Json.Nodes;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
@@ -402,9 +403,13 @@ public sealed class FeedSourceServiceTests
         ProgrammeOutcome outcome = await rig.RunAsync();
         IReadOnlyList<EpisodeRecord> beforeTheAnswer = await rig.StoredEpisodesAsync();
         answered.SetResult();
-        await Eventually.HoldsAsync(() => File.ReadAllText(new StateRootPaths(rig.Host.StateRoot).EpisodeStore(PodcastFeedId)).Contains(FixtureEpisodeId, StringComparison.Ordinal));
+
+        // A failed attempt is not repeated while the clock stands still, so it ends the wait too, and the store shows it below.
+        await Eventually.HoldsAsync(() => IsStored(rig, FixtureEpisodeId)
+            || rig.Host.Logs.Messages.Any(m => m.Contains(" failed (", StringComparison.Ordinal) && m.Contains(PodcastFeedId, StringComparison.Ordinal)));
 
         // Assert
+        Assert.Equal([EpisodeStoreSeed.EpisodeId(1), FixtureEpisodeId], (await rig.StoredEpisodesAsync()).Select(e => e.EpisodeId));
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
         Assert.Contains(EpisodeStoreSeed.EpisodeId(1), await rig.OrderTextAsync(), StringComparison.Ordinal);
         Assert.Equal([EpisodeStoreSeed.EpisodeId(1)], beforeTheAnswer.Select(e => e.EpisodeId));
@@ -535,6 +540,13 @@ public sealed class FeedSourceServiceTests
         Assert.Empty(server.Requests);
     }
 
+    /// <summary>
+    /// Whether the podcast feed's store holds an episode. The store itself reads the file, under the lock of its writes: on Windows an open
+    /// file cannot be replaced, so a read of the file in a wait can make the one write of the feed's attempt fail.
+    /// </summary>
+    private static bool IsStored(ProgrammeRig rig, string episodeId) =>
+        rig.StoredEpisodesAsync().GetAwaiter().GetResult().Any(e => e.EpisodeId == episodeId);
+
     private static int ItemCount(string stateRoot, string feedId = DirectorTestHost.MainichiFeedId) =>
         File.ReadAllText(new StateRootPaths(stateRoot).Items(feedId)).Split("\"item_id\"").Length - 1;
 
@@ -582,6 +594,7 @@ public sealed class FeedSourceServiceTests
             sp.GetRequiredService<IOptions<FeedSettings>>(),
             sp.GetRequiredService<TimeProvider>(),
             new FixedRandom(0),
+            sp.GetRequiredService<NewsroomStatus>(),
             sp.GetRequiredService<ILogger<FetchEtiquette>>()));
     }
 

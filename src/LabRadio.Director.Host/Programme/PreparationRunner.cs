@@ -4,10 +4,12 @@
 using System.Diagnostics;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Personas;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
 
@@ -48,6 +50,7 @@ internal sealed class PreparationRunner : IHostedService
     private readonly ProgrammeGate _gate;
     private readonly ProgrammeClock _clock;
     private readonly SpeechReadiness _readiness;
+    private readonly NewsroomStatus _newsroom;
     private readonly PlayoutService _playout;
     private readonly ProgrammeSettings _settings;
     private readonly TimeProvider _time;
@@ -66,6 +69,7 @@ internal sealed class PreparationRunner : IHostedService
     /// <param name="gate">The programme gate.</param>
     /// <param name="clock">The programme clock.</param>
     /// <param name="readiness">The speech readiness check.</param>
+    /// <param name="newsroom">The status of the newsroom, which every run resets.</param>
     /// <param name="playout">The playout service; this runner is the only producer of its channel.</param>
     /// <param name="settings">The programme settings.</param>
     /// <param name="time">The clock of the backstop.</param>
@@ -82,6 +86,7 @@ internal sealed class PreparationRunner : IHostedService
         ProgrammeGate gate,
         ProgrammeClock clock,
         SpeechReadiness readiness,
+        NewsroomStatus newsroom,
         PlayoutService playout,
         IOptions<ProgrammeSettings> settings,
         TimeProvider time,
@@ -99,6 +104,7 @@ internal sealed class PreparationRunner : IHostedService
         this._gate = gate;
         this._clock = clock;
         this._readiness = readiness;
+        this._newsroom = newsroom;
         this._playout = playout;
         this._settings = settings.Value;
         this._time = time;
@@ -232,6 +238,7 @@ internal sealed class PreparationRunner : IHostedService
         activity?.SetTag(ProgrammeIdKey, programmeId);
         using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [ProgrammeIdKey] = programmeId });
         this._gate.Hold(programmeId, ProgrammePhase.Preparing);
+        this._newsroom.Reset();
 
         // The backstop is set on every start; the stop token joins the caller's token and the host stop.
         using CancellationTokenSource backstop = new(this._settings.PreparationLead, this._time);
@@ -444,6 +451,12 @@ internal sealed class PreparationRunner : IHostedService
         // What an earlier run left is of no use to this one.
         this.DeleteCheckpoints(programmeId);
         bool ready = await this._readiness.IsReadyAsync(cancellationToken).ConfigureAwait(false);
+        if (!ready)
+        {
+            // The whole run makes no call then, so no call reports the failure.
+            this._newsroom.Fail(PersonaId.Voice);
+        }
+
         PrepareProgramme start = new(programmeId, startAt, hardOutAt, ready, feedId);
         return await InProcessExecution.RunStreamingAsync(this._buildWorkflow(resumed), start, this._checkpointManager, programmeId, cancellationToken).ConfigureAwait(false);
     }

@@ -62,6 +62,17 @@ public sealed class CompatibilityTests : IDisposable
 
     private const string EpisodeOrderJson = """{"programme_id":"2026-12-26","start_at":"2026-12-26T07:00:00+00:00","hard_out_at":"2026-12-26T08:00:00+00:00","entries":[{"index":0,"unit":0,"kind":"ident","audio_key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","seconds":3,"gap_after":0.5,"gain_db":-6,"display_text":"An invented ident.","credit":null,"ref_ids":[]},{"index":1,"unit":1,"kind":"link","audio_key":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","seconds":2.4,"gap_after":0.5,"gain_db":-6,"display_text":"An invented link.","credit":null,"ref_ids":[]},{"index":2,"unit":1,"kind":"pair_japanese","audio_key":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","seconds":2.16,"gap_after":3,"gain_db":-9,"display_text":"An invented Japanese sentence.","credit":"Invented pair credit","ref_ids":["9000001"]},{"index":3,"unit":1,"kind":"pair_english","audio_key":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","seconds":2,"gap_after":0.5,"gain_db":-3,"display_text":"An invented English sentence.","credit":"Invented pair credit","ref_ids":["9000001"]},{"index":4,"unit":2,"kind":"link","audio_key":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","seconds":3.6,"gap_after":0.5,"gain_db":-6,"display_text":"Another invented link.","credit":null,"ref_ids":[]},{"index":5,"unit":2,"kind":"episode","audio_key":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","seconds":659.3,"gap_after":0.5,"gain_db":-12,"display_text":"Invented Show: Invented episode","credit":"Invented credit line","ref_ids":["episode-9"],"publisher_link":"https://podcast.example/"},{"index":6,"unit":3,"kind":"sign_off","audio_key":"1111111111111111111111111111111111111111111111111111111111111111","seconds":3,"gap_after":0,"gain_db":-6,"display_text":"An invented sign-off.","credit":null,"ref_ids":[]}]}""";
 
+    private const string NinthBuildAsRunLines = """
+        {"programme_id":"2026-12-29","entry_index":1,"event":"started","kind":"news_item","ref_ids":["https://news.example/articles/29"],"scheduled_at":"2026-12-29T07:00:00+00:00","at":"2026-12-29T07:00:05+00:00","outcome":null,"reason":null}
+        {"programme_id":"2026-12-29","entry_index":1,"event":"ended","kind":"news_item","ref_ids":["https://news.example/articles/29"],"scheduled_at":"2026-12-29T07:00:00+00:00","at":"2026-12-29T07:00:15+00:00","outcome":"played","reason":null}
+        {"programme_id":"2026-12-29","entry_index":3,"event":"started","kind":"episode","ref_ids":["episode-9"],"scheduled_at":"2026-12-29T07:00:00+00:00","at":"2026-12-29T07:00:15+00:00","outcome":null,"reason":null,"feed_id":"invented-show"}
+        {"programme_id":"2026-12-29","entry_index":3,"event":"ended","kind":"episode","ref_ids":["episode-9"],"scheduled_at":"2026-12-29T07:00:00+00:00","at":"2026-12-29T07:11:15+00:00","outcome":"played","reason":null,"feed_id":"invented-show"}
+        """;
+
+    private const string NinthBuildOrderJson = """{"programme_id":"2026-12-29","start_at":"2026-12-29T07:00:00+00:00","hard_out_at":"2026-12-29T08:00:00+00:00","entries":[{"index":0,"unit":0,"kind":"ident","audio_key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","seconds":3,"gap_after":0.5,"gain_db":-6,"display_text":"An invented ident.","credit":null,"ref_ids":[]},{"index":1,"unit":1,"kind":"news_item","audio_key":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","seconds":9.25,"gap_after":0.5,"gain_db":-3,"display_text":"An invented brief.","credit":"The Mainichi","ref_ids":["https://news.example/articles/29"]},{"index":2,"unit":2,"kind":"link","audio_key":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","seconds":3.6,"gap_after":0.5,"gain_db":-6,"display_text":"An invented link.","credit":null,"ref_ids":[]},{"index":3,"unit":2,"kind":"episode","audio_key":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","seconds":659.3,"gap_after":0.5,"gain_db":-12,"display_text":"Invented Show: Invented episode","credit":"Invented credit line","ref_ids":["episode-9"],"publisher_link":"https://podcast.example/","feed_id":"invented-show","replay":true},{"index":4,"unit":3,"kind":"sign_off","audio_key":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","seconds":3,"gap_after":0,"gain_db":-6,"display_text":"An invented sign-off.","credit":null,"ref_ids":[]}]}""";
+
+    private const string NinthBuildItemStoreJson = """{"items":[{"item_id":"https://news.example/articles/29","feed_id":"mainichi-en","source_name":"The Mainichi","title":"Invented title","lead":"Invented lead.","published_at":"2026-12-29T06:30:00+00:00","fetched_at":"2026-12-29T06:40:00+00:00","url":"https://news.example/articles/29#top"},{"item_id":"https://news.example/articles/30","feed_id":"mainichi-en","source_name":"The Mainichi","title":"\u7B2C\u4E8C\u306E\u984C\u540D","lead":"","published_at":null,"fetched_at":"2026-12-29T06:40:00+00:00","url":"https://news.example/articles/20261229/k00/00m/010/000030000c"}]}""";
+
     private const string PoolLines = """
         {"pair_id":9000001,"ja":"invented Japanese 1","en":"invented English 1","en_id":9100001,"audio_id":9200001,"audio_key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","seconds":2.16,"ja_length":11,"source_url":"https://tatoeba.example/en/sentences/show/9000001","credit":"Tatoeba, https://tatoeba.example/en/sentences/show/9000001; audio: contributor placeholder, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR","text_licence":"CC BY 2.0 FR","audio_licence":"CC BY 4.0","loudness_lufs":-16,"true_peak_dbtp":-2.3}
         {"pair_id":9000002,"ja":"invented Japanese 2","en":"invented English 2","en_id":9100002,"audio_id":9200002,"audio_key":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","seconds":3,"ja_length":9,"source_url":"https://tatoeba.example/en/sentences/show/9000002","credit":"Tatoeba, https://tatoeba.example/en/sentences/show/9000002; audio: contributor placeholder, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR","text_licence":"CC BY 2.0 FR","audio_licence":"CC BY 4.0","loudness_lufs":-16,"true_peak_dbtp":-1.75}
@@ -287,6 +298,73 @@ public sealed class CompatibilityTests : IDisposable
 
         // Assert
         Assert.Equal(["https://podcast.example/episodes/2"], podcast.Entries.SelectMany(e => e.RefIds));
+    }
+
+    /// <summary>A running order of the ninth build, with a replayed episode of a named show, reads through the store and is written back unchanged.</summary>
+    [Fact]
+    public async Task RunningOrderStore_NinthBuildOrder_ReadsAndWritesItUnchangedAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        string file = Path.Combine(this._stateRoot, "running-orders", "2026-12-29.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, NinthBuildOrderJson, TestContext.Current.CancellationToken);
+        RunningOrderStore store = new(paths);
+
+        // Act
+        RunningOrder? order = await store.ReadAsync("2026-12-29", TestContext.Current.CancellationToken);
+        await store.WriteAsync(order!, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([EntryKind.Ident, EntryKind.NewsItem, EntryKind.Link, EntryKind.Episode, EntryKind.SignOff], order!.Entries.Select(e => e.Kind));
+        Assert.Equal(("invented-show", true, "https://podcast.example/"), (order.Entries[3].FeedId, order.Entries[3].Replay, order.Entries[3].PublisherLink));
+        Assert.Equal(NinthBuildOrderJson, await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>An as-run log of the ninth build reads with every record unchanged; its news item and its episode of a named show have aired.</summary>
+    [Fact]
+    public async Task AsRunReader_NinthBuildLog_ReadsEveryRecordUnchangedAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        string file = Path.Combine(this._stateRoot, "as-run", "as-run.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, NinthBuildAsRunLines, TestContext.Current.CancellationToken);
+        AsRunReader reader = new(paths, NullLogger<AsRunReader>.Instance);
+
+        // Act
+        IReadOnlyList<AsRunEntry> records = reader.Records();
+
+        // Assert
+        Assert.Equal(NinthBuildAsRunLines.Split('\n'), records.Select(r => JsonSerializer.Serialize(r, RecordJson.Options)));
+        Assert.Equal(["https://news.example/articles/29"], reader.AiredItemIds());
+        Assert.Equal(
+            [new EpisodeAiring("invented-show", "episode-9", new DateTimeOffset(2026, 12, 29, 7, 11, 15, TimeSpan.Zero), 0, null)],
+            AsRunReader.EpisodeAirings(records, unnamedFeedId: null));
+    }
+
+    /// <summary>An item store of the ninth build reads through the item store with every field of both items, and is written in the same form.</summary>
+    [Fact]
+    public async Task LatestItemsAsync_NinthBuildItemStore_ReadsEveryFieldAsync()
+    {
+        // Arrange
+        string file = Path.Combine(this._stateRoot, "source", "mainichi-en", "items.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, NinthBuildItemStoreJson, TestContext.Current.CancellationToken);
+        using ItemStore store = TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(), NullLogger<ItemStore>.Instance);
+
+        // Act
+        IReadOnlyList<FeedItem> items = await store.LatestItemsAsync("mainichi-en", TestContext.Current.CancellationToken);
+
+        // Assert
+        DateTimeOffset fetched = new(2026, 12, 29, 6, 40, 0, TimeSpan.Zero);
+        Assert.Equal(
+            [
+                new FeedItem("https://news.example/articles/29", "mainichi-en", "The Mainichi", "Invented title", "Invented lead.", new DateTimeOffset(2026, 12, 29, 6, 30, 0, TimeSpan.Zero), fetched, "https://news.example/articles/29#top"),
+                new FeedItem("https://news.example/articles/30", "mainichi-en", "The Mainichi", "第二の題名", string.Empty, null, fetched, "https://news.example/articles/20261229/k00/00m/010/000030000c"),
+            ],
+            items);
+        Assert.Equal(NinthBuildItemStoreJson, JsonSerializer.Serialize(new ItemStore.StoreFile(items), RecordJson.Options));
     }
 
     /// <summary>A pool without readings reads with every record, each with no readings, and is written back byte for byte.</summary>

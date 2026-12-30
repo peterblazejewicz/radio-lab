@@ -3,15 +3,12 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Gate;
-using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Workflow;
@@ -296,6 +293,44 @@ public sealed class SelectFeedChoiceTests : IDisposable
         Assert.Equal(["Nippon one", "Nippon two"], selected.Items.Select(i => i.Title));
     }
 
+    /// <summary>In a scheduled programme the log line names the off flag of nippon.com and not the stop of its host, when both skip it.</summary>
+    [Fact]
+    public async Task HandleAsync_NipponDisabledAndStopped_LogsTheOffFlagAsync()
+    {
+        // Arrange
+        await this.StoreAsync(NipponFeedId, Nippon("n-1", "Nippon one", -1));
+        await this.StopAsync(NipponHost, Http403);
+
+        // Act
+        await this.SelectAsync(s_start, Disabled);
+
+        // Assert
+        Assert.Equal(["Select chose no feed; mainichi-en: 0 stored, 0 usable; nippon-en: skipped, disabled."], this._logs.Messages);
+    }
+
+    /// <summary>The line on the choice is a warning when no feed is chosen, and information when one is.</summary>
+    /// <param name="chosen">Whether a feed has a usable item.</param>
+    /// <param name="level">The level of the line.</param>
+    [Theory]
+    [InlineData(false, LogLevel.Warning)]
+    [InlineData(true, LogLevel.Information)]
+    public async Task HandleAsync_FeedChosenOrNot_LogsTheLineAtItsLevelAsync(bool chosen, LogLevel level)
+    {
+        // Arrange
+        await this.StoreAsync(MainichiFeedId, chosen ? [Mainichi("own-1", "Own one", -1)] : []);
+        using ListLoggerProvider fromLevel = new(level);
+        using ListLoggerProvider aboveLevel = new(level + 1);
+        using ILoggerFactory loggers = LoggerFactory.Create(b => b.AddProvider(fromLevel).AddProvider(aboveLevel));
+        SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_now), logger: loggers.CreateLogger<SelectExecutor>());
+
+        // Act
+        await select.HandleAsync(s_start, new FakeWorkflowContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.StartsWith("Select chose ", Assert.Single(fromLevel.Messages), StringComparison.Ordinal);
+        Assert.Empty(aboveLevel.Messages);
+    }
+
     /// <summary>A choice of nippon.com after a stopped Mainichi logs one line with the chosen feed id, the counts and the skip cause.</summary>
     [Fact]
     public async Task HandleAsync_NipponChosenAfterStop_LogsOneLineAsync()
@@ -425,7 +460,7 @@ public sealed class SelectFeedChoiceTests : IDisposable
     [InlineData("Library lends 350 books", "図書館が本340冊を貸し出し", true)]
     [InlineData("Library to reopen in 2027", "図書館が27年に再開", false)]
     [InlineData("Library opens at 3 p.m.", "図書館が午後3時に開館", false)]
-    [InlineData("Library opens 3 rooms", "図書館が午後3時に開館", true)]
+    [InlineData("Library lends 900 books", "図書館が午後3時に開館", true)]
     [InlineData("One library reopens", "図書館1館が再開", true)]
     [InlineData("Library in Kyoto reopens", "京都の図書館が再開", false)]
     [InlineData("Kyoto's old library reopens", "京都の図書館が再開", false)]
@@ -546,7 +581,8 @@ public sealed class SelectFeedChoiceTests : IDisposable
     {
         // Arrange
         await this.StoreAsync(MainichiFeedId, Mainichi("own-1", "Own one", -1));
-        Directory.CreateDirectory(new StateRootPaths(this._stateRoot).Items(JapaneseFeedId));
+        await this.StoreAsync(JapaneseFeedId, Japanese("ja-1", "図書館が開館", -1));
+        using FileStream held = new(new StateRootPaths(this._stateRoot).Items(JapaneseFeedId), FileMode.Open, FileAccess.Read, FileShare.None);
 
         // Act
         SelectedItems selected = await this.SelectAsync(s_start, WithJapaneseFeed);
@@ -599,19 +635,8 @@ public sealed class SelectFeedChoiceTests : IDisposable
 
     private async Task<SelectedItems> SelectAsync(PrepareProgramme message, Action<Dictionary<string, string?>>? change)
     {
-        FakeTimeProvider time = new(s_now);
-        StateRootPaths paths = new(this._stateRoot);
         using ILoggerFactory loggers = LoggerFactory.Create(b => b.AddProvider(this._logs));
-        SelectExecutor select = new(
-            "select",
-            TestSettings.CreateItemStore(this._stateRoot, time, NullLogger<ItemStore>.Instance),
-            GateData.LoadWireCredits(),
-            TestGate.Data,
-            new AsRunReader(paths, NullLogger<AsRunReader>.Instance),
-            new FetchStateStore(paths),
-            TestSettings.FeedList(TestSettings.Configuration(this._stateRoot, change: change), time),
-            time,
-            loggers.CreateLogger<SelectExecutor>());
+        SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_now), change, loggers.CreateLogger<SelectExecutor>());
         return await select.HandleAsync(message, new FakeWorkflowContext(), TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 }

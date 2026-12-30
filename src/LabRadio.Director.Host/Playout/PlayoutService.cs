@@ -6,9 +6,11 @@ using System.Text.Json;
 using System.Threading.Channels;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Personas;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Playout;
@@ -41,10 +43,13 @@ internal sealed class PlayoutService : BackgroundService
     private readonly TimeProvider _time;
     private readonly ProgrammeGate _gate;
     private readonly MuteControl _mute;
+    private readonly NewsroomStatus _newsroom;
     private readonly ILogger<PlayoutService> _logger;
     private IReadOnlyList<string> _adopted = [];
     // The records of each programme as the start read them, in file order; null when no start-up scan is open.
     private ILookup<string, AsRunEntry>? _startUpRecords;
+    // Whether the programme has begun, so that its piece of work reports a failure by itself.
+    private bool _hasBegun;
     private PlayoutState _state = PlayoutState.Idle;
 
     /// <summary>Initializes a new instance of the <see cref="PlayoutService"/> class.</summary>
@@ -58,6 +63,7 @@ internal sealed class PlayoutService : BackgroundService
     /// <param name="time">The clock.</param>
     /// <param name="gate">The programme gate, held at start until the start-up scan ends.</param>
     /// <param name="mute">The mute control of the room-speaker output.</param>
+    /// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
     /// <param name="logger">The logger.</param>
     public PlayoutService(
         IAudioPlayer player,
@@ -70,6 +76,7 @@ internal sealed class PlayoutService : BackgroundService
         TimeProvider time,
         ProgrammeGate gate,
         MuteControl mute,
+        NewsroomStatus newsroom,
         ILogger<PlayoutService> logger)
     {
         this._player = player;
@@ -82,6 +89,7 @@ internal sealed class PlayoutService : BackgroundService
         this._time = time;
         this._gate = gate;
         this._mute = mute;
+        this._newsroom = newsroom;
         this._logger = logger;
     }
 
@@ -148,6 +156,7 @@ internal sealed class PlayoutService : BackgroundService
         {
             // The start time is in the file that cannot be read, so the record carries the time of the read.
             await this._asRun.RecordProgrammeSkipAsync(programmeId, this._time.GetUtcNow(), AsRunReason.RunningOrderUnreadable, CancellationToken.None).ConfigureAwait(false);
+            this._newsroom.Fail(PersonaId.Playout);
             return;
         }
 
@@ -176,11 +185,14 @@ internal sealed class PlayoutService : BackgroundService
             await Task.Delay(wait, this._time, stoppingToken).ConfigureAwait(false);
         }
 
+        using PersonaWork work = this._newsroom.Begin(PersonaId.Playout);
+        this._hasBegun = true;
         this._gate.Hold(programmeId, ProgrammePhase.Airing);
 
         try
         {
-            await new ProgrammeAir(this, order, records).RunAsync(stoppingToken).ConfigureAwait(false);
+            await new ProgrammeAir(this, order, records, work).RunAsync(stoppingToken).ConfigureAwait(false);
+            work.Done();
         }
         finally
         {
@@ -269,6 +281,7 @@ internal sealed class PlayoutService : BackgroundService
     /// <summary>Airs one programme; a failure ends that programme only, so playout keeps serving the channel.</summary>
     private async Task AirContainedAsync(string programmeId, CancellationToken stoppingToken)
     {
+        this._hasBegun = false;
         try
         {
             await this.AirAsync(programmeId, stoppingToken).ConfigureAwait(false);
@@ -276,6 +289,10 @@ internal sealed class PlayoutService : BackgroundService
         catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
         {
             this._logger.LogError(ex, "Playout of programme {ProgrammeId} failed.", programmeId);
+            if (!this._hasBegun)
+            {
+                this._newsroom.Fail(PersonaId.Playout);
+            }
         }
     }
 
@@ -356,6 +373,7 @@ internal sealed class PlayoutService : BackgroundService
     {
         private readonly PlayoutService _playout;
         private readonly RunningOrder _order;
+        private readonly PersonaWork _work;
         // Every record of the earlier sessions; the dictionary holds the ended one of each entry.
         private readonly IReadOnlyList<AsRunEntry> _records;
         private readonly Dictionary<int, AsRunEntry> _earlier;
@@ -365,6 +383,7 @@ internal sealed class PlayoutService : BackgroundService
         private readonly RunningOrderEntry[]? _podcast;
         private bool _anyRecord;
         private bool _identPlayed;
+        private AsRunReason? _identReason;
         private bool _contentPlayed;
         private bool _firstNewsResolved;
         private AsRunReason? _firstNewsReason;
@@ -375,10 +394,11 @@ internal sealed class PlayoutService : BackgroundService
         // A monotonic timestamp: a step of the wall clock must neither shorten nor lengthen the idle gap.
         private long? _lastEnded;
 
-        public ProgrammeAir(PlayoutService playout, RunningOrder order, IReadOnlyList<AsRunEntry> earlier)
+        public ProgrammeAir(PlayoutService playout, RunningOrder order, IReadOnlyList<AsRunEntry> earlier, PersonaWork work)
         {
             this._playout = playout;
             this._order = order;
+            this._work = work;
             this._records = earlier;
             this._earlier = EndedByIndex(earlier);
             this._units = RunningOrderUnits.Of(order);
@@ -408,6 +428,7 @@ internal sealed class PlayoutService : BackgroundService
                 AsRunReason? skip = this.SkipReason(unit);
                 if (skip is null && this._needProbe && await this.AwaitSinkAsync(u, stoppingToken).ConfigureAwait(false) is { } lost)
                 {
+                    this.ReportLeftOut(lost);
                     await this.SkipRestAsync(u, lost).ConfigureAwait(false);
                     return;
                 }
@@ -419,6 +440,7 @@ internal sealed class PlayoutService : BackgroundService
 
                 if (skip is { } reason)
                 {
+                    this.ReportLeftOut(reason);
                     await this.SkipAsync(open, reason).ConfigureAwait(false);
                     this.Resolve(unit, reason);
                     continue;
@@ -491,6 +513,7 @@ internal sealed class PlayoutService : BackgroundService
             if (kind == UnitKind.Ident)
             {
                 this._identPlayed = broken is null;
+                this._identReason = broken;
             }
             else if (IsContent(kind))
             {
@@ -506,6 +529,18 @@ internal sealed class PlayoutService : BackgroundService
                     this._firstNewsResolved = true;
                     this._firstNewsReason = broken;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Reports entries that do not play: a fault, unless the hard out is the cause, be it of the entries or of the ident, without which
+        /// they cannot play.
+        /// </summary>
+        private void ReportLeftOut(AsRunReason reason)
+        {
+            if ((reason == AsRunReason.IdentUnavailable ? this._identReason : reason) != AsRunReason.HardOut)
+            {
+                this._work.Fault();
             }
         }
 
@@ -632,10 +667,12 @@ internal sealed class PlayoutService : BackgroundService
 
                 if (played)
                 {
+                    this._work.Add(1);
                     await this.RecordAsync(cue, AsRunOutcome.Played, null).ConfigureAwait(false);
                 }
                 else
                 {
+                    this._work.Fault();
                     await this.RecordAsync(cue, AsRunOutcome.Failed, AsRunReason.PlayerFailed).ConfigureAwait(false);
                     this._needProbe = true;
                     if (entry.Kind != EntryKind.Link)

@@ -21,7 +21,7 @@ public sealed class ToolReplyLeakTests
 
     /// <summary>
     /// A speech probe that throws with a state-root path and a host name in its message gives <c>internal_error</c> and none of that
-    /// text.
+    /// text. The log has the line of the failure, with the type only, and the line of the end of the call.
     /// </summary>
     [Fact]
     public async Task Status_SpeechProbeThrowsWithAPathAndAHostName_GivesInternalErrorOnlyAsync()
@@ -46,6 +46,9 @@ public sealed class ToolReplyLeakTests
         Assert.Equal(InternalErrorReply, reply.Structured!.Value.GetRawText());
         Assert.Equal(InternalErrorReply, reply.Text);
         Assert.DoesNotContain(FaultHost, reply.Text, StringComparison.Ordinal);
+        Assert.Equal(
+            ["MCP tool status failed (InvalidOperationException).", "MCP tool status ended: internal_error"],
+            host.Logs.Messages.Where(m => m.StartsWith("MCP tool ", StringComparison.Ordinal)));
     }
 
     /// <summary>

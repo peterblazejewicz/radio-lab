@@ -18,6 +18,7 @@ SPDX-License-Identifier: Apache-2.0
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="OpenTelemetry.Exporter.InMemory" />
     <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="Jint" />
     <PackageReference Include="Microsoft.Agents.AI.Hosting.A2A.AspNetCore" />
     <PackageReference Include="A2A.AspNetCore" />
   </ItemGroup>
@@ -31,6 +32,9 @@ SPDX-License-Identifier: Apache-2.0
     <ProjectReference Include="..\..\src\LabRadio.Writer.Host\LabRadio.Writer.Host.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Shared/SkillTests.cs" Link="Personas/SkillTests.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
@@ -40,6 +44,7 @@ SPDX-License-Identifier: Apache-2.0
     <None Include="Fixtures/running-orders/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/feeds/*.rdf;Fixtures/feeds/*.xml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/headlines/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/selections/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/tokenizer/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/tatoeba/*.tsv;Fixtures/tatoeba/*.csv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

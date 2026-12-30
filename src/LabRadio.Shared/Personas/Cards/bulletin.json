@@ -1,0 +1,56 @@
+{
+  "id": "bulletin",
+  "number": 4,
+  "name": "Chief Sub-Editor",
+  "responsibility": "Builds the bulletin from the chosen stories, checks the written texts and keeps the bulletin to its time.",
+  "kind": "mechanical",
+  "hosts": [
+    "director"
+  ],
+  "skills": [
+    {
+      "name": "build_bulletin",
+      "description": "Builds the bulletin from the chosen stories, in their order and within its time.",
+      "component": "NewsExecutor",
+      "callable": false
+    },
+    {
+      "name": "check_text",
+      "description": "Compares a news text with its title: the numbers, the names and the copied phrases.",
+      "component": "RestatementGate",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "The bulletin fits its time.",
+      "mark": "period",
+      "source": "S p. 29",
+      "enforced": true
+    },
+    {
+      "text": "At most five stories, in less than one minute.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Drops a text that fails a check. Never rewrites it.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Airs no story from a Japanese headline without a story from the English source.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "No code checks the meaning of a text, only its numbers, its names and the copied phrases.",
+      "mark": "project",
+      "source": null,
+      "enforced": false
+    }
+  ]
+}

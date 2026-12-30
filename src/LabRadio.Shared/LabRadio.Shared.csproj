@@ -9,4 +9,11 @@ SPDX-License-Identifier: Apache-2.0
   <ItemGroup>
     <ProjectReference Include="..\LabRadio.Contracts\LabRadio.Contracts.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Personas/Cards/*.json" LogicalName="LabRadio.Shared.Personas.Cards.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="LabRadio.Speech.Host.Tests" />
+    <InternalsVisibleTo Include="LabRadio.Tests" />
+  </ItemGroup>
 </Project>

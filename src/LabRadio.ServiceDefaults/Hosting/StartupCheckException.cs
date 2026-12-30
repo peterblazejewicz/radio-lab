@@ -28,4 +28,16 @@ public sealed class StartupCheckException : Exception
         : base(message, innerException)
     {
     }
+
+    /// <summary>Fails the start-up check when there is a failure.</summary>
+    /// <param name="failures">The failures; each names the key or the file only.</param>
+    /// <exception cref="StartupCheckException">There is a failure; the message holds all of them on one line.</exception>
+    public static void ThrowIfAny(IReadOnlyCollection<string> failures)
+    {
+        ArgumentNullException.ThrowIfNull(failures);
+        if (failures.Count > 0)
+        {
+            throw new StartupCheckException(string.Join(" ", failures));
+        }
+    }
 }

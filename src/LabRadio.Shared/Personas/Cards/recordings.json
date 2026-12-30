@@ -1,0 +1,68 @@
+{
+  "id": "recordings",
+  "number": 8,
+  "name": "Recorded Programmes and Gramophone Library",
+  "responsibility": "Keeps the recorded material of the radio: the sentence pairs and the podcast episodes.",
+  "kind": "mechanical",
+  "hosts": [
+    "director"
+  ],
+  "skills": [
+    {
+      "name": "choose_pairs",
+      "description": "Chooses the Japanese sentences with their English translations for a programme.",
+      "component": "PairsExecutor",
+      "callable": false
+    },
+    {
+      "name": "download_episode",
+      "description": "Downloads the file of a podcast episode and stores it with its length.",
+      "component": "EnclosureDownload",
+      "callable": false
+    },
+    {
+      "name": "keep_archive",
+      "description": "Keeps the stored episodes within the storage limit and decides which file goes.",
+      "component": "EpisodeArchive",
+      "callable": false
+    },
+    {
+      "name": "fill_stock",
+      "description": "Downloads episodes ahead of time, so that a new one is ready.",
+      "component": "EpisodeStock",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "Each recording has its entry in the catalogue.",
+      "mark": "period",
+      "source": "YB45 p. 59",
+      "enforced": true
+    },
+    {
+      "text": "No recording without its credit.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Never cuts or changes the file of an episode.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Requests the file of an episode only once.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Chooses the sentence pairs by rotation, not by the news of the day.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

@@ -10,6 +10,7 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Workflow;
@@ -46,6 +47,7 @@ public sealed class PairsExecutorTests
     /// </summary>
     /// <param name="status">The status of the news result.</param>
     [Theory]
+    [Skill("choose_pairs", typeof(PairsExecutor))]
     [InlineData(SegmentStatus.Ready)]
     [InlineData(SegmentStatus.Fallback)]
     [InlineData(SegmentStatus.Omitted)]
@@ -114,6 +116,22 @@ public sealed class PairsExecutorTests
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [(9000001, 21), (9000002, 22)]);
+
+        // Act
+        SegmentResult result = await RunAsync(rig);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.NoCandidates, 0), (result.Status, result.Reason, result.Entries.Count));
+        Assert.Empty(rig.Speech.Calls);
+    }
+
+    /// <summary>Zero candidates: a pool whose every clip is missing or damaged gives <c>omitted</c>, <c>no_candidates</c> too.</summary>
+    [Fact]
+    public async Task HandleAsync_NoRecordHasAValidClip_IsOmittedNoCandidatesAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [(9000001, 4), (9000002, 2)], withoutClip: 9000001, wrongRiffSize: 9000002);
 
         // Act
         SegmentResult result = await RunAsync(rig);
@@ -390,7 +408,7 @@ public sealed class PairsExecutorTests
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_six);
-        ProgrammeRig.FailingPairsLogger logger = new(() => throw (cancelled ? new OperationCanceledException() : new InvalidOperationException("after the choice")));
+        LineLogger<PairsExecutor> logger = new(PairsExecutor.ChosenLogPrefix, () => throw (cancelled ? new OperationCanceledException() : new InvalidOperationException("after the choice")));
         PairsExecutor executor = ActivatorUtilities.CreateInstance<PairsExecutor>(rig.Services, PairsExecutorId, logger);
 
         // Act
@@ -408,7 +426,7 @@ public sealed class PairsExecutorTests
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_six);
-        ProgrammeRig.FailingPairsLogger logger = new(() =>
+        LineLogger<PairsExecutor> logger = new(PairsExecutor.ChosenLogPrefix, () =>
         {
             rig.Time.Advance(TimeSpan.FromMinutes(1));
             throw new OperationCanceledException();

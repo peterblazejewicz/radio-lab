@@ -6,7 +6,6 @@ using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
-using LabRadio.Director.Host.Questions;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Startup;
 using LabRadio.Director.Host.Storage;
@@ -85,7 +84,7 @@ public sealed class DirectorStartTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(
-            [typeof(StartupChecks), typeof(TempFileCleanup), typeof(FeedSourceService), typeof(PlayoutService), typeof(PairPoolWarmUp), typeof(QuestionSweeper), typeof(PreparationRunner), typeof(PreparationScheduler), typeof(EpisodeStock)],
+            [typeof(StartupChecks), typeof(TempFileCleanup), typeof(FeedSourceService), typeof(PlayoutService), typeof(PairPoolWarmUp), typeof(PreparationRunner), typeof(PreparationScheduler), typeof(EpisodeStock)],
             order);
     }
 }

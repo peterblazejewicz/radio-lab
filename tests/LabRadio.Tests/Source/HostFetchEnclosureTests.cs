@@ -1019,6 +1019,7 @@ public sealed class HostFetchEnclosureTests
                 TestSettings.Feed(configuration),
                 time,
                 new FixedRandom(0),
+                TestSettings.CreateNewsroomStatus(time),
                 provider.GetRequiredService<ILogger<FetchEtiquette>>());
             return new EnclosureRig(server, time, stateRoot, registry, feeds.Value.Feeds[0], provider, logs);
         }

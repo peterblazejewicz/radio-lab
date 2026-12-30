@@ -5,6 +5,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using LabRadio.Contracts;
+using LabRadio.Shared.Personas;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 
@@ -13,6 +14,7 @@ namespace LabRadio.Tests.WriterHost;
 /// <summary>Tests for the routes of the writer host over HTTP: the control token, the operation, the card and the model server that redirects.</summary>
 public sealed class WriterRoutesTests : IDisposable
 {
+    private const string CardMark = "From the card: ";
     private const string SendPath = "/writer/message:send";
     private const string StreamPath = "/writer/message:stream";
     private const string CardPath = "/writer/.well-known/agent-card.json";
@@ -29,17 +31,23 @@ public sealed class WriterRoutesTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
 
-    /// <summary>Every route that the host maps, with each of its methods, refuses the request with 401 and no body, and the model server gets nothing.</summary>
+    /// <summary>
+    /// Every route that the host maps, with each of its methods, refuses the request with 401 and no body, and the model server gets nothing.
+    /// The read-only token of the director is a wrong token here.
+    /// </summary>
     /// <param name="translator">Whether the host has the role <c>translator</c>.</param>
     /// <param name="body">The body of a request that sends a message.</param>
     /// <param name="token">The token of the request; null for none.</param>
     [Theory]
     [InlineData(false, SendBody, null)]
     [InlineData(false, SendBody, WrongToken)]
+    [InlineData(false, SendBody, DirectorTestHost.ReadOnlyToken)]
     [InlineData(false, TranslateBody, null)]
     [InlineData(false, TranslateBody, WrongToken)]
+    [InlineData(false, TranslateBody, DirectorTestHost.ReadOnlyToken)]
     [InlineData(true, TranslateBody, null)]
     [InlineData(true, TranslateBody, WrongToken)]
+    [InlineData(true, TranslateBody, DirectorTestHost.ReadOnlyToken)]
     public async Task EveryRoute_MissingOrWrongToken_Gives401AndAsksNoModelAsync(bool translator, string body, string? token)
     {
         // Arrange
@@ -196,13 +204,43 @@ public sealed class WriterRoutesTests : IDisposable
 
         // Assert
         Assert.Equal("labradio.writer", card.GetProperty("name").GetString());
+        Assert.Equal("1.0.0", card.GetProperty("version").GetString());
         JsonElement served = Assert.Single(card.GetProperty("supportedInterfaces").EnumerateArray());
         Assert.Equal("http://writer.example:18083/writer", served.GetProperty("url").GetString());
         Assert.Equal("HTTP+JSON", served.GetProperty("protocolBinding").GetString());
+        Assert.Equal("1.0", served.GetProperty("protocolVersion").GetString());
         Assert.Equal(skills, card.GetProperty("skills").EnumerateArray().Select(skill => skill.GetProperty("id").GetString()).Order(StringComparer.Ordinal));
+        Assert.All(card.GetProperty("skills").EnumerateArray(), skill => Assert.Equal(["news"], Texts(skill, "tags")));
+        Assert.Equal(["text/plain"], Texts(card, "defaultInputModes"));
+        Assert.Equal(["text/plain"], Texts(card, "defaultOutputModes"));
         Assert.False(card.GetProperty("capabilities").GetProperty("streaming").GetBoolean());
         Assert.False(card.GetProperty("capabilities").GetProperty("pushNotifications").GetBoolean());
         Assert.Empty(server.HealthRequests);
+    }
+
+    /// <summary>The skills on the card have the name of their operation as id and name, and the description of the persona card that holds the skill.</summary>
+    /// <param name="translator">Whether the host has the role <c>translator</c>.</param>
+    /// <param name="skills">The names of the skills.</param>
+    [Theory]
+    [InlineData(false, new[] { "write", "translate" })]
+    [InlineData(true, new[] { "translate" })]
+    public async Task AgentCard_ChangedPersonaCards_HoldsTheirSkillTextsAsync(bool translator, string[] skills)
+    {
+        // Arrange
+        PersonaCards cards = PersonaCards.FromFiles(PersonaCards.EmbeddedFiles()
+            .Select(f => (f.Name, f.Text.Replace("\"description\": \"", "\"description\": \"" + CardMark, StringComparison.Ordinal))));
+        using FakeModelServer server = await FakeModelServer.StartAsync(TestContext.Current.CancellationToken);
+        using WriterTestHost host = await this.StartAsync(server.BaseUrl, translator, builder => builder.Services.AddSingleton(cards));
+        using HttpClient client = host.CreateClient();
+
+        // Act
+        JsonElement card = JsonElement.Parse(await client.GetStringAsync(new Uri(CardPath, UriKind.Relative), TestContext.Current.CancellationToken));
+
+        // Assert
+        Assert.Equal(
+            skills.Select(name => (name, name, cards.Cards.SelectMany(c => c.Skills).Single(s => s.Name == name).Description)),
+            card.GetProperty("skills").EnumerateArray().Select(s => (s.GetProperty("id").GetString()!, s.GetProperty("name").GetString()!, s.GetProperty("description").GetString()!)));
+        Assert.All(card.GetProperty("skills").EnumerateArray(), s => Assert.StartsWith(CardMark, s.GetProperty("description").GetString(), StringComparison.Ordinal));
     }
 
     /// <summary>A model server that redirects gives <c>model_error</c> for a call and <c>unreachable</c> for the health route; the other address gets no request.</summary>
@@ -246,8 +284,11 @@ public sealed class WriterRoutesTests : IDisposable
         Assert.DoesNotContain(host.Logs.Messages, line => line.Contains("query-value", StringComparison.Ordinal));
     }
 
+    /// <summary>The texts of a list.</summary>
+    private static IEnumerable<string?> Texts(JsonElement owner, string list) => owner.GetProperty(list).EnumerateArray().Select(text => text.GetString());
+
     /// <summary>The path of a route with a value for each parameter.</summary>
-    private static string PathOf(RouteEndpoint endpoint) =>
+    internal static string PathOf(RouteEndpoint endpoint) =>
         "/" + string.Join('/', endpoint.RoutePattern.PathSegments.Select(segment =>
             string.Concat(segment.Parts.Select(part => part is Microsoft.AspNetCore.Routing.Patterns.RoutePatternLiteralPart literal ? literal.Content
                 : part is Microsoft.AspNetCore.Routing.Patterns.RoutePatternSeparatorPart separator ? separator.Content : "x"))));
@@ -261,7 +302,7 @@ public sealed class WriterRoutesTests : IDisposable
         return Assert.Single(reply.GetProperty("message").GetProperty("parts").EnumerateArray()).GetProperty("text").GetString();
     }
 
-    private Task<WriterTestHost> StartAsync(Uri modelBaseUrl, bool translator = false)
+    private Task<WriterTestHost> StartAsync(Uri modelBaseUrl, bool translator = false, Action<WebApplicationBuilder>? configure = null)
     {
         Dictionary<string, string?> values = WriterTestHost.ValidConfig(this._stateRoot, modelBaseUrl);
         if (translator)
@@ -269,6 +310,6 @@ public sealed class WriterRoutesTests : IDisposable
             WriterTestHost.UseTranslatorRole(values);
         }
 
-        return WriterTestHost.StartAsync(values);
+        return WriterTestHost.StartAsync(values, configure: configure);
     }
 }

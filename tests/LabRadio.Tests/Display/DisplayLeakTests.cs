@@ -185,7 +185,7 @@ public sealed class DisplayLeakTests
         [.. spans.Ended.Where(s => s.TraceId == trace && s.Source.Name == "Microsoft.AspNetCore")];
 
     /// <summary>The attributes, the scopes and the exception of a log line.</summary>
-    private static string Describe(LogRecord record) => string.Join(
+    internal static string Describe(LogRecord record) => string.Join(
         '\n',
         [
             .. (record.Attributes ?? []).Concat(LogScopes.AttributesOf(record)).Select(a => $"{a.Key}={a.Value}"),

@@ -8,19 +8,35 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 |---|---|---|---|
 | `Microsoft.Agents.AI`, `Microsoft.Agents.AI.Workflows` | 1.29.0 | MIT | all agents |
 | `Microsoft.Agents.AI.A2A`, `Microsoft.Agents.AI.Hosting.A2A`, `Microsoft.Agents.AI.Hosting.A2A.AspNetCore` | 1.29.0-rc1; 1.29.0-preview.261207.1 (as in lab-radio.md §7.1) | MIT | all agents |
+| `Microsoft.Agents.AI.Hosting.AGUI.AspNetCore` | 1.29.0-preview.261207.1 | MIT | director host (AG-UI route) |
+| `AGUI.Server`, `AGUI.Abstractions` | 1.0.1 (transitive, through `Microsoft.Agents.AI.Hosting.AGUI.AspNetCore`) | MIT | director host |
+| `Microsoft.Agents.AI.Hosting` | 1.29.0-preview.261207.1 (transitive, through the `Microsoft.Agents.AI.Hosting.*` packages) | MIT | director, writer and speech hosts |
+| `Microsoft.Agents.AI.Hosting.AspNetCore` | 1.29.0-preview.261207.1 (transitive, through `Microsoft.Agents.AI.Hosting.A2A.AspNetCore`) | MIT | writer and speech hosts |
+| `Microsoft.Extensions.*` (configuration, dependency injection, diagnostics, file providers, hosting, logging, options), `System.Diagnostics.EventLog` | 11.0.0 (transitive, through `Microsoft.Agents.AI.Hosting`) | MIT | director, writer and speech hosts |
+| `Microsoft.Extensions.Primitives` | 11.0.0 (transitive, through `Microsoft.Extensions.Caching.Abstractions` and the configuration, file provider, logging and options packages) | MIT | director, writer and speech hosts |
 | `Microsoft.Extensions.AI.OpenAI` | 11.0.1 (the version MAF pins) | MIT | writer host (`IChatClient` of the model server) |
 | `Microsoft.Extensions.AI` | 11.0.1 (transitive, through `Microsoft.Agents.AI`) | MIT | all agents |
+| `Microsoft.Extensions.AI.Abstractions` | 11.0.1 (transitive, through `Microsoft.Agents.AI.Abstractions`) | MIT | director, writer and speech hosts |
+| `Microsoft.Extensions.AI.Evaluation`, `Microsoft.Extensions.Compliance.Abstractions`, `Microsoft.Extensions.VectorData.Abstractions` | 11.0.1 (transitive, through `Microsoft.Agents.AI`) | MIT | director, writer and speech hosts |
+| `Microsoft.Extensions.FileSystemGlobbing`, `System.Diagnostics.DiagnosticSource` | 11.0.0 (transitive, through `Microsoft.Agents.AI`) | MIT | director, writer and speech hosts |
+| `Microsoft.Extensions.Caching.Abstractions`, `System.Numerics.Tensors` | 11.0.0 (transitive, through `Microsoft.Extensions.AI`) | MIT | director, writer and speech hosts |
+| `Microsoft.ML.Tokenizers` | 2.0.0 (transitive, through `Microsoft.Agents.AI`) | MIT; the tokenizers and data that it includes keep the licences in the package's `THIRD-PARTY-NOTICES.TXT` | director, writer and speech hosts |
+| `Google.Protobuf` | 3.30.2 (transitive, through `Microsoft.ML.Tokenizers`) | BSD-3-Clause | director, writer and speech hosts |
 | `OpenAI` | 2.15.0 (transitive, through `Microsoft.Extensions.AI.OpenAI`) | MIT | writer host (model client, in its publish folder) |
 | `System.ClientModel` | 1.16.0 (transitive, through `OpenAI`) | MIT | writer host (in its publish folder) |
 | `System.Memory.Data` | 10.0.10 (transitive, through `System.ClientModel`) | MIT | writer host (in its publish folder) |
 | `A2A`, `A2A.AspNetCore` | 1.0.0-preview4 | Apache-2.0 | all agents |
 | `ModelContextProtocol`, `ModelContextProtocol.Core`, `ModelContextProtocol.AspNetCore` | 2.4.0 (the version MAF pins) | Apache-2.0 | director host (MCP server) |
-| `org.k2fsa.sherpa.onnx` | 2.0.4 | Apache-2.0 | speech host |
+| `org.k2fsa.sherpa.onnx`, `org.k2fsa.sherpa.onnx.runtime.*` | 2.0.4 | Apache-2.0 | speech host |
 | ONNX Runtime native library (`libonnxruntime`, inside the `org.k2fsa.sherpa.onnx.runtime.*` packages) | as bundled by sherpa-onnx 2.0.4 | MIT | speech host (published with it) |
-| **`com.github.csukuangfj.piper.phonemize`** | 1.6.1 | **GPL-3.0-or-later** | **speech host only** |
+| **`com.github.csukuangfj.piper.phonemize`, `com.github.csukuangfj.piper.phonemize.runtime.*`** | 1.6.1 | **GPL-3.0-or-later** | **speech host only** |
 | `Microsoft.Agents.AI.Abstractions` | 1.29.0 | MIT | all agents |
 | `OpenTelemetry`, `.Extensions.Hosting`, `.Exporter.OpenTelemetryProtocol` | 1.21.0 | Apache-2.0 | all hosts (shared service defaults) |
+| `OpenTelemetry.Api.ProviderBuilderExtensions` | 1.21.0 (transitive, through `OpenTelemetry`) | Apache-2.0 | director, writer and speech hosts |
+| `OpenTelemetry.Api` | 1.21.0 (transitive, through `OpenTelemetry.Api.ProviderBuilderExtensions` and `Microsoft.Agents.AI.Workflows`) | Apache-2.0 | director, writer and speech hosts |
 | `System.Text.Json` | 11.0.1 (transitive pin, the version MAF needs) | MIT | all projects |
+| `System.IO.Pipelines`, `System.Text.Encodings.Web` | 11.0.1 (transitive, through `System.Text.Json`) | MIT | director, writer and speech hosts, display program; pairs import (workstation, not shipped) |
+| `Microsoft.NETCore.App.Runtime.linux-arm64`, `Microsoft.AspNetCore.App.Runtime.linux-arm64`, `Microsoft.NETCore.App.Host.linux-arm64` | 10.0.16 (the .NET runtime and program starter that a self-contained publish adds) | MIT; the parts that the runtime includes keep the licences in the packages' `THIRD-PARTY-NOTICES.TXT` | director, writer and speech hosts, display program (in their publish folders) |
 | `Roslynator.Analyzers` | 5.0.1 | Apache-2.0 | build (analyser, not shipped) |
 | `xunit.v3.mtp-v2` | 4.0.4 | Apache-2.0 | test projects |
 | `Microsoft.AspNetCore.Mvc.Testing` | 10.0.16 | MIT | test projects |
@@ -38,8 +54,12 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 | `Avalonia.Headless` | 12.2.2 | MIT | test project |
 | `Avalonia.Fonts.Inter` | 12.2.2 (transitive, through `Avalonia.Headless`) | MIT | test project |
 | Inter font (embedded in `Avalonia.Fonts.Inter`; https://github.com/rsms/inter) | 3.019, as bundled by `Avalonia.Fonts.Inter` 12.2.2 | OFL-1.1 | test project, not shipped |
+| `Jint` | 4.19.0 | BSD-2-Clause | test project (runs the scripts of the newsroom page), not shipped |
+| `Acornima` | 1.9.3 (transitive, through `Jint`) | BSD-3-Clause | test project, not shipped |
 | `DotNetG2P.MeCab` | 1.10.0 | Apache-2.0; implements the MeCab format (BSD-3-Clause notice in the package) | pairs import only (workstation, not shipped) |
 | `DotNetG2P` | 1.10.0 (transitive, through `DotNetG2P.MeCab`) | Apache-2.0; its data and algorithms keep the licences in the package's `NOTICE` | pairs import only (workstation, not shipped) |
+
+Several of these packages hold a `THIRD-PARTY-NOTICES.TXT` with the terms of parts that they include; those terms stay with those parts.
 
 The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later combined work. This repository publishes source only.
 

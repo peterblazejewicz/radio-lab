@@ -5,10 +5,12 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Writer;
+using LabRadio.Shared.Personas;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
 
@@ -28,6 +30,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="gateLog">The gate result log.</param>
 /// <param name="speech">The speech client.</param>
 /// <param name="downloader">The audio downloader.</param>
+/// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
 /// <param name="phrases">The phrase index.</param>
 /// <param name="lastGood">The last-good-bulletin store, which keeps the ready bulletin of a scheduled run.</param>
 /// <param name="programme">The programme settings.</param>
@@ -43,6 +46,7 @@ internal sealed class NewsExecutor(
     GateResultLog gateLog,
     SpeechClient speech,
     AudioDownloader downloader,
+    NewsroomStatus newsroom,
     PhraseIndex phrases,
     LastGoodBulletinStore lastGood,
     IOptions<ProgrammeSettings> programme,
@@ -64,7 +68,7 @@ internal sealed class NewsExecutor(
     {
         using CancellationTokenSource budget = new(this._programme.NewsBudget, time);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
-        Bulletin bulletin = new();
+        using Bulletin bulletin = new();
         try
         {
             SegmentReason? reason;
@@ -79,6 +83,12 @@ internal sealed class NewsExecutor(
                 // The news-budget token is checked first: an OperationCanceledException after it expired is budget expiry.
                 logger.LogWarning("{Key} ended with {Items} item(s) done.", ProgrammeSettings.NewsBudgetKey, bulletin.Items);
                 reason = bulletin.Items > 0 ? null : SegmentReason.BudgetExhausted;
+            }
+
+            if (reason != SegmentReason.BudgetExhausted)
+            {
+                bulletin.Work?.Add(bulletin.Items);
+                bulletin.Work?.Done();
             }
 
             return reason is { } failed
@@ -103,7 +113,21 @@ internal sealed class NewsExecutor(
             return SegmentReason.SpeechUnavailable;
         }
 
-        if (!await readiness.WaitReadyAsync(cancellationToken).ConfigureAwait(false))
+        bool writerReady = false;
+        try
+        {
+            writerReady = await readiness.WaitReadyAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!writerReady && items.Count > 0)
+            {
+                // No call is made then, also when the budget or a cancel cuts the wait, so no call reports the failure.
+                newsroom.Fail(PersonaId.NewsWriting);
+            }
+        }
+
+        if (!writerReady)
         {
             return SegmentReason.WriterUnavailable;
         }
@@ -112,6 +136,8 @@ internal sealed class NewsExecutor(
         {
             return SegmentReason.NoItems;
         }
+
+        bulletin.Work = newsroom.Begin(PersonaId.Bulletin);
 
         // The selected items come from one feed; its gate forbids that feed's own source name and host.
         FeedDefinition feed = this._feeds.Single(f => f.Role == FeedRole.News && f.Id == selected.FeedId);
@@ -171,7 +197,7 @@ internal sealed class NewsExecutor(
                     continue;
                 }
 
-                attribution ??= await this.RenderLineAsync(EntryKind.Attribution, DateLine.JapaneseAttribution(feed.SourceName), cancellationToken).ConfigureAwait(false);
+                attribution ??= await this.RenderLineAsync(bulletin, EntryKind.Attribution, DateLine.JapaneseAttribution(feed.SourceName), cancellationToken).ConfigureAwait(false);
                 if (attribution is null)
                 {
                     return;
@@ -199,7 +225,7 @@ internal sealed class NewsExecutor(
     /// <returns>The entry; null when the item is dropped.</returns>
     private async Task<SegmentEntry?> RenderItemAsync(FeedItem item, string text, CancellationToken cancellationToken)
     {
-        PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, text, cancellationToken).ConfigureAwait(false);
+        PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, newsroom, text, cancellationToken).ConfigureAwait(false);
         if (audio is null)
         {
             logger.LogWarning("Item {ItemId} dropped: speak or download failed.", item.ItemId);
@@ -258,8 +284,11 @@ internal sealed class NewsExecutor(
             return null;
         }
 
+        using PersonaWork work = newsroom.Begin(PersonaId.TranslationCheck);
         (string? text, GateCheck check) = gate.Choose(item.ItemId, item.Title, first, second);
         await this.RecordAsync(check, item, programmeId, cancellationToken).ConfigureAwait(false);
+        work.Add(text is null ? 0 : 1);
+        work.Done();
         return text;
     }
 
@@ -282,7 +311,7 @@ internal sealed class NewsExecutor(
         ];
         foreach ((EntryKind kind, string text) in lines)
         {
-            if (await this.RenderLineAsync(kind, text, cancellationToken).ConfigureAwait(false) is not { } entry)
+            if (await this.RenderLineAsync(bulletin, kind, text, cancellationToken).ConfigureAwait(false) is not { } entry)
             {
                 return false;
             }
@@ -293,18 +322,28 @@ internal sealed class NewsExecutor(
         return true;
     }
 
-    /// <summary>Renders a continuity line and puts it into the phrase index.</summary>
+    /// <summary>Renders a continuity line and puts it into the phrase index. An index that cannot be written is a fault of the bulletin.</summary>
     /// <returns>The entry; null when the line could not be rendered.</returns>
-    private async Task<SegmentEntry?> RenderLineAsync(EntryKind kind, string text, CancellationToken cancellationToken)
+    private async Task<SegmentEntry?> RenderLineAsync(Bulletin bulletin, EntryKind kind, string text, CancellationToken cancellationToken)
     {
-        PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, text, cancellationToken).ConfigureAwait(false);
+        PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, newsroom, text, cancellationToken).ConfigureAwait(false);
         if (audio is null)
         {
             logger.LogWarning("Continuity line {Kind} could not be rendered.", kind);
             return null;
         }
 
-        await phrases.UpdateAsync(text, audio.Id, audio.Seconds, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await phrases.UpdateAsync(text, audio.Id, audio.Seconds, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The part from Japanese catches it, and the bulletin airs without that part and ends well.
+            bulletin.Work?.Fault();
+            throw;
+        }
+
         return new SegmentEntry(kind, audio.Id, audio.Seconds, text, null, []);
     }
 
@@ -344,8 +383,14 @@ internal sealed class NewsExecutor(
     private static TimeSpan Length(SegmentEntry entry, TimeSpan gap) => TimeSpan.FromSeconds(entry.Seconds) + gap;
 
     /// <summary>The bulletin being built: entries in order and the item texts.</summary>
-    private sealed class Bulletin
+    private sealed class Bulletin : IDisposable
     {
+        /// <summary>
+        /// The piece of work, open from the first story on. It is ended with the count of the items that go on, also when there is none; an
+        /// exception, or the time limit without an item, leaves it to the disposal, which makes it a failure.
+        /// </summary>
+        public PersonaWork? Work { get; set; }
+
         public PrepareProgramme? Window { get; set; }
 
         public FeedDefinition? Feed { get; set; }
@@ -360,5 +405,7 @@ internal sealed class NewsExecutor(
         public bool Full { get; set; }
 
         public TimeSpan Length(TimeSpan gap) => this.Entries.Aggregate(TimeSpan.Zero, (sum, e) => sum + NewsExecutor.Length(e, gap));
+
+        public void Dispose() => this.Work?.Dispose();
     }
 }

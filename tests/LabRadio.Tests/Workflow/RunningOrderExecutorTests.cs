@@ -7,6 +7,7 @@ using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Workflow;
@@ -530,6 +531,7 @@ public sealed class RunningOrderExecutorTests
     /// <param name="kinds">The expected entry kinds.</param>
     /// <param name="units">The expected unit numbers.</param>
     [Theory]
+    [Skill("build_running_order", typeof(RunningOrderExecutor))]
     [InlineData(true, true, true, new[] { EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.Link, EntryKind.Episode, EntryKind.SignOff }, new[] { 0, 1, 1, 1, 2, 3, 3, 3, 3, 3, 4, 4, 5 })]
     [InlineData(true, true, false, new[] { EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.SignOff }, new[] { 0, 1, 1, 1, 2, 3, 3, 3, 3, 3, 4 })]
     [InlineData(true, false, true, new[] { EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.Link, EntryKind.Episode, EntryKind.SignOff }, new[] { 0, 1, 1, 1, 2, 3, 3, 4 })]

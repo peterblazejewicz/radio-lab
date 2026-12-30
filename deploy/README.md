@@ -476,83 +476,8 @@ result in the M6 exit record under `docs/experiments/` (redacted, AGENTS.md 5.8)
 
 ## 13. M7: questions
 
-The director asks a question, takes the answer over MCP and ends an unanswered question with its default.
-Only the director board changes.
-
-### Settings
-
-Add both keys to the director board's untracked environment file before the update: without them the new
-build ends at start with exit 78 and one log line that names the key. An M6 build ignores them.
-
-| Key | Value |
-|---|---|
-| `LabRadio__Question__Lifetime` | 00:00:10 to 01:00:00; start value `00:05:00` |
-| `LabRadio__Question__SweepInterval` | 00:00:01 to 00:01:00; start value `00:00:05` |
-
-### Update
-
-Deploy and roll back outside the time from the preparation lead to the sign-off (section 11).
-
-1. Keep a copy of the installed director build and environment file outside the repository.
-2. Add the two settings to the environment file.
-3. Publish the director (section 3), stop it, copy only `<publish-root>/director` to `<install-root>/director`
-   (`rsync --delete`; a copy that does not keep file modes: section 4 step 3) and start it. Section 4 step 3 also
-   replaces the speech build and the assets.
-4. Checks: `systemctl --user is-active labradio-director` prints `active`, MCP `status` answers, and the
-   MCP server lists six tools: `status`, `history`, `mute`, `unmute`, `pending_questions` and `answer`.
-5. Write the change to the change log of the board.
-
-### Ask
-
-On the director board, from loopback. The header file holds `Authorization: Bearer <control token>`, so the token is
-never on the command line:
-
-```text
-curl -i -X POST -H @<header-file> http://localhost:PORT/control/ask
-```
-
-| Status | Meaning |
-|---|---|
-| 202 | `{"outcome":"asked","question_id":"..."}`: the question is open. Each call asks a new one |
-| 401 | missing or wrong control token |
-| 403 | the caller is not on loopback |
-| 409 | `{"outcome":"too_many_open"}`: 8 questions are open or starting |
-| 500 | the question could not be started; one error log line |
-| 503 | the host stops, also when it stops while the question starts; no error log line |
-
-### Answer
-
-Over MCP (`POST /mcp` with the control token):
-
-1. `pending_questions` lists each open question with its `question_id`, text, choices, default, time of asking and
-   seconds left.
-2. `answer` takes `question_id` and `choice`, both strings. `accepted` means that the answer is handed over;
-   the log has the end. The same choice again is `accepted` while the id is known.
-
-Errors: `unknown_question`, `already_answered`, `expired`, `question_failed`, `invalid_answer`,
-`internal_error`. A restart forgets every question.
-
-### Log
-
-`journalctl --user-unit labradio-director`. No line holds a choice.
-
-| Event | Line |
-|---|---|
-| answered | information: `Question <id> ended: answered` |
-| expired, at most one sweep interval after the lifetime | information: `Question <id> ended: expired` |
-| failed | error: `Question <id> ended: failed (<type of the failure>)`; `none` without an exception |
-| the session failed before its question was open | error: session id and type of the failure |
-| the start itself failed | error: `Question trigger failed (<type of the failure>)` |
-| each call of a tool | information: `MCP tool <tool> ended: <outcome or error code>` |
-| a sweep failed for a question, which stays open for the next one | error: question id and type of the failure |
-| a sweep failed as a whole; the next one comes at the next interval | error: type of the failure |
-| host stop | information: the number of sessions ended without a response, also 0 |
-| host stop failed | error: type of the failure |
-
-### Rollback to M6
-
-Stop the director, put the M6 build back and start it. The two settings can stay. Open questions end with
-the stop. Write the change to the change log of the board.
+M10 removed the questions (section 16): `pending_questions`, `answer`, `POST /control/ask` and the two
+`LabRadio__Question__*` settings are gone. The tag `m7` keeps them.
 
 ## 14. M8: touch display and readings
 
@@ -648,7 +573,7 @@ Deploy and roll back outside the time from the preparation lead to the sign-off 
 3. Publish the director (section 3), stop it, copy only `<publish-root>/director` to `<install-root>/director`
    (`rsync --delete`; a copy that does not keep file modes: section 4 step 3) and start it.
    Checks: `systemctl --user is-active labradio-director` prints `active`, MCP `status` answers, and the display route
-   answers 200 on the board, with the header file of section 13:
+   answers 200 on the board, with a header file that holds `Authorization: Bearer <control token>`:
 
    ```text
    curl -i -H @<header-file> http://localhost:PORT/control/display
@@ -791,7 +716,8 @@ a host family only as allowed below; the row in `THIRD-PARTY-NOTICES.md`. Real f
 
 A new show joins the turn and gets stock only after a run played one of its episodes to the end. Code enforces this
 for a lasting show only: add a new dated show only while lasting shows can play, and run it before the reserve is
-needed. Start a development run on the board, inside the on-air hours, with the header file of section 13:
+needed. Start a development run on the board, inside the on-air hours, with a header file that holds
+`Authorization: Bearer <control token>`:
 
 ```text
 curl -i -X POST -H @<header-file> "http://localhost:PORT/control/prepare?feed=<feed-id>"
@@ -1063,3 +989,102 @@ record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 | Hours | §6 | the checked shows hold at least 1,000 hours |
 | Japanese headlines: update | §4, step 4 | `translator` and `translator_model_server` `ready`; with the NPU server stopped `translator_model_server` is `unreachable` and the English bulletin airs; at least 0.5 GB of memory available at every reading, 0 processes ended for lack of memory |
 | Japanese headlines: bulletin | §6 | 1 bulletin with the phrase and at least 1 item from Japanese |
+
+## 16. M10: newsroom agents
+
+Each of the personas 1 to 15 has a card, and the director shows the state of each as a page and as an AG-UI stream (`POST /newsroom`,
+`specs/011-newsroom-agents/contracts/newsroom-status.md`). The director, both writer hosts and the speech host get a new
+build; the display program and the model servers stay.
+
+### Settings
+
+Add the new key to the director board's environment file **before** the build goes in: without it the M10 director ends with
+exit code 78 and one log line that names the key. The M9 build ignores it. Delete the two old lines only **after** the M10
+director is active: the M9 build ends with exit code 78 without them. The writer hosts and the speech host get no new key.
+
+| Key | Change |
+|---|---|
+| `LabRadio__ReadOnlyToken` | new, required: a random value of its own, at least 32 characters, different from `LabRadio__ControlToken` and `LabRadio__LanPage__Token`. It opens the newsroom stream and nothing else |
+| `LabRadio__Question__Lifetime`, `LabRadio__Question__SweepInterval` | delete both lines after the update; M10 does not read them |
+
+### Update
+
+At any hour, but only while no preparation, programme, development run or stock download runs on the board or uses one of its
+hosts: a preparation on the director board calls the writer host of the GPU board. The order of the hosts is free.
+
+1. Keep a copy of the installed builds and environment files outside the repository.
+2. Add `LabRadio__ReadOnlyToken` to the director's environment file.
+3. Publish (sections 3 and 12). Stop each host, copy its build (`rsync --delete`; a copy that does not keep file modes:
+   section 4 step 3 and section 12) and start it: the director, the writer host of each board and the speech host.
+4. Checks: each unit is `active`; MCP `status` answers with `schema_version` 5; the MCP server lists four tools: `status`,
+   `history`, `mute` and `unmute`; `POST /control/ask` with the control token gives 404; the page and the stream below answer.
+   The three agent cards, read with the control token, have the skills of
+   `specs/011-newsroom-agents/contracts/persona-cards.md`: `GET /writer/.well-known/agent-card.json` on both writer hosts and
+   `GET /speech/.well-known/agent-card.json` on the speech host. On the director board read them from the board itself: these
+   hosts listen on loopback only.
+5. Delete the two `LabRadio__Question__*` lines from the director's environment file.
+6. Write the change to the change log of each board.
+
+### Page
+
+Sign in at `http://director.example:PORT/page/sign-in` with the LAN page token and follow "Newsroom" on the page, or open
+`/page/newsroom`. It shows the state, start time and count of each persona, and its card.
+
+### Stream for an outside program
+
+The header file holds `Authorization: Bearer <read-only token>`, so the token is never on the command line. `-N` writes each
+event at once:
+
+```text
+curl -N -H @<header-file> -H 'Content-Type: application/json' -d '{}' http://director.example:PORT/newsroom
+```
+
+The first event is `RUN_STARTED`. Then come `STATE_SNAPSHOT` events, each with all 15 personas: the present states, one after
+each change, and the last ones again after 10 s without one. The stream stays open until the client leaves, the client
+falls behind, the director stops or the agent fails (then a last event `RUN_ERROR`).
+
+| Status | Meaning |
+|---|---|
+| 200 | the stream is open |
+| 400 | the body is not a JSON object, or a field has a wrong type |
+| 401 | no credential, or a wrong one: the control token and the LAN page token as bearer token, or a token in the URL, too |
+| 405 | a method other than `POST` |
+| 413 | a body over 16,384 bytes |
+| 415 | another content type than JSON |
+| 429 | 8 streams are open; a client that vanished without closing still counts for about 15 minutes |
+
+### Log
+
+`journalctl --user-unit labradio-director`. No line holds a token or a text of a client.
+
+| Event | Line |
+|---|---|
+| a stream starts | information: `Newsroom stream started; <n> open.` |
+| a stream ends | information: `Newsroom stream ended (<cause>); <n> open.` The cause is `the client left`, `the client fell behind`, `the director stops` or `the agent failed` |
+| the agent of a stream fails | error: `Newsroom stream failed (<type of the failure>).` |
+| a bearer token on the stream that is not the read-only token | warning: `Credential ReadOnlyToken present but not accepted.` |
+| each request without the control token, also an accepted one of the page or the stream | warning: `Credential ControlToken missing; request refused.`, with another bearer token `present but not accepted`. For the page and the stream this line alone is no refusal |
+| a state report is lost | warning: `Newsroom status: one report is lost (<type of the failure>).` |
+| each call of an MCP tool | information: `MCP tool <tool> ended: <outcome or error code>` |
+
+### Rollback to M9
+
+1. Stop the director. Put back the M9 build **and** its environment file: that build needs `LabRadio__Question__Lifetime`
+   (start value `00:05:00`) and `LabRadio__Question__SweepInterval` (start value `00:00:05`). `LabRadio__ReadOnlyToken` can stay.
+2. Start it. The state root stays: M10 writes no new file and changes no record.
+3. The M10 writer hosts and speech host work with an M9 director.
+4. Write the change to the change log of the board.
+
+### M10 board checks
+
+The M10 quickstart (`specs/011-newsroom-agents/quickstart.md`) §4 and §5 gives the steps. Record each result in the M10 exit
+record under `docs/experiments/` (redacted, AGENTS.md 5.8).
+
+| Check | Quickstart | Pass |
+|---|---|---|
+| Update | §4 | units active; 4 tools; 404 on `POST /control/ask`; the agent cards with their skills, 3 of 3 |
+| States | §5, step 1 | page and stream show equal states at 5 of 5 moments of a development run |
+| Delay | §5, step 2 | 10 of 10 changes of the `playout` count within 1 s of their as-run record |
+| Programme | §5, step 3 | it reaches its sign-off |
+| No fetched text | §5, step 4 | 0 titles of the run in the recorded stream |
+| Client without network | §5, step 5 | the time until the end line of its stream is recorded; no pass limit |

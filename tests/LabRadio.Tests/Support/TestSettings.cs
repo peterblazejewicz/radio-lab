@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Personas;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Support;
@@ -24,6 +27,11 @@ internal static class TestSettings
         change?.Invoke(values);
         return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
     }
+
+    /// <summary>A status of the newsroom that no one listens to.</summary>
+    /// <param name="time">The clock of the start times.</param>
+    /// <returns>The status.</returns>
+    public static NewsroomStatus CreateNewsroomStatus(TimeProvider time) => new(PersonaCards.Load(), time, NullLogger<NewsroomStatus>.Instance);
 
     /// <summary>Reads the programme settings and asserts that they are valid.</summary>
     /// <param name="configuration">The configuration.</param>

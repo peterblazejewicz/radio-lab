@@ -11,6 +11,7 @@ SPDX-License-Identifier: Apache-2.0
     <PackageReference Include="Microsoft.Agents.AI" />
     <PackageReference Include="Microsoft.Agents.AI.Workflows" />
     <PackageReference Include="Microsoft.Agents.AI.A2A" />
+    <PackageReference Include="Microsoft.Agents.AI.Hosting.AGUI.AspNetCore" />
     <PackageReference Include="A2A" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
   </ItemGroup>
@@ -29,6 +30,9 @@ SPDX-License-Identifier: Apache-2.0
     <EmbeddedResource Include="Gate/Data/institution-words.txt" LogicalName="LabRadio.Director.Host.Gate.Data.institution-words.txt" />
     <EmbeddedResource Include="Source/Data/wire-credits.txt" LogicalName="LabRadio.Director.Host.Source.Data.wire-credits.txt" />
     <EmbeddedResource Include="Source/Data/japanese-sections.txt" LogicalName="LabRadio.Director.Host.Source.Data.japanese-sections.txt" />
+    <EmbeddedResource Include="Newsroom/Page/source.js" LogicalName="LabRadio.Director.Host.Newsroom.Page.source.js" />
+    <EmbeddedResource Include="Newsroom/Page/page.js" LogicalName="LabRadio.Director.Host.Newsroom.Page.page.js" />
+    <EmbeddedResource Include="Newsroom/Page/page.css" LogicalName="LabRadio.Director.Host.Newsroom.Page.page.css" />
   </ItemGroup>
   <ItemGroup>
     <!-- Third-party word list: a file beside the program, never compiled in. -->

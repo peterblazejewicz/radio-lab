@@ -1,0 +1,30 @@
+{
+  "covers": "a headline with a number or a clock time of a chosen title is left out; another number, a count equal to the minutes of the clock time, and a lone one in the title keep it",
+  "programme_id": "2026-12-15",
+  "now": "2026-12-15T06:45:00+00:00",
+  "feed_settings": {},
+  "stores": {
+    "mainichi-en": [
+      {"item_id": "https://feed.example/en-1", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Library lends 340 books", "lead": "An invented lead.", "published_at": "2026-12-15T05:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-1"},
+      {"item_id": "https://feed.example/en-2", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Museum opens at 3 p.m.", "lead": "An invented lead.", "published_at": "2026-12-15T04:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-2"},
+      {"item_id": "https://feed.example/en-3", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "One bakery closes", "lead": "An invented lead.", "published_at": "2026-12-15T03:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-3"}
+    ],
+    "mainichi-ja": [
+      {"item_id": "https://feed.example/ja-1", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "図書館が本340冊を貸し出し", "lead": "", "published_at": "2026-12-15T05:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000001000c"},
+      {"item_id": "https://feed.example/ja-2", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "図書館が本三百四十冊を貸し出し", "lead": "", "published_at": "2026-12-15T04:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000002000c"},
+      {"item_id": "https://feed.example/ja-3", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "美術館が午後3時に開館", "lead": "", "published_at": "2026-12-15T03:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000003000c"},
+      {"item_id": "https://feed.example/ja-4", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "図書館が本350冊を貸し出し", "lead": "", "published_at": "2026-12-15T02:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000004000c"},
+      {"item_id": "https://feed.example/ja-5", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "美術館が絵はがき900枚を配布", "lead": "", "published_at": "2026-12-15T01:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000005000c"},
+      {"item_id": "https://feed.example/ja-6", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "パン店1店が閉店", "lead": "", "published_at": "2026-12-15T00:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000006000c"}
+    ]
+  },
+  "fetch_states": [],
+  "as_run": [],
+  "locked_store": null,
+  "result": {
+    "feed_id": "mainichi-en",
+    "item_ids": ["https://feed.example/en-1", "https://feed.example/en-2", "https://feed.example/en-3"],
+    "headline_ids": ["https://feed.example/ja-4", "https://feed.example/ja-5", "https://feed.example/ja-6"],
+    "log_line": "Select chose mainichi-en; mainichi-en: 3 stored, 3 usable; mainichi-ja: 6 stored, 3 usable."
+  }
+}

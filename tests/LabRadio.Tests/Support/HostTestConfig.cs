@@ -27,9 +27,9 @@ internal static class HostTestConfig
         [HostSettings.OtlpHeadersKey] = OtlpHeaders,
     };
 
-    public static WebApplicationBuilder CreateBuilder(IDictionary<string, string?> values, bool useTestServer = true)
+    public static WebApplicationBuilder CreateBuilder(IDictionary<string, string?> values, bool useTestServer = true, string? environment = null)
     {
-        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         if (useTestServer)
         {
             builder.WebHost.UseTestServer();

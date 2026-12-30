@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Shared.Fetch;
 using Microsoft.Extensions.Options;
 
@@ -17,8 +18,9 @@ namespace LabRadio.Director.Host.Source;
 /// <param name="settings">The feed settings.</param>
 /// <param name="time">The clock of every rule.</param>
 /// <param name="random">The source of the jitter.</param>
+/// <param name="newsroom">The status of the newsroom, which takes the reports of the feed reads.</param>
 /// <param name="logger">The logger of the providers.</param>
-internal sealed class FetchEtiquetteRegistry(IOptions<FeedListSettings> feeds, IHttpClientFactory httpFactory, FetchStateStore store, IOptions<FeedSettings> settings, TimeProvider time, Random random, ILogger<FetchEtiquette> logger) : IDisposable
+internal sealed class FetchEtiquetteRegistry(IOptions<FeedListSettings> feeds, IHttpClientFactory httpFactory, FetchStateStore store, IOptions<FeedSettings> settings, TimeProvider time, Random random, NewsroomStatus newsroom, ILogger<FetchEtiquette> logger) : IDisposable
 {
     /// <summary>The providers by host; guarded by its own lock.</summary>
     private readonly Dictionary<string, FetchEtiquette> _providers = new(StringComparer.Ordinal);
@@ -33,7 +35,7 @@ internal sealed class FetchEtiquetteRegistry(IOptions<FeedListSettings> feeds, I
             if (!this._providers.TryGetValue(host, out FetchEtiquette? provider))
             {
                 TimeSpan? shortestInterval = feeds.Value.Feeds.Where(f => f.Url.Host == host).Min(f => (TimeSpan?)(f.Interval ?? FeedDefinition.PodcastInterval));
-                provider = new FetchEtiquette(httpFactory, store, settings, time, random, logger, shortestInterval);
+                provider = new FetchEtiquette(httpFactory, store, settings, time, random, newsroom, logger, shortestInterval);
                 this._providers[host] = provider;
             }
 

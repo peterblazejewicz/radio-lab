@@ -1,0 +1,28 @@
+{
+  "covers": "headlines of the four allowed sections stay; one of another section and one without a section in its link are left out",
+  "programme_id": "2026-12-15",
+  "now": "2026-12-15T06:45:00+00:00",
+  "feed_settings": {},
+  "stores": {
+    "mainichi-en": [
+      {"item_id": "https://feed.example/en-1", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Harborton ferry returns to its old pier", "lead": "An invented lead.", "published_at": "2026-12-15T05:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-1"}
+    ],
+    "mainichi-ja": [
+      {"item_id": "https://feed.example/ja-1", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "町議会が閉会", "lead": "", "published_at": "2026-12-15T05:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/010/000001000c"},
+      {"item_id": "https://feed.example/ja-2", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "図書館が夜間の貸し出しを開始", "lead": "", "published_at": "2026-12-15T04:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/040/000002000c"},
+      {"item_id": "https://feed.example/ja-3", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "新人選手が優勝", "lead": "", "published_at": "2026-12-15T03:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/050/000003000c"},
+      {"item_id": "https://feed.example/ja-4", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "倉庫で火事", "lead": "", "published_at": "2026-12-15T02:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/310/000004000c"},
+      {"item_id": "https://feed.example/ja-5", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "外相が会談", "lead": "", "published_at": "2026-12-15T01:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/20261215/k00/00m/030/000005000c"},
+      {"item_id": "https://feed.example/ja-6", "feed_id": "mainichi-ja", "source_name": "The Mainichi", "title": "商店街が花の市を開く", "lead": "", "published_at": "2026-12-15T00:15:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/articles/010"}
+    ]
+  },
+  "fetch_states": [],
+  "as_run": [],
+  "locked_store": null,
+  "result": {
+    "feed_id": "mainichi-en",
+    "item_ids": ["https://feed.example/en-1"],
+    "headline_ids": ["https://feed.example/ja-1", "https://feed.example/ja-2", "https://feed.example/ja-3", "https://feed.example/ja-4"],
+    "log_line": "Select chose mainichi-en; mainichi-en: 1 stored, 1 usable; mainichi-ja: 6 stored, 4 usable."
+  }
+}

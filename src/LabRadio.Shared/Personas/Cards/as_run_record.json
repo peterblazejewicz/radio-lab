@@ -1,0 +1,38 @@
+{
+  "id": "as_run_record",
+  "number": 11,
+  "name": "Programme as Broadcast record",
+  "responsibility": "Keeps the record of what really aired.",
+  "kind": "mechanical",
+  "hosts": [
+    "director"
+  ],
+  "skills": [
+    {
+      "name": "record_as_run",
+      "description": "Writes a record when an entry starts and when it ends, with the outcome.",
+      "component": "AsRunLog",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "Never changes a record after it is written.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Writes the start of an entry before it plays. When that fails, the entry does not play.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Records what aired and how it ended, not the text.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

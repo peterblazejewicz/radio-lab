@@ -11,6 +11,7 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Podcast;
@@ -42,6 +43,7 @@ public sealed class EpisodeStockTests
     /// stock is full.
     /// </summary>
     [Fact]
+    [Skill("fill_stock", typeof(EpisodeStock))]
     public async Task LookAsync_StockReachesItsHours_StopsAsync()
     {
         // Arrange

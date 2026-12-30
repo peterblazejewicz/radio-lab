@@ -7,8 +7,10 @@ using System.Net;
 using System.Security.Cryptography;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Source;
 using LabRadio.Shared.Fetch;
+using LabRadio.Shared.Personas;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Podcast;
@@ -72,11 +74,12 @@ internal sealed record EnclosureOutcome
 /// <param name="store">The episode store: the part file and the request time.</param>
 /// <param name="providers">The etiquette providers of the hosts.</param>
 /// <param name="meter">The meter of a downloaded file.</param>
+/// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
 /// <param name="settings">The podcast settings: the redirect limit and the size cap.</param>
 /// <param name="programme">The programme settings: the podcast budget.</param>
 /// <param name="time">The clock of the request time.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegistry providers, IEpisodeMeter meter, IOptions<PodcastSettings> settings, IOptions<ProgrammeSettings> programme, TimeProvider time, ILogger<EnclosureDownload> logger)
+internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegistry providers, IEpisodeMeter meter, NewsroomStatus newsroom, IOptions<PodcastSettings> settings, IOptions<ProgrammeSettings> programme, TimeProvider time, ILogger<EnclosureDownload> logger)
 {
     private const string ShortBodyFailure = "short_body";
 
@@ -102,6 +105,7 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
     /// <returns>The complete part file, or the reason the podcast is omitted.</returns>
     public async Task<EnclosureOutcome> DownloadAsync(FeedDefinition feed, EpisodeRecord episode, CancellationToken cancellationToken)
     {
+        using PersonaWork work = newsroom.Begin(PersonaId.Recordings);
         PodcastSettings podcast = settings.Value;
         Uri url = new(episode.EnclosureUrl);
         if (!Sendable(url))
@@ -161,10 +165,14 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
             }
 
             complete = true;
+
+            // The episode is not counted here, but when its file is stored.
+            work.Done();
             return EnclosureOutcome.Complete(sha256, partPath);
         }
         catch (InvalidOperationException) when (superseded)
         {
+            work.Undo();
             logger.LogInformation("Enclosure not requested: a feed read dropped the episode or changed its URL.");
             return EnclosureOutcome.Failed(SegmentReason.DownloadFailed, isHostRefused: false);
         }
@@ -209,6 +217,7 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
     /// <returns>The measured seconds; null when the file cannot be read.</returns>
     public async Task<double?> StoreAsync(string feedId, EpisodeRecord episode, (string Sha256, string PartPath) part, CancellationToken cancellationToken)
     {
+        using PersonaWork work = newsroom.Begin(PersonaId.Recordings);
         bool committed = false;
         bool recorded = false;
         string outcome = InterruptedOutcome;
@@ -228,6 +237,7 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
             // The commit keeps a file that is there, so a damaged one goes first.
             if (store.IsStored(part.Sha256) && !await store.IsIntactAsync(part.Sha256, cancellationToken).ConfigureAwait(false))
             {
+                work.Fault();
                 store.DeleteEpisodeFile(part.Sha256);
             }
 
@@ -237,6 +247,8 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
             // A committed file always gets its record, so no token cancels the write; a cancellation meanwhile still ends the run.
             await store.MarkStoredAsync(feedId, episode.EpisodeId, part.Sha256, measured.Seconds, CancellationToken.None).ConfigureAwait(false);
             recorded = true;
+            work.Add(1);
+            work.Done();
             cancellationToken.ThrowIfCancellationRequested();
             return measured.Seconds;
         }

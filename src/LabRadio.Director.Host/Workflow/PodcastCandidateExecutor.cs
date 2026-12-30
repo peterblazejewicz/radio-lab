@@ -3,10 +3,12 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
+using LabRadio.Shared.Personas;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
 
@@ -32,6 +34,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="download">The enclosure download, which also measures and stores the file.</param>
 /// <param name="meter">The meter of a downloaded file, without which no request is sent.</param>
 /// <param name="asRun">The as-run log: the airings and the shows that have played.</param>
+/// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
 /// <param name="feeds">The feed list: the shows.</param>
 /// <param name="programme">The programme settings.</param>
 /// <param name="podcast">The podcast settings: the fit allowance and the size cap.</param>
@@ -44,6 +47,7 @@ internal sealed class PodcastCandidateExecutor(
     EnclosureDownload download,
     IEpisodeMeter meter,
     AsRunReader asRun,
+    NewsroomStatus newsroom,
     IOptions<FeedListSettings> feeds,
     IOptions<ProgrammeSettings> programme,
     IOptions<PodcastSettings> podcast,
@@ -112,6 +116,9 @@ internal sealed class PodcastCandidateExecutor(
     /// </summary>
     private async Task<SegmentResult> PrepareAsync(PrepareProgramme window, CancellationToken cancellationToken)
     {
+        // Open from the tidying of the archive until there is an episode or none, so that whatever ends the segment in between shows as a
+        // failure. The removals and the downloads are not the work of the choice, and one that fails does not make the choice fail.
+        using PersonaWork choice = newsroom.Begin(PersonaId.PodcastChoice);
         await archive.RemoveDatedAsync(cancellationToken).ConfigureAwait(false);
         IReadOnlyList<AsRunEntry> records = asRun.Records();
         string? unnamedFeedId = feeds.Value.UnnamedEpisodeFeedId;
@@ -137,6 +144,8 @@ internal sealed class PodcastCandidateExecutor(
         }
 
         SegmentResult result = await this.WalkAsync(window, candidates, EarlierDownloads(), cancellationToken).ConfigureAwait(false);
+        choice.Add(result.Entries.Count);
+        choice.Done();
 
         // The other shows with a candidate before the episode that plays had episodes to try and none came through.
         SegmentEntry? played = result.Entries.SingleOrDefault();
@@ -165,6 +174,7 @@ internal sealed class PodcastCandidateExecutor(
 
         // The walk ends at the first stored episode with an intact file, so that file must outlive the room made for the downloads before it.
         string? fallbackSha256 = null;
+        using PersonaWork? check = candidates.Any(c => c.IsStored) ? newsroom.Begin(PersonaId.Recordings) : null;
         foreach (EpisodeCandidate stored in candidates.Where(c => c.IsStored))
         {
             if (await store.IsIntactAsync(stored.Episode.Sha256!, cancellationToken).ConfigureAwait(false))
@@ -173,10 +183,13 @@ internal sealed class PodcastCandidateExecutor(
                 break;
             }
 
+            check?.Fault();
             logger.LogWarning("Episode file damaged: feed {FeedId}, episode {EpisodeId}.", stored.Show.Id, stored.Episode.EpisodeId);
         }
 
-        bool hasRoom = true;
+        check?.Done();
+
+        bool mayDownload = true;
         foreach ((FeedDefinition show, EpisodeRecord candidate, bool isStored, bool isReplay) in candidates)
         {
             EpisodeRecord episode = candidate;
@@ -192,22 +205,28 @@ internal sealed class PodcastCandidateExecutor(
                 double seconds = episode.Seconds!.Value;
                 _ = this.Fits(window, seconds, MeasuredSecondsSource);
                 this.LogToAir(show.Id, episode, isReplay, "stored");
+                using PersonaWork taken = newsroom.Begin(PersonaId.Recordings);
+                taken.Add(1);
+                taken.Done();
                 return Ready(show, episode, episode.Sha256!, seconds, isReplay);
             }
 
-            if (!hasRoom || downloads >= MaxDownloads || refusedHosts.Contains(new Uri(episode.EnclosureUrl).Host))
+            if (!mayDownload || downloads >= MaxDownloads || refusedHosts.Contains(new Uri(episode.EnclosureUrl).Host))
             {
                 continue;
             }
 
             if (!meter.IsAvailable)
             {
+                // No download starts then, so no download reports the failure. One report is enough for all episodes of the run.
+                newsroom.Fail(PersonaId.Recordings);
+                mayDownload = false;
                 reason = SegmentReason.EpisodeUnreadable;
                 continue;
             }
 
-            hasRoom = await archive.MakeRoomAsync(podcast.Value.MaxEnclosureBytes, fallbackSha256, cancellationToken).ConfigureAwait(false);
-            if (!hasRoom)
+            mayDownload = await archive.MakeRoomAsync(podcast.Value.MaxEnclosureBytes, fallbackSha256, cancellationToken).ConfigureAwait(false);
+            if (!mayDownload)
             {
                 continue;
             }

@@ -1,0 +1,23 @@
+{
+  "covers": "a bracketed credit in the dateline of the lead: the feed's own one stays, the one of another paper is left out",
+  "programme_id": "2026-12-15",
+  "now": "2026-12-15T06:45:00+00:00",
+  "feed_settings": {},
+  "stores": {
+    "mainichi-en": [
+      {"item_id": "https://feed.example/en-1", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Harborton ferry returns to its old pier", "lead": "HARBORTON (Mainichi) -- The ferry service resumed on Monday.", "published_at": "2026-12-15T05:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-1"},
+      {"item_id": "https://feed.example/en-2", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Village bakery wins a bread contest", "lead": "HILLFORD (Hillford Daily) -- The bakery won with a rye loaf.", "published_at": "2026-12-15T04:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-2"},
+      {"item_id": "https://feed.example/en-3", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Museum opens a room of paper lanterns", "lead": "HARBORTON (The Mainichi, Culture Desk) -- The lanterns are lent by local families.", "published_at": "2026-12-15T03:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-3"},
+      {"item_id": "https://feed.example/en-4", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Schools plant cherry trees along the river (Mainichi)", "lead": "An invented lead.", "published_at": "2026-12-15T02:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-4"}
+    ]
+  },
+  "fetch_states": [],
+  "as_run": [],
+  "locked_store": null,
+  "result": {
+    "feed_id": "mainichi-en",
+    "item_ids": ["https://feed.example/en-1", "https://feed.example/en-3", "https://feed.example/en-4"],
+    "headline_ids": [],
+    "log_line": "Select chose mainichi-en; mainichi-en: 4 stored, 3 usable; mainichi-ja: 0 stored, 0 usable."
+  }
+}

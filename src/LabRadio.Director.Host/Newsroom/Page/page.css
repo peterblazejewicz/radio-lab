@@ -1,0 +1,34 @@
+/*
+ * SPDX-FileCopyrightText: The radio-lab contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* The colours are those of the browser, which follow the light or dark setting of the reader. */
+:root {
+    color-scheme: light dark;
+}
+
+section {
+    border-top: 1px solid;
+}
+
+h2 {
+    margin-bottom: 0;
+}
+
+details {
+    margin-bottom: 1rem;
+}
+
+/* Name and state side by side where there is room, so that all personas fit on fewer screens. */
+@media (min-width: 60rem) {
+    [data-persona] {
+        display: grid;
+        grid-template-columns: 24rem 1fr;
+        align-items: baseline;
+    }
+
+    details {
+        grid-column: 1 / -1;
+    }
+}

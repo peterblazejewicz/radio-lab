@@ -1,0 +1,44 @@
+{
+  "id": "feed_intake",
+  "number": 1,
+  "name": "Tape machines and messengers",
+  "responsibility": "Brings in the news items from the feeds of the publishers.",
+  "kind": "mechanical",
+  "hosts": [
+    "director"
+  ],
+  "skills": [
+    {
+      "name": "read_feeds",
+      "description": "Reads the feeds of the publishers at set intervals, under the rules of each site.",
+      "component": "FetchEtiquette",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "Delivers what the sources sent.",
+      "mark": "period",
+      "source": "S p. 22",
+      "enforced": true
+    },
+    {
+      "text": "Never edits, summarises or ranks an item.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Sends one request at a time to a site, and at most 20 a day.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Follows the rules of a site for robots, and stops when the site refuses.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

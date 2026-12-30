@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Personas;
 using LabRadio.Shared.Storage;
 
 namespace LabRadio.Director.Host.Playout;
@@ -13,8 +15,9 @@ namespace LabRadio.Director.Host.Playout;
 /// </summary>
 /// <param name="paths">The state-root paths.</param>
 /// <param name="reader">The as-run reader, for the one-or-the-other check.</param>
+/// <param name="newsroom">The status of the newsroom, which takes the report of each record.</param>
 /// <param name="time">The clock of the <c>at</c> field.</param>
-internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimeProvider time) : IDisposable
+internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, NewsroomStatus newsroom, TimeProvider time) : IDisposable
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
 
@@ -31,7 +34,8 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await this.AppendAsync(order.ProgrammeId, entry.Index, AsRunEvent.Started, entry.Kind, entry.RefIds, order.StartAt, null, null, entry.FeedId, cancellationToken).ConfigureAwait(false);
+            using PersonaWork work = newsroom.Begin(PersonaId.AsRunRecord);
+            return await this.AppendAsync(work, order.ProgrammeId, entry.Index, AsRunEvent.Started, entry.Kind, entry.RefIds, order.StartAt, null, null, entry.FeedId, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -51,7 +55,8 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await this.AppendAsync(order.ProgrammeId, entry.Index, AsRunEvent.Ended, entry.Kind, entry.RefIds, order.StartAt, outcome, reason, entry.FeedId, cancellationToken).ConfigureAwait(false);
+            using PersonaWork work = newsroom.Begin(PersonaId.AsRunRecord);
+            await this.AppendAsync(work, order.ProgrammeId, entry.Index, AsRunEvent.Ended, entry.Kind, entry.RefIds, order.StartAt, outcome, reason, entry.FeedId, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -70,12 +75,14 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            using PersonaWork work = newsroom.Begin(PersonaId.AsRunRecord);
             if (reader.RecordsOf(programmeId).Count > 0)
             {
+                work.Undo();
                 return false;
             }
 
-            await this.AppendAsync(programmeId, null, AsRunEvent.Ended, EntryKind.Programme, [], scheduledAt, AsRunOutcome.Skipped, reason, null, cancellationToken).ConfigureAwait(false);
+            await this.AppendAsync(work, programmeId, null, AsRunEvent.Ended, EntryKind.Programme, [], scheduledAt, AsRunOutcome.Skipped, reason, null, cancellationToken).ConfigureAwait(false);
             return true;
         }
         finally
@@ -84,14 +91,16 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunReader reader, TimePro
         }
     }
 
-    /// <summary>Appends one record with the present time and returns that time.</summary>
-    private async Task<DateTimeOffset> AppendAsync(string programmeId, int? entryIndex, AsRunEvent asRunEvent, EntryKind kind, IReadOnlyList<string> refIds, DateTimeOffset scheduledAt, AsRunOutcome? outcome, AsRunReason? reason, string? feedId, CancellationToken cancellationToken)
+    /// <summary>Appends one record with the present time, ends its piece of work and returns that time.</summary>
+    private async Task<DateTimeOffset> AppendAsync(PersonaWork work, string programmeId, int? entryIndex, AsRunEvent asRunEvent, EntryKind kind, IReadOnlyList<string> refIds, DateTimeOffset scheduledAt, AsRunOutcome? outcome, AsRunReason? reason, string? feedId, CancellationToken cancellationToken)
     {
         DateTimeOffset at = time.GetUtcNow();
         await JsonLines.AppendAsync(
             paths.AsRun,
             new AsRunEntry(programmeId, entryIndex, asRunEvent, kind, refIds, scheduledAt, at, outcome, reason, feedId),
             cancellationToken).ConfigureAwait(false);
+        work.Add(1);
+        work.Done();
         return at;
     }
 }

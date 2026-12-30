@@ -22,7 +22,9 @@ internal sealed class LanPageSettings
     /// <summary>Configuration key of the window of the sign-in attempts.</summary>
     public const string SignInWindowKey = "LabRadio:LanPage:SignInWindow";
 
-    private const int MinTokenLength = 32;
+    /// <summary>The fewest characters of a token.</summary>
+    internal const int MinTokenLength = 32;
+
     private const int MinSignInAttempts = 1;
     private const int MaxSignInAttempts = 100;
 
@@ -81,6 +83,9 @@ internal sealed class LanPageSettings
     }
 
     /// <summary>Whether another secret is configured and equals the token; compared in fixed time.</summary>
-    private static bool SameSecret(string token, string? other) =>
+    /// <param name="token">The token.</param>
+    /// <param name="other">The other secret, or null when none is configured.</param>
+    /// <returns>Whether the two are equal.</returns>
+    internal static bool SameSecret(string token, string? other) =>
         other is not null && SecretCompare.FixedTimeEquals(token, other);
 }

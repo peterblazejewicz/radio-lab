@@ -1,0 +1,50 @@
+{
+  "id": "playout",
+  "number": 10,
+  "name": "Programme Engineer",
+  "responsibility": "Plays the programme at its time, entry by entry.",
+  "kind": "mechanical",
+  "hosts": [
+    "director"
+  ],
+  "skills": [
+    {
+      "name": "play_programme",
+      "description": "Plays the entries of the running order one by one, each at its set volume.",
+      "component": "PlayoutService",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "Is the only part of the radio that plays sound on the room speaker.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Never changes a recording or its words. Sets only the volume.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Starts no part that would run past the fixed end of the programme. The part is left out, not cut.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Plays one entry at a time.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "In the same programme, does not play a story or an episode again after a crash cut it.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

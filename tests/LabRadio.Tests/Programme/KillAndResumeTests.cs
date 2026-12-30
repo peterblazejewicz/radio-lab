@@ -10,6 +10,7 @@ using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Programme;
 
@@ -33,6 +34,35 @@ public sealed class KillAndResumeTests
     /// <summary>Budgets that no other timer of the director has as its due time.</summary>
     private static readonly TimeSpan s_pairsBudget = TimeSpan.FromSeconds(70);
     private static readonly TimeSpan s_runningOrderBudget = TimeSpan.FromSeconds(170);
+
+    /// <summary>
+    /// Killed in the select step, at the line on its choice, after which it has no more work: no checkpoint has its result, so the next
+    /// start runs every step, the select step too.
+    /// </summary>
+    [Fact]
+    public async Task PrepareScheduledAsync_KilledInTheSelectStep_RunsEveryStepAsync()
+    {
+        // Arrange
+        HeldSelectLogger select = new(TestContext.Current.CancellationToken);
+        using ProgrammeRig first = await StartAsync(b => b.Services.AddSingleton<ILogger<SelectExecutor>>(select), ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief));
+        using IDisposable release = select;
+        Task killed = first.PrepareScheduledAsync();
+        await select.Reached.ConfigureAwait(true);
+        using ProgrammeRig second = await first.RestartOnCopyAsync();
+
+        // Act
+        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(second.PrepareScheduledAsync);
+
+        // Assert
+        Assert.Single(second.Host.Logs.Messages, m => m == "Preparation of 2026-12-15 not resumed: no_checkpoint.");
+        await AssertOneProgrammeAsync(second, executors, ["news", "pairs", "podcast", "running-order", "running-order", "running-order", "select"]);
+        Assert.Equal(await UninterruptedOrderAsync(), await second.OrderTextAsync());
+        Assert.Equal(2, first.WriterHost.Model.Requests.Count);
+        Assert.False(killed.IsCompleted);
+        await first.Host.StopAsync();
+        select.Dispose();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => killed);
+    }
 
     /// <summary>
     /// Killed while the writer waits for its second item: the news step runs again, with the first item answered from the corpus, and
@@ -275,13 +305,23 @@ public sealed class KillAndResumeTests
     }
 
     /// <summary>Starts both hosts with the content of the programme and the answers of the model server.</summary>
-    private static async Task<ProgrammeRig> StartAsync(params ModelStep[] replies)
+    private static Task<ProgrammeRig> StartAsync(params ModelStep[] replies) => StartAsync(configure: null, replies);
+
+    /// <summary>Starts both hosts as above, with more changes to the builder of the director. Its player plays each entry on the fake clock.</summary>
+    private static async Task<ProgrammeRig> StartAsync(Action<WebApplicationBuilder>? configure, params ModelStep[] replies)
     {
         ProgrammeRig rig = await ProgrammeRig.StartAsync(
             adjust: values =>
             {
                 values[ProgrammeSettings.PairsBudgetKey] = s_pairsBudget.ToString();
                 values[ProgrammeSettings.RunningOrderBudgetKey] = s_runningOrderBudget.ToString();
+            },
+            configure: builder =>
+            {
+                builder.Services.AddSingleton<IAudioPlayer>(sp => new ScriptedAudioPlayer(
+                    (TrackingTimeProvider)sp.GetRequiredService<TimeProvider>(),
+                    sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Margin));
+                configure?.Invoke(builder);
             },
             writerHost: await WriterHostRig.StartAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await rig.SeedEverySegmentAsync().ConfigureAwait(false);
@@ -301,11 +341,7 @@ public sealed class KillAndResumeTests
         return await rig.OrderTextAsync().ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// What holds after every kill: the run went on after the last checkpoint and only the steps after it ran, by the messages that the
-    /// executors handled; one result per segment and one gate result per item; and the programme has its running order and no
-    /// record of its own.
-    /// </summary>
+    /// <summary>What holds after a kill that left a checkpoint: the run went on after the last one, and <see cref="AssertOneProgrammeAsync"/>.</summary>
     /// <param name="rig">The rig of the last start.</param>
     /// <param name="step">The superstep of the checkpoint.</param>
     /// <param name="executors">The executors that handled a message.</param>
@@ -314,6 +350,20 @@ public sealed class KillAndResumeTests
     private static async Task AssertResumedRunAsync(ProgrammeRig rig, int step, IReadOnlyList<string> executors, string[] expected, string itemKeys = "ab")
     {
         rig.AssertResumed(step);
+        await AssertOneProgrammeAsync(rig, executors, expected, itemKeys).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// What holds after every kill: only the expected steps ran, by the messages that the executors handled; one result per segment and one
+    /// gate result per item; the programme has its running order and no record of its own; and then it airs to its end, with one record of
+    /// the start and one of the end for each entry, and no news item, sentence or episode twice.
+    /// </summary>
+    /// <param name="rig">The rig of the last start.</param>
+    /// <param name="executors">The executors that handled a message.</param>
+    /// <param name="expected">The expected ones, in ordinal order.</param>
+    /// <param name="itemKeys">The keys of the news items, one character each.</param>
+    private static async Task AssertOneProgrammeAsync(ProgrammeRig rig, IReadOnlyList<string> executors, string[] expected, string itemKeys = "ab")
+    {
         Assert.Equal(expected, executors.Order(StringComparer.Ordinal));
         SegmentSummary? summary = await rig.Services.GetRequiredService<SegmentSummaryStore>().ReadAsync(ProgrammeId, TestContext.Current.CancellationToken).ConfigureAwait(false);
         Assert.Equal(
@@ -324,7 +374,16 @@ public sealed class KillAndResumeTests
             itemKeys.Select(key => ("https://feed.example/" + key, GateVerdict.Pass)),
             rig.Services.GetRequiredService<GateResultLog>().ReadLatest().Select(r => (r.ItemId, r.Verdict)));
         Assert.Equal([ProgrammeId], rig.Services.GetRequiredService<RunningOrderStore>().ProgrammeIds());
-        Assert.Empty(rig.Services.GetRequiredService<AsRunReader>().RecordsOf(ProgrammeId));
+        AsRunReader asRun = rig.Services.GetRequiredService<AsRunReader>();
+        Assert.Empty(asRun.RecordsOf(ProgrammeId));
+
+        // Playout releases the gate when it has ended the programme.
+        await rig.Time.AdvanceTimersUntilAsync(rig.Services.GetRequiredService<ProgrammeGate>().TakeAsync(TestContext.Current.CancellationToken), maxTimers: 1000, ignore: Timeout.InfiniteTimeSpan).ConfigureAwait(false);
+        RunningOrder order = Parse(await rig.OrderTextAsync().ConfigureAwait(false));
+        Assert.Equal(
+            order.Entries.SelectMany(e => new[] { (e.Index, AsRunEvent.Started, (AsRunOutcome?)null), (e.Index, AsRunEvent.Ended, AsRunOutcome.Played) }),
+            asRun.RecordsOf(ProgrammeId).Select(r => (r.EntryIndex ?? -1, r.Event, r.Outcome)));
+        Assert.Distinct(order.Entries.SelectMany(e => e.RefIds, (e, id) => (e.Kind, id)));
     }
 
     /// <summary>Checks that every start together requested the audio of each spoken text once.</summary>
@@ -340,5 +399,37 @@ public sealed class KillAndResumeTests
     {
         int unit = order.Entries.Single(e => e.Kind == EntryKind.Episode).Unit;
         return order.Entries.Where(e => e.Unit != unit).Select(e => JsonSerializer.Serialize(e, RecordJson.Options));
+    }
+
+    /// <summary>
+    /// A logger of the select step whose first line on a choice blocks the step until the end of this logger; the lines of a later start pass.
+    /// </summary>
+    /// <param name="ending">The test's token, which also ends the block and the wait.</param>
+    private sealed class HeldSelectLogger(CancellationToken ending) : ILogger<SelectExecutor>, IDisposable
+    {
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _released = new();
+
+        /// <summary>Gets a task that completes when the step is blocked.</summary>
+        public Task Reached => this._reached.Task.WaitAsync(ending);
+
+        /// <inheritdoc/>
+        public void Dispose() => this._released.TrySetResult();
+
+        /// <inheritdoc/>
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        /// <inheritdoc/>
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        /// <inheritdoc/>
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (formatter(state, exception).StartsWith("Select chose ", StringComparison.Ordinal) && this._reached.TrySetResult())
+            {
+                this._released.Task.Wait(ending);
+            }
+        }
     }
 }

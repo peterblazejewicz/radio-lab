@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Programme;
+using LabRadio.Shared.Personas;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Source;
@@ -34,6 +36,7 @@ namespace LabRadio.Director.Host.Source;
 /// <param name="states">The per-host fetch state: the stored next fetch time of each podcast feed.</param>
 /// <param name="items">The item store of the news feeds.</param>
 /// <param name="episodes">The episode store of the podcast feeds.</param>
+/// <param name="newsroom">The status of the newsroom. A read reports itself; the entries that cannot be stored after it are reported here.</param>
 /// <param name="time">The clock of the waits.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class FeedSourceService(
@@ -44,6 +47,7 @@ internal sealed class FeedSourceService(
     FetchStateStore states,
     ItemStore items,
     EpisodeStore episodes,
+    NewsroomStatus newsroom,
     TimeProvider time,
     ILogger<FeedSourceService> logger) : BackgroundService
 {
@@ -60,9 +64,10 @@ internal sealed class FeedSourceService(
         while (true)
         {
             DateTimeOffset next;
+            FeedFetch? fetch = null;
             try
             {
-                FeedFetch fetch = await etiquette.FetchNewsFeedAsync(feed, DateTimeOffset.MaxValue, stoppingToken).ConfigureAwait(false);
+                fetch = await etiquette.FetchNewsFeedAsync(feed, DateTimeOffset.MaxValue, stoppingToken).ConfigureAwait(false);
                 if (fetch.Kind == FeedFetchKind.Stopped)
                 {
                     return;
@@ -77,6 +82,7 @@ internal sealed class FeedSourceService(
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
+                this.ReportNotStored(fetch);
                 next = time.GetUtcNow() + feed.Interval!.Value;
                 logger.LogError("Feed source attempt failed ({Failure}) for {FeedId}; next attempt at {Next}.", ex.GetType().Name, feed.Id, next);
             }
@@ -106,6 +112,7 @@ internal sealed class FeedSourceService(
                 continue;
             }
 
+            FeedFetch? fetch = null;
             try
             {
                 // The next programme day by the programme clock, so a daylight-saving change moves its preparation start.
@@ -119,7 +126,7 @@ internal sealed class FeedSourceService(
                 while (fetchAt < preparationStart)
                 {
                     await this.WaitUntilAsync(fetchAt, stoppingToken).ConfigureAwait(false);
-                    FeedFetch fetch = await etiquette.FetchPodcastFeedAsync(feed, day, preparationStart, nextPreparationStart, stoppingToken).ConfigureAwait(false);
+                    fetch = await etiquette.FetchPodcastFeedAsync(feed, day, preparationStart, nextPreparationStart, stoppingToken).ConfigureAwait(false);
                     if (fetch.Kind == FeedFetchKind.Stopped)
                     {
                         return;
@@ -144,11 +151,24 @@ internal sealed class FeedSourceService(
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
+                this.ReportNotStored(fetch);
                 logger.LogError("Podcast feed attempt failed ({Failure}) for {FeedId}; next attempt on the next programme day.", ex.GetType().Name, feed.Id);
                 await this.WaitUntilAsync(preparationStart, stoppingToken).ConfigureAwait(false);
             }
 
             day = day.AddDays(1);
+        }
+    }
+
+    /// <summary>
+    /// Reports the failure of an attempt that had read a document: only its entries were still to be stored. The read reports its own failure,
+    /// and an attempt that ends before it, because the fetch state of the host cannot be read, has no work to report.
+    /// </summary>
+    private void ReportNotStored(FeedFetch? fetch)
+    {
+        if (fetch?.Document is not null)
+        {
+            newsroom.Fail(PersonaId.FeedIntake);
         }
     }
 

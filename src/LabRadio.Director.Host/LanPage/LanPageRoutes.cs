@@ -127,5 +127,9 @@ internal static class LanPageRoutes
         }
     }
 
-    private static IResult Html(string html, int status) => Results.Content(html, HtmlType, Encoding.UTF8, status);
+    /// <summary>A reply with a page.</summary>
+    /// <param name="html">The page.</param>
+    /// <param name="status">The status code.</param>
+    /// <returns>The reply.</returns>
+    internal static IResult Html(string html, int status) => Results.Content(html, HtmlType, Encoding.UTF8, status);
 }

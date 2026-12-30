@@ -1,0 +1,29 @@
+{
+  "covers": "the host of the first news feed is stopped, so its items are not used; the second feed has its own age limit of 7 days and keeps wire copy",
+  "programme_id": "2026-12-15",
+  "now": "2026-12-15T06:45:00+00:00",
+  "feed_settings": {},
+  "stores": {
+    "mainichi-en": [
+      {"item_id": "https://feed.example/en-1", "feed_id": "mainichi-en", "source_name": "The Mainichi", "title": "Harborton ferry returns to its old pier", "lead": "An invented lead.", "published_at": "2026-12-15T05:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://feed.example/en-1"}
+    ],
+    "nippon-en": [
+      {"item_id": "https://news.example/n-3", "feed_id": "nippon-en", "source_name": "nippon.com", "title": "Three generations of umbrella makers", "lead": "", "published_at": "2026-12-12T06:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://news.example/n-3"},
+      {"item_id": "https://news.example/n-1", "feed_id": "nippon-en", "source_name": "nippon.com", "title": "How villages dye cloth with indigo", "lead": "", "published_at": "2026-12-15T05:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://news.example/n-1"},
+      {"item_id": "https://news.example/n-2", "feed_id": "nippon-en", "source_name": "nippon.com", "title": "The quiet work of a clock repairer", "lead": "HARBORTON (Kyodo) -- The workshop stands behind the station.", "published_at": "2026-12-15T04:45:00+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://news.example/n-2"},
+      {"item_id": "https://news.example/n-4", "feed_id": "nippon-en", "source_name": "nippon.com", "title": "Why ferries still carry the mail", "lead": "", "published_at": "2026-12-08T06:44:59+00:00", "fetched_at": "2026-12-15T06:00:00+00:00", "url": "https://news.example/n-4"}
+    ]
+  },
+  "fetch_states": [
+    {"host": "feed.example", "stop_reason": "http_403", "next_fetch_at": "2026-12-15T09:00:00+00:00", "current_interval": 10800, "feed_floor": 0, "request_day": "2026-12-15", "request_count": 2, "robots": null, "validators": {}},
+    {"host": "news.example", "stop_reason": null, "next_fetch_at": "2026-12-15T09:00:00+00:00", "current_interval": 10800, "feed_floor": 0, "request_day": "2026-12-15", "request_count": 2, "robots": null, "validators": {}}
+  ],
+  "as_run": [],
+  "locked_store": null,
+  "result": {
+    "feed_id": "nippon-en",
+    "item_ids": ["https://news.example/n-1", "https://news.example/n-2", "https://news.example/n-3"],
+    "headline_ids": [],
+    "log_line": "Select chose nippon-en; mainichi-en: skipped, stopped http_403; nippon-en: 4 stored, 3 usable."
+  }
+}

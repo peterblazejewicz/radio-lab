@@ -1,0 +1,45 @@
+{
+  "id": "translation",
+  "number": 13,
+  "name": "Translator",
+  "responsibility": "Puts a Japanese headline into English, with two translators that work apart.",
+  "kind": "llm",
+  "hosts": [
+    "writer",
+    "translator"
+  ],
+  "skills": [
+    {
+      "name": "translate",
+      "description": "Translates one Japanese news title into English; the request and the reply are JSON envelopes in one text part.",
+      "component": "WriterService",
+      "callable": true
+    }
+  ],
+  "limits": [
+    {
+      "text": "Adds nothing and explains nothing.",
+      "mark": "project",
+      "source": null,
+      "enforced": false
+    },
+    {
+      "text": "A translation with Japanese characters does not air.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "One translation alone does not air. The headline needs both.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "A headline does not air when both translations come from the same model file.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}
