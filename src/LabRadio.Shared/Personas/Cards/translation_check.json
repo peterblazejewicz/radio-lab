@@ -23,7 +23,7 @@
       "enforced": true
     },
     {
-      "text": "Lets no text air with a number that is not in the headline. The word 'one' is not checked, unless it is part of a larger number, stands after a currency sign, or stands before 'a.m.', 'p.m.' or a unit that the check knows.",
+      "text": "Lets no text air with a number that is not in the headline. The word 'one' is not checked, unless it is part of a larger number in words, stands after a currency sign, or stands before 'a.m.', 'p.m.' or a unit that the check knows.",
       "mark": "project",
       "source": null,
       "enforced": true

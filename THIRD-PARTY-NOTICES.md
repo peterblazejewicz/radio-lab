@@ -36,6 +36,7 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 | `OpenTelemetry.Api` | 1.21.0 (transitive, through `OpenTelemetry.Api.ProviderBuilderExtensions` and `Microsoft.Agents.AI.Workflows`) | Apache-2.0 | director, writer and speech hosts |
 | `System.Text.Json` | 11.0.1 (transitive pin, the version MAF needs) | MIT | all projects |
 | `System.IO.Pipelines`, `System.Text.Encodings.Web` | 11.0.1 (transitive, through `System.Text.Json`) | MIT | director, writer and speech hosts, display program; pairs import (workstation, not shipped) |
+| `Microsoft.NETCore.App.Runtime.linux-arm64`, `Microsoft.AspNetCore.App.Runtime.linux-arm64`, `Microsoft.NETCore.App.Host.linux-arm64` | 10.0.16 (the .NET runtime and program starter that a self-contained publish adds) | MIT; the parts that the runtime includes keep the licences in the packages' `THIRD-PARTY-NOTICES.TXT` | director, writer and speech hosts, display program (in their publish folders) |
 | `Roslynator.Analyzers` | 5.0.1 | Apache-2.0 | build (analyser, not shipped) |
 | `xunit.v3.mtp-v2` | 4.0.4 | Apache-2.0 | test projects |
 | `Microsoft.AspNetCore.Mvc.Testing` | 10.0.16 | MIT | test projects |

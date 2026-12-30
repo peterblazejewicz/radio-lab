@@ -189,8 +189,7 @@ internal sealed class PodcastCandidateExecutor(
 
         check?.Done();
 
-        bool hasRoom = true;
-        bool isMissingMeterReported = false;
+        bool mayDownload = true;
         foreach ((FeedDefinition show, EpisodeRecord candidate, bool isStored, bool isReplay) in candidates)
         {
             EpisodeRecord episode = candidate;
@@ -212,26 +211,22 @@ internal sealed class PodcastCandidateExecutor(
                 return Ready(show, episode, episode.Sha256!, seconds, isReplay);
             }
 
-            if (!hasRoom || downloads >= MaxDownloads || refusedHosts.Contains(new Uri(episode.EnclosureUrl).Host))
+            if (!mayDownload || downloads >= MaxDownloads || refusedHosts.Contains(new Uri(episode.EnclosureUrl).Host))
             {
                 continue;
             }
 
             if (!meter.IsAvailable)
             {
-                if (!isMissingMeterReported)
-                {
-                    // No download starts then, so no download reports the failure. One report is enough for all episodes of the run.
-                    newsroom.Fail(PersonaId.Recordings);
-                    isMissingMeterReported = true;
-                }
-
+                // No download starts then, so no download reports the failure. One report is enough for all episodes of the run.
+                newsroom.Fail(PersonaId.Recordings);
+                mayDownload = false;
                 reason = SegmentReason.EpisodeUnreadable;
                 continue;
             }
 
-            hasRoom = await archive.MakeRoomAsync(podcast.Value.MaxEnclosureBytes, fallbackSha256, cancellationToken).ConfigureAwait(false);
-            if (!hasRoom)
+            mayDownload = await archive.MakeRoomAsync(podcast.Value.MaxEnclosureBytes, fallbackSha256, cancellationToken).ConfigureAwait(false);
+            if (!mayDownload)
             {
                 continue;
             }
