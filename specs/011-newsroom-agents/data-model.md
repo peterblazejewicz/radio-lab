@@ -61,8 +61,8 @@ waiting ──first piece starts──▶ working ──last open piece ends─�
 | add *n* | the count grows by *n*; the piece stays open |
 | fault | the persona will be `failed` when no piece is open; the piece goes on |
 | done | the piece ends without a failure |
-| undo | the state, start time and count are those before the piece; when another piece began or ended meanwhile, only the open piece is taken away |
-| end without done or undo | the piece **failed**: an exception, a time limit or a cancel left it |
+| undo | the state, start time and count are those before the piece; when another piece began or ended meanwhile, only the open piece is taken away, with its own count and faults |
+| end without done or undo | the piece **failed**: an exception, a time limit or a cancel left it. A *tentative* piece is undone instead: `pronunciation` in a `speak` call, where a cut call is the failure of `voice` |
 | fail | a piece that could not start: begins and fails at once |
 
 A result that reports a failure is the fault of the persona whose call or part gave it. The persona around it goes on and is
@@ -94,7 +94,21 @@ piece makes this reset.
 | `japanese_headlines` | the read in the selection step | headlines passed on | exception | the first news feed was not chosen: no piece |
 | `translation` | one `translate` call with its retry, in either host | a text that is not blank | no text | – |
 | `translation_check` | the check of one pair of texts | a text that may air | exception | dropped: +0 |
-| `podcast_choice` | from the order of the shows to the episode or none | 1 | time limit, exception | no episode: +0 |
+| `podcast_choice` | from the tidying of the archive, which comes before the order of the shows, to the episode or none | 1 | time limit, exception | no episode: +0 |
+
+Cases that the table leaves open, as built:
+
+- `feed_intake`: entries that cannot be stored after a good read: `done`, then `failed`. The fetch state of a host cannot be read: no piece.
+- `story_choice`: the check whether a feed may be used is a piece of its own.
+- `translation`: two texts from one model file are no failure; `translation_check` then has no work.
+- `bulletin`, `translation_check`: a result of a check that cannot be written fails the persona that checks.
+- `recordings`: a pool without a readable line fails; an episode that the feed dropped before its request is undone.
+- `playout`: a record of the start that cannot be written fails it too, because the programme ends there. An entry that a crash cut
+  is no fault of the programme that goes on. The stop of the director during an entry fails it; during the wait there is no piece.
+- `continuity`: a line without a recording is left out of the count and is no failure of this persona.
+- `voice`: a resumed preparation whose stored window says that the speech host was not ready makes no call and no new check, so
+  `voice` waits.
+- A state of the workflow that cannot be read or written fails no persona, except `continuity`, which reads it inside its piece.
 
 The stock of episodes chooses and downloads for the archive, so all of its work is that of `recordings`; a look that
 downloads and removes nothing is no piece. A damaged item or episode store counts as empty, as before: the log and `status`

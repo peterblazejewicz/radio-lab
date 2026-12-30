@@ -4,6 +4,7 @@
 using System.Globalization;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Fakes;
@@ -31,6 +32,7 @@ internal sealed class FeedRig : IDisposable
     public static readonly DateTimeOffset Start = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);
 
     private readonly ServiceProvider _services;
+    private readonly NewsroomStatus _newsroom;
     private readonly List<IDisposable> _created = [];
 
     private FeedRig(FakeFeedServer server, TrackingTimeProvider time, string stateRoot, IOptions<FeedSettings> settings, FeedDefinition feed, ServiceProvider services, ListLoggerProvider logs)
@@ -43,6 +45,8 @@ internal sealed class FeedRig : IDisposable
         this._services = services;
         this.Logs = logs;
         this.Store = new FetchStateStore(new StateRootPaths(stateRoot));
+        this._newsroom = TestSettings.CreateNewsroomStatus(time);
+        this.Newsroom = new NewsroomChanges(this._newsroom);
     }
 
     /// <summary>Gets the fake feed server.</summary>
@@ -65,6 +69,9 @@ internal sealed class FeedRig : IDisposable
 
     /// <summary>Gets the log messages of every etiquette instance.</summary>
     public ListLoggerProvider Logs { get; }
+
+    /// <summary>Gets every change of the states of the personas that the etiquette instances reported.</summary>
+    public NewsroomChanges Newsroom { get; }
 
     /// <summary>Gets the feed host.</summary>
     public string Host => this.Feed.Url.Host;
@@ -142,6 +149,7 @@ internal sealed class FeedRig : IDisposable
             this.Settings,
             this.Time,
             new FixedRandom(0),
+            this._newsroom,
             this._services.GetRequiredService<ILogger<FetchEtiquette>>());
         this._created.Add(registry);
         return registry;
@@ -158,6 +166,7 @@ internal sealed class FeedRig : IDisposable
             this.Settings,
             this.Time,
             random ?? new FixedRandom(0),
+            this._newsroom,
             this._services.GetRequiredService<ILogger<FetchEtiquette>>(),
             this.Feed.Interval ?? FeedDefinition.PodcastInterval);
         this._created.Add(etiquette);

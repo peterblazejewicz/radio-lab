@@ -191,8 +191,8 @@ get a row for this family too.
 
 Set-up only, with the same expectations: `DirectorTestHost` and `DirectorTestServices` (settings, no sweeper); `FailingClock`
 (its values came from the question tests); the places that build `SelectExecutor`, `PlayoutService`, `AsRunLog`,
-`EpisodeArchive`, `FetchEtiquette` and its registry by hand; `WriterClientRig`. `AudioRouteTests.EveryRoute_…` takes the new
-routes from the route list by itself.
+`EpisodeArchive`, `LastGoodBulletinStore`, `FetchEtiquette` and its registry by hand; `WriterClientRig`.
+`AudioRouteTests.EveryRoute_…` takes the new routes from the route list by itself.
 
 A test that fails and is not in this table is a finding, not an expectation to change.
 

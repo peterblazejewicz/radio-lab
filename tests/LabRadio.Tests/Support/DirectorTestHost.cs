@@ -6,12 +6,14 @@ using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Source;
 using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.Shared.Processes;
 using LabRadio.Tests.Fakes;
+using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Time.Testing;
 
@@ -19,7 +21,8 @@ namespace LabRadio.Tests.Support;
 
 /// <summary>
 /// The director host in a test server, with a fake player, a configurable clock and a remote address: the test server leaves
-/// <c>HttpContext.Connection.RemoteIpAddress</c> null, so a startup filter sets it, loopback unless a test changes it.
+/// <c>HttpContext.Connection.RemoteIpAddress</c> null, so a startup filter sets it, loopback unless a test changes it. A test that needs a
+/// real connection registers another server.
 /// </summary>
 internal sealed class DirectorTestHost : IDisposable
 {
@@ -27,12 +30,13 @@ internal sealed class DirectorTestHost : IDisposable
     private readonly RemoteAddressFilter _remote;
     private bool _stopped;
 
-    private DirectorTestHost(WebApplication app, HttpClient client, string stateRoot, ListLoggerProvider logs, RemoteAddressFilter remote)
+    private DirectorTestHost(WebApplication app, HttpClient client, string stateRoot, ListLoggerProvider logs, RemoteAddressFilter remote, NewsroomChanges newsroom)
     {
         this._app = app;
         this.Client = client;
         this.StateRoot = stateRoot;
         this.Logs = logs;
+        this.Newsroom = newsroom;
         this._remote = remote;
     }
 
@@ -44,6 +48,9 @@ internal sealed class DirectorTestHost : IDisposable
 
     /// <summary>Gets the log messages of the host.</summary>
     public ListLoggerProvider Logs { get; }
+
+    /// <summary>Gets every change of the states of the personas since before the host started.</summary>
+    public NewsroomChanges Newsroom { get; }
 
     /// <summary>Gets the services of the host.</summary>
     public IServiceProvider Services => this._app.Services;
@@ -60,6 +67,9 @@ internal sealed class DirectorTestHost : IDisposable
 
     /// <summary>The LAN page sign-in token of the test configuration: 32 characters or more, unlike the control token.</summary>
     public const string LanPageToken = "unit-test-lan-page-token-0123456789-abcdef";
+
+    /// <summary>The read-only token of the test configuration: 32 characters or more, unlike the other two tokens.</summary>
+    public const string ReadOnlyToken = "unit-test-read-only-token-0123456789-abcdef";
 
     /// <summary>The feed id of entry 0 of the test feed list, the first news feed.</summary>
     public const string MainichiFeedId = "mainichi-en";
@@ -162,6 +172,7 @@ internal sealed class DirectorTestHost : IDisposable
         values[PlayoutSettings.SpeechGainKey] = "0";
         values[PlayoutSettings.TatoebaGainKey] = "-9";
         values[PlayoutSettings.PodcastGainKey] = "-9";
+        values[ReadOnlyTokenSettings.TokenKey] = ReadOnlyToken;
         values[LanPageSettings.TokenKey] = LanPageToken;
         values[LanPageSettings.CookieLifetimeKey] = "90.00:00:00";
         values[LanPageSettings.SignInAttemptsKey] = "5";
@@ -327,9 +338,12 @@ internal sealed class DirectorTestHost : IDisposable
         configure?.Invoke(builder);
         WebApplication app = builder.Build();
         app.MapDirector();
+        NewsroomChanges newsroom = new(app.Services.GetRequiredService<NewsroomStatus>());
         await app.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-        HttpClient client = app.GetTestClient();
-        return new DirectorTestHost(app, client, values[HostSettings.StateRootKey]!, logs, remote);
+        HttpClient client = app.Services.GetRequiredService<IServer>() is TestServer
+            ? app.GetTestClient()
+            : new HttpClient { BaseAddress = new Uri(Assert.Single(app.Urls)), Timeout = Timeout.InfiniteTimeSpan };
+        return new DirectorTestHost(app, client, values[HostSettings.StateRootKey]!, logs, remote, newsroom);
     }
 
     /// <summary>Starts a host with a fresh state root (owned by the caller through <see cref="StateRoot"/>).</summary>

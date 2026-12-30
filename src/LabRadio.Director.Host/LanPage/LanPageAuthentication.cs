@@ -18,7 +18,8 @@ namespace LabRadio.Director.Host.LanPage;
 /// The sign-in cookie of the LAN page: a persistent cookie scheme with a fixed lifetime and no sliding renewal, whose ticket holds one
 /// claim, the hash of the LAN page token, checked in fixed time on each request, so a changed token refuses every earlier cookie. The
 /// ticket is encrypted with the data-protection key ring kept in the state root, so a cookie outlives a restart. The page policy
-/// names this scheme only; the default and fallback policies stay on the control token, so the cookie opens no other route.
+/// names this scheme only, and the policy of the newsroom stream names it beside its own; the default and fallback policies stay on the
+/// control token. So the cookie opens the page, the page of the newsroom with its files and the stream, and no other route.
 /// </summary>
 internal static class LanPageAuthentication
 {

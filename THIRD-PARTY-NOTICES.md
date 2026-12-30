@@ -8,6 +8,10 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 |---|---|---|---|
 | `Microsoft.Agents.AI`, `Microsoft.Agents.AI.Workflows` | 1.29.0 | MIT | all agents |
 | `Microsoft.Agents.AI.A2A`, `Microsoft.Agents.AI.Hosting.A2A`, `Microsoft.Agents.AI.Hosting.A2A.AspNetCore` | 1.29.0-rc1; 1.29.0-preview.261207.1 (as in lab-radio.md §7.1) | MIT | all agents |
+| `Microsoft.Agents.AI.Hosting.AGUI.AspNetCore` | 1.29.0-preview.261207.1 | MIT | director host (AG-UI route) |
+| `AGUI.Server`, `AGUI.Abstractions` | 1.0.1 (transitive, through `Microsoft.Agents.AI.Hosting.AGUI.AspNetCore`) | MIT | director host |
+| `Microsoft.Agents.AI.Hosting` | 1.29.0-preview.261207.1 (transitive, through the `Microsoft.Agents.AI.Hosting.*` packages) | MIT | director, writer and speech hosts |
+| `Microsoft.Extensions.*` (configuration, dependency injection, diagnostics, file providers, hosting, logging, options), `System.Diagnostics.EventLog` | 11.0.0 (transitive, through `Microsoft.Agents.AI.Hosting`) | MIT | director, writer and speech hosts |
 | `Microsoft.Extensions.AI.OpenAI` | 11.0.1 (the version MAF pins) | MIT | writer host (`IChatClient` of the model server) |
 | `Microsoft.Extensions.AI` | 11.0.1 (transitive, through `Microsoft.Agents.AI`) | MIT | all agents |
 | `OpenAI` | 2.15.0 (transitive, through `Microsoft.Extensions.AI.OpenAI`) | MIT | writer host (model client, in its publish folder) |
@@ -38,6 +42,8 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 | `Avalonia.Headless` | 12.2.2 | MIT | test project |
 | `Avalonia.Fonts.Inter` | 12.2.2 (transitive, through `Avalonia.Headless`) | MIT | test project |
 | Inter font (embedded in `Avalonia.Fonts.Inter`; https://github.com/rsms/inter) | 3.019, as bundled by `Avalonia.Fonts.Inter` 12.2.2 | OFL-1.1 | test project, not shipped |
+| `Jint` | 4.19.0 | BSD-2-Clause | test project (runs the scripts of the newsroom page), not shipped |
+| `Acornima` | 1.9.3 (transitive, through `Jint`) | BSD-3-Clause | test project, not shipped |
 | `DotNetG2P.MeCab` | 1.10.0 | Apache-2.0; implements the MeCab format (BSD-3-Clause notice in the package) | pairs import only (workstation, not shipped) |
 | `DotNetG2P` | 1.10.0 (transitive, through `DotNetG2P.MeCab`) | Apache-2.0; its data and algorithms keep the licences in the package's `NOTICE` | pairs import only (workstation, not shipped) |
 

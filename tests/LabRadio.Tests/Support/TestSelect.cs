@@ -33,6 +33,7 @@ internal static class TestSelect
             new JapaneseHeadlines(store, TestGate.Data),
             new StoryChoice(store, asRun, new FetchStateStore(paths), TestGate.Data, feeds),
             feeds,
+            TestSettings.CreateNewsroomStatus(TimeProvider.System),
             time,
             logger ?? NullLogger<SelectExecutor>.Instance);
     }

@@ -896,7 +896,7 @@ public sealed class EpisodeArchiveTests : IDisposable
     /// <summary>Writes the records of a programme: of its first entry, of both entries, or one of the programme level; none for an empty text.</summary>
     private async Task EndAsync(string programmeId, string end)
     {
-        using AsRunLog log = new(this._paths, new AsRunReader(this._paths, NullLogger<AsRunReader>.Instance), this._time);
+        using AsRunLog log = new(this._paths, new AsRunReader(this._paths, NullLogger<AsRunReader>.Instance), TestSettings.CreateNewsroomStatus(this._time), this._time);
         if (end == "programme")
         {
             await log.RecordProgrammeSkipAsync(programmeId, s_now, AsRunReason.HardOut, TestContext.Current.CancellationToken).ConfigureAwait(false);
@@ -927,6 +927,7 @@ public sealed class EpisodeArchiveTests : IDisposable
             this._store,
             new RunningOrderStore(this._paths),
             new AsRunReader(this._paths, NullLogger<AsRunReader>.Instance),
+            TestSettings.CreateNewsroomStatus(this._time),
             TestSettings.FeedList(configuration, this._time),
             Options.Create(settings),
             this._time,

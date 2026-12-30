@@ -4,8 +4,10 @@
 using System.Globalization;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
+using LabRadio.Shared.Personas;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
 
@@ -16,7 +18,8 @@ namespace LabRadio.Director.Host.Workflow;
 /// that <see cref="StoryChoice"/> chooses from the usable items of the first feed that has one. <see cref="ItemFilter"/> decides which
 /// items are usable. The list never holds items of two feeds; no usable feed and every exception send an empty list. When the first news
 /// feed is chosen, the headlines of <see cref="JapaneseHeadlines"/> fill the list up, in a list of their own; a failure in this part
-/// costs the headlines only. One log line names the chosen feed and the outcome of each feed read.
+/// costs the headlines only. One log line names the chosen feed and the outcome of each feed read. The work of each of the three is reported
+/// where it is called, one after the other, so a failure is that of the one whose work it stops.
 /// </summary>
 internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
 {
@@ -25,6 +28,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
     private readonly StoryChoice _choice;
     private readonly FeedDefinition[] _newsFeeds;
     private readonly FeedDefinition? _japaneseFeed;
+    private readonly NewsroomStatus _newsroom;
     private readonly TimeProvider _time;
     private readonly ILogger<SelectExecutor> _logger;
 
@@ -34,6 +38,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
     /// <param name="headlines">Reads the Japanese headlines.</param>
     /// <param name="choice">Chooses the feed, the stories and their order.</param>
     /// <param name="feeds">The feed list.</param>
+    /// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
     /// <param name="time">The clock of the selection.</param>
     /// <param name="logger">The logger.</param>
     public SelectExecutor(
@@ -42,6 +47,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
         JapaneseHeadlines headlines,
         StoryChoice choice,
         IOptions<FeedListSettings> feeds,
+        NewsroomStatus newsroom,
         TimeProvider time,
         ILogger<SelectExecutor> logger)
         : base(id)
@@ -51,6 +57,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
         this._choice = choice;
         this._newsFeeds = [.. feeds.Value.Feeds.Where(f => f.Role == FeedRole.News)];
         this._japaneseFeed = feeds.Value.Feeds.FirstOrDefault(f => f.Role == FeedRole.NewsJapanese);
+        this._newsroom = newsroom;
         this._time = time;
         this._logger = logger;
     }
@@ -67,15 +74,25 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
             SelectedItems selected = new([], null);
             foreach (FeedDefinition feed in this._newsFeeds)
             {
-                if (await this._choice.SkipReasonAsync(feed, development, cancellationToken).ConfigureAwait(false) is { } reason)
+                using PersonaWork checking = this._newsroom.Begin(PersonaId.StoryChoice);
+                string? skipReason = await this._choice.SkipReasonAsync(feed, development, cancellationToken).ConfigureAwait(false);
+                checking.Done();
+                if (skipReason is not null)
                 {
-                    outcomes.Add($"{feed.Id}: skipped, {reason}");
+                    outcomes.Add($"{feed.Id}: skipped, {skipReason}");
                     continue;
                 }
 
+                using PersonaWork filtering = this._newsroom.Begin(PersonaId.ItemFilter);
                 (int stored, IReadOnlyList<FeedItem> kept) = await this._filter.ReadNewsAsync(feed, development, now, cancellationToken).ConfigureAwait(false);
+                filtering.Add(kept.Count);
+                filtering.Done();
                 outcomes.Add(Outcome(feed, stored, kept.Count));
+
+                using PersonaWork choosing = this._newsroom.Begin(PersonaId.StoryChoice);
                 selected = this._choice.Choose(feed, kept, development);
+                choosing.Add(selected.Items.Count);
+                choosing.Done();
                 if (selected.FeedId is not null)
                 {
                     break;
@@ -111,9 +128,20 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
     {
         try
         {
+            using PersonaWork reading = this._newsroom.Begin(PersonaId.JapaneseHeadlines);
             (int stored, IReadOnlyList<FeedItem> headlines) = await this._headlines.ReadAsync(japanese.Id, cancellationToken).ConfigureAwait(false);
+            reading.Add(headlines.Count);
+            reading.Done();
+
+            using PersonaWork filtering = this._newsroom.Begin(PersonaId.ItemFilter);
             IReadOnlyList<FeedItem> kept = this._filter.KeepUsable(japanese, headlines, development, now);
+            filtering.Add(kept.Count);
+            filtering.Done();
+
+            using PersonaWork choosing = this._newsroom.Begin(PersonaId.StoryChoice);
             (SelectedItems filled, int usable) = await this._choice.FillUpAsync(selected, kept, development, now, cancellationToken).ConfigureAwait(false);
+            choosing.Add(filled.FromJapanese.Count);
+            choosing.Done();
             return (filled, stored, usable);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

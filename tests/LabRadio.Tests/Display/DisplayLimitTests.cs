@@ -207,7 +207,7 @@ public sealed class DisplayLimitTests
             [
                 (null, "Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning),
                 (null, EndpointCategory, LogLevel.Warning),
-                (null, "Microsoft.AspNetCore.Http.Result", LogLevel.Warning),
+                (null, "Microsoft.AspNetCore.Http", LogLevel.Warning),
             ],
             Rules(registered).Where(r => r.Category?.StartsWith("System.Net.Http.HttpClient.Otlp", StringComparison.Ordinal) == false));
         Assert.Equal(Rules(registered), Rules(tested));

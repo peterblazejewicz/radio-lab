@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Unicode;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Workflow;
@@ -69,7 +70,7 @@ internal static class PageRenderer
         return End(html);
     }
 
-    /// <summary>The page: the current programme by unit with its marks and credits, or the state of the day without one.</summary>
+    /// <summary>The page: the link to the newsroom, and the current programme by unit with its marks and credits, or the state of the day without one.</summary>
     /// <param name="current">The current programme or the day state.</param>
     /// <param name="poolEnglish">The English sentence of each pool pair by pair id, for a pair whose English the running order lacks.</param>
     /// <param name="clock">The programme clock, for the local time of the next start.</param>
@@ -77,7 +78,7 @@ internal static class PageRenderer
     public static string Page(CurrentProgramme current, IReadOnlyDictionary<string, string> poolEnglish, ProgrammeClock clock)
     {
         StringBuilder html = Start();
-        html.Append("<main ").Append(StateAttribute).Append("=\"").Append(RecordJson.NameOf(current.State)).Append("\">");
+        html.Append("<nav><a href=\"" + NewsroomRoutes.PageRoute + "\">Newsroom</a></nav><main ").Append(StateAttribute).Append("=\"").Append(RecordJson.NameOf(current.State)).Append("\">");
         switch (current.State)
         {
             case ProgrammeDayState.BeforeFirstProgramme:
@@ -265,7 +266,10 @@ internal static class PageRenderer
     // The running-order store refuses a unit without a kind.
     private static UnitKind KindOf(RunningOrderEntry[] unit) => RunningOrderUnits.KindOf(unit)!.Value;
 
-    private static string Encode(string text) => s_encoder.Encode(text);
+    /// <summary>Encodes a text for markup or for the value of an attribute.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The encoded text.</returns>
+    internal static string Encode(string text) => s_encoder.Encode(text);
 
     private static StringBuilder Start() =>
         new("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\" /><title>" + StationIdentity.Name + "</title></head><body>");

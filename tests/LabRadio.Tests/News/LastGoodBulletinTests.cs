@@ -321,5 +321,6 @@ public sealed class LastGoodBulletinTests : IDisposable
     private LastGoodBulletinStore Store() => new(
         new StateRootPaths(this._stateRoot),
         TestSettings.Director(TestSettings.Configuration(this._stateRoot, change: values => values[DirectorSettings.SegmentLimitKey] = "00:01:00")),
+        TestSettings.CreateNewsroomStatus(TimeProvider.System),
         NullLogger<LastGoodBulletinStore>.Instance);
 }

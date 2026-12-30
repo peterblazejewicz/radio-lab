@@ -392,7 +392,7 @@ public sealed class PairsExecutorTests
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_six);
-        ProgrammeRig.FailingPairsLogger logger = new(() => throw (cancelled ? new OperationCanceledException() : new InvalidOperationException("after the choice")));
+        LineLogger<PairsExecutor> logger = new(PairsExecutor.ChosenLogPrefix, () => throw (cancelled ? new OperationCanceledException() : new InvalidOperationException("after the choice")));
         PairsExecutor executor = ActivatorUtilities.CreateInstance<PairsExecutor>(rig.Services, PairsExecutorId, logger);
 
         // Act
@@ -410,7 +410,7 @@ public sealed class PairsExecutorTests
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_six);
-        ProgrammeRig.FailingPairsLogger logger = new(() =>
+        LineLogger<PairsExecutor> logger = new(PairsExecutor.ChosenLogPrefix, () =>
         {
             rig.Time.Advance(TimeSpan.FromMinutes(1));
             throw new OperationCanceledException();

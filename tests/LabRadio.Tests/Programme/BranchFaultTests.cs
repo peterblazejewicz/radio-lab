@@ -88,7 +88,7 @@ public sealed class BranchFaultTests
     public async Task Run_PairsInternalCancellation_PairsExecutorFailedAndTheSlotsFillAsync()
     {
         // Arrange
-        ProgrammeRig.FailingPairsLogger logger = new(() => throw new OperationCanceledException());
+        LineLogger<PairsExecutor> logger = new(PairsExecutor.ChosenLogPrefix, () => throw new OperationCanceledException());
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: builder => builder.Services.AddSingleton<ILogger<PairsExecutor>>(logger));
         await SeedAsync(rig, episodeStored: true);
 

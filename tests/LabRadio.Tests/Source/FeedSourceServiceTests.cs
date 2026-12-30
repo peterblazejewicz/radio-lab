@@ -4,6 +4,7 @@
 using System.Text.Json.Nodes;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
@@ -582,6 +583,7 @@ public sealed class FeedSourceServiceTests
             sp.GetRequiredService<IOptions<FeedSettings>>(),
             sp.GetRequiredService<TimeProvider>(),
             new FixedRandom(0),
+            sp.GetRequiredService<NewsroomStatus>(),
             sp.GetRequiredService<ILogger<FetchEtiquette>>()));
     }
 

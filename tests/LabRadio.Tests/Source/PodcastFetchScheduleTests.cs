@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Fetch;
@@ -842,6 +843,7 @@ public sealed class PodcastFetchScheduleTests
                 sp.GetRequiredService<IOptions<FeedSettings>>(),
                 sp.GetRequiredService<TimeProvider>(),
                 random,
+                sp.GetRequiredService<NewsroomStatus>(),
                 sp.GetRequiredService<ILogger<FetchEtiquette>>()));
         }).ConfigureAwait(false);
         await time.WaitForTimerAsync(s_syncWait).ConfigureAwait(false);

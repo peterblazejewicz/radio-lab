@@ -9,8 +9,8 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Tests.Startup;
 
 /// <summary>
-/// Start-up fails on each missing podcast, archive, programme, LAN page and MCP setting, on a positive podcast gain, a broken budget sum,
-/// an interval on the podcast feed and an address of the translator that does not fit the feed list.
+/// Start-up fails on each missing podcast, archive, programme, LAN page, read-only token and MCP setting, on a positive podcast gain, a
+/// broken budget sum, an interval on the podcast feed and an address of the translator that does not fit the feed list.
 /// </summary>
 public sealed class SettingsStartupTests : IDisposable
 {
@@ -76,8 +76,8 @@ public sealed class SettingsStartupTests : IDisposable
     }
 
     /// <summary>
-    /// Each required key of the LAN page, the MCP tools and the sink control missing stops start-up with exit 78 and one line that
-    /// names it.
+    /// Each required key of the LAN page, the read-only token, the MCP tools and the sink control missing stops start-up with exit 78 and
+    /// one line that names it.
     /// </summary>
     /// <param name="removed">The key removed.</param>
     [Theory]
@@ -85,6 +85,7 @@ public sealed class SettingsStartupTests : IDisposable
     [InlineData("LabRadio:LanPage:CookieLifetime")]
     [InlineData("LabRadio:LanPage:SignInAttempts")]
     [InlineData("LabRadio:LanPage:SignInWindow")]
+    [InlineData("LabRadio:ReadOnlyToken")]
     [InlineData("LabRadio:Mcp:HistoryMaxPageSize")]
     [InlineData("LabRadio:Playback:SinkControlTimeout")]
     public async Task Start_EachLanPageMcpOrSinkControlSettingMissing_Exits78AndNamesKeyAsync(string removed)

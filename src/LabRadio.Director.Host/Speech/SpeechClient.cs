@@ -30,7 +30,8 @@ internal enum SpeechCallStatus
 /// <param name="Id">The audio id when <paramref name="Status"/> is <see cref="SpeechCallStatus.Ok"/>.</param>
 /// <param name="Detail">The typed error code or the failure kind when the call failed; never a message or a path.</param>
 /// <param name="Seconds">The length of the audio when <paramref name="Status"/> is <see cref="SpeechCallStatus.Ok"/>.</param>
-internal sealed record SpeechCallResult(SpeechCallStatus Status, string? Id = null, string? Detail = null, double Seconds = 0);
+/// <param name="ErrorCode">The code of a typed error of the agent; null for every other outcome.</param>
+internal sealed record SpeechCallResult(SpeechCallStatus Status, string? Id = null, string? Detail = null, double Seconds = 0, SpeechErrorCode? ErrorCode = null);
 
 /// <summary>Calls the speech agent over A2A: one retry for transport faults and timeouts; the call timeout and the budget run on the time provider.</summary>
 internal sealed class SpeechClient
@@ -126,7 +127,7 @@ internal sealed class SpeechClient
 
         if (reply.Result is not { } result)
         {
-            return new SpeechCallResult(SpeechCallStatus.Error, Detail: RecordJson.NameOf(reply.Error!.Code));
+            return new SpeechCallResult(SpeechCallStatus.Error, Detail: RecordJson.NameOf(reply.Error!.Code), ErrorCode: reply.Error.Code);
         }
 
         // Every speak use passes here, so audio longer than the limit is neither downloaded nor indexed.

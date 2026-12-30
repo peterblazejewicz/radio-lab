@@ -31,17 +31,23 @@ public sealed class WriterRoutesTests : IDisposable
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
 
-    /// <summary>Every route that the host maps, with each of its methods, refuses the request with 401 and no body, and the model server gets nothing.</summary>
+    /// <summary>
+    /// Every route that the host maps, with each of its methods, refuses the request with 401 and no body, and the model server gets nothing.
+    /// The read-only token of the director is a wrong token here.
+    /// </summary>
     /// <param name="translator">Whether the host has the role <c>translator</c>.</param>
     /// <param name="body">The body of a request that sends a message.</param>
     /// <param name="token">The token of the request; null for none.</param>
     [Theory]
     [InlineData(false, SendBody, null)]
     [InlineData(false, SendBody, WrongToken)]
+    [InlineData(false, SendBody, DirectorTestHost.ReadOnlyToken)]
     [InlineData(false, TranslateBody, null)]
     [InlineData(false, TranslateBody, WrongToken)]
+    [InlineData(false, TranslateBody, DirectorTestHost.ReadOnlyToken)]
     [InlineData(true, TranslateBody, null)]
     [InlineData(true, TranslateBody, WrongToken)]
+    [InlineData(true, TranslateBody, DirectorTestHost.ReadOnlyToken)]
     public async Task EveryRoute_MissingOrWrongToken_Gives401AndAsksNoModelAsync(bool translator, string body, string? token)
     {
         // Arrange
@@ -282,7 +288,7 @@ public sealed class WriterRoutesTests : IDisposable
     private static IEnumerable<string?> Texts(JsonElement owner, string list) => owner.GetProperty(list).EnumerateArray().Select(text => text.GetString());
 
     /// <summary>The path of a route with a value for each parameter.</summary>
-    private static string PathOf(RouteEndpoint endpoint) =>
+    internal static string PathOf(RouteEndpoint endpoint) =>
         "/" + string.Join('/', endpoint.RoutePattern.PathSegments.Select(segment =>
             string.Concat(segment.Parts.Select(part => part is Microsoft.AspNetCore.Routing.Patterns.RoutePatternLiteralPart literal ? literal.Content
                 : part is Microsoft.AspNetCore.Routing.Patterns.RoutePatternSeparatorPart separator ? separator.Content : "x"))));

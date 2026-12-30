@@ -8,7 +8,7 @@ using LabRadio.Contracts;
 
 namespace LabRadio.Tests.Support;
 
-/// <summary>Small invented RSS 1.0 and RSS 2.0 bodies with a chosen <c>ttl</c> and <c>syn</c> period, for the etiquette and reader tests, and podcast bodies of chosen episodes.</summary>
+/// <summary>Small invented RSS 1.0 and RSS 2.0 bodies with a chosen <c>ttl</c> and <c>syn</c> period, for the etiquette and reader tests, and bodies of chosen news items and episodes.</summary>
 internal static class FeedBodies
 {
     /// <summary>The <c>item_id</c> of the one item of every body.</summary>
@@ -42,6 +42,23 @@ internal static class FeedBodies
             + $"<link>{ItemId}</link><guid>{ItemId}</guid><description>A short invented lead.</description>"
             + "<pubDate>Tue, 15 Dec 2026 05:00:00 GMT</pubDate></item>"
             + "</channel></rss>";
+
+    /// <summary>An RSS 2.0 news feed with the given items, in the given order: title, link, lead and publication time.</summary>
+    /// <param name="items">The items.</param>
+    /// <returns>The body text.</returns>
+    public static string News(params FeedItem[] items) =>
+        new XElement(
+            "rss",
+            new XAttribute("version", "2.0"),
+            new XElement(
+                "channel",
+                new XElement("title", "Example"),
+                items.Select(i => new XElement(
+                    "item",
+                    new XElement("title", i.Title),
+                    new XElement("link", i.Url),
+                    new XElement("description", i.Lead),
+                    new XElement("pubDate", i.PublishedAt!.Value.ToString("R", CultureInfo.InvariantCulture)))))).ToString();
 
     /// <summary>
     /// An RSS 2.0 podcast feed with one item per episode, in the given order: id, title, enclosure and, when the record has them, the

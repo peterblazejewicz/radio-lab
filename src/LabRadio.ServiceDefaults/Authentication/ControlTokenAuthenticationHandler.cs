@@ -30,8 +30,10 @@ public sealed class ControlTokenAuthenticationHandler(
     /// <summary>The <c>Authorization</c> scheme under which a caller presents the control token.</summary>
     public const string BearerScheme = ControlTokenSetting.BearerScheme;
 
+    /// <summary>The start of the value of an <c>Authorization</c> header that presents a token under <see cref="BearerScheme"/>.</summary>
+    public const string BearerPrefix = BearerScheme + " ";
+
     private const string CredentialName = "ControlToken";
-    private const string BearerPrefix = BearerScheme + " ";
 
     /// <inheritdoc/>
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()

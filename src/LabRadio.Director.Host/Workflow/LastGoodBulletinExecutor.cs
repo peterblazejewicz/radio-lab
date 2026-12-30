@@ -4,6 +4,8 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Newsroom;
+using LabRadio.Shared.Personas;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
 
@@ -17,12 +19,14 @@ namespace LabRadio.Director.Host.Workflow;
 /// </summary>
 /// <param name="id">The executor id.</param>
 /// <param name="lastGood">The last-good-bulletin store and the one fallback function.</param>
+/// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
 /// <param name="programme">The programme settings.</param>
 /// <param name="time">The clock of the budget and of the bulletin's age.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class LastGoodBulletinExecutor(
     string id,
     LastGoodBulletinStore lastGood,
+    NewsroomStatus newsroom,
     IOptions<ProgrammeSettings> programme,
     TimeProvider time,
     ILogger<LastGoodBulletinExecutor> logger) : Executor<SegmentResult, SegmentResult>(id)
@@ -32,6 +36,7 @@ internal sealed class LastGoodBulletinExecutor(
     /// <inheritdoc/>
     public override async ValueTask<SegmentResult> HandleAsync(SegmentResult message, IWorkflowContext context, CancellationToken cancellationToken = default)
     {
+        using PersonaWork choice = newsroom.Begin(PersonaId.StoryChoice);
         using CancellationTokenSource budget = new(this._programme.LastGoodBudget, time);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         SegmentResult result;
@@ -41,6 +46,8 @@ internal sealed class LastGoodBulletinExecutor(
 
             // The store checks the audio files without the token, so a budget that ended there is seen only here.
             linked.Token.ThrowIfCancellationRequested();
+            choice.Add(result.Entries.Count(e => e.Kind == EntryKind.NewsItem));
+            choice.Done();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

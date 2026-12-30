@@ -453,27 +453,6 @@ internal sealed class ProgrammeRig : IDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => throw fault;
     }
 
-    /// <summary>A logger of the pairs executor: it runs a failure at the line that names the chosen pairs and drops every other line.</summary>
-    /// <param name="fail">The failure.</param>
-    public sealed class FailingPairsLogger(Action fail) : ILogger<PairsExecutor>
-    {
-        /// <inheritdoc/>
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
-
-        /// <inheritdoc/>
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        /// <inheritdoc/>
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            if (formatter(state, exception).StartsWith(PairsExecutor.ChosenLogPrefix, StringComparison.Ordinal))
-            {
-                fail();
-            }
-        }
-    }
-
     /// <summary>Throws the rig's fault on each request whose body holds a placeholder English text.</summary>
     private sealed class SpeechFaultHandler(Exception fault) : DelegatingHandler
     {

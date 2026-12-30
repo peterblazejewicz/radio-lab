@@ -79,7 +79,7 @@ Points in the code that decide a detail:
 | `NewsExecutor` returns `writer_unavailable` before any `write` call, and before it looks for stories | `news_writing` fails there, but only when there are stories |
 | `PreparationRunner` asks the speech host once at the start; without an answer no `speak` call is made | `voice` fails there, not in the check itself, which `status` uses too |
 | a failed `speak` call | `SpeechCallResult` gets the error code of the reply, so `SpeechRendering.RenderAsync`, the only caller, can tell a word without phonemes from every other failure. It also covers the transfer of the audio, because a recording that did not arrive was not received |
-| a `speak` call cut by a time limit | `voice` fails and `pronunciation` gets its state back: FR-019 is the special rule for this call, FR-018 the general one |
+| a `speak` call cut by a time limit | `voice` fails and `pronunciation` gets its state back: FR-019 is the special rule for this call, FR-018 the general one. The piece of `pronunciation` is tentative (data-model.md), so the call site needs no `try` for it |
 | faults that a class catches itself: `LastGoodBulletinStore.ResolveAsync`, `EpisodeArchive`, `PairPool.Read` | reported from inside, or returned to the caller; their logs and results do not change |
 | `ItemStore` and `EpisodeStore` with a damaged file | count as empty, as before; no persona fails, `status` and the log say it |
 | an ident left out for the hard out makes every later entry `ident_unavailable` | the cause is the hard out, so this is no failure; `PlayoutService` keeps the reason of the ident |

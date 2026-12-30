@@ -3,8 +3,10 @@
 
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Writer;
 using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.Shared.Personas;
 using LabRadio.Tests.Fakes;
 
 namespace LabRadio.Tests.Support;
@@ -88,6 +90,8 @@ internal sealed class WriterClientRig : IDisposable
         builder.AddLabRadioHostSettings();
         builder.Services.AddOptions<WriterClientSettings>().Configure<IConfiguration>((settings, configuration) => Assert.Empty(settings.Populate(configuration)));
         builder.Services.AddSingleton<TimeProvider>(time);
+        builder.Services.AddSingleton(PersonaCards.Load());
+        builder.Services.AddSingleton<NewsroomStatus>();
         DirectorApp.AddWriterClients(builder.Services);
         return new WriterClientRig(stateRoot, builder.Build(), server, translatorServer, time, logs);
     }

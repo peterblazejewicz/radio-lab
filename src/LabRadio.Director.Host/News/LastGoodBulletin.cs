@@ -4,7 +4,9 @@
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Personas;
 using LabRadio.Shared.Storage;
 using Microsoft.Extensions.Options;
 
@@ -33,8 +35,9 @@ internal sealed record LastGoodBulletin(
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
 /// <param name="director">The director settings: the segment limit of a stored entry.</param>
+/// <param name="newsroom">The status of the newsroom, which takes the report of an unreadable bulletin.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<DirectorSettings> director, ILogger<LastGoodBulletinStore> logger)
+internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<DirectorSettings> director, NewsroomStatus newsroom, ILogger<LastGoodBulletinStore> logger)
 {
     /// <summary>The oldest last good bulletin that may air, counted from its build time (policy value).</summary>
     public static readonly TimeSpan MaxAge = TimeSpan.FromHours(48);
@@ -62,6 +65,8 @@ internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<Direc
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
+            // The result does not tell this from no bulletin, so the caller cannot report it.
+            newsroom.Fail(PersonaId.StoryChoice);
             logger.LogWarning("Last good bulletin not readable ({Failure}); news is omitted.", ex.GetType().Name);
         }
 

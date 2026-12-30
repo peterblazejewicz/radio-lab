@@ -6,6 +6,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Personas;
+using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -44,7 +45,7 @@ public sealed class AsRunLogTests : IDisposable
     {
         StateRootPaths paths = new(this._stateRoot);
         this._reader = new AsRunReader(paths, NullLogger<AsRunReader>.Instance);
-        this._log = new AsRunLog(paths, this._reader, this._time);
+        this._log = new AsRunLog(paths, this._reader, TestSettings.CreateNewsroomStatus(this._time), this._time);
     }
 
     /// <inheritdoc/>

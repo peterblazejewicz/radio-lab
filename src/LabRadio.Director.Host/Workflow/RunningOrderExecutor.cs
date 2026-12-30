@@ -4,8 +4,10 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
+using LabRadio.Shared.Personas;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
 
@@ -21,6 +23,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="id">The executor id.</param>
 /// <param name="speech">The speech client.</param>
 /// <param name="downloader">The audio downloader.</param>
+/// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
 /// <param name="phrases">The phrase index.</param>
 /// <param name="store">The running-order store.</param>
 /// <param name="summaries">The segment summary store.</param>
@@ -35,6 +38,7 @@ internal sealed class RunningOrderExecutor(
     string id,
     SpeechClient speech,
     AudioDownloader downloader,
+    NewsroomStatus newsroom,
     PhraseIndex phrases,
     RunningOrderStore store,
     SegmentSummaryStore summaries,
@@ -101,6 +105,7 @@ internal sealed class RunningOrderExecutor(
         using CancellationTokenSource budget = new(this._programme.RunningOrderBudget, time);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         PrepareProgramme? window = null;
+        using PersonaWork continuity = newsroom.Begin(PersonaId.Continuity);
         try
         {
             window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
@@ -119,6 +124,7 @@ internal sealed class RunningOrderExecutor(
             // No content is decided before any ident work, so a missing ident cannot change the reason.
             if (news.Status == SegmentStatus.Omitted && pairs.Status == SegmentStatus.Omitted && podcast.Status == SegmentStatus.Omitted)
             {
+                continuity.Done();
                 return ProgrammeOutcome.Skipped(window.ProgrammeId, AsRunReason.ContentOmitted);
             }
 
@@ -126,6 +132,7 @@ internal sealed class RunningOrderExecutor(
             if (ident is null)
             {
                 logger.LogWarning("No ident: neither rendered nor in the phrase index.");
+                continuity.Done();
                 return ProgrammeOutcome.Skipped(window.ProgrammeId, AsRunReason.IdentUnavailable);
             }
 
@@ -146,6 +153,10 @@ internal sealed class RunningOrderExecutor(
 
             RunningOrder order = new(window.ProgrammeId, window.StartAt, window.HardOutAt, this.Entries(ident, news.Entries, pairsUnit, podcastUnit, signOff, this._playout.PodcastGainDb + (show?.Gain ?? 0)));
             await store.WriteAsync(order, linked.Token).ConfigureAwait(false);
+
+            // The date line and the attributions came with the news.
+            continuity.Add(order.Entries.Count(e => e.Kind is EntryKind.Ident or EntryKind.Link or EntryKind.SignOff));
+            continuity.Done();
             return ProgrammeOutcome.Written(window.ProgrammeId);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -251,7 +262,7 @@ internal sealed class RunningOrderExecutor(
     {
         try
         {
-            return await SpeechRendering.RenderAsync(speech, downloader, text, cancellationToken).ConfigureAwait(false);
+            return await SpeechRendering.RenderAsync(speech, downloader, newsroom, text, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {

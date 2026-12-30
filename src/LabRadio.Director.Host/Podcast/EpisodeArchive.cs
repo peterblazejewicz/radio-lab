@@ -4,11 +4,13 @@
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Personas;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Podcast;
@@ -26,6 +28,7 @@ namespace LabRadio.Director.Host.Podcast;
 /// <param name="store">The episode store: the records and the files.</param>
 /// <param name="orders">The running orders, which name the files of programmes that have not ended.</param>
 /// <param name="asRun">The as-run log: the airings, the failed plays and the ends of the programmes.</param>
+/// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
 /// <param name="feeds">The feed list: the configured shows.</param>
 /// <param name="settings">The archive settings: the storage limit.</param>
 /// <param name="time">The clock of the episode age.</param>
@@ -34,6 +37,7 @@ internal sealed class EpisodeArchive(
     EpisodeStore store,
     RunningOrderStore orders,
     AsRunReader asRun,
+    NewsroomStatus newsroom,
     IOptions<FeedListSettings> feeds,
     IOptions<ArchiveSettings> settings,
     TimeProvider time,
@@ -87,6 +91,7 @@ internal sealed class EpisodeArchive(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            newsroom.Fail(PersonaId.Recordings);
             this.LogFailure(ex);
         }
     }
@@ -139,6 +144,7 @@ internal sealed class EpisodeArchive(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            newsroom.Fail(PersonaId.Recordings);
             this.LogFailure(ex);
             return false;
         }
@@ -166,6 +172,7 @@ internal sealed class EpisodeArchive(
         IReadOnlyList<AsRunEntry> records = asRun.Records();
         if (await this.ReadNamedFilesAsync(records, cancellationToken).ConfigureAwait(false) is not { } named)
         {
+            newsroom.Fail(PersonaId.Recordings);
             return null;
         }
 
@@ -289,7 +296,9 @@ internal sealed class EpisodeArchive(
     /// <returns>The used size after the removal.</returns>
     private long Remove(RemovableFile file, long usedBytes)
     {
+        using PersonaWork removal = newsroom.Begin(PersonaId.Recordings);
         store.DeleteEpisodeFile(file.Sha256);
+        removal.Done();
         long used = usedBytes - file.Bytes;
         if (logger.IsEnabled(LogLevel.Information))
         {

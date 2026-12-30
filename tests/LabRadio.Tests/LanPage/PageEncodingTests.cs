@@ -12,6 +12,7 @@ namespace LabRadio.Tests.LanPage;
 public sealed class PageEncodingTests
 {
     private const string Markup = "<script>alert(1)</script><b>bold</b> & \"quoted\" 'single'";
+    private const string NewsroomRoute = "/page/newsroom";
     private const string ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 
     /// <summary>Markup in each external text field shows as text: no element comes from it, and the field shows the markup itself.</summary>
@@ -87,7 +88,7 @@ public sealed class PageEncodingTests
         XDocument page = await LanPageRig.PageAsync(host);
 
         // Assert
-        Assert.Empty(page.Descendants("a"));
+        Assert.Equal([NewsroomRoute], page.Descendants("a").Select(a => a.Attribute("href")!.Value));
         Assert.Contains("http://publisher.example/show", Assert.Single(LanPageRig.With(page, "data-room-speaker-only")).Value, StringComparison.Ordinal);
     }
 
@@ -105,9 +106,8 @@ public sealed class PageEncodingTests
 
         // Assert
         Assert.Empty(page.Descendants("b"));
-        XElement anchor = Assert.Single(page.Descendants("a"));
-        Assert.Equal(Link, anchor.Attribute("href")!.Value);
-        Assert.Equal(Link, anchor.Value);
+        Assert.Equal([NewsroomRoute, Link], page.Descendants("a").Select(a => a.Attribute("href")!.Value));
+        Assert.Equal(Link, page.Descendants("a").Last().Value);
     }
 
     /// <summary>Every reply of the page and the sign-in routes carries the Content Security Policy, <c>nosniff</c> and no referrer.</summary>

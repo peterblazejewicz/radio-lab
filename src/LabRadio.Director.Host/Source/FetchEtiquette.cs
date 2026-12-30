@@ -5,7 +5,9 @@ using System.Globalization;
 using System.Net;
 using System.Xml;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Shared.Fetch;
+using LabRadio.Shared.Personas;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Source;
@@ -107,6 +109,7 @@ internal sealed class FetchEtiquette : IDisposable
     private readonly IOptions<FeedSettings> _settings;
     private readonly TimeProvider _time;
     private readonly Random _random;
+    private readonly NewsroomStatus _newsroom;
     private readonly ILogger<FetchEtiquette> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly string _userAgent;
@@ -118,15 +121,17 @@ internal sealed class FetchEtiquette : IDisposable
     /// <param name="settings">The feed settings.</param>
     /// <param name="time">The clock of every rule.</param>
     /// <param name="random">The source of the jitter.</param>
+    /// <param name="newsroom">The status of the newsroom, which takes the reports of the feed reads.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="shortestInterval">The shortest interval of the feeds of the host; null on a host that serves only enclosures.</param>
-    public FetchEtiquette(IHttpClientFactory httpFactory, FetchStateStore store, IOptions<FeedSettings> settings, TimeProvider time, Random random, ILogger<FetchEtiquette> logger, TimeSpan? shortestInterval)
+    public FetchEtiquette(IHttpClientFactory httpFactory, FetchStateStore store, IOptions<FeedSettings> settings, TimeProvider time, Random random, NewsroomStatus newsroom, ILogger<FetchEtiquette> logger, TimeSpan? shortestInterval)
     {
         this._httpFactory = httpFactory;
         this._store = store;
         this._settings = settings;
         this._time = time;
         this._random = random;
+        this._newsroom = newsroom;
         this._logger = logger;
         this._userAgent = UserAgent.Format(typeof(FetchEtiquette).Assembly, settings.Value.InfoUrl);
         this._audioOnly = shortestInterval is null;
@@ -259,8 +264,37 @@ internal sealed class FetchEtiquette : IDisposable
             return new FeedFetch(FeedFetchKind.NotDue, due);
         }
 
+        // The work begins here and not before: neither a feed that waits nor one that is stopped is read.
+        using PersonaWork work = this._newsroom.Begin(PersonaId.FeedIntake);
         DateTimeOffset? nextDay = nextPreparationStart is { } start ? this.FetchAt(feed, start) : null;
-        state = state.ForDay(today).WithFeed(key, schedule);
+        FeedFetch fetch = await this.ReadDueAsync(state.ForDay(today).WithFeed(key, schedule), feed, programmeDay, now, floor, nextDay, endBy, cancellationToken).ConfigureAwait(false);
+        switch (fetch.Kind)
+        {
+            case FeedFetchKind.Fetched:
+                work.Add(fetch.Document!.Items.Count);
+                work.Done();
+                break;
+            case FeedFetchKind.NotModified:
+                work.Done();
+                break;
+            case FeedFetchKind.Capped or FeedFetchKind.NotDue:
+                // The host did nothing wrong: the rules of this class allow no more requests now.
+                work.Undo();
+                break;
+        }
+
+        return fetch;
+    }
+
+    /// <summary>
+    /// Reads a feed that is due: robots.txt first when its read is due, then the feed. Each outcome is written into the state of the host
+    /// with the next fetch of the feed; not due means here that a request could not end before the caller's end bound.
+    /// </summary>
+    private async Task<FeedFetch> ReadDueAsync(FetchState state, FeedDefinition feed, DateOnly? programmeDay, DateTimeOffset now, TimeSpan floor, DateTimeOffset? nextDay, DateTimeOffset endBy, CancellationToken cancellationToken)
+    {
+        Uri url = feed.Url;
+        string key = url.AbsoluteUri;
+        DateOnly today = DateOnly.FromDateTime(now.UtcDateTime);
         RobotsCache? stored = state.RobotsGoodRead;
         RobotsTxt? rules = stored?.Rules();
         if (state.IsRobotsReadDue(now))
