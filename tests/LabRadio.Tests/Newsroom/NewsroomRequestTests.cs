@@ -204,6 +204,9 @@ public sealed class NewsroomRequestTests : IDisposable
         otherMethod.Method = HttpMethod.Put;
         HttpRequestMessage otherCharset = NewsroomStream.Request(FullBody, bearerToken: DirectorTestHost.ReadOnlyToken);
         otherCharset.Content!.Headers.ContentType = new MediaTypeHeaderValue("application/json", Mark);
+        HttpRequestMessage brokenType = NewsroomStream.Request(FullBody, bearerToken: DirectorTestHost.ReadOnlyToken);
+        brokenType.Content!.Headers.Remove("Content-Type");
+        brokenType.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json; charset=\"" + Mark);
         HttpRequestMessage[] requests =
         [
             NewsroomStream.Request(FullBody, bearerToken: DirectorTestHost.ReadOnlyToken),
@@ -216,6 +219,7 @@ public sealed class NewsroomRequestTests : IDisposable
             NewsroomStream.Request(FullBody, cookie: LanPageRig.Forged(cookie)),
             NewsroomStream.Request(unknownRole, bearerToken: DirectorTestHost.ReadOnlyToken),
             otherType,
+            brokenType,
             otherMethod,
         ];
         HttpRequestMessage brokenTrace = NewsroomStream.Request("{}", bearerToken: DirectorTestHost.ReadOnlyToken);
@@ -240,7 +244,7 @@ public sealed class NewsroomRequestTests : IDisposable
         await host.StopAsync();
 
         // Assert
-        Assert.Equal([200, 200, 200, 401, 401, 401, 401, 401, 400, 415, 405], statuses);
+        Assert.Equal([200, 200, 200, 401, 401, 401, 401, 401, 400, 415, 415, 405], statuses);
         Assert.DoesNotContain(spans.Ended, s => s.TraceId == trace && s.Recorded);
         Assert.DoesNotContain(
             spans.Ended,
