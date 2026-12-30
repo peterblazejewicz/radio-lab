@@ -48,6 +48,16 @@ internal sealed class NewsroomChanges(NewsroomStatus status)
     public IReadOnlyList<PersonaId> Failed =>
         [.. this.Kept.SelectMany(states => states).Where(s => s.State == WorkState.Failed).Select(s => s.Id).Distinct().Order()];
 
+    /// <summary>The present states, as a new subscriber gets them.</summary>
+    /// <param name="status">The status.</param>
+    /// <returns>The states of all personas.</returns>
+    public static ImmutableArray<PersonaState> Present(NewsroomStatus status)
+    {
+        using NewsroomSubscription subscription = status.Subscribe();
+        Assert.True(subscription.Changes.TryRead(out ImmutableArray<PersonaState> states));
+        return states;
+    }
+
     /// <summary>One persona as text.</summary>
     /// <param name="persona">The persona.</param>
     /// <returns>The state, the start time and the count.</returns>

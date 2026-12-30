@@ -55,18 +55,6 @@ internal sealed class NewsroomStatus
         this._states = [.. this._personas.Select(record => record.State)];
     }
 
-    /// <summary>Gets the present states in the order of the numbers of the personas. A change replaces them, so a reader keeps what it got.</summary>
-    public ImmutableArray<PersonaState> States
-    {
-        get
-        {
-            lock (this._lock)
-            {
-                return this._states;
-            }
-        }
-    }
-
     /// <summary>Gets the number of the subscribers that have not left.</summary>
     public int OpenStreams
     {
@@ -80,8 +68,8 @@ internal sealed class NewsroomStatus
     }
 
     /// <summary>
-    /// Subscribes to the states: the present ones first, then those after each change, in the order in which the changes were made. Every
-    /// subscriber gets the same changes in the same order.
+    /// Subscribes to the states of all personas, in the order of their numbers: the present ones first, then those after each change, in the
+    /// order in which the changes were made. Every subscriber gets the same changes in the same order.
     /// </summary>
     /// <returns>The subscription. Dispose it when the subscriber leaves.</returns>
     public NewsroomSubscription Subscribe()

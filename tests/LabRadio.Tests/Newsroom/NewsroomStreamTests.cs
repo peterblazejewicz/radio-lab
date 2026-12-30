@@ -75,7 +75,7 @@ public sealed class NewsroomStreamTests
         using DirectorTestHost host = await LanPageRig.StartAsync(time);
         NewsroomStatus status = host.Services.GetRequiredService<NewsroomStatus>();
         status.Fail(PersonaId.Playout);
-        string present = NewsroomChanges.Json(status.States);
+        string present = NewsroomChanges.Json(NewsroomChanges.Present(status));
         using NewsroomStream stream = await NewsroomStream.OpenAsync(host);
         await stream.StatesAsync(1);
 

@@ -28,7 +28,7 @@ internal static class NewsroomPage
         (RecordJson.NameOf(PersonaKind.Llm), "A language model does the work."),
         (RecordJson.NameOf(PersonaKind.Tool), "A tool with a model of its own does the work, not a language model."),
         (RecordJson.NameOf(PersonaKind.Mechanical), "Code alone does the work."),
-        ("Count", "What the persona has passed on since the last preparation began."),
+        ("Count", "What the persona has passed on since the last preparation began. The persona that reads the feeds keeps its count until it reads them again."),
     ];
 
     /// <summary>The page.</summary>

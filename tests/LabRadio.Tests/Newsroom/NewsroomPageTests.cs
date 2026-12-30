@@ -280,6 +280,7 @@ public sealed class NewsroomPageTests
         Assert.Superset(cited.ToHashSet(), explained.Keys.ToHashSet());
         Assert.StartsWith("Singleton, London Calling the World (1943)", explained["S"], StringComparison.Ordinal);
         Assert.StartsWith("BBC Year Book 1945", explained["YB45"], StringComparison.Ordinal);
+        Assert.EndsWith("The persona that reads the feeds keeps its count until it reads them again.", explained["Count"], StringComparison.Ordinal);
         Assert.Contains(page.Descendants("a"), a => a.Attribute("href")!.Value == "#notes");
     }
 

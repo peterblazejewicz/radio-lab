@@ -50,7 +50,7 @@ public sealed class NewsroomStatusTests : IDisposable
     public void States_NoWorkYet_EveryPersonaWaits()
     {
         // Arrange & Act
-        ImmutableArray<PersonaState> states = this._status.States;
+        ImmutableArray<PersonaState> states = Present(this._status);
 
         // Assert
         Assert.Equal(Enumerable.Range(1, 15), states.Select(s => (int)s.Id));
@@ -71,7 +71,7 @@ public sealed class NewsroomStatusTests : IDisposable
 
         // Assert
         Assert.Equal("working 05:05 0", this.Of(PersonaId.NewsWriting));
-        Assert.Equal(14, this._status.States.Count(s => Text(s) == Waiting));
+        Assert.Equal(14, Present(this._status).Count(s => Text(s) == Waiting));
     }
 
     /// <summary>The count grows while the piece goes on, and the start time stays.</summary>
@@ -150,7 +150,7 @@ public sealed class NewsroomStatusTests : IDisposable
             work.Done();
         }
 
-        ImmutableArray<PersonaState> ended = this._status.States;
+        ImmutableArray<PersonaState> ended = Present(this._status);
 
         // Act
         work.Dispose();
@@ -161,7 +161,7 @@ public sealed class NewsroomStatusTests : IDisposable
 
         // Assert
         Assert.Equal(expected, this.Of(PersonaId.Voice));
-        Assert.True(ended == this._status.States);
+        Assert.True(ended == Present(this._status));
     }
 
     /// <summary>With several pieces at the same time the persona works from the start of the first to the end of the last.</summary>
@@ -708,7 +708,7 @@ public sealed class NewsroomStatusTests : IDisposable
         // Arrange
         this._status.Reset();
         using PersonaWork open = this._status.Begin(PersonaId.Recordings);
-        ImmutableArray<PersonaState> before = this._status.States;
+        ImmutableArray<PersonaState> before = Present(this._status);
         this.Pass(5);
 
         // Act
@@ -722,9 +722,9 @@ public sealed class NewsroomStatusTests : IDisposable
         this._status.Reset();
 
         // Assert
-        Assert.True(before == this._status.States);
+        Assert.True(before == Present(this._status));
         this.Piece(PersonaId.Recordings, count: 1);
-        Assert.False(before == this._status.States);
+        Assert.False(before == Present(this._status));
     }
 
     /// <summary>
@@ -747,14 +747,14 @@ public sealed class NewsroomStatusTests : IDisposable
             lost.Done();
         }
 
-        string afterFault = Text(status.States[9]);
+        string afterFault = Text(Present(status)[9]);
         string[] lines = [.. this._logs.Messages];
         using PersonaWork next = status.Begin(PersonaId.Playout);
 
         // Assert
         Assert.Equal(Waiting, afterFault);
         Assert.Equal([FaultLine], lines);
-        Assert.Equal("working 12:00 0", Text(status.States[9]));
+        Assert.Equal("working 12:00 0", Text(Present(status)[9]));
     }
 
     /// <summary>A log provider that fails at the line of the fault does not reach the caller either.</summary>
@@ -772,7 +772,7 @@ public sealed class NewsroomStatusTests : IDisposable
         // Assert
         Assert.Null(reached);
         Assert.Equal([FaultLine], this._logs.Messages);
-        Assert.Equal(Waiting, Text(status.States[8]));
+        Assert.Equal(Waiting, Text(Present(status)[8]));
     }
 
     /// <summary>A log that is slow holds back only the caller whose report was lost: another one still gets through while the line is written.</summary>
@@ -788,7 +788,7 @@ public sealed class NewsroomStatusTests : IDisposable
             clock.Fails = false;
             Task other = Task.Run(() => status!.Fail(PersonaId.Bulletin), TestContext.Current.CancellationToken);
             other.Wait(TestContext.Current.CancellationToken);
-            meanwhile = Text(status!.States[3]);
+            meanwhile = Text(Present(status!)[3]);
         })]);
         status = new NewsroomStatus(PersonaCards.Load(), clock, loggers.CreateLogger<NewsroomStatus>());
 
@@ -814,10 +814,10 @@ public sealed class NewsroomStatusTests : IDisposable
         {
             using PersonaWork counted = this._status.Begin(PersonaId.FeedIntake);
             using PersonaWork undone = this._status.Begin(PersonaId.Pronunciation);
-            int before = this._status.States[0].Count;
+            int before = Present(this._status)[0].Count;
             counted.Add(2);
             undone.Add(1);
-            ImmutableArray<PersonaState> open = this._status.States;
+            ImmutableArray<PersonaState> open = Present(this._status);
             Assert.Equal(WorkState.Working, open[0].State);
             Assert.Equal(WorkState.Working, open[6].State);
             Assert.InRange(open[0].Count, before + 2, Calls * 2);
@@ -924,7 +924,7 @@ public sealed class NewsroomStatusTests : IDisposable
         Assert.Equal(Rounds * Calls, all[^1].Sum(s => s.Count));
         Assert.True(all.SequenceEqual(second.Kept));
         Assert.True(all.TakeLast(joined.Count).SequenceEqual(joined));
-        Assert.True(all[^1] == this._status.States);
+        Assert.True(all[^1] == Present(this._status));
     }
 
     /// <summary>A piece that could not start is one change for a client: the persona fails, and does not work before it.</summary>
@@ -1005,7 +1005,7 @@ public sealed class NewsroomStatusTests : IDisposable
         await ended.Task.WaitAsync(cancellationToken);
 
         // Assert
-        Assert.Equal(1024, this._status.States[8].Count);
+        Assert.Equal(1024, Present(this._status)[8].Count);
     }
 
     /// <summary>A subscriber that has left is not counted any more and gets no change; the other one goes on.</summary>
@@ -1062,7 +1062,7 @@ public sealed class NewsroomStatusTests : IDisposable
 
     private NewsroomStatus Create(TimeProvider time) => new(PersonaCards.Load(), time, this._loggers.CreateLogger<NewsroomStatus>());
 
-    private string Of(PersonaId persona) => Text(this._status.States.Single(s => s.Id == persona));
+    private string Of(PersonaId persona) => Text(Present(this._status).Single(s => s.Id == persona));
 
     private void Pass(int minutes) => this._time.Advance(TimeSpan.FromMinutes(minutes));
 
