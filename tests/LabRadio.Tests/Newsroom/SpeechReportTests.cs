@@ -95,6 +95,7 @@ public sealed class SpeechReportTests
         Assert.Empty(changes.Failed);
         Assert.Equal("done 06:50 2", changes.Of(PersonaId.Pronunciation)[^1]);
         Assert.Equal("done 06:50 2", changes.Of(PersonaId.Voice)[^1]);
+        changes.AssertNoFetchedText();
     }
 
     /// <summary>A call that a time limit of its caller cuts is the failure of the voice alone.</summary>

@@ -260,6 +260,56 @@ public sealed class NewsReportTests
     }
 
     /// <summary>
+    /// The time limit of the news, or a cancel of the run, comes while the step still waits for the writer host: the persona that writes is
+    /// failed when there is a story to write, as after a wait that ended by itself.
+    /// </summary>
+    /// <param name="isCancelled">Whether the run is cancelled; else the time limit of the news ends.</param>
+    /// <param name="hasStory">Whether there is a story.</param>
+    /// <param name="writing">The way of the persona that writes.</param>
+    [Theory]
+    [InlineData(false, true, FailedAtOnce)]
+    [InlineData(false, false, Waits)]
+    [InlineData(true, true, FailedAtOnce)]
+    public async Task News_WaitForTheWriterHostIsCut_OnlyNewsWritingFailsAsync(bool isCancelled, bool hasStory, string writing)
+    {
+        // Arrange: the last health check starts after 26 s and may take 6 s, but the limit of the news ends after 30 s.
+        TimeSpan callTimeout = TimeSpan.FromSeconds(6);
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
+        {
+            values[ProgrammeSettings.NewsBudgetKey] = "00:00:30";
+            values[WriterClientSettings.CallTimeoutKey] = "00:00:06";
+            values[WriterClientSettings.HealthWaitKey] = "00:00:29";
+            values[WriterClientSettings.HealthPollIntervalKey] = "00:00:26";
+        });
+        rig.Model.ScriptHealth(StatusCodes.Status503ServiceUnavailable);
+        using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        // Act
+        Task<SegmentResult> run = NewsAsync(rig, Selected(hasStory ? ["Hall opens"] : []), cancellationToken: cancel.Token);
+        await rig.Time.WaitForTimerAsync(callTimeout, TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(26), TestContext.Current.CancellationToken);
+        rig.Model.HealthHangs = true;
+        rig.Time.Advance(TimeSpan.FromSeconds(26));
+        await rig.Time.WaitForTimerAsync(callTimeout, TestContext.Current.CancellationToken);
+        if (isCancelled)
+        {
+            await cancel.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        }
+        else
+        {
+            rig.Time.Advance(TimeSpan.FromSeconds(4));
+            Assert.Equal(SegmentReason.BudgetExhausted, (await run.ConfigureAwait(true)).Reason);
+            Assert.Single(rig.Host.Logs.Messages, "LabRadio:Programme:NewsBudget ended with 0 item(s) done.");
+        }
+
+        // Assert
+        NewsroomChanges changes = rig.Host.Newsroom;
+        Assert.Equal(writing, changes.Way(PersonaId.NewsWriting));
+        changes.AssertOthersWaited(PersonaId.NewsWriting);
+    }
+
+    /// <summary>
     /// The time limit of the news cuts one call: the persona of the call fails, and the bulletin only when it has no item yet. With an item
     /// done it airs and is done.
     /// </summary>

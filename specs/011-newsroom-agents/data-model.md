@@ -82,12 +82,12 @@ piece makes this reset.
 |---|---|---|---|---|
 | `feed_intake` | from the moment a feed is due and a request may be sent, to the read document | entries of the document | request failed, feed gone, host refuses, `robots.txt` allows no request, document unreadable, entries not stored | not modified: +0. Daily cap reached or too late to send: undo. Feed not due or its host stopped earlier: no piece |
 | `item_filter` | one read and filter of a feed; one filter of the headlines | items kept | exception | – |
-| `news_writing` | one `write` call with its retry | a text that is not blank | no text; the writer host was not ready although there are stories | the first try failed, the retry did not |
+| `news_writing` | one `write` call with its retry | a text that is not blank | no text; the writer host was not ready although there are stories, also when a time limit or a cancel ends the wait for it | the first try failed, the retry did not |
 | `bulletin` | from the first story to the last | items in the bulletin | time limit with no item done, exception | all items dropped, no date line: +0. Time limit with items done. Speech or writer host not ready, or no story: no piece. Last good bulletin not stored: the log says so, no persona fails |
 | `story_choice` | the choice from a feed; the fill-up with headlines; the read of the last good bulletin | stories and headlines chosen; news items of the last good bulletin | exception, time limit, last good bulletin unreadable | none, or one that is too old: +0 |
 | `continuity` | the build of the running order | station phrases and links in it | time limit, exception | no content or no ident, so no running order: +0 |
 | `pronunciation` | one `speak` call with its retry | a call that gave a recording | the reply says that a word has no phonemes (`SpeechErrorCode.NoPhonemes`) | any other failed or cut call: undo. The call gave a recording, but its transfer fails: +1 stays |
-| `recordings` | the choice of the pairs; the check of the stored files; one download; its measuring; one removal | pairs chosen; +1 for an episode that is stored now, or taken from the archive | pool or files unreadable, stored file damaged, download failed or refused, episode unreadable, removal failed | no pool or no pair for the level: +0. A feed read changed the address first: undo |
+| `recordings` | the choice of the pairs; the check of the stored files; one download; its measuring; one removal | pairs chosen; +1 for an episode that is stored now, or taken from the archive | pool or files unreadable, stored file damaged, download failed or refused, no download in a preparation because the library that measures an episode is missing (one report for all episodes), episode unreadable, removal failed | no pool or no pair for the level: +0. A feed read changed the address first: undo |
 | `voice` | one `speak` call with its retry and the transfer of its audio | a recording received | no recording, for any reason but a word without phonemes; the speech host was not ready at the start of the preparation | a word without phonemes: undo |
 | `playout` | one programme, from its start time to its last entry | +1 for each entry played | an entry that did not play, the audio sink lost, running order unreadable, exception | an entry left out because of the hard out (`AsRunReason.HardOut`), also those after an ident that was left out for it (`AsRunReason.IdentUnavailable`). A programme whose time had passed at a restart: no piece |
 | `as_run_record` | one record | +1 | not written | – |
@@ -111,8 +111,8 @@ Cases that the table leaves open, as built:
 - A state of the workflow that cannot be read or written fails no persona, except `continuity`, which reads it inside its piece.
 
 The stock of episodes chooses and downloads for the archive, so all of its work is that of `recordings`; a look that
-downloads and removes nothing is no piece. A damaged item or episode store counts as empty, as before: the log and `status`
-say so, and no persona fails.
+downloads and removes nothing is no piece, also when the library that measures an episode is missing. A damaged item or episode
+store counts as empty, as before: the log and `status` say so, and no persona fails.
 
 ## Newsroom status (memory only)
 

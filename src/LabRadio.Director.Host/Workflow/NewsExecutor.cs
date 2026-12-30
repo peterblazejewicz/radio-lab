@@ -113,14 +113,22 @@ internal sealed class NewsExecutor(
             return SegmentReason.SpeechUnavailable;
         }
 
-        if (!await readiness.WaitReadyAsync(cancellationToken).ConfigureAwait(false))
+        bool writerReady = false;
+        try
         {
-            if (items.Count > 0)
+            writerReady = await readiness.WaitReadyAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!writerReady && items.Count > 0)
             {
-                // No call is made then, so no call reports the failure.
+                // No call is made then, also when the budget or a cancel cuts the wait, so no call reports the failure.
                 newsroom.Fail(PersonaId.NewsWriting);
             }
+        }
 
+        if (!writerReady)
+        {
             return SegmentReason.WriterUnavailable;
         }
 

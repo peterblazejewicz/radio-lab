@@ -124,6 +124,7 @@ public sealed class PersonaStatesTests(PersonaStatesTests.RecordedRun recorded) 
         Assert.Equal("done 06:45 10", before[^1]);
         Assert.Equal("working 09:45 0", states.ElementAtOrDefault(before.Count));
         Assert.Equal("done 09:45 1", states[^1]);
+        rig.Changes.AssertNoFetchedText();
     }
 
     /// <summary>After a restart every persona waits, also when the director finds a programme that has aired and feeds that are not due.</summary>
@@ -137,6 +138,7 @@ public sealed class PersonaStatesTests(PersonaStatesTests.RecordedRun recorded) 
         // Assert
         ImmutableArray<PersonaState> states = Assert.Single(restarted.Host.Newsroom.Kept);
         Assert.Equal(Enumerable.Repeat("waiting - 0", 15), states.Select(Text));
+        restarted.Host.Newsroom.AssertNoFetchedText();
     }
 
     /// <summary>Gives every persona one piece of work that ends well, so that each has something to lose.</summary>
@@ -156,10 +158,15 @@ public sealed class PersonaStatesTests(PersonaStatesTests.RecordedRun recorded) 
         return kept.Count;
     }
 
-    /// <summary>Checks that the first 14 changes after a number of them make 14 personas wait, one by one, and leave the one that reads the feeds.</summary>
-    private static void AssertReset(ProgrammeRig rig, int before) => Assert.Equal(
-        ["done 06:45 1", .. Enumerable.Repeat("waiting - 0", 14)],
-        rig.Host.Newsroom.Kept[before + 13].Select(Text));
+    /// <summary>
+    /// Checks that the first 14 changes after a number of them make 14 personas wait, one by one, and leave the one that reads the feeds, and
+    /// that no state holds a text.
+    /// </summary>
+    private static void AssertReset(ProgrammeRig rig, int before)
+    {
+        Assert.Equal(["done 06:45 1", .. Enumerable.Repeat("waiting - 0", 14)], rig.Host.Newsroom.Kept[before + 13].Select(Text));
+        rig.Host.Newsroom.AssertNoFetchedText();
+    }
 
     /// <summary>The director after the recorded run, which the tests only read.</summary>
     public sealed class RecordedRun : IAsyncLifetime

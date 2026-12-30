@@ -153,7 +153,8 @@ public sealed class RecordingReportTests
 
     /// <summary>
     /// A download that gives no episode is the failure of the recordings alone: the choice goes on to the next show, whose stored episode it
-    /// takes, and is done. The recordings stay failed after that.
+    /// takes, and is done. The recordings stay failed after that. Without the library that measures an episode no download starts, which is
+    /// the same failure.
     /// </summary>
     /// <param name="fault">What ends the first download.</param>
     /// <param name="download">The states of the download and its measuring.</param>
@@ -163,10 +164,11 @@ public sealed class RecordingReportTests
     [InlineData("path disallowed", new[] { "working 06:45 0", "failed 06:45 0" })]
     [InlineData("time limit of the download", new[] { "working 06:45 0", "failed 06:45 0" })]
     [InlineData("unreadable", new[] { "working 06:45 0", "done 06:45 0", "working 06:45 0", "failed 06:45 0" })]
+    [InlineData("no measuring library", new[] { "failed 06:45 0" })]
     public async Task Candidate_DownloadGivesNoEpisode_OnlyRecordingsFailAsync(string fault, string[] download)
     {
         // Arrange
-        using ProgrammeRig rig = await StartAsync();
+        using ProgrammeRig rig = await StartAsync(meter: new FakeEpisodeMeter(isAvailable: fault != "no measuring library"));
         byte[] body = GeneratedMp3.Build(30);
         TaskCompletionSource never = new(TaskCreationOptions.RunContinuationsAsynchronously);
         EpisodeRecord episode = rig.Episode(1, show: s_showA);
@@ -204,10 +206,35 @@ public sealed class RecordingReportTests
         // Assert
         NewsroomChanges changes = rig.Host.Newsroom;
         Assert.Equal(s_showB.Id, Assert.Single(result.Entries).FeedId);
+        Assert.Equal(fault == "no measuring library", rig.Enclosures.Requests.Count == 0);
         Assert.Equal(
             ["waiting - 0", "working 06:45 0", "done 06:45 0", .. download, "working 06:45 0", "working 06:45 1", "failed 06:45 1"],
             changes.Of(PersonaId.Recordings));
         Assert.Equal(["waiting - 0", "working 06:45 0", "working 06:45 1", "done 06:45 1"], changes.Of(PersonaId.PodcastChoice));
+        changes.AssertOthersWaited(PersonaId.Recordings, PersonaId.PodcastChoice);
+    }
+
+    /// <summary>
+    /// Without the library that measures an episode the recordings fail once for all episodes of a run, however many there are: a report
+    /// for each would send every client a change for each, because the clock moves on between them.
+    /// </summary>
+    [Fact]
+    public async Task Candidate_NoMeasuringLibrary_FailsOnceForAllEpisodesAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(meter: new FakeEpisodeMeter(isAvailable: false));
+        await SeedAsync(rig, s_showA, rig.Episode(1, show: s_showA), rig.Episode(3, show: s_showA));
+        await SeedAsync(rig, s_showB, rig.Episode(2, show: s_showB));
+        rig.Time.AutoAdvanceAmount = TimeSpan.FromTicks(1);
+
+        // Act
+        SegmentResult result = await PodcastAsync(rig);
+
+        // Assert
+        NewsroomChanges changes = rig.Host.Newsroom;
+        Assert.Equal(SegmentReason.EpisodeUnreadable, result.Reason);
+        Assert.Equal(["waiting - 0", "failed 06:45 0"], changes.Of(PersonaId.Recordings));
+        Assert.Equal(["waiting - 0", "working 06:45 0", "done 06:45 0"], changes.Of(PersonaId.PodcastChoice));
         changes.AssertOthersWaited(PersonaId.Recordings, PersonaId.PodcastChoice);
     }
 
@@ -659,7 +686,11 @@ public sealed class RecordingReportTests
     private static FeedDefinition Lasting(string id) => DirectorTestHost.Show(id) with { Kind = ShowKind.Lasting, MaxItemAge = null };
 
     /// <summary>Starts a director with two lasting shows after the dated one.</summary>
-    private static Task<ProgrammeRig> StartAsync(Action<WebApplicationBuilder>? configure = null, Action<IDictionary<string, string?>>? adjust = null, DateTimeOffset? now = null) =>
+    private static Task<ProgrammeRig> StartAsync(
+        Action<WebApplicationBuilder>? configure = null,
+        Action<IDictionary<string, string?>>? adjust = null,
+        DateTimeOffset? now = null,
+        FakeEpisodeMeter? meter = null) =>
         ProgrammeRig.StartAsync(
             values =>
             {
@@ -668,7 +699,8 @@ public sealed class RecordingReportTests
                 adjust?.Invoke(values);
             },
             configure,
-            now);
+            now,
+            meter: meter);
 
     /// <summary>An episode size limit of 1 MiB and a storage limit of 2 MiB.</summary>
     private static void Small(IDictionary<string, string?> values)

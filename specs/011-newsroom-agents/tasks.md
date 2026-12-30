@@ -389,3 +389,14 @@ MVP: Phases 1 and 2, a card for each persona. Each phase is a commit of its own 
 the exit needs all four. The selections are recorded first, because they cannot be recorded after the split. User Story 4 is the largest
 part and holds the main MAF concept; its first task on the wire (T043) shows early whether the preview package behaves as in the test of
 research.md R7. A board gets a build only by T086 and by an update that fixes a bug.
+
+---
+
+## Phase 8: Convergence
+
+- [X] T092 Add a row to `THIRD-PARTY-NOTICES.md` for each shipped package that has none, with the licence read in the package: `Google.Protobuf`, `Microsoft.Agents.AI.Hosting.AspNetCore`, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.AI.Evaluation`, `Microsoft.Extensions.Compliance.Abstractions`, `Microsoft.Extensions.VectorData.Abstractions`, `Microsoft.ML.Tokenizers`, `OpenTelemetry.Api`, `OpenTelemetry.Api.ProviderBuilderExtensions`, `System.Diagnostics.DiagnosticSource`, `System.IO.Pipelines`, `System.Numerics.Tensors`, `System.Text.Encodings.Web`; name the platform packages of `com.github.csukuangfj.piper.phonemize` in its row; compare the table with the `.deps.json` files of a Release build; correct the topic `transitive-notices` in `docs/experiments/2026-12-30-m10-exit.md`, which names 4 packages, per Constitution "Commit gate" (partial)
+- [X] T093 Report `news_writing` as failed in `Director/Workflow/NewsExecutor.cs` when the news budget ends during the wait for the writer host and there are stories; first a failing case in `Tests/Newsroom/NewsReportTests.cs` with a `HealthWait` less than one `CallTimeout` below the `NewsBudget`; result, reason and log lines of the step stay, per FR-018 (partial)
+- [X] T094 Report `recordings` as failed in `Director/Workflow/PodcastCandidateExecutor.cs` when an episode cannot be downloaded because the measuring library is missing (`episode_unreadable`); first a failing case in `Tests/Newsroom/RecordingReportTests.cs`; name the case in the row `recordings` of `data-model.md`, per FR-018 and data-model.md "Work of each persona" (partial)
+- [X] T095 Correct the limit on numbers in `news_writing.json` and `translation_check.json` of `src/LabRadio.Shared/Personas/Cards/`: only "one" with no magnitude or unit after it and no currency sign before it is not checked (`Director/Gate/NumberRule.cs`), per FR-002 and US1 (contradicts)
+- [X] T096 Call the search for fetched text in the five report tests without it: the two `Preparation_…` tests, `FeedRead_AfterAPreparation_…` and `Restart_ProgrammeHasAired_…` in `Tests/Newsroom/PersonaStatesTests.cs`, and `Render_RetryGivesTheRecording_…` in `Tests/Newsroom/SpeechReportTests.cs`, per SC-010 (partial)
+- [X] T097 The `phase-reviewer` agent reviews commit 2684285 (test support), which was written after the review of its phase; the result goes into section 5 of `docs/experiments/2026-12-30-m10-exit.md`, per Constitution "Review gate for a phase" (partial)

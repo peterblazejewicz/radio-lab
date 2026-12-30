@@ -167,7 +167,7 @@ public sealed class NumberRuleTests
         Assert.Equal([9L], day);
     }
 
-    /// <summary>A bare "one" is exempt; a digit 1 and a "one" with a unit or a magnitude are not.</summary>
+    /// <summary>A bare "one" is exempt; a digit 1 and a "one" with a currency sign, a time marker, a unit or a magnitude, or at the end of a number, are not.</summary>
     [Fact]
     public void Extract_BareOne_IsExemptAndOtherOnesAreNot()
     {
@@ -176,11 +176,17 @@ public sealed class NumberRuleTests
         NumberValue digit = Assert.Single(NumberRule.Extract("1 car"));
         NumberValue unit = Assert.Single(NumberRule.Extract("for one week"));
         NumberValue magnitude = Assert.Single(NumberRule.Extract("one million"));
+        NumberValue currency = Assert.Single(NumberRule.Extract("£one"));
+        NumberValue hour = Assert.Single(NumberRule.Extract("at one p.m."));
+        NumberValue end = Assert.Single(NumberRule.Extract("twenty-one boats"));
 
         // Assert
         Assert.True(bare.Exempt);
         Assert.False(digit.Exempt);
         Assert.False(unit.Exempt);
         Assert.False(magnitude.Exempt);
+        Assert.False(currency.Exempt);
+        Assert.False(hour.Exempt);
+        Assert.False(end.Exempt);
     }
 }

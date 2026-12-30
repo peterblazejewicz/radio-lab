@@ -403,9 +403,13 @@ public sealed class FeedSourceServiceTests
         ProgrammeOutcome outcome = await rig.RunAsync();
         IReadOnlyList<EpisodeRecord> beforeTheAnswer = await rig.StoredEpisodesAsync();
         answered.SetResult();
-        await Eventually.HoldsAsync(() => IsStored(rig, FixtureEpisodeId));
+
+        // A failed attempt is not repeated while the clock stands still, so it ends the wait too, and the store shows it below.
+        await Eventually.HoldsAsync(() => IsStored(rig, FixtureEpisodeId)
+            || rig.Host.Logs.Messages.Any(m => m.Contains(" failed (", StringComparison.Ordinal) && m.Contains(PodcastFeedId, StringComparison.Ordinal)));
 
         // Assert
+        Assert.Equal([EpisodeStoreSeed.EpisodeId(1), FixtureEpisodeId], (await rig.StoredEpisodesAsync()).Select(e => e.EpisodeId));
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
         Assert.Contains(EpisodeStoreSeed.EpisodeId(1), await rig.OrderTextAsync(), StringComparison.Ordinal);
         Assert.Equal([EpisodeStoreSeed.EpisodeId(1)], beforeTheAnswer.Select(e => e.EpisodeId));
@@ -538,7 +542,7 @@ public sealed class FeedSourceServiceTests
 
     /// <summary>
     /// Whether the podcast feed's store holds an episode. The store itself reads the file, under the lock of its writes: on Windows an open
-    /// file cannot be replaced, so a read of the file in a wait makes the one write of the feed's attempt fail, and the wait never ends.
+    /// file cannot be replaced, so a read of the file in a wait can make the one write of the feed's attempt fail.
     /// </summary>
     private static bool IsStored(ProgrammeRig rig, string episodeId) =>
         rig.StoredEpisodesAsync().GetAwaiter().GetResult().Any(e => e.EpisodeId == episodeId);

@@ -190,6 +190,7 @@ internal sealed class PodcastCandidateExecutor(
         check?.Done();
 
         bool hasRoom = true;
+        bool isMissingMeterReported = false;
         foreach ((FeedDefinition show, EpisodeRecord candidate, bool isStored, bool isReplay) in candidates)
         {
             EpisodeRecord episode = candidate;
@@ -218,6 +219,13 @@ internal sealed class PodcastCandidateExecutor(
 
             if (!meter.IsAvailable)
             {
+                if (!isMissingMeterReported)
+                {
+                    // No download starts then, so no download reports the failure. One report is enough for all episodes of the run.
+                    newsroom.Fail(PersonaId.Recordings);
+                    isMissingMeterReported = true;
+                }
+
                 reason = SegmentReason.EpisodeUnreadable;
                 continue;
             }
