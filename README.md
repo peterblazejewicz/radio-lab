@@ -33,7 +33,7 @@ The project recreates the personas of a 1940s BBC newsroom as agents ([role map]
 
 ## Status
 
-Milestones M0–M9 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a touch display shows the entry on air, with readings above the kanji, and mutes the room speaker. Several podcast shows take turns, with an episode archive, a stock and repeats; on days with few English items, Japanese headlines in English fill the bulletin. The gate of that last part was missed, and the measured error rate (28 % of the aired texts, Internal lab measurement) is accepted, and so are 7 shows with 840 stated hours for a target of 8 and 1,000. Open: the nippon.com wording check; until it passes, no scheduled programme uses that feed. In progress: M10 (agents), one agent for each persona, with the persona cards and the newsroom status. Next: M11 (non-stop radio), M12 (music) and M13 (languages).
+Milestones M0–M10 are built: the director board prepares and airs the daily programme, with MCP station controls and the LAN page; a killed director resumes with no content played twice; the writer runs in its own host on the GPU board, behind A2A; a touch display shows the entry on air, with readings above the kanji, and mutes the room speaker. Several podcast shows take turns, with an episode archive, a stock and repeats; on days with few English items, Japanese headlines in English fill the bulletin. The gate of that last part was missed, and the measured error rate (28 % of the aired texts, Internal lab measurement) is accepted, and so are 7 shows with 840 stated hours for a target of 8 and 1,000. A page shows what 15 of the 16 personas do now, each with its card. Open: the nippon.com wording check; until it passes, no scheduled programme uses that feed. Next: M11 (non-stop radio), M12 (music) and M13 (languages).
 
 ## Documents
 
@@ -41,7 +41,7 @@ Milestones M0–M9 are built: the director board prepares and airs the daily pro
 - [docs/research/lab-radio-research.md](docs/research/lab-radio-research.md) — research
 - [docs/ideas/after-v1.md](docs/ideas/after-v1.md) — parked features
 - [docs/grounding/](docs/grounding/) — newsroom personas and their agents
-- [docs/experiments/](docs/experiments/) — gate records (G1–G4) and milestone exit records (M0–M9)
+- [docs/experiments/](docs/experiments/) — gate records (G1–G4) and milestone exit records (M0–M10)
 - [AGENTS.md](AGENTS.md) — workflow, writing, licence and privacy rules
 
 ## Set-up

@@ -1051,7 +1051,7 @@ falls behind, the director stops or the agent fails (then a last event `RUN_ERRO
 | 405 | a method other than `POST` |
 | 413 | a body over 16,384 bytes |
 | 415 | another content type than JSON |
-| 429 | 8 streams are open |
+| 429 | 8 streams are open; a client that vanished without closing still counts for about 15 minutes |
 
 ### Log
 

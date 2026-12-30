@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 2.0.1 |
+| Version | 2.0.2 |
 | Date | 2026-12-30 |
-| Status | Source of the personas of `radio-lab`. Open for corrections until M10 (agents) ends. Decisions are in `lab-radio.md` |
+| Status | Source of the personas of `radio-lab`. M10 (agents) ended on 2026-12-30: a period fact changes only with a source, an adaptation only by a dated decision. Decisions are in `lab-radio.md` |
 | Companion | [radio-lab-role-mapping.md](radio-lab-role-mapping.md) |
 | Idea | [lab-radio.md](../ideas/lab-radio.md) |
 | Research | [lab-radio-research.md](../research/lab-radio-research.md) |
@@ -328,6 +328,7 @@ Not verified: yellow tape paper; a separate teleprinter room; the location of th
 
 ## 8. Changelog
 
+- 2.0.2 (2026-12-30): status: M10 (agents) has ended; a correction now follows the rule in AGENTS.md, "Documents".
 - 2.0.1 (2026-12-30): Roles 10, 11 and 15 corrected to the code: the only output to the speaker, a whole unit is left out, the record is written before an entry plays, only the lasting shows take turns. Role 11: the limit "never on the broadcast line" (project) removed, because its record can stop an entry.
 - 2.0.0 (2026-12-29): the source of the personas, no longer frozen. Adaptation rule; rules marked period or project; Roles 3, 4, 5, 6, 8, 9, 10 and 11 corrected; Roles 12 to 16 added; flow diagram redrawn; Monitoring leaves section 6.
 - 1.2.1 (2026-12-13): frozen as background; the alignment link removed.

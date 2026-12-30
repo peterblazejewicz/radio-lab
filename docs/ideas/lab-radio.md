@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Version | 4.1.0 |
+| Version | 4.1.1 |
 | Date | 2026-12-30 |
 | Status | The single decision document. Input to the specification, with the research document. Pre-specification gates: G1, G2, G3 and G4 passed; G3 (20-lead writer measurement) passed with form T at its counted run on 2026-12-17 (section 9.1) |
 | Research | [lab-radio-research.md](../research/lab-radio-research.md) |
 | After v1 | [after-v1.md](after-v1.md): parked content, later milestones, deferred features |
 | Personas | [1940s-radio-newsroom.md](../grounding/1940s-radio-newsroom.md); their agents: [radio-lab-role-mapping.md](../grounding/radio-lab-role-mapping.md) |
 
-This document is not a specification and not a code design. It holds every decision for v1 (M0–M8, built), for the content expansion (M9, built, and M11, section 3.7) and for the personas, music and languages (M10, M12 and M13, section 3.8). The evidence is in the research document; section names of the research document are given in *italics*. Parked material is in [after-v1.md](after-v1.md).
+This document is not a specification and not a code design. It holds every decision for v1 (M0–M8, built), for the content expansion (M9, built, and M11, section 3.7) and for the personas, music and languages (M10, built, M12 and M13, section 3.8). The evidence is in the research document; section names of the research document are given in *italics*. Parked material is in [after-v1.md](after-v1.md).
 
 Status marks: **Decided** (the project chose it; section 3 lists every decision), **Proposed** (a default that is not confirmed), **Internal lab measurement** (a number that the lab measured on its own boards).
 
@@ -19,7 +19,7 @@ Status marks: **Decided** (the project chose it; section 3 lists every decision)
 
 **What.** A small radio for the lab. Each day it plays one programme on a room speaker and on a LAN audio page: a short **Japan news bulletin in English**, then a **Japanese segment** of 5 Japanese/English sentence pairs with human-voiced Japanese, then one human-voiced **podcast episode** as-is. A touch display shows the entry on air, the Japanese pairs with readings, and mutes the room speaker.
 
-**Next.** M9 brought in many shows and an archive of episodes. M10 gives each persona of the newsroom an agent; M11 fills the whole on-air window with a non-stop broadcast (section 3.7); M12 adds music, M13 more texts from Japanese (section 3.8).
+**Next.** M9 brought in many shows and an archive of episodes. M10 gave 15 of the 16 personas an agent; M11 fills the whole on-air window with a non-stop broadcast (section 3.7); M12 adds music, M13 more texts from Japanese (section 3.8).
 
 **For whom.** One listener: a beginner learner of Japanese at JLPT N5–N4. Listening comes first, reading second. English is the working language.
 
@@ -355,7 +355,7 @@ Each milestone teaches one main MAF concept and ends with something you can hear
 | M7 (question) | `RequestPort` with host-managed expiry | K2; a stub question; MCP `pending_questions` and `answer` | A question that is answered or expires | 1 (1–2) |
 | M8 (display, stretch) | None (listener feature) | Readings gate at entry; readings from the import; per-entry cue; display program with one mute button, over loopback HTTP with the bearer token | Pairs with readings on the display, in step | 3 (2–3) |
 | M9 (more content) | Evaluation (`EvaluateAsync`), in part 4; parts 1 to 3 are a listener feature | Four parts, below. One programme a day stays | A different show from day to day; an archived episode; headlines from Japanese | 6 (4–9) |
-| M10 (agents) | A custom agent behind AG-UI (`MapAGUIServer`) | Four parts, below: 15 of the 16 personas | A page that shows which persona works now, with its card | Open |
+| M10 (agents) | A custom agent behind AG-UI (`MapAGUIServer`) | Four parts, below: 15 of the 16 personas | A page that shows which persona works now, with its card | 3 (2–4) |
 | M11 (non-stop radio) | Several workflow runs at once, each with its own session, checkpoints and recovery | Five parts, below; the Programme Planner, the last persona | The radio plays through the whole on-air window | Open |
 | M12 (music) | An LLM agent that calls tools | Four parts, below | Jingles, then music under speech | Open |
 | M13 (languages) | Open (section 12) | Two parts, below | Weather and earthquake news from Japan; Japanese episode titles in English | Open |
@@ -367,7 +367,7 @@ Each milestone teaches one main MAF concept and ends with something you can hear
 3. **More hosts.** Several feeds on one host (the schedule per feed, the stop, the cap and robots.txt per host); audio hosts that change from episode to episode; the robots.txt rule for audio hosts.
 4. **Japanese headlines in English** (optional). Its gate was missed; error rate accepted, decided 2026-12-28 (section 9.2). A second op of the writer host and a second instance of it on the director board, one translation model each, the checks for a translation, the allowed sections, the evaluation set on recorded answers. It needs part 3, because both feeds of The Mainichi are on one host and share its cap.
 
-**M10 parts,** in order. Section 3.8 has the decisions.
+**M10 parts,** in order. Section 3.8 has the decisions. All four are built and run on the board (2026-12-30).
 
 1. **Cards.** 15 card files, and the test that ties each skill to code.
 2. **One class for each persona** in `Select`.
@@ -398,7 +398,7 @@ Each milestone teaches one main MAF concept and ends with something you can hear
 
 **Budget.** Pre-specification work and M0–M7: plan 22 sessions (range 21–31). With M8: 25 (range 23–34). Ceiling: about 24–27. The plan fits; the top of the range does not: the cuts (`AddSwitch` about 1 session, M7 1–2, the M4 page scope about 1) bring it to about 27–28, so the re-estimate after M1 decides. **Contingency cuts, in order, least MAF content first:** `AddSwitch` (the news executor keeps its own fallback step); M7; then the M4 LAN page scope (sign-in and text only). Browser replay moved to after v1 (review round 8). Re-estimate once, after M1.
 
-**Budget of the later milestones.** M10 to M13 are estimated in their specifications. The earlier estimate for the non-stop radio, 6 sessions (range 5–8), covers parts 1 to 4 of M11 without the audio output agent. Contingency cuts, in order: M12 part 4, then the extra NHK fetches of M11 part 3.
+**Budget of the later milestones.** M11 to M13 are estimated in their specifications. The earlier estimate for the non-stop radio, 6 sessions (range 5–8), covers parts 1 to 4 of M11 without the audio output agent. Contingency cuts, in order: M12 part 4, then the extra NHK fetches of M11 part 3.
 
 ## 9. Gates and assumptions
 
@@ -430,7 +430,7 @@ The consolidation task (one input document for the specification) is done with t
 - [x] **Show check, M9 entry and before each later show.** Passed at entry 2026-12-28: 8 shows; one failed on 2026-12-29 (research §4.4). For each show: the terms of the show and of its host read by hand and recorded with the date; 3 episodes (the newest, one from the middle, the oldest) heard for one minute each; the newest episode requested once with HEAD, redirects included, by a check tool that applies the fetch etiquette (a HEAD does not count as the one download of the URL; done for the table of research §4.4). Pass for a show: no term forbids private listening with a feed reader or a private copy, and the host passes the rule of section 3.7 "Terms of a podcast host"; 3 of 3 episodes human-voiced and in the language that the configuration states; the file arrives as `audio/mpeg` over HTTPS under the fetch etiquette, and the robots.txt of each host on its way allows the path, also of a host seen later. M9 starts with at least 4 shows that pass; a show that fails is replaced by the next one in research §4.4.
 - [ ] **Japanese headlines, M9 part 4 entry.** Missed; error rate accepted, decided 2026-12-28 (Internal lab measurement; `docs/experiments/2026-12-28-m9-japanese-headlines.md`): the first form, below, stopped at its development headlines. The second form, two translation models and code checks, let a name air when both models agreed on it; its target was 8 of 20 passing, 0 of them wrong. Of 20 headlines not used before 12 passed, 2 of the 12 wrong; of 40 more, recorded only, 24 passed, 8 of them wrong; together 10 of 36 (28 %). Part 4 is built in the second form: the recorded answers of the 60 headlines give 60 of 60 equal verdicts in the product code. A better translation model is an open topic (section 12). First form: the terms of the feed read by hand and recorded. Then 20 own headlines, fetched by the radio's fetch tool, none used while the prompt was written, through the new prompt, frozen by hash, on the GPU board's writer, and the new gate rules; counted per item on a review sheet in the state root, never committed. Pass: at least 14 of 20 pass the gate; 0 passing briefs with a claim, a name or a number that is not in the headline; 20 of 20 calls within 20 s.
 - [ ] **Content, M9 exit.** Pass: at least 8 shows, NHK not counted, have each played an episode on the board (development runs count); 1 archived episode replayed with 0 requests; the shows that passed their check state at least 1,000 hours together; the archive stays within its limit in 3 of 3 runs that would pass it. Missed in part, accepted 2026-12-29: 7 shows, 840.3 hours stated; 1 replay with 0 requests and the limit in 3 of 3 runs pass (`docs/experiments/2026-12-29-m9-exit.md`).
-- [ ] **Agents, M10 exit** (Proposed). Pass: 15 of 15 cards with every skill tied to tested code; 20 of 20 recorded selections equal before and after the split of `Select`; 5 of 5 stop-and-resume runs; 15 of 15 personas report their work in recorded runs; two status clients at once get the same changes, with 0 fetched texts in them; the read-only token is refused on every other route; the question tools and `POST /control/ask` are gone.
+- [x] **Agents, M10 exit.** Passed 2026-12-30 (Internal lab measurement; `docs/experiments/2026-12-30-m10-exit.md`). Pass: 15 of 15 cards with every skill tied to tested code; 20 of 20 recorded selections equal before and after the split of `Select`; 5 of 5 stop-and-resume runs; 15 of 15 personas report their work in recorded runs; two status clients at once get the same changes, with 0 fetched texts in them; the read-only token is refused on every other route; the question tools and `POST /control/ask` are gone.
 - [ ] **Stock, M11 entry.** Pass: the archive holds at least 21 hours of episodes that have not aired (3 days at 7 hours), and a dry run of the timetable for 7 days needs at most 20 requests to any host on any UTC day.
 - [ ] **Overlap, M11 part 1.** Fake `TimeProvider`: 5 kill-and-resume runs with one block on air and the next in preparation. Pass: 5 of 5 end with one running order per block, 0 duplicate records and 0 content entries played twice.
 - [ ] **Full day, M11 exit** (Proposed). Fake `TimeProvider`: 3 simulated on-air windows with 0 gaps over 10 s between an `ended` record and the next `started` record, 0 news items and 0 NHK bulletins that a block had already played, and at most 20 requests to any host on any UTC day; 10 of 10 injected faults filled, or logged with a reason. On the board: 6 of 6 short blocks in a row, with 1 planned restart in the middle of a block, the next `started` record within 60 s and the next block on time. Mute: 6 of 6 cases. No check waits for a broadcast day.
@@ -517,6 +517,7 @@ After-v1 items are in [after-v1.md](after-v1.md). This list gives the cuts that 
 
 ## 13. Changelog
 
+- 4.1.1 (2026-12-30): M10 exit. §1, §8 and §9.2: built, the exit gate passed.
 - 4.1.0 (2026-12-30): M10 (agents). §3.5 "Human input" (none; the stub of M7 is removed) and "LAN trust rule" (third secret, newsroom stream); §3.8 (class names, routes); §5.1 and §5.2 with the newsroom status; §5.3 removed; §7.1 (AG-UI package in the project, `RequestPort` not used); §9.2 (K2 ended); §12 (M10 topics decided).
 - 4.0.1 (2026-12-29): §3.5 "Package pinning": no start-up check for duplicate agent names, because each host serves one agent.
 - 4.0.0 (2026-12-29): personas as agents (decided 2026-12-29, constitution 2.0.0). New §3.8. §8: M10 (agents), M11 (non-stop radio), M12 (music), M13 (languages); in the entries below, M10 is the non-stop radio, now M11. Changed: §1 "Personas", §2 "Human role", §3.5 (Agent and LLM, LAN trust rule), §3.7 (mute, short fill), §5.1, §5.3, §7.1, §9.2 (the full day no longer waits for three broadcast days; checks for M10, M12 and M13), §10 (music leaves the cuts; one agent per function, the LLM in the approval path and tool calls reworded), §11.2, §12.

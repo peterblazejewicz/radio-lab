@@ -118,7 +118,7 @@ Points in the code that decide a detail:
   `RUN_FINISHED` first, then the cut after a wait (one more timer for an end that the page treats the same).
 - **A blocked client in quiet time** holds its place for about 5 minutes, until Kestrel's own limit (311 s, measured).
   Accepted: the limit is host-wide, and 8 places leave room. A client that vanishes without closing is given up by the
-  operating system, **inferred** in about 15 minutes on Linux; quickstart §5 notes the time.
+  operating system after 14 min 32 s (Internal lab measurement, 2026-12-30, quickstart §5).
 - **Places**: the rate limiter that the display routes already use, with a policy of its own (8, no queue), after the
   authorization. The place is held for the whole stream (measured); a ninth client gets 429.
 

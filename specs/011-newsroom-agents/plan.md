@@ -231,7 +231,7 @@ A test that fails and is not in this table is a finding, not an expectation to c
 - **`Microsoft.Extensions.*` 11.0.0 in the director** replaces the hosting and options code of the shared framework. The
   other hosts run with it; the whole test suite and the board phase run with it in the director.
 - **A client that vanishes without closing** keeps its place until the operating system gives the connection up (R7,
-  inferred). Eight of them would refuse a ninth for that time.
+  about 15 minutes, measured). Eight of them would refuse a ninth for that time.
 - **The tests of the page scripts use fakes** of `fetch`, clock and page elements, not a browser. SC-013 checks the real one
   by hand; a later change of the scripts needs the same check.
 - **Settings before the build**: without the new token the M10 director ends with exit code 78, so the environment file goes
