@@ -52,7 +52,8 @@ No open clarification. What only the board or a reading by hand can show is in r
 | Choices of a running preparation | in memory, and in `choices.json` beside its checkpoints | R4 |
 | Two at once | two places, taken by one loop in the order of air | R5 |
 | Development blocks | times fixed from the request; no fill before the first one is ready | R6 |
-| Memory of dropped items | the log of the check results; development runs count | R7 |
+| Memory of dropped items | the log of the check results; development runs count; `StoryChoice` leaves them out | R7, R15 |
+| Calls to the writer and the translator | one at a time for each host, as for speech; the time limits start with the turn | R5 |
 | Workflow graph | that of M5; a block without a part gets `not_planned` from its step | R8 |
 | NHK bulletin | chosen by the episode step, placed before the pairs | R8 |
 | Margin | 5 s; at most 10 s are valid | R9 |
@@ -78,7 +79,7 @@ Re-checked 2026-12-30 after Phase 1 design: every row passes or has a row in Com
 | Principle | Pre-research | Post-design | Evidence |
 |---|---|---|---|
 | Purpose | pass | pass, one step open | several runs at once with their own sessions, checkpoints and recovery are the MAF concept; the result is heard through the whole window. The exception for `history` ends: the text of the constitution changes in its own Spec Kit step, in the Polish phase (FR-052) |
-| I. Boundaries, GPL isolation, endpoint trust | pass | pass | playout alone opens the sink and writes the as-run log; run-time fill goes through it. The audio output agent has one token of its own, reads no file of the radio and, when M11 ends, alone sets mute and level. Until Story 4 the director keeps its mute (FR-015; lab-radio §12 "M11 specification topics"); no board ever has both. This plan reads "from M11" in the constitution as the milestone that is done. The clean-up of the speech host lies in its GPL project and knows nothing of the director |
+| I. Boundaries, GPL isolation, endpoint trust | pass | pass | playout alone opens the sink and writes the as-run log; run-time fill goes through it. The audio output agent has one token of its own, reads no file of the radio and, when M11 ends, alone sets mute and level. Until Story 4 the director keeps its mute (FR-015; lab-radio §12 "M11 specification topics"); no board ever has both. "From M11" in the constitution means from the build that brings the agent (decided 2026-12-30); the FR-052 step corrects its text. The clean-up of the speech host lies in its GPL project and knows nothing of the director |
 | II. Code first, fail closed | pass | pass with the carried exceptions | timetable, choice, reservation and fill are code; no new model call; every step keeps its one result, also `not_planned`; a text that a check dropped does not come back |
 | III. Test-first | pass | pass | contracts of records, routes, settings and tools first; the kill-and-resume runs, the 3 windows and the 10 faults are counted; board checks are named (SC-018 to SC-020) |
 | IV. Determinism, clocks, runtime safety | pass | pass with one exception | planned starts, silences over a restart and ages of files are instants of the schedule or of a file, listed in the scan's allow-list; waits run on the monotonic clock; each new key is required and stops start-up; constants: Complexity Tracking |
@@ -108,6 +109,7 @@ src/LabRadio.Contracts/                     # AsRunEntry, RunningOrder, RunningO
                                             # StoryRecord, SpeakerState (new)
 src/LabRadio.Shared/
 ├── Storage/JsonLinesTail.cs                # new: reads what was added since
+├── Configuration/SettingParser.cs          # local time (changed); what director and agent both read (Story 4)
 └── Personas/PersonaId.cs, Cards/timetable.json and the changed cards
 
 src/LabRadio.Director.Host/
@@ -126,7 +128,8 @@ src/LabRadio.Director.Host/
 │   ├── BlockPlayer.cs, GapFiller.cs, SilenceRecorder.cs   # new
 │   ├── AsRunIndex.cs                       # new, in the place of AsRunReader.cs
 │   └── removed in Story 4: MuteControl.cs, MuteStore.cs, the sink commands of PwPlayPlayer.cs
-├── Gate/GateResultIndex.cs                 # new
+├── Gate/GateResultIndex.cs                 # new; GateResultLog (changed)
+├── News/, Speech/, Writer/, Storage/       # changed: locks, turns of the calls, paths
 ├── Podcast/                                # EpisodeChoice, EpisodeStock, EpisodeArchive (changed)
 ├── Source/                                 # ItemFilter, StoryChoice, FeedSourceService, FetchEtiquette, FetchStateStore (changed)
 ├── Stories/StoryStore.cs                   # new
@@ -160,10 +163,11 @@ other hosts, so its row gets both versions, in the same commit (AGENTS.md L.7). 
 
 ## Implementation order (for /speckit-tasks)
 
-0. **Entry**: hours of the stock on the board, recorded (quickstart §2). The result does not stop the build.
-1. **Foundational**: record fields and enum values with their contract tests; locks for the files that two runs share; `JsonLinesTail`,
-   `AsRunIndex` and `GateResultIndex` in the place of the whole reads, with no change of what airs.
-2. **US1, blocks (P1)**. SC-002 to SC-007, SC-026, mute part of SC-018.
+0. **Entry**: hours of the stock on the board, recorded; below 21 the M10 build gets 10 downloads a day (quickstart §2). The result
+   does not stop the build.
+1. **Foundational**. SC-023 but its ids. Record fields and enum values with their contract tests; locks for the files and the hosts that two
+   runs share; `JsonLinesTail`, `AsRunIndex` and `GateResultIndex` in the place of the whole reads, with no change of what airs.
+2. **US1, blocks (P1)**. SC-002 to SC-007, SC-026, the ids of SC-023, mute part of SC-018.
    1. timetable, ids, clock, checks at start-up; card and class of persona 16;
    2. reservations; choice of several episodes; repeat; `not_planned`; the workflow for a block;
    3. two preparations; resume; kill runs with two sessions;
@@ -178,7 +182,7 @@ other hosts, so its row gets both versions, in the same commit (AGENTS.md L.7). 
    display as its client; only then the removal of `/mcp`, the mute routes and `MuteControl`, so no build is without a mute.
    **Board**: quickstart §6 to §8.
 6. **US5, stories (P5)**. SC-021. Terms first; then redirect check, import, store, fill.
-7. **Polish**: milestone ids in comments; documents; cards against the code (SC-022); constitution through its own step; exit record. SC-023 to
+7. **Polish**: milestone ids in comments; documents; cards against the code (SC-022); constitution through its own step; exit record. SC-024,
    SC-025.
 
 Each phase leaves a build that runs. Between US1 and US2 a gap is silent and logged as skipped; that build does not go to the board.
@@ -191,8 +195,10 @@ Each phase leaves a build that runs. Between US1 and US2 a gap is silent and log
 | a block that has no time on the day of the clock change | SC-002 |
 | a choice file that is damaged: the block starts its choices again; a choice file without a checkpoint | SC-004 |
 | a third block that is due waits and then starts in its order; the second start of a running id is refused | SC-005 |
-| a checkpoint folder of a block that is no longer in the timetable is deleted | SC-005, SC-007 |
+| a checkpoint folder of a block that is no longer in the timetable, or that has another definition there, is deleted; a written running order after a change of the timetable | SC-005, SC-007 |
+| a block with nothing to play has no ident; the last one has ident and sign-off | SC-009 |
 | two writers at once on the check results, the phrase index, the last good bulletin and one speech file | SC-005 |
+| two calls at once to the speech host, the writer host or the translator: the second waits, and its time limits start with its turn | SC-005 |
 | a tail read over a torn line, an unfinished line, a line that cannot be read and a file that got shorter | SC-011 |
 | a pause file that cannot be read holds the broadcast; a development-run file that cannot be read | SC-026 |
 | no pool of pairs: the clean-up removes no audio file | SC-007 |
@@ -212,18 +218,25 @@ Each phase leaves a build that runs. Between US1 and US2 a gap is silent and log
 | `ProgrammeClockTests`, `PreparationSchedulerTests`, `PreparationRunnerTests`, `PodcastFetchScheduleTests` | blocks in the place of the slot; two runs; fetches for each news block | FR-002, FR-010, FR-031 |
 | `ProgrammeGateTests` | removed with the class | FR-010 |
 | `DevelopmentTriggerTests`, `ResumeTests`, `KillAndResumeTests` | blocks, resume of a development run, new refusals | FR-016 |
-| `PlayoutServiceTests`, `PlayoutRestartTests`, `StartUpScanTests`, `HardOutTests`, `CrashRestartTests`: the cases with a failed ident, a lost sink, a probe before the start, a sign-off, a free gate, or a start after the hard out | FR-017, FR-018, FR-021, FR-023, and the reads of FR-024 | FR-053 |
-| `FailureCaseTests`, `BranchFaultTests`, `NewsRoutingTests`, `LastGoodBulletinTests`, `RunningOrderExecutorTests`, `PodcastCandidateExecutorTests`: the cases that end without content, with one episode, with an aired bulletin, or with a sign-off in each programme | planned fill; several episodes; no bulletin that has aired; sign-off in the last block only | FR-018, FR-019, FR-030 |
+| `PlayoutServiceTests`, `PlayoutRestartTests`, `StartUpScanTests`, `HardOutTests`, `CrashRestartTests`: the cases with a failed ident, a lost sink, a probe before the start, a sign-off, a free gate, nothing that fits, or a start after the hard out | FR-017, FR-018, FR-021, FR-023, and the reads of FR-024 | FR-053 |
+| `PairsPlayoutTests`, `PodcastPlayoutTests`, `PlayoutCueTests`, `StartedRecordTests`, `M1RunningOrderTests`, `M2RunningOrderTests`: the cases with a sign-off, a lost sink, or nothing that fits | the sign-off airs also after a failed unit and at most 60 s before the end; probes to the end of the window; silence records | FR-018, FR-022, FR-023 |
+| `FailureCaseTests`, `BranchFaultTests`, `NewsRoutingTests`, `LastGoodBulletinTests`, `RunningOrderExecutorTests`, `PodcastCandidateExecutorTests`: the cases that end without content, without an ident, with one episode, with an aired bulletin, with a sign-off in each programme, or with earlier requests | planned fill; a running order without the ident; several episodes; no bulletin that has aired; sign-off in the last block only; downloads counted in the choice file | FR-003, FR-018, FR-019, FR-021, FR-030 |
+| `PairsFailureCaseTests`: the case with free pairs; `ProgrammeWorkflowTests`, `ReplayPreparationTests`: the cases with two runs over the same items | planned fill takes the pairs; the second run does not get what the first one holds or a check dropped | FR-011, FR-019, FR-029 |
+| `PreparationCounterTests`: the case with a free gate | no gate | FR-010 |
 | `EpisodeChoiceTests`, `EpisodeStockTests`, `EpisodeArchiveTests` | turn of the shows with replays inside the show; no dated reserve; stock between preparations; protection until the repeat | FR-003, FR-025, FR-026 |
-| `ItemFilterTests`, `StoryChoiceTests`, `RecordedSelectionTests` | only where an input holds a dropped item | FR-029 |
+| `HostFetchFeedTests`, `CompatibilityTests`: the cases with `last_programme_day` | `last_fetch_for` in its place | FR-031 |
+| `HandoffRecordTests`: the last members of the enums | the new members follow them (Phase 1) | FR-001, FR-020 |
 | `MuteTests`, `MuteAiredTests`, `MuteRestartTests`, `MutePlayoutRulesTests`, `MuteStateTests`, `PageMuteTests` | Story 1: the mute ends with the broadcast day. Story 4: removed; their rules for the sink move to tests of the agent | FR-015, FR-042 |
 | `MuteToolTests`, `DefaultSinkTests`, `DisplayMuteTests`, `PwPlayPlayerTests` (the four of the sink's mute) | Story 4: removed or moved to the agent | FR-037, FR-042 |
 | `HistoryTests`, `HistoryErrorTests`, `McpToolListTests`, `McpTrustTests` | Story 4: removed; the list of tools and the trust cases come again for the agent | FR-037 |
 | `StatusContractTests`, `StatusHealthTests`, `StatusPlayoutTests`, `StatusProgrammeTests`, `StatusSegmentsTests`, `ToolReplyLeakTests`, `ShowSurfacesTests` | the route in the place of the tool; blocks | FR-037 |
 | `CurrentProgrammeTests`, `PageStateTests`, `AudioRouteTests`, `DisplayStateTests`, `NextStartTests`, `ScreenTests`, `DirectorClientTests`, `DisplayRecordTests`, `DisplayIsolationTests` | block on air, next block, paused; no mute from the director | FR-033, FR-034, FR-042 |
 | `PersonaCardsTests`, `PersonaStatesTests`, `PlayoutReportTests`, `NewsroomRequestTests` | 16 personas; field `block`; new resets | FR-035, FR-036, FR-047 |
+| `FeedReportTests`, `NewsReportTests`, `RecordingReportTests`, `SpeechReportTests`, `NewsroomLeakTests`, `NewsroomStreamTests`, `NewsroomIsolationTests`, `NewsroomTrustTests`, through `Support/NewsroomChanges.cs` | six fields of a persona; persona 16 can work at start-up | FR-035, FR-036 |
+| `RecordingReportTests`: the counts with several stored episodes; `NewsReportTests`: the attribution that is not indexed | several episodes in a block; the spoken line airs | FR-003, FR-032 |
+| `RouteSweepTests` (director) | Story 4: `/mcp` is gone | FR-037 |
 | `SinkAccessScanTests` | the classes that may name the sink | FR-042 |
-| `AsRunJoinTests`, `FirstBulletinEndToEndTests` | ids of blocks; joins with the fill order | FR-008, FR-021 |
+| `AsRunJoinTests`, `FirstBulletinEndToEndTests`; `WriterAcrossHostsTests` with its fixture | ids and ends of blocks; joins with the fill order | FR-008, FR-021 |
 | `NewsroomStatusTests`, `NewsroomPageTests`, `PageScriptTests`, `NewsroomWireTests` | 16 personas; from Story 4 the block and the new resets | FR-035, FR-036, FR-047 |
 | `McpSettingsTests` | Story 4: removed with the setting | FR-037 |
 | `SettingsStartupTests`: the rows of the slot, of `HistoryMaxPageSize` and of `SinkControlTimeout` | the slot stops the start; from Story 4 the other two have no effect | FR-007, FR-037, FR-042 |
@@ -232,8 +245,12 @@ Each phase leaves a build that runs. Between US1 and US2 a gap is silent and log
 | `ProgrammeEndTests`, `AsRunLogTests`: the cases of a programme-level record | it stands beside records of fill; a silence record ends nothing | FR-021, FR-022 |
 
 Set-up only, with the same expectations: `DirectorTestHost`, `PlayoutRig`, `ProgrammeRig`, `StationRig`, `NewsroomRig`, `DirectorStartTests`
-(service order) and the places that build the changed classes by hand. The first task of each story lists the single cases of these classes that
-it changes. A test that fails and is in no row is a finding, not an expectation to change.
+(service order), `DirectorTestServices` (the new background services), `CheckpointStoreTests` (the choice file in the folder),
+`PeriodNameScanTests` (the constant of the name without a card, the paths of the exempt files) and the places that build the changed classes
+by hand or call a reader that an index replaces. In every class two changes are set-up: the literal id of a scheduled programme,
+`yyyy-MM-dd`, becomes the id of a block, and a test that airs an episode beside news gets a lasting show, because the default one is dated.
+The first task of each story lists the single cases of these classes that it changes. A test that fails and is in no row is a finding, not
+an expectation to change.
 
 ## Exit checks of M11
 
@@ -254,7 +271,7 @@ it changes. A test that fails and is in no row is a finding, not an expectation 
 
 | Document | Change |
 |---|---|
-| `docs/ideas/lab-radio.md` | §3.2 (cadence, podcasts, fetches), §3.3 (missing ident), §3.5 (clocks, as-run log, mute, trust rule), §3.7 (Proposed rows settled; pause), §3.8, §5.1, §5.2, §5.4, §7.1 (MCP packages: who uses them), §8, §9.2, §12; version and changelog |
+| `docs/ideas/lab-radio.md` | §3.2 (cadence, podcasts, fetches), §3.3 (missing ident), §3.5 (clocks, service lifecycle: one call at a time to the writer and the translator too, as-run log, mute, trust rule), §3.7 (Proposed rows settled; pause), §3.8, §5.1, §5.2, §5.4, §7.1 (MCP packages: who uses them), §8, §9.2, §12; version and changelog |
 | `docs/grounding/radio-lab-role-mapping.md` | persona 16 built; surfaces; audio output agent |
 | `docs/grounding/1940s-radio-newsroom.md` | §6: no time signal |
 | `docs/research/lab-radio-research.md` | §9.11 overlapping runs (R1); MCP client and tools (R18); terms of the story host |
@@ -262,7 +279,7 @@ it changes. A test that fails and is in no row is a finding, not an expectation 
 | `deploy/labradio.env.example` | the keys of contracts/configuration.md |
 | `THIRD-PARTY-NOTICES.md` | "New packages"; the stories |
 | `README.md` | the radio plays all day; the agent |
-| `.specify/memory/constitution.md` | Purpose, the exception for `history`; only through `/speckit-constitution` |
+| `.specify/memory/constitution.md` | Purpose, the exception for `history`; Principle I, "From M11" and the MCP endpoint of the radio, so a MAJOR version; only through `/speckit-constitution` |
 
 `docs/process-improvements.md` gets the M11 column with the exit record.
 
@@ -278,6 +295,8 @@ it changes. A test that fails and is in no row is a finding, not an expectation 
 - **Two news blocks close together** share the items: the first one holds up to 8 until its running order is written, so the second may
   have fewer. The dry run cannot show it.
 - **A pair pool that turns over in about 18 days**, faster with much fill by pairs: known and accepted in the specification.
+- **21 hours before the first update of the board.** From an empty stock the M10 build needs about 3 to 13 days at 10 downloads a day
+  (episodes of 10 to 43 minutes, calculated). Only the board tasks wait for it.
 - **Settings and build change together**: the M10 build needs the slot, the M11 build refuses it. The update swaps both and keeps
   the copies for the way back.
 - **The default output after an unplug** is another device. The agent compares the name before every change; the check is quickstart §6 (6).
