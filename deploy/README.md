@@ -1266,6 +1266,10 @@ Recorded stories are fill. The import runs on the workstation, after the terms o
 
 1. Write the story list, a JSON list of objects with `id`, `title`, `title_en`, `audio_url` (https), `source`, `credit` and `licence`
    (`specs/012-non-stop-radio/contracts/records.md`). It stays untracked.
+
+   `audio_url` is the final address of the recording, after all redirects. The import does not follow a redirect to another host, which
+   has a robots.txt of its own: it leaves the story out (`redirect_refused`), and each refusal lengthens the wait for the host. If the
+   final address changes before a recording is stored, change it in the list. Later leave it: a new address is a new download.
 2. Set `LabRadio__Import__StoryList`, `LabRadio__Import__MaxStoryBytes` (start value `33554432`) and the keys of section 8, but not
    `ClipHost` and `MaxClipBytes`, then run:
 

@@ -72,7 +72,8 @@ WAV as `StoredWav` (16-bit PCM, mono). The audio files are copied first, then th
 
 A JSON list of objects with `id`, `title`, `title_en`, `audio_url` (`https`), `source`, `credit` and `licence`. A missing or empty field leaves
 the story out and is logged with its `id`; so do an `audio_url` or a `source` without `https`, Japanese characters in `title_en`, and
-the `id` or `audio_url` of an earlier story. The credit names the collection, not a private person (AGENTS.md 6.1).
+the `id` or `audio_url` of an earlier story. `audio_url` is the final address: a redirect to another host is refused, because that host
+has rules of its own. The credit names the collection, not a private person (AGENTS.md 6.1).
 
 ## Fetch state
 
