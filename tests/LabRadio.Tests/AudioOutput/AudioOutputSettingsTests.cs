@@ -141,8 +141,8 @@ public sealed class AudioOutputSettingsTests : IDisposable
     public async Task Start_StateFolderNotWritable_Exits78Async()
     {
         // Arrange
-        using DeniedFileCreation denied = DeniedFileCreation.In(this._folder);
-        Assert.SkipWhen(DeniedFileCreation.CanCreateFileIn(this._folder), "This account writes despite the removed permission (root).");
+        using DeniedAccess denied = DeniedAccess.To(this._folder, DeniedRight.CreateFiles);
+        Assert.SkipWhen(DeniedAccess.CanCreateFileIn(this._folder), "This account writes despite the removed permission (root).");
 
         // Act
         (int exitCode, IReadOnlyCollection<string> errors, _) = await AudioOutputTestHost.RunStartupAsync(AudioOutputTestHost.ValidConfig(this._folder));

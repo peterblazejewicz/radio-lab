@@ -793,9 +793,9 @@ public sealed class StateCleanupTests : IDisposable
         using StateCleanup cleanup = this.Create();
 
         // Act
-        using (UnlistedFolder.Of(this._paths.RunningOrders))
+        using (DeniedAccess.To(this._paths.RunningOrders, DeniedRight.ListFolder))
         {
-            Assert.SkipWhen(UnlistedFolder.CanList(this._paths.RunningOrders), "This account lists the folder despite the removed permission (root, or the backup privilege of an elevated Git Bash).");
+            Assert.SkipWhen(DeniedAccess.CanList(this._paths.RunningOrders), "This account lists the folder despite the removed permission (root, or the backup privilege of an elevated Git Bash).");
             await cleanup.StartAsync(TestContext.Current.CancellationToken);
             await this._time.WaitForTimerAsync(s_day, TestContext.Current.CancellationToken);
         }

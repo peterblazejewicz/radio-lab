@@ -238,6 +238,9 @@ internal sealed class ProgrammeRig : IDisposable
         }
 
         DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, Configure).ConfigureAwait(false);
+
+        // This read would else meet the pool file that the test writes or locks.
+        await host.PoolWarmUpAsync().ConfigureAwait(false);
         return new ProgrammeRig(host, speech, model, translatorServer, writerHost, enclosures, episodeMeter, time, values, Configure, ownsServers: true);
 
         void Configure(WebApplicationBuilder builder)

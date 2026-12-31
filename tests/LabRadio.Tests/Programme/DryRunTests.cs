@@ -832,7 +832,7 @@ public sealed class DryRunTests : IDisposable
         string report;
 
         // Act
-        using (IDisposable held = isLocked ? new FileStream(log, FileMode.Open, FileAccess.ReadWrite, FileShare.None) : DeniedRead.Of(log))
+        using (IDisposable held = isLocked ? new FileStream(log, FileMode.Open, FileAccess.ReadWrite, FileShare.None) : DeniedAccess.To(log, DeniedRight.Read))
         {
             (exitCode, report, _) = await this.RunAsync(TwoBlocks);
         }

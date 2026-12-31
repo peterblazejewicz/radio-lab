@@ -15,7 +15,7 @@ namespace LabRadio.Tests.Conventions;
 internal static class CommentReferenceScanner
 {
     private static readonly Regex s_reference = new(
-        @"\b(?i:(?:FR|SC|NFR)-\d{1,3})\b|\bUS\d+\b|\bR\d{1,2}\b|\bT\d{3}\b|\bG[1-4]\b|\bK\d+\b"
+        @"\b(?i:(?:FR|SC|NFR)-\d{1,3})\b|\bUS\d+\b|\bR\d{1,2}\b|\bT\d{3}\b|\bG[1-4]\b|\bK\d+\b|\bM\d{1,2}\b"
         + @"|\b(?i:(?:spec|plan|research|data-model|quickstart|tasks)\.md)\b|\bcontracts/|\b(?i:contracts/[\w-]+\.md)\b|\b(?i:AGENTS\.md)\b|\bAGENTS\b"
         + @"|\b(?i:rules? \d+(?:\.\d+)+)\b|\b(?i:constitution|lab-radio)\b|§"
         + @"|\b(?i:cases? \d+)\b|\bDecided \d{4}-\d{2}-\d{2}\b",
@@ -135,6 +135,8 @@ public sealed class CommentReferenceScanTests
     [InlineData("/// Case 3: the next fetch is 162 min after the attempt.", 1)]
     [InlineData("/// Cases 8 and 9: a 403 stops the source.", 1)]
     [InlineData("// (Decided 2026-12-15)", 1)]
+    [InlineData("/// The settings of M1; the M0 margin stays.", 2)]
+    [InlineData("// from M11 the sink belongs to the agent", 1)]
     [InlineData("// see case 4", 1)]
     public void References_PlantedComment_ReportsExpectedCount(string line, int expected)
     {
@@ -164,6 +166,7 @@ public sealed class CommentReferenceScanTests
     [InlineData("// the constitutional court")]
     [InlineData("// the rules of the gate")]
     [InlineData("// a switch case")]
+    [InlineData("// the M4A file, an M123 token and the level M")]
     [InlineData("// the decided date is stored")]
     [InlineData("// Microsoft.Agents.AI hosts the agents")]
     [InlineData("/// <summary>Finds <c>tests/fixtures/k3/name</c> above the output folder.</summary>")]

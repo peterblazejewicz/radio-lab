@@ -21,7 +21,7 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Programme;
 
 /// <summary>
-/// The dry run of the timetable: a report of the next 7 broadcast days with the episodes that each block would play, the time that nothing
+/// The dry run of the timetable: a report of the next 7 broadcast days with the episodes chosen for each block, the time that nothing
 /// fills and the requests that this needs. It takes one block after the other, each at the moment at which its preparation starts, and
 /// chooses with the functions of the radio. The stores and the as-run log are read once; what a block takes is added to the copies in
 /// memory. It changes no file and sends no request, so it can run beside a director that uses the same state root.

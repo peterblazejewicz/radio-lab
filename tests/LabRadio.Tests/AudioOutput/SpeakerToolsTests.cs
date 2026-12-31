@@ -1,11 +1,14 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
+using System.Net;
 using System.Text.Json;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Time.Testing;
 using ModelContextProtocol.Protocol;
+using OpenTelemetry.Trace;
 
 namespace LabRadio.Tests.AudioOutput;
 
@@ -337,16 +340,67 @@ public sealed class SpeakerToolsTests : IDisposable
         Assert.DoesNotContain(host.Logs.Messages, m => m.Contains("tools/call", StringComparison.Ordinal) || m.Contains("/mcp", StringComparison.Ordinal));
     }
 
+    /// <summary>The display asks for the state twice a second: the span of an answered question is not exported; that of a change and of a refused question is.</summary>
+    [Fact]
+    public async Task Call_AnsweredState_ExportsNoSpanAsync()
+    {
+        // Arrange
+        SpanRecorder spans = new();
+        using AudioOutputTestHost host = await this.StartAsync(configure: builder => builder.Services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(spans)));
+        using TracedRequests requests = new(host.CreateHandler());
+        using HttpClient http = new(requests, disposeHandler: false) { BaseAddress = new Uri("http://localhost") };
+        using McpTestClient client = await McpTestClient.ConnectAsync(host, http);
+        using HttpClient stranger = new(requests, disposeHandler: false) { BaseAddress = http.BaseAddress };
+
+        // Whether the exporter takes the span of the last request.
+        async Task<bool> IsExportedAsync()
+        {
+            ActivityTraceId trace = requests.Last;
+            Activity? Span() => spans.Ended.FirstOrDefault(s => s.TraceId == trace && s.Source.Name == "Microsoft.AspNetCore");
+            await Eventually.HoldsAsync(() => Span() is not null).ConfigureAwait(false);
+            return Span()!.Recorded;
+        }
+
+        // Act
+        List<(string Request, bool IsExported)> exported = [];
+        foreach ((string tool, Dictionary<string, object?>? arguments) in new (string, Dictionary<string, object?>?)[] { ("state", null), ("mute", null), ("unmute", null), ("set_level", Level(65)) })
+        {
+            Assert.False((await client.CallAsync(tool, arguments)).IsError);
+            exported.Add((tool, await IsExportedAsync()));
+        }
+
+        using HttpResponseMessage reply = await stranger.PostAsync(new Uri("/mcp", UriKind.Relative), content: null, TestContext.Current.CancellationToken);
+        exported.Add(("refused", await IsExportedAsync()));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, reply.StatusCode);
+        Assert.Equal([("state", false), ("mute", true), ("unmute", true), ("set_level", true), ("refused", true)], exported);
+    }
+
     private static Dictionary<string, object?> Level(object value) => new() { ["level"] = value };
 
     private static string Arguments(Tool tool) =>
         tool.InputSchema.TryGetProperty("properties", out JsonElement properties) ? string.Join(',', properties.EnumerateObject().Select(p => p.Name)) : string.Empty;
 
     /// <summary>Starts the agent and waits for its first look at the sink.</summary>
-    private async Task<AudioOutputTestHost> StartAsync(TimeProvider? time = null, bool connected = true)
+    private async Task<AudioOutputTestHost> StartAsync(TimeProvider? time = null, bool connected = true, Action<WebApplicationBuilder>? configure = null)
     {
-        AudioOutputTestHost host = await AudioOutputTestHost.StartAsync(this._folder, this._sink, time ?? new FakeTimeProvider(s_noon)).ConfigureAwait(false);
+        AudioOutputTestHost host = await AudioOutputTestHost.StartAsync(this._folder, this._sink, time ?? new FakeTimeProvider(s_noon), configure).ConfigureAwait(false);
         await Eventually.HoldsAsync(() => connected ? host.Services.GetRequiredService<LabRadio.AudioOutput.Host.Speaker>().State.Connected : this._sink.Looks == 1).ConfigureAwait(false);
         return host;
+    }
+
+    /// <summary>Starts a new trace with each request, so the span of one request is told from all others.</summary>
+    private sealed class TracedRequests(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        /// <summary>Gets the trace of the last request.</summary>
+        public ActivityTraceId Last { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            this.Last = ActivityTraceId.CreateRandom();
+            request.Headers.Add("traceparent", $"00-{this.Last}-{ActivitySpanId.CreateRandom()}-01");
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 }

@@ -368,22 +368,23 @@ SC-010 then counts 11 cases, and SC-007 (5) the pair clips.
 Content of each document: plan.md "Documents to change". SC-025 counts the 9 documents of FR-052; each task gives the count that it
 reaches.
 
-- [ ] T142 Milestone ids leave the comments of `src/` and `tests/`: first the pattern in `Tests/Conventions/CommentReferenceScanTests.cs`, with planted text, then the sweep; no behaviour changes (spec.md "Carried topics", `milestone-ids-in-comments`)
-- [ ] T158 The archive is nearly full and the fill of the block on air plays the aired episode that the archive would remove first: its file is protected until that block ends, so the next preparation finds no room and gives up its downloads (`Programme/Reservations.cs`, `Podcast/EpisodeArchive.cs`, `Workflow/PodcastCandidateExecutor.cs`, `Continuity/FillChoice.cs`). A red test first, then the smallest change; the listener hears a stored episode in place of a new one, no silence (FR-013, FR-020; found while the unstable tests of Phase 3 were repaired)
-- [ ] T159 One copy of the rules for the choice of an episode: the stock moves to the overload of `Podcast/EpisodeChoice.cs` that takes a block, and the overloads of `Choose` and `Fits` that take a `PrepareProgramme` go with their tests; no behaviour changes (review of Phase 3)
-- [ ] T160 `Playout/BlockPlayer.cs` in three files: `BlockAir` and `BlockOrders` get files of their own and only what each one uses, after the merges of Stories 3 to 5; no behaviour changes (review of Phase 3)
-- [ ] T161 The display asks the audio output agent for `state` twice a second: with an OTLP endpoint set, each answered question exports a server span. An answered `state` exports none, as the regular request of the display to the director already does (`Display/DisplayRoutes.cs`); a refused or failed one still does. `src/LabRadio.AudioOutput.Host/`, a test first (review of Story 4)
-- [ ] T162 [P] One helper of the tests in the place of `Support/DeniedFileCreation.cs`, `DeniedRead.cs` and `UnlistedFolder.cs`, with the denied right as an argument; no expectation changes (review of Story 4)
-- [ ] T143 SC-022 by quickstart.md §10, step 1: a reviewer with fresh context compares the 16 cards with the grounding and the code, 0 false limits; `Tests/Conventions/PeriodNameScanTests.cs` finds 0 period names outside the card files (FR-047, FR-048)
-- [ ] T144 [P] `docs/ideas/lab-radio.md`: the sections of plan.md that T002 left; version and changelog. 1 of 9 (FR-052)
-- [ ] T145 [P] `docs/grounding/radio-lab-role-mapping.md` (with the held items at the Copytaster) and `docs/grounding/1940s-radio-newsroom.md` §6. 3 of 9 (FR-048, FR-052)
-- [ ] T146 [P] `docs/research/lab-radio-research.md`: overlapping runs, MCP client and tools, each marked as measured, read or inferred. 4 of 9 (FR-052)
-- [ ] T147 [P] `deploy/README.md`: a new section for M11 (timetable, dry run, pause, agent, update, rollback, that all tokens differ); the checks of the older sections read the status route and use the pause. Section 8 copies the pair clips before the pool that names them: the director is stopped for these steps, because its clean-up removes an audio file that no pool names and that was not used for 30 days. `deploy/labradio.env.example` is compared with contracts/configuration.md. 6 of 9 (FR-041, FR-052)
-- [ ] T148 [P] `README.md`; `THIRD-PARTY-NOTICES.md` is compared with the `.deps.json` files of a Release build. 8 of 9 (FR-052)
+- [X] T142 Milestone ids leave the comments of `src/` and `tests/`: first the pattern in `Tests/Conventions/CommentReferenceScanTests.cs`, with planted text, then the sweep; no behaviour changes (spec.md "Carried topics", `milestone-ids-in-comments`)
+- [X] T158 The archive is nearly full and the fill of the block on air plays the aired episode that the archive would remove first: its file is protected until that block ends, so the next preparation finds no room and gives up its downloads (`Programme/Reservations.cs`, `Podcast/EpisodeArchive.cs`, `Workflow/PodcastCandidateExecutor.cs`, `Continuity/FillChoice.cs`). A red test first, then the smallest change; the listener hears a stored episode in place of a new one, no silence (FR-013, FR-020; found while the unstable tests of Phase 3 were repaired)
+- [X] T159 One copy of the rules for the choice of an episode: the stock moves to the overload of `Podcast/EpisodeChoice.cs` that takes a block, and the overloads of `Choose` and `Fits` that take a `PrepareProgramme` go with their tests; no behaviour changes (review of Phase 3)
+- [X] T160 `Playout/BlockPlayer.cs` in three files: `BlockAir` and `BlockOrders` get files of their own and only what each one uses, after the merges of Stories 3 to 5; no behaviour changes (review of Phase 3)
+- [X] T161 The display asks the audio output agent for `state` twice a second: with an OTLP endpoint set, each answered question exports a server span. An answered `state` exports none, as the regular request of the display to the director already does (`Display/DisplayRoutes.cs`); a refused or failed one still does. `src/LabRadio.AudioOutput.Host/`, a test first (review of Story 4)
+- [X] T162 [P] One helper of the tests in the place of `Support/DeniedFileCreation.cs`, `DeniedRead.cs` and `UnlistedFolder.cs`, with the denied right as an argument; no expectation changes (review of Story 4)
+- [X] T163 [P] The tests of the preparation start after the background read of the pair pool at the start of the host (`Display/PairPoolWarmUp.cs`), so it never meets the pool file that a test writes or locks: one wait in `Support/ProgrammeRig.cs`; no expectation changes
+- [X] T143 SC-022 by quickstart.md §10, step 1: a reviewer with fresh context compares the 16 cards with the grounding and the code, 0 false limits; `Tests/Conventions/PeriodNameScanTests.cs` finds 0 period names outside the card files (FR-047, FR-048)
+- [X] T144 [P] `docs/ideas/lab-radio.md`: the sections of plan.md that T002 left; version and changelog. 1 of 9 (FR-052)
+- [X] T145 [P] `docs/grounding/radio-lab-role-mapping.md` (with the held items at the Copytaster) and `docs/grounding/1940s-radio-newsroom.md` §6. 3 of 9 (FR-048, FR-052)
+- [X] T146 [P] `docs/research/lab-radio-research.md`: overlapping runs, MCP client and tools, each marked as measured, read or inferred. 4 of 9 (FR-052)
+- [X] T147 [P] `deploy/README.md`: a new section for M11 (timetable, dry run, pause, agent, update, rollback, that all tokens differ); the checks of the older sections read the status route and use the pause. Section 8 copies the pair clips before the pool that names them: the director is stopped for these steps, because its clean-up removes an audio file that no pool names and that was not used for 30 days. `deploy/labradio.env.example` is compared with contracts/configuration.md. 6 of 9 (FR-041, FR-052)
+- [X] T148 [P] `README.md`; `THIRD-PARTY-NOTICES.md` is compared with the `.deps.json` files of a Release build. 8 of 9 (FR-052)
 - [ ] T149 `.specify/memory/constitution.md`: Purpose, the exception for `history` ends; Principle I, "From M11" becomes the build that brings the audio output agent, and the control token opens no MCP endpoint of the radio; a MAJOR version, because Principle I changes in no other way; only through `/speckit-constitution`, in a session of its own, after T123. 9 of 9 (FR-037, FR-052)
-- [ ] T150 SC-024: delivery gate of Polish with `scripts/verify.sh` (as T012; quickstart.md §1); the only changed expectations since M10 are the rows named in "Rules"; 0 real feed items, episodes or stories in tracked files (FR-051)
-- [ ] T151 Review gate of Polish, findings in `specs/012-non-stop-radio/tasks.md` (as T013)
-- [ ] T152 Commit of Polish with a complete `THIRD-PARTY-NOTICES.md` (as T014)
+- [X] T150 SC-024: delivery gate of Polish with `scripts/verify.sh` (as T012; quickstart.md §1); the only changed expectations since M10 are the rows named in "Rules"; 0 real feed items, episodes or stories in tracked files (FR-051)
+- [X] T151 Review gate of Polish, findings in `specs/012-non-stop-radio/tasks.md` (as T013)
+- [X] T152 Commit of Polish with a complete `THIRD-PARTY-NOTICES.md` (as T014)
 
 ---
 
@@ -600,7 +601,7 @@ Searched in `src/` on 2026-12-30. A value that a task needs and that is not here
 - Phase 7 after T123 and T079: T124 → T125, T126 and T127.
 - Phase 8: T128, T129 and T130 at any time after T014. The rest after T076 and T128, one after the other with Phases 5 and 6. T141 after T140 and
   T124.
-- Phase 9 after the last story: T142, T143 and T158 to T162, then T144 to T148 side by side; T149 after T123, in a session of its own; T150 → T151 → T152.
+- Phase 9 after the last story: T142, T143 and T158 to T163, then T144 to T148 side by side; T149 after T123, in a session of its own; T150 → T151 → T152.
 - Phase 10 after T152, T127 and T141: T153 → T154 → T155 → T156.
 - All tests of `Tests/` are one assembly: a test compiles when the types of the others exist. Workers side by side join before the red run
   is logged; a setting key in `Support/` or `Fakes/` is always the constant (a scan test checks it).

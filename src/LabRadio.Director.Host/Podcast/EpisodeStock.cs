@@ -194,18 +194,15 @@ internal sealed class EpisodeStock(
             s => day.Where(b => b.Shows.Contains(s.Show.Id)).ToArray(),
             StringComparer.Ordinal);
         ShowEpisodes[] named = [.. lasting.Where(s => blocksOf[s.Show.Id].Length > 0)];
-        Dictionary<string, PrepareProgramme> longestOf = named.ToDictionary(
-            s => s.Show.Id,
-            s => new PrepareProgramme(blocksOf[s.Show.Id].MaxBy(b => b.End - b.PlannedStart)!, SpeechReady: true),
-            StringComparer.Ordinal);
-        TimeSpan fitAllowance = podcast.Value.FitAllowance;
+        Dictionary<string, Block> longestOf = named.ToDictionary(s => s.Show.Id, s => Longest(blocksOf[s.Show.Id]), StringComparer.Ordinal);
+        Block longest = Longest(longestOf.Values);
 
         // The candidates come in the order of the turn, each show newest first, and the first of the show with the fewest blocks is taken.
         EpisodeCandidate? candidate = EpisodeChoice
-            .Choose(longestOf.Values.MaxBy(w => w.HardOutAt - w.StartAt)!, named, airings, asRun.PlayedFeedIds(unnamedFeedId), now, fitAllowance, podcast.Value.MaxEnclosureBytes, store.IsStored)
+            .Choose(longest, namedFeedId: null, named, airings, asRun.PlayedFeedIds(unnamedFeedId), held: [], taken: [], day: [], now, TimeLeft(longest), podcast.Value.MaxEnclosureBytes, store.IsStored)
             .Candidates
             .Where(c => !c.IsStored && !this._refused.Contains(c.Episode.EnclosureUrl) && !this._refused.Contains(new Uri(c.Episode.EnclosureUrl).Host))
-            .Where(c => c.Episode.FeedSeconds is not { } seconds || EpisodeChoice.Fits(longestOf[c.Show.Id], fitAllowance, seconds))
+            .Where(c => c.Episode.FeedSeconds is not { } seconds || EpisodeChoice.Fits(TimeLeft(longestOf[c.Show.Id]), seconds))
             .MinBy(c => CoveredBlocks(c.Show.Id));
         if (candidate is null)
         {
@@ -233,6 +230,10 @@ internal sealed class EpisodeStock(
         {
             this._refused.Add(downloaded.IsHostRefused ? new Uri(episode.EnclosureUrl).Host : episode.EnclosureUrl);
         }
+
+        static Block Longest(IEnumerable<Block> blocks) => blocks.MaxBy(b => b.End - b.PlannedStart)!;
+
+        TimeSpan TimeLeft(Block block) => EpisodeChoice.TimeLeft(block, podcast.Value.FitAllowance, programme.Value.EntryGap, []);
 
         // The stored new seconds of a show over the mean seconds that a block has for it: its length over the number of its shows.
         double CoveredBlocks(string feedId) =>

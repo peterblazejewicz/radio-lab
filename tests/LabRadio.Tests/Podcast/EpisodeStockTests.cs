@@ -254,6 +254,28 @@ public sealed class EpisodeStockTests
         Assert.Equal([expected], Requested(rig));
     }
 
+    /// <summary>
+    /// The block of 15 hours keeps 3 minutes free besides an episode: the newest one is taken when it states all of the other time, and
+    /// passed over when it states one second more.
+    /// </summary>
+    /// <param name="seconds">The stated length of the newest episode.</param>
+    /// <param name="expected">The episode that is requested.</param>
+    [Theory]
+    [InlineData((15 * 3600) - 180, "1")]
+    [InlineData((15 * 3600) - 179, "2")]
+    public async Task LookAsync_EpisodeAsLongAsTheBlock_LeavesTheAllowanceFreeAsync(int seconds, string expected)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync();
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA) with { FeedSeconds = seconds }, Unrequested(rig, 2, s_showA));
+
+        // Act
+        await LookAsync(Stock(rig), 1);
+
+        // Assert
+        Assert.Equal([expected], Requested(rig));
+    }
+
     /// <summary>With an empty timetable there is no stock.</summary>
     [Fact]
     public async Task LookAsync_EmptyTimetable_DownloadsNothingAsync()

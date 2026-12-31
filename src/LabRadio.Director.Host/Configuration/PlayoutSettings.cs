@@ -8,8 +8,8 @@ using LabRadio.Shared.Configuration;
 namespace LabRadio.Director.Host.Configuration;
 
 /// <summary>
-/// The playout settings of M1; the M0 lead-in, margin and sink stay in
-/// <see cref="DirectorSettings"/>. Failures name the key, never the value.
+/// The playout settings but for the lead-in, the margin and the sink, which are in <see cref="DirectorSettings"/>. Failures name the key,
+/// never the value.
 /// </summary>
 internal sealed class PlayoutSettings
 {

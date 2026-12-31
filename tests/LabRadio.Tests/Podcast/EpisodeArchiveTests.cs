@@ -197,6 +197,7 @@ public sealed class EpisodeArchiveTests : IDisposable
     [InlineData(ProgrammeId, "")]
     [InlineData("2026-12-15.1", "")]
     [InlineData(ProgrammeId, "one entry")]
+    [InlineData(ProgrammeId, "episode")]
     [InlineData(ProgrammeId, "entries")]
     [InlineData(ProgrammeId, "programme")]
     public async Task MakeRoomAsync_NamedByARunningOrder_StaysUntilTheProgrammeEndedAsync(string programmeId, string end)
@@ -308,6 +309,58 @@ public sealed class EpisodeArchiveTests : IDisposable
         // Assert
         Assert.True(made);
         Assert.Equal(Names(a.Where((_, i) => !goes.Contains(i + 1))), this.EpisodeFiles());
+    }
+
+    /// <summary>
+    /// The file of an episode that playout has taken as fill stays until that entry has ended, although its block still has the episode
+    /// then. No other record ends the entry: its start, the end of another episode, of one with the same id in another show, or of the same
+    /// one in another block.
+    /// </summary>
+    /// <param name="record">The record in the log.</param>
+    /// <param name="goes">Whether the file goes.</param>
+    [Theory]
+    [InlineData("none", false)]
+    [InlineData("started", false)]
+    [InlineData("other episode", false)]
+    [InlineData("other show", false)]
+    [InlineData("other block", false)]
+    [InlineData("ended", true)]
+    public async Task MakeRoomAsync_FillOfABlockOnAir_StaysUntilItsEntryEndedAsync(string record, bool goes)
+    {
+        // Arrange
+        EpisodeRecord[] a = [.. Enumerable.Range(1, 8).Select(n => this.Stored(n))];
+        await this.SeedAsync(s_showA.Id, a);
+        await this.PlayedAsync(s_showA.Id, a[0], daysAgo: 9);
+        Block block = ProgrammeRig.Window(programmeId: FirstId).Block;
+        RunningOrderEntry entry = PlayoutRig.Entry(0, 0, EntryKind.Episode, 60, 0) with { AudioKey = a[0].Sha256!, RefIds = [a[0].EpisodeId], FeedId = s_showA.Id, Fill = true };
+        RunningOrder? fill = await this._reservations.AddFillAsync(
+            block,
+            async _ => await new RunningOrderStore(this._paths).AddFillAsync(block, [[entry]], TestContext.Current.CancellationToken).ConfigureAwait(false),
+            TestContext.Current.CancellationToken);
+        using AsRunLog log = this.Log();
+        if (record == "started")
+        {
+            await log.RecordStartedAsync(fill!, fill!.Entries[0], TestContext.Current.CancellationToken);
+        }
+        else if (record != "none")
+        {
+            RunningOrderEntry ended = record switch
+            {
+                "other episode" => fill!.Entries[0] with { RefIds = [a[1].EpisodeId] },
+                "other show" => fill!.Entries[0] with { FeedId = s_showB.Id },
+                _ => fill!.Entries[0],
+            };
+            await log.RecordEntryAsync(record == "other block" ? fill with { ProgrammeId = RepeatId } : fill, ended, AsRunOutcome.Failed, AsRunReason.PlayerFailed, TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        HeldChoices held = await this._reservations.ReadAsync(block.BroadcastDay, held => Task.FromResult(held), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(goes, made);
+        Assert.Equal(Names(goes ? a[1..] : a), this.EpisodeFiles());
+        Assert.Equal([new HeldEpisode(FirstId, new ChosenEpisode(s_showA.Id, a[0].EpisodeId))], held.Episodes);
     }
 
     /// <summary>
@@ -767,8 +820,8 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.SeedAsync(feedId, episodes[4..]);
         await this.PlayedAsync(s_showA.Id, episodes[0], daysAgo: 9);
         string folder = Path.GetDirectoryName(this._paths.EpisodeStore(feedId))!;
-        using UnlistedFolder denied = UnlistedFolder.Of(folder);
-        Assert.SkipWhen(UnlistedFolder.CanList(folder), "This account lists the folder despite the removed permission (root, or the backup privilege of an elevated Git Bash).");
+        using DeniedAccess denied = DeniedAccess.To(folder, DeniedRight.ListFolder);
+        Assert.SkipWhen(DeniedAccess.CanList(folder), "This account lists the folder despite the removed permission (root, or the backup privilege of an elevated Git Bash).");
 
         // Act
         bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
@@ -1055,7 +1108,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         return new RunningOrderStore(this._paths).WriteAsync(order, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>Writes the records of a programme: of its first entry, of both entries, or one of the programme level; none for an empty text.</summary>
+    /// <summary>Writes the records of a programme: of its first entry, of its episode, of both entries, or one of the programme level; none for an empty text.</summary>
     private async Task EndAsync(string programmeId, string end)
     {
         using AsRunLog log = this.Log();
@@ -1066,7 +1119,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         }
 
         RunningOrder? order = await new RunningOrderStore(this._paths).ReadAsync(programmeId, TestContext.Current.CancellationToken).ConfigureAwait(false);
-        foreach (RunningOrderEntry entry in order!.Entries.Take(end switch { "entries" => 2, "one entry" => 1, _ => 0 }))
+        foreach (RunningOrderEntry entry in order!.Entries.Where(e => end == "entries" || end == (e.Kind == EntryKind.Episode ? "episode" : "one entry")))
         {
             await log.RecordEntryAsync(order, entry, AsRunOutcome.Skipped, AsRunReason.HardOut, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }

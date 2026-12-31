@@ -72,8 +72,8 @@ fact from a package source or documentation that no run showed, **inferred** a c
   step that runs again after a kill finds the claims of its own block and may take them again.
 - **Counts**: for the turn of the shows and the rotation of the pairs a claim counts as an airing now. For the limit of two starts a day
   (FR-005) an episode has the starts of the as-run log, plus one for each block of that day that still holds it, plus one when the
-  repeat of a block that names it is still to come. The same facts protect a file in the archive (FR-026): `EpisodeArchive` removes
-  under the same lock.
+  repeat of a block that names it is still to come. The same facts protect a file in the archive (FR-026), but for fill that
+  playout has added and that has ended in its block, which does not play there again: `EpisodeArchive` removes under the same lock.
 - **Alternatives**: claims in memory only (lost with a stop); claims read from the checkpoints (unstable form); a database (nothing else
   needs one).
 

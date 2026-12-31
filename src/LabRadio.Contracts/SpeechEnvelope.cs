@@ -4,7 +4,7 @@
 namespace LabRadio.Contracts;
 
 /// <summary>The request and reply envelope of the speech agent (JSON in one text part).</summary>
-/// <param name="Op">The operation; <c>speak</c> in M0.</param>
+/// <param name="Op">The operation; always <c>speak</c>.</param>
 /// <param name="Version">The envelope version; 1.</param>
 /// <param name="IdempotencyKey">The call key (1-128 characters of <c>[A-Za-z0-9._:-]</c>); null in a reply to a request whose key was invalid.</param>
 /// <param name="Payload">The request payload; request only.</param>
@@ -18,7 +18,7 @@ public sealed record SpeechEnvelope(
     SpeakResult? Result = null,
     SpeechError? Error = null)
 {
-    /// <summary>The only operation of M0.</summary>
+    /// <summary>The only operation.</summary>
     public const string SpeakOp = "speak";
 
     /// <summary>The name of the speech agent, as its agent card gives it.</summary>

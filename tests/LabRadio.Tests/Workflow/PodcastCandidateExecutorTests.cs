@@ -1544,6 +1544,42 @@ public sealed class PodcastCandidateExecutorTests
     }
 
     /// <summary>
+    /// The archive has room for a download only without the aired episode that playout has taken as fill for the block on air. While that
+    /// episode plays its file stays and the next preparation takes what is stored; once it has ended, long before the end of its block, its
+    /// file makes room and the new episode is downloaded. The episode that the running order on air names stays in both cases.
+    /// </summary>
+    /// <param name="hasEnded">Whether the fill has ended; else it is on air.</param>
+    /// <param name="expected">The episodes of the next block.</param>
+    /// <param name="files">The numbers of the episodes whose files are left, besides the downloaded one.</param>
+    [Theory]
+    [InlineData(false, new[] { "show-b/4" }, new[] { 1, 3, 4 })]
+    [InlineData(true, new[] { "show-b/2", "show-b/4" }, new[] { 1, 4 })]
+    public async Task HandleAsync_FillOfTheBlockOnAirFillsTheArchive_DownloadsOnceItHasEndedAsync(bool hasEnded, string[] expected, int[] files)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync(s_beforeSecondBlock);
+        EpisodeRecord planned = rig.Episode(1, storedFrames: 3000, tag: "episode 1", show: s_showA);
+        EpisodeRecord fill = rig.Episode(3, storedFrames: 3000, tag: "episode 3", show: s_showC);
+        EpisodeRecord stored = Older(Stored(rig, 4, s_showB, 600));
+        await SeedAsync(rig, s_showA, planned);
+        await SeedAsync(rig, s_showB, rig.Episode(2, show: s_showB), stored);
+        await SeedAsync(rig, s_showC, fill);
+        await AiredAsync(rig, s_showC, 3, daysAgo: 3);
+        rig.Enclosures.Script("/episodes/2.mp3", ClipAnswer.Bytes(GeneratedMp3.Build(25)));
+        await WriteFirstBlockAsync(rig, (s_showA, planned, "played"));
+        await AirFillAsync(rig, s_showC, fill, hasEnded);
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(BlockWindow(rig, SecondId));
+
+        // Assert
+        Assert.Equal(expected, Names(result));
+        Assert.Equal(hasEnded ? ["/episodes/2.mp3"] : [], EnclosurePaths(rig));
+        StateRootPaths paths = new(rig.Host.StateRoot);
+        Assert.Equal(files, new[] { (1, planned), (3, fill), (4, stored) }.Where(e => File.Exists(paths.EpisodeFile(e.Item2.Sha256!))).Select(e => e.Item1));
+    }
+
+    /// <summary>
     /// A second preparation chooses while the first one downloads or measures an episode: it does not wait, and the two share nothing.
     /// </summary>
     /// <param name="isMeasured">Whether the first one measures the downloaded file; else its download goes on.</param>
@@ -2175,6 +2211,23 @@ public sealed class PodcastCandidateExecutorTests
             {
                 await log.RecordEntryAsync(order, order.Entries[index], ended.Outcome, ended.Reason, TestContext.Current.CancellationToken).ConfigureAwait(false);
             }
+        }
+    }
+
+    /// <summary>Lets playout take an episode as fill for the first block of the day and start it, and end it when it has ended.</summary>
+    private static async Task AirFillAsync(ProgrammeRig rig, FeedDefinition show, EpisodeRecord episode, bool hasEnded)
+    {
+        Block block = BlockWindow(rig, FirstId).Block;
+        RunningOrderEntry entry = PlayoutRig.Entry(0, 0, EntryKind.Episode, 600, 0.5) with { AudioKey = episode.Sha256!, RefIds = [episode.EpisodeId], FeedId = show.Id, Fill = true };
+        RunningOrder? order = await rig.Services.GetRequiredService<Reservations>().AddFillAsync(
+            block,
+            async _ => await rig.Services.GetRequiredService<RunningOrderStore>().AddFillAsync(block, [[entry]], TestContext.Current.CancellationToken).ConfigureAwait(false),
+            TestContext.Current.CancellationToken).ConfigureAwait(false);
+        AsRunLog log = rig.Services.GetRequiredService<AsRunLog>();
+        await log.RecordStartedAsync(order!, order!.Entries[0], TestContext.Current.CancellationToken).ConfigureAwait(false);
+        if (hasEnded)
+        {
+            await log.RecordEntryAsync(order, order.Entries[0], AsRunOutcome.Played, null, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 

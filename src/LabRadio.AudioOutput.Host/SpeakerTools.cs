@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Text.Json;
 using LabRadio.Contracts;
 using ModelContextProtocol.Protocol;
@@ -52,11 +53,19 @@ internal sealed class SpeakerTools(Speaker speaker)
             ? Reply(await speaker.SetLevelAsync(value, cancellationToken).ConfigureAwait(false))
             : Reply((null, InvalidLevel));
 
-    /// <summary>Reads the state; it runs no command and waits for no other call.</summary>
+    /// <summary>
+    /// Reads the state; it runs no command and waits for no other call. The display asks for it twice a second, so the span of an
+    /// answered request is not exported; that of a refused or failed one is.
+    /// </summary>
     /// <returns>The reply.</returns>
     [McpServerTool(Name = SpeakerState.StateTool, ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(SpeakerState))]
     [Description("Reads the level and the mute of the room speaker and whether it is connected.")]
-    public CallToolResult State() => Reply((speaker.State, null));
+    public CallToolResult State()
+    {
+        CallToolResult reply = Reply((speaker.State, null));
+        Activity.Current?.ActivityTraceFlags &= ~ActivityTraceFlags.Recorded;
+        return reply;
+    }
 
     /// <summary>Builds the reply: the structured content and one text block with the same JSON.</summary>
     private static CallToolResult Reply((SpeakerState? State, string? Error) result)

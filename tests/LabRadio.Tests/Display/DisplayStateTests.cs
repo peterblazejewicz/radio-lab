@@ -509,7 +509,7 @@ public sealed class DisplayStateTests
         await reads.WaitForHeldAsync();
         string body = await ReadAsync(host);
         reads.Release();
-        await WarmUpOf(host);
+        await host.PoolWarmUpAsync();
 
         // Assert
         Assert.Contains("\"phase\":\"idle\"", body, StringComparison.Ordinal);
@@ -530,7 +530,7 @@ public sealed class DisplayStateTests
 
         // Act
         using DirectorTestHost host = await StartIdleAsync(reads);
-        await WarmUpOf(host);
+        await host.PoolWarmUpAsync();
         string body = await ReadAsync(host);
 
         // Assert
@@ -613,10 +613,6 @@ public sealed class DisplayStateTests
     /// <summary>Starts a host with no pool and no programme.</summary>
     private static Task<DirectorTestHost> StartIdleAsync(PoolReads reads) =>
         StationRig.StartAsync(new TrackingTimeProvider(PlayoutRig.StartAt - TimeSpan.FromHours(1)), configure: reads.Register);
-
-    /// <summary>The background read of the pool at the start of the host.</summary>
-    private static Task WarmUpOf(DirectorTestHost host) =>
-        Assert.Single(host.Services.GetServices<IHostedService>().OfType<PairPoolWarmUp>()).ExecuteTask!;
 
     /// <summary>A host that airs one entry of a running order from the start of the programme, until the test ends the entry.</summary>
     internal sealed class Air : IDisposable

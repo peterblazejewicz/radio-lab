@@ -59,7 +59,7 @@ public sealed class PlayoutServiceTests
         IReadOnlyList<ScriptedPlay> plays = rig.Scripted.Plays;
         Assert.Equal(8, plays.Count);
         Assert.StartsWith(LeadInFilePrefix, Path.GetFileName(plays[0].Path), StringComparison.Ordinal);
-        Assert.Equal((0.7, TimeSpan.Zero, PlayoutRig.StartAt), (plays[0].Seconds, plays[0].LeadIn, plays[0].StartedAt));
+        Assert.Equal((0.7, 1.0, TimeSpan.Zero, PlayoutRig.StartAt), (plays[0].Seconds, plays[0].Volume, plays[0].LeadIn, plays[0].StartedAt));
         Assert.Equal(order.Entries.Select(rig.AudioOf), plays.Skip(1).Select(p => p.Path));
         Assert.All(plays.Skip(1), p => Assert.Equal(0.5011872336272722, p.Volume, 12));
         Assert.Equal([s_leadIn, .. Enumerable.Repeat(TimeSpan.Zero, 6)], plays.Skip(1).Select(p => p.LeadIn));
@@ -1974,6 +1974,7 @@ public sealed class PlayoutServiceTests
             (EntryKind.Programme, null, AsRunOutcome.Skipped, AsRunReason.RunningOrderUnreadable, readAt),
             (record.Kind, record.EntryIndex, record.Outcome, record.Reason, record.ScheduledAt));
         Assert.Contains(PlayoutRig.ProgrammeId, rig.Index.TerminalProgrammes().Keys);
+        Assert.Contains(rig.Warnings.Messages, m => m.StartsWith("The running order is unreadable; nothing of it airs.", StringComparison.Ordinal));
     }
 
     private static Task<DevelopmentRun?> TryStartRunAsync(PlayoutRig rig) =>

@@ -74,7 +74,7 @@ public sealed class FeedSettingsTests : IDisposable
         Assert.DoesNotContain(value, line, StringComparison.Ordinal);
     }
 
-    /// <summary>A removed M1 key that is set stops start-up with exit 78 and one line that names its feed list key, never the value.</summary>
+    /// <summary>A removed key that is set stops start-up with exit 78 and one line that names its feed list key, never the value.</summary>
     [Theory]
     [InlineData(UrlKey, "https://feed.example/rss", "LabRadio:Feeds:0:Url")]
     [InlineData(MaxItemAgeKey, "1.12:00:00", "LabRadio:Feeds:<n>:MaxItemAge")]
@@ -95,7 +95,7 @@ public sealed class FeedSettingsTests : IDisposable
         Assert.DoesNotContain(value, line, StringComparison.Ordinal);
     }
 
-    /// <summary>A removed M1 key that is present with an empty value also stops start-up and names its feed list key.</summary>
+    /// <summary>A removed key that is present with an empty value also stops start-up and names its feed list key.</summary>
     [Theory]
     [InlineData(UrlKey, "LabRadio:Feeds:0:Url")]
     [InlineData(MaxItemAgeKey, "LabRadio:Feeds:<n>:MaxItemAge")]

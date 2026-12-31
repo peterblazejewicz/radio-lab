@@ -194,8 +194,8 @@ public sealed class StatusContractTests
         // Arrange
         using DirectorTestHost host = await StartWithShowsAsync();
         string folder = new StateRootPaths(host.StateRoot).Episodes;
-        using UnlistedFolder denied = UnlistedFolder.Of(folder);
-        Assert.SkipWhen(UnlistedFolder.CanList(folder), "This account lists the folder despite the removed permission (root, or the backup privilege of an elevated Git Bash).");
+        using DeniedAccess denied = DeniedAccess.To(folder, DeniedRight.ListFolder);
+        Assert.SkipWhen(DeniedAccess.CanList(folder), "This account lists the folder despite the removed permission (root, or the backup privilege of an elevated Git Bash).");
 
         // Act
         JsonElement reply = await StationRig.StatusAsync(host);

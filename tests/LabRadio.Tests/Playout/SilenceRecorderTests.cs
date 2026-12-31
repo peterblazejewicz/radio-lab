@@ -771,7 +771,8 @@ public sealed class SilenceRecorderTests
 
     /// <summary>
     /// Playout has nothing for the rest of a block: one record from the end of its last entry to the first entry of the next block, which
-    /// starts in the last minute. The gap of half a second gives none, and the silence that lasts at the end has none yet.
+    /// starts in the last minute. The gap of half a second gives none, and the silence that lasts at the end has none yet. While nothing plays,
+    /// the player has no block and no cue.
     /// </summary>
     [Fact]
     public async Task ExecuteAsync_NothingFits_RecordsTheSilenceUpToTheNextBlockAsync()
@@ -782,9 +783,16 @@ public sealed class SilenceRecorderTests
         await rig.WriteAsync(OneItem("2026-12-15T0800", At(8, 0), At(9, 0)));
 
         // Act
-        await rig.RunUntilIdleAsync(At(9, 0));
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.AdvanceUntilIdleAsync(At(7, 59));
+        (PlayingBlock? block, PlayoutCue? cue) = (rig.Player.Current, rig.Player.Cue);
+        rig.Time.Advance(At(7, 59) - rig.Time.GetUtcNow());
+        await rig.AdvanceUntilIdleAsync(At(9, 0));
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
+        Assert.Null(block);
+        Assert.Null(cue);
         Assert.Equal(["2026-12-15T0700 from 15T07:00:14 for 3525.1 s: nothing_fits"], Silences(rig));
         Assert.Equal(4, rig.Records().Concat(rig.Records("2026-12-15T0800")).Count(r => r.Outcome == AsRunOutcome.Played));
     }

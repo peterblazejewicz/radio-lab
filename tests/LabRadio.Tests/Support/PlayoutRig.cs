@@ -110,7 +110,7 @@ internal sealed class PlayoutRig : IDisposable
             this.Filler,
             this.Silences,
             id => this.IsPreparing(id),
-            new LoggerFactory([this._playoutErrors]).CreateLogger<BlockPlayer>());
+            new LoggerFactory([this._playoutErrors, this.Warnings]).CreateLogger<BlockPlayer>());
         this.Service = new PlayoutService(
             this.Player,
             orders,
@@ -144,7 +144,7 @@ internal sealed class PlayoutRig : IDisposable
     /// <summary>Gets the error lines of the player of the blocks, among them those of the filler.</summary>
     public IReadOnlyList<string> PlayoutErrors => [.. this._playoutErrors.Messages];
 
-    /// <summary>Gets the warning and error lines of the playout loop, of the as-run index, of the recorder of silences and of the PipeWire player.</summary>
+    /// <summary>Gets the warning and error lines of playout, of the as-run index, of the recorder of silences and of the PipeWire player.</summary>
     public ListLoggerProvider Warnings { get; } = new(LogLevel.Warning);
 
     /// <summary>Gets the state root folder (deleted on dispose by the rig that owns it).</summary>

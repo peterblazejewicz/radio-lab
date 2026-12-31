@@ -142,7 +142,7 @@ public sealed class FetchStateStoreTests
         Assert.Equal(json, written);
     }
 
-    /// <summary>A literal M3 host state file without the last request time and outcome reads both as null.</summary>
+    /// <summary>A literal host state file of an earlier build without the last request time and outcome reads both as null.</summary>
     [Fact]
     public async Task ReadAsync_M3HostFile_ReadsLastRequestFieldsAsNullAsync()
     {

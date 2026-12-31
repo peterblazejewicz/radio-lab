@@ -125,7 +125,7 @@ src/LabRadio.Director.Host/
 ├── Continuity/FillChoice.cs, StationPhrases.cs   # new
 ├── Playout/
 │   ├── PlayoutService.cs                   # the loop over the day
-│   ├── BlockPlayer.cs, GapFiller.cs, SilenceRecorder.cs   # new
+│   ├── BlockPlayer.cs, BlockAir.cs, BlockOrders.cs, GapFiller.cs, SilenceRecorder.cs   # new
 │   ├── AsRunIndex.cs                       # new, in the place of AsRunReader.cs
 │   └── removed in Story 4: MuteControl.cs, MuteStore.cs, the sink commands of PwPlayPlayer.cs
 ├── Gate/GateResultIndex.cs                 # new; GateResultLog (changed)

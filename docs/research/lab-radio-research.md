@@ -1,10 +1,10 @@
 # Lab radio: research synthesis
 | | |
 |---|---|
-| Version | 1.7.9 |
+| Version | 1.8.0 |
 | Date | 2026-12-31 |
 | Status | Research synthesis, evidence for the idea document. Milestone numbers in this document are those of the day each finding was made; the current plan is in `lab-radio.md` section 8 |
-| Changelog | 1.7.9 (2026-12-31): terms of LibriVox and of the Internet Archive, which hosts its audio; the stories are allowed (§8.4). 1.7.8 (2026-12-30): the content type and the trace ids of a client, corrected (§10.1). 1.7.7 (2026-12-30): M10 is built; a client that vanishes, measured (§10.1). 1.7.6 (2026-12-30): AG-UI server findings (§10.1). 1.7.5 (2026-12-29): milestone numbers M10–M13. 1.7.4 (2026-12-29): Japan Eats! fails its show check, robots.txt of its audio host (§4.4). 1.7.3 (2026-12-28): the digital terms of The Mainichi read by hand, private use allowed (§8.1); structured output against the model server (§9.11). 1.7.2 (2026-12-28): four more show checks (§4.4), terms of the show sites and of the Japanese feed of The Mainichi (§8.1, §8.3). 1.7.1 (2026-12-28): the first four show checks (§4.4). 1.7.0 (2026-12-27): shows for the content expansion (§4.4), MAF facts for overlapping runs, structured output and evaluation (§9.11). 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
+| Changelog | 1.8.0 (2026-12-31): overlapping runs at the pinned version (§9.11) and the MCP client and tools between two programs (§9.7). 1.7.9 (2026-12-31): terms of LibriVox and of the Internet Archive, which hosts its audio; the stories are allowed (§8.4). 1.7.8 (2026-12-30): the content type and the trace ids of a client, corrected (§10.1). 1.7.7 (2026-12-30): M10 is built; a client that vanishes, measured (§10.1). 1.7.6 (2026-12-30): AG-UI server findings (§10.1). 1.7.5 (2026-12-29): milestone numbers M10–M13. 1.7.4 (2026-12-29): Japan Eats! fails its show check, robots.txt of its audio host (§4.4). 1.7.3 (2026-12-28): the digital terms of The Mainichi read by hand, private use allowed (§8.1); structured output against the model server (§9.11). 1.7.2 (2026-12-28): four more show checks (§4.4), terms of the show sites and of the Japanese feed of The Mainichi (§8.1, §8.3). 1.7.1 (2026-12-28): the first four show checks (§4.4). 1.7.0 (2026-12-27): shows for the content expansion (§4.4), MAF facts for overlapping runs, structured output and evaluation (§9.11). 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
 | Idea | [lab-radio.md](../ideas/lab-radio.md); parked: [after-v1.md](../ideas/after-v1.md) |
 
 This document holds the evidence behind the idea document. It replaces the earlier research reports, their adversarial reviews, and the evidence parts of the earlier Japan-sources idea document. It records findings only. It does not rank the findings and it gives no scores.
@@ -716,6 +716,21 @@ Timing (Inferred): at RTF 0.48–1.27, one minute of bulletin in one call is 30�
 - `Microsoft.Agents.AI.Mcp` (alpha) adds `ListAgentToolsWithTasksAsync(McpTaskOptions?)`, which drives the MCP Tasks extension (SEP-2663, spec 2026-07-28) with `tasks/get` polling and `tasks/cancel` (`McpClientTaskExtensions.cs:39`), and an MCP skills source (`UseMcpSkills`, `Skills/AgentSkillsProviderBuilderMcpExtensions.cs:67`).
 - "MCP for deterministic capabilities, A2A for agents" is the project's own split. It is consistent with Learn: MCP suits "control of the reasoning" by one orchestrator; A2A suits agents that "are or must be opaque to each other". Learn maps A2A `input-required` to MCP elicitation.
 
+**Client and tools between two programs** (M11, `ModelContextProtocol` 2.4.0: `.AspNetCore` with stateless Streamable HTTP in the server, `McpClient` of `.Core` in the client; 2026-12-30). Measured on the workstation (Internal lab measurement), unless marked:
+
+| Question | Result |
+|---|---|
+| Cost of a poll every 500 ms, both programs warm | in 60 s 172 ms of processor time in the client and 234 ms in the server; without calls 94 and 62 ms |
+| Time of one call | median 0.5 ms, highest 2.9 ms in 1,000 |
+| Restart of the server | calls fail with `HttpRequestException` while it is down; the same client then works again at once. A first connection to a server that is down fails, so the client tries again |
+| A call that hangs | the token of the caller ends it, and the client stays usable, also after 100 of them. `HttpClient.Timeout` does not end a reply whose body never comes, so each call needs a token |
+| A level of -1 or 101 with `[Range(0, 100)]` on the parameter | accepted: the package only publishes the range, so the tool checks it in code. A value of a wrong type gives a general error text of the package, but the text `"50"` counts as 50, so the tool takes the JSON value itself |
+| No token, a wrong one, the token in the URL | 401 for each |
+| New files in the client program | `ModelContextProtocol.Core` and `Microsoft.Extensions.AI.Abstractions` 10.11.0 (MIT) |
+| Pushed changes through `subscriptions/listen` | works, but a listen request ends with the server and must be opened again, so a client also needs the poll |
+
+- Inferred: one long-lived client that polls is enough for one button.
+
 ### 9.8 Scheduling, state, Durable and declarative
 
 - No scheduler, timer, cron or `BackgroundService` exists in MAF .NET `dotnet/src`. The only `IHostedService` is Foundry-specific. `LoopAgent` is a loop, not a timer. Scheduling sits outside MAF (an `IHostedService`/`PeriodicTimer` or a systemd timer, Inferred).
@@ -755,6 +770,21 @@ Timing (Inferred): at RTF 0.48–1.27, one minute of bulletin in one call is 30�
 - **Evaluation.** `LocalEvaluator`, `FunctionEvaluator` and `EvaluateAsync` are stable and need no model and no cloud service.
 - **Open upstream issues to plan for:** `StateManager` is not thread-safe, so parallel branches must not write workflow state (#8627, #10848); an event stream can go silent after a long executor turn (#7694, reported on 1.13.0, not checked on 1.29.0); a failed superstep leaves pending state, so a new run starts from the checkpoint (#9922).
 - **Many runs in one process.** 6,000 disposed three-step runs with checkpoints kept managed memory flat (Run; telemetry, agents and native memory not covered).
+
+**Overlapping runs, measured again** (M11, `Microsoft.Agents.AI.Workflows` 1.29.0, one shared `CheckpointManager` over a file store unless said otherwise, 2026-12-30; Measured, Internal lab measurement):
+
+| Case | Result |
+|---|---|
+| 200 pairs of overlapping runs with one shared manager, 200 with one manager each | 0 wrong outputs, 0 checkpoint files with a foreign id |
+| 2,000 runs, 32 at once, one shared manager | 0 wrong outputs, 0 faults |
+| One of two runs is cancelled, disposed or throws, 6 kinds, 50 pairs each | the other run: 0 wrong outputs, the same checkpoints as alone |
+| Both runs of a pair ended inside an executor by dispose or cancel and resumed at once with a new manager, 2 × 100 pairs, one process | 0 wrong, 0 foreign |
+| Spans, log scopes and ambient values of 200 pairs, each run opened in its own activity | 0 in the wrong trace; with both runs opened inside one activity, 28 wrong |
+| The same session id used twice at once, 50 times | never refused; 50 of 50 folders held the checkpoints of both |
+| A session id with `:`, on Windows | no checkpoint was written |
+| `CheckpointManager.CreateInMemory()`, 5,000 runs, 32 at once | faults and wrong outputs: not safe for runs that overlap |
+
+- Inferred: a run keeps apart from another one, but nothing in MAF guards a session id, so the host keeps the set of running ids; tests of overlapping runs use the file store.
 
 **Implication for the design:** one run per block, started by the host, with the block id as the session id.
 

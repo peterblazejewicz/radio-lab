@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Version | 2.0.2 |
-| Date | 2026-12-30 |
+| Version | 2.0.3 |
+| Date | 2026-12-31 |
 | Status | Source of the personas of `radio-lab`. M10 (agents) ended on 2026-12-30: a period fact changes only with a source, an adaptation only by a dated decision. Decisions are in `lab-radio.md` |
 | Companion | [radio-lab-role-mapping.md](radio-lab-role-mapping.md) |
 | Idea | [lab-radio.md](../ideas/lab-radio.md) |
@@ -264,7 +264,7 @@ The persona is a registry clerk.
 - **Outputs:** the talk for the programme.
 - **Hard boundaries:** the programme "must fit exactly into the agreed time schedule" (period: S p. 17); never edits an episode; takes only shows that passed their check (project).
 - **Failure:** the next episode that fits, else a programme without a talk (project).
-- **Adapted:** chooses a podcast episode by rule: the lasting shows take turns, the dated shows follow in a set order. No link between the talk and the news.
+- **Adapted:** chooses podcast episodes by rule: the lasting shows of a block take turns; a dated show airs only in a news block, in the place of omitted news (decided 2026-12-30). No link between the talk and the news.
 - **Visual context:** a chart of talks, discs in paper sleeves, a stop-watch.
 
 ---
@@ -300,10 +300,10 @@ The persona is a registry clerk.
 | Period element | Reason |
 |---|---|
 | Switch censor | Cut unscripted speech, or a deviation from the script (Br p. 45). Generated speech is checked as text. Nothing checks the speech of a podcast episode before air: only its show is checked, once, and a cut would modify the episode |
-| Greenwich pips | One programme a day needs no time signal; to be reviewed for M11 (non-stop radio) |
+| Greenwich pips | No time signal: a block can start up to 60 seconds early (decided 2026-12-30) |
 | Late copy at the microphone | No live reader; copy that misses the deadline waits for the next programme, from M11 for the next news block |
 | Morning conference | Code selects; no human in the content path |
-| Talkback | Status tools cover it |
+| Talkback | The status route and the newsroom status cover it |
 
 ## 7. Sources
 
@@ -328,6 +328,7 @@ Not verified: yellow tape paper; a separate teleprinter room; the location of th
 
 ## 8. Changelog
 
+- 2.0.3 (2026-12-31): M11 (non-stop radio): no time signal and talkback in section 6; Role 15 adapted to the blocks (decided 2026-12-30). No period fact changed.
 - 2.0.2 (2026-12-30): status: M10 (agents) has ended; a correction now follows the rule in AGENTS.md, "Documents".
 - 2.0.1 (2026-12-30): Roles 10, 11 and 15 corrected to the code: the only output to the speaker, a whole unit is left out, the record is written before an entry plays, only the lasting shows take turns. Role 11: the limit "never on the broadcast line" (project) removed, because its record can stop an entry.
 - 2.0.0 (2026-12-29): the source of the personas, no longer frozen. Adaptation rule; rules marked period or project; Roles 3, 4, 5, 6, 8, 9, 10 and 11 corrected; Roles 12 to 16 added; flow diagram redrawn; Monitoring leaves section 6.

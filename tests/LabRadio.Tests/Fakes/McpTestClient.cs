@@ -45,10 +45,11 @@ internal sealed class McpTestClient : IDisposable
 
     /// <summary>Connects to the audio output agent with its token.</summary>
     /// <param name="host">The agent under test.</param>
+    /// <param name="client">The client that carries the requests, or null for one of the agent.</param>
     /// <returns>The connected client.</returns>
-    public static async Task<McpTestClient> ConnectAsync(AudioOutputTestHost host)
+    public static async Task<McpTestClient> ConnectAsync(AudioOutputTestHost host, HttpClient? client = null)
     {
-        HttpClient http = host.CreateClient(token: null);
+        HttpClient http = client ?? host.CreateClient(token: null);
         HttpClientTransportOptions options = new()
         {
             Endpoint = new Uri(http.BaseAddress!, SpeakerState.Route),
@@ -57,12 +58,12 @@ internal sealed class McpTestClient : IDisposable
             AdditionalHeaders = new Dictionary<string, string>(StringComparer.Ordinal) { ["Authorization"] = ControlTokenAuthenticationHandler.BearerScheme + " " + AudioOutputTestHost.AgentToken },
         };
         HttpClientTransport transport = new(options, http, NullLoggerFactory.Instance, ownsHttpClient: false);
-        McpClient client = await McpClient.CreateAsync(
+        McpClient connected = await McpClient.CreateAsync(
             transport,
             new McpClientOptions { InitializationTimeout = Timeout.InfiniteTimeSpan },
             NullLoggerFactory.Instance,
             TestContext.Current.CancellationToken).ConfigureAwait(false);
-        return new McpTestClient(client, [AudioOutputTestHost.AgentToken, AudioOutputTestHost.SinkName, host.Services.GetRequiredService<IConfiguration>()[AudioOutputSettings.StateFolderKey]!, "localhost"]);
+        return new McpTestClient(connected, [AudioOutputTestHost.AgentToken, AudioOutputTestHost.SinkName, host.Services.GetRequiredService<IConfiguration>()[AudioOutputSettings.StateFolderKey]!, "localhost"]);
     }
 
     /// <summary>Lists the tools of the server.</summary>

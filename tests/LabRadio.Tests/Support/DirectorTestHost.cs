@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Source;
 using LabRadio.ServiceDefaults.Authentication;
@@ -54,6 +55,10 @@ internal sealed class DirectorTestHost : IDisposable
 
     /// <summary>Gets the services of the host.</summary>
     public IServiceProvider Services => this._app.Services;
+
+    /// <summary>Waits for the background read of the pool of sentence pairs at the start of the host, when the host has one.</summary>
+    /// <returns>A task that completes when the read has ended.</returns>
+    public Task PoolWarmUpAsync() => this.Services.GetServices<IHostedService>().OfType<PairPoolWarmUp>().SingleOrDefault()?.ExecuteTask ?? Task.CompletedTask;
 
     /// <summary>Gets or sets the remote address of every request; loopback by default, null for a request with none.</summary>
     public IPAddress? RemoteAddress

@@ -66,12 +66,14 @@ internal sealed class AudioOutputTestHost : IDisposable
     /// <param name="stateFolder">The state folder.</param>
     /// <param name="sink">The sound system.</param>
     /// <param name="time">The clock, or null for the system clock.</param>
+    /// <param name="configure">A change of the builder before it builds, or null.</param>
     /// <returns>The running agent.</returns>
-    public static async Task<AudioOutputTestHost> StartAsync(string stateFolder, ScriptedSink sink, TimeProvider? time = null)
+    public static async Task<AudioOutputTestHost> StartAsync(string stateFolder, ScriptedSink sink, TimeProvider? time = null, Action<WebApplicationBuilder>? configure = null)
     {
         ListLoggerProvider logs = new();
         WebApplicationBuilder builder = CreateBuilder(ValidConfig(stateFolder), logs, sink);
         builder.Services.AddSingleton(time ?? TimeProvider.System);
+        configure?.Invoke(builder);
         WebApplication app = builder.Build();
         app.MapAudioOutput();
         await app.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);

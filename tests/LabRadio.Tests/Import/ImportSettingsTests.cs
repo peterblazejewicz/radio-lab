@@ -219,8 +219,8 @@ public sealed class ImportSettingsTests
     {
         // Arrange
         using ImportRig rig = await ImportRig.StartAsync();
-        using IDisposable denied = DeniedFileCreation.In(rig.StateRoot);
-        Assert.SkipWhen(DeniedFileCreation.CanCreateFileIn(rig.StateRoot), "This account writes despite the removed permission (root).");
+        using IDisposable denied = DeniedAccess.To(rig.StateRoot, DeniedRight.CreateFiles);
+        Assert.SkipWhen(DeniedAccess.CanCreateFileIn(rig.StateRoot), "This account writes despite the removed permission (root).");
 
         // Act
         ImportResult result = await rig.RunAsync();

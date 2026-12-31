@@ -488,7 +488,7 @@ public sealed partial class PreparationRunnerTests
         Task changed = rig.Services.GetRequiredService<BroadcastControl>().Changed;
 
         // Act
-        using (DeniedRead.Of(folder))
+        using (DeniedAccess.To(folder, DeniedRight.Read))
         {
             await Runner(rig).PrepareAsync(block, TestContext.Current.CancellationToken);
         }

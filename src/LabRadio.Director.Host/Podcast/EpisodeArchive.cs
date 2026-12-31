@@ -18,13 +18,13 @@ namespace LabRadio.Director.Host.Podcast;
 /// <summary>
 /// The archive of episode files: it keeps their total size, part files included, within the storage limit, and it alone decides which
 /// file goes. A removed file never comes back, because its enclosure is not requested again, so a file stays while a running order names
-/// it whose programme has not ended, while a block holds its episode, while a repeat of a block that names its episode has not ended, and
-/// while one of its records is of an episode of a configured show that has neither aired nor failed in two scheduled programmes; a dated
-/// show gives up such an episode when it is over the age limit. A file that no record names stays while the store of any show cannot be
-/// read, and while an episode that a block holds was requested and has no file yet, because it can be its own. A running order that cannot
-/// be read, of a programme with no programme-level record, an as-run log that cannot be opened or a folder that cannot be listed stops
-/// every removal and every download. No block chooses an episode during a removal. A running order from two or more UTC days ago counts as
-/// ended and is not read.
+/// it whose programme has not ended, while a block holds its episode and has not ended the entry with it, while a repeat of a block that
+/// names its episode has not ended, and while one of its records is of an episode of a configured show that has neither aired nor failed
+/// in two scheduled programmes; a dated show gives up such an episode when it is over the age limit. A file that no record names stays
+/// while the store of any show cannot be read, and while an episode that a block holds was requested and has no file yet, because it can
+/// be its own. A running order that cannot be read, of a programme with no programme-level record, an as-run log that cannot be opened or
+/// a folder that cannot be listed stops every removal and every download. No block chooses an episode during a removal. A running order
+/// from two or more UTC days ago counts as ended and is not read.
 /// </summary>
 /// <param name="store">The episode store: the records and the files.</param>
 /// <param name="orders">The running orders, which name the files of programmes that have not ended.</param>
@@ -193,10 +193,13 @@ internal sealed class EpisodeArchive(
             return null;
         }
 
+        // Fill that playout has aired does not play again in its block, so its file is free from then on; what a running order names is kept above.
         // A repeat that is on air can have chosen nothing yet, so its end counts and not what it holds.
         HashSet<ChosenEpisode> needed =
         [
-            .. held.Episodes.Select(h => h.Episode),
+            .. held.Episodes
+                .Where(h => !asRun.RecordsOf(h.BlockId).Any(r => r.Event == AsRunEvent.Ended && r.FeedId == h.Episode.FeedId && r.RefIds.Contains(h.Episode.EpisodeId)))
+                .Select(h => h.Episode),
             .. held.Day.Where(b => held.Day.Any(r => r.Block.Repeats == b.Block.Id && r.Block.End > time.GetUtcNow())).SelectMany(b => b.Planned),
         ];
 
