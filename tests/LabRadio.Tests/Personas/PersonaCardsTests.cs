@@ -25,17 +25,17 @@ public sealed class PersonaCardsTests
             (3, PersonaId.NewsWriting, PersonaKind.Llm, "Writer", "write!"),
             (4, PersonaId.Bulletin, PersonaKind.Mechanical, "Director", "build_bulletin,check_text"),
             (5, PersonaId.StoryChoice, PersonaKind.Mechanical, "Director", "choose_stories,last_good_bulletin"),
-            (6, PersonaId.Continuity, PersonaKind.Mechanical, "Director", "build_running_order"),
+            (6, PersonaId.Continuity, PersonaKind.Mechanical, "Director", "build_running_order,fill_gap,pause_broadcast"),
             (7, PersonaId.Pronunciation, PersonaKind.Mechanical, "Speech", "check_phonemes"),
-            (8, PersonaId.Recordings, PersonaKind.Mechanical, "Director", "choose_pairs,download_episode,keep_archive,fill_stock"),
+            (8, PersonaId.Recordings, PersonaKind.Mechanical, "Director", "choose_pairs,download_episode,keep_archive,fill_stock,supply_fill"),
             (9, PersonaId.Voice, PersonaKind.Tool, "Speech", "speak!"),
-            (10, PersonaId.Playout, PersonaKind.Mechanical, "Director", "play_programme"),
+            (10, PersonaId.Playout, PersonaKind.Mechanical, "Director", "play_programme,record_silence"),
             (11, PersonaId.AsRunRecord, PersonaKind.Mechanical, "Director", "record_as_run"),
             (12, PersonaId.JapaneseHeadlines, PersonaKind.Mechanical, "Director", "read_japanese_headlines"),
             (13, PersonaId.Translation, PersonaKind.Llm, "Writer,Translator", "translate!"),
             (14, PersonaId.TranslationCheck, PersonaKind.Mechanical, "Director", "check_translation"),
             (15, PersonaId.PodcastChoice, PersonaKind.Mechanical, "Director", "choose_episode"),
-            (16, PersonaId.Timetable, PersonaKind.Mechanical, "Director", "lay_out_day"),
+            (16, PersonaId.Timetable, PersonaKind.Mechanical, "Director", "lay_out_day,dry_run"),
         ];
 
         // Act
@@ -70,15 +70,54 @@ public sealed class PersonaCardsTests
     [InlineData(PersonaId.StoryChoice)]
     [InlineData(PersonaId.Playout)]
     [InlineData(PersonaId.PodcastChoice)]
+    [InlineData(PersonaId.Continuity)]
+    [InlineData(PersonaId.Recordings)]
     public void Load_CardOfBlockWork_SaysNothingOfAProgramme(PersonaId id)
     {
         // Arrange & Act
         PersonaCard card = Assert.Single(PersonaCards.Load().Cards, c => c.Id == id);
 
         // Assert
-        Assert.All(
-            [card.Responsibility, .. card.Skills.Select(s => s.Description), .. card.Limits.Select(l => l.Text)],
-            text => Assert.DoesNotContain("programme", text, StringComparison.OrdinalIgnoreCase));
+        Assert.All(TextsOf(card), text => Assert.DoesNotContain("programme", text, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>A sentence that the radio has made untrue is no longer on its card.</summary>
+    /// <param name="id">The card.</param>
+    /// <param name="sentence">The sentence, or the untrue part of it.</param>
+    [Theory]
+    [InlineData(PersonaId.Continuity, "Puts the parts of a programme in order")]
+    [InlineData(PersonaId.Continuity, "the podcast episode and the closing line")]
+    [InlineData(PersonaId.Continuity, "Builds no programme without the opening line")]
+    [InlineData(PersonaId.Recordings, "for a programme")]
+    public void Load_CardAfterTheChangeToBlocks_HasNoUntrueSentence(PersonaId id, string sentence)
+    {
+        // Arrange & Act
+        PersonaCard card = Assert.Single(PersonaCards.Load().Cards, c => c.Id == id);
+
+        // Assert
+        Assert.DoesNotContain(TextsOf(card), text => text.Contains(sentence, StringComparison.Ordinal));
+    }
+
+    /// <summary>A card says what the radio does since it has fill, a pause, a stock between the preparations and a dry run.</summary>
+    /// <param name="id">The card.</param>
+    /// <param name="start">The start of the limit.</param>
+    [Theory]
+    [InlineData(PersonaId.Continuity, "Leaves out an opening line that has no recording")]
+    [InlineData(PersonaId.Continuity, "Fills a gap on air from stored recordings only")]
+    [InlineData(PersonaId.Continuity, "In a pause, begins no entry")]
+    [InlineData(PersonaId.Recordings, "Starts no download for the stock while a preparation is due or runs")]
+    [InlineData(PersonaId.Playout, "Starts a block that follows the one before it without a new check")]
+    [InlineData(PersonaId.Playout, "When the room speaker does not answer, tries it again")]
+    [InlineData(PersonaId.Timetable, "The dry run changes no file and sends no request")]
+    public void Load_CardOfNewBehaviour_HasAnEnforcedProjectLimit(PersonaId id, string start)
+    {
+        // Arrange & Act
+        PersonaCard card = Assert.Single(PersonaCards.Load().Cards, c => c.Id == id);
+
+        // Assert
+        PersonaLimit limit = Assert.Single(card.Limits, l => l.Text.StartsWith(start, StringComparison.Ordinal));
+        Assert.Equal(LimitMark.Project, limit.Mark);
+        Assert.True(limit.Enforced);
     }
 
     /// <summary>The filter leaves out what another block holds, and its card says so.</summary>
@@ -398,6 +437,9 @@ public sealed class PersonaCardsTests
         Assert.Empty(cards.Failures);
         Assert.Equal(16, cards.Cards.Count);
     }
+
+    private static string[] TextsOf(PersonaCard card) =>
+        [card.Responsibility, .. card.Skills.Select(s => s.Description), .. card.Limits.Select(l => l.Text)];
 
     private static PersonaCards Broken(string id, Action<JsonObject> change) =>
         PersonaCards.FromFiles(PersonaCards.EmbeddedFiles().Select(f => f.Name == id + ".json" ? (f.Name, Changed(f.Text, change)) : f));

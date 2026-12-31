@@ -126,7 +126,7 @@ public sealed class ProgrammeWorkflowTests
         foreach (string programmeId in new[] { "2026-12-15.1", "2026-12-15.2" })
         {
             // Act
-            WatchedRun watched = await WatchAsync(workflow, ProgrammeRig.Window(programmeId: programmeId), _ => { });
+            WatchedRun watched = await WatchAsync(workflow, WindowWithoutFill(programmeId), _ => { });
 
             // Assert
             Assert.Equal(SegmentKind.News, watched.Deliveries[0].Result.Kind);
@@ -156,7 +156,7 @@ public sealed class ProgrammeWorkflowTests
         await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_pool);
         rig.Model.Script(ModelStep.Reply("The hall opens."));
-        PrepareProgramme start = ProgrammeRig.Window();
+        PrepareProgramme start = WindowWithoutFill();
         start = start with { Block = start.Block with { News = news, Pairs = !news } };
 
         // Act
@@ -300,6 +300,10 @@ public sealed class ProgrammeWorkflowTests
         Assert.NotNull(order);
         Assert.Single(order.Entries, e => e.Kind == EntryKind.Episode);
     }
+
+    /// <summary>The start message of a block that is too short for a piece of fill, so that its running order has the planned units alone.</summary>
+    private static PrepareProgramme WindowWithoutFill(string programmeId = "2026-12-15") =>
+        ProgrammeRig.Window(programmeId: programmeId, hardOutAt: ProgrammeRig.Window().StartAt + TimeSpan.FromSeconds(1));
 
     /// <summary>
     /// Watches one run: each result that <c>RunningOrderExecutor</c> is invoked with and the superstep it is invoked in, and the

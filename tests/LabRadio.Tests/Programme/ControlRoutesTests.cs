@@ -210,6 +210,8 @@ public sealed class ControlRoutesTests
             await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500));
         }
 
+        await rig.Time.AdvanceToTheLastMinuteAsync(PlayoutRig.StartAt.AddMinutes(10));
+
         await Eventually.HoldsAsync(() => rig.Services.GetRequiredService<BroadcastControl>().DevelopmentRun is null);
         string after = await PostAsync(rig, PauseRoute);
         string resumed = await PostAsync(rig, ResumeRoute);
@@ -248,6 +250,8 @@ public sealed class ControlRoutesTests
             {
                 await first.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500));
             }
+
+            await first.Time.AdvanceToTheLastMinuteAsync(PlayoutRig.StartAt.AddMinutes(10));
 
             await Eventually.HoldsAsync(() => first.Services.GetRequiredService<BroadcastControl>().DevelopmentRun is null);
         }

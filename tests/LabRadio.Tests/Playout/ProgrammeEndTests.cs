@@ -81,6 +81,41 @@ public sealed class ProgrammeEndTests
         Assert.True(ended);
     }
 
+    /// <summary>The records of the fill order end no programme: only a programme-level record beside them, or the entries of the running order, do.</summary>
+    /// <param name="withProgrammeLevelRecord">Whether there is a programme-level record.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HasEnded_FillRecords_CountForNothing(bool withProgrammeLevelRecord)
+    {
+        // Arrange
+        AsRunEntry[] fill = [.. EveryEntryPlayed().Select(r => r with { EntryIndex = r.EntryIndex + 100000, Fill = true })];
+        AsRunEntry[] records = withProgrammeLevelRecord
+            ? [.. fill, StationRig.ProgrammeSkip(PlayoutRig.ProgrammeId, PlayoutRig.StartAt, AsRunReason.HardOut, PlayoutRig.StartAt)]
+            : fill;
+
+        // Act
+        bool ended = AsRunIndex.HasEnded(records, s_order);
+
+        // Assert
+        Assert.Equal(withProgrammeLevelRecord, ended);
+    }
+
+    /// <summary>A programme whose running order has ended is over, also when an entry of its fill order has only begun.</summary>
+    [Fact]
+    public void HasEnded_EndedRecordPerEntryAndBegunFill_IsEnded()
+    {
+        // Arrange
+        AsRunEntry[] played = EveryEntryPlayed();
+        AsRunEntry[] records = [.. played, played[1] with { EntryIndex = 100000, Event = AsRunEvent.Started, Outcome = null, Fill = true }];
+
+        // Act
+        bool ended = AsRunIndex.HasEnded(records, s_order);
+
+        // Assert
+        Assert.True(ended);
+    }
+
     /// <summary>Without a readable running order the entries are not known, so a record for every index does not end the programme.</summary>
     [Fact]
     public void HasEnded_NoRunningOrderAndARecordForEveryIndex_IsNotEnded()

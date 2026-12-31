@@ -128,10 +128,10 @@ public sealed class PairsFailureCaseTests
 
     /// <summary>
     /// Budget before the choice: a pairs budget that ends while the pairs executor is still reading its programme window gives pairs
-    /// <c>omitted</c>, <c>budget_exhausted</c>; a running order built with a news result airs the news and no pair.
+    /// <c>omitted</c>, <c>budget_exhausted</c>; a running order built with a news result airs the news, then the free pairs as fill.
     /// </summary>
     [Fact]
-    public async Task RunAsync_PairsBudgetEndsBeforeTheChoice_AirsNewsWithoutPairsAsync()
+    public async Task RunAsync_PairsBudgetEndsBeforeTheChoice_AirsThePairsAsFillAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(values => values[ProgrammeSettings.PairsBudgetKey] = "00:00:31");
@@ -150,7 +150,9 @@ public sealed class PairsFailureCaseTests
         Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.BudgetExhausted), (pairs.Status, pairs.Reason));
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
         RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
-        Assert.Equal([EntryKind.Ident, EntryKind.NewsItem, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
+        EntryKind[] pairKinds = [.. Enumerable.Repeat(new[] { EntryKind.PairJapanese, EntryKind.PairEnglish }, 5).SelectMany(k => k)];
+        Assert.Equal([EntryKind.Ident, EntryKind.NewsItem, EntryKind.Link, .. pairKinds, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
+        Assert.All(order.Entries, e => Assert.Equal(e.Unit == 2, e.Fill));
     }
 
     /// <summary>The outcome is written; the pairs executor emitted one omitted result; the order holds the news and no pair entry.</summary>

@@ -90,8 +90,8 @@ internal sealed class DisplayStateBuilder(
     }
 
     /// <summary>
-    /// The next scheduled start in local time: that of the first block that has not passed and has no as-run record; null when nothing is
-    /// scheduled.
+    /// The next scheduled start in local time: that of the first block that has not passed and has no as-run record but those of silences, which
+    /// can come before the block begins; null when nothing is scheduled.
     /// </summary>
     private DateTime? NextStart() =>
         timetable.BlocksFrom(time.GetUtcNow()).FirstOrDefault(b => !index.HasRecord(b.Id)) is { } next ? clock.LocalTime(next.PlannedStart) : null;

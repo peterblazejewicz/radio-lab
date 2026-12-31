@@ -86,6 +86,7 @@ internal sealed class NewsroomRig : IDisposable
             values =>
             {
                 DirectorTestHost.AddDayBlock(values);
+                values[ProgrammeSettings.OnAirEndKey] = "08:00";
                 DirectorTestHost.AddShow(values, FeedRig.Podcast, s_show);
                 foreach (int feed in new[] { FeedRig.Mainichi, FeedRig.Nippon, FeedRig.Podcast + 1 })
                 {
@@ -162,9 +163,12 @@ internal sealed class NewsroomRig : IDisposable
             this.Programme.Time.Advance(pause);
         }
 
+        await this.Programme.Time.AdvanceToTheLastMinuteAsync(order.HardOutAt).ConfigureAwait(false);
+
         // Playout has no block any more after the last record and the end of its own work.
         BlockPlayer player = this.Programme.Services.GetRequiredService<BlockPlayer>();
-        await Eventually.HoldsAsync(() => player.Current is null).ConfigureAwait(false);
+        AsRunIndex records = this.Programme.Services.GetRequiredService<AsRunIndex>();
+        await Eventually.HoldsAsync(() => records.HasEnded(order.ProgrammeId, order) && player.Current is null).ConfigureAwait(false);
         return order;
     }
 

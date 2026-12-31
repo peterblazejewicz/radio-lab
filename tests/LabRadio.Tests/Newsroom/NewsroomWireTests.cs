@@ -70,7 +70,7 @@ public sealed class NewsroomWireTests
     public async Task Stream_PersonaChanges_GivesTheStatesOfAllPersonasAgainAsync()
     {
         // Arrange
-        using DirectorTestHost host = await LanPageRig.StartAsync(new FakeTimeProvider(new DateTimeOffset(2026, 12, 29, 5, 20, 0, TimeSpan.Zero)));
+        using DirectorTestHost host = await LanPageRig.StartAsync(new FakeTimeProvider(new DateTimeOffset(2026, 12, 15, 5, 20, 0, TimeSpan.Zero)));
         using NewsroomStream stream = await NewsroomStream.OpenAsync(host);
         await stream.NextAsync();
         await stream.NextAsync();
@@ -83,8 +83,8 @@ public sealed class NewsroomWireTests
 
         // Assert
         const string Waits = """{"id":"feed_intake","name":"Tape machines and messengers","state":"waiting","started_at":null,"count":0}""";
-        const string Works = """{"id":"feed_intake","name":"Tape machines and messengers","state":"working","started_at":"2026-12-29T05:20:00+00:00","count":0}""";
-        const string HasRead = """{"id":"feed_intake","name":"Tape machines and messengers","state":"working","started_at":"2026-12-29T05:20:00+00:00","count":42}""";
+        const string Works = """{"id":"feed_intake","name":"Tape machines and messengers","state":"working","started_at":"2026-12-15T05:20:00+00:00","count":0}""";
+        const string HasRead = """{"id":"feed_intake","name":"Tape machines and messengers","state":"working","started_at":"2026-12-15T05:20:00+00:00","count":42}""";
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(AllWaiting.Replace(Waits, Works, StringComparison.Ordinal)), begun), begun.ToJsonString());
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(AllWaiting.Replace(Waits, HasRead, StringComparison.Ordinal)), counted), counted.ToJsonString());
     }

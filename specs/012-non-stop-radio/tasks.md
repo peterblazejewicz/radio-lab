@@ -168,45 +168,45 @@ Stories are not there yet: `FillChoice` knows episodes and pairs until Phase 8.
 
 ### Step 1: phrases and choice of the fill
 
-- [ ] T053 [P] [US2] New `Tests/Continuity/StationPhrasesTests.cs`: all fixed phrases are made in the background, at start-up and when one is missing; a link is given only when its file is there; asking for one never calls the speech host (FR-021)
-- [ ] T054 [P] [US2] New `Tests/Continuity/FillChoiceTests.cs`, from data-model.md "Fill": SC-010 (1), (2), (3), (5), (9) and (11), the choice of (6), and SC-003 (10) with fill. Beside them: a held episode; one that failed in two runs; the time that the sign-off keeps free; what may play before the ident (FR-005, FR-020, FR-021)
-- [ ] T055 [US2] New `Director/Continuity/StationPhrases.cs`; `Director/Programme/StateCleanup.cs` takes its list. T053 passes (FR-013, FR-021)
-- [ ] T056 [US2] New `Director/Continuity/FillChoice.cs`, without input and output but for the check of the file, so that the dry run can use it. T054 passes (FR-005, FR-020)
+- [X] T053 [P] [US2] New `Tests/Continuity/StationPhrasesTests.cs`: all fixed phrases are made in the background, at start-up and when one is missing; a link is given only when its file is there; asking for one never calls the speech host (FR-021)
+- [X] T054 [P] [US2] New `Tests/Continuity/FillChoiceTests.cs`, from data-model.md "Fill": SC-010 (1), (2), (3), (5), (9) and (11), the choice of (6), and SC-003 (10) with fill. Beside them: a held episode; one that failed in two runs; the time that the sign-off keeps free; what may play before the ident (FR-005, FR-020, FR-021)
+- [X] T055 [US2] New `Director/Continuity/StationPhrases.cs`; `Director/Programme/StateCleanup.cs` takes its list. T053 passes (FR-013, FR-021)
+- [X] T056 [US2] New `Director/Continuity/FillChoice.cs`, without input and output but for the check of the file, so that the dry run can use it. T054 passes (FR-005, FR-020)
 
 ### Step 2: planned fill
 
-- [ ] T057 [US2] `Tests/Workflow/RunningOrderExecutorTests.cs` and `Tests/Playout/UnitFitTests.cs`: fill until no piece fits; its entries have the mark `fill`; the last block keeps the sign-off free; a block whose parts are all left out has a running order of ident and fill, and none, `content_omitted`, when no piece of fill is there either; without an ident a running order that lacks that entry; the free pairs of `Tests/Programme/PairsFailureCaseTests.cs`; planning by play limit, then by real length (research.md R9) (FR-002, FR-018, FR-019, FR-021)
-- [ ] T058 [US2] `Director/Workflow/RunningOrderExecutor.cs` and `Director/Playout/UnitFit.cs`. T057 passes, with the cases of `FailureCaseTests`, `BranchFaultTests`, `NewsRoutingTests` and `PairsFailureCaseTests` that now end with fill (FR-019)
+- [X] T057 [US2] `Tests/Workflow/RunningOrderExecutorTests.cs` and `Tests/Playout/UnitFitTests.cs`: fill until no piece fits; its entries have the mark `fill`; the last block keeps the sign-off free; a block whose parts are all left out has a running order of ident and fill, and none, `content_omitted`, when no piece of fill is there either; without an ident a running order that lacks that entry; the free pairs of `Tests/Programme/PairsFailureCaseTests.cs`; planning by play limit, then by real length (research.md R9) (FR-002, FR-018, FR-019, FR-021)
+- [X] T058 [US2] `Director/Workflow/RunningOrderExecutor.cs` and `Director/Playout/UnitFit.cs`. T057 passes, with the cases of `FailureCaseTests`, `BranchFaultTests`, `NewsRoutingTests` and `PairsFailureCaseTests` that now end with fill (FR-019)
 
 ### Step 3: playout without a gap
 
-- [ ] T059 [P] [US2] New `Tests/Playout/GapFillerTests.cs`: SC-010 (6), (7) and (8); after a skipped or failed entry; a failed block; a late block that starts after one piece; after a restart; after a resume (FR-054). In `Tests/Workflow/RunningOrderStoreTests.cs` the fill order: indexes from 100,000, one unit at a time, read again after a restart, never listed as a block (`RunningOrderStore.ProgrammeIds`) (FR-019 to FR-021, FR-054)
-- [ ] T060 [US2] Change of block in `Tests/Playout/PlayoutServiceTests.cs` and `HardOutTests.cs`: no lead-in and no probe unless an entry failed just before; at most 60 s early and never earlier; the ident opens each block, one with only fill and a late one again; a block with nothing to play has no ident, the last one ident and sign-off; the sign-off once, at most 60 s before the end, also after a failed last block, with the cases of `PairsPlayoutTests.cs`, `PodcastPlayoutTests.cs`, `M1RunningOrderTests.cs` and `M2RunningOrderTests.cs` (FR-017, FR-018)
-- [ ] T061 [US2] Missing ident in `Tests/Playout/PlayoutServiceTests.cs`: SC-010 (10) and (14); an ident that the running order lacks airs from the fill order once its file is there, and the news follows; what it kept off the air has the reason `ident_unavailable` (FR-018, FR-021)
-- [ ] T062 [P] [US2] The sink in `Tests/Playout/CrashRestartTests.cs`, `StartedRecordTests.cs`, `PodcastPlayoutTests.cs` and `PlayoutCueTests.cs`: the probe goes on to the end of the window whatever still fits; when the sink is back, units that fit, then fill, and the next block on time (FR-023)
-- [ ] T063 [P] [US2] New `Tests/Playout/SilenceRecorderTests.cs`: 10 s give no record and more than 10 s give one; one silence over several blocks is one record; one for each reason of contracts/records.md; a pause, and a director that was off, give one for each broadcast day, inside its window; an empty timetable gives none, and the wait before the first entry of a development run none of its own; a crash in a long episode starts it at the last touch of `playout/on-air`; the end of the window (FR-022)
-- [ ] T064 [US2] New `Director/Playout/GapFiller.cs`; the fill order in `Director/Workflow/RunningOrderStore.cs` and `Director/Storage/StateRootPaths.cs`: data-model.md "Records that change", `RunningOrder.programme_id` and `RunningOrderEntry.fill`. T059 passes (FR-019 to FR-021)
-- [ ] T065 [US2] `Director/Playout/BlockPlayer.cs`, `PlayoutService.cs` and `AsRunLog.cs` (a block-level record beside records of fill). T060 to T062 pass (FR-017, FR-018, FR-021, FR-023, FR-053)
-- [ ] T066 [US2] New `Director/Playout/SilenceRecorder.cs` and the touch of `playout/on-air` every 10 s: `AsRunEntry.seconds` of data-model.md "Records that change". T063 passes (FR-022). Before the first silence record is written: `PlayoutService.cs`, `AsRunLog.cs`, `Display/DisplayStateBuilder.cs` and `Station/CurrentProgramme.cs` take any record of a block as "has aired or ended", and `Podcast/EpisodeStock.cs` takes the time of the latest record as the end; a silence must count for neither, each with a test
+- [X] T059 [P] [US2] New `Tests/Playout/GapFillerTests.cs`: SC-010 (6), (7) and (8); after a skipped or failed entry; a failed block; a late block that starts after one piece; after a restart; after a resume (FR-054). In `Tests/Workflow/RunningOrderStoreTests.cs` the fill order: indexes from 100,000, one unit at a time, read again after a restart, never listed as a block (`RunningOrderStore.ProgrammeIds`) (FR-019 to FR-021, FR-054)
+- [X] T060 [US2] Change of block in `Tests/Playout/PlayoutServiceTests.cs` and `HardOutTests.cs`: no lead-in and no probe unless an entry failed just before; at most 60 s early and never earlier; the ident opens each block, one with only fill and a late one again; a block with nothing to play has no ident, the last one ident and sign-off; the sign-off once, at most 60 s before the end, also after a failed last block, with the cases of `PairsPlayoutTests.cs`, `PodcastPlayoutTests.cs`, `M1RunningOrderTests.cs` and `M2RunningOrderTests.cs` (FR-017, FR-018)
+- [X] T061 [US2] Missing ident in `Tests/Playout/PlayoutServiceTests.cs`: SC-010 (10) and (14); an ident that the running order lacks airs from the fill order once its file is there, and the news follows; what it kept off the air has the reason `ident_unavailable` (FR-018, FR-021)
+- [X] T062 [P] [US2] The sink in `Tests/Playout/CrashRestartTests.cs`, `StartedRecordTests.cs`, `PodcastPlayoutTests.cs` and `PlayoutCueTests.cs`: the probe goes on to the end of the window whatever still fits; when the sink is back, units that fit, then fill, and the next block on time (FR-023)
+- [X] T063 [P] [US2] New `Tests/Playout/SilenceRecorderTests.cs`: 10 s give no record and more than 10 s give one; one silence over several blocks is one record; one for each reason of contracts/records.md; a pause, and a director that was off, give one for each broadcast day, inside its window; an empty timetable gives none, and the wait before the first entry of a development run none of its own; a crash in a long episode starts it at the last touch of `playout/on-air`; the end of the window (FR-022)
+- [X] T064 [US2] New `Director/Playout/GapFiller.cs`; the fill order in `Director/Workflow/RunningOrderStore.cs` and `Director/Storage/StateRootPaths.cs`: data-model.md "Records that change", `RunningOrder.programme_id` and `RunningOrderEntry.fill`. T059 passes (FR-019 to FR-021)
+- [X] T065 [US2] `Director/Playout/BlockPlayer.cs`, `PlayoutService.cs` and `AsRunLog.cs` (a block-level record beside records of fill). T060 to T062 pass (FR-017, FR-018, FR-021, FR-023, FR-053)
+- [X] T066 [US2] New `Director/Playout/SilenceRecorder.cs` and the touch of `playout/on-air` every 10 s: `AsRunEntry.seconds` of data-model.md "Records that change". T063 passes (FR-022). Before the first silence record is written: `PlayoutService.cs`, `AsRunLog.cs`, `Display/DisplayStateBuilder.cs` and `Station/CurrentProgramme.cs` take any record of a block as "has aired or ended", and `Podcast/EpisodeStock.cs` takes the time of the latest record as the end; a silence must count for neither, each with a test
 
 ### Step 4: stock in the broadcast
 
-- [ ] T067 [P] [US2] SC-012 (1) to (5) and (7) in `Tests/Podcast/EpisodeStockTests.cs`; no stock with an empty timetable or after a pause; downloads counted for each UTC day, those of the preparations included. 60 downloads a day are valid and 61 are not, in `Tests/Startup/ArchiveSettingsTests.cs` (FR-025, FR-054)
-- [ ] T068 [US2] `Director/Podcast/EpisodeStock.cs` and `Director/Configuration/ArchiveSettings.cs` (research.md R13). T067 passes (FR-025)
+- [X] T067 [P] [US2] SC-012 (1) to (5) and (7) in `Tests/Podcast/EpisodeStockTests.cs`; no stock with an empty timetable or after a pause; downloads counted for each UTC day, those of the preparations included. 60 downloads a day are valid and 61 are not, in `Tests/Startup/ArchiveSettingsTests.cs` (FR-025, FR-054)
+- [X] T068 [US2] `Director/Podcast/EpisodeStock.cs` and `Director/Configuration/ArchiveSettings.cs` (research.md R13). T067 passes (FR-025)
 
 ### Step 5: dry run
 
-- [ ] T069 [P] [US2] New `Tests/Programme/DryRunTests.cs`: the report of data-model.md "Dry run report" for a hand-written state root; SC-001, 0 requests and 0 changed files, write times included; exit codes 0 and 78. Beside them: a damaged episode store, an episode that states no length, the two parts of the gate just met and just missed (FR-027)
-- [ ] T070 [US2] New `Director/Programme/DryRun.cs`, started by `--dry-run` in `Director/Program.cs`: no hosted service, no HTTP client, no write check (research.md R14). T069 passes (FR-027)
+- [X] T069 [P] [US2] New `Tests/Programme/DryRunTests.cs`: the report of data-model.md "Dry run report" for a hand-written state root; SC-001, 0 requests and 0 changed files, write times included; exit codes 0 and 78. Beside them: a damaged episode store, an episode that states no length, the two parts of the gate just met and just missed (FR-027)
+- [X] T070 [US2] New `Director/Programme/DryRun.cs`, started by `--dry-run` in `Director/Program.cs`: no hosted service, no HTTP client, no write check (research.md R14). T069 passes (FR-027)
 
 ### Step 6: whole windows and faults
 
-- [ ] T071 [US2] SC-008, 3 of 3 windows, in a new `Tests/EndToEnd/BroadcastDayTests.cs`: gaps, starts, ident, sign-off and requests; the two counts of repeated news follow in T090. SC-011: complete reads of each log, 3 of 3 (FR-017, FR-018, FR-022, FR-024)
-- [ ] T072 [US2] SC-009, 10 of 10 faults, in a new `Tests/EndToEnd/BroadcastFaultTests.cs`, (9) without the NHK part until T090. Beside them: a damaged running order in the state root, whose block is filled (FR-012, FR-019, FR-022, FR-023)
-- [ ] T073 [US2] Cards against the code: `Cards/continuity.json` (fill, recovery, pause; its limit on a missing opening line is untrue now), `recordings.json` (supply of fill, stock), `playout.json`; new skills with their tests. `deploy/labradio.env.example`: limits of margin and stock (FR-047, FR-052)
-- [ ] T074 [US2] Delivery gate of User Story 2 with `scripts/verify.sh` (as T012)
-- [ ] T075 [US2] Review gate of User Story 2, findings in `specs/012-non-stop-radio/tasks.md` (as T013)
-- [ ] T076 [US2] Commit of User Story 2 with a complete `THIRD-PARTY-NOTICES.md` (as T014)
+- [X] T071 [US2] SC-008, 3 of 3 windows, in a new `Tests/EndToEnd/BroadcastDayTests.cs`: gaps, starts, ident, sign-off and requests; the two counts of repeated news follow in T090. SC-011: complete reads of each log, 3 of 3 (FR-017, FR-018, FR-022, FR-024)
+- [X] T072 [US2] SC-009, 10 of 10 faults, in a new `Tests/EndToEnd/BroadcastFaultTests.cs`, (9) without the NHK part until T090. Beside them: a damaged running order in the state root, whose block is filled (FR-012, FR-019, FR-022, FR-023)
+- [X] T073 [US2] Cards against the code: `Cards/continuity.json` (fill, recovery, pause; its limit on a missing opening line is untrue now), `recordings.json` (supply of fill, stock), `playout.json`; new skills with their tests. `deploy/labradio.env.example`: limits of margin and stock (FR-047, FR-052)
+- [X] T074 [US2] Delivery gate of User Story 2 with `scripts/verify.sh` (as T012)
+- [X] T075 [US2] Review gate of User Story 2, findings in `specs/012-non-stop-radio/tasks.md` (as T013)
+- [X] T076 [US2] Commit of User Story 2 with a complete `THIRD-PARTY-NOTICES.md` (as T014)
 
 **Checkpoint**: a useful stop; Stories 1 and 2 give a non-stop broadcast.
 
@@ -298,6 +298,7 @@ One commit at the end. The old mute goes only in Step 7, so no state of the bran
 - [ ] T111 [US4] What director and agent both need moves to `Shared/Configuration/` and stays declared once: the DST rule of `Director/Programme/ProgrammeClock.cs`, the reading of a time zone, the check of a node name of `DirectorSettings.cs`, the least length of a token. The tests of the director stay green (FR-040, FR-041)
 - [ ] T112 [US4] `AudioOutput/`: settings, token scheme, program and the four tools over stateless HTTP (research.md R17, R18). T109 passes for the agent; T108 waits for the sink commands of T113 (FR-038, FR-041, FR-050)
 - [ ] T113 [US4] `AudioOutput/`: sink commands with one limit for a whole call, the look every 2 s, the state file and the set time: data-model.md "Speaker state": `Speaker state.level`, `Speaker state.muted`, `Speaker state.connected`, `State file.muted_at`, `State file.level`; new `Contracts/SpeakerState.cs`. T108 and T110 pass (FR-038 to FR-040)
+- [ ] T157 [US4] A missing or invalid setting ends director, writer and speech host with exit code 78 and one line that names the key, as contracts/configuration.md says; today the web server reads the checked settings while the host is built, and each of the three ends with an unhandled exception. Tests with the real server, one for each host; `src/LabRadio.ServiceDefaults/Configuration/HostSettingsExtensions.cs` and `Director/DirectorApp.cs` (found while T112 was built)
 
 ### Step 6: display as its client
 
@@ -339,7 +340,7 @@ Starts after T123, T079 and the review of the commits so far, with a build from 
 T128 decides: when the terms forbid the use, T131 to T137 and T141 are closed as not applicable with the reason; T129 and T130 stay.
 SC-010 then counts 11 cases, and SC-007 (5) the pair clips.
 
-- [ ] T128 (stop) [US5] The terms of the audio host read by hand, before any request to it: date, clauses and decision in `docs/research/lab-radio-research.md`. SC-021, terms: 1 of 1 (FR-044)
+- [X] T128 (stop) [US5] The terms of the audio host read by hand, before any request to it: date, clauses and decision in `docs/research/lab-radio-research.md`. SC-021, terms: 1 of 1 (FR-044)
 
 ### Tests first
 
@@ -353,7 +354,7 @@ SC-010 then counts 11 cases, and SC-007 (5) the pair clips.
 - [ ] T133 [US5] `src/LabRadio.Pairs.Import/`: the command `stories` in `Program.cs` and a new `StoryImport.cs`; the limit of `Audio/FfmpegLoudness.cs` as a parameter; hosts from the list in `Fetch/`; `Configuration/ImportSettings.cs`. T131 passes (FR-045)
 - [ ] T134 [US5] New `Contracts/StoryRecord.cs` and `Director/Stories/StoryStore.cs`: data-model.md "Story": `Story.id`, `Story.title`, `Story.title_en`, `Story.audio_key`, `Story.seconds`, `Story.source`, `Story.credit`, `Story.licence` (FR-045)
 - [ ] T135 [US5] Stories in `Director/Continuity/FillChoice.cs` and `StationPhrases.cs`, in `Director/Playout/`, `LanPage/PageRenderer.cs` and `Display/DisplayStateBuilder.cs`, in the dry run and in the clean-up, which never removes them. T132 passes (FR-013, FR-020, FR-046). In playout a story is content (kind, fit, folder of its audio); its gain is set where the entry is made (`Director/Workflow/RunningOrderExecutor.cs`)
-- [ ] T136 [US5] quickstart.md §9, step 2, on the workstation, after T128 and T133: the story list and the import run, raw output in the state root. SC-021: every stored story has all fields, 0 exceptions (FR-045)
+- [ ] T136 [US5] quickstart.md §9, step 2, on the workstation, after T128 and T133: the story list and the import run, raw output in the state root. SC-021: every stored story has all fields, 0 exceptions (FR-045) Before the first request: the live terms page read in a browser, and the declared release of each of the two items (review of Phase 3)
 - [ ] T137 [US5] `Cards/recordings.json` with the stories and its skill test; the row of the stories in `THIRD-PARTY-NOTICES.md`; the two keys in `deploy/labradio.env.example`; 0 story files are tracked (FR-047, FR-051, FR-052)
 - [ ] T138 [US5] Delivery gate of User Story 5 with `scripts/verify.sh` (as T012)
 - [ ] T139 [US5] Review gate of User Story 5, findings in `specs/012-non-stop-radio/tasks.md` (as T013)
@@ -368,6 +369,9 @@ Content of each document: plan.md "Documents to change". SC-025 counts the 9 doc
 reaches.
 
 - [ ] T142 Milestone ids leave the comments of `src/` and `tests/`: first the pattern in `Tests/Conventions/CommentReferenceScanTests.cs`, with planted text, then the sweep; no behaviour changes (spec.md "Carried topics", `milestone-ids-in-comments`)
+- [ ] T158 The archive is nearly full and the fill of the block on air plays the aired episode that the archive would remove first: its file is protected until that block ends, so the next preparation finds no room and gives up its downloads (`Programme/Reservations.cs`, `Podcast/EpisodeArchive.cs`, `Workflow/PodcastCandidateExecutor.cs`, `Continuity/FillChoice.cs`). A red test first, then the smallest change; the listener hears a stored episode in place of a new one, no silence (FR-013, FR-020; found while the unstable tests of Phase 3 were repaired)
+- [ ] T159 One copy of the rules for the choice of an episode: the stock moves to the overload of `Podcast/EpisodeChoice.cs` that takes a block, and the overloads of `Choose` and `Fits` that take a `PrepareProgramme` go with their tests; no behaviour changes (review of Phase 3)
+- [ ] T160 `Playout/BlockPlayer.cs` in three files: `BlockAir` and `BlockOrders` get files of their own, after the merges of Stories 3 to 5; no behaviour changes (review of Phase 3)
 - [ ] T143 SC-022 by quickstart.md §10, step 1: a reviewer with fresh context compares the 16 cards with the grounding and the code, 0 false limits; `Tests/Conventions/PeriodNameScanTests.cs` finds 0 period names outside the card files (FR-047, FR-048)
 - [ ] T144 [P] `docs/ideas/lab-radio.md`: the sections of plan.md that T002 left; version and changelog. 1 of 9 (FR-052)
 - [ ] T145 [P] `docs/grounding/radio-lab-role-mapping.md` (with the held items at the Copytaster) and `docs/grounding/1940s-radio-newsroom.md` §6. 3 of 9 (FR-048, FR-052)
@@ -427,11 +431,13 @@ Searched in `src/` on 2026-12-30. A value that a task needs and that is not here
 | `ArchiveSettingsTests`; `FeedListSettingsTests` | T067; T016 |
 | `ProgrammeClockTests`; `PreparationSchedulerTests`; `PreparationRunnerTests`; `PodcastFetchScheduleTests` | T036; T031; T032; T036, T083 |
 | `ProgrammeGateTests` | T038 |
-| `DevelopmentTriggerTests`; `ResumeTests`; `KillAndResumeTests` | T038 (no gate), T042; T032, T035, T037 (a later start), T042; T037 |
+| `DevelopmentTriggerTests`; `ResumeTests`; `KillAndResumeTests` | T038 (no gate), T042; T032, T035, T037 (a later start), T042, T057 (planned pairs only); T037, T057 (repeat as fill) |
 | `PlayoutServiceTests`; `PlayoutRestartTests`; `StartUpScanTests`; `HardOutTests`; `CrashRestartTests` | T034, T060, T061; T034; T010, T034; T060; T062 |
 | `PairsPlayoutTests`, `M1RunningOrderTests`, `M2RunningOrderTests`; `PodcastPlayoutTests`; `PlayoutCueTests`, `StartedRecordTests` | T060; T060, T062; T062 |
 | `FailureCaseTests`, `BranchFaultTests`; `NewsRoutingTests`; `LastGoodBulletinTests`; `RunningOrderExecutorTests`; `PodcastCandidateExecutorTests` | T058; T058, T081; T081; T025, T057, T082; T023, T082 |
 | `PairsFailureCaseTests`; `ProgrammeWorkflowTests`; `ReplayPreparationTests` | T057, T058; T024; T024, T030, T080 |
+| `PlayoutReportTests` (a failed entry, an ident not played, an unreadable running order), `PersonaStatesTests` (the last record), `MuteTests` (two blocks), `BroadcastControlTests` (the next block), `DevelopmentTriggerTests` (three blocks) | T060, T061, T065 |
+| `CrashRestartTests`, `KillAndResumeTests`, `StartUpScanTests`, `PlayoutRestartTests`, `PlayoutServiceTests`, `BroadcastControlTests`, `PreparationRunnerTests`, `PreparationSchedulerTests`, `AsRunJoinTests`, `PlayoutReportTests`, `PersonaStatesTests`, `RecordingReportTests`, `NewsroomWireTests`, `PageScriptTests`, `HistoryTests` (silence records) | T066 |
 | `PreparationCounterTests` | T032 |
 | `EpisodeChoiceTests`; `EpisodeStockTests`; `EpisodeArchiveTests` | T022; T040 (no gate), T067; T023 |
 | `HostFetchFeedTests`, `CompatibilityTests` | T083 |
@@ -439,8 +445,10 @@ Searched in `src/` on 2026-12-30. A value that a task needs and that is not here
 | `MuteTests`, `MuteAiredTests`, `MuteRestartTests`, `MutePlayoutRulesTests`, `MuteStateTests`, `PageMuteTests` | T035 (end of the mute), T117 (removed) |
 | `MuteToolTests`, `DefaultSinkTests`, `DisplayMuteTests`, `PwPlayPlayerTests` | T117; their rules for the sink: T108, T110 |
 | `MuteToolTests`, `DisplayMuteTests`, `DisplayStateTests`, `NextStartTests`, `DisplayLeakTests` (a mute of the day) | T035 |
-| `NextStartTests`, `PageStateTests`, `PlayoutReportTests` (slot, gate) | T036, T038 |
-| `PlayoutCueTests` (a block that fails) | T038 |
+| `NextStartTests`, `PageStateTests`, `PlayoutReportTests` (slot, gate); `PlayoutReportTests` (no ident) | T036, T038; T057 |
+| `MuteRestartTests`, `DisplayStateTests`, `DisplayIsolationTests`, `StatusContractTests`, `SpeechReportTests` (set-up), `PlayoutReportTests` (end after the hard out) | T060, T065, T066 |
+| `PlayoutCueTests` (a block that fails) | T038, T065 |
+| `PlayoutServiceTests` (a block that fails), `PlayoutReportTests` and `StartedRecordTests` (a record that cannot be written), `DevelopmentTriggerTests` (starts of three blocks) | T060, T065 |
 | `PlayoutServiceTests`, `FirstBulletinEndToEndTests`, `EpisodeStockTests` (a development run) | T042, T044 |
 | `HistoryTests`, `HistoryErrorTests`, `McpToolListTests`, `McpTrustTests` | T117; for the agent: T108, T109 |
 | The five `Status…Tests`, `ToolReplyLeakTests`; `ShowSurfacesTests` | T036 (names of the blocks), T105; T036, T097, T105 |

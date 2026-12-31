@@ -57,13 +57,15 @@ public sealed class FirstBulletinEndToEndTests
         using HttpResponseMessage response = await host.PostAsync("/control/prepare");
 
         // The clock stands still while the feed is read and the programme is prepared, so no timeout of that work can expire
-        // because the clock ran ahead of slow I/O; it moves only for playout: by each entry gap once playout waits on it.
+        // because the clock ran ahead of slow I/O; it moves only for playout: by each entry gap once playout waits on it, then to the sign-off.
         await Eventually.HoldsAsync(() => orders.ProgrammeIds().Contains("2026-12-15.1"));
         RunningOrder written = (await orders.ReadAsync("2026-12-15.1", TestContext.Current.CancellationToken))!;
         foreach (RunningOrderEntry entry in written.Entries.Where(e => e.GapAfter > 0))
         {
             await time.AdvanceTimerAsync(TimeSpan.FromSeconds(entry.GapAfter));
         }
+
+        await time.AdvanceToTheLastMinuteAsync(written.HardOutAt);
 
         await Eventually.HoldsAsync(() => AllPlayed(orders, reader));
 

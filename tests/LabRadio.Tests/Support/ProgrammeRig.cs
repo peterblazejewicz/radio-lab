@@ -193,6 +193,10 @@ internal sealed class ProgrammeRig : IDisposable
     /// <param name="meter">The episode meter; null for an available one that answers <see cref="FakeEpisodeMeter.DefaultMeasurement"/>.</param>
     /// <param name="writerHost">The writer host that the director calls in place of the fake one; the rig owns it.</param>
     /// <param name="translator">Whether the feed list has the feed of Japanese headlines, with a fake writer host that only translates.</param>
+    /// <param name="seed">
+    /// Writes content into the state root and scripts the fake enclosure server before the host starts; the feed client then sends the
+    /// connections of every host to that server, which so serves the feeds too. Null for none.
+    /// </param>
     /// <returns>The rig.</returns>
     public static async Task<ProgrammeRig> StartAsync(
         Action<IDictionary<string, string?>>? adjust = null,
@@ -202,7 +206,8 @@ internal sealed class ProgrammeRig : IDisposable
         string? enclosureClientName = FetchEtiquette.EnclosureHttpClientName,
         FakeEpisodeMeter? meter = null,
         WriterHostRig? writerHost = null,
-        bool translator = false)
+        bool translator = false,
+        Func<string, FakeClipServer, Task>? seed = null)
     {
         TrackingTimeProvider time = new(now ?? Now);
         FakeSpeechServer speech = await FakeSpeechServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
@@ -226,7 +231,12 @@ internal sealed class ProgrammeRig : IDisposable
 
         adjust?.Invoke(values);
         HashSet<string> enclosureHosts = values.Where(v => v.Key.Contains(HostKeyPart, StringComparison.Ordinal)).Select(v => v.Value).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        await PlayLastingShowsAsync(values, time.GetUtcNow().AddDays(-1)).ConfigureAwait(false);
+        await PlayLastingShowsAsync(values, new DateTimeOffset(time.GetUtcNow().Date.AddMinutes(-1), TimeSpan.Zero)).ConfigureAwait(false);
+        if (seed is not null)
+        {
+            await seed(values[HostSettings.StateRootKey]!, enclosures).ConfigureAwait(false);
+        }
+
         DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, Configure).ConfigureAwait(false);
         return new ProgrammeRig(host, speech, model, translatorServer, writerHost, enclosures, episodeMeter, time, values, Configure, ownsServers: true);
 
@@ -237,7 +247,7 @@ internal sealed class ProgrammeRig : IDisposable
             if (enclosureClientName is not null)
             {
                 enclosures.RouteClipClient(builder.Services, enclosureClientName);
-                enclosures.RouteClipClient(builder.Services, FetchEtiquette.HttpClientName, enclosureHosts);
+                enclosures.RouteClipClient(builder.Services, FetchEtiquette.HttpClientName, seed is null ? enclosureHosts : null);
             }
 
             if (speechFault is not null)
@@ -314,14 +324,19 @@ internal sealed class ProgrammeRig : IDisposable
         this.Services.GetRequiredService<PreparationRunner>().PrepareAsync(this.Scheduled, TestContext.Current.CancellationToken);
 
     /// <summary>
-    /// Runs the preparation of a block of the timetable while playout has nothing to play, then advances each timer until playout has
-    /// nothing to play again: the block has aired, or it has nothing to air.
+    /// Runs the preparation of a block of the timetable, before the start of the block once playout waits for it, then advances each timer
+    /// until playout waits for the end of the block: the block has aired, or it has nothing to air.
     /// </summary>
     /// <param name="block">The block of now.</param>
     /// <returns>A task that completes when playout is idle.</returns>
     public async Task PrepareAndAirAsync(Block block)
     {
-        await this.Time.WaitForTimerAsync(block.End - this.Time.GetUtcNow()).ConfigureAwait(false);
+        TimeSpan toTheStart = block.PlannedStart - this.Time.GetUtcNow();
+        if (toTheStart > TimeSpan.Zero)
+        {
+            await this.Time.WaitForTimerAsync(toTheStart).ConfigureAwait(false);
+        }
+
         await this.Services.GetRequiredService<PreparationRunner>().PrepareAsync(block, TestContext.Current.CancellationToken).ConfigureAwait(false);
         await this.Time.AdvanceTimersToAsync(block.End, this.Services.GetRequiredService<PlayoutService>().ExecuteTask!).ConfigureAwait(false);
     }

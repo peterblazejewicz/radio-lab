@@ -187,7 +187,10 @@ internal sealed class PreparationRunner : IHostedService
     /// <returns>A task that completes when the run's task has ended.</returns>
     public Task StopAsync(CancellationToken cancellationToken) => this._development.WaitAsync(cancellationToken);
 
-    /// <summary>Whether a preparation runs: from its first check until it has nothing left to do with the running order of its block.</summary>
+    /// <summary>
+    /// Whether a preparation runs: from its first check until it has nothing left to do with the running order of its block. For a block that
+    /// had its running order before, none runs.
+    /// </summary>
     /// <param name="programmeId">The id of the block, or of a development run.</param>
     /// <returns>True while it runs.</returns>
     public bool IsPreparing(string programmeId)
@@ -352,6 +355,30 @@ internal sealed class PreparationRunner : IHostedService
     private async Task PrepareAsync(Block block, string? feedId, CancellationToken cancellationToken)
     {
         string programmeId = block.Id;
+        try
+        {
+            if (!this.IsPreparing(programmeId) && this._orders.ProgrammeIds().Contains(programmeId))
+            {
+                // Before the block counts as in preparation: after a restart playout would take the block on air for a late one.
+                this.LogNotResumed(programmeId, RunningOrderExists);
+                this.DeleteCheckpoints(programmeId);
+                return;
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && !this._stopping.IsCancellationRequested)
+        {
+            try
+            {
+                await this.RecordFailureAsync(block, ex, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                this._control.Signal();
+            }
+
+            return;
+        }
+
         lock (this._lock)
         {
             if (!this._running.Add(programmeId))
@@ -372,17 +399,7 @@ internal sealed class PreparationRunner : IHostedService
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested && !this._stopping.IsCancellationRequested)
         {
-            this._logger.LogError(ex, "Preparation of {ProgrammeId} failed.", programmeId);
-            try
-            {
-                await this._asRun.RecordProgrammeSkipAsync(programmeId, block.PlannedStart, AsRunReason.WorkflowFailed, cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                // Also without the record: else what the block chose stays held until the next start of the host.
-                this.DeleteCheckpoints(programmeId);
-                await this._reservations.ReleaseAsync(programmeId).ConfigureAwait(false);
-            }
+            await this.RecordFailureAsync(block, ex, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -396,16 +413,27 @@ internal sealed class PreparationRunner : IHostedService
         }
     }
 
-    /// <summary>The checks of a block, in the order in which they decide, and its run.</summary>
-    /// <returns>The outcome; null when the programme had ended or had its running order before.</returns>
+    /// <summary>Ends a programme whose preparation threw with <c>workflow_failed</c>.</summary>
+    /// <exception cref="Exception">The record cannot be written.</exception>
+    private async Task RecordFailureAsync(Block block, Exception failure, CancellationToken cancellationToken)
+    {
+        this._logger.LogError(failure, "Preparation of {ProgrammeId} failed.", block.Id);
+        try
+        {
+            await this._asRun.RecordProgrammeSkipAsync(block.Id, block.PlannedStart, AsRunReason.WorkflowFailed, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Also without the record: else what the block chose stays held until the next start of the host.
+            this.DeleteCheckpoints(block.Id);
+            await this._reservations.ReleaseAsync(block.Id).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The checks of a block without a running order, in the order in which they decide, and its run.</summary>
+    /// <returns>The outcome; null when the programme had ended before.</returns>
     private async Task<ProgrammeOutcome?> PrepareBlockAsync(Block block, string? feedId, CancellationToken cancellationToken)
     {
-        if (this._orders.ProgrammeIds().Contains(block.Id))
-        {
-            this.LogNotResumed(block.Id, RunningOrderExists);
-            return null;
-        }
-
         if (this._index.TerminalProgrammes().ContainsKey(block.Id))
         {
             this.LogNotResumed(block.Id, ProgrammeEnded);

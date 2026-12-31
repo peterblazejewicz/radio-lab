@@ -70,28 +70,32 @@ public sealed class PlayoutCueTests
     }
 
     /// <summary>
-    /// The first entries take their longest time, so after the first news unit neither a later one nor the sign-off fits before the hard
-    /// out: the news item has the last cue.
+    /// The first entries take their longest time, so after the first news unit no later one fits before the hard out: the news item has the
+    /// last cue but that of the sign-off, whose time is kept free.
     /// </summary>
     [Fact]
-    public async Task AirAsync_HardOut_CueEndsWithTheLastPlayedEntryAsync()
+    public async Task AirAsync_HardOut_NoCueForWhatDoesNotFitAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromSeconds(41)));
-        rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.PlayedAtLimit, ScriptedResult.PlayedAtLimit, ScriptedResult.PlayedAtLimit, ScriptedResult.Held);
+        await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromSeconds(50)));
+        rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.PlayedAtLimit, ScriptedResult.PlayedAtLimit, ScriptedResult.PlayedAtLimit, ScriptedResult.Held, ScriptedResult.Held);
         Task air = rig.AirAsync();
         await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
 
         // Act
         PlayoutCue? item = rig.Player.Cue;
         rig.Scripted.ReleaseHeld();
+        await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
+        PlayoutCue? signOff = rig.Player.Cue;
+        rig.Scripted.ReleaseHeld();
         await air.ConfigureAwait(true);
 
         // Assert
         Assert.Equal((3, false), (item?.Entry.Index, item?.Ended));
+        Assert.Equal((6, false), (signOff?.Entry.Index, signOff?.Ended));
         Assert.Equal(
-            [(4, AsRunReason.HardOut), (5, AsRunReason.HardOut), (6, AsRunReason.HardOut)],
+            [(4, AsRunReason.HardOut), (5, AsRunReason.HardOut), (6, null)],
             rig.Records().Skip(4).Select(r => (r.EntryIndex ?? -1, r.Reason)));
         Assert.Null(rig.Player.Cue);
     }
@@ -194,13 +198,13 @@ public sealed class PlayoutCueTests
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromSeconds(75)));
-        rig.Scripted.Script(ScriptedResult.Failed, ScriptedResult.Failed);
+        await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromSeconds(90)));
+        rig.Scripted.Script(ScriptedResult.Failed, ScriptedResult.Failed, ScriptedResult.Failed);
         Task air = rig.PlayAsync();
         List<PlayoutCue?> cues = [];
 
         // Act
-        for (int probe = 0; probe < 2; probe++)
+        for (int probe = 0; probe < 3; probe++)
         {
             await rig.Time.WaitForTimerAsync(s_probeInterval, TestContext.Current.CancellationToken);
             cues.Add(rig.Player.Cue);
@@ -211,7 +215,7 @@ public sealed class PlayoutCueTests
         cues.Add(rig.Player.Cue);
 
         // Assert
-        Assert.Equal([null, null, null], cues);
+        Assert.Equal([null, null, null, null], cues);
         AsRunEntry record = Assert.Single(rig.AllRecords());
         Assert.Equal((EntryKind.Programme, AsRunReason.SinkUnavailable), (record.Kind, record.Reason));
     }

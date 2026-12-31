@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host;
+using LabRadio.Director.Host.Continuity;
 using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
@@ -84,7 +85,7 @@ public sealed class DirectorStartTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(
-            [typeof(StartupChecks), typeof(TempFileCleanup), typeof(FeedSourceService), typeof(PlayoutService), typeof(PairPoolWarmUp), typeof(PreparationRunner), typeof(PreparationScheduler), typeof(EpisodeStock), typeof(StateCleanup)],
+            [typeof(StartupChecks), typeof(TempFileCleanup), typeof(FeedSourceService), typeof(PlayoutService), typeof(PairPoolWarmUp), typeof(PreparationRunner), typeof(PreparationScheduler), typeof(StationPhrases), typeof(EpisodeStock), typeof(StateCleanup)],
             order);
     }
 }

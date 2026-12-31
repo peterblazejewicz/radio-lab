@@ -79,13 +79,15 @@ public sealed partial class PreparationRunnerTests
             await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(entry.GapAfter));
         }
 
+        await rig.Time.AdvanceToTheLastMinuteAsync(order.HardOutAt);
+
         await Eventually.HoldsAsync(() => reader.RecordsOf("2026-12-15T0700").Count(r => r.Event == AsRunEvent.Ended) == order.Entries.Count);
 
         // Assert
         IReadOnlyList<AsRunEntry> records = reader.RecordsOf("2026-12-15T0700");
         Assert.Equal(
             order.Entries.SelectMany(e => new (int?, AsRunEvent, AsRunOutcome?)[] { (e.Index, AsRunEvent.Started, null), (e.Index, AsRunEvent.Ended, AsRunOutcome.Played) }),
-            records.Select(r => (r.EntryIndex, r.Event, r.Outcome)));
+            records.Where(r => r.Event != AsRunEvent.Silence).Select(r => (r.EntryIndex, r.Event, r.Outcome)));
     }
 
     /// <summary>
@@ -133,6 +135,27 @@ public sealed partial class PreparationRunnerTests
         // Assert
         Assert.Equal((true, false), during);
         Assert.False(Runner(rig).IsPreparing("2026-12-15T0700"));
+    }
+
+    /// <summary>
+    /// A block that has its running order is never in preparation, not even while the runner finds that out after a restart: playout would
+    /// take the block on air for a late one and air fill before the rest of its running order.
+    /// </summary>
+    [Fact]
+    public async Task IsPreparing_BlockHasItsRunningOrder_IsNeverTrueAsync()
+    {
+        // Arrange
+        ProgrammeRig? started = null;
+        List<bool> seen = [];
+        LineLogger<PreparationRunner> logger = new("Preparation of 2026-12-15T0700 not resumed: running_order_exists.", () => seen.Add(Runner(started!).IsPreparing("2026-12-15T0700")));
+        using ProgrammeRig rig = started = await ProgrammeRig.StartAsync(DirectorTestHost.AddDayBlock, configure: b => b.Services.AddSingleton<ILogger<PreparationRunner>>(logger));
+        await rig.Services.GetRequiredService<RunningOrderStore>().WriteAsync(PlayoutRig.Order(rig.Scheduled.End) with { ProgrammeId = "2026-12-15T0700" }, TestContext.Current.CancellationToken);
+
+        // Act
+        await Runner(rig).PrepareAsync(rig.Scheduled, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([false], seen);
     }
 
     /// <summary>A skipped outcome records its reason as one programme-level record.</summary>
@@ -440,6 +463,40 @@ public sealed partial class PreparationRunnerTests
 
         // Assert
         AssertThrew(rig, "2026-12-15", scheduledAt: ProgrammeRig.Window().StartAt, rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15"));
+    }
+
+    /// <summary>
+    /// The look for the running order of a block fails, because the folder cannot be listed: the block gets its record as after a later
+    /// failure, it does not count as in preparation then, and the signal tells that something changed.
+    /// </summary>
+    [Fact]
+    public async Task PrepareAsync_RunningOrdersCannotBeListed_RecordsWorkflowFailedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        Block block = rig.Scheduled;
+        string folder = Path.Combine(rig.Host.StateRoot, RunningOrdersFolder);
+        Directory.CreateDirectory(folder);
+        bool? wasPreparing = null;
+        rig.Host.Logs.Logged = message =>
+        {
+            if (message.StartsWith($"Preparation of {block.Id} failed.", StringComparison.Ordinal))
+            {
+                wasPreparing = Runner(rig).IsPreparing(block.Id);
+            }
+        };
+        Task changed = rig.Services.GetRequiredService<BroadcastControl>().Changed;
+
+        // Act
+        using (DeniedRead.Of(folder))
+        {
+            await Runner(rig).PrepareAsync(block, TestContext.Current.CancellationToken);
+        }
+
+        // Assert
+        AssertThrew(rig, block.Id, block.PlannedStart, rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(block.Id));
+        Assert.False(wasPreparing);
+        Assert.True(changed.IsCompleted);
     }
 
     /// <summary>
@@ -867,7 +924,7 @@ public sealed partial class PreparationRunnerTests
         await Runner(rig).PrepareAsync(rig.Scheduled with { Id = programmeId }, TestContext.Current.CancellationToken);
 
         // Assert
-        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(programmeId));
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(programmeId), r => r.Event != AsRunEvent.Silence);
         Assert.Equal(reason, RecordJson.NameOf(record.Reason!.Value));
 
         static DateTimeOffset At(string time) => new(new DateOnly(2026, 12, 15), TimeOnly.Parse(time, CultureInfo.InvariantCulture), TimeSpan.Zero);

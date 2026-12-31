@@ -32,7 +32,13 @@ internal sealed class PhraseIndex(StateRootPaths paths, SpeechFiles speech, ILog
     /// <param name="text">The continuity text.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The entry, or null.</returns>
-    public async Task<PhraseEntry?> LookupAsync(string text, CancellationToken cancellationToken)
+    public async Task<PhraseEntry?> LookupAsync(string text, CancellationToken cancellationToken) =>
+        (await this.ReadLookupAsync(cancellationToken).ConfigureAwait(false))(text);
+
+    /// <summary>Reads the index once, for a caller that looks up many texts.</summary>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>Finds, in the index as it was read, the stored rendering of a text whose WAV is present and valid now; else null.</returns>
+    public async Task<Func<string, PhraseEntry?>> ReadLookupAsync(CancellationToken cancellationToken)
     {
         IndexFile? index;
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -45,7 +51,7 @@ internal sealed class PhraseIndex(StateRootPaths paths, SpeechFiles speech, ILog
             this._lock.Release();
         }
 
-        return index is not null && index.Phrases.TryGetValue(text, out PhraseEntry? entry) && speech.Use(entry.Id) is not null
+        return text => index is not null && index.Phrases.TryGetValue(text, out PhraseEntry? entry) && speech.Use(entry.Id) is not null
             ? entry
             : null;
     }

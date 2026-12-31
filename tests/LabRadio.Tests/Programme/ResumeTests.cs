@@ -284,7 +284,7 @@ public sealed class ResumeTests
         Assert.Equal(SegmentReason.BudgetExhausted, await SegmentReasonAsync(second, SegmentKind.Pairs));
         string order = await second.OrderTextAsync();
         Assert.Contains(BriefText, order, StringComparison.Ordinal);
-        Assert.DoesNotContain("pair_japanese", order, StringComparison.Ordinal);
+        Assert.Empty(PairsOf(order));
     }
 
     /// <summary>
@@ -891,6 +891,8 @@ public sealed class ResumeTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.AddDayBlock);
         await LeaveFolderAsync(rig, "2026-12-14T0700");
 
+        // Playout reads the log too, so its look must be over.
+        await StationRig.PlayoutIdleAsync(rig.Host);
         string asRun = rig.Services.GetRequiredService<StateRootPaths>().AsRun;
         Directory.CreateDirectory(Path.GetDirectoryName(asRun)!);
         using FileStream locked = new(asRun, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -1534,9 +1536,9 @@ public sealed class ResumeTests
     private static (string, DateTime)[] AudioFiles(ProgrammeRig rig) =>
         [.. Directory.EnumerateFiles(Path.Combine(rig.Host.StateRoot, "audio")).Order(StringComparer.Ordinal).Select(f => (Path.GetFileName(f), File.GetLastWriteTimeUtc(f)))];
 
-    /// <summary>The pair ids of the Japanese entries of a running order, in air order.</summary>
+    /// <summary>The pair ids of the Japanese entries of a running order, in air order, without those of the fill.</summary>
     private static string[] PairsOf(string order) =>
-        [.. JsonSerializer.Deserialize<RunningOrder>(order, RecordJson.Options)!.Entries.Where(e => e.Kind == EntryKind.PairJapanese).SelectMany(e => e.RefIds)];
+        [.. JsonSerializer.Deserialize<RunningOrder>(order, RecordJson.Options)!.Entries.Where(e => e.Kind == EntryKind.PairJapanese && !e.Fill).SelectMany(e => e.RefIds)];
 
     private static string CheckpointFolder(ProgrammeRig rig, string programmeId = ProgrammeId) => Path.Combine(rig.Host.StateRoot, "checkpoints", programmeId);
 

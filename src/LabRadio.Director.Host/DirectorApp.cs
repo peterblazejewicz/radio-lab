@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Continuity;
 using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.LanPage;
@@ -209,6 +210,8 @@ internal static class DirectorApp
         services.AddSingleton<AsRunLog>();
         services.AddSingleton<MuteStore>();
         services.AddSingleton<MuteControl>();
+        services.AddSingleton<GapFiller>();
+        services.AddSingleton<SilenceRecorder>();
         services.AddSingleton<BlockPlayer>();
         services.AddSingleton<PlayoutService>();
         services.AddHostedService(sp => sp.GetRequiredService<PlayoutService>());
@@ -319,7 +322,7 @@ internal static class DirectorApp
     /// <summary>
     /// Registers the writer clients, the gate result log, the stores, the episode archive, the enclosure download, the episode meter, the
     /// builder of the programme workflow, its runner, the programme clock, the timetable, what may go on air, what the blocks hold, the
-    /// scheduler of the preparations and the stock of episodes.
+    /// scheduler of the preparations, the fixed phrases and the stock of episodes.
     /// </summary>
     private static void AddPreparation(IServiceCollection services)
     {
@@ -334,6 +337,7 @@ internal static class DirectorApp
         services.AddSingleton<EnclosureDownload>();
         services.AddSingleton<IEpisodeMeter, SndfileEpisodeMeter>();
         services.AddSingleton<PhraseIndex>();
+        services.AddSingleton<StationPhrases>();
         services.AddSingleton<LastGoodBulletinStore>();
         services.AddSingleton<RunningOrderStore>();
         services.AddSingleton<EpisodeArchive>();
@@ -355,6 +359,7 @@ internal static class DirectorApp
         // After playout, so the host stops them first: the scheduler, then the runner's wait for a development run.
         services.AddHostedService(sp => sp.GetRequiredService<PreparationRunner>());
         services.AddHostedService<PreparationScheduler>();
+        services.AddHostedService(sp => sp.GetRequiredService<StationPhrases>());
 
         // After the runner and the scheduler: its downloads begin once they and the services before them have started.
         services.AddHostedService<EpisodeStock>();

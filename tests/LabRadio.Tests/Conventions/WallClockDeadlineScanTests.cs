@@ -58,6 +58,9 @@ public sealed class WallClockDeadlineScanTests
         // The age at which the whole records of a programme leave the memory is on the scale of the record times kept in the as-run log.
         ["src/LabRadio.Director.Host/Playout/AsRunIndex.cs"] = 1,
 
+        // The end of a silence is on the scale of its start, which can come from the as-run log or the write time of a file; what this process adds to it is monotonic.
+        ["src/LabRadio.Director.Host/Playout/SilenceRecorder.cs"] = 1,
+
         // After a failed attempt the next fetch is an instant on the same scale as the next fetch time in the fetch state.
         ["src/LabRadio.Director.Host/Source/FeedSourceService.cs"] = 1,
 

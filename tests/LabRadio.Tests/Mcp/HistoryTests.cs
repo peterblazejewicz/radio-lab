@@ -286,5 +286,5 @@ public sealed class HistoryTests
     private static string Continuation(McpReply reply) => reply.Structured!.Value.GetProperty("continuation").GetString()!;
 
     private static Task<DirectorTestHost> StartAsync() =>
-        StationRig.StartAsync(new FakeTimeProvider(At(15, 12, 0, 0)), root => StationRig.RecordsAsync(root, s_log));
+        StationRig.StartAsync(new FakeTimeProvider(At(15, 12, 0, 0)), root => StationRig.RecordsAsync(root, s_log), adjust: values => PlayoutRig.SetBlocks(values, "22:00"));
 }

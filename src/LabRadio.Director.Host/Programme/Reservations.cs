@@ -66,9 +66,10 @@ internal sealed record PreparedBlock(DateTimeOffset EndAt, bool News, bool Pairs
 
 /// <summary>
 /// What the blocks hold: the news items, sentence pairs and episodes that no other block may take. A block holds what its choice file
-/// names until its running order is written, then what the entries of its running order name, until it ends. One lock covers a choice from
-/// the reading of what is held to the write of the choice file, so two preparations that choose at the same moment share nothing. The
-/// first question after a start reads the running orders and the choice files of the blocks that have not ended.
+/// names until its running order is written, then what the entries of its running order name, until it ends. Beside that it holds what its
+/// fill order names, until the end that the timetable gives it, also against its own preparation. One lock covers a choice from the
+/// reading of what is held to the write of the choice file or of the fill order, so two that choose at the same moment share nothing. The
+/// first question after a start reads the running orders, the fill orders and the choice files of the blocks that have not ended.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
 /// <param name="orders">The running orders.</param>
@@ -88,7 +89,10 @@ internal sealed class Reservations(
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
 
-    /// <summary>What each block holds, by block id; null until the first question has read the state root.</summary>
+    /// <summary>The fill order of each block that has one, by block id; one whose block has passed leaves at the next question.</summary>
+    private readonly Dictionary<string, RunningOrder> _fill = new(StringComparer.Ordinal);
+
+    /// <summary>What each block holds without its fill order, by block id; null until the first question has read the state root.</summary>
     private SortedDictionary<string, Choices>? _held;
 
     /// <summary>
@@ -136,7 +140,7 @@ internal sealed class Reservations(
         try
         {
             SortedDictionary<string, Choices> all = this._held ??= await this.ReadAllAsync(cancellationToken).ConfigureAwait(false);
-            HeldChoices held = await this.HeldAsync(all, block.Id, ProgrammeIds.IsDevelopment(block.Id) ? control.RunBlocks : timetable.BlocksOf(block.BroadcastDay), cancellationToken).ConfigureAwait(false);
+            HeldChoices held = await this.HeldAsync(all, block.Id, this.DayOf(block), cancellationToken).ConfigureAwait(false);
             (Choices own, T result) = await choose(held, all.GetValueOrDefault(block.Id) ?? new Choices([], [], [], Downloads: 0)).ConfigureAwait(false);
             ChoiceFile file = new(
                 block.Id,
@@ -148,6 +152,38 @@ internal sealed class Reservations(
             await AtomicFile.WriteJsonAsync(paths.Choices(block.Id), file, cancellationToken).ConfigureAwait(false);
             all[block.Id] = own;
             return result;
+        }
+        finally
+        {
+            this._lock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Lets playout choose fill for a block and add it to the fill order of the block, which is the claim: no choice file is written. The
+    /// choice gets what all blocks hold, its own block included, because fill repeats nothing that the block airs or can still air as planned.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="add">
+    /// The choice, which reads local files at most and does not call this class; it gives the fill order that it has written, or null when it
+    /// adds nothing.
+    /// </param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>The fill order, or null.</returns>
+    /// <exception cref="IOException">The file cannot be written, or the state root cannot be read.</exception>
+    public async Task<RunningOrder?> AddFillAsync(Block block, Func<HeldChoices, Task<RunningOrder?>> add, CancellationToken cancellationToken)
+    {
+        await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            SortedDictionary<string, Choices> all = this._held ??= await this.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+            RunningOrder? fill = await add(await this.HeldAsync(all, chooserId: null, this.DayOf(block), cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+            if (fill is not null)
+            {
+                this._fill[block.Id] = fill;
+            }
+
+            return fill;
         }
         finally
         {
@@ -184,13 +220,20 @@ internal sealed class Reservations(
     /// <returns>A task that completes when the block holds what the order names.</returns>
     public Task OrderWrittenAsync(RunningOrder order) => this.ChangeAsync(held => held[order.ProgrammeId] = NamedBy(order));
 
-    /// <summary>Frees what a block holds: it has ended, or its preparation has ended without a running order.</summary>
+    /// <summary>
+    /// Frees what a block holds: it has ended, or its preparation has ended without a running order. What its fill order names stays held until
+    /// the end of the block.
+    /// </summary>
     /// <param name="blockId">The id of the block.</param>
-    /// <returns>A task that completes when the block holds nothing.</returns>
+    /// <returns>A task that completes when that is free.</returns>
     public Task ReleaseAsync(string blockId) => this.ChangeAsync(held => held.Remove(blockId));
 
     /// <inheritdoc/>
     public void Dispose() => this._lock.Dispose();
+
+    /// <summary>The blocks of the broadcast day of a block; for a block of a development run those of the run.</summary>
+    private IReadOnlyList<Block> DayOf(Block block) =>
+        ProgrammeIds.IsDevelopment(block.Id) ? control.RunBlocks : timetable.BlocksOf(block.BroadcastDay);
 
     /// <summary>What a running order names. Both sentences of a pair name the pair.</summary>
     private static Choices NamedBy(RunningOrder order) =>
@@ -232,9 +275,17 @@ internal sealed class Reservations(
         HashSet<string> run = [.. control.RunBlocks.Select(b => b.Id)];
         foreach (string id in written.Where(id => (ProgrammeIds.IsBlock(id) || run.Contains(id)) && !asRun.HasEnded(id, order: null)))
         {
-            if (await this.ReadOrderAsync(id, cancellationToken).ConfigureAwait(false) is { } order && !asRun.HasEnded(id, order))
+            if (await this.ReadOrderAsync(id, orders.ReadAsync, cancellationToken).ConfigureAwait(false) is { } order && !asRun.HasEnded(id, order))
             {
                 held.Add(id, NamedBy(order));
+            }
+        }
+
+        foreach (string id in orders.FillIds())
+        {
+            if (await this.ReadOrderAsync(id, orders.ReadFillAsync, cancellationToken).ConfigureAwait(false) is { } fill)
+            {
+                this._fill[id] = fill;
             }
         }
 
@@ -257,10 +308,20 @@ internal sealed class Reservations(
         return held;
     }
 
-    /// <summary>What all blocks hold but the one that chooses, and what the blocks of a day do with their episodes.</summary>
+    /// <summary>
+    /// What all blocks hold but the one that chooses, with what every fill order names, and what the blocks of a day do with their episodes.
+    /// </summary>
     private async Task<HeldChoices> HeldAsync(SortedDictionary<string, Choices> all, string? chooserId, IReadOnlyList<Block> day, CancellationToken cancellationToken)
     {
-        KeyValuePair<string, Choices>[] others = [.. all.Where(h => h.Key != chooserId)];
+        foreach ((string blockId, RunningOrder fill) in this._fill)
+        {
+            if (fill.HardOutAt <= time.GetUtcNow())
+            {
+                this._fill.Remove(blockId);
+            }
+        }
+
+        KeyValuePair<string, Choices>[] others = [.. all.Where(h => h.Key != chooserId), .. this._fill.Select(f => KeyValuePair.Create(f.Key, NamedBy(f.Value)))];
         return new HeldChoices(
             others.SelectMany(h => h.Value.Items).ToHashSet(StringComparer.Ordinal),
             others.SelectMany(h => h.Value.Pairs).ToHashSet(StringComparer.Ordinal),
@@ -278,19 +339,23 @@ internal sealed class Reservations(
         foreach (Block block in blocks)
         {
             IReadOnlyList<ChosenEpisode> own = held.GetValueOrDefault(block.Id)?.Episodes ?? [];
-            RunningOrder? order = await this.ReadOrderAsync(block.Id, cancellationToken).ConfigureAwait(false);
-            day.Add(new BlockEpisodes(block, asRun.RecordsOf(block.Id), own, order is null ? own : EpisodesOf(order.Entries.Where(e => !e.Fill))));
+            RunningOrder? order = await this.ReadOrderAsync(block.Id, orders.ReadAsync, cancellationToken).ConfigureAwait(false);
+            day.Add(new BlockEpisodes(
+                block,
+                asRun.RecordsOf(block.Id),
+                [.. own, .. EpisodesOf(this._fill.GetValueOrDefault(block.Id)?.Entries ?? [])],
+                order is null ? own : EpisodesOf(order.Entries.Where(e => !e.Fill))));
         }
 
         return day;
     }
 
-    /// <summary>Reads a running order; one that cannot be read is logged and gives null.</summary>
-    private async Task<RunningOrder?> ReadOrderAsync(string blockId, CancellationToken cancellationToken)
+    /// <summary>Reads a running order or a fill order; one that cannot be read is logged and gives null.</summary>
+    private async Task<RunningOrder?> ReadOrderAsync(string blockId, Func<string, CancellationToken, Task<RunningOrder?>> read, CancellationToken cancellationToken)
     {
         try
         {
-            return await orders.ReadAsync(blockId, cancellationToken).ConfigureAwait(false);
+            return await read(blockId, cancellationToken).ConfigureAwait(false);
         }
         catch (JsonException ex)
         {

@@ -27,6 +27,12 @@ internal sealed class AsRunIndex(StateRootPaths paths, TimeProvider time, ILogge
     private readonly JsonLinesTail<AsRunEntry> _tail = new(paths.AsRun, logger);
 
     private readonly HashSet<string> _programmeIds = new(StringComparer.Ordinal);
+
+    // Those with a record that is not one of a silence.
+    private readonly HashSet<string> _recordedIds = new(StringComparer.Ordinal);
+
+    // Those with a record that is neither one of a silence nor of an entry of the fill order.
+    private readonly HashSet<string> _plannedIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<AsRunEntry>> _records = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AsRunReason?> _terminal = new(StringComparer.Ordinal);
     private readonly HashSet<string> _playedItems = new(StringComparer.Ordinal);
@@ -64,7 +70,7 @@ internal sealed class AsRunIndex(StateRootPaths paths, TimeProvider time, ILogge
 
     /// <summary>
     /// Whether a programme has ended by its records; one whose records are so old that they are not kept whole has ended, whatever they
-    /// were, so nothing adds to it any more.
+    /// were, so nothing adds to it any more. Silences end nothing, also when they are that old.
     /// </summary>
     /// <param name="programmeId">The programme id.</param>
     /// <param name="order">The running order of the programme; null when it is missing or unreadable.</param>
@@ -77,7 +83,7 @@ internal sealed class AsRunIndex(StateRootPaths paths, TimeProvider time, ILogge
             this.ReadNew();
             if (!this._records.TryGetValue(programmeId, out List<AsRunEntry>? kept))
             {
-                return this._programmeIds.Contains(programmeId);
+                return this._recordedIds.Contains(programmeId);
             }
 
             records = [.. kept];
@@ -86,7 +92,7 @@ internal sealed class AsRunIndex(StateRootPaths paths, TimeProvider time, ILogge
         return HasEnded(records, order);
     }
 
-    /// <summary>Whether a programme has any record in the whole log.</summary>
+    /// <summary>Whether a programme has any record in the whole log. That of a silence is none: it can come before the programme begins.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>True when it has one.</returns>
     public bool HasRecord(string programmeId)
@@ -94,7 +100,22 @@ internal sealed class AsRunIndex(StateRootPaths paths, TimeProvider time, ILogge
         lock (this._lock)
         {
             this.ReadNew();
-            return this._programmeIds.Contains(programmeId);
+            return this._recordedIds.Contains(programmeId);
+        }
+    }
+
+    /// <summary>
+    /// Whether a programme has a programme-level record or one of an entry of its running order, in the whole log; a record of an entry of
+    /// its fill order is none of them, and that of a silence is not either.
+    /// </summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>True when it has one.</returns>
+    public bool HasPlannedRecord(string programmeId)
+    {
+        lock (this._lock)
+        {
+            this.ReadNew();
+            return this._plannedIds.Contains(programmeId);
         }
     }
 
@@ -124,7 +145,7 @@ internal sealed class AsRunIndex(StateRootPaths paths, TimeProvider time, ILogge
         }
     }
 
-    /// <summary>Gets the ids of every programme with a record.</summary>
+    /// <summary>Gets the ids of every programme with a record, one of a silence included.</summary>
     /// <returns>The programme ids.</returns>
     public IReadOnlySet<string> ProgrammeIds()
     {
@@ -246,6 +267,8 @@ internal sealed class AsRunIndex(StateRootPaths paths, TimeProvider time, ILogge
     private void StartAgain()
     {
         this._programmeIds.Clear();
+        this._recordedIds.Clear();
+        this._plannedIds.Clear();
         this._records.Clear();
         this._terminal.Clear();
         this._playedItems.Clear();
@@ -283,6 +306,16 @@ internal sealed class AsRunIndex(StateRootPaths paths, TimeProvider time, ILogge
         else if (this._records.TryGetValue(record.ProgrammeId, out List<AsRunEntry>? kept))
         {
             kept.Add(record);
+        }
+
+        if (record.Event != AsRunEvent.Silence)
+        {
+            this._recordedIds.Add(record.ProgrammeId);
+        }
+
+        if (record.IsProgrammeLevel || record.EntryIndex < RunningOrder.FillIndexBase)
+        {
+            this._plannedIds.Add(record.ProgrammeId);
         }
 
         if (record.IsProgrammeLevel)

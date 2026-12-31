@@ -5,9 +5,13 @@ using System.Globalization;
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Continuity;
+using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Newsroom;
+using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Personas;
@@ -35,6 +39,9 @@ internal sealed class PlayoutRig : IDisposable
     private readonly Dictionary<string, string?> _values;
     private readonly bool _ownsStateRoot;
     private readonly LoggerFactory _loggers;
+    private readonly EpisodeStore _episodes;
+    private readonly PhraseIndex _phrases;
+    private readonly StationPhrases _stationPhrases;
 
     /// <summary>The errors that playout only logs, such as a failed write of a record; they name the cause when a test fails for want of a record.</summary>
     private readonly ListLoggerProvider _playoutErrors = new(LogLevel.Error);
@@ -71,8 +78,26 @@ internal sealed class PlayoutRig : IDisposable
             new MuteStore(this.Paths, this._loggers.CreateLogger<MuteStore>()),
             time,
             this._loggers.CreateLogger<MuteControl>());
-        this.Reservations = TestSettings.CreateReservations(stateRoot, time, control: this.Control);
         RunningOrderStore orders = new(this.Paths);
+        this.Reservations = new Reservations(this.Paths, orders, this.Index, this.Timetable, this.Control, time, this._loggers.CreateLogger<Reservations>());
+        IOptions<FeedListSettings> feeds = TestSettings.FeedList(configuration, time);
+        this._episodes = TestSettings.CreateEpisodeStore(stateRoot, this._loggers.CreateLogger<EpisodeStore>());
+        this._phrases = new PhraseIndex(this.Paths, TestSettings.CreateSpeechFiles(stateRoot, time), this._loggers.CreateLogger<PhraseIndex>());
+
+        // No service: a call of the speech host fails the test.
+        this._stationPhrases = new StationPhrases(this._phrases, newsroom, new ServiceCollection().BuildServiceProvider(), feeds, Options.Create(director), time, this._loggers.CreateLogger<StationPhrases>());
+        this.Filler = new GapFiller(
+            orders,
+            this.Reservations,
+            this._episodes,
+            new PairPool(this.Paths, this._loggers.CreateLogger<PairPool>()),
+            this.Index,
+            this._stationPhrases,
+            feeds,
+            Options.Create(director),
+            TestSettings.Programme(configuration),
+            Options.Create(playout));
+        SilenceRecorder silences = new(this.Index, this.Log, this.Timetable, this.Clock, this.Control, this.Paths, time, this._loggers.CreateLogger<SilenceRecorder>());
         this.Player = new BlockPlayer(
             player,
             orders,
@@ -86,6 +111,9 @@ internal sealed class PlayoutRig : IDisposable
             this.Mute,
             newsroom,
             this.Reservations,
+            this.Filler,
+            silences,
+            id => this.IsPreparing(id),
             new LoggerFactory([this._playoutErrors]).CreateLogger<BlockPlayer>());
         this.Service = new PlayoutService(
             this.Player,
@@ -94,7 +122,7 @@ internal sealed class PlayoutRig : IDisposable
             this.Timetable,
             this.Control,
             this.Mute,
-            id => this.IsPreparing(id),
+            silences,
             Options.Create(playout),
             time,
             this._loggers.CreateLogger<PlayoutService>());
@@ -118,10 +146,13 @@ internal sealed class PlayoutRig : IDisposable
     /// <summary>Gets every change of the states of the personas, those of records that a test writes through <see cref="Log"/> included.</summary>
     public NewsroomChanges Newsroom { get; }
 
-    /// <summary>Gets the error lines of the playout loop, of the mute control and of its file.</summary>
+    /// <summary>Gets the error lines of the playout loop, of the mute control and of its file, and of the recorder of silences.</summary>
     public ListLoggerProvider Errors { get; } = new(LogLevel.Error);
 
-    /// <summary>Gets the warning and error lines of the playout loop, of the mute control, of its file, of the as-run index and of the PipeWire player.</summary>
+    /// <summary>Gets the error lines of the player of the blocks, among them those of the filler.</summary>
+    public IReadOnlyList<string> PlayoutErrors => [.. this._playoutErrors.Messages];
+
+    /// <summary>Gets the warning and error lines of the playout loop, of the mute control, of its file, of the as-run index, of the recorder of silences and of the PipeWire player.</summary>
     public ListLoggerProvider Warnings { get; } = new(LogLevel.Warning);
 
     /// <summary>Gets the state root folder (deleted on dispose by the rig that owns it).</summary>
@@ -142,8 +173,11 @@ internal sealed class PlayoutRig : IDisposable
     /// <summary>Gets the scripted player; unused when the rig plays through a process runner.</summary>
     public ScriptedAudioPlayer Scripted { get; }
 
-    /// <summary>Gets what the programmes hold, with an empty timetable.</summary>
+    /// <summary>Gets what the blocks hold.</summary>
     public Reservations Reservations { get; }
+
+    /// <summary>Gets the filler of the gaps. A new state root has no fill: a test that wants some seeds episodes, pairs and phrases.</summary>
+    public GapFiller Filler { get; }
 
     /// <summary>Gets the player of one block.</summary>
     public BlockPlayer Player { get; }
@@ -387,7 +421,10 @@ internal sealed class PlayoutRig : IDisposable
     /// <returns>The due times of the timers that the player waited on, in order.</returns>
     public Task<IReadOnlyList<TimeSpan>> AirAsync(string programmeId = ProgrammeId) => this.Time.AdvanceTimersUntilAsync(this.PlayAsync(programmeId));
 
-    /// <summary>Plays one block to the hard out of its running order; to 22:00 when that cannot be read.</summary>
+    /// <summary>
+    /// Plays one block to the hard out of its running order; to 22:00 when that cannot be read. It is the last one of its day when the running
+    /// order has a sign-off. One that has passed gets its last records.
+    /// </summary>
     /// <param name="programmeId">The block.</param>
     /// <returns>A task that completes when the player has finished with the block.</returns>
     public async Task PlayAsync(string programmeId = ProgrammeId)
@@ -402,7 +439,12 @@ internal sealed class PlayoutRig : IDisposable
             // The player gives such a block its record.
         }
 
-        await this.Player.PlayAsync(programmeId, order?.HardOutAt ?? StartAt.AddHours(15), TestContext.Current.CancellationToken).ConfigureAwait(false);
+        DateTimeOffset start = order?.StartAt ?? StartAt;
+        DateTimeOffset end = order?.HardOutAt ?? StartAt.AddHours(15);
+        Block block = new(programmeId, this.Clock.LocalDay(start), start, end, News: false, Pairs: true, [], Repeats: null, Last: order?.Entries.Any(e => e.Kind == EntryKind.SignOff) ?? false);
+        await (this.Time.GetUtcNow() < end
+            ? this.Player.PlayAsync(block, start, TestContext.Current.CancellationToken)
+            : this.Player.CloseAsync(programmeId, end, TestContext.Current.CancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>Starts playout, runs it until it is idle, and stops it.</summary>
@@ -442,6 +484,9 @@ internal sealed class PlayoutRig : IDisposable
         this.Service.Dispose();
         playout.ContinueWith(_ => { }, TaskScheduler.Default).Wait(TestContext.Current.CancellationToken);
         this._loggers.Dispose();
+        this._stationPhrases.Dispose();
+        this._phrases.Dispose();
+        this._episodes.Dispose();
         this.Reservations.Dispose();
         this.Control.Dispose();
         this.Log.Dispose();

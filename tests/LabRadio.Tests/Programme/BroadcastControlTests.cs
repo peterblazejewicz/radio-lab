@@ -5,6 +5,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Tests.Fakes;
+using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Programme;
@@ -29,12 +30,13 @@ public sealed class BroadcastControlTests
     [InlineData((int)BroadcastWork.Entry)]
     [InlineData((int)BroadcastWork.Preparation)]
     [InlineData((int)BroadcastWork.Download)]
+    [Skill("pause_broadcast", typeof(BroadcastControl))]
     public async Task PauseAsync_WorkGoesOn_NamesItUntilItEndsAsync(int kind)
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
         BroadcastWork work = (BroadcastWork)kind;
-        BroadcastWork[] kinds = [BroadcastWork.Entry, BroadcastWork.Preparation, BroadcastWork.Download];
+        BroadcastWork[] kinds = [BroadcastWork.Download, BroadcastWork.Entry, BroadcastWork.Preparation];
         Assert.True(rig.Control.TryBegin(work));
 
         // Act
@@ -53,6 +55,25 @@ public sealed class BroadcastControlTests
         Assert.Empty(after.Running);
         Assert.Equal(BroadcastState.OnAir, resumed);
         Assert.Equal([true, true, true], beganAfterIt);
+    }
+
+    /// <summary>A turn of the stock does not begin beside a preparation, but it does beside an entry; a preparation begins beside a turn of the stock.</summary>
+    [Fact]
+    public void TryBegin_StockAndPreparation_OnlyThePreparationBeginsBesideTheOther()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        Assert.True(rig.Control.TryBegin(BroadcastWork.Entry));
+        Assert.True(rig.Control.TryBegin(BroadcastWork.Preparation));
+
+        // Act
+        bool besideAPreparation = rig.Control.TryBegin(BroadcastWork.Download);
+        rig.Control.End(BroadcastWork.Preparation);
+        bool besideAnEntry = rig.Control.TryBegin(BroadcastWork.Download);
+        bool preparationBesideIt = rig.Control.TryBegin(BroadcastWork.Preparation);
+
+        // Assert
+        Assert.Equal([false, true, true], [besideAPreparation, besideAnEntry, preparationBesideIt]);
     }
 
     /// <summary>Each kind of work is named once and in one order, whatever began first and however often.</summary>
@@ -134,12 +155,7 @@ public sealed class BroadcastControlTests
         await rig.WriteAsync(PlayoutRig.Order(s_end));
         rig.Scripted.Script([.. Enumerable.Repeat(ScriptedResult.Played, playsBefore), ScriptedResult.Held]);
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        for (int entry = 1; entry < playsBefore; entry++)
-        {
-            await rig.Time.AdvanceTimerAsync(s_gap);
-        }
-
-        await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimersUntilAsync(rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken));
 
         // Act
         PausedBroadcast during = await rig.Control.PauseAsync(TestContext.Current.CancellationToken);
@@ -148,7 +164,9 @@ public sealed class BroadcastControlTests
         PausedBroadcast after = await rig.Control.PauseAsync(TestContext.Current.CancellationToken);
         int playsInThePause = rig.Scripted.Plays.Count;
         AsRunOutcome?[] endedInThePause = [.. rig.Records().Select(r => r.Outcome)];
-        rig.Time.Advance(TimeSpan.FromMinutes(30));
+
+        // The sign-off, the last play, airs in the last minute of the block.
+        rig.Time.Advance(playsBefore == 7 ? TimeSpan.FromSeconds(10) : TimeSpan.FromMinutes(30));
         await rig.Control.ResumeAsync(TestContext.Current.CancellationToken);
         await rig.AdvanceUntilIdleAsync(s_end);
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
@@ -160,8 +178,8 @@ public sealed class BroadcastControlTests
         Assert.Equal(Enumerable.Repeat<AsRunOutcome?>(AsRunOutcome.Played, playsBefore), endedInThePause);
         Assert.Equal(
             Enumerable.Range(0, 7).SelectMany(i => new (int?, AsRunEvent, AsRunOutcome?)[] { (i, AsRunEvent.Started, null), (i, AsRunEvent.Ended, AsRunOutcome.Played) }),
-            rig.AllRecords().Select(r => (r.EntryIndex, r.Event, r.Outcome)));
-        Assert.All(rig.AllRecords().Skip(2 * playsBefore), r => Assert.True(r.At >= PlayoutRig.StartAt.AddMinutes(30)));
+            rig.AllRecords().Where(r => r.Event != AsRunEvent.Silence).Select(r => (r.EntryIndex, r.Event, r.Outcome)));
+        Assert.All(rig.AllRecords().Where(r => r.Event != AsRunEvent.Silence).Skip(2 * playsBefore), r => Assert.True(r.At >= PlayoutRig.StartAt.AddMinutes(30)));
     }
 
     /// <summary>
@@ -244,14 +262,16 @@ public sealed class BroadcastControlTests
 
     /// <summary>
     /// A pause while a block waits for its start: playout lets the block go, its start passes in silence, and the resume late in the block
-    /// airs what still fits with the margin of each entry: 42 s before its end not the last item. The next block starts on time.
+    /// airs what still fits with the margin of each entry: 42 s before its end not the last item. The next block starts on time: less than a
+    /// minute early, because this one has nothing more to play.
     /// </summary>
     [Fact]
     public async Task Resume_LateInABlock_AirsWhatStillFitsAndTheNextBlockOnTimeAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt.AddMinutes(-10), SetTwoBlocks);
-        await rig.WriteAsync(PlayoutRig.Order(s_second));
+        RunningOrder order = PlayoutRig.Order(s_second);
+        await rig.WriteAsync(order with { Entries = [.. order.Entries.SkipLast(1)] });
         await rig.WriteAsync(PlayoutRig.Order(s_end) with { ProgrammeId = SecondId, StartAt = s_second });
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
         await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken);
@@ -270,9 +290,9 @@ public sealed class BroadcastControlTests
         Assert.Null(current);
         Assert.Equal(0, playsInThePause);
         Assert.Equal(
-            [(0, null), (1, null), (2, null), (3, null), (4, null), (5, AsRunReason.HardOut), (6, null)],
+            [(0, null), (1, null), (2, null), (3, null), (4, null), (5, AsRunReason.HardOut)],
             rig.Records().Select(r => (r.EntryIndex!.Value, r.Reason)));
-        Assert.Equal(s_second, rig.Scripted.Plays.First(p => p.StartedAt >= s_second).StartedAt);
+        Assert.InRange(rig.AllRecords(SecondId)[0].At, rig.Records()[^1].At, s_second);
         Assert.All(rig.Records(SecondId), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
     }
 
@@ -493,6 +513,9 @@ public sealed class BroadcastControlTests
         control.Signal();
         await BothWaitAsync();
         IReadOnlyList<string> startedInThePause = runs.Started;
+
+        // The run of the first block writes its record beside the wait of the next one.
+        await Eventually.HoldsAsync(() => Records(rig, PlayoutRig.ProgrammeId).Count > 0);
         AsRunEntry[] first = [.. Records(rig, PlayoutRig.ProgrammeId)];
         await control.ResumeAsync(TestContext.Current.CancellationToken);
         await Eventually.HoldsAsync(() => runs.Started.Count == 1);

@@ -335,11 +335,13 @@ public sealed class StatusContractTests
     /// Starts a host before the preparation with the dated show and after it two lasting shows. The dated show has one stored episode and
     /// aired another in a programme whose record has no feed id. The first lasting show has one new stored episode, one that aired twice, one
     /// that failed twice, one that failed once, one never requested, two lost and one whose file was removed. The second has a new stored
-    /// episode, with the id of the aired one of the first, and one never requested.
+    /// episode, with the id of the aired one of the first, and one never requested. Playout, which reads the as-run log too, has looked and
+    /// waits.
     /// </summary>
-    private static Task<DirectorTestHost> StartWithShowsAsync(Action<IDictionary<string, string?>>? adjust = null) =>
-        StationRig.StartAsync(
-            new FakeTimeProvider(s_now),
+    private static async Task<DirectorTestHost> StartWithShowsAsync(Action<IDictionary<string, string?>>? adjust = null)
+    {
+        DirectorTestHost host = await StationRig.StartAsync(
+            new TrackingTimeProvider(s_now),
             async root =>
             {
                 await EpisodeStoreSeed.WriteAsync(root, Stored(root, 1, "a", 7200)).ConfigureAwait(false);
@@ -369,7 +371,10 @@ public sealed class StatusContractTests
                 DirectorTestHost.AddShow(values, 4, s_showB);
                 values[TimetableSettings.ShowKey(0, 0)] = s_showA.Id;
                 adjust?.Invoke(values);
-            });
+            }).ConfigureAwait(false);
+        await StationRig.PlayoutIdleAsync(host).ConfigureAwait(false);
+        return host;
+    }
 
     private static EpisodeRecord Known(string root, int number) => EpisodeStoreSeed.Episode(root, number, s_enclosure, s_now);
 

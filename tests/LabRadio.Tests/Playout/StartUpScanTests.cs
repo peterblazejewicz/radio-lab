@@ -380,13 +380,14 @@ public sealed class StartUpScanTests
     /// <param name="next">The start of the block after it now.</param>
     /// <param name="plays">The number of plays, that of the probe included.</param>
     [Theory]
-    [InlineData(10, "08:00", 5)]
+    [InlineData(10, "08:00", 4)]
     [InlineData(60, "07:10", 0)]
     public async Task ExecuteAsync_TimetableHasChanged_AirsUpToTheEndOfNowAsync(int writtenEnd, string next, int plays)
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt, values => PlayoutRig.SetBlocks(values, "22:00", "07:00", next));
-        await rig.WriteAsync(PlayoutRig.LinkAndEpisode(PlayoutRig.StartAt.AddMinutes(writtenEnd), linkSeconds: 4, episodeSeconds: 900));
+        RunningOrder order = PlayoutRig.LinkAndEpisode(PlayoutRig.StartAt.AddMinutes(writtenEnd), linkSeconds: 4, episodeSeconds: 900);
+        await rig.WriteAsync(order with { Entries = [.. order.Entries.SkipLast(1)] });
 
         // Act
         await rig.RunUntilIdleAsync(PlayoutRig.StartAt.AddMinutes(next == "08:00" ? 60 : 10));
@@ -486,7 +487,7 @@ public sealed class StartUpScanTests
 
     /// <summary>The records of all programmes after the first <paramref name="seeded"/> ones, in file order.</summary>
     private static IEnumerable<(string ProgrammeId, int? EntryIndex, AsRunEvent Event, AsRunOutcome? Outcome, AsRunReason? Reason)> Added(PlayoutRig rig, int seeded) =>
-        Log(rig).Skip(seeded).Select(r => (r.ProgrammeId, r.EntryIndex, r.Event, r.Outcome, r.Reason));
+        Log(rig).Skip(seeded).Where(r => r.Event != AsRunEvent.Silence).Select(r => (r.ProgrammeId, r.EntryIndex, r.Event, r.Outcome, r.Reason));
 
     /// <summary>The <c>started</c> and the <c>ended</c> record of each entry that plays.</summary>
     private static IEnumerable<(string ProgrammeId, int? EntryIndex, AsRunEvent Event, AsRunOutcome? Outcome, AsRunReason? Reason)> Played(string programmeId, params int[] indexes) =>

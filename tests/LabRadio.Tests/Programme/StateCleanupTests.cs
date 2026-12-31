@@ -497,6 +497,7 @@ public sealed class StateCleanupTests : IDisposable
     [InlineData("last good bulletin")]
     [InlineData("ident")]
     [InlineData("sign-off")]
+    [InlineData("link of a lasting show")]
     [InlineData("pool")]
     [InlineData("pool, above the level")]
     [InlineData("pool, pair without English")]
@@ -527,6 +528,9 @@ public sealed class StateCleanupTests : IDisposable
                 break;
             case "sign-off":
                 needed = await StateSeed.PhraseAsync(this._stateRoot, "This is Lab Radio. That is the end of today's programme.");
+                break;
+            case "link of a lasting show":
+                needed = await StateSeed.PhraseAsync(this._stateRoot, "And now, Title of show-a, from Publisher of show-a.");
                 break;
             default:
                 needed = pairs[neededBy == "pool" ? 0 : neededBy == "pool, above the level" ? 1 : 2].AudioKey;
@@ -821,6 +825,7 @@ public sealed class StateCleanupTests : IDisposable
             new AsRunIndex(this._paths, time, NullLogger<AsRunIndex>.Instance),
             new LastGoodBulletinStore(this._paths, TestSettings.Director(configuration), TestSettings.CreateNewsroomStatus(time), NullLogger<LastGoodBulletinStore>.Instance),
             new PhraseIndex(this._paths, speech, NullLogger<PhraseIndex>.Instance),
+            TestSettings.FeedList(configuration, this._time),
             new PairPool(this._paths, NullLogger<PairPool>.Instance),
             speech,
             new Timetable(TestSettings.Timetable(configuration), clock),

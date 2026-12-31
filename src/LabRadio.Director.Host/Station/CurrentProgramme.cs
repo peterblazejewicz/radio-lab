@@ -14,7 +14,7 @@ internal enum ProgrammeDayState
     /// <summary>A programme is current.</summary>
     Current,
 
-    /// <summary>There is nothing to name: no running order and no as-run record exist, or nothing is scheduled.</summary>
+    /// <summary>There is nothing to name: no running order and no as-run record but those of silences exist, or nothing is scheduled.</summary>
     BeforeFirstProgramme,
 
     /// <summary>The block of now has a programme-level record.</summary>
@@ -127,7 +127,7 @@ internal sealed class CurrentProgrammeResolver(
             return await this.CurrentAsync(newest, playing, cancellationToken).ConfigureAwait(false);
         }
 
-        if ((written.Count == 0 && index.ProgrammeIds().Count == 0) || timetable.BlocksFrom(now) is not [Block ofNow, ..])
+        if ((written.Count == 0 && !index.ProgrammeIds().Any(index.HasRecord)) || timetable.BlocksFrom(now) is not [Block ofNow, ..])
         {
             return new CurrentProgramme(ProgrammeDayState.BeforeFirstProgramme, null, null, null, null, null, null, null);
         }

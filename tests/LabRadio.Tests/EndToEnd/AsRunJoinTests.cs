@@ -53,8 +53,8 @@ public sealed class AsRunJoinTests
     ];
 
     /// <summary>
-    /// Over 7 days, among them 1 skipped day, each day has one <c>ended</c> record per running-order entry, or one programme-level
-    /// record on the skipped day: 7 of 7; and the first 10 of the 12 <c>news_item</c> records, in day order and log order within a
+    /// Over 7 days, among them 1 skipped day, each day has one <c>ended</c> record per entry of its running order and of its fill order, and
+    /// one programme-level record on the skipped day, which has fill alone: 7 of 7; and the first 10 of the 12 <c>news_item</c> records, in day order and log order within a
     /// day, each join by their <c>ref_ids</c> to a stored item of a news feed: 10 of 10.
     /// </summary>
     [Fact]
@@ -113,15 +113,15 @@ public sealed class AsRunJoinTests
             string programmeId = BlockOf(rig, s_firstDay.AddDays(day)).Id;
             IReadOnlyList<AsRunEntry> records = reader.RecordsOf(programmeId);
             RunningOrder? order = await orders.ReadAsync(programmeId, ct);
-            AsRunEntry[] ended = [.. records.Where(r => r.Event == AsRunEvent.Ended)];
-            bool complete = order is null
-                ? records is [{ EntryIndex: null, Event: AsRunEvent.Ended }]
-                : ended.Select(r => r.EntryIndex ?? -1).Order().SequenceEqual(order.Entries.Select(e => e.Index).Order())
-                    && records.Where(r => r.Event == AsRunEvent.Started).Select(r => r.EntryIndex).Order()
-                        .SequenceEqual(ended.Where(r => r.Outcome == AsRunOutcome.Played).Select(r => r.EntryIndex).Order());
+            RunningOrder? fill = await orders.ReadFillAsync(programmeId, ct);
+            AsRunEntry[] ended = [.. records.Where(r => r.Event == AsRunEvent.Ended && r.EntryIndex is not null)];
+            bool complete = ended.Select(r => r.EntryIndex!.Value).Order().SequenceEqual((order?.Entries ?? []).Concat(fill?.Entries ?? []).Select(e => e.Index).Order())
+                && records.Where(r => r.Event == AsRunEvent.Started).Select(r => r.EntryIndex).Order()
+                    .SequenceEqual(ended.Where(r => r.Outcome == AsRunOutcome.Played).Select(r => r.EntryIndex).Order());
             if (order is null)
             {
-                Assert.Equal(AsRunReason.MissedSlot, Assert.Single(records).Reason);
+                Assert.Equal(AsRunReason.MissedSlot, Assert.Single(records, r => r.IsProgrammeLevel).Reason);
+                Assert.NotNull(fill);
             }
 
             completeDays += complete ? 1 : 0;

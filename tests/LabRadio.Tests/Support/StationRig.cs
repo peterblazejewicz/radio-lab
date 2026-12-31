@@ -149,8 +149,9 @@ internal static class StationRig
     }
 
     /// <summary>
-    /// Waits until playout has looked, found nothing to do and waits for the end of the block of now. The host starts playout on a thread of
-    /// its own, so only after this playout leaves alone what a test writes to the state root.
+    /// Waits until playout has looked, found nothing to do and waits: for the planned start of the block of now, for the last minute of a block
+    /// on air, or, when that block is over, for its end. The host starts playout on a thread of its own, so only after this playout leaves
+    /// alone what a test writes to the state root.
     /// </summary>
     /// <param name="host">A running host with a <see cref="TrackingTimeProvider"/>.</param>
     /// <returns>A task that completes when playout waits.</returns>
@@ -158,8 +159,9 @@ internal static class StationRig
     {
         TrackingTimeProvider time = (TrackingTimeProvider)host.Services.GetRequiredService<TimeProvider>();
         DateTimeOffset now = time.GetUtcNow();
-        TimeSpan left = host.Services.GetRequiredService<Timetable>().BlocksFrom(now)[0].End - now;
-        return Eventually.HoldsAsync(() => time.HasTimer(left));
+        Block ofNow = host.Services.GetRequiredService<Timetable>().BlocksFrom(now)[0];
+        TimeSpan left = (now < ofNow.PlannedStart ? ofNow.PlannedStart : ofNow.End.AddSeconds(-60)) - now;
+        return Eventually.HoldsAsync(() => time.HasTimer(left) || time.HasTimer(ofNow.End - now));
     }
 
     /// <summary>Appends as-run records to the state root's log, as playout would have written them.</summary>
@@ -195,8 +197,15 @@ internal static class StationRig
     public static AsRunEntry ProgrammeSkip(string programmeId, DateTimeOffset scheduledAt, AsRunReason reason, DateTimeOffset at) =>
         new(programmeId, null, AsRunEvent.Ended, EntryKind.Programme, [], scheduledAt, at, AsRunOutcome.Skipped, reason);
 
-    /// <summary>The record of the day before the standard programme: a programme-level <c>missed_slot</c>.</summary>
+    /// <summary>The record of a silence of twenty minutes.</summary>
+    /// <param name="programmeId">The programme in whose time it starts.</param>
+    /// <param name="at">Its start.</param>
+    /// <returns>The record.</returns>
+    public static AsRunEntry Silence(string programmeId, DateTimeOffset at) =>
+        new(programmeId, null, AsRunEvent.Silence, EntryKind.Programme, [], at, at, null, AsRunReason.Paused, Seconds: 1200);
+
+    /// <summary>The record of the day before the standard programme: a programme-level <c>missed_slot</c>, written at the end of its on-air hours, so that no silence of it is left to record.</summary>
     /// <returns>The record.</returns>
     public static AsRunEntry EarlierDay() =>
-        ProgrammeSkip("2026-12-14", PlayoutRig.StartAt - TimeSpan.FromDays(1), AsRunReason.MissedSlot, PlayoutRig.StartAt - TimeSpan.FromDays(1));
+        ProgrammeSkip("2026-12-14", PlayoutRig.StartAt - TimeSpan.FromDays(1), AsRunReason.MissedSlot, PlayoutRig.StartAt - TimeSpan.FromHours(9));
 }

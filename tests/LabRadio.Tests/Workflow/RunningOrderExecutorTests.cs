@@ -1,12 +1,15 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
@@ -101,13 +104,13 @@ public sealed class RunningOrderExecutorTests
 
     /// <summary>
     /// With the speech host down, an ident phrase-index entry above the segment limit of 60 s (stored before the limit was lowered)
-    /// or of 0 s (a damaged entry) counts as absent: no running order and <c>ident_unavailable</c>.
+    /// or of 0 s (a damaged entry) counts as absent: the running order is written without the ident.
     /// </summary>
     /// <param name="seconds">The stored length of the ident.</param>
     [Theory]
     [InlineData(60.001)]
     [InlineData(0)]
-    public async Task HandleAsync_IdentPhraseOutsideSegmentLimit_SkipsIdentUnavailableAsync(double seconds)
+    public async Task HandleAsync_IdentPhraseOutsideSegmentLimit_LeavesItOutAsync(double seconds)
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
@@ -118,8 +121,9 @@ public sealed class RunningOrderExecutorTests
         ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)));
 
         // Assert
-        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = await OrderAsync(rig);
+        Assert.Equal([EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
     }
 
     /// <summary>
@@ -144,12 +148,15 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal(EntryKind.NewsItem, order.Entries[^1].Kind);
     }
 
-    /// <summary>An ident neither rendered nor in the phrase index gives no running order and <c>ident_unavailable</c>.</summary>
+    /// <summary>
+    /// An ident neither rendered nor in the phrase index is left out: the running order starts with the first news unit, whose number stays
+    /// that of the unit after an ident.
+    /// </summary>
     /// <param name="speechReady">Whether the speech host is ready; when it is, <c>speak</c> fails.</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task HandleAsync_NoIdent_SkipsIdentUnavailableAsync(bool speechReady)
+    public async Task HandleAsync_NoIdent_WritesTheOrderWithoutItAsync(bool speechReady)
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
@@ -159,8 +166,13 @@ public sealed class RunningOrderExecutorTests
         ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window(speechReady)));
 
         // Assert
-        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = await OrderAsync(rig);
+        EntryKind[] news = [EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem];
+        Assert.Equal(speechReady ? [.. news, EntryKind.SignOff] : news, order.Entries.Select(e => e.Kind));
+        Assert.Equal(Enumerable.Range(0, order.Entries.Count), order.Entries.Select(e => e.Index));
+        Assert.Equal([1, 1, 1, 2], order.Entries.Take(4).Select(e => e.Unit));
+        Assert.Equal(0, order.Entries[^1].GapAfter);
     }
 
     /// <summary>A missing sign-off is left out; the running order is written and its last entry has no gap.</summary>
@@ -201,9 +213,9 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal(new PhraseEntry(s_keyA, 3), await rig.Services.GetRequiredService<PhraseIndex>().LookupAsync(IdentText, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>An ident reply above the segment limit of 60 s with no phrase-index entry gives <c>ident_unavailable</c> and no index entry.</summary>
+    /// <summary>An ident reply above the segment limit of 60 s with no phrase-index entry is left out and gets no index entry.</summary>
     [Fact]
-    public async Task HandleAsync_IdentReplyAboveSegmentLimitWithoutPhrase_SkipsIdentUnavailableAsync()
+    public async Task HandleAsync_IdentReplyAboveSegmentLimitWithoutPhrase_LeavesItOutAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
@@ -213,7 +225,8 @@ public sealed class RunningOrderExecutorTests
         ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(ProgrammeRig.Window()));
 
         // Assert
-        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        Assert.DoesNotContain((await OrderAsync(rig)).Entries, e => e.Kind == EntryKind.Ident);
         Assert.Null(await rig.Services.GetRequiredService<PhraseIndex>().LookupAsync(IdentText, TestContext.Current.CancellationToken));
     }
 
@@ -651,9 +664,9 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal([EntryKind.Link, EntryKind.Episode], order.Entries.Where(e => e.Unit == 4).Select(e => e.Kind));
     }
 
-    /// <summary>A ready podcast with no ident (speech down, not in the phrase index) gives no running order and <c>ident_unavailable</c>.</summary>
+    /// <summary>A ready podcast with no ident (speech down, not in the phrase index) gives a running order of the episode alone.</summary>
     [Fact]
-    public async Task HandleAsync_PodcastReadyWithoutIdent_SkipsIdentUnavailableAsync()
+    public async Task HandleAsync_PodcastReadyWithoutIdent_WritesTheEpisodeAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
@@ -662,8 +675,8 @@ public sealed class RunningOrderExecutorTests
         ProgrammeOutcome outcome = await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, Podcast(), new FakeWorkflowContext(ProgrammeRig.Window(speechReady: false)));
 
         // Assert
-        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
-        Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        Assert.Equal(EntryKind.Episode, Assert.Single((await OrderAsync(rig)).Entries).Kind);
     }
 
     /// <summary>A pairs link whose reply cannot be read is left out: the pairs unit starts with its first pair.</summary>
@@ -720,9 +733,9 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal((EntryKind.Ident, s_keyA, 3.0), (order.Entries[0].Kind, order.Entries[0].AudioKey, order.Entries[0].Seconds));
     }
 
-    /// <summary>An ident whose reply cannot be read and that is not in the phrase index gives no running order and <c>ident_unavailable</c>.</summary>
+    /// <summary>An ident whose reply cannot be read and that is not in the phrase index is left out.</summary>
     [Fact]
-    public async Task HandleAsync_IdentSpeakThrowsWithoutPhrase_SkipsIdentUnavailableAsync()
+    public async Task HandleAsync_IdentSpeakThrowsWithoutPhrase_LeavesItOutAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
@@ -732,8 +745,10 @@ public sealed class RunningOrderExecutorTests
         ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted);
 
         // Assert
-        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.IdentUnavailable), outcome);
-        Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile)));
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        Assert.Equal(
+            [EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.SignOff],
+            (await OrderAsync(rig)).Entries.Select(e => e.Kind));
     }
 
     /// <summary>A sign-off whose reply cannot be read and that is not in the phrase index is left out.</summary>
@@ -1053,6 +1068,668 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal(["claimed-item"], (await HeldByOthersAsync(rig)).Items);
     }
 
+    /// <summary>
+    /// A free pair follows the planned units when it fits by its play limit after their real length. The ident and the news take 19.7 s: the
+    /// lead-in of 0.7 s, 16.5 s of audio and a gap of 0.5 s after each of the 5 entries. The pair with its link needs 21.7 s: 2 s of audio,
+    /// 5 s of margin for each of 3 entries, 4 s of gaps, and the lead-in after the pause. One millisecond less leaves it out. Its entries are
+    /// one unit with the mark of fill, and no gap follows the last entry of the order.
+    /// </summary>
+    /// <param name="milliseconds">The length of the block.</param>
+    /// <param name="fits">Whether the pair fits.</param>
+    [Theory]
+    [InlineData(19700 + 21700, true)]
+    [InlineData(19700 + 21699, false)]
+    public async Task HandleAsync_FreePair_FollowsThePlannedUnitsWhenItFitsAsync(int milliseconds, bool fits)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedFreePairsAsync(rig, 1);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromMilliseconds(milliseconds)));
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = await OrderAsync(rig);
+        EntryKind[] planned = [EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem];
+        Assert.Equal(fits ? [.. planned, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish] : planned, order.Entries.Select(e => e.Kind));
+        Assert.Equal(Enumerable.Range(0, order.Entries.Count), order.Entries.Select(e => e.Index));
+        Assert.Equal(fits ? [0, 1, 1, 1, 2, 3, 3, 3] : [0, 1, 1, 1, 2], order.Entries.Select(e => e.Unit));
+        Assert.Equal(fits ? [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 3, 0] : [0.5, 0.5, 0.5, 0.5, 0], order.Entries.Select(e => e.GapAfter));
+        Assert.All(order.Entries, e => Assert.Equal(e.Index >= planned.Length, e.Fill));
+        Assert.Equal(fits ? ["Now, one sentence in Japanese.", "ア", "Placeholder sentence 9000011."] : [], order.Entries.Skip(planned.Length).Select(e => e.DisplayText));
+    }
+
+    /// <summary>
+    /// A planned unit that does not fit into the block stays in the running order, where playout checks it again, and takes no time from the
+    /// fill: the pair still fits into the time after the news.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_PlannedUnitDoesNotFit_StaysAndLeavesItsTimeToTheFillAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedFreePairsAsync(rig, 1);
+
+        // Act
+        await rig.RunningOrderAsync(Ready, PairsOmitted, Podcast(), ContextOf(TimeSpan.FromMilliseconds(19700 + 21700)));
+
+        // Assert
+        RunningOrder order = await OrderAsync(rig);
+        Assert.Equal([EntryKind.Link, EntryKind.Episode, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish], order.Entries.Skip(5).Select(e => e.Kind));
+        Assert.Equal([3, 3, 4, 4, 4], order.Entries.Skip(5).Select(e => e.Unit));
+        Assert.Equal([false, false, true, true, true], order.Entries.Skip(5).Select(e => e.Fill));
+    }
+
+    /// <summary>
+    /// The last block keeps the 5.5 s of the sign-off free: 0.5 s of audio and 5 s of margin. The sign-off stays the last entry and is no
+    /// fill. It is the same when the phrase index cannot take the recordings that the preparation made, and the sign-off is made once.
+    /// </summary>
+    /// <param name="milliseconds">The length of the block.</param>
+    /// <param name="fits">Whether the pair fits.</param>
+    /// <param name="isIndexed">Whether the phrase index can be written.</param>
+    [Theory]
+    [InlineData(19700 + 21700 + 5500, true, true)]
+    [InlineData(19700 + 21700 + 5499, false, true)]
+    [InlineData(19700 + 21700 + 5500, true, false)]
+    [InlineData(19700 + 21700 + 5499, false, false)]
+    public async Task HandleAsync_LastBlock_KeepsTheTimeOfTheSignOffFreeAsync(int milliseconds, bool fits, bool isIndexed)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedFreePairsAsync(rig, 1);
+        if (!isIndexed)
+        {
+            Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, "phrases", "index.json"));
+        }
+
+        // Act
+        await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromMilliseconds(milliseconds), last: true));
+
+        // Assert
+        RunningOrder order = await OrderAsync(rig);
+        EntryKind[] fill = [EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish];
+        Assert.Equal([.. fits ? fill : [], EntryKind.SignOff], order.Entries.Skip(5).Select(e => e.Kind));
+        Assert.Equal((fits ? 4 : 3, false, 0.0), (order.Entries[^1].Unit, order.Entries[^1].Fill, order.Entries[^1].GapAfter));
+        Assert.Single(rig.Speech.Calls, c => c.Text == order.Entries[^1].DisplayText);
+    }
+
+    /// <summary>
+    /// Piece follows piece until there is none: the stored episodes of a lasting show, the one that aired longest ago first, then the free
+    /// pairs, at most five in a unit. The planned episode and the planned pairs come no second time. The block holds what the order names,
+    /// and each text is spoken once.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_MaterialForSeveralPieces_FillsUntilThereIsNoneAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
+        await SeedAiredEpisodesAsync(rig, 3);
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [.. Enumerable.Range(1, 12).Select(i => (9000000L + i, i))]);
+        SegmentResult podcast = new(SegmentKind.Podcast, SegmentStatus.Ready, null, [EpisodeOf(EpisodeStoreSeed.FeedId, 2)]);
+
+        // Act
+        await rig.RunningOrderAsync(Ready, Pairs(SegmentStatus.Ready, 2), podcast, ContextOf(TimeSpan.FromHours(1), last: true));
+
+        // Assert
+        RunningOrder order = await OrderAsync(rig);
+        RunningOrderEntry[][] units = [.. order.Entries.GroupBy(e => e.Unit).Select(u => u.ToArray())];
+        EntryKind[] pair = [EntryKind.PairJapanese, EntryKind.PairEnglish];
+        Assert.Equal(
+            [
+                [EntryKind.Link, EntryKind.Episode],
+                [EntryKind.Link, EntryKind.Episode],
+                [EntryKind.Link, .. pair, .. pair, .. pair, .. pair, .. pair],
+                [EntryKind.Link, .. pair, .. pair, .. pair, .. pair, .. pair],
+                [EntryKind.SignOff],
+            ],
+            units[5..].Select(u => u.Select(e => e.Kind)));
+        Assert.Equal(Enumerable.Range(0, 10), units.Select(u => u[0].Unit));
+        Assert.All(order.Entries, e => Assert.Equal(e.Unit is >= 5 and <= 8, e.Fill));
+        Assert.Equal([EpisodeStoreSeed.EpisodeId(1), EpisodeStoreSeed.EpisodeId(3)], order.Entries.Where(e => e.Kind == EntryKind.Episode && e.Fill).Select(e => e.RefIds[0]));
+        string[] fillPairs = [.. order.Entries.Where(e => e.Kind == EntryKind.PairJapanese && e.Fill).Select(e => e.RefIds[0])];
+        Assert.Equal(Enumerable.Range(9000003, 10).Select(id => id.ToString(CultureInfo.InvariantCulture)), fillPairs.Order(StringComparer.Ordinal));
+        HeldChoices held = await HeldByOthersAsync(rig);
+        Assert.Equal(12, held.Pairs.Count);
+        Assert.Equal([EpisodeStoreSeed.EpisodeId(2), EpisodeStoreSeed.EpisodeId(1), EpisodeStoreSeed.EpisodeId(3)], held.Episodes.Select(e => e.Episode.EpisodeId));
+        Assert.Distinct(rig.Speech.Calls.Select(c => c.Text));
+    }
+
+    /// <summary>
+    /// A block whose parts are all left out has a running order of ident and fill. When the piece does not fit after the ident, there is
+    /// none: <c>content_omitted</c>.
+    /// </summary>
+    /// <param name="milliseconds">The length of the block: the ident takes 1.7 s, the pair needs 21.7 s.</param>
+    /// <param name="fits">Whether the pair fits.</param>
+    [Theory]
+    [InlineData(1700 + 21700, true)]
+    [InlineData(1700 + 21699, false)]
+    public async Task HandleAsync_EveryPartLeftOut_WritesIdentAndFillAsync(int milliseconds, bool fits)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedFreePairsAsync(rig, 1);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromMilliseconds(milliseconds)));
+
+        // Assert
+        Assert.Equal(fits ? ProgrammeOutcome.Written("2026-12-15") : ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.ContentOmitted), outcome);
+        RunningOrder? order = await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken);
+        Assert.Equal(fits ? [EntryKind.Ident, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish] : null, order?.Entries.Select(e => e.Kind));
+    }
+
+    /// <summary>
+    /// A stored episode of a lasting show is enough for a block whose parts are all left out. One of a dated show is no fill, so there is
+    /// nothing to air and not even an ident is asked for.
+    /// </summary>
+    /// <param name="isLasting">Whether the show is a lasting one.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_EveryPartLeftOutWithAStoredEpisode_WritesItWhenItsShowIsLastingAsync(bool isLasting)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(isLasting ? DirectorTestHost.MakePodcastShowLasting : null);
+        await SeedAiredEpisodesAsync(rig, 1);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1)));
+
+        // Assert
+        Assert.Equal(isLasting ? ProgrammeOutcome.Written("2026-12-15") : ProgrammeOutcome.Skipped("2026-12-15", AsRunReason.ContentOmitted), outcome);
+        RunningOrder? order = await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken);
+        Assert.Equal(isLasting ? [EntryKind.Ident, EntryKind.Link, EntryKind.Episode] : null, order?.Entries.Select(e => e.Kind));
+        Assert.Equal(isLasting ? 2 : 0, rig.Speech.Calls.Count);
+    }
+
+    /// <summary>
+    /// When the log of what has aired cannot be read there is no fill, because nothing tells which piece has its turn: the running order
+    /// has the planned units, and one error line tells of it.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_AsRunLogLocked_WritesThePlannedUnitsAsync()
+    {
+        // Arrange
+        ErrorLineLogger errors = new();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: builder => builder.Services.AddSingleton<ILogger<RunningOrderExecutor>>(errors));
+        await SeedFreePairsAsync(rig, 1);
+        FileInfo log = new(rig.Services.GetRequiredService<StateRootPaths>().AsRun);
+        log.Directory!.Create();
+        using FileStream held = log.Open(FileMode.Create, FileAccess.Write, FileShare.None);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1)));
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        Assert.Equal(5, (await OrderAsync(rig)).Entries.Count);
+        Assert.StartsWith("No planned fill (", Assert.Single(errors.Lines), StringComparison.Ordinal);
+    }
+
+    /// <summary>The fill of a block without an ident still has its link and its English sentence: playout decides what may air before one.</summary>
+    [Fact]
+    public async Task HandleAsync_NoIdent_FillHasItsSpokenEntriesAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedFreePairsAsync(rig, 1);
+        rig.Speech.Script(SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1)));
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = await OrderAsync(rig);
+        Assert.Equal([EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish], order.Entries.Select(e => e.Kind));
+        Assert.Equal([0, 1, 2], order.Entries.Select(e => e.Index));
+        Assert.Equal([1, 1, 1], order.Entries.Select(e => e.Unit));
+    }
+
+    /// <summary>
+    /// The English sentence of a pair of the fill comes from the phrase index; the speech host is asked for one that is not there, and the
+    /// index has it from then on.
+    /// </summary>
+    /// <param name="isRecorded">Whether the phrase index has the sentence before the preparation.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_EnglishOfTheFill_IsMadeWhenItIsNotRecordedAsync(bool isRecorded)
+    {
+        // Arrange
+        const string English = "Placeholder sentence 9000011.";
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedFreePairsAsync(rig, 1);
+        if (isRecorded)
+        {
+            await SeedPhraseAsync(rig, English, s_keyA, 2);
+        }
+
+        // Act
+        await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1)));
+
+        // Assert
+        RunningOrderEntry entry = Assert.Single((await OrderAsync(rig)).Entries, e => e.Kind == EntryKind.PairEnglish);
+        Assert.Equal(isRecorded ? (s_keyA, 2.0) : (rig.Speech.Seed(English), 0.5), (entry.AudioKey, entry.Seconds));
+        Assert.Equal(new PhraseEntry(entry.AudioKey, entry.Seconds), await rig.Services.GetRequiredService<PhraseIndex>().LookupAsync(English, TestContext.Current.CancellationToken));
+        Assert.Equal(isRecorded ? 0 : 1, rig.Speech.Calls.Count(c => c.Text == English));
+    }
+
+    /// <summary>An English sentence that the speech host cannot make leaves the Japanese clips of its piece alone; it is asked for once.</summary>
+    [Fact]
+    public async Task HandleAsync_EnglishOfTheFillFails_LeavesTheJapaneseClipsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedFreePairsAsync(rig, 2);
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
+
+        // Act
+        await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1)));
+
+        // Assert
+        Assert.Equal([EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairJapanese], (await OrderAsync(rig)).Entries.Skip(5).Select(e => e.Kind));
+        Assert.Equal([IdentText, "Now, two sentences in Japanese.", "Placeholder sentence 9000011."], rig.Speech.Calls.Select(c => c.Text));
+    }
+
+    /// <summary>
+    /// The last 14 s of a block hold a Japanese clip with its link but not its English sentence, whichever pair it is of. The fill looks for
+    /// ten texts, the links and the English of five pairs, and then takes the clip of the next pair alone: it neither has the English of the
+    /// whole pool made nor looks for all of it.
+    /// </summary>
+    /// <param name="isRecorded">Whether every link and every English sentence has a recording.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_EnglishDoesNotFitWhicheverPair_StopsLookingAndTakesTheClipAsync(bool isRecorded)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        IReadOnlyList<PairRecord> pairs = await SeedFreePairsAsync(rig, 20);
+        if (isRecorded)
+        {
+            string[] links = ["Now, one sentence in Japanese.", "Now, two sentences in Japanese.", "Now, three sentences in Japanese.", "Now, four sentences in Japanese.", "Now, five sentences in Japanese."];
+            foreach (string text in links.Concat(pairs.Select(p => p.En)))
+            {
+                await SeedPhraseAsync(rig, text, s_keyA, 0.5);
+            }
+        }
+
+        // Act
+        await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromMilliseconds(19700 + 14000)));
+
+        // Assert
+        Assert.Equal([EntryKind.Link, EntryKind.PairJapanese], (await OrderAsync(rig)).Entries.Skip(5).Select(e => e.Kind));
+        Assert.Equal(
+            isRecorded ? (0, 0) : (5, 5),
+            (rig.Speech.Calls.Count(c => c.Text.StartsWith("Now, ", StringComparison.Ordinal)), rig.Speech.Calls.Count(c => c.Text.StartsWith(PairPoolSeed.EnglishPrefix, StringComparison.Ordinal))));
+    }
+
+    /// <summary>With the speech host down, fill is made of what is recorded: Japanese clips without a link, and no call.</summary>
+    [Fact]
+    public async Task HandleAsync_SpeechDown_FillsWithRecordingsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedFreePairsAsync(rig, 2);
+        await SeedPhraseAsync(rig, IdentText, s_keyA, 3);
+
+        // Act
+        await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1), speechReady: false));
+
+        // Assert
+        Assert.Equal([EntryKind.Ident, EntryKind.PairJapanese, EntryKind.PairJapanese], (await OrderAsync(rig)).Entries.Select(e => e.Kind));
+        Assert.Empty(rig.Speech.Calls);
+    }
+
+    /// <summary>
+    /// While the speech host does not answer a call for the fill, another block can choose, and it sees the pair of the piece as held. The
+    /// call and its retry time out; the piece then airs without its English sentence.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_SpeechHangsInTheFill_AnotherBlockChoosesMeanwhileAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await SeedFreePairsAsync(rig, 1);
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, SpeechStep.Hang, SpeechStep.Hang);
+
+        // Act
+        Task<ProgrammeOutcome> run = rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1)));
+        await rig.Speech.WaitForCallsAsync(3, TestContext.Current.CancellationToken);
+        HeldChoices held = await HeldByOthersAsync(rig);
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        await rig.Speech.WaitForCallsAsync(4, TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        await run.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(["9000011"], held.Pairs);
+        Assert.Equal([EntryKind.Link, EntryKind.PairJapanese], (await OrderAsync(rig)).Entries.Skip(5).Select(e => e.Kind));
+    }
+
+    /// <summary>
+    /// The fill asks the speech host for nothing after half of the budget of the step. A call that is open then is given up, and the fill
+    /// goes on with what is recorded: the planned units and every pair air, and no time passes after the half.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_SpeechHostSilent_FillGoesOnWithRecordingsAfterHalfOfTheBudgetAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(LongCalls);
+        await SeedFreePairsAsync(rig, 6);
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, SpeechStep.Hang);
+
+        // Act
+        Task<ProgrammeOutcome> run = rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1)));
+        await rig.Speech.WaitForCallsAsync(3, TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromSeconds(30));
+        ProgrammeOutcome outcome = await run.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        EntryKind[] planned = [EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem];
+        Assert.Equal([.. planned, EntryKind.Link, .. Enumerable.Repeat(EntryKind.PairJapanese, 6)], (await OrderAsync(rig)).Entries.Select(e => e.Kind));
+        Assert.Equal(3, rig.Speech.Calls.Count);
+    }
+
+    /// <summary>When the ident has used more than half of the budget of the step, the fill asks the speech host for nothing.</summary>
+    [Fact]
+    public async Task HandleAsync_IdentUsedHalfOfTheBudget_FillAsksForNoSpeechAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(LongCalls);
+        await SeedFreePairsAsync(rig, 1);
+        rig.Speech.Script(SpeechStep.Hang);
+
+        // Act
+        Task<ProgrammeOutcome> run = rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1)));
+        await rig.Speech.WaitForCallsAsync(1, TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromSeconds(40));
+        ProgrammeOutcome outcome = await run.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        Assert.Equal([EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.PairJapanese], (await OrderAsync(rig)).Entries.Select(e => e.Kind));
+        Assert.Equal([IdentText, IdentText], rig.Speech.Calls.Select(c => c.Text));
+    }
+
+    /// <summary>
+    /// A budget that ends while the fill waits for the choice of another block ends the fill only: the running order is written with the
+    /// planned units, and one error line tells of the fill.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_BudgetEndsInTheFill_WritesThePlannedUnitsAsync()
+    {
+        // Arrange
+        ErrorLineLogger errors = new();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: builder => builder.Services.AddSingleton<ILogger<RunningOrderExecutor>>(errors));
+        await SeedFreePairsAsync(rig, 1);
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, SpeechStep.Hang, SpeechStep.Hang);
+        TaskCompletionSource otherChoice = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource otherChooses = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Act
+        Task<ProgrammeOutcome> run = rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1)));
+        await rig.Speech.WaitForCallsAsync(3, TestContext.Current.CancellationToken);
+        Task<bool> other = rig.Services.GetRequiredService<Reservations>().ChooseAsync(
+            ProgrammeRig.Window(programmeId: "2026-12-16").Block,
+            async (_, own) =>
+            {
+                otherChooses.SetResult();
+                await otherChoice.Task.ConfigureAwait(false);
+                return (own, true);
+            },
+            TestContext.Current.CancellationToken);
+        await otherChooses.Task.ConfigureAwait(true);
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        await rig.Speech.WaitForCallsAsync(4, TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromMinutes(3));
+        otherChoice.SetResult();
+        ProgrammeOutcome outcome = await run.ConfigureAwait(true);
+        await other.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        Assert.Equal([EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem], (await OrderAsync(rig)).Entries.Select(e => e.Kind));
+        Assert.StartsWith("Planned fill ended early (", Assert.Single(errors.Lines), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A claim that cannot be written ends the fill: one error line, and the running order is written with the planned units and the pieces
+    /// before the fault.
+    /// </summary>
+    /// <param name="isFirst">Whether the claim of the first piece fails; else that of the second one.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_ClaimOfTheFillFails_WritesTheOrderWithThePiecesBeforeItAsync(bool isFirst)
+    {
+        // Arrange
+        ErrorLineLogger errors = new();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting, builder => builder.Services.AddSingleton<ILogger<RunningOrderExecutor>>(errors));
+        await SeedAiredEpisodesAsync(rig, 1);
+        await SeedFreePairsAsync(rig, 1);
+        string choices = rig.Services.GetRequiredService<StateRootPaths>().Choices("2026-12-15");
+        if (isFirst)
+        {
+            Directory.CreateDirectory(choices);
+        }
+        else
+        {
+            rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, SpeechStep.Success, SpeechStep.Hang, SpeechStep.Hang);
+        }
+
+        // Act
+        Task<ProgrammeOutcome> run = rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1)));
+        if (!isFirst)
+        {
+            await rig.Speech.WaitForCallsAsync(4, TestContext.Current.CancellationToken);
+            File.Delete(choices);
+            Directory.CreateDirectory(choices);
+            rig.Time.Advance(TimeSpan.FromSeconds(5));
+            await rig.Speech.WaitForCallsAsync(5, TestContext.Current.CancellationToken);
+            rig.Time.Advance(TimeSpan.FromSeconds(5));
+        }
+
+        ProgrammeOutcome outcome = await run.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        Assert.Equal(isFirst ? [] : [EntryKind.Link, EntryKind.Episode], (await OrderAsync(rig)).Entries.Skip(5).Select(e => e.Kind));
+        Assert.StartsWith("Planned fill ended early (", Assert.Single(errors.Lines), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A kill while the English sentence of the second piece is made leaves both pieces in the choice file. The step that runs again after
+    /// the restart takes the same pieces and gives the running order of a run without a kill: no piece is lost and none comes twice.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_KilledInTheFill_TakesTheSamePiecesAgainAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
+        {
+            values["LabRadio:Programme:RunningOrderBudget"] = "00:02:50";
+            DirectorTestHost.AddDayBlock(values);
+        });
+        await SeedAiredEpisodesAsync(rig, 1);
+        await SeedFreePairsAsync(rig, 2);
+        await SeedPhraseAsync(rig, "And now, Example Show, from Example Publisher.", s_keyA, 3);
+        Block block = rig.Services.GetRequiredService<Timetable>().BlocksOf(new DateOnly(2026, 12, 15))[0];
+
+        // Act
+        using TimerHold hold = rig.Time.HoldNextTimer(TimeSpan.FromSeconds(85));
+        Task<ProgrammeOutcome> killed = Task.Run(() => rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(new PrepareProgramme(block, SpeechReady: true))));
+        await hold.WaitForTimerAsync();
+        using ProgrammeRig restarted = await rig.RestartOnCopyAsync();
+        ChoiceFile? claims = await AtomicFile.ReadJsonAsync<ChoiceFile>(restarted.Services.GetRequiredService<StateRootPaths>().Choices(block.Id), TestContext.Current.CancellationToken);
+        ProgrammeOutcome outcome = await restarted.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(new PrepareProgramme(block, SpeechReady: true)));
+        hold.Dispose();
+        await killed.ConfigureAwait(true);
+
+        // Assert
+        Assert.NotNull(claims);
+        Assert.Equal([new ChosenEpisode(EpisodeStoreSeed.FeedId, EpisodeStoreSeed.EpisodeId(1))], claims.Episodes);
+        Assert.Equal(["9000011", "9000012"], claims.Pairs.Order(StringComparer.Ordinal));
+        Assert.Equal(ProgrammeOutcome.Written(block.Id), outcome);
+        RunningOrder order = await OrderAsync(restarted, block.Id);
+        Assert.Equal(
+            [EntryKind.Link, EntryKind.Episode, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.SignOff],
+            order.Entries.Skip(5).Select(e => e.Kind));
+        Assert.Equivalent(await OrderAsync(rig, block.Id), order, strict: true);
+    }
+
+    /// <summary>
+    /// A run that was killed holds an episode that has started on the day. The step that runs again takes it when it started once: its own
+    /// claim is no second start to come. An episode that started twice is no fill.
+    /// </summary>
+    /// <param name="starts">The starts of the episode in the block before.</param>
+    /// <param name="isTaken">Whether the episode is taken.</param>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task HandleAsync_OwnClaimOfAnEpisodeThatStarted_TakesItAgainAfterOneStartAsync(int starts, bool isTaken)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
+        {
+            DirectorTestHost.AddDayBlock(values);
+            DirectorTestHost.AddBlock(values, 1, new TimetableEntry(new TimeOnly(8, 0), News: true, Pairs: true, [EpisodeStoreSeed.FeedId], Repeats: null));
+        });
+        await SeedAiredEpisodesAsync(rig, 1);
+        for (int start = 0; start < starts; start++)
+        {
+            await JsonLines.AppendAsync(
+                rig.Services.GetRequiredService<StateRootPaths>().AsRun,
+                new AsRunEntry("2026-12-15T0700", 1, AsRunEvent.Started, EntryKind.Episode, [EpisodeStoreSeed.EpisodeId(1)], ProgrammeRig.Now, ProgrammeRig.Now, null, null, EpisodeStoreSeed.FeedId),
+                TestContext.Current.CancellationToken);
+        }
+
+        Block block = rig.Services.GetRequiredService<Timetable>().BlocksOf(new DateOnly(2026, 12, 15))[1];
+        Choices claims = new([], [], [new ChosenEpisode(EpisodeStoreSeed.FeedId, EpisodeStoreSeed.EpisodeId(1))], 0);
+        await rig.Services.GetRequiredService<Reservations>().ChooseAsync(block, (_, _) => Task.FromResult((claims, 0)), TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, new FakeWorkflowContext(new PrepareProgramme(block, SpeechReady: true)));
+
+        // Assert
+        Assert.Equal(isTaken ? [EpisodeStoreSeed.EpisodeId(1)] : [], (await OrderAsync(rig, block.Id)).Entries.Where(e => e.Kind == EntryKind.Episode).SelectMany(e => e.RefIds));
+    }
+
+    /// <summary>Two preparations that fill at the same time share no piece and leave none: every pair and every episode is in one of them.</summary>
+    [Fact]
+    public async Task HandleAsync_TwoPreparationsFillAtOnce_ShareNothingAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
+        await SeedAiredEpisodesAsync(rig, 4);
+        await SeedFreePairsAsync(rig, 20);
+
+        // Act
+        await Task.WhenAll(
+            rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1))),
+            rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1), programmeId: "2026-12-16")));
+
+        // Assert
+        RunningOrderEntry[] fill = [.. (await OrderAsync(rig)).Entries.Concat((await OrderAsync(rig, "2026-12-16")).Entries).Where(e => e.Fill)];
+        Assert.Equal(Enumerable.Range(9000011, 20).Select(id => id.ToString(CultureInfo.InvariantCulture)), fill.Where(e => e.Kind == EntryKind.PairJapanese).Select(e => e.RefIds[0]).Order(StringComparer.Ordinal));
+        Assert.Equal(Enumerable.Range(1, 4).Select(EpisodeStoreSeed.EpisodeId), fill.Where(e => e.Kind == EntryKind.Episode).Select(e => e.RefIds[0]).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// A stored episode whose file is damaged is passed over: the next one takes its place, with the link of the show when that can be made,
+    /// and the block does not hold the damaged one.
+    /// </summary>
+    /// <param name="speechReady">Whether the speech host is ready.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_EpisodeOfTheFillDamaged_TakesTheNextOneAsync(bool speechReady)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
+        await SeedAiredEpisodesAsync(rig, 2);
+        string damaged = (await rig.StoredEpisodesAsync())[0].Sha256!;
+        await File.WriteAllBytesAsync(rig.Services.GetRequiredService<StateRootPaths>().EpisodeFile(damaged), [1, 2, 3], TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1), speechReady: speechReady));
+
+        // Assert
+        RunningOrderEntry[] fill = [.. (await OrderAsync(rig)).Entries.Where(e => e.Fill)];
+        Assert.Equal(speechReady ? [EntryKind.Link, EntryKind.Episode] : [EntryKind.Episode], fill.Select(e => e.Kind));
+        Assert.Equal([EpisodeStoreSeed.EpisodeId(2)], fill[^1].RefIds);
+        Assert.Equal([EpisodeStoreSeed.EpisodeId(2)], (await HeldByOthersAsync(rig)).Episodes.Select(e => e.Episode.EpisodeId));
+    }
+
+    /// <summary>
+    /// A development run has fill too and holds it. It counts the airings of every run, so it takes the pair that no run has aired; a
+    /// scheduled block does not look at the pairs of a development run and takes the same pair whichever has aired there.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_DevelopmentRun_FillsWithThePairThatNoRunHasAiredAsync()
+    {
+        // Arrange
+        List<string> scheduled = [];
+        List<string> development = [];
+
+        // Act
+        foreach (string aired in new[] { "9000011", "9000012" })
+        {
+            using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+            await SeedFreePairsAsync(rig, 2);
+            await JsonLines.AppendAsync(
+                rig.Services.GetRequiredService<StateRootPaths>().AsRun,
+                new AsRunEntry("2026-12-14.1", 1, AsRunEvent.Ended, EntryKind.PairJapanese, [aired], ProgrammeRig.Now.AddDays(-1), ProgrammeRig.Now.AddDays(-1), AsRunOutcome.Played, null, null),
+                TestContext.Current.CancellationToken);
+            foreach ((string id, List<string> chosen) in new[] { ("2026-12-15.1", development), ("2026-12-15", scheduled) })
+            {
+                await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromMilliseconds(1700 + 21702), programmeId: id));
+                chosen.AddRange((await OrderAsync(rig, id)).Entries.Where(e => e.Kind == EntryKind.PairJapanese).Select(e => e.RefIds[0]));
+                await rig.Services.GetRequiredService<Reservations>().ReleaseAsync(id);
+            }
+        }
+
+        // Assert
+        Assert.Equal(["9000012", "9000011"], development);
+        Assert.Equal(scheduled[0], Assert.Single(scheduled.Skip(1)));
+    }
+
+    /// <summary>A budget of 1 min with calls that may each take 40 s, so that one silent call reaches the half of the budget.</summary>
+    private static void LongCalls(IDictionary<string, string?> values)
+    {
+        values["LabRadio:Programme:RunningOrderBudget"] = "00:01:00";
+        values["LabRadio:Speech:CallBudget"] = "00:00:50";
+        values["LabRadio:Speech:CallTimeout"] = "00:00:40";
+    }
+
+    /// <summary>The workflow context of a block of a length, which is not the last one of its day.</summary>
+    private static FakeWorkflowContext ContextOf(TimeSpan length, bool last = false, bool speechReady = true, string programmeId = "2026-12-15")
+    {
+        PrepareProgramme window = ProgrammeRig.Window(speechReady, programmeId);
+        return new FakeWorkflowContext(window with { Block = window.Block with { End = window.Block.PlannedStart + length, Last = last } });
+    }
+
+    /// <summary>Writes a pool of pairs from 9000011 up, whose clip is 1 s long and has no more than a millisecond above that.</summary>
+    private static Task<IReadOnlyList<PairRecord>> SeedFreePairsAsync(ProgrammeRig rig, int count) =>
+        PairPoolSeed.WriteAsync(rig.Host.StateRoot, [.. Enumerable.Range(1, count).Select(i => (9000010L + i, i))]);
+
+    /// <summary>Stores episodes of the podcast feed, each with its file, of which the first one aired longest ago.</summary>
+    private static async Task SeedAiredEpisodesAsync(ProgrammeRig rig, int count)
+    {
+        await rig.SeedEpisodesAsync([.. Enumerable.Range(1, count).Select(i => rig.Episode(i, storedFrames: 25, tag: "episode " + i))]).ConfigureAwait(false);
+        for (int i = 1; i <= count; i++)
+        {
+            await EpisodeStoreSeed.AsRunShowAsync(rig.Host.StateRoot, "2026-12-0" + i, ProgrammeRig.Now.AddDays(i - 15), EpisodeStoreSeed.FeedId, EpisodeStoreSeed.EpisodeId(i)).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Reads the running order of a block.</summary>
+    private static async Task<RunningOrder> OrderAsync(ProgrammeRig rig, string programmeId = "2026-12-15") =>
+        (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync(programmeId, TestContext.Current.CancellationToken).ConfigureAwait(false))!;
+
     /// <summary>Claims one news item for the block of the test window.</summary>
     private static Task<bool> ClaimAsync(ProgrammeRig rig) =>
         rig.Services.GetRequiredService<Reservations>().ChooseAsync(
@@ -1088,7 +1765,7 @@ public sealed class RunningOrderExecutorTests
             [
                 .. Enumerable.Range(1, count).SelectMany(i =>
                 {
-                    string id = (9000000 + i).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    string id = (9000000 + i).ToString(CultureInfo.InvariantCulture);
                     SegmentEntry japanese = new(EntryKind.PairJapanese, new string('e', 64), 2, "ア", "credit " + id, [id]);
                     SegmentEntry english = new(EntryKind.PairEnglish, new string('f', 64), 2, "Placeholder.", "credit " + id, [id]);
                     return status == SegmentStatus.Ready ? new[] { japanese, english } : [japanese];

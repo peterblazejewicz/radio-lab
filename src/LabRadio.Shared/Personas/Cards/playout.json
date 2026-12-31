@@ -10,8 +10,14 @@
   "skills": [
     {
       "name": "play_programme",
-      "description": "Plays the entries of the running order one by one, each at its set volume.",
+      "description": "Plays the entries of the running order and of the fill order one by one, each at its set volume.",
       "component": "PlayoutService",
+      "callable": false
+    },
+    {
+      "name": "record_silence",
+      "description": "Writes one record for each silence of more than 10 seconds inside the on-air hours, with its start, length and reason.",
+      "component": "SilenceRecorder",
       "callable": false
     }
   ],
@@ -42,6 +48,18 @@
     },
     {
       "text": "In the same block, does not play a story or an episode again after a crash cut it.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Starts a block that follows the one before it without a new check of the room speaker, unless an entry or a check failed. A lead-in plays only before the first entry after a start of the radio and after the set idle time.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "When the room speaker does not answer, tries it again until the block ends, and again in each later block of the day that has something to play.",
       "mark": "project",
       "source": null,
       "enforced": true

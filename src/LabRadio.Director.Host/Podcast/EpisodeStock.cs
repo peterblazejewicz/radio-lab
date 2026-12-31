@@ -1,7 +1,6 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
@@ -13,24 +12,23 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Podcast;
 
 /// <summary>
-/// Fills the stock of episodes that can still play as new without a download (see <see cref="StockEpisodes"/>). Once a minute, after the
-/// last block of the day has ended and until the first preparation of the next day starts, it downloads at most one episode, while the stock is
-/// under its hours and fewer enclosures than the daily number were requested since that end; a request of a development run counts too. It
-/// takes the show with the fewest episodes in stock, a tie by turn, and of it the newest episode that <see cref="EpisodeChoice"/> allows
-/// for the first block of the next day and that was never requested. Dated shows and shows that have not played get no download, but the stored
+/// Fills the stock of episodes that can still play as new without a download (see <see cref="StockEpisodes"/>). Once a minute, between the
+/// preparations and also while a block is on air, it downloads at most one episode, while the stock is under its hours and fewer enclosures
+/// than the daily number were requested on this UTC day; a request of a preparation counts too. It takes, of the lasting shows that a block
+/// of the timetable names, the one whose stored new episodes last for the fewest of its coming blocks, a tie by turn, and of it the newest
+/// episode that was never requested and fits one of its blocks. Dated shows and shows that have not played get no download, but the stored
 /// episodes of a lasting show that has not played count towards the hours. While the store of a configured show is damaged there is no
-/// download. It starts no download that could still run, or whose file could still be measured, at the start of the next preparation. While
-/// it works no development run starts, and in a pause of the broadcast it begins nothing. While a preparation downloads an episode it waits for its
-/// next look. With an empty timetable no day ends, so it does nothing. Its first work after each day, also with the stock off, is to trim
-/// the archive to its limit: not earlier, because an unfinished preparation can use a replay that no running order names yet.
+/// download. It starts none while a preparation is due or runs, and none that could still run, or whose file could still be measured, at
+/// the start of the next preparation. While it works no development run starts, and in a pause of the broadcast it begins nothing. While
+/// a preparation downloads an episode it waits for its next look. With an empty timetable it does nothing. Its first work before each
+/// preparation, also with the stock off, is to trim the archive to its limit.
 /// </summary>
 /// <param name="store">The episode store.</param>
 /// <param name="archive">The archive of episode files: the trim and the room for a download.</param>
 /// <param name="download">The enclosure download.</param>
 /// <param name="meter">The meter of a downloaded file, without which no request is sent.</param>
-/// <param name="asRun">The as-run log: the end of a block, the airings and the shows that have played.</param>
-/// <param name="orders">The running orders, whose last entry ends a block.</param>
-/// <param name="clock">The programme clock.</param>
+/// <param name="asRun">The as-run log: the blocks with a record of the whole programme, the airings and the shows that have played.</param>
+/// <param name="orders">The running orders, which show the blocks that are prepared.</param>
 /// <param name="timetable">The blocks of a day.</param>
 /// <param name="control">What may go on air: it counts this work, and in a pause it lets none begin.</param>
 /// <param name="locks">The locks that it shares with the preparations: one episode download at a time.</param>
@@ -48,7 +46,6 @@ internal sealed class EpisodeStock(
     IEpisodeMeter meter,
     AsRunIndex asRun,
     RunningOrderStore orders,
-    ProgrammeClock clock,
     Timetable timetable,
     BroadcastControl control,
     CallLocks locks,
@@ -64,14 +61,14 @@ internal sealed class EpisodeStock(
     private static readonly TimeSpan s_interval = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// The hosts that took no request and the enclosure URLs that failed since the end of the day; they are not tried again before the next one.
+    /// The hosts that took no request and the enclosure URLs that failed; they are not tried again before the next preparation.
     /// </summary>
     private readonly HashSet<string> _refused = new(StringComparer.Ordinal);
 
-    /// <summary>The last block of the last day that has ended; the two other fields belong to it.</summary>
-    private string? _lastBlockId;
+    /// <summary>The block whose preparation comes next; the two other fields belong to the time before it.</summary>
+    private string? _nextBlockId;
 
-    /// <summary>Whether downloads may still start after that day; null before the trim.</summary>
+    /// <summary>Whether downloads may still start before that preparation; null before the trim.</summary>
     private bool? _mayFill;
 
     /// <summary>Looks once whether there is something to do, and does it: the trim, and at most one download.</summary>
@@ -80,32 +77,23 @@ internal sealed class EpisodeStock(
     internal async Task LookAsync(CancellationToken cancellationToken)
     {
         DateTimeOffset now = time.GetUtcNow();
-        TimeSpan lead = programme.Value.PreparationLead;
-        DateOnly localDay = clock.LocalDay(now);
-        if (now < clock.Day(localDay).OnAirStartAt - lead)
-        {
-            localDay = localDay.AddDays(-1);
-        }
 
-        if (timetable.BlocksOf(localDay) is not [.., Block last] || timetable.BlocksOf(localDay.AddDays(1)) is not [Block next, ..])
+        // A block is prepared once it has its running order or a record of the whole programme; until then its preparation is due.
+        HashSet<string> written = [.. orders.ProgrammeIds()];
+        if (timetable.BlocksFrom(now).FirstOrDefault(b => !written.Contains(b.Id) && !asRun.HasEnded(b.Id, order: null)) is not { } next)
         {
             return;
         }
 
         // A download, and as much time again for the measuring of its file.
-        if (next.PlannedStart - lead - now < 2 * download.TimeLimit)
+        if (next.PlannedStart - programme.Value.PreparationLead - now < 2 * download.TimeLimit)
         {
             return;
         }
 
-        if (await this.EndOfAsync(last, now, cancellationToken).ConfigureAwait(false) is not { } endedAt)
+        if (this._nextBlockId != next.Id)
         {
-            return;
-        }
-
-        if (this._lastBlockId != last.Id)
-        {
-            this._lastBlockId = last.Id;
+            this._nextBlockId = next.Id;
             this._mayFill = null;
             this._refused.Clear();
         }
@@ -123,7 +111,7 @@ internal sealed class EpisodeStock(
             {
                 try
                 {
-                    await this.FillAsync(new PrepareProgramme(next, SpeechReady: true), endedAt, now, cancellationToken).ConfigureAwait(false);
+                    await this.FillAsync(timetable.BlocksOf(next.BroadcastDay), now, cancellationToken).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -164,39 +152,11 @@ internal sealed class EpisodeStock(
         }
     }
 
-    /// <summary>
-    /// When the last block of a day ended: at its last record once it has a block-level record or all entries of its running order have
-    /// ended, or else at its end; null while it has not ended, and before its planned start, when the block before it can still be on air. An
-    /// unreadable running order counts as none.
-    /// </summary>
-    private async Task<DateTimeOffset?> EndOfAsync(Block last, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        if (now < last.PlannedStart)
-        {
-            return null;
-        }
-
-        IReadOnlyList<AsRunEntry> records = asRun.RecordsOf(last.Id);
-        RunningOrder? order = null;
-        try
-        {
-            order = await orders.ReadAsync(last.Id, cancellationToken).ConfigureAwait(false);
-        }
-        catch (JsonException)
-        {
-            // Playout and the archive log it.
-        }
-
-        DateTimeOffset? endedAt = AsRunIndex.HasEnded(records, order) ? records.Max(r => (DateTimeOffset?)r.At) : null;
-        return endedAt ?? (now >= last.End ? last.End : null);
-    }
-
     /// <summary>Downloads one episode when the stock and the number of the day allow it.</summary>
-    /// <param name="window">The first block of the next day, which decides what fits.</param>
-    /// <param name="endedAt">The end of the last block, from which the downloads are counted.</param>
+    /// <param name="day">The blocks of a broadcast day, which tell the shows to stock and the time that they have.</param>
     /// <param name="now">The time of the look.</param>
     /// <param name="cancellationToken">The token that ends the download.</param>
-    private async Task FillAsync(PrepareProgramme window, DateTimeOffset endedAt, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task FillAsync(IReadOnlyList<Block> day, DateTimeOffset now, CancellationToken cancellationToken)
     {
         string? unnamedFeedId = feeds.Value.UnnamedEpisodeFeedId;
         IReadOnlyList<EpisodeAiring> airings = asRun.EpisodeAirings(unnamedFeedId);
@@ -212,7 +172,7 @@ internal sealed class EpisodeStock(
                 return;
             }
 
-            downloads += episodes.Count(e => e.RequestedAt >= endedAt);
+            downloads += episodes.Count(e => e.RequestedAt?.UtcDateTime.Date == now.UtcDateTime.Date);
             if (feed.Kind == ShowKind.Lasting)
             {
                 lasting.Add(new ShowEpisodes(feed, episodes));
@@ -226,12 +186,24 @@ internal sealed class EpisodeStock(
             return;
         }
 
-        // The candidates come in the order of the turn, each show newest first, and the first of the fewest is taken.
+        Dictionary<string, Block[]> blocksOf = lasting.ToDictionary(
+            s => s.Show.Id,
+            s => day.Where(b => b.Shows.Contains(s.Show.Id)).ToArray(),
+            StringComparer.Ordinal);
+        ShowEpisodes[] named = [.. lasting.Where(s => blocksOf[s.Show.Id].Length > 0)];
+        Dictionary<string, PrepareProgramme> longestOf = named.ToDictionary(
+            s => s.Show.Id,
+            s => new PrepareProgramme(blocksOf[s.Show.Id].MaxBy(b => b.End - b.PlannedStart)!, SpeechReady: true),
+            StringComparer.Ordinal);
+        TimeSpan fitAllowance = podcast.Value.FitAllowance;
+
+        // The candidates come in the order of the turn, each show newest first, and the first of the show with the fewest blocks is taken.
         EpisodeCandidate? candidate = EpisodeChoice
-            .Choose(window, lasting, airings, asRun.PlayedFeedIds(unnamedFeedId), now, podcast.Value.FitAllowance, podcast.Value.MaxEnclosureBytes, store.IsStored)
+            .Choose(longestOf.Values.MaxBy(w => w.HardOutAt - w.StartAt)!, named, airings, asRun.PlayedFeedIds(unnamedFeedId), now, fitAllowance, podcast.Value.MaxEnclosureBytes, store.IsStored)
             .Candidates
             .Where(c => !c.IsStored && !this._refused.Contains(c.Episode.EnclosureUrl) && !this._refused.Contains(new Uri(c.Episode.EnclosureUrl).Host))
-            .MinBy(c => stock[c.Show.Id].Count);
+            .Where(c => c.Episode.FeedSeconds is not { } seconds || EpisodeChoice.Fits(longestOf[c.Show.Id], fitAllowance, seconds))
+            .MinBy(c => CoveredBlocks(c.Show.Id));
         if (candidate is null)
         {
             return;
@@ -258,5 +230,9 @@ internal sealed class EpisodeStock(
         {
             this._refused.Add(downloaded.IsHostRefused ? new Uri(episode.EnclosureUrl).Host : episode.EnclosureUrl);
         }
+
+        // The stored new seconds of a show over the mean seconds that a block has for it: its length over the number of its shows.
+        double CoveredBlocks(string feedId) =>
+            stock[feedId].Sum(e => e.Seconds ?? 0) / blocksOf[feedId].Average(b => (b.End - b.PlannedStart).TotalSeconds / b.Shows.Count);
     }
 }

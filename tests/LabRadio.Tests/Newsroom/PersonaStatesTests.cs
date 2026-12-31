@@ -25,6 +25,7 @@ public sealed class PersonaStatesTests(PersonaStatesTests.RecordedRun recorded) 
     /// <param name="persona">The persona.</param>
     /// <param name="startedAt">The minute of the start: that of the preparation, or that of the programme.</param>
     /// <param name="count">What it has passed on.</param>
+    /// <param name="lastStart">The minute of the start of its last work, when that is another one: that of the sign-off.</param>
     [Theory]
     [InlineData(PersonaId.FeedIntake, "06:45", 10)]
     [InlineData(PersonaId.ItemFilter, "06:45", 6)]
@@ -36,19 +37,19 @@ public sealed class PersonaStatesTests(PersonaStatesTests.RecordedRun recorded) 
     [InlineData(PersonaId.Recordings, "06:45", 6)]
     [InlineData(PersonaId.Voice, "06:45", 16)]
     [InlineData(PersonaId.Playout, "07:00", 22)]
-    [InlineData(PersonaId.AsRunRecord, "07:00", 44)]
+    [InlineData(PersonaId.AsRunRecord, "07:00", 45, "07:59")]
     [InlineData(PersonaId.JapaneseHeadlines, "06:45", 4)]
     [InlineData(PersonaId.Translation, "06:45", 4)]
     [InlineData(PersonaId.TranslationCheck, "06:45", 1)]
     [InlineData(PersonaId.PodcastChoice, "06:45", 1)]
-    public void Programme_PersonaHasWork_GoesFromWaitingOverWorkingToDone(PersonaId persona, string startedAt, int count)
+    public void Programme_PersonaHasWork_GoesFromWaitingOverWorkingToDone(PersonaId persona, string startedAt, int count, string? lastStart = null)
     {
         // Arrange & Act
         IReadOnlyList<string> states = recorded.Rig.Changes.Of(persona);
 
         // Assert
         Assert.Equal(["waiting - 0", $"working {startedAt} 0"], states.Take(2));
-        Assert.Equal($"done {startedAt} {count}", states[^1]);
+        Assert.Equal($"done {lastStart ?? startedAt} {count}", states[^1]);
     }
 
     /// <summary>No state of the run has a text of a feed, a pair or an episode, although each text that airs has the marker, except four lines of the station.</summary>

@@ -249,10 +249,10 @@ public sealed class DeviceLossTests : IDisposable
             frames = window.Frames - before;
         });
 
-        // Assert
+        // Assert: the log first, because its error says why the program has ended.
+        Assert.Equal("Entry 8 of 2026-12-15 drawn at 2026-12-15T07:03:12.0000000+00:00.", Assert.Single(this._log.Messages));
         Assert.Equal(0, exitCode);
         Assert.Equal(0, frames);
-        Assert.Equal("Entry 8 of 2026-12-15 drawn at 2026-12-15T07:03:12.0000000+00:00.", Assert.Single(this._log.Messages));
     }
 
     /// <summary>A failed frame gives 69 with its error also when the drawing ends with 0 at the same moment.</summary>

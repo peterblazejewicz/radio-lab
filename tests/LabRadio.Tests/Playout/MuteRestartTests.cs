@@ -72,7 +72,7 @@ public sealed class MuteRestartTests
         await after.AdvanceUntilIdleAsync(s_lateHardOut);
         bool onWhenIdle = after.Mute.State.On;
         after.Time.Advance(s_lateHardOut - after.Time.GetUtcNow());
-        await after.Time.WaitForTimerAsync(TimeSpan.FromDays(1), TestContext.Current.CancellationToken);
+        await after.Time.WaitForTimerAsync(TimeSpan.FromHours(9), TestContext.Current.CancellationToken);
         await after.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert

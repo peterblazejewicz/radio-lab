@@ -1533,6 +1533,7 @@ public sealed class PodcastCandidateExecutorTests
         await SeedAsync(rig, s_showA, onAir, Older(Stored(rig, 3, s_showA, 600)));
         await SeedAsync(rig, s_showB, Stored(rig, 2, s_showB, 600));
         await WriteFirstBlockAsync(rig, (s_showA, onAir, "on air"));
+        await rig.Services.GetRequiredService<Reservations>().OrderWrittenAsync((await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync(FirstId, TestContext.Current.CancellationToken))!);
 
         // Act
         SegmentResult result = await rig.CandidateAsync(BlockWindow(rig, SecondId));
@@ -1823,10 +1824,12 @@ public sealed class PodcastCandidateExecutorTests
 
     /// <summary>
     /// Starts a rig whose day has three blocks: 06:00 and 10:00 with the first two shows, and 14:00, the repeat of the first one. The third
-    /// show is in the feed list only. An episode has at most 1 MiB, and the storage limit is that of two.
+    /// show is in the feed list only. An episode has at most 1 MiB, and the storage limit is that of two. Playout fills the block of now: it
+    /// has looked before there is an episode, so it holds none that a test stores, and it has asked what the blocks hold.
     /// </summary>
-    private static Task<ProgrammeRig> StartDayAsync(DateTimeOffset? now = null, Action<WebApplicationBuilder>? configure = null) =>
-        ProgrammeRig.StartAsync(
+    private static async Task<ProgrammeRig> StartDayAsync(DateTimeOffset? now = null, Action<WebApplicationBuilder>? configure = null)
+    {
+        ProgrammeRig rig = await ProgrammeRig.StartAsync(
             values =>
             {
                 DirectorTestHost.AddShow(values, 3, s_showA);
@@ -1837,7 +1840,10 @@ public sealed class PodcastCandidateExecutorTests
                 DirectorTestHost.AddRepeatDay(values, new TimeOnly(10, 0), [s_showA.Id, s_showB.Id], [s_showA.Id, s_showB.Id]);
             },
             configure,
-            now ?? new DateTimeOffset(2026, 12, 15, 13, 45, 0, TimeSpan.Zero));
+            now ?? new DateTimeOffset(2026, 12, 15, 13, 45, 0, TimeSpan.Zero)).ConfigureAwait(false);
+        await StationRig.PlayoutIdleAsync(rig.Host).ConfigureAwait(false);
+        return rig;
+    }
 
     /// <summary>Gives the host a meter that signals its first measuring and waits for a release.</summary>
     private static Action<WebApplicationBuilder> HoldFirstMeasuring(TaskCompletionSource measuring, Task release) =>

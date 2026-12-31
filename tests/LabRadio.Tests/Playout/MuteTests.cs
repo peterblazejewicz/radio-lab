@@ -210,7 +210,7 @@ public sealed class MuteTests
         Assert.Equal((true, "2026-12-15"), (rig.Mute.State.On, rig.Mute.State.ProgrammeId));
         Assert.True(File.Exists(rig.Paths.Mute));
         Assert.Equal([(false, 0)], Unmutes(rig).Select(c => (c.Muted, c.PlaysStarted)));
-        Assert.Equal(Enumerable.Range(8, 8), rig.Scripted.SinkCalls.Where(c => c.Muted && c.PlaysStarted >= 8).Select(c => c.PlaysStarted));
+        Assert.Equal(Enumerable.Range(7, 7), rig.Scripted.SinkCalls.Where(c => c.Muted && c.PlaysStarted >= 7).Select(c => c.PlaysStarted));
         Assert.All(rig.Records("2026-12-15T0800"), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
     }
@@ -435,13 +435,13 @@ public sealed class MuteTests
     }
 
     /// <summary>
-    /// Advances idle playout to the end of the day, 22:00, and waits until it has looked for the next block: it then waits for the end of
+    /// Advances idle playout to the end of the day, 22:00, and waits until it has looked for the next block: it then waits for the start of
     /// the block of the next day.
     /// </summary>
     private static async Task EndDayAsync(PlayoutRig rig)
     {
         rig.Time.Advance(s_lateHardOut - rig.Time.GetUtcNow());
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromDays(1), TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromHours(9), TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Writes a running order with the standard shape for the block of the next day, airs it, and stops playout.</summary>

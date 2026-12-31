@@ -15,9 +15,14 @@ internal static class Eventually
     /// <summary>Checks <paramref name="condition"/> until it holds.</summary>
     /// <param name="condition">The condition.</param>
     /// <returns>A task that completes when the condition holds.</returns>
-    public static async Task HoldsAsync(Func<bool> condition)
+    public static Task HoldsAsync(Func<bool> condition) => HoldsAsync(() => Task.FromResult(condition()));
+
+    /// <summary>Checks <paramref name="condition"/> until it holds.</summary>
+    /// <param name="condition">The condition.</param>
+    /// <returns>A task that completes when the condition holds.</returns>
+    public static async Task HoldsAsync(Func<Task<bool>> condition)
     {
-        while (!condition())
+        while (!await condition().ConfigureAwait(false))
         {
             await Task.Delay(s_poll, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }

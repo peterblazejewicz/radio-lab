@@ -4,6 +4,7 @@
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Personas;
@@ -135,6 +136,75 @@ public sealed class AsRunLogTests : IDisposable
         Assert.False(written);
         Assert.Single(this.Lines());
         Assert.DoesNotContain(ProgrammeId, this._reader.TerminalProgrammes().Keys);
+    }
+
+    /// <summary>
+    /// Records of the fill order alone do not keep a programme-level record away, whether the entry has begun or ended. A second one is refused.
+    /// </summary>
+    [Fact]
+    public async Task RecordProgrammeSkipAsync_ProgrammeWithFillRecords_IsWrittenOnceAsync()
+    {
+        // Arrange
+        RunningOrder fill = new(ProgrammeId, s_start, s_start.AddHours(1), [Order().Entries[0] with { Index = 100000, Fill = true }]);
+        await this._log.RecordStartedAsync(fill, fill.Entries[0], TestContext.Current.CancellationToken);
+        await this._log.RecordEntryAsync(fill, fill.Entries[0], AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+
+        // Act
+        bool written = await this._log.RecordProgrammeSkipAsync(ProgrammeId, s_start, AsRunReason.HardOut, TestContext.Current.CancellationToken);
+        bool again = await this._log.RecordProgrammeSkipAsync(ProgrammeId, s_start, AsRunReason.MissedSlot, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((true, false), (written, again));
+        Assert.Equal([(100000, null), (100000, null), (null, AsRunReason.HardOut)], this._reader.RecordsOf(ProgrammeId).Select(r => (r.EntryIndex, r.Reason)));
+        Assert.Equal([ProgrammeId], this._reader.TerminalProgrammes().Keys);
+    }
+
+    /// <summary>A silence gives one line: its own start, not the time of the write, its length as the last field, and no entry and no outcome.</summary>
+    [Fact]
+    public async Task RecordSilenceAsync_OneCall_WritesOneSilenceLineAsync()
+    {
+        // Arrange
+        Block block = new(ProgrammeId, new DateOnly(2026, 12, 15), s_start, s_start.AddHours(1), News: true, Pairs: false, Shows: [], Repeats: null, Last: true);
+        const string Expected = """{"programme_id":"2026-12-15","entry_index":null,"event":"silence","kind":"programme","ref_ids":[],"scheduled_at":"2026-12-15T07:00:00+00:00","at":"2026-12-15T07:00:12+00:00","outcome":null,"reason":"sink_unavailable","seconds":28.5}""";
+
+        // Act
+        await this._log.RecordSilenceAsync(block, s_start.AddSeconds(12), TimeSpan.FromSeconds(28.5), AsRunReason.SinkUnavailable, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(Expected, Assert.Single(this.Lines()));
+    }
+
+    /// <summary>A silence of a programme does not keep its programme-level record away.</summary>
+    [Fact]
+    public async Task RecordProgrammeSkipAsync_ProgrammeWithASilence_IsWrittenAsync()
+    {
+        // Arrange
+        await StationRig.RecordsAsync(this._stateRoot, StationRig.Silence(ProgrammeId, s_start));
+
+        // Act
+        bool written = await this._log.RecordProgrammeSkipAsync(ProgrammeId, s_start, AsRunReason.HardOut, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(written);
+        Assert.Equal(2, this.Lines().Length);
+        Assert.Equal([ProgrammeId], this._reader.TerminalProgrammes().Keys);
+    }
+
+    /// <summary>The records of an entry of fill carry its mark as their last field.</summary>
+    [Fact]
+    public async Task RecordEntryAsync_EntryOfFill_WritesTheMarkInBothRecordsAsync()
+    {
+        // Arrange
+        RunningOrder order = Order();
+        RunningOrderEntry entry = order.Entries[1] with { Fill = true };
+
+        // Act
+        await this._log.RecordStartedAsync(order, entry, TestContext.Current.CancellationToken);
+        await this._log.RecordEntryAsync(order, entry, AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(2, this.Lines().Length);
+        Assert.All(this.Lines(), line => Assert.EndsWith(""","fill":true}""", line, StringComparison.Ordinal));
     }
 
     /// <summary>

@@ -81,7 +81,7 @@ public sealed class StartedRecordTests
 
     /// <summary>
     /// With no way to write the as-run log, here a folder at its path, only the sink probe plays: the ident does not, and playout is
-    /// idle. The next start on a writable log plays the ident.
+    /// idle until its next try. The next start on a writable log plays the ident.
     /// </summary>
     [Fact]
     public async Task ExecuteAsync_StartedRecordNotWritable_DoesNotPlayTheEntryAsync()
@@ -94,7 +94,7 @@ public sealed class StartedRecordTests
 
         // Act
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.AdvanceUntilIdleAsync(PlayoutRig.StartAt.AddHours(15));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         PlayoutState state = rig.Player.State;
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
         Directory.Delete(rig.Paths.AsRun);
@@ -158,7 +158,7 @@ public sealed class StartedRecordTests
                 (3, AsRunEvent.Started), (3, AsRunEvent.Ended),
                 (4, AsRunEvent.Ended),
                 (5, AsRunEvent.Ended),
-                (6, AsRunEvent.Started), (6, AsRunEvent.Ended),
+                (6, AsRunEvent.Started), (-1, AsRunEvent.Silence), (6, AsRunEvent.Ended),
             ],
             rig.AllRecords().Select(r => (r.EntryIndex ?? -1, r.Event)));
     }

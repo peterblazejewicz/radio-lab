@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using LabRadio.Contracts;
 using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
@@ -49,6 +50,17 @@ internal sealed class PlayoutSettings
 
     /// <summary>Gets the gain of podcast episodes (−40 to 0 dB; a positive value stops start-up).</summary>
     public double PodcastGainDb { get; private set; }
+
+    /// <summary>The gain of an entry in dB.</summary>
+    /// <param name="kind">The kind of the entry.</param>
+    /// <param name="showGainDb">The gain of its show, which an episode has on top; 0 for an entry of no show.</param>
+    /// <returns>The gain.</returns>
+    public double GainOf(EntryKind kind, double showGainDb) => kind switch
+    {
+        EntryKind.PairJapanese => this.TatoebaGainDb,
+        EntryKind.Episode => this.PodcastGainDb + showGainDb,
+        _ => this.SpeechGainDb,
+    };
 
     /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>
     /// <param name="configuration">The configuration.</param>

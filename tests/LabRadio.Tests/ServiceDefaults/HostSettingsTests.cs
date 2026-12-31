@@ -233,6 +233,24 @@ public sealed class HostSettingsTests : IDisposable
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>A start finds out with a file of its own whether the state root is writable, so the write time of the folder changes.</summary>
+    [Fact]
+    public async Task Start_StateRoot_IsCheckedWithAWriteAsync()
+    {
+        // Arrange
+        DateTime before = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        Directory.SetLastWriteTimeUtc(this._stateRoot, before);
+        using WebApplication app = Build(HostTestConfig.Valid(this._stateRoot));
+
+        // Act
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.NotEqual(before, Directory.GetLastWriteTimeUtc(this._stateRoot));
+        Assert.Empty(Directory.GetFileSystemEntries(this._stateRoot));
+        await app.StopAsync(TestContext.Current.CancellationToken);
+    }
+
     private static int FreePort()
     {
         using TcpListener listener = new(IPAddress.Loopback, 0);

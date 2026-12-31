@@ -6,6 +6,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Personas;
@@ -204,6 +205,9 @@ public sealed class SpeechReportTests
         Task preparation = rig.PrepareAsync();
         await programme.Speech.WaitForCallsAsync(3, TestContext.Current.CancellationToken);
         ImmutableArray<PersonaState> during = rig.Changes.Kept[^1];
+
+        // The preparation ends at the start of its block: in a pause no fill airs in it.
+        await programme.Services.GetRequiredService<BroadcastControl>().PauseAsync(TestContext.Current.CancellationToken);
         programme.Time.Advance(TimeSpan.FromSeconds(2));
         await preparation.ConfigureAwait(true);
 

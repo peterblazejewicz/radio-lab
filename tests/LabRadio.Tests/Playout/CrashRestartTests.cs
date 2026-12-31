@@ -108,10 +108,10 @@ public sealed class CrashRestartTests
     public async Task AirAsync_CrashInTheSignOff_PlaysItAgainAsync()
     {
         // Arrange
-        RunningOrder order = NewsAndPodcast();
+        RunningOrder order = NewsAndPodcast() with { HardOutAt = PlayoutRig.StartAt.AddHours(15) };
         using PlayoutRig first = await StartAsync(order);
         await AirUntilHeldAsync(first, playsBefore: 7);
-        using PlayoutRig second = await CrashAsync(first);
+        using PlayoutRig second = await CrashAsync(first, first.Time.GetUtcNow().AddSeconds(10));
 
         // Act
         await second.AirAsync();
@@ -352,9 +352,9 @@ public sealed class CrashRestartTests
         AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
     }
 
-    /// <summary>A crash in the last entry of a running order: its <c>interrupted</c> record ends the programme, and playout has no work left.</summary>
+    /// <summary>A crash in the last entry of a running order: it gets its <c>interrupted</c> record, and the rest of the block airs nothing.</summary>
     [Fact]
-    public async Task AirAsync_CrashInTheLastEntry_EndsTheProgrammeWithNoWorkAsync()
+    public async Task AirAsync_CrashInTheLastEntry_PlaysNothingMoreAsync()
     {
         // Arrange
         RunningOrder whole = PlayoutRig.LinkAndEpisode(s_hardOut, linkSeconds: 4, episodeSeconds: 30);
@@ -369,7 +369,7 @@ public sealed class CrashRestartTests
         // Assert
         Assert.Equal([(0, AsRunOutcome.Played, null), (1, AsRunOutcome.Played, null), (2, AsRunOutcome.Interrupted, null)], Outcomes(second));
         Assert.Empty(Played(second, order));
-        Assert.Equal("waiting - 0", second.Newsroom.Way(PersonaId.Playout));
+        Assert.Equal("waiting - 0, working 07:01 0, done 07:01 0", second.Newsroom.Way(PersonaId.Playout));
     }
 
     /// <summary>A stop of the host in the ident leaves only its <c>started</c> record; at the next start the ident plays again, whole.</summary>
@@ -420,7 +420,7 @@ public sealed class CrashRestartTests
 
     /// <summary>
     /// A crash while the programme is prepared, and a resumed preparation that is ready half an hour after the start of the programme:
-    /// the programme airs from then on, each entry once, and ends by the hard out of its day.
+    /// the programme airs from then on, each entry once, after the fill that kept its place, and ends by the hard out of its day.
     /// </summary>
     [Fact]
     public async Task AirAsync_ResumedPreparationReadyAfterTheStart_AirsTheProgrammeAsync()
@@ -440,17 +440,20 @@ public sealed class CrashRestartTests
         using ProgrammeRig second = await first.RestartOnCopyAsync(readyAt, b => b.Services.AddSingleton<IAudioPlayer>(sp => new ScriptedAudioPlayer(
             (TrackingTimeProvider)sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Margin)));
+        AsRunIndex index = second.Services.GetRequiredService<AsRunIndex>();
 
         // Act
+        await Eventually.HoldsAsync(() => index.RecordsOf("2026-12-15T0700").Any(r => r.Fill));
         await second.PrepareAndAirAsync(second.Scheduled);
 
         // Assert
         second.AssertResumed(step: 1);
         RunningOrder? order = await second.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15T0700", ct);
-        IReadOnlyList<AsRunEntry> records = second.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15T0700");
+        IReadOnlyList<AsRunEntry> records = [.. index.RecordsOf("2026-12-15T0700").Where(r => r.Event != AsRunEvent.Silence)];
         Assert.Equal(new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), order!.StartAt);
-        Assert.Equal(order.Entries.Select(e => (int?)e.Index), records.Where(r => r.Event == AsRunEvent.Started).Select(r => r.EntryIndex));
-        Assert.Equal(order.Entries.Select(e => ((int?)e.Index, (AsRunOutcome?)AsRunOutcome.Played)), records.Where(r => r.Event == AsRunEvent.Ended).Select(r => (r.EntryIndex, r.Outcome)));
+        Assert.True(records[0].Fill);
+        Assert.Equal(order.Entries.Select(e => (int?)e.Index), records.Where(r => r.Event == AsRunEvent.Started && !r.Fill).Select(r => r.EntryIndex));
+        Assert.Equal(order.Entries.Select(e => ((int?)e.Index, (AsRunOutcome?)AsRunOutcome.Played)), records.Where(r => r.Event == AsRunEvent.Ended && !r.Fill).Select(r => (r.EntryIndex, r.Outcome)));
         Assert.All(records, r => Assert.InRange(r.At, readyAt, order.HardOutAt));
     }
 
@@ -529,7 +532,7 @@ public sealed class CrashRestartTests
     /// <param name="sessions">The sessions, in order.</param>
     private static void AssertGoesOnAndPlaysContentOnce(RunningOrder order, int? repeated, params PlayoutRig[] sessions)
     {
-        IReadOnlyList<AsRunEntry> records = sessions[^1].AllRecords();
+        IReadOnlyList<AsRunEntry> records = [.. sessions[^1].AllRecords().Where(r => r.Event != AsRunEvent.Silence)];
         int[] played = [.. sessions.SelectMany(s => Played(s, order))];
         foreach (RunningOrderEntry entry in order.Entries)
         {

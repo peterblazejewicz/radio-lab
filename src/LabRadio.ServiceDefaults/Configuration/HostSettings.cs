@@ -61,7 +61,17 @@ public sealed class HostSettings
     /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The failure messages; empty when every setting is valid.</returns>
-    internal List<string> Populate(IConfiguration configuration)
+    internal List<string> Populate(IConfiguration configuration) => this.Populate(configuration, isReadOnly: false);
+
+    /// <summary>
+    /// Reads the settings for a program that changes nothing in the state root: the folder must exist, and no file is written to find out
+    /// whether it is writable.
+    /// </summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <returns>The failure messages; empty when every setting is valid.</returns>
+    public IReadOnlyList<string> PopulateReadOnly(IConfiguration configuration) => this.Populate(configuration, isReadOnly: true);
+
+    private List<string> Populate(IConfiguration configuration, bool isReadOnly)
     {
         List<string> failures = [];
 
@@ -96,7 +106,7 @@ public sealed class HostSettings
         }
 
         string? stateRoot = configuration[StateRootKey];
-        if (SettingParser.IsWritableFolder(stateRoot))
+        if (isReadOnly ? SettingParser.IsExistingFolder(stateRoot) : SettingParser.IsWritableFolder(stateRoot))
         {
             this.StateRoot = stateRoot;
         }

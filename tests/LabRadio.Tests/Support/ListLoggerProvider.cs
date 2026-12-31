@@ -13,13 +13,16 @@ internal sealed class ListLoggerProvider(LogLevel minimum = LogLevel.Trace) : IL
 
     public IReadOnlyCollection<string> Messages => this._messages;
 
-    public ILogger CreateLogger(string categoryName) => new ListLogger(this._messages, minimum);
+    /// <summary>Gets or sets what runs on the thread of a log call, after its message is kept; a test acts at that moment of the code under test.</summary>
+    public Action<string>? Logged { get; set; }
+
+    public ILogger CreateLogger(string categoryName) => new ListLogger(this, minimum);
 
     public void Dispose()
     {
     }
 
-    private sealed class ListLogger(ConcurrentQueue<string> sink, LogLevel minimum) : ILogger
+    private sealed class ListLogger(ListLoggerProvider provider, LogLevel minimum) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
@@ -31,7 +34,9 @@ internal sealed class ListLoggerProvider(LogLevel minimum = LogLevel.Trace) : IL
         {
             if (this.IsEnabled(logLevel))
             {
-                sink.Enqueue(formatter(state, exception) + (exception is null ? string.Empty : " " + exception));
+                string message = formatter(state, exception) + (exception is null ? string.Empty : " " + exception);
+                provider._messages.Enqueue(message);
+                provider.Logged?.Invoke(message);
             }
         }
     }

@@ -237,7 +237,7 @@ internal sealed class FeedListSettings
     /// The most scheduled requests of a day for a feed: one before each block with news for a dated show, one for a lasting show; for a news
     /// feed the fetches that fit when the jitter makes each interval as short as it can.
     /// </summary>
-    private static int RequestsOfADay(FeedDefinition feed, int newsBlocks) =>
+    internal static int RequestsOfADay(FeedDefinition feed, int newsBlocks) =>
         feed.Interval is { } interval ? (int)Math.Ceiling(TimeSpan.FromDays(1) / (interval * (1 - FetchEtiquette.Jitter)))
             : feed.Kind == ShowKind.Dated ? newsBlocks
             : 1;

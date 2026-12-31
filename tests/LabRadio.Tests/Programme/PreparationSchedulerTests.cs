@@ -73,6 +73,9 @@ public sealed class PreparationSchedulerTests
 
         // The first play is the probe of the sink.
         player!.Script(ScriptedResult.Played, ScriptedResult.Held);
+
+        // Playout has set its wait for the first block before the clock moves, else the timers below come in another order.
+        await StationRig.PlayoutIdleAsync(rig.Host);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(1));
         await Eventually.HoldsAsync(() => HasOrder(rig, FirstId));
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Bridge closes"));
@@ -307,7 +310,7 @@ public sealed class PreparationSchedulerTests
 
         // Assert
         Assert.Empty(startedToday);
-        Assert.All(s_blocks, start => Assert.Equal(AsRunReason.MissedSlot, Assert.Single(Records(rig, "2026-12-15T" + start.Remove(2, 1))).Reason));
+        Assert.All(s_blocks, start => Assert.Equal(AsRunReason.MissedSlot, Assert.Single(Records(rig, "2026-12-15T" + start.Remove(2, 1)), r => r.IsProgrammeLevel).Reason));
         Assert.Equal(["2026-12-16T0600", "2026-12-16T0630"], runs.Started);
     }
 
@@ -378,7 +381,7 @@ public sealed class PreparationSchedulerTests
         await Eventually.HoldsAsync(() => runs.Started.Contains("2026-12-16T0600"));
 
         // Assert
-        Assert.Equal(AsRunReason.PreparationTimeout, Assert.Single(Records(rig, FirstId)).Reason);
+        Assert.Equal(AsRunReason.PreparationTimeout, Assert.Single(Records(rig, FirstId), r => r.IsProgrammeLevel).Reason);
         Assert.False(File.Exists(CounterPath(rig, FirstId)));
         Assert.Equal(["2026-12-16T0600"], runs.Started);
     }

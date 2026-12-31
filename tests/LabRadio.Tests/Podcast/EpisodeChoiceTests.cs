@@ -1322,7 +1322,7 @@ public sealed class EpisodeChoiceTests : IDisposable
     /// episode already; once it has begun, only what it holds counts. An episode that only another block names gets none from it.
     /// </summary>
     /// <param name="isNamed">Whether the repeated block names the episode; else a block that nothing repeats does.</param>
-    /// <param name="hasBegun">Whether the repeat has begun.</param>
+    /// <param name="hasBegun">Whether the repeat has begun; when not, it has the record of a silence, which begins nothing.</param>
     /// <param name="isHeld">Whether the repeat holds the episode.</param>
     /// <param name="toCome">The expected starts to come.</param>
     [Theory]
@@ -1339,8 +1339,33 @@ public sealed class EpisodeChoiceTests : IDisposable
         [
             OfDay(EarlierId, records: [Started(s_showA, "one")], planned: isNamed ? episode : []),
             OfDay(OtherId, planned: isNamed ? [] : episode),
-            OfDay("2026-12-15T1600", EarlierId, hasBegun ? [Started(s_showA, "other")] : [], isHeld ? episode : []),
+            OfDay("2026-12-15T1600", EarlierId, hasBegun ? [Started(s_showA, "other")] : [StationRig.Silence("2026-12-15T1600", s_now)], isHeld ? episode : []),
         ];
+
+        // Act
+        (int Started, int ToCome) starts = EpisodeChoice.StartsOf(new ChosenEpisode(s_showA.Id, "one"), day);
+
+        // Assert
+        Assert.Equal((1, toCome), starts);
+    }
+
+    /// <summary>
+    /// Fill alone does not begin a repeat: its preparation is late, and the episode of the block that it repeats is still to come. A record of
+    /// an entry of its running order, or one of the block, begins it.
+    /// </summary>
+    /// <param name="index">The entry index of the record beside those of the fill; null for a record of the block, -1 for none.</param>
+    /// <param name="toCome">The expected starts to come.</param>
+    [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(99_999, 0)]
+    [InlineData(null, 0)]
+    public void StartsOf_RepeatWithRecordsOfFill_CountsUntilItBegins(int? index, int toCome)
+    {
+        // Arrange
+        ChosenEpisode[] episode = [new(s_showA.Id, "one")];
+        AsRunEntry fill = Started(s_showA, "other") with { EntryIndex = 100_000, Fill = true };
+        AsRunEntry other = index is null ? StationRig.ProgrammeSkip("2026-12-15T1600", s_now, AsRunReason.PreparationTimeout, s_now) : fill with { EntryIndex = index, Fill = false };
+        BlockEpisodes[] day = [OfDay(EarlierId, records: [Started(s_showA, "one")], planned: episode), OfDay("2026-12-15T1600", EarlierId, index == -1 ? [fill] : [fill, other])];
 
         // Act
         (int Started, int ToCome) starts = EpisodeChoice.StartsOf(new ChosenEpisode(s_showA.Id, "one"), day);

@@ -788,7 +788,8 @@ public sealed class RecordingReportTests
 
     /// <summary>
     /// Starts a director with two lasting shows after the dated one; for a test of the stock, which gives the time, also with one block for
-    /// each day, from 07:00, that takes its episodes from them.
+    /// each day, from 07:00, that takes its episodes from them. There is no playout, because it reads the as-run log at a moment that a test
+    /// does not know.
     /// </summary>
     private static Task<ProgrammeRig> StartAsync(
         Action<WebApplicationBuilder>? configure = null,
@@ -808,7 +809,11 @@ public sealed class RecordingReportTests
 
                 adjust?.Invoke(values);
             },
-            configure,
+            builder =>
+            {
+                builder.Services.RemovePlayout();
+                configure?.Invoke(builder);
+            },
             now,
             meter: meter);
 

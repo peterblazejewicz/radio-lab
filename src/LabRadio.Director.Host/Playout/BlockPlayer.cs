@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Continuity;
 using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
@@ -20,17 +21,25 @@ namespace LabRadio.Director.Host.Playout;
 internal sealed record PlayingBlock(string Id, bool HasStarted);
 
 /// <summary>
-/// Airs one block after the other as <see cref="PlayoutService"/> asks: the only component that opens the sink. Every unit plays whole or is
-/// skipped, never past the end of the block, and every record goes through <see cref="AsRunLog"/>. Mute changes no player call and no
-/// record: before each entry and each readiness probe the mute control mutes the sink again while mute is on, and each entry is recorded
-/// as without mute. After a crash or a stop of the host the next start goes on with the entries that have not ended: a cut phrase plays
-/// again, cut content does not. Before each entry and each probe of a block of the timetable it asks <see cref="BroadcastControl"/>: in a pause
-/// it gives the block back between two entries, and the next call goes on in the same way.
+/// Airs one block after the other as <see cref="PlayoutService"/> asks: the only component that opens the sink. A block plays the units of its
+/// running order that still fit, then what <see cref="GapFiller"/> finds, up to its end. While its preparation runs it has fill alone, and the
+/// running order follows the piece on air when it comes. The last block of the day signs off in its last minute. Every unit plays whole or
+/// is skipped, never past the end of the block, and every record goes through <see cref="AsRunLog"/>. The sink is probed before the first
+/// block of a day and after a failed entry, not between two blocks. Mute changes no player call and no record: before each entry and each
+/// readiness probe the mute control mutes the sink again while mute is on, and each entry is recorded as without mute. After a crash or a stop
+/// of the host the next start goes on with the entries that have not ended: a cut phrase plays again, cut content does not. Before each entry
+/// and each probe of a block of the timetable it asks <see cref="BroadcastControl"/>: in a pause it gives the block back between two entries,
+/// and the next call goes on in the same way.
 /// </summary>
 internal sealed class BlockPlayer
 {
     /// <summary>The name of the activity around the air of one programme.</summary>
     public const string ActivityName = "air_programme";
+
+    /// <summary>
+    /// The last part of a block: when nothing fits any more, the next block may start in it, and the last block of the day signs off in it.
+    /// </summary>
+    public static readonly TimeSpan LastPart = TimeSpan.FromSeconds(60);
 
     /// <summary>The volume of the readiness probe, which plays silence.</summary>
     private const double ProbeVolume = 1.0;
@@ -47,7 +56,20 @@ internal sealed class BlockPlayer
     private readonly MuteControl _mute;
     private readonly NewsroomStatus _newsroom;
     private readonly Reservations _reservations;
+    private readonly GapFiller _filler;
+    private readonly SilenceRecorder _silences;
+    private readonly Func<string, bool> _isPreparing;
     private readonly ILogger<BlockPlayer> _logger;
+
+    // The sink outlasts a block, so whether a probe comes before the next entry does too. The time of the last entry is a monotonic one: a
+    // step of the wall clock must neither shorten nor lengthen the idle gap.
+    private bool _needProbe = true;
+    private long? _lastEnded;
+    private Block? _lastBlock;
+
+    // When the caller could look again after the last failure of a block that had not reached its end; a monotonic time too.
+    private long? _lastFailed;
+
     // Whether the block has begun, so that its piece of work reports a failure by itself.
     private bool _hasBegun;
     private PlayoutState _state = PlayoutState.Idle;
@@ -65,6 +87,9 @@ internal sealed class BlockPlayer
     /// <param name="mute">The mute control of the room-speaker output.</param>
     /// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
     /// <param name="reservations">What the blocks hold; the end of a block frees what it held.</param>
+    /// <param name="filler">The filler of the gaps.</param>
+    /// <param name="silences">The recorder of silences, which learns what sounds and why nothing plays.</param>
+    /// <param name="isPreparing">Whether the preparation of a block runs, by its id.</param>
     /// <param name="logger">The logger.</param>
     public BlockPlayer(
         IAudioPlayer player,
@@ -79,6 +104,9 @@ internal sealed class BlockPlayer
         MuteControl mute,
         NewsroomStatus newsroom,
         Reservations reservations,
+        GapFiller filler,
+        SilenceRecorder silences,
+        Func<string, bool> isPreparing,
         ILogger<BlockPlayer> logger)
     {
         this._player = player;
@@ -93,6 +121,9 @@ internal sealed class BlockPlayer
         this._mute = mute;
         this._newsroom = newsroom;
         this._reservations = reservations;
+        this._filler = filler;
+        this._silences = silences;
+        this._isPreparing = isPreparing;
         this._logger = logger;
     }
 
@@ -101,7 +132,7 @@ internal sealed class BlockPlayer
 
     /// <summary>
     /// Gets the entry that started last in the block on air, also in the gap and the sink probe after it; null before the first entry of
-    /// this session starts and when no block airs.
+    /// this session starts, when no block airs, and while a block has nothing to play.
     /// </summary>
     public PlayoutCue? Cue
     {
@@ -110,8 +141,8 @@ internal sealed class BlockPlayer
     }
 
     /// <summary>
-    /// Gets the block that waits for its planned start or is on air; null when there is none, also while a block that has passed gets its
-    /// records.
+    /// Gets the block that waits for its planned start or is on air; null when there is none, also while a block has nothing to play and
+    /// while one that has passed gets its records.
     /// </summary>
     public PlayingBlock? Current
     {
@@ -119,27 +150,78 @@ internal sealed class BlockPlayer
         private set => Volatile.Write(ref field, value);
     }
 
+    /// <summary>Whether a block can start: its preparation has ended and its running order is there.</summary>
+    /// <param name="blockId">The id of the block.</param>
+    /// <returns>True when it can.</returns>
+    public bool IsReady(string blockId) => !this._isPreparing(blockId) && this._store.ProgrammeIds().Contains(blockId);
+
     /// <summary>
-    /// Airs one block, then frees what it held. A failure is logged and ends that block only. A block that is given back holds its choices on.
+    /// Airs one block, then frees what it held. A failure is logged. Before the end of the block it gives the block back, so that it goes on as
+    /// after a restart; from its end on it ends that block only. A block that is given back holds its choices on.
     /// </summary>
-    /// <param name="blockId">The id of the block, or of a development run.</param>
-    /// <param name="end">The end of the block as the timetable gives it now, in the place of the one in its running order.</param>
+    /// <param name="block">The block, of the timetable as it is now or of a development run; it has not passed, or is one of a run.</param>
+    /// <param name="startAt">The earliest start: the planned one, or up to a minute before it when the block follows another one.</param>
     /// <param name="stoppingToken">
     /// The host's stopping token; cancelling it ends the running player and records content on air <c>shutdown</c>, a phrase not at all.
     /// </param>
-    /// <returns>True when the block has ended; false when a pause of the broadcast has come before its end.</returns>
-    public async Task<bool> PlayAsync(string blockId, DateTimeOffset end, CancellationToken stoppingToken)
+    /// <returns>
+    /// True when the block has ended. False when the caller has to look again: a pause of the broadcast has come, something changed while there
+    /// was nothing to play, the block has failed before its end, or it has passed with no running order and no record that says why.
+    /// </returns>
+    public Task<bool> PlayAsync(Block block, DateTimeOffset startAt, CancellationToken stoppingToken) =>
+        this.ContainAsync(block.Id, block.End, () => this.AirAsync(block, startAt, stoppingToken), stoppingToken);
+
+    /// <summary>
+    /// Gives a block that has passed, or that the timetable no longer has, its last records and frees what it held. One whose records are too
+    /// old to be kept whole gets none.
+    /// </summary>
+    /// <param name="blockId">The id of the block.</param>
+    /// <param name="end">The end of the block as the timetable gives it now.</param>
+    /// <param name="stoppingToken">The host's stopping token; it does not cancel a record.</param>
+    /// <returns>False when the block has no running order and no record that says why: one of the two can still come.</returns>
+    public Task<bool> CloseAsync(string blockId, DateTimeOffset end, CancellationToken stoppingToken) =>
+        this.ContainAsync(
+            blockId,
+            end,
+            async () =>
+            {
+                IReadOnlyList<AsRunEntry> records = this._index.RecordsOf(blockId);
+                if (records.Count == 0 && this._index.HasRecord(blockId))
+                {
+                    return true;
+                }
+
+                BlockOrders orders = new(this, blockId);
+                await orders.StartAsync(stoppingToken).ConfigureAwait(false);
+                await orders.CloseAsync(this._control.WasPausedAt(end) ? AsRunReason.Paused : AsRunReason.HardOut).ConfigureAwait(false);
+                return orders.IsKnown;
+            },
+            stoppingToken);
+
+    /// <summary>
+    /// Runs the work on a block, logs its failure and frees what the block held when it has ended. A failure before the end of the block does
+    /// not end it: the caller looks again at once, so that one failure leaves no silence, and after a failure that follows another one within
+    /// the interval of the probe only after that interval or a change.
+    /// </summary>
+    private async Task<bool> ContainAsync(string blockId, DateTimeOffset end, Func<Task<bool>> work, CancellationToken stoppingToken)
     {
+        // Taken before the work, so that a change during it ends the wait after its failure.
+        Task changed = this._control.Changed;
+        bool failed = false;
+        using Activity? activity = DirectorApp.Source.StartActivity(ActivityName);
+        activity?.SetTag(PreparationRunner.ProgrammeIdKey, blockId);
+        using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [PreparationRunner.ProgrammeIdKey] = blockId });
         this._hasBegun = false;
         try
         {
-            if (!await this.AirAsync(blockId, end, stoppingToken).ConfigureAwait(false))
+            if (!await work().ConfigureAwait(false))
             {
                 return false;
             }
         }
         catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
         {
+            failed = true;
             this._logger.LogError(ex, "Playout of programme {ProgrammeId} failed.", blockId);
             if (!this._hasBegun)
             {
@@ -152,91 +234,68 @@ internal sealed class BlockPlayer
             this.Cue = null;
         }
 
+        if (failed && this._time.GetUtcNow() < end)
+        {
+            if (this._lastFailed is { } last && this._time.GetElapsedTime(last) < this._playout.ProbeInterval)
+            {
+                await this.WaitForNextTryAsync(changed, stoppingToken).ConfigureAwait(false);
+            }
+
+            this._lastFailed = this._time.GetTimestamp();
+            return false;
+        }
+
         await this._reservations.ReleaseAsync(blockId).ConfigureAwait(false);
         return true;
     }
 
-    /// <summary>
-    /// Airs one block. One that had ended before this call, whose records are too old to be kept whole, or that has a record and no
-    /// readable running order, airs nothing and gets no record. A running order that cannot be read gets a block-level
-    /// <c>running_order_unreadable</c>. Content that a crash cut first gets its <c>interrupted</c> record, whatever the time, which can end
-    /// the block. Then a block found at or after its end with no record gets a block-level record, one with some records an <c>ended</c>
-    /// record for each entry without one: <c>paused</c> when the end came in a pause of the broadcast, else <c>hard_out</c>. Any other block
-    /// waits for its planned start and plays the entries that have not ended, a cut phrase from its start.
-    /// </summary>
-    /// <returns>False when a pause has come: the block has not ended and has no record of that.</returns>
-    private async Task<bool> AirAsync(string programmeId, DateTimeOffset end, CancellationToken stoppingToken)
+    /// <summary>Waits for a change, at most for the interval of the probe.</summary>
+    private async Task WaitForNextTryAsync(Task changed, CancellationToken stoppingToken)
     {
-        using Activity? activity = DirectorApp.Source.StartActivity(ActivityName);
-        activity?.SetTag(PreparationRunner.ProgrammeIdKey, programmeId);
-        using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [PreparationRunner.ProgrammeIdKey] = programmeId });
+        await changed.WaitAsync(this._playout.ProbeInterval, this._time, stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        stoppingToken.ThrowIfCancellationRequested();
+    }
 
-        RunningOrder? order = null;
-        try
+    /// <summary>
+    /// Airs one block. Content that a crash cut first gets its <c>interrupted</c> record. A block that has signed off is over. Any other one
+    /// waits for its start and plays up to its end.
+    /// </summary>
+    private async Task<bool> AirAsync(Block block, DateTimeOffset startAt, CancellationToken stoppingToken)
+    {
+        BlockOrders orders = new(this, block.Id);
+        await orders.StartAsync(stoppingToken).ConfigureAwait(false);
+        if (orders.HasSignedOff && orders.IsKnown)
         {
-            order = await this._store.ReadAsync(programmeId, stoppingToken).ConfigureAwait(false);
-            if (order is null)
+            await orders.CloseAsync(AsRunReason.HardOut).ConfigureAwait(false);
+            return true;
+        }
+
+        bool isRun = ProgrammeIds.IsDevelopment(block.Id);
+        if (this._time.GetUtcNow() < startAt)
+        {
+            this.Current = new PlayingBlock(block.Id, HasStarted: false);
+            do
             {
-                this._logger.LogWarning("No running order for the programme; nothing airs.");
+                Task changed = this._control.Changed;
+                if (!isRun && this._control.IsHeld)
+                {
+                    return false;
+                }
+
+                await this._control.WaitAsync(changed, startAt, stoppingToken).ConfigureAwait(false);
             }
+            while (this._time.GetUtcNow() < startAt);
         }
-        catch (JsonException ex)
+
+        if (this._lastBlock is not { } last || (last.Id != block.Id && last.End != block.PlannedStart))
         {
-            this._logger.LogWarning(ex, "The running order is unreadable; nothing airs.");
+            this._needProbe = true;
         }
 
-        if (order is null ? this._index.HasRecord(programmeId) : this._index.HasEnded(programmeId, order))
-        {
-            return true;
-        }
-
-        if (order is null)
-        {
-            // The start time is in the file that cannot be read, so the record carries the time of the read.
-            await this._asRun.RecordProgrammeSkipAsync(programmeId, this._time.GetUtcNow(), AsRunReason.RunningOrderUnreadable, CancellationToken.None).ConfigureAwait(false);
-            this._newsroom.Fail(PersonaId.Playout);
-            return true;
-        }
-
-        order = order with { HardOutAt = end };
-        await this.EndInterruptedAsync(order, this._index.RecordsOf(programmeId)).ConfigureAwait(false);
-        IReadOnlyList<AsRunEntry> records = this._index.RecordsOf(programmeId);
-        if (AsRunIndex.HasEnded(records, order))
-        {
-            return true;
-        }
-
-        bool isRun = ProgrammeIds.IsDevelopment(programmeId);
-        if (this._time.GetUtcNow() >= order.HardOutAt)
-        {
-            AsRunReason passed = !isRun && this._control.WasPausedAt(order.HardOutAt) ? AsRunReason.Paused : AsRunReason.HardOut;
-            if (records.Count == 0)
-            {
-                await this._asRun.RecordProgrammeSkipAsync(programmeId, order.StartAt, passed, CancellationToken.None).ConfigureAwait(false);
-                return true;
-            }
-
-            await this.SkipUnrecordedAsync(order, records, passed).ConfigureAwait(false);
-            return true;
-        }
-
-        this.Current = new PlayingBlock(programmeId, HasStarted: false);
-        do
-        {
-            Task changed = this._control.Changed;
-            if (!isRun && this._control.IsHeld)
-            {
-                return false;
-            }
-
-            await this._control.WaitAsync(changed, order.StartAt, stoppingToken).ConfigureAwait(false);
-        }
-        while (this._time.GetUtcNow() < order.StartAt);
-
+        this._lastBlock = block;
         using PersonaWork work = this._newsroom.Begin(PersonaId.Playout);
         this._hasBegun = true;
-        this.Current = new PlayingBlock(programmeId, HasStarted: true);
-        bool ended = await new ProgrammeAir(this, order, records, isRun, work).RunAsync(stoppingToken).ConfigureAwait(false);
+        bool ended = await new BlockAir(this, block, isRun, orders, work).RunAsync(stoppingToken).ConfigureAwait(false);
         work.Done();
         return ended;
     }
@@ -253,11 +312,14 @@ internal sealed class BlockPlayer
 
     /// <summary>
     /// Whether an <c>ended</c> record breaks its unit, so that the open entries of the unit do not play: the record of an entry that did
-    /// not play, except a link and cut content. An entry skipped <c>unit_incomplete</c> breaks nothing itself: it follows the one that did,
-    /// or a cut Japanese sentence.
+    /// not play, except a link, cut content, and a phrase that did not air because the ident had not played. An entry skipped
+    /// <c>unit_incomplete</c> breaks nothing itself: it follows the one that did, or a cut Japanese sentence.
     /// </summary>
     private static bool Breaks(AsRunEntry ended) =>
-        ended.Outcome != AsRunOutcome.Played && ended.Reason != AsRunReason.UnitIncomplete && ended.Kind != EntryKind.Link && !IsCut(ended);
+        ended.Outcome != AsRunOutcome.Played
+        && ended.Reason is not (AsRunReason.UnitIncomplete or AsRunReason.IdentUnavailable)
+        && ended.Kind != EntryKind.Link
+        && !IsCut(ended);
 
     /// <summary>
     /// Ends the content that a crash cut, which has a <c>started</c> and no <c>ended</c> record: outcome <c>interrupted</c>, no reason and
@@ -283,21 +345,20 @@ internal sealed class BlockPlayer
     }
 
     /// <summary>
-    /// Ends a running order found after its hard out with some records: each entry that has not ended is skipped in index order,
-    /// <c>ident_unavailable</c> when the ident did not play (the ident entry itself for the reason why the block passed),
-    /// <c>unit_incomplete</c> in a broken unit, else for that reason; a cut phrase is <c>interrupted</c> instead. When the block passed in a
-    /// pause and the ident had not ended, the pause kept the entries after it off the air, so they get its reason. The writes are not
-    /// cancellable, so the programme ends with one <c>ended</c> record per entry.
+    /// Ends each entry of a running order or a fill order that has not ended, in index order: <c>ident_unavailable</c> when no ident of the
+    /// block played, <c>unit_incomplete</c> in a broken unit, else for the reason why the block ends; a cut phrase is <c>interrupted</c>
+    /// instead. An ident entry gets the reason why the block ends. When that is a pause or the sink and an ident is still open, the same kept
+    /// the entries after it off the air. The writes are not cancellable, so the block ends with one <c>ended</c> record per entry.
     /// </summary>
     private async Task SkipUnrecordedAsync(RunningOrder order, IReadOnlyList<AsRunEntry> records, AsRunReason passed)
     {
         Dictionary<int, AsRunEntry> ended = EndedByIndex(records);
-        bool identPlayed = order.Entries.Any(e => e.Kind == EntryKind.Ident && records.Any(r => r.EntryIndex == e.Index && r.Outcome == AsRunOutcome.Played));
-        bool pauseCutIdent = passed == AsRunReason.Paused && order.Entries.Any(e => e.Kind == EntryKind.Ident && !ended.ContainsKey(e.Index));
+        bool identPlayed = records.Any(r => r.Kind == EntryKind.Ident && r.Outcome == AsRunOutcome.Played);
+        bool identCut = passed != AsRunReason.HardOut && order.Entries.Any(e => e.Kind == EntryKind.Ident && !ended.ContainsKey(e.Index));
         HashSet<int> brokenUnits = [.. order.Entries.Where(e => ended.TryGetValue(e.Index, out AsRunEntry? record) && Breaks(record)).Select(e => e.Unit)];
         foreach (RunningOrderEntry entry in order.Entries.Where(e => !ended.ContainsKey(e.Index)).OrderBy(e => e.Index))
         {
-            AsRunReason reason = !identPlayed && !pauseCutIdent && entry.Kind != EntryKind.Ident ? AsRunReason.IdentUnavailable
+            AsRunReason reason = !identPlayed && !identCut && entry.Kind != EntryKind.Ident ? AsRunReason.IdentUnavailable
                 : brokenUnits.Contains(entry.Unit) ? AsRunReason.UnitIncomplete
                 : passed;
             await this.SkipAsync(order, entry, records, reason).ConfigureAwait(false);
@@ -318,170 +379,500 @@ internal sealed class BlockPlayer
             ? this._asRun.RecordEntryAsync(order, entry, AsRunOutcome.Interrupted, null, CancellationToken.None)
             : this._asRun.RecordEntryAsync(order, entry, AsRunOutcome.Skipped, reason, CancellationToken.None);
 
-    /// <summary>The state of one programme on air: units in order, the session's last played entry and the skip reasons.</summary>
-    private sealed class ProgrammeAir
+    /// <summary>The running order and the fill order of one block, with what its records say of them.</summary>
+    private sealed class BlockOrders(BlockPlayer player, string blockId)
     {
-        private readonly BlockPlayer _block;
-        private readonly RunningOrder _order;
-        private readonly bool _isRun;
-        private readonly PersonaWork _work;
-        // Every record of the earlier sessions; the dictionary holds the ended one of each entry.
-        private readonly IReadOnlyList<AsRunEntry> _records;
-        private readonly Dictionary<int, AsRunEntry> _earlier;
-        private readonly IReadOnlyList<RunningOrderEntry[]> _units;
-        private readonly RunningOrderEntry[]? _firstNews;
-        private readonly RunningOrderEntry[]? _pairs;
-        private readonly RunningOrderEntry[]? _podcast;
-        private bool _anyRecord;
-        private bool _identPlayed;
-        private AsRunReason? _identReason;
-        private bool _contentPlayed;
-        private bool _firstNewsResolved;
-        private AsRunReason? _firstNewsReason;
-        private bool _firstContentResolved;
-        private AsRunReason? _firstContentReason;
-        private bool _needProbe = true;
-        private bool _sinkLost;
-        private bool _isHeld;
-        // A monotonic timestamp: a step of the wall clock must neither shorten nor lengthen the idle gap.
-        private long? _lastEnded;
+        /// <summary>Gets the records of the block at the last read.</summary>
+        public IReadOnlyList<AsRunEntry> Records { get; private set; } = [];
 
-        public ProgrammeAir(BlockPlayer player, RunningOrder order, IReadOnlyList<AsRunEntry> earlier, bool isRun, PersonaWork work)
+        /// <summary>Gets the <c>ended</c> record of each entry that has one, at the last read.</summary>
+        public Dictionary<int, AsRunEntry> Ended { get; private set; } = [];
+
+        /// <summary>Gets the running order; null while it is not there, and when the block has a record of its own, so that nothing of it airs.</summary>
+        public RunningOrder? Planned
         {
-            this._block = player;
-            this._order = order;
-            this._isRun = isRun;
-            this._work = work;
-            this._records = earlier;
-            this._earlier = EndedByIndex(earlier);
-            this._units = RunningOrderUnits.Of(order);
-            this._firstNews = this._units.FirstOrDefault(u => KindOf(u) == UnitKind.News);
-            this._pairs = this._units.FirstOrDefault(u => KindOf(u) == UnitKind.Pairs);
-            this._podcast = this._units.FirstOrDefault(u => KindOf(u) == UnitKind.Podcast);
-            this._anyRecord = earlier.Count > 0;
-            this._contentPlayed = this._earlier.Values.Any(IsCut);
+            get => this.IsGivenUp ? null : field;
+            private set;
         }
 
-        private TimeSpan LeadIn => this._block._director.LeadIn;
+        /// <summary>Gets or sets the fill order; null when the block has none.</summary>
+        public RunningOrder? Fill { get; set; }
 
-        private DateTimeOffset Now => this._block._time.GetUtcNow();
+        /// <summary>Gets a value indicating whether the block has its running order or a record that says why it has none; else it is late.</summary>
+        public bool IsKnown => this.Planned is not null || this.IsGivenUp;
 
-        /// <summary>Goes through the units in order.</summary>
-        /// <returns>False when a pause of the broadcast has come before an entry: that entry and those after it stay open.</returns>
+        /// <summary>Gets a value indicating whether an entry of the running order has a record.</summary>
+        public bool HasPlannedRecord => this.Records.Any(r => r.EntryIndex < RunningOrder.FillIndexBase);
+
+        /// <summary>Gets a value indicating whether an ident of the block has played, planned or not.</summary>
+        public bool HasPlayedIdent => this.Records.Any(r => r.Kind == EntryKind.Ident && r.Outcome == AsRunOutcome.Played);
+
+        /// <summary>Gets a value indicating whether the sign-off of the block has ended, whatever its outcome: it airs once.</summary>
+        public bool HasSignedOff => this.Records.Any(r => r.Kind == EntryKind.SignOff && r.Event == AsRunEvent.Ended);
+
+        /// <summary>Gets or sets a value indicating whether nothing of a running order airs: it is unreadable, or the block has a record of its own.</summary>
+        private bool IsGivenUp
+        {
+            get => field || this.Records.Any(r => r.IsProgrammeLevel);
+            set;
+        }
+
+        /// <summary>
+        /// Reads the fill order and, as <see cref="ReadAsync"/>, the running order. A fill order that cannot be read is logged and counts as none.
+        /// </summary>
+        public async Task StartAsync(CancellationToken cancellationToken)
+        {
+            this.ReadRecords();
+            try
+            {
+                this.Fill = await player._store.ReadFillAsync(blockId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (JsonException ex)
+            {
+                player._logger.LogWarning(ex, "The fill order is unreadable; it does not go on.");
+            }
+
+            if (this.Fill is { } fill)
+            {
+                await player.EndInterruptedAsync(fill, this.Records).ConfigureAwait(false);
+            }
+
+            await this.ReadAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Reads the records, and the running order when it was not there and the preparation has ended. One that cannot be read gets a
+        /// block-level <c>running_order_unreadable</c>. Content that a crash cut gets its <c>interrupted</c> record.
+        /// </summary>
+        public async Task ReadAsync(CancellationToken cancellationToken)
+        {
+            this.ReadRecords();
+            if (this.IsKnown || player._isPreparing(blockId))
+            {
+                return;
+            }
+
+            try
+            {
+                this.Planned = await player._store.ReadAsync(blockId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (JsonException ex)
+            {
+                player._logger.LogWarning(ex, "The running order is unreadable; nothing of it airs.");
+
+                // The start time is in the file that cannot be read, so the record carries the time of the read.
+                this.IsGivenUp = true;
+                if (await player._asRun.RecordProgrammeSkipAsync(blockId, player._time.GetUtcNow(), AsRunReason.RunningOrderUnreadable, CancellationToken.None).ConfigureAwait(false))
+                {
+                    player._newsroom.Fail(PersonaId.Playout);
+                }
+            }
+
+            if (this.Planned is { } planned)
+            {
+                await player.EndInterruptedAsync(planned, this.Records).ConfigureAwait(false);
+            }
+
+            this.ReadRecords();
+        }
+
+        /// <summary>
+        /// Ends the block: each entry without an <c>ended</c> record gets one. A running order of which no entry has a record gets one record
+        /// for the block instead.
+        /// </summary>
+        public async Task CloseAsync(AsRunReason reason)
+        {
+            this.ReadRecords();
+            if (this.Planned is { } planned)
+            {
+                if (this.HasPlannedRecord)
+                {
+                    await player.SkipUnrecordedAsync(planned, this.Records, reason).ConfigureAwait(false);
+                }
+                else
+                {
+                    await player._asRun.RecordProgrammeSkipAsync(blockId, planned.StartAt, reason, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+
+            if (this.Fill is { } fill)
+            {
+                await player.SkipUnrecordedAsync(fill, this.Records, reason).ConfigureAwait(false);
+            }
+        }
+
+        private void ReadRecords()
+        {
+            this.Records = player._index.RecordsOf(blockId);
+            this.Ended = EndedByIndex(this.Records);
+        }
+    }
+
+    /// <summary>A unit with entries that have not ended.</summary>
+    /// <param name="Order">The running order or the fill order that has it; null for one that goes to the fill order before it plays.</param>
+    /// <param name="Entries">All its entries.</param>
+    /// <param name="Open">Those that have not ended, a cut phrase included.</param>
+    private sealed record AirUnit(RunningOrder? Order, RunningOrderEntry[] Entries, RunningOrderEntry[] Open)
+    {
+        // The running-order store refuses a unit without a kind.
+        public UnitKind Kind => RunningOrderUnits.KindOf(this.Entries)!.Value;
+
+        public bool IsContent => this.Kind is not (UnitKind.Ident or UnitKind.SignOff);
+    }
+
+    /// <summary>
+    /// A block on air. Each look decides from the records, the running order and the stores as they are then, and plays one unit at most. So a
+    /// block goes on in the same way after a pause, after a restart and when its running order comes late.
+    /// </summary>
+    private sealed class BlockAir(BlockPlayer player, Block block, bool isRun, BlockOrders orders, PersonaWork work)
+    {
+        // The last probe or entry failed.
+        private bool _sinkLost;
+
+        // The last try of the ident failed: a recording of a human, or a wait, comes before the next one.
+        private bool _identFailed;
+
+        // The last look found no recording of the ident, or found something that only waits for the ident.
+        private bool _identMissing;
+        private bool _waitsForIdent;
+
+        // The filler failed in the last look.
+        private bool _fillFailed;
+
+        // The time by which content ends: that of the sign-off is kept free.
+        private DateTimeOffset _contentEnd;
+
+        private DateTimeOffset Now => player._time.GetUtcNow();
+
+        private DateTimeOffset LastPartAt => block.End - LastPart;
+
+        /// <summary>Plays the block to its end.</summary>
+        /// <returns>False when the caller has to look again, as <see cref="PlayAsync"/> says.</returns>
         public async Task<bool> RunAsync(CancellationToken stoppingToken)
         {
-            for (int u = 0; u < this._units.Count; u++)
+            while (true)
             {
-                RunningOrderEntry[] unit = this._units[u];
-                RunningOrderEntry[] open = this.Open(unit);
-                if (open.Length == 0)
+                // Taken before the look, so that a change during the look ends the wait after it.
+                Task changed = player._control.Changed;
+                if (!isRun && player._control.IsHeld)
                 {
-                    this.Resolve(unit, this.EarlierReason(unit));
-                    continue;
+                    return false;
                 }
 
-                AsRunReason? skip = this.SkipReason(unit);
-                if (skip is null && this._needProbe && await this.AwaitSinkAsync(u, stoppingToken).ConfigureAwait(false) is { } lost)
+                await orders.ReadAsync(stoppingToken).ConfigureAwait(false);
+                if (this.Now >= block.End || (orders.HasSignedOff && orders.IsKnown))
                 {
-                    this.ReportLeftOut(lost);
-                    await this.SkipRestAsync(u, lost).ConfigureAwait(false);
+                    return await this.CloseAsync().ConfigureAwait(false);
+                }
+
+                bool again = false;
+                if (!orders.HasSignedOff)
+                {
+                    if (this._sinkLost)
+                    {
+                        await this.ProbeAsync(stoppingToken).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    this._fillFailed = false;
+                    if (await this.PlayNextAsync(stoppingToken).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
+
+                    this._identFailed = false;
+                    again = this._waitsForIdent || this._fillFailed;
+                    if (this.Now >= this.LastPartAt && orders.IsKnown && !(again && block.Last))
+                    {
+                        return await this.CloseAsync().ConfigureAwait(false);
+                    }
+                }
+
+                // Nothing to play. No signal tells of a recording that a store gets, so only what waits for one looks again by itself.
+                player.Current = null;
+                player.Cue = null;
+                player._silences.NothingPlays(AsRunReason.NothingFits);
+                await this.WaitAsync(changed, this.Now < this.LastPartAt ? this.LastPartAt : block.End, again, stoppingToken).ConfigureAwait(false);
+                if (changed.IsCompleted)
+                {
+                    return false;
+                }
+            }
+        }
+
+        /// <summary>Waits for a change, at most until an instant, and when a new try is due before it, at most for the interval of the probe.</summary>
+        private async Task WaitAsync(Task changed, DateTimeOffset until, bool again, CancellationToken stoppingToken)
+        {
+            if (!again || until - this.Now <= player._playout.ProbeInterval)
+            {
+                await player._control.WaitAsync(changed, until, stoppingToken).ConfigureAwait(false);
+                return;
+            }
+
+            await player.WaitForNextTryAsync(changed, stoppingToken).ConfigureAwait(false);
+        }
+
+        private async Task<bool> CloseAsync()
+        {
+            AsRunReason reason = this._sinkLost ? AsRunReason.SinkUnavailable
+                : !isRun && player._control.WasPausedAt(block.End) ? AsRunReason.Paused
+                : AsRunReason.HardOut;
+            if (reason == AsRunReason.SinkUnavailable)
+            {
+                work.Fault();
+            }
+
+            // The ident is why the units did not air, so each entry says so, also when none has a record.
+            if (this._identMissing && !orders.HasPlayedIdent && orders.Planned is { } planned)
+            {
+                await player.SkipUnrecordedAsync(planned, orders.Records, reason).ConfigureAwait(false);
+            }
+
+            await orders.CloseAsync(reason).ConfigureAwait(false);
+            return orders.IsKnown;
+        }
+
+        /// <summary>
+        /// Plays the first of these that there is, or leaves out what can no longer play: a unit of the running order, after its ident; an open
+        /// unit of the fill order; a new piece of fill; in the last part of the last block the sign-off. The ident plays only when one of them
+        /// follows it. While no ident has played, a recording of a human comes instead, and the ident is tried again after each one.
+        /// </summary>
+        /// <returns>False when there is nothing to do.</returns>
+        private async Task<bool> PlayNextAsync(CancellationToken stoppingToken)
+        {
+            AirUnit[] planned = this.OpenUnits(orders.Planned);
+            AirUnit[] fill = this.OpenUnits(orders.Fill);
+            AirUnit[] content = [.. planned.Where(u => u.IsContent)];
+            bool isPlanned = content.Length > 0;
+            AirUnit[] fillContent = [.. fill.Where(u => u.IsContent)];
+            content = isPlanned ? content : fillContent;
+            foreach (AirUnit unit in content)
+            {
+                if (this.SkipReason(unit) is { } reason)
+                {
+                    await this.SkipAsync(unit, reason).ConfigureAwait(false);
                     return true;
                 }
+            }
 
-                if (this._isHeld)
+            AirUnit? signOff = !block.Last ? null
+                : planned.Concat(fill).FirstOrDefault(u => u.Kind == UnitKind.SignOff) ?? await this.NewAsync(EntryKind.SignOff, stoppingToken).ConfigureAwait(false);
+            this._contentEnd = block.End - (signOff is null ? TimeSpan.Zero : this.LengthOf(signOff.Open, leadInDue: false));
+
+            // A late block has its own ident again after the fill that bridged it.
+            AirUnit? plannedIdent = planned.FirstOrDefault(u => u.Kind == UnitKind.Ident);
+            AirUnit? ident = isPlanned ? plannedIdent : null;
+            this._identMissing = false;
+            this._waitsForIdent = false;
+            if (!orders.HasPlayedIdent)
+            {
+                ident ??= fill.FirstOrDefault(u => u.Kind == UnitKind.Ident) ?? plannedIdent ?? await this.NewAsync(EntryKind.Ident, stoppingToken).ConfigureAwait(false);
+                this._identMissing = ident is null;
+                if (ident is null || this._identFailed)
                 {
-                    return false;
+                    this._waitsForIdent = isPlanned || (signOff is not null && this.Now >= this.LastPartAt);
+                    return await this.PlayWithoutIdentAsync(isPlanned ? [.. content, .. fillContent] : content, stoppingToken).ConfigureAwait(false);
+                }
+            }
+
+            if (content.Length > 0)
+            {
+                return await this.PlayContentAsync(ident, content, isPlanned, signOff, stoppingToken).ConfigureAwait(false);
+            }
+
+            if (await this.AddFillAsync(this.GapAfter(ident, hasIdentPlayed: true), ident is { Order: null } ? ident.Open[0] : null, stoppingToken).ConfigureAwait(false))
+            {
+                return true;
+            }
+
+            if (signOff is null || this.Now < this.LastPartAt)
+            {
+                return false;
+            }
+
+            if (this.Fits([.. ident?.Open ?? [], .. signOff.Open], block.End))
+            {
+                return await this.PlayUnitAsync(ident ?? signOff, stoppingToken).ConfigureAwait(false);
+            }
+
+            if (signOff.Order is null)
+            {
+                return false;
+            }
+
+            await this.SkipAsync(signOff, AsRunReason.HardOut).ConfigureAwait(false);
+            return true;
+        }
+
+        /// <summary>
+        /// Plays the first unit, or the ident when one is due and a unit that follows it fits. A unit that no longer fits is left out; when no
+        /// entry of the running order has a record and none of it can play, the block gets one record instead.
+        /// </summary>
+        private async Task<bool> PlayContentAsync(AirUnit? ident, AirUnit[] content, bool isPlanned, AirUnit? signOff, CancellationToken stoppingToken)
+        {
+            if (ident is null)
+            {
+                if (this.Fits(content[0].Open, this._contentEnd))
+                {
+                    return await this.PlayUnitAsync(content[0], stoppingToken).ConfigureAwait(false);
                 }
 
-                if (skip is null && !this.Fits(open))
-                {
-                    skip = AsRunReason.HardOut;
-                }
+                await this.SkipAsync(content[0], AsRunReason.HardOut).ConfigureAwait(false);
+                return true;
+            }
 
-                if (skip is { } reason)
-                {
-                    this.ReportLeftOut(reason);
-                    await this.SkipAsync(open, reason).ConfigureAwait(false);
-                    this.Resolve(unit, reason);
-                    continue;
-                }
+            // The later news units follow the first one.
+            AirUnit? firstNews = content.FirstOrDefault(u => u.Kind == UnitKind.News);
+            if (content.Any(u => (u.Kind != UnitKind.News || u == firstNews) && this.Fits([.. ident.Open, .. u.Open], this._contentEnd)))
+            {
+                return await this.PlayUnitAsync(ident, stoppingToken).ConfigureAwait(false);
+            }
 
-                AsRunReason? broken = await this.PlayUnitAsync(open, stoppingToken).ConfigureAwait(false);
-                if (this._isHeld)
-                {
-                    return false;
-                }
+            if (isPlanned && !orders.HasPlannedRecord && (signOff is null || !this.Fits([.. ident.Open, .. signOff.Open], block.End)))
+            {
+                await player._asRun.RecordProgrammeSkipAsync(block.Id, block.PlannedStart, AsRunReason.HardOut, CancellationToken.None).ConfigureAwait(false);
+                return true;
+            }
 
-                this.Resolve(unit, broken);
+            // The tries of an ident that failed took the time.
+            AsRunReason reason = !orders.HasPlayedIdent && orders.Ended.Values.Any(r => r.Kind == EntryKind.Ident) ? AsRunReason.IdentUnavailable : AsRunReason.HardOut;
+            foreach (AirUnit unit in content)
+            {
+                await this.SkipAsync(unit, reason).ConfigureAwait(false);
             }
 
             return true;
         }
 
         /// <summary>
-        /// Begins an entry or a probe as work of the broadcast; one of a development run is none, and nothing holds it. A refusal ends the air
-        /// of the block for now.
+        /// Plays one recording of a human, a Japanese sentence or an episode, of the units that are there or as new fill. The phrases before it in
+        /// its unit and the English sentence after it are synthetic, so they do not air.
         /// </summary>
-        private bool TryBegin()
+        private async Task<bool> PlayWithoutIdentAsync(AirUnit[] content, CancellationToken stoppingToken)
         {
-            this._isHeld = !this._isRun && !this._block._control.TryBegin(BroadcastWork.Entry);
-            return !this._isHeld;
+            foreach (AirUnit unit in content)
+            {
+                int human = Array.FindIndex(unit.Open, e => e.Kind is EntryKind.PairJapanese or EntryKind.Episode);
+                if (human < 0 || !this.Fits([unit.Open[human]], this._contentEnd))
+                {
+                    continue;
+                }
+
+                await this.PlayUnitAsync(unit with { Open = [unit.Open[human]] }, stoppingToken).ConfigureAwait(false);
+                await orders.ReadAsync(stoppingToken).ConfigureAwait(false);
+                if (orders.Ended.ContainsKey(unit.Open[human].Index))
+                {
+                    this._identFailed = false;
+                    await this.SkipAsync(unit with { Open = [.. unit.Open[..human], .. unit.Open[(human + 1)..].TakeWhile(e => e.Kind == EntryKind.PairEnglish)] }, AsRunReason.IdentUnavailable).ConfigureAwait(false);
+                }
+
+                return true;
+            }
+
+            return await this.AddFillAsync(this.GapAfter(ident: null, hasIdentPlayed: false), ident: null, stoppingToken).ConfigureAwait(false);
         }
+
+        /// <summary>The units of a running order or a fill order with entries that have not ended.</summary>
+        private AirUnit[] OpenUnits(RunningOrder? order) =>
+            order is null ? []
+            : [.. RunningOrderUnits.Of(order).Select(u => new AirUnit(order, u, [.. u.Where(e => !orders.Ended.ContainsKey(e.Index))])).Where(u => u.Open.Length > 0)];
+
+        /// <summary>A new unit of the ident or the sign-off; null without a recording. An ident of the running order that failed can play again.</summary>
+        private async Task<AirUnit?> NewAsync(EntryKind kind, CancellationToken stoppingToken)
+        {
+            RunningOrderEntry? entry = await this.ContainAsync(() => player._filler.FindAsync(kind, stoppingToken), stoppingToken).ConfigureAwait(false)
+                ?? orders.Planned?.Entries.FirstOrDefault(e => e.Kind == kind);
+            return entry is null ? null : new AirUnit(Order: null, [entry], [entry]);
+        }
+
+        /// <summary>The time after the ident, when one comes first, up to the time by which content ends.</summary>
+        private FillGap GapAfter(AirUnit? ident, bool hasIdentPlayed)
+        {
+            bool leadInDue = this.LeadInDue();
+            TimeSpan left = this._contentEnd - this.Now - (player._needProbe ? player._director.LeadIn : TimeSpan.Zero);
+            if (ident is not null)
+            {
+                left -= this.LengthOf(ident.Open, leadInDue);
+                leadInDue = TimeSpan.FromSeconds(ident.Open[^1].GapAfter) >= player._playout.IdleGapLimit;
+            }
+
+            // The time of the sign-off is off already, so to the choice this is a block like any other.
+            return new FillGap(block with { Last = false }, left, leadInDue, IsLate: !orders.IsKnown, hasIdentPlayed);
+        }
+
+        /// <summary>Adds a new piece of fill to the fill order, after the ident when one is given.</summary>
+        /// <returns>False when nothing fits, or the filler failed.</returns>
+        private Task<bool> AddFillAsync(FillGap gap, RunningOrderEntry? ident, CancellationToken stoppingToken) =>
+            this.AddFillAsync(() => player._filler.FillAsync(gap, ident, stoppingToken), stoppingToken);
+
+        private async Task<bool> AddFillAsync(Func<Task<RunningOrder?>> add, CancellationToken stoppingToken)
+        {
+            if (await this.ContainAsync(add, stoppingToken).ConfigureAwait(false) is not { } fill)
+            {
+                return false;
+            }
+
+            orders.Fill = fill;
+            return true;
+        }
+
+        /// <summary>Asks for fill or a phrase. A failure is logged and gives null: it must end neither the block nor its records.</summary>
+        private async Task<T?> ContainAsync<T>(Func<Task<T?>> ask, CancellationToken stoppingToken)
+            where T : class
+        {
+            try
+            {
+                return await ask().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                player._logger.LogError(ex, "The filler failed.");
+                this._fillFailed = true;
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Begins an entry or a probe as work of the broadcast; one of a development run is none, and nothing holds it. After a refusal the next
+        /// look finds the pause.
+        /// </summary>
+        private bool TryBegin() => isRun || player._control.TryBegin(BroadcastWork.Entry);
 
         private void End()
         {
-            if (!this._isRun)
+            if (!isRun)
             {
-                this._block._control.End(BroadcastWork.Entry);
+                player._control.End(BroadcastWork.Entry);
             }
         }
 
-        // The running-order store refuses a unit without a kind.
-        private static UnitKind KindOf(RunningOrderEntry[] unit) => RunningOrderUnits.KindOf(unit)!.Value;
-
-        private static bool IsContent(UnitKind kind) => kind is UnitKind.News or UnitKind.Pairs or UnitKind.Podcast;
-
-        /// <summary>The entries of a unit without an <c>ended</c> record of an earlier session, a cut phrase included.</summary>
-        private RunningOrderEntry[] Open(RunningOrderEntry[] unit) => [.. unit.Where(e => !this._earlier.ContainsKey(e.Index))];
-
-        /// <summary>Whether an earlier session broke a unit, so that its open entries do not play.</summary>
-        private bool IsBroken(RunningOrderEntry[] unit) => unit.Any(e => this._earlier.TryGetValue(e.Index, out AsRunEntry? record) && Breaks(record));
-
-        /// <summary>The skip a unit takes before any fit check, or null when its open entries may play.</summary>
-        private AsRunReason? SkipReason(RunningOrderEntry[] unit)
+        /// <summary>
+        /// Why a unit is left out before any look at the time: an entry of it has failed, or it is news after a first news unit that did not play.
+        /// The other units do not follow the news. Null when its open entries may play.
+        /// </summary>
+        private AsRunReason? SkipReason(AirUnit unit)
         {
-            UnitKind kind = KindOf(unit);
-            if (kind != UnitKind.Ident && !this._identPlayed)
-            {
-                return AsRunReason.IdentUnavailable;
-            }
-
-            if (this.IsBroken(unit))
+            if (unit.Entries.Any(e => orders.Ended.TryGetValue(e.Index, out AsRunEntry? record) && Breaks(record)))
             {
                 return AsRunReason.UnitIncomplete;
             }
 
-            // A broken first news unit skips the later news units; the pairs and the podcast unit do not follow it.
-            if (kind == UnitKind.News && unit != this._firstNews && this._firstNewsReason is { } firstReason)
+            if (unit.Kind != UnitKind.News)
             {
-                return firstReason;
+                return null;
             }
 
-            if (kind == UnitKind.SignOff && !this._contentPlayed)
-            {
-                return this._firstContentReason ?? AsRunReason.HardOut;
-            }
-
-            return null;
+            RunningOrderEntry[] firstNews = RunningOrderUnits.Of(unit.Order!).First(u => RunningOrderUnits.KindOf(u) == UnitKind.News);
+            return firstNews[0].Unit != unit.Entries[0].Unit && firstNews.All(e => orders.Ended.ContainsKey(e.Index)) ? this.ReasonOf(firstNews) : null;
         }
 
         /// <summary>
-        /// The reason that later units take from a unit that ended in an earlier session, or null when it played; a link that did not play
-        /// does not count, because the unit goes on without it, and cut content gives none, because the programme goes on after it.
+        /// The reason that later units take from a unit that has ended, or null when it played; a link that did not play does not count, because
+        /// the unit goes on without it, and cut content gives none, because the block goes on after it.
         /// </summary>
-        private AsRunReason? EarlierReason(RunningOrderEntry[] unit)
+        private AsRunReason? ReasonOf(RunningOrderEntry[] unit)
         {
-            AsRunEntry[] records = [.. unit.Select(e => this._earlier[e.Index]).Where(r => r.Kind != EntryKind.Link || r.Outcome == AsRunOutcome.Played)];
+            AsRunEntry[] records = [.. unit.Select(e => orders.Ended[e.Index]).Where(r => r.Kind != EntryKind.Link || r.Outcome == AsRunOutcome.Played)];
             if (records.All(r => r.Outcome == AsRunOutcome.Played) || records.Any(IsCut))
             {
                 return null;
@@ -492,145 +883,87 @@ internal sealed class BlockPlayer
                 : records.First(r => r.Outcome != AsRunOutcome.Played).Reason ?? AsRunReason.UnitIncomplete;
         }
 
-        /// <summary>Records how a unit ended: null when every entry played or its content was cut, else the reason that later units follow.</summary>
-        private void Resolve(RunningOrderEntry[] unit, AsRunReason? broken)
-        {
-            UnitKind kind = KindOf(unit);
-            if (kind == UnitKind.Ident)
-            {
-                this._identPlayed = broken is null;
-                this._identReason = broken;
-            }
-            else if (IsContent(kind))
-            {
-                this._contentPlayed |= broken is null;
-                if (!this._firstContentResolved)
-                {
-                    this._firstContentResolved = true;
-                    this._firstContentReason = broken;
-                }
+        private bool Fits(RunningOrderEntry[] entries, DateTimeOffset end) => this.LengthOf(entries, this.LeadInDue()) <= end - this.Now;
 
-                if (unit == this._firstNews)
-                {
-                    this._firstNewsResolved = true;
-                    this._firstNewsReason = broken;
-                }
+        private TimeSpan LengthOf(RunningOrderEntry[] entries, bool leadInDue) =>
+            UnitFit.Length(entries, leadInDue, player._director.LeadIn, player._director.Margin, player._playout.IdleGapLimit);
+
+        /// <summary>The lead-in is due before the first entry of the process and after an idle gap of at least the limit.</summary>
+        private bool LeadInDue() => player._lastEnded is not { } ended || player._time.GetElapsedTime(ended) >= player._playout.IdleGapLimit;
+
+        /// <summary>
+        /// Probes the sink with the lead-in alone. When it does not answer, waits for the interval of the probe, at most until the end of the block.
+        /// </summary>
+        private async Task ProbeAsync(CancellationToken stoppingToken)
+        {
+            Task changed = player._control.Changed;
+            if (!this.TryBegin())
+            {
+                return;
+            }
+
+            bool passed;
+            player.Current = new PlayingBlock(block.Id, HasStarted: true);
+            try
+            {
+                string silence = SilenceWav.Ensure(player._paths.Audio, player._director.LeadIn);
+                await player._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
+                player.Publish(PlayoutState.Probing);
+                passed = await player._player.PlayAsync(silence, player._director.LeadIn.TotalSeconds, ProbeVolume, TimeSpan.Zero, stoppingToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                player.Publish(PlayoutState.Idle);
+                this.End();
+            }
+
+            player._needProbe = !passed;
+            this._sinkLost = !passed;
+            if (!passed)
+            {
+                player._silences.NothingPlays(AsRunReason.SinkUnavailable);
+                await this.WaitAsync(changed, block.End, again: true, stoppingToken).ConfigureAwait(false);
             }
         }
 
         /// <summary>
-        /// Reports entries that do not play: a fault, unless the hard out is the cause, be it of the entries or of the ident, without which
-        /// they cannot play.
+        /// Plays the open entries of a unit one by one, after a probe of the sink when one is due; a new unit first goes to the fill order. After
+        /// a failed entry the rest of the unit is left out. A failed link is recorded and the unit goes on after its gap, on the timeline the fit
+        /// check counted. Every failed entry, a link included, makes the sink be probed before the next unit; no probe runs inside a unit. In a
+        /// pause the entries that have not begun stay open.
         /// </summary>
-        private void ReportLeftOut(AsRunReason reason)
+        /// <returns>False when a new unit cannot be added to the fill order.</returns>
+        private async Task<bool> PlayUnitAsync(AirUnit unit, CancellationToken stoppingToken)
         {
-            if ((reason == AsRunReason.IdentUnavailable ? this._identReason : reason) != AsRunReason.HardOut)
+            if (player._needProbe)
             {
-                this._work.Fault();
+                await this.ProbeAsync(stoppingToken).ConfigureAwait(false);
+                return true;
             }
-        }
 
-        /// <summary>
-        /// Probes the sink with the lead-in alone until it passes, retrying every probe interval.
-        /// </summary>
-        /// <returns>Null when ready or held; the skip reason when no remaining unit fits any more.</returns>
-        private async Task<AsRunReason?> AwaitSinkAsync(int from, CancellationToken stoppingToken)
-        {
-            bool lastFailed = this._sinkLost;
-            bool passed = false;
-            while (true)
+            if (unit.Order is null)
             {
-                if (!this.SomeUnitFits(from))
+                if (!await this.AddFillAsync(async () => await player._store.AddFillAsync(block, [unit.Open], stoppingToken).ConfigureAwait(false), stoppingToken).ConfigureAwait(false))
                 {
-                    return lastFailed ? AsRunReason.SinkUnavailable : AsRunReason.HardOut;
+                    return false;
                 }
 
-                if (passed)
-                {
-                    this._needProbe = false;
-                    this._sinkLost = false;
-                    return null;
-                }
+                unit = this.OpenUnits(orders.Fill)[^1];
+            }
 
+            player.Current = new PlayingBlock(block.Id, HasStarted: true);
+            for (int i = 0; i < unit.Open.Length; i++)
+            {
+                RunningOrderEntry entry = unit.Open[i];
                 if (!this.TryBegin())
                 {
-                    return null;
-                }
-
-                try
-                {
-                    string silence = SilenceWav.Ensure(this._block._paths.Audio, this.LeadIn);
-                    await this._block._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
-                    this._block.Publish(PlayoutState.Probing);
-                    passed = await this._block._player.PlayAsync(silence, this.LeadIn.TotalSeconds, ProbeVolume, TimeSpan.Zero, stoppingToken).ConfigureAwait(false);
-                }
-                finally
-                {
-                    this._block.Publish(PlayoutState.Idle);
-                    this.End();
-                }
-
-                lastFailed = !passed;
-                if (!passed)
-                {
-                    await Task.Delay(this._block._playout.ProbeInterval, this._block._time, stoppingToken).ConfigureAwait(false);
-                }
-            }
-        }
-
-        /// <summary>
-        /// Before the ident: whether the ident and the first news unit, the ident and the pairs unit, or the ident and the podcast unit
-        /// fit. After it: whether the open entries of some remaining unit that may still play fit (a later news unit only once the first
-        /// one played or was cut; the pairs and the podcast unit; the sign-off only after a content unit played
-        /// or content was cut).
-        /// </summary>
-        private bool SomeUnitFits(int from)
-        {
-            if (KindOf(this._units[from]) == UnitKind.Ident)
-            {
-                return (this._firstNews is not null && this.Fits([.. this._units[from], .. this._firstNews]))
-                    || (this._pairs is not null && this.Fits([.. this._units[from], .. this._pairs]))
-                    || (this._podcast is not null && this.Fits([.. this._units[from], .. this._podcast]));
-            }
-
-            return this._units.Skip(from).Any(unit =>
-                this.Open(unit) is { Length: > 0 } open
-                && !this.IsBroken(unit)
-                && KindOf(unit) switch
-                {
-                    UnitKind.News => unit == this._firstNews || (this._firstNewsResolved && this._firstNewsReason is null),
-                    UnitKind.Pairs or UnitKind.Podcast => true,
-                    UnitKind.SignOff => this._contentPlayed,
-                    _ => false,
-                }
-                && this.Fits(open));
-        }
-
-        private bool Fits(RunningOrderEntry[] entries) =>
-            UnitFit.Fits(this.Now, this._order.HardOutAt, entries, this.LeadInDue(), this.LeadIn, this._block._director.Margin, this._block._playout.IdleGapLimit);
-
-        /// <summary>The lead-in is due before the session's first entry and after an idle gap of at least the limit.</summary>
-        private bool LeadInDue() => this._lastEnded is not { } ended || this._block._time.GetElapsedTime(ended) >= this._block._playout.IdleGapLimit;
-
-        /// <summary>
-        /// Plays the open entries of a unit one by one; returns null when all played or a pause has come before one, or
-        /// <c>unit_incomplete</c> after a failed entry. A failed link is recorded and the unit goes on after its gap, on the timeline the fit
-        /// check counted. Every failed entry, a link included, makes the sink be probed before the next unit; no probe runs inside a unit.
-        /// </summary>
-        private async Task<AsRunReason?> PlayUnitAsync(RunningOrderEntry[] open, CancellationToken stoppingToken)
-        {
-            for (int i = 0; i < open.Length; i++)
-            {
-                RunningOrderEntry entry = open[i];
-                if (!this.TryBegin())
-                {
-                    return null;
+                    return true;
                 }
 
                 bool played;
                 try
                 {
-                    played = await this.PlayEntryAsync(entry, stoppingToken).ConfigureAwait(false);
+                    played = await this.PlayEntryAsync(unit.Order!, entry, stoppingToken).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -639,45 +972,45 @@ internal sealed class BlockPlayer
 
                 if (!played)
                 {
-                    this._needProbe = true;
+                    player._needProbe = true;
                     if (entry.Kind != EntryKind.Link)
                     {
-                        await this.SkipAsync(open[(i + 1)..], AsRunReason.UnitIncomplete).ConfigureAwait(false);
+                        this._identFailed = entry.Kind == EntryKind.Ident;
                         this._sinkLost = true;
-                        return AsRunReason.UnitIncomplete;
+                        await this.SkipAsync(unit with { Open = unit.Open[(i + 1)..] }, AsRunReason.UnitIncomplete).ConfigureAwait(false);
+                        return true;
                     }
                 }
 
-                this._lastEnded = this._block._time.GetTimestamp();
+                player._lastEnded = player._time.GetTimestamp();
                 if (entry.GapAfter > 0)
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(entry.GapAfter), this._block._time, stoppingToken).ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromSeconds(entry.GapAfter), player._time, stoppingToken).ConfigureAwait(false);
                 }
             }
 
-            return null;
+            return true;
         }
 
         /// <summary>
         /// Plays one entry and records how it ended. Its <c>started</c> record is on storage before its player starts, lead-in included; when
-        /// that write fails, the entry does not play and the failure ends the programme. A stop of the host records content on air
+        /// that write fails, the entry does not play and the block fails. A stop of the host records content on air
         /// <c>failed</c>, <c>shutdown</c>; a phrase on air gets no <c>ended</c> record, so it plays again at the next start.
         /// </summary>
         /// <returns>Whether it played.</returns>
-        private async Task<bool> PlayEntryAsync(RunningOrderEntry entry, CancellationToken stoppingToken)
+        private async Task<bool> PlayEntryAsync(RunningOrder order, RunningOrderEntry entry, CancellationToken stoppingToken)
         {
-            string path = entry.Kind == EntryKind.Episode ? this._block._paths.EpisodeFile(entry.AudioKey) : this._block._paths.AudioFile(entry.AudioKey);
-            await this._block._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
-            TimeSpan leadIn = this.LeadInDue() ? this.LeadIn : TimeSpan.Zero;
-            DateTimeOffset startedAt = await this._block._asRun.RecordStartedAsync(this._order, entry, CancellationToken.None).ConfigureAwait(false);
-            PlayoutCue cue = new(this._order, entry, startedAt, Ended: false);
-            this._block.Cue = cue;
-            this._anyRecord = true;
+            string path = entry.Kind == EntryKind.Episode ? player._paths.EpisodeFile(entry.AudioKey) : player._paths.AudioFile(entry.AudioKey);
+            await player._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
+            TimeSpan leadIn = this.LeadInDue() ? player._director.LeadIn : TimeSpan.Zero;
+            DateTimeOffset startedAt = await player._asRun.RecordStartedAsync(order, entry, CancellationToken.None).ConfigureAwait(false);
+            PlayoutCue cue = new(order, entry, startedAt, Ended: false);
+            player.Cue = cue;
             bool played;
-            this._block.Publish(PlayoutState.Airing(entry));
+            player.Publish(PlayoutState.Airing(entry));
             try
             {
-                played = await this._block._player.PlayAsync(path, entry.Seconds, Math.Pow(10, entry.GainDb / 20), leadIn, stoppingToken).ConfigureAwait(false);
+                played = await player._silences.AirAsync(() => player._player.PlayAsync(path, entry.Seconds, Math.Pow(10, entry.GainDb / 20), leadIn, stoppingToken)).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -685,7 +1018,7 @@ internal sealed class BlockPlayer
             }
             finally
             {
-                this._block.Publish(PlayoutState.Idle);
+                player.Publish(PlayoutState.Idle);
             }
 
             if (!played && stoppingToken.IsCancellationRequested)
@@ -700,34 +1033,16 @@ internal sealed class BlockPlayer
 
             if (played)
             {
-                this._work.Add(1);
+                work.Add(1);
                 await this.RecordAsync(cue, AsRunOutcome.Played, null).ConfigureAwait(false);
             }
             else
             {
-                this._work.Fault();
+                work.Fault();
                 await this.RecordAsync(cue, AsRunOutcome.Failed, AsRunReason.PlayerFailed).ConfigureAwait(false);
             }
 
             return played;
-        }
-
-        /// <summary>
-        /// Ends the programme when no unit fits: one programme-level record when no entry has a record yet, a <c>started</c> one included,
-        /// else one <c>ended</c> record per remaining entry.
-        /// </summary>
-        private async Task SkipRestAsync(int from, AsRunReason reason)
-        {
-            if (!this._anyRecord)
-            {
-                await this._block._asRun.RecordProgrammeSkipAsync(this._order.ProgrammeId, this._order.StartAt, reason, CancellationToken.None).ConfigureAwait(false);
-                return;
-            }
-
-            foreach (RunningOrderEntry[] unit in this._units.Skip(from))
-            {
-                await this.SkipAsync(this.Open(unit), reason).ConfigureAwait(false);
-            }
         }
 
         /// <summary>
@@ -736,17 +1051,21 @@ internal sealed class BlockPlayer
         /// </summary>
         private async Task RecordAsync(PlayoutCue cue, AsRunOutcome outcome, AsRunReason? reason)
         {
-            await this._block._asRun.RecordEntryAsync(this._order, cue.Entry, outcome, reason, CancellationToken.None).ConfigureAwait(false);
-            this._block.Cue = cue with { Ended = true };
+            await player._asRun.RecordEntryAsync(cue.Order, cue.Entry, outcome, reason, CancellationToken.None).ConfigureAwait(false);
+            player.Cue = cue with { Ended = true };
         }
 
-        /// <summary>Ends open entries that do not play.</summary>
-        private async Task SkipAsync(IEnumerable<RunningOrderEntry> entries, AsRunReason reason)
+        /// <summary>Ends the open entries of a unit that do not play, and reports a fault, unless the end of the block is the cause.</summary>
+        private async Task SkipAsync(AirUnit unit, AsRunReason reason)
         {
-            foreach (RunningOrderEntry entry in entries)
+            if (reason != AsRunReason.HardOut)
             {
-                await this._block.SkipAsync(this._order, entry, this._records, reason).ConfigureAwait(false);
-                this._anyRecord = true;
+                work.Fault();
+            }
+
+            foreach (RunningOrderEntry entry in unit.Open)
+            {
+                await player.SkipAsync(unit.Order!, entry, orders.Records, reason).ConfigureAwait(false);
             }
         }
     }

@@ -23,7 +23,7 @@ internal sealed record EpisodeCandidate(FeedDefinition Show, EpisodeRecord Episo
 
 /// <summary>What one block does with the episodes of its day; the blocks of a development run have a day of their own, the run.</summary>
 /// <param name="Block">The block.</param>
-/// <param name="Records">The as-run records of the block, those of its fill included. A block without any has not begun.</param>
+/// <param name="Records">The as-run records of the block, those of its fill included. A block with none but those of fill and of silences has not begun its own part.</param>
 /// <param name="Held">The episodes that the block holds until it ends: what its preparation has chosen, then what its running order and its fill order name; none after its end.</param>
 /// <param name="Planned">The episodes that a repeat of the block takes: what its preparation has chosen, then what its running order names without the fill, also after its end.</param>
 internal sealed record BlockEpisodes(
@@ -66,6 +66,60 @@ internal static class EpisodeChoice
 
     /// <summary>The reason of a show whose episode store cannot be read.</summary>
     public const string StoreUnreadableReason = "store_unreadable";
+
+    /// <summary>
+    /// Gives the episodes that a block may play next: from its own shows, or for a repeat those of its block. When a repeat has taken none
+    /// yet and may try none of those, it chooses from the shows of its block from then on.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="namedFeedId">The feed id of the one show that a development run may play; null for none.</param>
+    /// <param name="stores">The shows with their episodes, in any order.</param>
+    /// <param name="airings">The airings of the as-run log.</param>
+    /// <param name="playedFeedIds">The feeds of which any run has played an episode.</param>
+    /// <param name="held">The episodes that other blocks hold.</param>
+    /// <param name="taken">The episodes that this block has taken, in the order in which it took them.</param>
+    /// <param name="day">The blocks of the broadcast day, or of the development run, this one included.</param>
+    /// <param name="now">The current time, from which the age is counted.</param>
+    /// <param name="timeLeft">The time that the block still has for an episode.</param>
+    /// <param name="maxBytes">The largest size of an enclosure that may be requested.</param>
+    /// <param name="isStored">Whether the episode file of a SHA-256 is present.</param>
+    /// <param name="mayTry">Whether the block may try an episode now.</param>
+    /// <param name="isFromShows">Whether a repeat chooses from the shows, from the last call for the block; false at the first one.</param>
+    /// <returns>The episodes in the order in which to try them, each show that has none with its reason, and whether a repeat chooses from the shows.</returns>
+    public static (IReadOnlyList<EpisodeCandidate> Candidates, IReadOnlyList<(string FeedId, string Reason)> PassedOver, bool IsFromShows) Next(
+        Block block,
+        string? namedFeedId,
+        IReadOnlyList<ShowEpisodes> stores,
+        IReadOnlyList<EpisodeAiring> airings,
+        IReadOnlySet<string> playedFeedIds,
+        IReadOnlyList<ChosenEpisode> held,
+        IReadOnlyList<ChosenEpisode> taken,
+        IReadOnlyList<BlockEpisodes> day,
+        DateTimeOffset now,
+        TimeSpan timeLeft,
+        long maxBytes,
+        Func<string, bool> isStored,
+        Func<EpisodeCandidate, bool> mayTry,
+        bool isFromShows)
+    {
+        // What the choice file of this block names is no start to come for the block itself.
+        BlockEpisodes[] others = [.. day.Select(b => b.Block.Id == block.Id ? b with { Held = [], Planned = [] } : b)];
+        BlockEpisodes? earlier = others.FirstOrDefault(b => b.Block.Id == block.Repeats);
+        IReadOnlyList<string> feedIds = namedFeedId is not null ? [namedFeedId] : (earlier?.Block ?? block).Shows;
+        ShowEpisodes[] shows = [.. feedIds.Join(stores, id => id, s => s.Show.Id, (_, show) => show)];
+        if (earlier is not null && !isFromShows)
+        {
+            IReadOnlyList<EpisodeCandidate> repeated = Repeat(earlier, shows, airings, taken, others, timeLeft, isStored);
+            if (taken.Count > 0 || repeated.Any(mayTry))
+            {
+                return (repeated, [], IsFromShows: false);
+            }
+        }
+
+        (IReadOnlyList<EpisodeCandidate> candidates, IReadOnlyList<(string FeedId, string Reason)> passedOver) =
+            Choose(block, namedFeedId, shows, airings, playedFeedIds, held, taken, others, now, timeLeft, maxBytes, isStored);
+        return (candidates, passedOver, IsFromShows: earlier is not null);
+    }
 
     /// <summary>Orders the episodes that a block may play next.</summary>
     /// <param name="block">The block: its id, which in a development run skips the aired check, and whether it is a repeat.</param>
@@ -232,7 +286,7 @@ internal static class EpisodeChoice
     /// <summary>
     /// Counts the starts of an episode on a broadcast day: those that the as-run log has, and those that are still to come. One is to come
     /// for each block that holds the episode and has not started it, and one for the repeat, until it begins, of a block that names the
-    /// episode; a repeat that already holds it gives no second one. A block that is no repeat may take an episode with no start at all;
+    /// episode; fill and silence do not begin it, and a repeat that already holds the episode gives no second one. A block that is no repeat may take an episode with no start at all;
     /// fill, and a repeat block that chooses from the shows, one with fewer than <see cref="MaxStartsPerDay"/> starts in all; a repeat
     /// block that takes an episode of the block it repeats looks only at the starts that were made.
     /// </summary>
@@ -246,7 +300,8 @@ internal static class EpisodeChoice
         foreach (BlockEpisodes block in day)
         {
             int starts = block.Records.Count(r => r.Event == AsRunEvent.Started && r.Kind == EntryKind.Episode && r.FeedId == episode.FeedId && r.RefIds.Contains(episode.EpisodeId));
-            bool isRepeatToCome = block.Records.Count == 0 && day.Any(b => b.Block.Id == block.Block.Repeats && b.Planned.Contains(episode));
+            bool hasBegun = block.Records.Any(r => r.IsProgrammeLevel || r.EntryIndex < RunningOrder.FillIndexBase);
+            bool isRepeatToCome = !hasBegun && day.Any(b => b.Block.Id == block.Block.Repeats && b.Planned.Contains(episode));
             started += starts;
             if (starts == 0 && (block.Held.Contains(episode) || isRepeatToCome))
             {

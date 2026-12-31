@@ -71,10 +71,10 @@ internal sealed class PodcastCandidateExecutor(
     private const string MeasuredSecondsSource = "measured";
 
     /// <summary>The logged kind of an episode that has not aired in a scheduled programme.</summary>
-    private const string NewKind = "new";
+    internal const string NewKind = "new";
 
     /// <summary>The logged kind of an episode that has aired in a scheduled programme.</summary>
-    private const string ReplayKind = "replay";
+    internal const string ReplayKind = "replay";
 
     /// <summary>The most downloads of one preparation.</summary>
     private const int MaxDownloads = 2;
@@ -195,36 +195,22 @@ internal sealed class PodcastCandidateExecutor(
         {
             int downloads = progress.Downloads ??= own.Downloads;
             IReadOnlyList<ChosenEpisode> taken = progress.Taken;
-
-            // What the choice file of this block names is no start to come for the block itself.
-            BlockEpisodes[] day = [.. held.Day.Select(b => b.Block.Id == block.Id ? b with { Held = [], Planned = [] } : b)];
-            BlockEpisodes? earlier = day.FirstOrDefault(b => b.Block.Id == block.Repeats);
-            IReadOnlyList<string> feedIds = progress.Window.FeedId is { } named ? [named] : (earlier?.Block ?? block).Shows;
-            ShowEpisodes[] shows = [.. feedIds.Join(stores, id => id, s => s.Show.Id, (_, show) => show)];
             string? unnamedFeedId = feeds.Value.UnnamedEpisodeFeedId;
-            IReadOnlyList<EpisodeAiring> airings = asRun.EpisodeAirings(unnamedFeedId);
-            if (earlier is not null && !progress.IsFromShows)
-            {
-                candidates = EpisodeChoice.Repeat(earlier, shows, airings, taken, day, timeLeft, store.IsStored);
-                progress.IsFromShows = taken.Count == 0 && !candidates.Any(MayTry);
-            }
-
-            if (earlier is null || progress.IsFromShows)
-            {
-                (candidates, passedOver) = EpisodeChoice.Choose(
-                    block,
-                    progress.Window.FeedId,
-                    shows,
-                    airings,
-                    asRun.PlayedFeedIds(unnamedFeedId),
-                    [.. held.Episodes.Select(h => h.Episode)],
-                    taken,
-                    day,
-                    time.GetUtcNow(),
-                    timeLeft,
-                    podcast.Value.MaxEnclosureBytes,
-                    store.IsStored);
-            }
+            (candidates, passedOver, progress.IsFromShows) = EpisodeChoice.Next(
+                block,
+                progress.Window.FeedId,
+                stores,
+                asRun.EpisodeAirings(unnamedFeedId),
+                asRun.PlayedFeedIds(unnamedFeedId),
+                [.. held.Episodes.Select(h => h.Episode)],
+                taken,
+                held.Day,
+                time.GetUtcNow(),
+                timeLeft,
+                podcast.Value.MaxEnclosureBytes,
+                store.IsStored,
+                MayTry,
+                progress.IsFromShows);
 
             EpisodeCandidate[] tryable = [.. candidates.Where(MayTry)];
             return (
@@ -422,10 +408,13 @@ internal sealed class PodcastCandidateExecutor(
     /// <summary>Adds an episode to those that are ready, and its seconds, with those of its link when the link has a recording, to the time taken.</summary>
     private async Task AddReadyAsync(Progress progress, FeedDefinition show, EpisodeRecord episode, string sha256, double seconds, bool isReplay, CancellationToken cancellationToken)
     {
-        progress.Ready.Add(new SegmentEntry(EntryKind.Episode, sha256, seconds, show.ShowTitle + ": " + episode.Title, episode.Credit, [episode.EpisodeId], episode.PublisherLink, FeedId: show.Id, Replay: isReplay));
+        progress.Ready.Add(new SegmentEntry(EntryKind.Episode, sha256, seconds, TextOf(show, episode), episode.Credit, [episode.EpisodeId], episode.PublisherLink, FeedId: show.Id, Replay: isReplay));
         PhraseEntry? link = await phrases.LookupAsync(RunningOrderExecutor.PodcastLink(show.ShowTitle!, show.Publisher!), cancellationToken).ConfigureAwait(false);
         progress.TakenSeconds.Add(seconds + (link?.Seconds ?? 0));
     }
+
+    /// <summary>The text of an episode on page and display.</summary>
+    internal static string TextOf(FeedDefinition show, EpisodeRecord episode) => show.ShowTitle + ": " + episode.Title;
 
     /// <summary>Frees the episode that a cut run had chosen and did not get ready. When that cannot be written, the episodes that are ready air all the same.</summary>
     private async Task FreeNotReadyAsync(Progress progress, CancellationToken cancellationToken)

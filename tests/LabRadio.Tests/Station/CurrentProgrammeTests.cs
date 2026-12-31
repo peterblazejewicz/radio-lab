@@ -120,6 +120,68 @@ public sealed class CurrentProgrammeTests
         Assert.Equal(new CurrentProgramme(ProgrammeDayState.BeforeFirstProgramme, null, null, null, null, null, null, null), current);
     }
 
+    /// <summary>A log that has only silences names no programme, because nothing has aired or ended; one other record of the same block changes that.</summary>
+    /// <param name="hasOtherRecord">Whether the block has one.</param>
+    /// <param name="state">The expected state.</param>
+    [Theory]
+    [InlineData(false, (int)ProgrammeDayState.BeforeFirstProgramme)]
+    [InlineData(true, (int)ProgrammeDayState.NextProgramme)]
+    public async Task ResolveAsync_OnlySilencesInTheLog_NamesNoProgrammeAsync(bool hasOtherRecord, int state)
+    {
+        // Arrange
+        using PlayoutRig rig = Create(s_second);
+        await StationRig.RecordsAsync(rig.StateRoot, StationRig.Silence(FirstId, s_first));
+        if (hasOtherRecord)
+        {
+            await StationRig.RecordsAsync(rig.StateRoot, StationRig.ProgrammeSkip(FirstId, s_first, AsRunReason.HardOut, s_second));
+        }
+
+        // Act
+        CurrentProgramme current = await Resolver(rig).ResolveAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((ProgrammeDayState)state, current.State);
+    }
+
+    /// <summary>A log whose only record of a programme is too old to be kept whole still has an earlier programme.</summary>
+    [Fact]
+    public async Task ResolveAsync_OnlyAnOldRecordInTheLog_IsTheNextProgrammeAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = Create(s_first);
+        DateTimeOffset longAgo = s_first.AddDays(-20);
+        await StationRig.RecordsAsync(rig.StateRoot, StationRig.ProgrammeSkip("2026-11-25T0700", longAgo, AsRunReason.HardOut, longAgo));
+
+        // Act
+        CurrentProgramme current = await Resolver(rig).ResolveAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((ProgrammeDayState.NextProgramme, FirstId), (current.State, current.ProgrammeId));
+    }
+
+    /// <summary>A silence in the time of the block of now, before any of it aired, neither skips the block nor ends it.</summary>
+    /// <param name="withRunningOrder">Whether the running order of the block was written.</param>
+    /// <param name="phase">The expected phase.</param>
+    [Theory]
+    [InlineData(false, (int)StatusPhase.NotPrepared)]
+    [InlineData(true, (int)StatusPhase.WaitingToAir)]
+    public async Task ResolveAsync_SilenceOfTheBlockOfNow_IsStillToAirAsync(bool withRunningOrder, int phase)
+    {
+        // Arrange
+        using PlayoutRig rig = Create(s_second.AddMinutes(30));
+        await StationRig.RecordsAsync(rig.StateRoot, StationRig.EarlierDay(), StationRig.Silence(SecondId, s_second));
+        if (withRunningOrder)
+        {
+            await rig.WriteAsync(Order(SecondId, s_second));
+        }
+
+        // Act
+        CurrentProgramme current = await Resolver(rig).ResolveAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((SecondId, (StatusPhase)phase), (current.ProgrammeId, current.Phase));
+    }
+
     /// <summary>
     /// The block of now with a block-level record is skipped, with its reason, its planned start and its end, also when its running order
     /// was written.

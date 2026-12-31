@@ -117,7 +117,9 @@ public sealed class DisplayIsolationTests
             await PassGapAsync(rig, entry).ConfigureAwait(false);
         }
 
-        await Eventually.HoldsAsync(() => rig.Services.GetRequiredService<BlockPlayer>().Current is null).ConfigureAwait(false);
+        await rig.Time.AdvanceToTheLastMinuteAsync(order.HardOutAt).ConfigureAwait(false);
+        await Eventually.HoldsAsync(() => rig.Services.GetRequiredService<AsRunIndex>().HasEnded(order.ProgrammeId, order)
+            && rig.Services.GetRequiredService<BlockPlayer>().Current is null).ConfigureAwait(false);
         if (display == Slow)
         {
             Assert.False(inTheSentence!.IsCompleted);

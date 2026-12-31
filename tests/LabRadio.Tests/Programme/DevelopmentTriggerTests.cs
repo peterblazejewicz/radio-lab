@@ -80,7 +80,7 @@ public sealed class DevelopmentTriggerTests
         using ProgrammeRig rig = await StartAsync(new DateTimeOffset(2026, 12, 15, 6, 30, 0, TimeSpan.Zero), scheduler: true);
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The hall opens."));
-        await PostOkAsync(rig, PauseRoute);
+        await PauseAsync(rig);
         await AirDevelopmentRunAsync(rig, "2026-12-15.1");
         await PostOkAsync(rig, ResumeRoute);
 
@@ -108,7 +108,7 @@ public sealed class DevelopmentTriggerTests
         using ProgrammeRig rig = await StartAsync(new DateTimeOffset(2026, 12, 15, 6, 30, 0, TimeSpan.Zero), scheduler: true);
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The hall opens."));
-        await PostOkAsync(rig, PauseRoute);
+        await PauseAsync(rig);
         await AirDevelopmentRunAsync(rig, "2026-12-15.1");
         await PostOkAsync(rig, ResumeRoute);
 
@@ -207,10 +207,10 @@ public sealed class DevelopmentTriggerTests
     }
 
     /// <summary>
-    /// While the broadcast is on it leaves no room for a run, here with a block that waits for its start and an hour after its end, when
-    /// nothing goes on: a trigger gives 409 busy until the pause, then 202.
+    /// While the broadcast is on it leaves no room for a run, here in a block that its preparation has skipped, and in the next one an hour after
+    /// its last entry, when nothing goes on: a trigger gives 409 busy until the pause, then 202.
     /// </summary>
-    /// <param name="hoursLater">The hours after the start of the block.</param>
+    /// <param name="hoursLater">The hours after the last entry of the second block; null for the first block.</param>
     [Theory]
     [InlineData(null)]
     [InlineData(1)]
@@ -223,11 +223,16 @@ public sealed class DevelopmentTriggerTests
             new RunningOrderStore(paths).WriteAsync(PlayoutRig.Order(s_hardOut), TestContext.Current.CancellationToken).GetAwaiter().GetResult();
         });
 
-        await Eventually.HoldsAsync(() => rig.Services.GetRequiredService<BlockPlayer>().Current is not null);
+        await rig.Time.WaitForTimerAsync(rig.Time.UntilTheLastMinute(PlayoutRig.StartAt), TestContext.Current.CancellationToken);
         if (hoursLater is { } hours)
         {
-            await rig.Time.AdvanceTimerAsync(PlayoutRig.StartAt - ProgrammeRig.Now);
-            await AirAsync(rig, PlayoutRig.ProgrammeId);
+            rig.Time.Advance(rig.Time.UntilTheLastMinute(PlayoutRig.StartAt));
+            for (int gap = 0; gap < 6; gap++)
+            {
+                await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500));
+            }
+
+            await Eventually.HoldsAsync(() => rig.Time.HasTimer(rig.Time.UntilTheLastMinute(s_hardOut)));
             rig.Time.Advance(TimeSpan.FromHours(hours));
         }
 
@@ -575,8 +580,9 @@ public sealed class DevelopmentTriggerTests
     }
 
     /// <summary>
-    /// Three blocks of 10 minutes: the reply and the file of the run have their times, fixed from the request. They play one after another,
-    /// each inside its time and the first one as soon as it is ready, and end with one sign-off. Then the file is gone.
+    /// Three blocks of 10 minutes: the reply and the file of the run have their times, fixed from the request. They play one after another, the
+    /// first one as soon as it is ready and each other one when the one before it has nothing more to play, at most 60 s early, and end with
+    /// one sign-off. Then the file is gone.
     /// </summary>
     [Fact]
     public async Task PostPrepare_ThreeBlocks_PlayOneAfterAnotherWithOneSignOffAsync()
@@ -584,7 +590,7 @@ public sealed class DevelopmentTriggerTests
         // Arrange
         const string Blocks = """[{"id":"2026-12-15.1","start_at":"2026-12-15T06:45:00+00:00","end_at":"2026-12-15T06:55:00+00:00"},{"id":"2026-12-15.2","start_at":"2026-12-15T06:55:00+00:00","end_at":"2026-12-15T07:05:00+00:00"},{"id":"2026-12-15.3","start_at":"2026-12-15T07:05:00+00:00","end_at":"2026-12-15T07:15:00+00:00"}]""";
         using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now);
-        await SeedPairsAsync(rig, 15);
+        await SeedPairsAsync(rig, 300);
 
         // Act
         using HttpResponseMessage response = await rig.Host.PostAsync(Route + "?blocks=3&minutes=10");
@@ -597,9 +603,13 @@ public sealed class DevelopmentTriggerTests
         Assert.Equal("""{"requested_at":"2026-12-15T06:45:00+00:00","minutes":10,"feed_id":null,"blocks":""" + Blocks + "}", file);
         AsRunEntry[] records = [.. s_threeIds.SelectMany(id => Records(rig, id))];
         Assert.Equal(records.OrderBy(r => r.At).Select(r => r.ProgrammeId), records.Select(r => r.ProgrammeId));
-        Assert.All(s_threeIds, (id, i) => Assert.All(Records(rig, id), r => Assert.InRange(r.At, ProgrammeRig.Now.AddMinutes(10 * i), ProgrammeRig.Now.AddMinutes(10 * (i + 1)))));
+        Assert.All(s_threeIds, (id, i) => Assert.All(Records(rig, id), r => Assert.InRange(r.At, ProgrammeRig.Now.AddMinutes(i == 0 ? 0 : (10 * i) - 1), ProgrammeRig.Now.AddMinutes(10 * (i + 1)))));
+        Assert.All(s_threeIds.Skip(1), id => Assert.True(Records(rig, id)[0].At < Records(rig, id)[0].ScheduledAt));
         Assert.All(records.Where(r => r.Event == AsRunEvent.Ended), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
-        Assert.Equal([5, 5, 5], s_threeIds.Select(id => Records(rig, id).Count(r => r.Kind == EntryKind.PairJapanese && r.Event == AsRunEvent.Ended)));
+        RunningOrderStore orders = rig.Services.GetRequiredService<RunningOrderStore>();
+        RunningOrder[] written = [.. (await Task.WhenAll(s_threeIds.Select(id => orders.ReadAsync(id, TestContext.Current.CancellationToken)))).OfType<RunningOrder>()];
+        Assert.Equal([5, 5, 5], written.Select(o => o.Entries.Count(e => e.Kind == EntryKind.PairJapanese && !e.Fill)));
+        Assert.Equal(written.Select(o => o.Entries.Count), s_threeIds.Select(id => Records(rig, id).Count(r => r.Event == AsRunEvent.Ended && r.EntryIndex < RunningOrder.FillIndexBase)));
         Assert.Equal(records[^1], Assert.Single(records, r => r.Kind == EntryKind.SignOff && r.Event == AsRunEvent.Ended));
         Assert.Equal(TimeSpan.Zero, records[0].ScheduledAt - ProgrammeRig.Now);
         Assert.True(records[0].At < ProgrammeRig.Now.AddSeconds(10));
@@ -906,6 +916,22 @@ public sealed class DevelopmentTriggerTests
         Assert.Equal(["2026-12-15.4"], (await BlocksAsync(response)).Select(b => b.Id));
     }
 
+    /// <summary>A silence of an earlier run keeps the id of its block: the next run takes the number after it, so the record is not taken for one of its own.</summary>
+    [Fact]
+    public async Task PostPrepare_OnlyASilenceOfABlockIsLeft_TakesTheNextNumberAsync()
+    {
+        // Arrange
+        HeldRuns runs = new();
+        using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now, configure: b => runs.Register(b.Services));
+        await StationRig.RecordsAsync(rig.Host.StateRoot, StationRig.Silence("2026-12-15.3", ProgrammeRig.Now.AddHours(-1)));
+
+        // Act
+        using HttpResponseMessage response = await rig.Host.PostAsync(Route);
+
+        // Assert
+        Assert.Equal(["2026-12-15.4"], (await BlocksAsync(response)).Select(b => b.Id));
+    }
+
     /// <summary>
     /// A restart after the times of a run closes it: the block that was on air gets <c>hard_out</c> for what did not play, a block with no
     /// running order <c>missed_slot</c>, and nothing plays. The run is over.
@@ -1120,6 +1146,14 @@ public sealed class DevelopmentTriggerTests
         return Eventually.HoldsAsync(() => control.DevelopmentRun is null);
     }
 
+    /// <summary>Pauses the broadcast and waits until the work that still ran, such as the first look of the scheduler, has ended.</summary>
+    private static async Task PauseAsync(ProgrammeRig rig)
+    {
+        await PostOkAsync(rig, PauseRoute).ConfigureAwait(false);
+        BroadcastControl control = rig.Services.GetRequiredService<BroadcastControl>();
+        await Eventually.HoldsAsync(async () => (await control.PauseAsync(TestContext.Current.CancellationToken).ConfigureAwait(false)).Running.Count == 0).ConfigureAwait(false);
+    }
+
     /// <summary>Posts to a route that answers 200.</summary>
     private static async Task PostOkAsync(ProgrammeRig rig, string route)
     {
@@ -1167,18 +1201,27 @@ public sealed class DevelopmentTriggerTests
             return new WorkflowBuilder(only).WithOutputFrom(only).Build();
         });
 
-    /// <summary>Ends a held preparation of the run of three blocks of 10 minutes from <see cref="ProgrammeRig.Now"/> with a running order of seven entries.</summary>
+    /// <summary>
+    /// Ends a held preparation of the run of three blocks of 10 minutes from <see cref="ProgrammeRig.Now"/> with a running order of seven
+    /// entries: only the last block has a sign-off, another one a fourth item.
+    /// </summary>
     private static async Task EndWrittenAsync(ProgrammeRig rig, HeldRuns runs, int sequence)
     {
         string id = s_threeIds[sequence - 1];
         DateTimeOffset end = ProgrammeRig.Now.AddMinutes(10 * sequence);
-        await StateSeed.RunningOrderAsync(rig.Host.StateRoot, PlayoutRig.Order(end) with { ProgrammeId = id, StartAt = end.AddMinutes(-10) }).ConfigureAwait(false);
+        RunningOrder order = PlayoutRig.Order(end) with { ProgrammeId = id, StartAt = end.AddMinutes(-10) };
+        if (sequence < s_threeIds.Length)
+        {
+            order = order with { Entries = [.. order.Entries.SkipLast(1), PlayoutRig.Entry(6, 4, EntryKind.NewsItem, 3, 0)] };
+        }
+
+        await StateSeed.RunningOrderAsync(rig.Host.StateRoot, order).ConfigureAwait(false);
         runs.End(id, ProgrammeOutcome.Written(id));
     }
 
     /// <summary>
-    /// Airs the blocks of a run one after another, once all are prepared, because the budgets of a preparation are on the same clock: advances
-    /// the clock to the start of each one, then through it.
+    /// Airs the blocks of a run one after another, once all are prepared, because the budgets of a preparation are on the same clock. Each one
+    /// starts at once: the first one is due, and the others follow in the last minute of the one before.
     /// </summary>
     private static async Task AirBlocksAsync(ProgrammeRig rig, string[] ids)
     {
@@ -1186,14 +1229,7 @@ public sealed class DevelopmentTriggerTests
         await Eventually.HoldsAsync(() => ids.All(id => File.Exists(OrderPath(rig, id)) && !runner.IsPreparing(id))).ConfigureAwait(false);
         foreach (string id in ids)
         {
-            RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync(id, TestContext.Current.CancellationToken).ConfigureAwait(false))!;
             await Eventually.HoldsAsync(() => rig.Services.GetRequiredService<BlockPlayer>().Current?.Id == id).ConfigureAwait(false);
-            TimeSpan wait = order.StartAt - rig.Time.GetUtcNow();
-            if (wait > TimeSpan.Zero)
-            {
-                await rig.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(Math.Ceiling(wait.TotalMilliseconds))).ConfigureAwait(false);
-            }
-
             await AirAsync(rig, id).ConfigureAwait(false);
         }
 
@@ -1233,10 +1269,10 @@ public sealed class DevelopmentTriggerTests
         DirectorTestHost.AddBlock(values, 1, new TimetableEntry(new TimeOnly(7, 0), News: true, Pairs: true, [DirectorTestHost.PodcastShow.Id], Repeats: null));
     }
 
-    /// <summary>Triggers a development run and airs its running order.</summary>
+    /// <summary>Triggers a development run of one block of 10 minutes and airs its running order.</summary>
     private static async Task AirDevelopmentRunAsync(ProgrammeRig rig, string programmeId)
     {
-        using HttpResponseMessage response = await rig.Host.PostAsync(Route).ConfigureAwait(false);
+        using HttpResponseMessage response = await rig.Host.PostAsync(Route + "?blocks=1&minutes=10").ConfigureAwait(false);
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         await Eventually.HoldsAsync(() => File.Exists(OrderPath(rig, programmeId))).ConfigureAwait(false);
         await AirAsync(rig, programmeId).ConfigureAwait(false);
@@ -1245,7 +1281,8 @@ public sealed class DevelopmentTriggerTests
 
     /// <summary>
     /// Advances the clock by each entry gap of the programme's running order once playout waits on it (the scripted player moves
-    /// the clock through each play), then waits until every entry has played.
+    /// the clock through each play), then over the fill to the last minute of the block, in which it signs off or ends, and waits until every
+    /// entry of the running order has played.
     /// </summary>
     private static async Task AirAsync(ProgrammeRig rig, string programmeId, int playedBefore = 0)
     {
@@ -1255,11 +1292,34 @@ public sealed class DevelopmentTriggerTests
             await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(entry.GapAfter)).ConfigureAwait(false);
         }
 
+        int signOffs = order.Entries[^1].Kind == EntryKind.SignOff ? 1 : 0;
+        await Eventually.HoldsAsync(() => Played(rig, programmeId) == order.Entries.Count - signOffs).ConfigureAwait(false);
+
+        // Fill can follow, with gaps of the same lengths, until nothing fits any more.
+        TimeSpan[] gaps = [.. order.Entries.Where(e => e.GapAfter > 0).Select(e => TimeSpan.FromSeconds(e.GapAfter)).Distinct()];
+        while (rig.Time.GetUtcNow() < order.HardOutAt.AddSeconds(-60))
+        {
+            await Eventually.HoldsAsync(() => gaps.Any(rig.Time.HasTimer) || rig.Time.HasTimer(rig.Time.UntilTheLastMinute(order.HardOutAt))).ConfigureAwait(false);
+            await (gaps.Any(rig.Time.HasTimer) ? rig.Time.AdvanceTimerAsync(gaps.First(rig.Time.HasTimer)) : rig.Time.AdvanceToTheLastMinuteAsync(order.HardOutAt)).ConfigureAwait(false);
+        }
+
+        // Before the sign-off a short piece can still come in the last minute. A gap that is there after the block belongs to the next one.
+        BlockPlayer player = rig.Services.GetRequiredService<BlockPlayer>();
+        while (player.Current?.Id == programmeId)
+        {
+            await Eventually.HoldsAsync(() => player.Current?.Id != programmeId || gaps.Any(rig.Time.HasTimer)).ConfigureAwait(false);
+            if (gaps.Any(rig.Time.HasTimer) && player.Current?.Id == programmeId)
+            {
+                await rig.Time.AdvanceTimerAsync(gaps.First(rig.Time.HasTimer)).ConfigureAwait(false);
+            }
+        }
+
         await Eventually.HoldsAsync(() => Played(rig, programmeId) == order.Entries.Count).ConfigureAwait(false);
     }
 
+    /// <summary>The played entries of the running order, its fill included, without what playout adds in the block.</summary>
     private static int Played(ProgrammeRig rig, string programmeId) =>
-        rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(programmeId).Count(r => r.Outcome == AsRunOutcome.Played);
+        rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(programmeId).Count(r => r.Outcome == AsRunOutcome.Played && r.EntryIndex < RunningOrder.FillIndexBase);
 
     private static string OrderPath(ProgrammeRig rig, string programmeId) => Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, programmeId + ".json");
 

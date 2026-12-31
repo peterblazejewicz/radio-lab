@@ -273,6 +273,9 @@ public sealed class DisplayStateTests
             new TrackingTimeProvider(PlayoutRig.StartAt - TimeSpan.FromHours(1)),
             root => StationRig.RecordsAsync(root, StationRig.EarlierDay()),
             configure: b => b.Logging.AddProvider(errors));
+
+        // Playout reads the log too, so its look must be over.
+        await StationRig.PlayoutIdleAsync(host);
         FileStream held = new(new StateRootPaths(host.StateRoot).AsRun, FileMode.Open, FileAccess.Read, FileShare.None);
 
         // Act
@@ -339,12 +342,13 @@ public sealed class DisplayStateTests
             }
         }
 
+        using TrackingTimeProvider time = new(PlayoutRig.StartAt);
         using DirectorTestHost host = await StationRig.StartAsync(
-            new TrackingTimeProvider(PlayoutRig.StartAt),
+            time,
             async root =>
             {
                 await StateSeed.RunningOrderAsync(root, first).ConfigureAwait(false);
-                await StationRig.RecordsAsync(root, StationRig.Played(first, 0, PlayoutRig.StartAt), StationRig.Played(second, 0, PlayoutRig.StartAt)).ConfigureAwait(false);
+                await StationRig.RecordsAsync(root, StationRig.Played(first, 0, PlayoutRig.StartAt)).ConfigureAwait(false);
                 await PairPoolSeed.WritePoolAsync(root, new[] { (PairId, Sentence, Readings), ("900002", OtherSentence, SecondReadings) }.Select(r => JsonSerializer.Serialize(
                     PairPoolSeed.Record(long.Parse(r.Item1, System.Globalization.CultureInfo.InvariantCulture), r.Item2.Length, new string('a', 64), 2) with
                     {
@@ -362,7 +366,9 @@ public sealed class DisplayStateTests
         string firstState = await ReadAsync(host);
         await StateSeed.RunningOrderAsync(host.StateRoot, second);
         end.SetResult();
-        await Eventually.HoldsAsync(() => playout.Cue?.Order.ProgrammeId == second.ProgrammeId);
+        await time.AdvanceToTheLastMinuteAsync(PlayoutRig.StartAt.AddHours(1));
+        await time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500));
+        await Eventually.HoldsAsync(() => playout.Cue is { Entry.Index: 1 } cue && cue.Order.ProgrammeId == second.ProgrammeId);
         string secondState = await ReadAsync(host);
 
         // Assert

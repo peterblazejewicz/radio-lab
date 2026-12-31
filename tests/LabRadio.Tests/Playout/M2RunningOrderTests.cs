@@ -32,7 +32,7 @@ public sealed class M2RunningOrderTests
     /// <summary>
     /// The literal running order airs the lead-in, then each entry from <c>audio/&lt;audio_key&gt;.wav</c> with its gain as the volume,
     /// waits each gap (3 s after the Japanese clip), and writes one <c>ended</c> <c>played</c> record per entry with its kind and
-    /// ref ids.
+    /// ref ids. The sign-off waits for the last minute before the hard out, so it has the lead-in again.
     /// </summary>
     [Fact]
     public async Task AirAsync_M2FormRunningOrder_AirsEveryEntryAsM2Async()
@@ -53,9 +53,9 @@ public sealed class M2RunningOrderTests
         Assert.Equal([3.0, 2.0, 2.0, 10.0, 2.0, 2.0, 3.0], plays.Skip(1).Select(p => p.Seconds));
         Assert.Equal([0.5011872336272722, 0.5011872336272722, 0.5011872336272722, 0.5011872336272722, 0.35481338923357547, 0.7079457843841379, 0.5011872336272722], plays.Skip(1).Select(p => p.Volume));
         Assert.Equal(
-            [TimeSpan.FromMilliseconds(700), TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, TimeSpan.FromMilliseconds(700), TimeSpan.Zero],
+            [TimeSpan.FromMilliseconds(700), TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, TimeSpan.FromMilliseconds(700), TimeSpan.FromMilliseconds(700)],
             plays.Skip(1).Select(p => p.LeadIn));
-        Assert.Equal([TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(500)], waits);
+        Assert.Equal([TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(500)], waits.Take(6));
         IReadOnlyList<AsRunEntry> records = rig.Records(ProgrammeId);
         Assert.Equal([0, 1, 2, 3, 4, 5, 6], records.Select(r => r.EntryIndex ?? -1));
         Assert.All(records, r => Assert.Equal((AsRunEvent.Ended, AsRunOutcome.Played), (r.Event, r.Outcome)));

@@ -98,6 +98,20 @@ public sealed class StateRootPathsTests
         Assert.Equal(("playout/mute.json", "programmes/2026-12-15.segments.json", "keys"), relative);
     }
 
+    /// <summary>The file whose write time says when the entry on air was last heard lies beside the other files of playout.</summary>
+    [Fact]
+    public void OnAir_Always_IsAFileOfPlayout()
+    {
+        // Arrange
+        StateRootPaths paths = new(Path.Combine(Path.GetTempPath(), "labradio-state-root"));
+
+        // Act
+        string relative = paths.Relative(paths.OnAir);
+
+        // Assert
+        Assert.Equal("playout/on-air", relative);
+    }
+
     /// <summary>The checkpoints of a programme lie in a folder of their own, named by the programme id.</summary>
     [Fact]
     public void ProgrammeCheckpoints_ProgrammeId_IsAFolderUnderCheckpoints()

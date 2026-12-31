@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Contracts;
 using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
@@ -118,6 +119,13 @@ internal sealed class ProgrammeSettings
 
     /// <summary>Gets the gap after each entry (0 to 5 s).</summary>
     public TimeSpan EntryGap { get; private set; }
+
+    /// <summary>The gap between two entries: the pair pause from a Japanese sentence to its English one, else the entry gap.</summary>
+    /// <param name="entry">The kind of the entry.</param>
+    /// <param name="next">The kind of the entry after it.</param>
+    /// <returns>The gap.</returns>
+    public TimeSpan GapBetween(EntryKind entry, EntryKind next) =>
+        entry == EntryKind.PairJapanese && next == EntryKind.PairEnglish ? this.PairPause : this.EntryGap;
 
     /// <summary>Gets the longest wait for a synchronised clock (1 s to 30 min).</summary>
     public TimeSpan SyncWait { get; private set; }

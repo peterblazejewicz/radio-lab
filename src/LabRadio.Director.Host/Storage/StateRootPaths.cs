@@ -27,6 +27,7 @@ internal sealed class StateRootPaths(string root)
     private const string MuteFile = "mute.json";
     private const string PauseFile = "pause.json";
     private const string DevelopmentRunFile = "development-run.json";
+    private const string OnAirFile = "on-air";
     private const string SegmentsExtension = ".segments.json";
     private const string FillOrderExtension = ".fill.json";
     private const string PreparationExtension = ".preparation.json";
@@ -150,6 +151,9 @@ internal sealed class StateRootPaths(string root)
 
     /// <summary>Gets the file of the development run, which exists while one is on.</summary>
     public string DevelopmentRun => Path.Combine(this.Root, PlayoutFolder, DevelopmentRunFile);
+
+    /// <summary>Gets the empty file whose write time says until when the entry on air was heard.</summary>
+    public string OnAir => Path.Combine(this.Root, PlayoutFolder, OnAirFile);
 
     /// <summary>Gets the segment summary of one programme.</summary>
     /// <param name="programmeId">The programme id.</param>

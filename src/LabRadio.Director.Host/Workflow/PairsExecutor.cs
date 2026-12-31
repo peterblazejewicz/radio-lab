@@ -130,7 +130,12 @@ internal sealed class PairsExecutor(
     private static SegmentResult JapaneseOnly(IReadOnlyList<PairRecord> chosen, SegmentReason reason) =>
         new(SegmentKind.Pairs, SegmentStatus.Fallback, reason, [.. chosen.Select(Japanese)]);
 
-    private static SegmentEntry Japanese(PairRecord pair) => new(EntryKind.PairJapanese, pair.AudioKey, pair.Seconds, pair.Ja, pair.Credit, [PairRecord.RefId(pair.PairId)]);
+    /// <summary>The entry of the Japanese clip of a pair.</summary>
+    internal static SegmentEntry Japanese(PairRecord pair) => new(EntryKind.PairJapanese, pair.AudioKey, pair.Seconds, pair.Ja, pair.Credit, [PairRecord.RefId(pair.PairId)]);
+
+    /// <summary>The entry of the spoken English sentence of a pair.</summary>
+    internal static SegmentEntry English(PairRecord pair, PhraseEntry recording) =>
+        new(EntryKind.PairEnglish, recording.Id, recording.Seconds, pair.En, pair.Credit, [PairRecord.RefId(pair.PairId)]);
 
     /// <summary>Chooses among the candidates that no other programme holds; none is left when the others hold all of them.</summary>
     private Task<IReadOnlyList<PairRecord>> ChooseAsync(Block block, IReadOnlyList<PairRecord> candidates, CancellationToken cancellationToken) =>
@@ -160,7 +165,7 @@ internal sealed class PairsExecutor(
             }
 
             entries.Add(Japanese(pair));
-            entries.Add(new SegmentEntry(EntryKind.PairEnglish, english.Id, english.Seconds, pair.En, pair.Credit, [PairRecord.RefId(pair.PairId)]));
+            entries.Add(English(pair, english));
         }
 
         return new SegmentResult(SegmentKind.Pairs, SegmentStatus.Ready, null, entries);

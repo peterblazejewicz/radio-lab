@@ -94,7 +94,7 @@ public enum AsRunReason
     /// <summary>Programme level: the news segment was omitted; written only by builds without the pairs segment, read in older records.</summary>
     NewsOmitted,
 
-    /// <summary>Programme or entry level: the ident is not available or did not play.</summary>
+    /// <summary>Entry level: the ident is not available or did not play; at programme level read in older records.</summary>
     IdentUnavailable,
 
     /// <summary>Programme level: the running order could not be written.</summary>
@@ -118,7 +118,7 @@ public enum AsRunReason
     /// <summary>Entry level: the player failed.</summary>
     PlayerFailed,
 
-    /// <summary>Programme level: the news, pairs and podcast segments were all omitted.</summary>
+    /// <summary>Programme level: the news, pairs and podcast segments were all omitted, and there was no fill either.</summary>
     ContentOmitted,
 
     /// <summary>An entry, a programme without a running order or a silence: the pause kept it off the air.</summary>

@@ -480,8 +480,8 @@ public sealed class PodcastFetchScheduleTests
         });
         FeedSourceService service = Service(host);
 
-        // Playout has nothing to air and waits for the end of the first block.
-        await time.WaitForTimerAsync(TimeSpan.FromHours(2), TestContext.Current.CancellationToken);
+        // Playout has nothing to air and waits for the start of the first block.
+        await time.WaitForTimerAsync(TimeSpan.FromHours(1), TestContext.Current.CancellationToken);
         TimeSpan[] firstWaits = [await NextWaitAsync(service, time), await NextWaitAsync(service, time)];
 
         // Act

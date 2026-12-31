@@ -197,12 +197,14 @@ internal sealed class BroadcastControl(
 
     /// <summary>Begins a piece of work of the broadcast; the caller ends it with <see cref="End"/>.</summary>
     /// <param name="kind">The kind of the work.</param>
-    /// <returns>False in a pause and while a development run is on: the work has not begun.</returns>
+    /// <returns>
+    /// False in a pause and while a development run is on, and for a turn of the stock also while a preparation runs: the work has not begun.
+    /// </returns>
     public bool TryBegin(BroadcastWork kind)
     {
         lock (this._lock)
         {
-            if (this.IsHeld)
+            if (this.IsHeld || (kind == BroadcastWork.Download && this._work.Contains(BroadcastWork.Preparation)))
             {
                 return false;
             }

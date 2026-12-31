@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Tests.Support;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Fakes;
@@ -30,6 +31,12 @@ internal enum ScriptedResult
     /// the play succeeds: true. A stop while it waits throws the cancellation, as a killed child does.
     /// </summary>
     Held,
+
+    /// <summary>
+    /// The play waits on the clock for the lead-in and the audio, so that other work can use the clock meanwhile, and succeeds: true. While
+    /// the sink is gone (<see cref="ScriptedAudioPlayer.SinkGone"/>) it fails at once, and one on air then fails at the start of that time: false.
+    /// </summary>
+    Timed,
 }
 
 /// <summary>One play of the scripted player.</summary>
@@ -51,7 +58,7 @@ internal sealed record ScriptedSinkCall(bool Muted, DateTimeOffset At, int Plays
 
 /// <summary>
 /// A scripted <see cref="IAudioPlayer"/> on a fake clock: each play takes the next scripted result
-/// (played when none is queued), records its arguments and advances the clock by the time it takes, so a test drives only the
+/// (that of <see cref="Unscripted"/> when none is queued), records its arguments and advances the clock by the time it takes, so a test drives only the
 /// timers of playout itself. Each sink-mute call takes the next scripted result of its value (success when none is queued).
 /// </summary>
 /// <param name="time">The fake clock.</param>
@@ -75,6 +82,12 @@ internal sealed class ScriptedAudioPlayer(FakeTimeProvider time, TimeSpan margin
 
     /// <summary>Gets the sink-mute calls so far, in order.</summary>
     public IReadOnlyList<ScriptedSinkCall> SinkCalls => [.. this._sinkCalls];
+
+    /// <summary>Gets or sets the result of a play for which none is queued, by its audio file.</summary>
+    public Func<string, ScriptedResult> Unscripted { get; set; } = _ => ScriptedResult.Played;
+
+    /// <summary>Gets or sets the time in which the sink is gone for each <see cref="ScriptedResult.Timed"/> play; null for none.</summary>
+    public (DateTimeOffset From, DateTimeOffset Until)? SinkGone { get; set; }
 
     /// <summary>Gets or sets the exception that each sink-mute call throws; null for none.</summary>
     public Exception? SinkFault { get; set; }
@@ -165,12 +178,22 @@ internal sealed class ScriptedAudioPlayer(FakeTimeProvider time, TimeSpan margin
         cancellationToken.ThrowIfCancellationRequested();
         Interlocked.Increment(ref this._started);
         DateTimeOffset started = time.GetUtcNow();
-        ScriptedResult result = this._script.TryDequeue(out ScriptedResult next) ? next : ScriptedResult.Played;
+        ScriptedResult result = this._script.TryDequeue(out ScriptedResult next) ? next : this.Unscripted(audioPath);
         TimeSpan played = leadIn + TimeSpan.FromSeconds(seconds);
+        this.TellHeld(result is ScriptedResult.FalseOnStop or ScriptedResult.Held);
         switch (result)
         {
             case ScriptedResult.Played:
                 time.Advance(played);
+                break;
+            case ScriptedResult.Timed:
+                if (this.SinkGone is { } gone && started < gone.Until && gone.From < started + played)
+                {
+                    played = gone.From > started ? gone.From - started : TimeSpan.Zero;
+                    result = ScriptedResult.Failed;
+                }
+
+                await Task.Delay(played, time, cancellationToken).ConfigureAwait(false);
                 break;
             case ScriptedResult.Hang or ScriptedResult.PlayedAtLimit:
                 time.Advance(played + margin);
@@ -190,7 +213,16 @@ internal sealed class ScriptedAudioPlayer(FakeTimeProvider time, TimeSpan margin
             case ScriptedResult.Held:
                 TaskCompletionSource release = Volatile.Read(ref this._heldRelease);
                 Volatile.Read(ref this._heldStarted).TrySetResult();
-                await release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    this.TellHeld(false);
+                    throw;
+                }
+
                 TimeSpan rest = played - (time.GetUtcNow() - started);
                 if (rest > TimeSpan.Zero)
                 {
@@ -200,7 +232,17 @@ internal sealed class ScriptedAudioPlayer(FakeTimeProvider time, TimeSpan margin
                 break;
         }
 
+        this.TellHeld(false);
         this._plays.Enqueue(new ScriptedPlay(audioPath, seconds, volume, leadIn, started, time.GetUtcNow(), result));
-        return result is ScriptedResult.Played or ScriptedResult.PlayedAtLimit or ScriptedResult.Held;
+        return result is ScriptedResult.Played or ScriptedResult.PlayedAtLimit or ScriptedResult.Held or ScriptedResult.Timed;
+    }
+
+    /// <summary>Tells a clock that tracks its timers whether an entry is held on air.</summary>
+    private void TellHeld(bool isHeld)
+    {
+        if (time is TrackingTimeProvider tracking)
+        {
+            tracking.IsEntryHeld = isHeld;
+        }
     }
 }

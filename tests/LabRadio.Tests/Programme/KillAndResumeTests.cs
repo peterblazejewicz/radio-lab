@@ -16,6 +16,7 @@ using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
+using static LabRadio.Tests.Support.DayChecks;
 
 namespace LabRadio.Tests.Programme;
 
@@ -284,10 +285,21 @@ public sealed class KillAndResumeTests
         using BroadcastDay day = await BroadcastDay.StartAsync(s_oneNext, "ab", null, ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Reply(SecondBrief));
         day.MoveTo(s_nextDue);
         await day.ReachAsync(NextId, () => day.Model.Requests.Count == 3);
-        TimerHold? pairs = null;
-        await day.RestartAsync(() => day.ReachAsync(NextId, pairs!), now: At(7, 20), configure: b => pairs ??= day.HoldAt(s_pairsBudget, ClockOf(b)));
+        TimerHold? podcast = null;
+
+        // The late block has chosen its pairs before the fill of the late start can take them. The running order on air lasts until 15.7 s before
+        // its end, when no fill fits.
+        await day.RestartAsync(
+            async () =>
+            {
+                await day.ReachAsync(NextId, podcast!).ConfigureAwait(false);
+                await day.ReachAsync(NextId, () => day.LinesOf("Pairs segment Ready (none).") == 1).ConfigureAwait(false);
+            },
+            now: At(7, 24).AddSeconds(7.9),
+            configure: b => podcast ??= day.HoldAt(s_podcastBudget, ClockOf(b)));
+        TimerHold waitForTheLateBlock = day.HoldAt(TimeSpan.FromMilliseconds(15_700));
         day.Player.Release();
-        await day.AiredAsync(OnAirId);
+        await waitForTheLateBlock.WaitForTimerAsync();
         day.MoveTo(At(7, 31));
 
         // Act
@@ -301,7 +313,9 @@ public sealed class KillAndResumeTests
         AssertOneRunOfEachBlock(day, "ab");
         Assert.Equal(["Preparation of 2026-12-15T0730 resumed after step 1."], day.ResumeLinesOf(NextId));
         Assert.Equal(["pairs", "podcast", "running-order", "running-order", "running-order"], executors.Order(StringComparer.Ordinal));
-        Assert.Equal(await UninterruptedOrderAsync(), day.OrderTextOf(NextId));
+
+        // Built after the end of the block before it, the running order can have fill that the uninterrupted one could not.
+        Assert.Equal(PlannedOf(await UninterruptedOrderAsync()), PlannedOf(day.OrderTextOf(NextId)));
         AsRunEntry ident = day.RecordsOf(NextId)[0];
         Assert.Equal((EntryKind.Ident, AsRunEvent.Started, At(7, 30)), (ident.Kind, ident.Event, ident.ScheduledAt));
         Assert.InRange(ident.At, At(7, 31), At(7, 33));
@@ -395,7 +409,7 @@ public sealed class KillAndResumeTests
         await day.ReachAsync(EarlierId, () => day.Model.Requests.Count == 3);
 
         // Act
-        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(EarlierId, LaterId));
+        IReadOnlyList<string> executors = await RestartWithPairsForBothAsync(day, pairSteps: 2);
         await day.AirToTheEndAsync();
 
         // Assert
@@ -476,7 +490,7 @@ public sealed class KillAndResumeTests
         await day.ReachAsync(LaterId, () => day.Model.Requests.Count == 5);
 
         // Act
-        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(EarlierId, LaterId));
+        IReadOnlyList<string> executors = await RestartWithPairsForBothAsync(day, pairSteps: 1);
         await day.AirToTheEndAsync();
 
         // Assert
@@ -515,6 +529,13 @@ public sealed class KillAndResumeTests
     [InlineData("a lost claim of an item", "https://feed.example/o is in 2026-12-15T0700 and 2026-12-15T0730.")]
     [InlineData("a lost claim of a pair", "9000001 is in 2026-12-15T0700 and 2026-12-15T0730.")]
     [InlineData("a lost claim of an episode", "https://podcast.example/episodes/1 is in 2026-12-15T0700 and 2026-12-15T0730.")]
+    [InlineData("fill that repeats an episode which the ended block has aired")]
+    [InlineData("fill that repeats a pair which the ended block has aired")]
+    [InlineData("fill that repeats an episode which was cut in the ended block")]
+    [InlineData("fill that the other block still held", "https://podcast.example/episodes/1 is in 2026-12-15T0700 and 2026-12-15T0730.", "https://podcast.example/episodes/1 started 2 times.", "https://podcast.example/episodes/1 played 2 times.")]
+    [InlineData("fill that is twice in one block", "https://podcast.example/episodes/4 is in 2026-12-15T0730 and 2026-12-15T0730.", "https://podcast.example/episodes/4 started 2 times.", "https://podcast.example/episodes/4 played 2 times.")]
+    [InlineData("fill that repeats an aired episode twice in one block", "https://podcast.example/episodes/1 is in 2026-12-15T0700 and 2026-12-15T0730 and 2026-12-15T0730.", "https://podcast.example/episodes/1 started 3 times.", "https://podcast.example/episodes/1 played 3 times.")]
+    [InlineData("fill of an episode which the ended block did not air", "https://podcast.example/episodes/1 is in 2026-12-15T0700 and 2026-12-15T0730.")]
     [InlineData("a lost count of the downloads", "The preparation of 2026-12-15T0730 sent 3 enclosure requests.")]
     [InlineData("an episode requested again", "https://podcast.example/episodes/3 was requested 2 times.")]
     [InlineData("a request for no block", "https://podcast.example/episodes/8 was requested for no block.")]
@@ -526,12 +547,14 @@ public sealed class KillAndResumeTests
         DayLeft right = new(
             [OnAirId, NextId],
             [TextOf(first), TextOf(second)],
-            [TextOf(first), TextOf(second)],
+            [],
+            [(TextOf(first), At(6, 45)), (TextOf(second), At(7, 15))],
             [.. RecordsOf(first), .. RecordsOf(second)],
             UnreadableRecords: 0,
             [(NextId, EpisodeStoreSeed.EpisodeId(NewestEpisode))],
             [.. EpisodeIds(NewestEpisode, NewestEpisode + 1)],
             [.. first.Entries.Concat(second.Entries).Select(e => e.AudioKey)]);
+        DayLeft repeated = WithSecond(With(second, 4, first.Entries[4] with { Fill = true }), hasAired: true);
         DayLeft left = wrong switch
         {
             "nothing" => right,
@@ -555,6 +578,23 @@ public sealed class KillAndResumeTests
             "a lost claim of an item" => WithSecond(With(second, 1, first.Entries[1]), hasAired: false),
             "a lost claim of a pair" => WithSecond(With(With(second, 2, first.Entries[2]), 3, first.Entries[3]), hasAired: false),
             "a lost claim of an episode" => WithSecond(With(second, 4, first.Entries[4]), hasAired: false),
+            "fill that repeats an episode which the ended block has aired" => repeated,
+            "fill that repeats a pair which the ended block has aired" =>
+                WithSecond(With(With(second, 2, first.Entries[2] with { Fill = true }), 3, first.Entries[3] with { Fill = true }), hasAired: true),
+            "fill that repeats an episode which was cut in the ended block" => repeated with
+            {
+                Records = [.. repeated.Records.Select(r => r is { ProgrammeId: OnAirId, EntryIndex: 4, Event: AsRunEvent.Ended } ? r with { Outcome = AsRunOutcome.Interrupted } : r)],
+            },
+            "fill that the other block still held" => repeated with { Written = [repeated.Written[0], (repeated.Written[1].Text, At(6, 50))] },
+            "fill that is twice in one block" =>
+                WithSecond(second with { Entries = [.. second.Entries, second.Entries[4] with { Index = 5, Unit = 4, Fill = true }] }, hasAired: true),
+            "fill that repeats an aired episode twice in one block" =>
+                WithSecond(second with { Entries = [.. second.Entries.SkipLast(1), first.Entries[4] with { Fill = true }, first.Entries[4] with { Index = 5, Unit = 4, Fill = true }] }, hasAired: true),
+            "fill of an episode which the ended block did not air" => repeated with
+            {
+                Records = [.. repeated.Records.Where(r => r is not { ProgrammeId: OnAirId, EntryIndex: 4, Event: AsRunEvent.Started })],
+                Played = [.. repeated.Played.Except([first.Entries[4].AudioKey]), first.Entries[4].AudioKey],
+            },
             "a lost count of the downloads" => right with
             {
                 Chosen = [.. right.Chosen, (NextId, EpisodeStoreSeed.EpisodeId(LastEpisode))],
@@ -575,7 +615,7 @@ public sealed class KillAndResumeTests
         DayLeft WithSecond(RunningOrder order, bool hasAired) => right with
         {
             Orders = [TextOf(first), TextOf(order)],
-            Written = [TextOf(first), TextOf(order)],
+            Written = [(TextOf(first), At(6, 45)), (TextOf(order), At(7, 15))],
             Records = [.. RecordsOf(first), .. hasAired ? RecordsOf(order) : []],
             Chosen = [.. right.Chosen, (NextId, EpisodeStoreSeed.EpisodeId(NewestEpisode + 1))],
             Played = [.. first.Entries.Concat(hasAired ? order.Entries : []).Select(e => e.AudioKey)],
@@ -621,10 +661,6 @@ public sealed class KillAndResumeTests
 
     private static IEnumerable<string> EpisodeIds(params int[] numbers) => numbers.Select(EpisodeStoreSeed.EpisodeId);
 
-    private static RunningOrder Parse(string text) => JsonSerializer.Deserialize<RunningOrder>(text, RecordJson.Options)!;
-
-    private static IEnumerable<string> EpisodesOf(RunningOrder order) => order.Entries.Where(e => e.Kind == EntryKind.Episode).SelectMany(e => e.RefIds);
-
     /// <summary>The entries before the unit of the first episode, as JSON.</summary>
     private static IEnumerable<string> BeforeTheEpisodes(RunningOrder order)
     {
@@ -632,7 +668,8 @@ public sealed class KillAndResumeTests
         return order.Entries.Where(e => e.Unit < unit).Select(e => JsonSerializer.Serialize(e, RecordJson.Options));
     }
 
-    private static bool IsContent(EntryKind kind) => kind is EntryKind.NewsItem or EntryKind.PairJapanese or EntryKind.PairEnglish or EntryKind.Episode;
+    /// <summary>The entries of a running order that are no fill, as JSON, without their numbers: the fill before the sign-off moves those.</summary>
+    private static IEnumerable<string> PlannedOf(string order) => Parse(order).Entries.Where(e => !e.Fill).Select(e => JsonSerializer.Serialize(e with { Index = 0, Unit = 0 }, RecordJson.Options));
 
     /// <summary>The clock that a host gets from its builder.</summary>
     private static TrackingTimeProvider ClockOf(WebApplicationBuilder builder) =>
@@ -661,6 +698,25 @@ public sealed class KillAndResumeTests
         return news;
     }
 
+    /// <summary>
+    /// Restarts the director and lets both next blocks end their preparation. The first build of a running order waits until every pairs
+    /// step has chosen: its fill would else take the last pairs of the small pool when it is the quicker one.
+    /// </summary>
+    /// <param name="day">The day.</param>
+    /// <param name="pairSteps">The pairs steps that the new host runs.</param>
+    private static Task<IReadOnlyList<string>> RestartWithPairsForBothAsync(BroadcastDay day, int pairSteps)
+    {
+        TimerHold? build = null;
+        return day.RestartAsync(
+            async () =>
+            {
+                await day.ReachAsync(LaterId, () => day.LinesOf("Pairs segment Ready (none).") == pairSteps).ConfigureAwait(false);
+                build!.Dispose();
+                await day.SettleAsync(EarlierId, LaterId).ConfigureAwait(false);
+            },
+            configure: b => build = day.HoldAt(s_runningOrderBudget, ClockOf(b)));
+    }
+
     private static void AssertItemsOf(BroadcastDay day, string blockId, string itemKeys) =>
         Assert.Equal(itemKeys.Select(ItemId), Parse(day.OrderTextOf(blockId)).Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds).Order(StringComparer.Ordinal));
 
@@ -680,9 +736,12 @@ public sealed class KillAndResumeTests
             Parse(day.OrderTextOf(id)).Entries.SelectMany(e => new[]
             {
                 (e.Index, AsRunEvent.Started, (AsRunOutcome?)null),
-                (e.Index, AsRunEvent.Ended, e.RefIds.Contains(EpisodeStoreSeed.EpisodeId(LongEpisode)) ? AsRunOutcome.Interrupted : AsRunOutcome.Played),
+                (e.Index, AsRunEvent.Ended, id == OnAirId && e.RefIds.Contains(EpisodeStoreSeed.EpisodeId(LongEpisode)) ? AsRunOutcome.Interrupted : AsRunOutcome.Played),
             }),
-            day.RecordsOf(id).Select(r => (r.EntryIndex ?? -1, r.Event, r.Outcome))));
+            day.RecordsOf(id).Where(r => !IsOfFillOrder(r.EntryIndex) && r.Event != AsRunEvent.Silence).Select(r => (r.EntryIndex ?? -1, r.Event, r.Outcome))));
+        Assert.All(day.Left().Fills.Select(Parse), fill => Assert.Equal(
+            fill.Entries.Select(e => (int?)e.Index),
+            day.RecordsOf(fill.ProgrammeId).Where(r => IsOfFillOrder(r.EntryIndex) && r.Event == AsRunEvent.Ended).Select(r => r.EntryIndex).Order()));
         Assert.All(day.BlockIds.Skip(1), id => Assert.Equal(
             [(SegmentKind.News, SegmentStatus.Ready), (SegmentKind.Pairs, SegmentStatus.Ready), (SegmentKind.Podcast, SegmentStatus.Ready)],
             day.SegmentsOf(id)));
@@ -694,86 +753,6 @@ public sealed class KillAndResumeTests
     }
 
     /// <summary>
-    /// The checks of a day with restarts: one running order for each block, the one that was written first; no record twice, none beside a
-    /// record of the whole block and none that is not of the running order; no content entry started or played twice; no item, pair or
-    /// episode in two places; at most two enclosure requests for each preparation, over all its starts, and none for an episode again.
-    /// </summary>
-    /// <param name="day">What the day left behind.</param>
-    /// <returns>One line for each fault.</returns>
-    private static List<string> FaultsOf(DayLeft day)
-    {
-        List<string> faults = [];
-        Dictionary<string, RunningOrder> orders = [];
-        foreach (RunningOrder order in day.Orders.Select(Parse))
-        {
-            if (!day.BlockIds.Contains(order.ProgrammeId))
-            {
-                faults.Add($"{order.ProgrammeId} is no block and has a running order.");
-            }
-            else if (!orders.TryAdd(order.ProgrammeId, order))
-            {
-                faults.Add($"{order.ProgrammeId} has a second running order.");
-            }
-        }
-
-        faults.AddRange(day.BlockIds.Except(orders.Keys).Select(id => $"{id} has no running order."));
-        faults.AddRange(day.Written.Except(day.Orders).Select(text => $"The running order of {Parse(text).ProgrammeId} is not the one that was written first."));
-
-        AsRunEntry[] records = [.. day.Records.Where(r => day.BlockIds.Contains(r.ProgrammeId))];
-        faults.AddRange(records.GroupBy(r => (r.ProgrammeId, r.EntryIndex, r.Event)).Where(g => g.Count() > 1)
-            .Select(g => $"{g.Key.ProgrammeId} has {g.Count()} records {g.Key.Event} of {(g.Key.EntryIndex is { } index ? "entry " + index : "the block")}."));
-        faults.AddRange(records.GroupBy(r => r.ProgrammeId).Where(g => g.Any(r => r.IsProgrammeLevel) && !g.All(r => r.IsProgrammeLevel))
-            .Select(g => $"{g.Key} has a record of its own beside those of its entries."));
-        faults.AddRange(records.Where(r => !r.IsProgrammeLevel && orders.TryGetValue(r.ProgrammeId, out RunningOrder? order)
-                && !order.Entries.Any(e => e.Index == r.EntryIndex && e.Kind == r.Kind && e.RefIds.SequenceEqual(r.RefIds)))
-            .Select(r => $"{r.ProgrammeId} has a record of entry {r.EntryIndex} that is not that of its running order."));
-        if (day.UnreadableRecords > 0)
-        {
-            faults.Add($"The as-run log has {day.UnreadableRecords} line(s) that cannot be read.");
-        }
-
-        // Both sentences of a pair name the pair, so the Japanese one stands for it.
-        (string BlockId, RunningOrderEntry Entry)[] content = [.. orders.Values.SelectMany(o => o.Entries, (o, e) => (o.ProgrammeId, e)).Where(c => IsContent(c.e.Kind))];
-        faults.AddRange(content.Where(c => c.Entry.Kind != EntryKind.PairEnglish).SelectMany(c => c.Entry.RefIds, (c, refId) => (c.BlockId, RefId: refId))
-            .GroupBy(c => c.RefId).Where(g => g.Count() > 1).Select(g => $"{g.Key} is in {string.Join(" and ", g.Select(c => c.BlockId))}."));
-        faults.AddRange(records.Where(r => r.Event == AsRunEvent.Started && IsContent(r.Kind)).SelectMany(r => r.RefIds, (r, refId) => (r.Kind, RefId: refId))
-            .GroupBy(r => r).Where(g => g.Count() > 1).Select(g => $"{g.Key.RefId} started {g.Count()} times."));
-        faults.AddRange(content.DistinctBy(c => c.Entry.AudioKey).Select(c => (c.Entry, Plays: day.Played.Count(p => p == c.Entry.AudioKey))).Where(c => c.Plays > 1)
-            .Select(c => $"{string.Join(", ", c.Entry.RefIds)} played {c.Plays} times."));
-
-        // A request belongs to the preparation that had chosen its episode at a kill, which may have cut the download, else to the block
-        // whose running order names the episode.
-        (string EpisodeId, string? BlockId)[] requests =
-        [
-            .. day.Requested.Select(r => (r, day.Chosen.Where(c => c.EpisodeId == r).Select(c => c.BlockId).FirstOrDefault()
-                ?? orders.Values.FirstOrDefault(o => EpisodesOf(o).Contains(r))?.ProgrammeId)),
-        ];
-        faults.AddRange(requests.GroupBy(r => r.BlockId).Where(g => g.Key is not null && g.Count() > 2).Select(g => $"The preparation of {g.Key} sent {g.Count()} enclosure requests."));
-        faults.AddRange(requests.GroupBy(r => r.EpisodeId).Where(g => g.Count() > 1).Select(g => $"{g.Key} was requested {g.Count()} times."));
-        faults.AddRange(requests.Where(r => r.BlockId is null).Select(r => $"{r.EpisodeId} was requested for no block."));
-        return faults;
-    }
-
-    /// <summary>What a day with restarts left behind, for the checks of <see cref="FaultsOf"/>.</summary>
-    /// <param name="BlockIds">The blocks of the day.</param>
-    /// <param name="Orders">The text of every running order in the last state root.</param>
-    /// <param name="Written">The text of each running order as it was when its preparation had ended.</param>
-    /// <param name="Records">The as-run records.</param>
-    /// <param name="UnreadableRecords">The lines of the as-run log that cannot be read.</param>
-    /// <param name="Chosen">The episodes that each preparation had chosen at a kill.</param>
-    /// <param name="Requested">The episode of each enclosure request that reached the server, from every host.</param>
-    /// <param name="Played">The audio key of each play that began, in every host.</param>
-    private sealed record DayLeft(
-        IReadOnlyList<string> BlockIds,
-        IReadOnlyList<string> Orders,
-        IReadOnlyList<string> Written,
-        IReadOnlyList<AsRunEntry> Records,
-        int UnreadableRecords,
-        IReadOnlyList<(string BlockId, string EpisodeId)> Chosen,
-        IReadOnlyList<string> Requested,
-        IReadOnlyList<string> Played);
-
-    /// <summary>
     /// A broadcast day of the blocks of a timetable, over every start of the director. There is no pause between two entries, and a play
     /// moves the clock by its length, so playout waits on the clock only for the start of a block.
     /// </summary>
@@ -782,7 +761,7 @@ public sealed class KillAndResumeTests
         private readonly Stack<ProgrammeRig> _hosts = new();
         private readonly List<TimerHold> _holds = [];
         private readonly List<HoldingPlayer> _players = [];
-        private readonly List<string> _written = [];
+        private readonly List<(string Text, DateTimeOffset At)> _written = [];
         private readonly List<(string BlockId, string EpisodeId)> _chosen = [];
         private readonly List<(string StateRoot, IReadOnlyList<(string Path, string Content)> Files)> _kills = [];
         private readonly IReadOnlyList<Block> _blocks;
@@ -835,6 +814,7 @@ public sealed class KillAndResumeTests
                     values[ProgrammeSettings.PodcastBudgetKey] = s_podcastBudget.ToString();
                     values[ProgrammeSettings.RunningOrderBudgetKey] = s_runningOrderBudget.ToString();
                     values[ProgrammeSettings.EntryGapKey] = "00:00:00";
+                    values[PodcastSettings.FitAllowanceKey] = "00:00:30";
                     values[ProgrammeSettings.PairPauseKey] = "00:00:00";
                     DirectorTestHost.MakePodcastShowLasting(values);
                     for (int index = 0; index < starts.Length; index++)
@@ -853,7 +833,7 @@ public sealed class KillAndResumeTests
                 writerHost: await WriterHostRig.StartAsync().ConfigureAwait(false)).ConfigureAwait(false);
             BroadcastDay day = new(rig, player!);
             await day.StoreItemsAsync("o").ConfigureAwait(false);
-            await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [.. Enumerable.Range(1, 15).Select(n => (9000000L + n, n))]).ConfigureAwait(false);
+            await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [.. Enumerable.Range(1, 20).Select(n => (9000000L + n, n))]).ConfigureAwait(false);
             string longEpisode = await day.SeedEpisodesAsync().ConfigureAwait(false);
             rig.WriterHost.Model.Script([ModelStep.Reply(OpeningBrief), .. replies]);
 
@@ -914,20 +894,21 @@ public sealed class KillAndResumeTests
         public async Task SettleAsync(params string[] blockIds)
         {
             await Eventually.HoldsAsync(() => blockIds.All(this.HasSettled)).ConfigureAwait(false);
-            this._written.AddRange(blockIds.Where(id => File.Exists(this.OrderPathOf(id))).Select(this.OrderTextOf));
+            this._written.AddRange(blockIds.Where(id => File.Exists(this.OrderPathOf(id))).Select(id => (this.OrderTextOf(id), this.Host.Time.GetUtcNow())));
         }
 
         /// <summary>
         /// Kills the director where it is, blocked in its step and in its play, and starts the next one on a copy of its state root. The new
-        /// one plays nothing until its player is released.
+        /// one plays nothing until its player is released. A killed host writes nothing more, so its playout must have come to that play.
         /// </summary>
         /// <param name="until">Waits for the new host to be where the test needs it.</param>
         /// <param name="now">The time of the start; null for that of the kill.</param>
         /// <param name="configure">Changes to the builder of this start.</param>
         /// <returns>The executors that handled a message in the new host during that wait.</returns>
-        public Task<IReadOnlyList<string>> RestartAsync(Func<Task> until, DateTimeOffset? now = null, Action<WebApplicationBuilder>? configure = null)
+        public async Task<IReadOnlyList<string>> RestartAsync(Func<Task> until, DateTimeOffset? now = null, Action<WebApplicationBuilder>? configure = null)
         {
             ProgrammeRig killed = this.Host;
+            await Eventually.HoldsAsync(() => this.Player.IsHeld).ConfigureAwait(false);
             this._kills.Add((killed.Host.StateRoot, FilesOf(killed.Host.StateRoot)));
             foreach (string id in this.BlockIds.Where(id => File.Exists(ChoicesOf(id))))
             {
@@ -935,11 +916,11 @@ public sealed class KillAndResumeTests
                 this._chosen.AddRange(choices.GetProperty("episodes").EnumerateArray().Select(e => (id, e.GetProperty("episode_id").GetString()!)));
             }
 
-            return ProgrammeRig.ExecutorsOfAsync(async () =>
+            return await ProgrammeRig.ExecutorsOfAsync(async () =>
             {
                 this._hosts.Push(await killed.RestartOnCopyAsync(now, StartHeld).ConfigureAwait(false));
                 await until().ConfigureAwait(false);
-            });
+            }).ConfigureAwait(false);
 
             string ChoicesOf(string blockId) => Path.Combine(killed.Host.StateRoot, "checkpoints", blockId, "choices.json");
 
@@ -964,9 +945,20 @@ public sealed class KillAndResumeTests
             {
                 // A wait for an instant counts whole milliseconds, rounded up, so it can end up to one after it.
                 this.MoveTo(block.PlannedStart + TimeSpan.FromMilliseconds(1));
+
+                // The fill after the running order lasts until nothing more fits; then playout waits for the last minute, in which the day signs off.
+                await Eventually.HoldsAsync(() => this.Host.Time.HasTimer(this.Host.Time.UntilTheLastMinute(block.End))
+                    || (this.HasAired(block.Id) && this.Host.Time.GetUtcNow() >= block.End.AddSeconds(-60))).ConfigureAwait(false);
+                if (block.Last)
+                {
+                    this.MoveTo(block.End.AddSeconds(-60) + TimeSpan.FromMilliseconds(1));
+                }
+
                 await this.AiredAsync(block.Id).ConfigureAwait(false);
             }
 
+            // The end of a block gives a record to what it left out.
+            await Eventually.HoldsAsync(() => this.Host.Services.GetRequiredService<BlockPlayer>().Current is null).ConfigureAwait(false);
             this.MoveTo(this._blocks[^1].End);
             await this.Host.Host.StopAsync().ConfigureAwait(false);
         }
@@ -974,9 +966,12 @@ public sealed class KillAndResumeTests
         public DayLeft Left()
         {
             (IReadOnlyList<AsRunEntry> records, int unreadable) = JsonLines.ReadCounted<AsRunEntry>(Path.Combine(this.Host.Host.StateRoot, "as-run", "as-run.jsonl"), NullLogger.Instance);
+            ILookup<bool, string> isFill = Directory.GetFiles(Path.Combine(this.Host.Host.StateRoot, "running-orders"))
+                .ToLookup(f => f.EndsWith(".fill.json", StringComparison.Ordinal), File.ReadAllText);
             return new DayLeft(
                 [.. this.BlockIds],
-                [.. Directory.GetFiles(Path.Combine(this.Host.Host.StateRoot, "running-orders")).Select(File.ReadAllText)],
+                [.. isFill[false]],
+                [.. isFill[true]],
                 this._written,
                 records,
                 unreadable,
@@ -1045,7 +1040,7 @@ public sealed class KillAndResumeTests
             EpisodeRecord[] episodes =
             [
                 onAir,
-                rig.Episode(RestOfTheBlockEpisode, storedFrames: 25, tag: "short") with { Seconds = 120 },
+                rig.Episode(RestOfTheBlockEpisode, storedFrames: 25, tag: "short") with { Seconds = 329 },
                 .. Enumerable.Range(NewestEpisode, LastEpisode - NewestEpisode + 1).Select(n => rig.Episode(n, feedSeconds: 120)),
             ];
             await rig.SeedEpisodesAsync([.. episodes.Select((e, index) => e with { PublishedAt = e.PublishedAt?.AddMinutes(-index) })]).ConfigureAwait(false);

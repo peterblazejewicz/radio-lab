@@ -101,7 +101,7 @@ public sealed class PlayoutRestartTests
         Assert.Equal(7, rig.Records().Count);
     }
 
-    /// <summary>A broken first news unit (date line failed, rest <c>unit_incomplete</c>) skips every later news unit after a restart.</summary>
+    /// <summary>A broken first news unit (date line failed, rest <c>unit_incomplete</c>) skips every later news unit after a restart; the sign-off airs.</summary>
     [Fact]
     public async Task AirAsync_BrokenFirstNewsUnit_SkipsEveryLaterNewsUnitAsync()
     {
@@ -117,9 +117,9 @@ public sealed class PlayoutRestartTests
         await rig.AirAsync();
 
         // Assert
-        Assert.Empty(rig.Scripted.Plays);
         Assert.Equal([4, 5, 6], rig.Records().Skip(4).Select(r => r.EntryIndex ?? -1));
-        Assert.All(rig.Records().Skip(4), r => Assert.Equal((AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (r.Outcome, r.Reason)));
+        Assert.All(rig.Records().Skip(4).SkipLast(1), r => Assert.Equal((AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (r.Outcome, r.Reason)));
+        AssertOnlyTheSignOffPlays(rig);
     }
 
     /// <summary>
@@ -243,7 +243,7 @@ public sealed class PlayoutRestartTests
 
     /// <summary>
     /// A first item, the last entry of the first news unit, that the player failed before the restart: the two entries that played before
-    /// it do not make the unit played, so every later news unit and the sign-off are skipped <c>unit_incomplete</c> and nothing plays.
+    /// it do not make the unit played, so every later news unit is skipped <c>unit_incomplete</c> and only the sign-off plays.
     /// </summary>
     [Fact]
     public async Task AirAsync_PlayerFailedTheFirstNewsItem_SkipsEveryLaterNewsUnitAsync()
@@ -259,9 +259,9 @@ public sealed class PlayoutRestartTests
         await rig.AirAsync();
 
         // Assert
-        Assert.Empty(rig.Scripted.Plays);
         Assert.Equal([4, 5, 6], rig.Records().Skip(4).Select(r => r.EntryIndex ?? -1));
-        Assert.All(rig.Records().Skip(4), r => Assert.Equal((AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (r.Outcome, r.Reason)));
+        Assert.All(rig.Records().Skip(4).SkipLast(1), r => Assert.Equal((AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (r.Outcome, r.Reason)));
+        AssertOnlyTheSignOffPlays(rig);
     }
 
     /// <summary>
@@ -288,16 +288,16 @@ public sealed class PlayoutRestartTests
     }
 
     /// <summary>
-    /// A cut ident that can no longer play: with 20 s to the hard out no content unit fits after it, and with 90 s the sink stays lost
-    /// until none fits. The ident ends <c>interrupted</c>, every other entry is skipped with the reason of the programme, and no
+    /// A cut ident that can no longer play: with 15 s to the hard out nothing fits after it, the sign-off neither, and with 90 s the sink stays
+    /// lost until the hard out. The ident ends <c>interrupted</c>, every other entry is skipped with the reason of the programme, and no
     /// programme-level record is written.
     /// </summary>
     /// <param name="secondsLeft">The seconds from the restart to the hard out.</param>
-    /// <param name="probes">The number of probes, all failed, before nothing fits.</param>
+    /// <param name="probes">The number of probes, all failed.</param>
     /// <param name="expected">The reason of every entry but the ident.</param>
     [Theory]
-    [InlineData(20, 0, AsRunReason.HardOut)]
-    [InlineData(90, 2, AsRunReason.SinkUnavailable)]
+    [InlineData(15, 0, AsRunReason.HardOut)]
+    [InlineData(90, 3, AsRunReason.SinkUnavailable)]
     public async Task AirAsync_CutIdentThatCanNoLongerPlay_EndsTheProgrammeEntryByEntryAsync(int secondsLeft, int probes, AsRunReason expected)
     {
         // Arrange
@@ -312,9 +312,10 @@ public sealed class PlayoutRestartTests
 
         // Assert
         Assert.Equal(probes, rig.Scripted.Plays.Count);
-        Assert.Equal([0, 1, 2, 3, 4, 5, 6], rig.Records().Select(r => r.EntryIndex ?? -1));
-        Assert.Equal((AsRunOutcome.Interrupted, null), (rig.Records()[0].Outcome, rig.Records()[0].Reason));
-        Assert.All(rig.Records().Skip(1), r => Assert.Equal((AsRunOutcome.Skipped, expected), (r.Outcome, r.Reason)));
+        AsRunEntry[] records = [.. rig.Records().OrderBy(r => r.EntryIndex)];
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6], records.Select(r => r.EntryIndex ?? -1));
+        Assert.Equal((AsRunOutcome.Interrupted, null), (records[0].Outcome, records[0].Reason));
+        Assert.All(records.Skip(1), r => Assert.Equal((AsRunOutcome.Skipped, expected), (r.Outcome, r.Reason)));
     }
 
     /// <summary>
@@ -342,11 +343,11 @@ public sealed class PlayoutRestartTests
     }
 
     /// <summary>
-    /// A restart in the pause of the only pair, whose English sentence no longer fits: no content unit played whole and no content was
-    /// cut, so the sign-off is skipped too, <c>hard_out</c>, although it fits, and nothing plays.
+    /// A restart in the pause of the only pair, whose English sentence no longer fits: it is skipped <c>hard_out</c>, and the sign-off, which
+    /// still fits, airs.
     /// </summary>
     [Fact]
-    public async Task AirAsync_RestOfTheOnlyContentUnitNoLongerFits_SkipsTheSignOffAsync()
+    public async Task AirAsync_RestOfTheOnlyContentUnitNoLongerFits_SignsOffAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(s_restartAt);
@@ -358,9 +359,9 @@ public sealed class PlayoutRestartTests
         await rig.AirAsync();
 
         // Assert
-        Assert.Empty(rig.Scripted.Plays);
+        AssertOnlyTheSignOffPlays(rig);
         Assert.Equal(
-            [(2, AsRunOutcome.Skipped, AsRunReason.HardOut), (3, AsRunOutcome.Skipped, AsRunReason.HardOut)],
+            [(2, AsRunOutcome.Skipped, AsRunReason.HardOut), (3, AsRunOutcome.Played, null)],
             rig.Records().Skip(2).Select(r => (r.EntryIndex ?? -1, r.Outcome, r.Reason)));
     }
 
@@ -395,7 +396,7 @@ public sealed class PlayoutRestartTests
 
     /// <summary>
     /// A Japanese sentence that the player failed just before a crash, so the rest of its unit has no record yet: at the next start that
-    /// rest is skipped <c>unit_incomplete</c>, the later pair too, and the sign-off with it; nothing plays.
+    /// rest is skipped <c>unit_incomplete</c>, the later pair too; only the sign-off plays.
     /// </summary>
     [Fact]
     public async Task AirAsync_PlayerFailedAnEntryBeforeTheRestart_SkipsTheRestOfItsUnitAsync()
@@ -411,9 +412,9 @@ public sealed class PlayoutRestartTests
         await rig.AirAsync();
 
         // Assert
-        Assert.Empty(rig.Scripted.Plays);
         Assert.Equal([2, 3, 4], rig.Records().Skip(2).Select(r => r.EntryIndex ?? -1));
-        Assert.All(rig.Records().Skip(2), r => Assert.Equal((AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (r.Outcome, r.Reason)));
+        Assert.All(rig.Records().Skip(2).SkipLast(1), r => Assert.Equal((AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (r.Outcome, r.Reason)));
+        AssertOnlyTheSignOffPlays(rig);
     }
 
     /// <summary>
@@ -445,17 +446,16 @@ public sealed class PlayoutRestartTests
     }
 
     /// <summary>
-    /// A phrase that an earlier start ended <c>interrupted</c> before a crash stopped its writes, so later entries have no record: the
-    /// phrase does not play again, and nothing plays without it. After the ident every later entry is skipped <c>ident_unavailable</c>;
-    /// after the date line the rest of the first news unit and all that depends on it are skipped <c>unit_incomplete</c>.
+    /// A phrase that an earlier start ended <c>interrupted</c> before a crash stopped its writes, so later entries have no record: the entry
+    /// does not play again. The ident has not played, so it is tried again as an entry of the fill order, and the whole programme follows it.
+    /// After the date line the rest of the first news unit and every later one are skipped <c>unit_incomplete</c>, and only the sign-off airs.
     /// </summary>
     /// <param name="interrupted">The index of the phrase; the entries before it played.</param>
-    /// <param name="reason">The reason of the skipped entries.</param>
-    /// <param name="skipped">The indexes of the skipped entries.</param>
+    /// <param name="played">The indexes of the entries that play after the restart.</param>
     [Theory]
-    [InlineData(0, AsRunReason.IdentUnavailable, 1, 2, 3, 4, 5, 6)]
-    [InlineData(1, AsRunReason.UnitIncomplete, 2, 3, 4, 5, 6)]
-    public async Task AirAsync_RestartAfterARecordedInterruptedPhrase_PlaysNothingAsync(int interrupted, AsRunReason reason, params int[] skipped)
+    [InlineData(0, 100000, 1, 2, 3, 4, 5, 6)]
+    [InlineData(1, 6)]
+    public async Task AirAsync_RestartAfterARecordedInterruptedPhrase_PlaysOnWithoutThatEntryAsync(int interrupted, params int[] played)
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(s_restartAt);
@@ -468,9 +468,10 @@ public sealed class PlayoutRestartTests
         await rig.AirAsync();
 
         // Assert
-        Assert.Empty(rig.Scripted.Plays);
-        Assert.Equal(skipped, rig.Records().Skip(interrupted + 1).Select(r => r.EntryIndex ?? -1));
-        Assert.All(rig.Records().Skip(interrupted + 1), r => Assert.Equal((AsRunOutcome.Skipped, reason), (r.Outcome, r.Reason)));
+        AsRunEntry[] after = [.. rig.Records().Skip(interrupted + 1)];
+        Assert.Equal(played, after.Where(r => r.Outcome == AsRunOutcome.Played).Select(r => r.EntryIndex ?? -1));
+        Assert.All(after.Where(r => r.Outcome != AsRunOutcome.Played), r => Assert.Equal((AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (r.Outcome, r.Reason)));
+        Assert.Equal(order.Entries.Select(e => e.Index), rig.Records().Select(r => r.EntryIndex ?? -1).Where(i => i < 100000));
     }
 
     /// <summary>
@@ -510,11 +511,11 @@ public sealed class PlayoutRestartTests
     }
 
     /// <summary>
-    /// A podcast unit whose cut link could no longer play and whose episode was skipped <c>hard_out</c>: the link does not decide the
-    /// reason of the unit, so the sign-off takes the reason of the episode.
+    /// A podcast unit whose cut link could no longer play and whose episode was skipped <c>hard_out</c>, so no content has played: the
+    /// sign-off airs all the same.
     /// </summary>
     [Fact]
-    public async Task AirAsync_RestartAfterInterruptedLinkAndSkippedEpisode_SkipsTheSignOffWithTheEpisodesReasonAsync()
+    public async Task AirAsync_RestartAfterInterruptedLinkAndSkippedEpisode_SignsOffAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(s_restartAt);
@@ -528,8 +529,8 @@ public sealed class PlayoutRestartTests
         await rig.AirAsync();
 
         // Assert
-        Assert.Empty(rig.Scripted.Plays);
-        Assert.Equal((3, AsRunOutcome.Skipped, AsRunReason.HardOut), (rig.Records()[3].EntryIndex, rig.Records()[3].Outcome, rig.Records()[3].Reason));
+        AssertOnlyTheSignOffPlays(rig);
+        Assert.Equal(4, rig.Records().Count);
     }
 
     /// <summary>
@@ -599,19 +600,21 @@ public sealed class PlayoutRestartTests
 
     /// <summary>
     /// A restart in the middle of a block, with the next block still to come: the block of now goes on with what has not ended, a cut
-    /// phrase from its start and cut content not at all, nothing that has aired airs again, and the next block follows at its time.
+    /// phrase from its start and cut content not at all, nothing that has aired airs again, and the next block follows a minute before its
+    /// time, because the block of now has nothing more to play.
     /// </summary>
     /// <param name="cut">The entry that the crash cut; those before it have played.</param>
     /// <param name="open">The entries that play after the restart.</param>
     [Theory]
-    [InlineData(1, 1, 2, 3, 4, 5, 6)]
-    [InlineData(3, 4, 5, 6)]
+    [InlineData(1, 1, 2, 3, 4, 5)]
+    [InlineData(3, 4, 5)]
     public async Task ExecuteAsync_RestartInsideABlock_GoesOnThenAirsTheNextOneAsync(int cut, params int[] open)
     {
         // Arrange
         DateTimeOffset second = PlayoutRig.StartAt + TimeSpan.FromHours(1);
         using PlayoutRig rig = PlayoutRig.Create(s_restartAt, values => PlayoutRig.SetBlocks(values, "22:00", "07:00", "08:00"));
         RunningOrder order = PlayoutRig.Order(second);
+        order = order with { Entries = [.. order.Entries.SkipLast(1)] };
         await rig.WriteAsync(order);
         await rig.WriteAsync(PlayoutRig.TwoPairs(s_hardOut, "2026-12-15T0800") with { StartAt = second });
         await RecordAsync(rig, order, AsRunOutcome.Played, null, [.. Enumerable.Range(0, cut)]);
@@ -622,10 +625,56 @@ public sealed class PlayoutRestartTests
 
         // Assert
         Assert.Equal(open.Select(i => rig.AudioOf(order.Entries[i])), rig.Scripted.Plays.Skip(1).Take(open.Length).Select(p => p.Path));
-        Assert.Equal(second, rig.Scripted.Plays[open.Length + 1].StartedAt);
-        Assert.Equal([0, 1, 2, 3, 4, 5, 6], rig.Records().Select(r => r.EntryIndex ?? -1));
+        Assert.Equal(second.AddSeconds(-60), rig.Scripted.Plays[open.Length + 1].StartedAt);
+        Assert.Equal([0, 1, 2, 3, 4, 5], rig.Records().Select(r => r.EntryIndex ?? -1));
         Assert.Equal(cut == 3 ? [3] : [], rig.Records().Where(r => r.Outcome != AsRunOutcome.Played).Select(r => r.EntryIndex ?? -1));
         Assert.Equal(7, rig.Records("2026-12-15T0800").Count(r => r.Outcome == AsRunOutcome.Played));
+    }
+
+    /// <summary>
+    /// A restart in the last minute of a block, after the next one has begun early: that one goes on, and the block before it, which still
+    /// has time for a clip of the pool, airs nothing more.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_RestartAfterTheNextBlockBeganEarly_GoesOnWithThatOneAsync()
+    {
+        // Arrange
+        DateTimeOffset second = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+        using PlayoutRig rig = PlayoutRig.Create(second.AddSeconds(-40), values => PlayoutRig.SetBlocks(values, "22:00", "07:00", "08:00"));
+        await PairPoolSeed.WriteAsync(rig.StateRoot, [(9000009, 5)]);
+        RunningOrder ended = PlayoutRig.Order(second);
+        ended = ended with { Entries = [.. ended.Entries.SkipLast(1)] };
+        RunningOrder begun = PlayoutRig.TwoPairs(s_hardOut, "2026-12-15T0800") with { StartAt = second };
+        await rig.WriteAsync(ended);
+        await rig.WriteAsync(begun);
+        await RecordAsync(rig, ended, AsRunOutcome.Played, null, 0, 1, 2, 3, 4, 5);
+        await RecordAsync(rig, begun, AsRunOutcome.Played, null, 0);
+
+        // Act
+        await rig.RunUntilIdleAsync(s_hardOut);
+
+        // Assert
+        Assert.Equal(rig.AudioOf(begun.Entries[1]), rig.Scripted.Plays[1].Path);
+        Assert.Equal([0, 1, 2, 3, 4, 5], rig.Records().Select(r => r.EntryIndex ?? -1));
+        Assert.Contains(rig.Records("2026-12-15T0800"), r => r.RefIds.Contains("9000009"));
+    }
+
+    /// <summary>A restart in a block when the preparation of the next one has given it up: the record of that one does not end this one.</summary>
+    [Fact]
+    public async Task ExecuteAsync_RestartWhenTheNextBlockIsGivenUp_GoesOnWithThisOneAsync()
+    {
+        // Arrange
+        DateTimeOffset second = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+        using PlayoutRig rig = PlayoutRig.Create(second.AddMinutes(-10), values => PlayoutRig.SetBlocks(values, "22:00", "07:00", "08:00"));
+        RunningOrder order = PlayoutRig.Order(second);
+        await rig.WriteAsync(order with { Entries = [.. order.Entries.SkipLast(1)] });
+        await rig.Log.RecordProgrammeSkipAsync("2026-12-15T0800", second, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.RunUntilIdleAsync(s_hardOut);
+
+        // Assert
+        Assert.Equal(Enumerable.Range(0, 6).Select(i => ((int?)i, (AsRunOutcome?)AsRunOutcome.Played)), rig.Records().Select(r => (r.EntryIndex, r.Outcome)));
     }
 
     /// <summary>
@@ -658,8 +707,8 @@ public sealed class PlayoutRestartTests
             },
             b => b.Services.AddPreparationScheduler());
 
-        // Playout waits for the end of the first block of the next day, and the preparations for the time of the first one.
-        await time.WaitForTimerAsync(TimeSpan.FromHours(21.5), TestContext.Current.CancellationToken);
+        // Playout waits for the start of the first block of the next day, and the preparations for the time of its preparation.
+        await time.WaitForTimerAsync(TimeSpan.FromHours(20.5), TestContext.Current.CancellationToken);
         await time.WaitForTimerAsync(TimeSpan.FromHours(20.25), TestContext.Current.CancellationToken);
 
         // Assert
@@ -669,7 +718,7 @@ public sealed class PlayoutRestartTests
                 .. Enumerable.Range(2, 5).Select(i => ("2026-12-15T0700", (int?)i, AsRunReason.HardOut, PlayoutRig.StartAt)),
                 ("2026-12-15T0800", null, AsRunReason.MissedSlot, second),
             ],
-            records.Skip(2).Select(r => (r.ProgrammeId, r.EntryIndex, r.Reason!.Value, r.ScheduledAt)).OrderBy(r => r.ProgrammeId, StringComparer.Ordinal).ThenBy(r => r.EntryIndex));
+            records.Skip(2).Where(r => r.Event != AsRunEvent.Silence).Select(r => (r.ProgrammeId, r.EntryIndex, r.Reason!.Value, r.ScheduledAt)).OrderBy(r => r.ProgrammeId, StringComparer.Ordinal).ThenBy(r => r.EntryIndex));
         Assert.Empty(runner.Starts);
     }
 
@@ -714,5 +763,12 @@ public sealed class PlayoutRestartTests
         {
             await rig.Log.RecordEntryAsync(order, order.Entries[index], outcome, reason, TestContext.Current.CancellationToken).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>After the probe the sign-off plays, and nothing else.</summary>
+    private static void AssertOnlyTheSignOffPlays(PlayoutRig rig)
+    {
+        Assert.Equal(2, rig.Scripted.Plays.Count);
+        Assert.Equal((EntryKind.SignOff, AsRunOutcome.Played), (rig.Records()[^1].Kind, rig.Records()[^1].Outcome));
     }
 }

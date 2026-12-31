@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Newsroom;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Personas;
 using LabRadio.Shared.Storage;
@@ -10,8 +11,8 @@ using LabRadio.Shared.Storage;
 namespace LabRadio.Director.Host.Playout;
 
 /// <summary>
-/// The only writer of <c>as-run/as-run.jsonl</c>: one line per call, under one lock. A programme has either records of its entries or
-/// one programme-level record, never both.
+/// The only writer of <c>as-run/as-run.jsonl</c>: one line per call, under one lock. A programme has either records of the entries of its
+/// running order or one programme-level record, never both; the records of its fill order and of the silences in its time stand beside either.
 /// </summary>
 /// <param name="paths">The state-root paths.</param>
 /// <param name="index">The index of the log, for the one-or-the-other check.</param>
@@ -35,7 +36,7 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunIndex index, NewsroomS
         try
         {
             using PersonaWork work = newsroom.Begin(PersonaId.AsRunRecord);
-            return await this.AppendAsync(work, order.ProgrammeId, entry.Index, AsRunEvent.Started, entry.Kind, entry.RefIds, order.StartAt, null, null, entry.FeedId, cancellationToken).ConfigureAwait(false);
+            return await this.AppendAsync(work, order.ProgrammeId, entry, AsRunEvent.Started, order.StartAt, null, null, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -56,7 +57,7 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunIndex index, NewsroomS
         try
         {
             using PersonaWork work = newsroom.Begin(PersonaId.AsRunRecord);
-            await this.AppendAsync(work, order.ProgrammeId, entry.Index, AsRunEvent.Ended, entry.Kind, entry.RefIds, order.StartAt, outcome, reason, entry.FeedId, cancellationToken).ConfigureAwait(false);
+            await this.AppendAsync(work, order.ProgrammeId, entry, AsRunEvent.Ended, order.StartAt, outcome, reason, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -69,20 +70,20 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunIndex index, NewsroomS
     /// <param name="scheduledAt">The programme start.</param>
     /// <param name="reason">The programme-level reason.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>False, and nothing is written, when the programme already has any record.</returns>
+    /// <returns>False, and nothing is written, when the programme already has a programme-level record or one of an entry of its running order.</returns>
     public async Task<bool> RecordProgrammeSkipAsync(string programmeId, DateTimeOffset scheduledAt, AsRunReason reason, CancellationToken cancellationToken)
     {
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             using PersonaWork work = newsroom.Begin(PersonaId.AsRunRecord);
-            if (index.HasRecord(programmeId))
+            if (index.HasPlannedRecord(programmeId))
             {
                 work.Undo();
                 return false;
             }
 
-            await this.AppendAsync(work, programmeId, null, AsRunEvent.Ended, EntryKind.Programme, [], scheduledAt, AsRunOutcome.Skipped, reason, null, cancellationToken).ConfigureAwait(false);
+            await this.AppendAsync(work, programmeId, entry: null, AsRunEvent.Ended, scheduledAt, AsRunOutcome.Skipped, reason, cancellationToken).ConfigureAwait(false);
             return true;
         }
         finally
@@ -91,16 +92,46 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunIndex index, NewsroomS
         }
     }
 
-    /// <summary>Appends one record with the present time, ends its piece of work and returns that time.</summary>
-    private async Task<DateTimeOffset> AppendAsync(PersonaWork work, string programmeId, int? entryIndex, AsRunEvent asRunEvent, EntryKind kind, IReadOnlyList<string> refIds, DateTimeOffset scheduledAt, AsRunOutcome? outcome, AsRunReason? reason, string? feedId, CancellationToken cancellationToken)
+    /// <summary>Writes the record of a silence, which ends nothing.</summary>
+    /// <param name="block">The block in whose time it starts.</param>
+    /// <param name="start">Its start, which the record has as its time.</param>
+    /// <param name="length">Its length.</param>
+    /// <param name="reason">The reason.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A task that completes when the line is on disk.</returns>
+    public async Task RecordSilenceAsync(Block block, DateTimeOffset start, TimeSpan length, AsRunReason reason, CancellationToken cancellationToken)
+    {
+        await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using PersonaWork work = newsroom.Begin(PersonaId.AsRunRecord);
+            await this.AppendAsync(
+                work,
+                new AsRunEntry(block.Id, null, AsRunEvent.Silence, EntryKind.Programme, [], block.PlannedStart, start, null, reason, Seconds: length.TotalSeconds),
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this._lock.Release();
+        }
+    }
+
+    /// <summary>Appends one record with the present time and returns that time; without an entry it is a programme-level one.</summary>
+    private async Task<DateTimeOffset> AppendAsync(PersonaWork work, string programmeId, RunningOrderEntry? entry, AsRunEvent asRunEvent, DateTimeOffset scheduledAt, AsRunOutcome? outcome, AsRunReason? reason, CancellationToken cancellationToken)
     {
         DateTimeOffset at = time.GetUtcNow();
-        await JsonLines.AppendAsync(
-            paths.AsRun,
-            new AsRunEntry(programmeId, entryIndex, asRunEvent, kind, refIds, scheduledAt, at, outcome, reason, feedId),
+        await this.AppendAsync(
+            work,
+            new AsRunEntry(programmeId, entry?.Index, asRunEvent, entry?.Kind ?? EntryKind.Programme, entry?.RefIds ?? [], scheduledAt, at, outcome, reason, entry?.FeedId, entry?.Fill ?? false),
             cancellationToken).ConfigureAwait(false);
+        return at;
+    }
+
+    /// <summary>Appends one record and ends its piece of work.</summary>
+    private async Task AppendAsync(PersonaWork work, AsRunEntry record, CancellationToken cancellationToken)
+    {
+        await JsonLines.AppendAsync(paths.AsRun, record, cancellationToken).ConfigureAwait(false);
         work.Add(1);
         work.Done();
-        return at;
     }
 }

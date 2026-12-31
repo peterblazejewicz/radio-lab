@@ -256,6 +256,33 @@ public sealed class AsRunIndexTests : IDisposable
         Assert.Equal(AsRunEvent.Silence, Assert.Single(this._index.RecordsOf(Today)).Event);
     }
 
+    /// <summary>
+    /// A programme with silences alone counts as one without a record of its own, also when they are so old that they are not kept whole; its id
+    /// is taken all the same. One other record of it, of fill too, is a record.
+    /// </summary>
+    /// <param name="daysLater">The days from the silence to the question.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(9)]
+    public async Task HasRecord_SilenceRecordOnly_IsFalseAsync(int daysLater)
+    {
+        // Arrange
+        await this.WriteAsync(
+            Line(Today, null, "silence", "programme", null, "2026-12-15T07:00:00", outcome: null, "nothing_fits"),
+            Line(Development, null, "silence", "programme", null, "2026-12-15T07:00:00", outcome: null, "nothing_fits"),
+            Line(Development, 100000, "ended", "pair_japanese", "pair-1", "2026-12-15T07:01:00", "played"));
+        this._time.Advance(TimeSpan.FromDays(daysLater));
+
+        // Act
+        (bool Any, bool Planned, bool Ended) silent = (this._index.HasRecord(Today), this._index.HasPlannedRecord(Today), this._index.HasEnded(Today, order: null));
+        (bool Any, bool Planned, bool Ended) filled = (this._index.HasRecord(Development), this._index.HasPlannedRecord(Development), this._index.HasEnded(Development, order: null));
+
+        // Assert
+        Assert.Equal((false, false, false), silent);
+        Assert.Equal((true, false, daysLater > 8), filled);
+        Assert.Equal([Today, Development], this._index.ProgrammeIds().Order(StringComparer.Ordinal));
+    }
+
     /// <summary>The last programme-level record of a programme gives the reason.</summary>
     [Fact]
     public async Task TerminalProgrammes_TwoRecords_GivesTheReasonOfTheLastAsync()
@@ -339,6 +366,7 @@ public sealed class AsRunIndexTests : IDisposable
         // Assert
         Assert.Equal(["programmes 2026-12-13", "terminal", "played", "aired", "pairs of scheduled programmes", "pairs of every run", "shows"], facts);
         Assert.Empty(this._index.RecordsOf(Yesterday));
+        Assert.False(this._index.HasRecord(Yesterday));
         Assert.Single(this._index.RecordsOf("2026-12-13"));
     }
 

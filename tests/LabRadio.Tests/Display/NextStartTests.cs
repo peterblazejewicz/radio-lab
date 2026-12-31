@@ -119,6 +119,22 @@ public sealed class NextStartTests
         Assert.Equal(Idle(next), body);
     }
 
+    /// <summary>A silence in the time of today's block is no start of it: a run in a pause can end one before the block has begun.</summary>
+    [Fact]
+    public async Task GetDisplay_SilenceBeforeTheBlockBegins_GivesTodaysStartAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await StationRig.StartAsync(
+            new FakeTimeProvider(PlayoutRig.StartAt + TimeSpan.FromMinutes(30)),
+            root => StationRig.RecordsAsync(root, StationRig.Silence(PlayoutRig.ProgrammeId, PlayoutRig.StartAt)));
+
+        // Act
+        string body = await DisplayStateTests.ReadAsync(host);
+
+        // Assert
+        Assert.Equal(Idle("2026-12-15T07:00:00"), body);
+    }
+
     /// <summary>With an empty timetable there is no next start and nothing to mute.</summary>
     [Fact]
     public async Task GetDisplay_EmptyTimetable_GivesNoStartAsync()

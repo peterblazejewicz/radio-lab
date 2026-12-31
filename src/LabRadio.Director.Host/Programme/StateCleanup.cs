@@ -3,13 +3,15 @@
 
 using System.Text.Json;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Continuity;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
-using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Storage;
+using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Programme;
 
@@ -22,6 +24,7 @@ namespace LabRadio.Director.Host.Programme;
 /// <param name="index">The as-run index, which says whether a block has ended.</param>
 /// <param name="bulletins">The last good bulletin.</param>
 /// <param name="phrases">The phrase index.</param>
+/// <param name="feeds">The feed list, which gives the fixed phrases.</param>
 /// <param name="pool">The pair pool.</param>
 /// <param name="speech">The speech files.</param>
 /// <param name="timetable">The timetable, for the end of a block without a running order.</param>
@@ -33,6 +36,7 @@ internal sealed class StateCleanup(
     AsRunIndex index,
     LastGoodBulletinStore bulletins,
     PhraseIndex phrases,
+    IOptions<FeedListSettings> feeds,
     PairPool pool,
     SpeechFiles speech,
     Timetable timetable,
@@ -215,7 +219,7 @@ internal sealed class StateCleanup(
         {
             HashSet<string> needed = pool.ClipKeys();
             file = paths.PhraseIndex;
-            needed.UnionWith(await phrases.AudioIdsOfAsync([RunningOrderExecutor.Ident, RunningOrderExecutor.SignOff], cancellationToken).ConfigureAwait(false));
+            needed.UnionWith(await phrases.AudioIdsOfAsync(StationPhrases.TextsOf(feeds.Value.Feeds), cancellationToken).ConfigureAwait(false));
             file = paths.LastGoodBulletin;
             LastGoodBulletin? bulletin = await bulletins.ReadAsync(cancellationToken).ConfigureAwait(false);
             needed.UnionWith(bulletin?.Entries.Select(e => e.AudioKey) ?? []);
