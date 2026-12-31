@@ -1143,12 +1143,12 @@ systemd-run --user --pipe --wait --collect -p EnvironmentFile=<new-env-file> \
 
 | Line | Meaning |
 |---|---|
-| `gate part=stock result=<pass or miss> at_least_hours=21.0` | whether the stored episodes that have not aired last at least 21 hours; `stock not_aired_hours` has the hours |
+| `gate part=stock result=<pass or miss> at_least_hours=21.0` | whether the stored episodes that have not aired last at least 21 hours; `stock not_aired_hours` has the hours, rounded down (`stock_hours` of the status can say 21.0 for a `miss`) |
 | `gate part=requests result=<pass or miss> at_most=20` | whether no host gets more than 20 requests on a UTC day; `highest_requests` has the highest number, `requests` each one |
 | `day date=…` | hours with new and with replayed episodes, and hours that nothing fills |
 | `block id=…` | start (UTC), length and parts of a block, its fill and its time without content |
 | `episode block=…` | an episode of the block above: `new`, `replay` (aired before) or `repeat` (of the block that it repeats) |
-| `note …` | something is missing or unreadable in the state root, or the timetable is empty |
+| `note …` | something is missing or unreadable in the state root, or the timetable is empty. `episodes_without_length` is no fault: such an episode counts with the median of its show |
 | `limit …` | what the report does not know |
 
 Go on only when both parts say `pass`; the exit code is 0 with a `miss` too. After 78 each line names a wrong setting.
@@ -1230,7 +1230,7 @@ dotnet publish src/LabRadio.AudioOutput.Host -r linux-arm64 -c Release --self-co
 2. Make its environment file, `<audio-output-env-file>`, with the keys below and no other. Only the session user may read it
    (`chmod 600`).
 3. Copy `deploy/systemd/labradio-audio-output.service` to the user unit folder (section 4) and set `<install-root>` and
-   `<audio-output-env-file>`. Then `systemctl --user daemon-reload` and
+   `<audio-output-env-file>`. A state folder on a separate volume needs the drop-in of section 4, step 4. Then `systemctl --user daemon-reload` and
    `systemctl --user enable --now labradio-audio-output`. Never start it while an M10 director runs: only one program may set the mute.
 
 | Key | Value |
@@ -1240,7 +1240,7 @@ dotnet publish src/LabRadio.AudioOutput.Host -r linux-arm64 -c Release --self-co
 | `LabRadio__AudioOutput__BindAddresses__<n>` | optional; as the bind list of section 10. Unset: loopback only, which is enough for the display |
 | `LabRadio__AudioOutput__Sink` | the value of `LabRadio__Playback__Sink`; it must be the default audio sink (section 10) |
 | `LabRadio__AudioOutput__TimeZone` | the value of `LabRadio__Programme__TimeZone` |
-| `LabRadio__AudioOutput__UnmuteTime` | local `HH:mm`: the set time of each day, at which a mute ends. A time before `OnAirStart` keeps a forgotten mute out of the next broadcast day |
+| `LabRadio__AudioOutput__UnmuteTime` | local `HH:mm`: the set time of each day, at which a mute ends. A time before `OnAirStart`, for example `06:00`, keeps a forgotten mute out of the next broadcast day |
 | `LabRadio__AudioOutput__CallTimeout` | start value `00:00:05`; below `LabRadio__Display__RequestTimeout` (section 14) |
 | `LabRadio__AudioOutput__StateFolder` | `<audio-output-state-folder>`, an absolute path |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | section 1 |
@@ -1306,7 +1306,7 @@ At any hour. Steps 1 to 3 change nothing that is in use.
 8. Install the agent (above).
 9. Add `LabRadio__Display__AudioOutputUrl` and `LabRadio__Display__AudioOutputToken` to the display's environment file, copy its
    build and start it. The display program and the director change together: the state that one asks of the other has changed.
-10. Checks: the four units are `active`; `GET /control/status` answers 200 with `schema_version` 6 and the blocks of the day;
+10. Checks: the four units are `active` (without a connected screen that of the display starts again and again with exit code 69); `GET /control/status` answers 200 with `schema_version` 6 and the blocks of the day;
     `POST /mcp` on the director's port gives 404 with the control token; `state` of the agent says `"connected":true`; the display
     shows the entry or the next start, and its button mutes and unmutes.
 11. Delete `<install-root>/director-m11`. Write the change to the change log of the board.
@@ -1354,7 +1354,8 @@ Audio output agent (`journalctl --user-unit labradio-audio-output`):
    10 `StockDownloadsPerDay`. The M11 speech host and the display's environment file can stay.
 4. Start the speech host, the director and the display program. The old state root knows no request and no airing since the update:
    an episode can be requested or aired again, and the requests of the day are counted from the copy. A host that has stopped since
-   the update (a 403 or 451) must not be asked again: before the start copy its `source/hosts/<host>.json` from the folder of step 3.
+   the update (a 403 or 451), or that has a `backoff_until` in the future, must not be asked now: before the start copy its
+   `source/hosts/<host>.json` from the folder of step 3.
 5. Write the change to the change log of the board.
 
 The rollbacks of the older sections start from the build of their own section: go back to M10 first.

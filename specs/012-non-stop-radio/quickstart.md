@@ -38,8 +38,8 @@ At any hour, but only while no preparation, programme, development run or stock 
    the hours the update waits, and the M10 build goes on filling the stock.
 3. Stop the director. Keep a copy of the build, of the environment file and of the state root: the M11 build removes running orders
    that ended more than 7 days ago.
-4. Put the new build and the new environment file in place and start the unit. Pass: the unit is active, and the MCP tool `status` names
-   the block on air, or the next one. From Story 4 on, `GET /control/status` shows the blocks of the day.
+4. Put the new build and the new environment file in place and start the unit. Pass: the unit is active, and the status names the
+   block on air, or the next one: the MCP tool `status`, from Story 4 on `GET /control/status`, which shows the blocks of the day too.
 5. Rollback: stop, move the present state root aside and keep it, put the three copies back, start. The M10 build does not start with the M11 environment file, because it needs the slot.
 
 The speech host gets its new build in the same way; its environment does not change.
