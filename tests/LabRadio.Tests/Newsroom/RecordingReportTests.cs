@@ -615,13 +615,14 @@ public sealed class RecordingReportTests
         Assert.Equal(isDamaged ? [PersonaId.Recordings] : [], changes.Failed);
     }
 
-    /// <summary>A piece of fill counts for each of its pairs, by the Japanese half, and for its episode, not for a link or a phrase.</summary>
+    /// <summary>A piece of fill counts for each of its pairs, by the Japanese half, for its episode and for its story, not for a link or a phrase.</summary>
     /// <param name="kind">The kind of the entry after the link.</param>
     /// <param name="count">What the recordings passed on.</param>
     [Theory]
     [InlineData(EntryKind.PairJapanese, 1)]
     [InlineData(EntryKind.PairEnglish, 0)]
     [InlineData(EntryKind.Episode, 1)]
+    [InlineData(EntryKind.Story, 1)]
     [InlineData(EntryKind.Ident, 0)]
     public void Fill_PieceIsTaken_CountsItsRecordings(EntryKind kind, int count)
     {

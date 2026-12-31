@@ -2,7 +2,7 @@
   "id": "recordings",
   "number": 8,
   "name": "Recorded Programmes and Gramophone Library",
-  "responsibility": "Keeps the recorded material of the radio, the sentence pairs and the podcast episodes, and supplies it as planned and as fill.",
+  "responsibility": "Keeps the recorded material of the radio, the sentence pairs, the podcast episodes and the recorded stories, and supplies it: pairs and episodes as planned and as fill, stories as fill only.",
   "kind": "mechanical",
   "hosts": [
     "director"
@@ -34,7 +34,7 @@
     },
     {
       "name": "supply_fill",
-      "description": "Supplies the fill: stored episodes of lasting shows that have played, and sentence pairs.",
+      "description": "Supplies the fill: stored episodes of lasting shows that have played, recorded stories and sentence pairs.",
       "component": "FillChoice",
       "callable": false
     }
@@ -44,6 +44,12 @@
       "text": "Each recording has its entry in the catalogue.",
       "mark": "period",
       "source": "YB45 p. 59",
+      "enforced": true
+    },
+    {
+      "text": "Gives a story as fill only, and starts each at most twice in the scheduled blocks of a day.",
+      "mark": "project",
+      "source": null,
       "enforced": true
     },
     {

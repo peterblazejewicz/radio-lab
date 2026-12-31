@@ -14,7 +14,7 @@ using LabRadio.Tests.Support;
 namespace LabRadio.Tests.Continuity;
 
 /// <summary>
-/// Tests for the choice of one piece of fill: an episode aired longest ago first, then sentence pairs; what keeps an episode or a pair out;
+/// Tests for the choice of one piece of fill: an episode aired longest ago first, then a story, then sentence pairs; what keeps each of them out;
 /// how much time a piece needs; and what changes while a block is late, before its ident has played and in the last block. In the test
 /// configuration an entry needs its seconds and 5 s, then a gap of 0.5 s or, inside a pair, of 3 s, after which a lead-in of 0.7 s is due.
 /// </summary>
@@ -30,6 +30,8 @@ public sealed class FillChoiceTests : IDisposable
     private const string SignOff = "This is Lab Radio. That is the end of today's programme.";
     private const string EpisodeKind = "episode";
     private const string PairKind = "pair";
+    private const string StoryKind = "story";
+    private const string StoryLink = "And now, English title of one, a story in Japanese.";
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 9, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan s_longTime = TimeSpan.FromHours(4);
     private static readonly FeedDefinition s_showA = Lasting("show-a");
@@ -57,6 +59,9 @@ public sealed class FillChoiceTests : IDisposable
     private readonly HashSet<string> _playedFeedIds = [s_showA.Id, s_showB.Id];
     private readonly List<PairRecord> _pairs = [];
     private readonly Dictionary<string, int> _pairAirings = [];
+    private readonly List<StoryRecord> _stories = [];
+    private readonly Dictionary<string, DateTimeOffset> _storyStarts = [];
+    private readonly List<string> _askedTexts = [];
 
     /// <inheritdoc/>
     public void Dispose() => Directory.Delete(this._stateRoot, recursive: true);
@@ -242,7 +247,7 @@ public sealed class FillChoiceTests : IDisposable
         this.Aired(s_showA, "second", daysAgo: 1);
 
         // Act
-        IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(held: Held(episodes: held, day: day), own: new Choices([], [], own, 0));
+        IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(held: Held(episodes: held, day: day), own: new Choices([], [], own, [], 0));
 
         // Assert
         Assert.Equal(["second"], piece![^1].RefIds);
@@ -301,6 +306,206 @@ public sealed class FillChoiceTests : IDisposable
         // Assert
         Assert.Equal(["taken"], piece![^1].RefIds);
         Assert.Equal(["sha-lost", "sha-taken"], this._checkedFiles);
+    }
+
+    /// <summary>
+    /// When no episode fits, a story comes before the pairs: with its announcement, its Japanese title, its credit, the address of its source
+    /// and the gain of the pair clips, as fill and with no feed. A story of 240 s with its link needs 254 s; with less a pair is taken.
+    /// </summary>
+    /// <param name="milliseconds">The time left.</param>
+    /// <param name="isStory">Whether the piece is the story.</param>
+    [Theory]
+    [Skill("supply_fill", typeof(FillChoice))]
+    [InlineData(613999, true)]
+    [InlineData(254000, true)]
+    [InlineData(253999, false)]
+    public async Task ChooseAsync_NoEpisodeFits_TakesAStoryAsync(int milliseconds, bool isStory)
+    {
+        // Arrange
+        this.AddPiece(EpisodeKind);
+        this.AddPiece(PairKind);
+        this.AddPiece(StoryKind);
+
+        // Act
+        IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(TimeSpan.FromMilliseconds(milliseconds));
+
+        // Assert
+        if (isStory)
+        {
+            Assert.Equivalent(
+                new RunningOrderEntry[]
+                {
+                    new(0, 0, EntryKind.Link, "link-one", 3, 0.5, 0, StoryLink, null, [], Fill: true),
+                    new(1, 0, EntryKind.Story, "recording-one", 240, 0.5, -9, "おはなし one", "Credit line of one", ["one"], "https://stories.example/one", Fill: true),
+                },
+                piece,
+                strict: true);
+        }
+        else
+        {
+            Assert.Equal(["link:" + OnePair, "pair_japanese:1", "pair_english:1"], Names(piece));
+        }
+    }
+
+    /// <summary>A story that does not fit even without its announcement costs no look for that, because the look can make a recording.</summary>
+    /// <param name="milliseconds">The time left; the story alone needs 245.5 s.</param>
+    /// <param name="looks">Whether there is a look.</param>
+    [Theory]
+    [InlineData(245500, true)]
+    [InlineData(245499, false)]
+    public async Task ChooseAsync_StoryDoesNotFitAlone_DoesNotLookForItsLinkAsync(int milliseconds, bool looks)
+    {
+        // Arrange
+        this.AddPiece(StoryKind);
+
+        // Act
+        IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(TimeSpan.FromMilliseconds(milliseconds));
+
+        // Assert
+        Assert.Null(piece);
+        Assert.Equal(looks ? [StoryLink] : [], this._askedTexts);
+    }
+
+    /// <summary>An episode that fits comes before a story, also one that has not aired.</summary>
+    [Fact]
+    public async Task ChooseAsync_EpisodeFits_TakesItBeforeAStoryAsync()
+    {
+        // Arrange
+        this._shows.Add(new(s_showA, [Episode("new")]));
+        this.AddPiece(StoryKind);
+
+        // Act
+        IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(TimeSpan.FromSeconds(614));
+
+        // Assert
+        Assert.Equal(["link:" + LinkA, "episode:new"], Names(piece));
+    }
+
+    /// <summary>
+    /// Of the stories one that has not aired comes first, in the order of the list, then the one that aired longest ago; one that does not
+    /// fit is passed over.
+    /// </summary>
+    /// <param name="aired">The stories that have aired, the one that aired longest ago first.</param>
+    /// <param name="seconds">The time left.</param>
+    /// <param name="chosen">The story that is chosen.</param>
+    [Theory]
+    [InlineData(new string[0], 14400, "a")]
+    [InlineData(new[] { "a" }, 14400, "b")]
+    [InlineData(new[] { "c", "a", "b" }, 14400, "c")]
+    [InlineData(new[] { "c", "a", "b" }, 254, "a")]
+    public async Task ChooseAsync_SeveralStories_TakesTheOneAiredLongestAgoAsync(string[] aired, int seconds, string chosen)
+    {
+        // Arrange
+        this.AddStory("a");
+        this.AddStory("b");
+        this.AddStory("c", seconds: 400);
+        for (int i = 0; i < aired.Length; i++)
+        {
+            this._storyStarts.Add(aired[i], s_now.AddDays(i - 9));
+        }
+
+        // Act
+        IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(TimeSpan.FromSeconds(seconds));
+
+        // Assert
+        Assert.Equal([chosen], piece![^1].RefIds);
+        Assert.All(piece, e => Assert.False(e.Replay));
+    }
+
+    /// <summary>
+    /// A story that a block holds, or that has started twice on the day, is passed over, so none starts a third time; one that started once,
+    /// also with its end in the log, may air again.
+    /// </summary>
+    /// <param name="reason">What is with the story.</param>
+    /// <param name="mayPlay">Whether it may play.</param>
+    [Theory]
+    [InlineData("held by another block", false)]
+    [InlineData("held by the block itself", false)]
+    [InlineData("started in two blocks of the day", false)]
+    [InlineData("started once on the day", true)]
+    [InlineData("entries of another kind with its id started", true)]
+    public async Task ChooseAsync_StoryHeldOrStarted_StartsAtMostTwiceADayAsync(string reason, bool mayPlay)
+    {
+        // Arrange
+        this.AddStory("first");
+        this.AddStory("second");
+        this._storyStarts.Add("second", s_now);
+        BlockEpisodes once = new(BlockOf(EarlierId), [StoryRecordOf("first", AsRunEvent.Started), StoryRecordOf("first", AsRunEvent.Ended)], [], []);
+        HeldChoices held = reason switch
+        {
+            "held by another block" => Held(stories: ["first"]),
+            "started in two blocks of the day" => Held(day: [once, once with { Block = BlockOf(LaterId) }]),
+            "started once on the day" => Held(day: [once]),
+            "entries of another kind with its id started" => Held(day: [once with { Records = [.. Enumerable.Repeat(StoryRecordOf("first", AsRunEvent.Started) with { Kind = EntryKind.Episode }, 2)] }]),
+            _ => Held(),
+        };
+        string[] own = reason == "held by the block itself" ? ["first"] : [];
+
+        // Act
+        IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(held: held, own: new Choices([], [], [], own, 0));
+
+        // Assert
+        Assert.Equal([mayPlay ? "first" : "second"], piece![^1].RefIds);
+    }
+
+    /// <summary>
+    /// While the block is late, a pair comes first, then a story of at most 5 minutes, so that the block can start soon; an episode and then
+    /// a longer story only when there is neither.
+    /// </summary>
+    /// <param name="seconds">The length of the story.</param>
+    /// <param name="others">What else there is.</param>
+    /// <param name="last">The kind of the last entry of the piece.</param>
+    [Theory]
+    [InlineData(300, new[] { PairKind, EpisodeKind }, EntryKind.PairEnglish)]
+    [InlineData(300, new[] { EpisodeKind }, EntryKind.Story)]
+    [InlineData(301, new[] { EpisodeKind }, EntryKind.Episode)]
+    [InlineData(360, new[] { PairKind }, EntryKind.PairEnglish)]
+    [InlineData(360, new string[0], EntryKind.Story)]
+    public async Task ChooseAsync_LateBlock_IsBridgedByAShortStoryOnlyAsync(double seconds, string[] others, EntryKind last)
+    {
+        // Arrange
+        this.AddStory("one", seconds);
+        foreach (string kind in others)
+        {
+            this.AddPiece(kind);
+        }
+
+        // Act
+        IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(late: true);
+
+        // Assert
+        Assert.Equal(last, piece![^1].Kind);
+    }
+
+    /// <summary>While the block is late, a short story is taken in the place of a longer one that aired before it.</summary>
+    [Fact]
+    public async Task ChooseAsync_LateBlockAndTwoStories_TakesTheShortOneAsync()
+    {
+        // Arrange
+        this.AddStory("long", 360);
+        this.AddStory("short", 300);
+        this._storyStarts.Add("short", s_now);
+
+        // Act
+        IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(late: true);
+
+        // Assert
+        Assert.Equal(["short"], piece![^1].RefIds);
+    }
+
+    /// <summary>Before the ident of the block has played a story airs without its announcement, which is a synthetic voice.</summary>
+    [Fact]
+    public async Task ChooseAsync_IdentNotPlayed_TakesAStoryWithoutItsLinkAsync()
+    {
+        // Arrange
+        this.AddPiece(StoryKind);
+        this.AddPiece(PairKind);
+
+        // Act
+        IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(TimeSpan.FromMilliseconds(245500), identPlayed: false);
+
+        // Assert
+        Assert.Equal(["story:one"], Names(piece));
     }
 
     /// <summary>
@@ -416,7 +621,7 @@ public sealed class FillChoiceTests : IDisposable
         this.AddPairs(1, 2, 3);
 
         // Act
-        IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(held: Held(pairs: ["1"]), own: new Choices([], ["3"], [], 0));
+        IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(held: Held(pairs: ["1"]), own: new Choices([], ["3"], [], [], 0));
 
         // Assert
         Assert.Equal(["link:" + OnePair, "pair_japanese:2", "pair_english:2"], Names(piece));
@@ -429,12 +634,14 @@ public sealed class FillChoiceTests : IDisposable
     [Theory]
     [InlineData(EpisodeKind, 605500, new[] { "episode:one" })]
     [InlineData(PairKind, 18700, new[] { "pair_japanese:1", "pair_english:1" })]
+    [InlineData(StoryKind, 245500, new[] { "story:one" })]
     public async Task ChooseAsync_LinkWithoutRecording_LeavesItOutAsync(string kind, int milliseconds, string[] names)
     {
         // Arrange
         this.AddPiece(kind);
         this._recordings.Remove(LinkA);
         this._recordings.Remove(OnePair);
+        this._recordings.Remove(StoryLink);
 
         // Act
         IReadOnlyList<RunningOrderEntry>? piece = await this.ChooseAsync(TimeSpan.FromMilliseconds(milliseconds));
@@ -549,8 +756,11 @@ public sealed class FillChoiceTests : IDisposable
     private static AsRunEntry Started(string episodeId) =>
         new(EarlierId, 3, AsRunEvent.Started, EntryKind.Episode, [episodeId], s_now, s_now, null, null, s_showA.Id);
 
-    private static HeldChoices Held(IReadOnlyList<HeldEpisode>? episodes = null, string[]? pairs = null, IReadOnlyList<BlockEpisodes>? day = null) =>
-        new(new HashSet<string>(), new HashSet<string>(pairs ?? []), episodes ?? [], day ?? []);
+    private static AsRunEntry StoryRecordOf(string storyId, AsRunEvent recorded) =>
+        new(EarlierId, 3, recorded, EntryKind.Story, [storyId], s_now, s_now, null, null);
+
+    private static HeldChoices Held(IReadOnlyList<HeldEpisode>? episodes = null, string[]? pairs = null, IReadOnlyList<BlockEpisodes>? day = null, string[]? stories = null) =>
+        new(new HashSet<string>(), new HashSet<string>(pairs ?? []), episodes ?? [], new HashSet<string>(stories ?? []), day ?? []);
 
     /// <summary>The entries of a piece as kind and id, a link with its text; empty for no piece.</summary>
     private static IEnumerable<string> Names(IReadOnlyList<RunningOrderEntry>? piece) =>
@@ -569,12 +779,23 @@ public sealed class FillChoiceTests : IDisposable
         }
     }
 
-    /// <summary>Adds an episode of 600 s that has aired, or one pair.</summary>
+    /// <summary>Adds a story that has not aired, with a link of 3 s.</summary>
+    private void AddStory(string id, double seconds = 240)
+    {
+        this._stories.Add(new(id, "おはなし " + id, "English title of " + id, "recording-" + id, seconds, "https://stories.example/" + id, "Credit line of " + id, "Public domain"));
+        this._recordings.Add("And now, English title of " + id + ", a story in Japanese.", new PhraseEntry("link-" + id, 3));
+    }
+
+    /// <summary>Adds an episode of 600 s that has aired, a story of 240 s or one pair.</summary>
     private void AddPiece(string kind)
     {
         if (kind == PairKind)
         {
             this.AddPairs(1);
+        }
+        else if (kind == StoryKind)
+        {
+            this.AddStory("one");
         }
         else
         {
@@ -603,12 +824,16 @@ public sealed class FillChoiceTests : IDisposable
                 this._checkedFiles.Add(sha256);
                 return Task.FromResult(!this._lostFiles.Contains(sha256));
             },
-            (text, _) => Task.FromResult(this._recordings.GetValueOrDefault(text)));
+            (text, _) =>
+            {
+                this._askedTexts.Add(text);
+                return Task.FromResult(this._recordings.GetValueOrDefault(text));
+            });
         return choice.ChooseAsync(
             new FillGap(BlockOf(blockId) with { Last = last }, timeLeft ?? s_longTime, leadInDue, late, identPlayed),
-            new FillMaterial(this._shows, this._airings, this._playedFeedIds, this._pairs, this._pairAirings),
+            new FillMaterial(this._shows, this._airings, this._playedFeedIds, this._stories, this._storyStarts, this._pairs, this._pairAirings),
             held ?? Held(),
-            own ?? new Choices([], [], [], 0),
+            own ?? new Choices([], [], [], [], 0),
             TestContext.Current.CancellationToken);
     }
 }

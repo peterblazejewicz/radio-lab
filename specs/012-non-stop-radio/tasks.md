@@ -344,21 +344,21 @@ SC-010 then counts 11 cases, and SC-007 (5) the pair clips.
 
 ### Tests first
 
-- [ ] T129 [P] [US5] SC-021 (1) in `Tests/Import/ClipFetchPolicyTests.cs`: a redirect that robots.txt disallows gets no request, on every hop, for pair clips and for stories (FR-045)
-- [ ] T130 [US5] `src/LabRadio.Pairs.Import/Fetch/ClipFetchPolicy.cs`: the check of each hop. T129 passes for pair clips (FR-045)
-- [ ] T131 [P] [US5] SC-021 (2), (3) and (4) in a new `Tests/Import/StoryImportTests.cs` against a fake host: a recording longer than 60 s is stored whole; two hosts, each with robots.txt and state of its own; the report names each story that was left out. The two new keys in `ImportSettingsTests.cs` (contracts/configuration.md) (FR-045, FR-050). The check of each hop holds for the requests of the stories too: `ClipFetchPolicy.cs` asks robots.txt by the kind of the request, so a new kind without it must fail a test
-- [ ] T132 [P] [US5] New `Tests/Stories/StoryStoreTests.cs`: a line with a missing field, a repeated id, a missing or damaged file. SC-010 (4), (12) and (13) in `Tests/Continuity/FillChoiceTests.cs`; SC-021 (5) and the announcement in `Tests/Playout/GapFillerTests.cs`; a story on page and display: title, credit, link, room speaker only; the clean-up keeps every story, SC-007 (5) (FR-020, FR-033, FR-034, FR-046)
+- [X] T129 [P] [US5] SC-021 (1) in `Tests/Import/ClipFetchPolicyTests.cs`: a redirect that robots.txt disallows gets no request, on every hop, for pair clips and for stories (FR-045)
+- [X] T130 [US5] `src/LabRadio.Pairs.Import/Fetch/ClipFetchPolicy.cs`: the check of each hop. T129 passes for pair clips (FR-045)
+- [X] T131 [P] [US5] SC-021 (2), (3) and (4) in a new `Tests/Import/StoryImportTests.cs` against a fake host: a recording longer than 60 s is stored whole; two hosts, each with robots.txt and state of its own; the report names each story that was left out. The two new keys in `ImportSettingsTests.cs` (contracts/configuration.md) (FR-045, FR-050). The check of each hop holds for the requests of the stories too: `ClipFetchPolicy.cs` asks robots.txt by the kind of the request, so a new kind without it must fail a test
+- [X] T132 [P] [US5] New `Tests/Stories/StoryStoreTests.cs`: a line with a missing field, a repeated id, a missing or damaged file. SC-010 (4), (12) and (13) in `Tests/Continuity/FillChoiceTests.cs`; SC-021 (5) and the announcement in `Tests/Playout/GapFillerTests.cs`; a story on page and display: title, credit, link, room speaker only; the clean-up keeps every story, SC-007 (5) (FR-020, FR-033, FR-034, FR-046)
 
 ### Implementation
 
-- [ ] T133 [US5] `src/LabRadio.Pairs.Import/`: the command `stories` in `Program.cs` and a new `StoryImport.cs`; the limit of `Audio/FfmpegLoudness.cs` as a parameter; hosts from the list in `Fetch/`; `Configuration/ImportSettings.cs`. T131 passes (FR-045)
-- [ ] T134 [US5] New `Contracts/StoryRecord.cs` and `Director/Stories/StoryStore.cs`: data-model.md "Story": `Story.id`, `Story.title`, `Story.title_en`, `Story.audio_key`, `Story.seconds`, `Story.source`, `Story.credit`, `Story.licence` (FR-045)
-- [ ] T135 [US5] Stories in `Director/Continuity/FillChoice.cs` and `StationPhrases.cs`, in `Director/Playout/`, `LanPage/PageRenderer.cs` and `Display/DisplayStateBuilder.cs`, in the dry run and in the clean-up, which never removes them. T132 passes (FR-013, FR-020, FR-046). In playout a story is content (kind, fit, folder of its audio); its gain is set where the entry is made (`Director/Workflow/RunningOrderExecutor.cs`)
+- [X] T133 [US5] `src/LabRadio.Pairs.Import/`: the command `stories` in `Program.cs` and a new `StoryImport.cs`; the limit of `Audio/FfmpegLoudness.cs` as a parameter; hosts from the list in `Fetch/`; `Configuration/ImportSettings.cs`. T131 passes (FR-045)
+- [X] T134 [US5] New `Contracts/StoryRecord.cs` and `Director/Stories/StoryStore.cs`: data-model.md "Story": `Story.id`, `Story.title`, `Story.title_en`, `Story.audio_key`, `Story.seconds`, `Story.source`, `Story.credit`, `Story.licence` (FR-045)
+- [X] T135 [US5] Stories in `Director/Continuity/FillChoice.cs` and `StationPhrases.cs`, in `Director/Playout/`, `LanPage/PageRenderer.cs` and `Display/DisplayStateBuilder.cs`, in the dry run and in the clean-up, which never removes them. T132 passes (FR-013, FR-020, FR-046). In playout a story is content (kind, fit, folder of its audio); its gain is set where the entry is made (`Director/Workflow/RunningOrderExecutor.cs`)
 - [ ] T136 [US5] quickstart.md §9, step 2, on the workstation, after T128 and T133: the story list and the import run, raw output in the state root. SC-021: every stored story has all fields, 0 exceptions (FR-045) Before the first request: the live terms page read in a browser, and the declared release of each of the two items (review of Phase 3)
-- [ ] T137 [US5] `Cards/recordings.json` with the stories and its skill test; the row of the stories in `THIRD-PARTY-NOTICES.md`; the two keys in `deploy/labradio.env.example`; 0 story files are tracked (FR-047, FR-051, FR-052)
-- [ ] T138 [US5] Delivery gate of User Story 5 with `scripts/verify.sh` (as T012)
-- [ ] T139 [US5] Review gate of User Story 5, findings in `specs/012-non-stop-radio/tasks.md` (as T013)
-- [ ] T140 [US5] Commit of User Story 5 with a complete `THIRD-PARTY-NOTICES.md` (as T014)
+- [X] T137 [US5] `Cards/recordings.json` with the stories and its skill test; the row of the stories in `THIRD-PARTY-NOTICES.md`; the two keys in `deploy/labradio.env.example`; 0 story files are tracked (FR-047, FR-051, FR-052)
+- [X] T138 [US5] Delivery gate of User Story 5 with `scripts/verify.sh` (as T012)
+- [X] T139 [US5] Review gate of User Story 5, findings in `specs/012-non-stop-radio/tasks.md` (as T013)
+- [X] T140 [US5] Commit of User Story 5 with a complete `THIRD-PARTY-NOTICES.md` (as T014)
 - [ ] T141 (stop) [US5] quickstart.md §9, steps 3 and 4, on the director board with the build of T140 and copies for the rollback, after T124. SC-021 (6); 0 requests to the host (FR-046)
 
 ---

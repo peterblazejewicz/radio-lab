@@ -10,6 +10,7 @@ using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
+using LabRadio.Director.Host.Stories;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Personas;
 using Microsoft.Extensions.Options;
@@ -28,12 +29,16 @@ internal sealed record FillGap(Block Block, TimeSpan TimeLeft, bool LeadInDue, b
 /// <param name="Shows">The configured shows with their episodes.</param>
 /// <param name="Airings">The airings of the as-run log.</param>
 /// <param name="PlayedFeedIds">The feeds of which any run, a development run included, has played an episode.</param>
+/// <param name="Stories">The recorded stories that may play, in the order of their list.</param>
+/// <param name="StoryStarts">The last start of each story in a scheduled block, by its id; one that never started is absent.</param>
 /// <param name="Pairs">The pairs that may play: within the level, with a valid clip.</param>
 /// <param name="PairAirings">The airing count per pair id in invariant decimal form.</param>
 internal sealed record FillMaterial(
     IReadOnlyList<ShowEpisodes> Shows,
     IReadOnlyList<EpisodeAiring> Airings,
     IReadOnlySet<string> PlayedFeedIds,
+    IReadOnlyList<StoryRecord> Stories,
+    IReadOnlyDictionary<string, DateTimeOffset> StoryStarts,
     IReadOnlyList<PairRecord> Pairs,
     IReadOnlyDictionary<string, int> PairAirings)
 {
@@ -41,11 +46,12 @@ internal sealed record FillMaterial(
     /// <param name="blockId">The id of the block that the fill is for.</param>
     /// <param name="feeds">The feed list, which gives the lasting shows.</param>
     /// <param name="episodes">The episode stores.</param>
+    /// <param name="stories">The list of the recorded stories.</param>
     /// <param name="pool">The pool of sentence pairs.</param>
     /// <param name="asRun">The index of the as-run log.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The material; a show whose store cannot be read has no episodes.</returns>
-    public static async Task<FillMaterial> ReadAsync(string blockId, FeedListSettings feeds, EpisodeStore episodes, PairPool pool, AsRunIndex asRun, CancellationToken cancellationToken)
+    public static async Task<FillMaterial> ReadAsync(string blockId, FeedListSettings feeds, EpisodeStore episodes, StoryStore stories, PairPool pool, AsRunIndex asRun, CancellationToken cancellationToken)
     {
         List<ShowEpisodes> shows = [];
         foreach (FeedDefinition show in feeds.Feeds.Where(f => f.Kind == ShowKind.Lasting))
@@ -58,6 +64,8 @@ internal sealed record FillMaterial(
             shows,
             asRun.EpisodeAirings(feeds.UnnamedEpisodeFeedId),
             asRun.PlayedFeedIds(feeds.UnnamedEpisodeFeedId),
+            stories.Read(),
+            asRun.StoryStarts().ToDictionary(s => s.Key, s => s.Value.Max(), StringComparer.Ordinal),
             pool.Read().Candidates,
             asRun.PairAirings(scheduledOnly: !ProgrammeIds.IsDevelopment(blockId)));
     }
@@ -65,10 +73,11 @@ internal sealed record FillMaterial(
 
 /// <summary>
 /// Chooses one piece of fill: recorded material that closes a gap of the broadcast. It is the first of these that fits: a stored episode of a
-/// lasting show that has played before, the one that aired longest ago first and one that has not aired only after all of those; then
-/// sentence pairs, as many as fit, those with the fewest airings first. While a block is late the pairs come first. A piece has its link
-/// when that has a recording. Before the ident has played a piece is an episode without its link or one Japanese clip. The choice reads no
-/// store, no log and no clock, and it changes nothing.
+/// lasting show that has played before, the one that aired longest ago first and one that has not aired only after all of those; then a
+/// recorded story, one that has not aired first and then the one that aired longest ago; then sentence pairs, as many as fit, those with
+/// the fewest airings first. While a block is late the pairs come first, then the short stories. A piece has its link when that has a
+/// recording. Before the ident has played a piece is an episode or a story without its link or one Japanese clip. The choice reads no store,
+/// no log and no clock, and it changes nothing.
 /// </summary>
 /// <param name="director">The director settings: the lead-in and the play margin.</param>
 /// <param name="programme">The programme settings: the gaps.</param>
@@ -82,13 +91,16 @@ internal sealed class FillChoice(
     Func<string, CancellationToken, Task<bool>> isIntact,
     Func<string, CancellationToken, Task<PhraseEntry?>> findRecording)
 {
-    /// <summary>Reports the pairs and the episodes of a piece that is taken, as work of the persona that supplies them.</summary>
+    /// <summary>The longest story that bridges a late block (policy value).</summary>
+    private static readonly TimeSpan s_maxBridge = TimeSpan.FromMinutes(5);
+
+    /// <summary>Reports the pairs, the episodes and the stories of a piece that is taken, as work of the persona that supplies them.</summary>
     /// <param name="piece">The entries of the piece.</param>
     /// <param name="reports">The reports of the work for the block.</param>
     public static void ReportSupply(IReadOnlyList<RunningOrderEntry> piece, NewsroomReports reports)
     {
         using PersonaWork recordings = reports.Begin(PersonaId.Recordings);
-        recordings.Add(piece.Count(e => e.Kind is EntryKind.PairJapanese or EntryKind.Episode));
+        recordings.Add(piece.Count(e => e.Kind is EntryKind.PairJapanese or EntryKind.Episode or EntryKind.Story));
         recordings.Done();
     }
 
@@ -107,8 +119,9 @@ internal sealed class FillChoice(
             : [];
 
         return gap.IsLate
-            ? await PairsAsync().ConfigureAwait(false) ?? await EpisodeAsync().ConfigureAwait(false)
-            : await EpisodeAsync().ConfigureAwait(false) ?? await PairsAsync().ConfigureAwait(false);
+            ? await PairsAsync().ConfigureAwait(false) ?? await StoryAsync(s_maxBridge).ConfigureAwait(false)
+                ?? await EpisodeAsync().ConfigureAwait(false) ?? await StoryAsync(TimeSpan.MaxValue).ConfigureAwait(false)
+            : await EpisodeAsync().ConfigureAwait(false) ?? await StoryAsync(TimeSpan.MaxValue).ConfigureAwait(false) ?? await PairsAsync().ConfigureAwait(false);
 
         async Task<IReadOnlyList<RunningOrderEntry>?> EpisodeAsync()
         {
@@ -155,6 +168,32 @@ internal sealed class FillChoice(
 
         DateTimeOffset? LastPlay(string feedId, string episodeId) =>
             material.Airings.FirstOrDefault(a => a.FeedId == feedId && a.EpisodeId == episodeId)?.LastPlayedAt;
+
+        async Task<IReadOnlyList<RunningOrderEntry>?> StoryAsync(TimeSpan longest)
+        {
+            // A story that never started sorts before every start; those keep the order of the list.
+            foreach (StoryRecord story in material.Stories
+                .Where(s => s.Seconds <= longest.TotalSeconds && MayStart(s.Id))
+                .OrderBy(s => material.StoryStarts.GetValueOrDefault(s.Id)))
+            {
+                SegmentEntry entry = new(EntryKind.Story, story.AudioKey, story.Seconds, story.Title, story.Credit, [story.Id], story.Source);
+
+                // First without the link, as for an episode.
+                if (Fitting([entry], showGainDb: 0) is not null
+                    && Fitting([.. await LinkAsync(RunningOrderExecutor.StoryLink(story.TitleEn)).ConfigureAwait(false), entry], showGainDb: 0) is { } piece)
+                {
+                    return piece;
+                }
+            }
+
+            return null;
+        }
+
+        // A block that holds a story can still start it, so its starts to come need no count.
+        bool MayStart(string storyId) =>
+            !held.Stories.Contains(storyId)
+            && !own.Stories.Contains(storyId)
+            && held.Day.Sum(b => b.Records.Count(r => r.Event == AsRunEvent.Started && r.Kind == EntryKind.Story && r.RefIds.Contains(storyId))) < EpisodeChoice.MaxStartsPerDay;
 
         async Task<IReadOnlyList<RunningOrderEntry>?> PairsAsync()
         {

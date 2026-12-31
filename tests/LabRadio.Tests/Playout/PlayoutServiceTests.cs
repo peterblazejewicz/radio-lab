@@ -1705,12 +1705,15 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
-    /// The ident has no recording: no synthetic voice airs, the sign-off neither. The episode airs without its link and the Japanese clips
-    /// of the pairs one at a time without theirs, then a clip of the pool, also without its link; everything else, and an episode that is
-    /// too long, gets its reason.
+    /// The ident has no recording: no synthetic voice airs, the sign-off neither. The episode or the story airs without its link and the
+    /// Japanese clips of the pairs one at a time without theirs, then a clip of the pool, also without its link; everything else, and a
+    /// recording that is too long, gets its reason.
     /// </summary>
-    [Fact]
-    public async Task ExecuteAsync_IdentHasNoRecording_AirsNoSyntheticVoiceAsync()
+    /// <param name="recording">The kind of the recordings of a unit of their own.</param>
+    [Theory]
+    [InlineData(EntryKind.Episode)]
+    [InlineData(EntryKind.Story)]
+    public async Task ExecuteAsync_IdentHasNoRecording_AirsNoSyntheticVoiceAsync(EntryKind recording)
     {
         // Arrange
         DateTimeOffset end = PlayoutRig.StartAt + TimeSpan.FromMinutes(10);
@@ -1731,8 +1734,8 @@ public sealed class PlayoutServiceTests
                 PlayoutRig.Entry(5, 1, EntryKind.PairJapanese, 2, 3),
                 PlayoutRig.Entry(6, 1, EntryKind.PairEnglish, 2, 0.5),
                 PlayoutRig.Entry(7, 2, EntryKind.Link, 4, 0.5),
-                PlayoutRig.Entry(8, 2, EntryKind.Episode, 60, 0.5),
-                PlayoutRig.Entry(9, 3, EntryKind.Episode, 1200, 0.5),
+                PlayoutRig.Entry(8, 2, recording, 60, 0.5),
+                PlayoutRig.Entry(9, 3, recording, 1200, 0.5),
                 PlayoutRig.Entry(10, 4, EntryKind.SignOff, 3, 0),
             ]));
 

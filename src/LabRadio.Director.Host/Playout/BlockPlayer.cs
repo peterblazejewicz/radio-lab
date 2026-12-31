@@ -319,7 +319,7 @@ internal sealed class BlockPlayer
     private void Publish(PlayoutState state) => Volatile.Write(ref this._state, state);
 
     /// <summary>Whether an entry is content, which plays at most once; every other kind is a continuity phrase, which plays again when it was cut.</summary>
-    private static bool IsContentKind(EntryKind kind) => kind is EntryKind.NewsItem or EntryKind.PairJapanese or EntryKind.PairEnglish or EntryKind.Episode;
+    private static bool IsContentKind(EntryKind kind) => kind is EntryKind.NewsItem or EntryKind.PairJapanese or EntryKind.PairEnglish or EntryKind.Episode or EntryKind.Story;
 
     /// <summary>Whether an <c>ended</c> record is that of content that a crash or a stop of the host cut.</summary>
     private static bool IsCut(AsRunEntry ended) =>
@@ -760,14 +760,14 @@ internal sealed class BlockPlayer
         }
 
         /// <summary>
-        /// Plays one recording of a human, a Japanese sentence or an episode, of the units that are there or as new fill. The phrases before it in
-        /// its unit and the English sentence after it are synthetic, so they do not air.
+        /// Plays one recording of a human, a Japanese sentence, an episode or a story, of the units that are there or as new fill. The phrases
+        /// before it in its unit and the English sentence after it are synthetic, so they do not air.
         /// </summary>
         private async Task<bool> PlayWithoutIdentAsync(AirUnit[] content, CancellationToken stoppingToken)
         {
             foreach (AirUnit unit in content)
             {
-                int human = Array.FindIndex(unit.Open, e => e.Kind is EntryKind.PairJapanese or EntryKind.Episode);
+                int human = Array.FindIndex(unit.Open, e => e.Kind is EntryKind.PairJapanese or EntryKind.Episode or EntryKind.Story);
                 if (human < 0 || !this.Fits([unit.Open[human]], this._contentEnd))
                 {
                     continue;
@@ -1015,7 +1015,12 @@ internal sealed class BlockPlayer
         /// <returns>Whether it played.</returns>
         private async Task<bool> PlayEntryAsync(RunningOrder order, RunningOrderEntry entry, CancellationToken stoppingToken)
         {
-            string path = entry.Kind == EntryKind.Episode ? player._paths.EpisodeFile(entry.AudioKey) : player._paths.AudioFile(entry.AudioKey);
+            string path = entry.Kind switch
+            {
+                EntryKind.Episode => player._paths.EpisodeFile(entry.AudioKey),
+                EntryKind.Story => player._paths.StoryFile(entry.AudioKey),
+                _ => player._paths.AudioFile(entry.AudioKey),
+            };
 
             // An entry that a stop comes before has no record, so that the next start does not take it for a cut one.
             stoppingToken.ThrowIfCancellationRequested();

@@ -14,6 +14,7 @@ using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Stories;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -65,7 +66,7 @@ public sealed class StateCleanupTests : IDisposable
     /// <summary>
     /// A station that ran for 40 days, after an earlier build: no checkpoints are left; the files of a block are there for 7 days after its
     /// end, and longer while it is unfinished; of the speech files only those are left that something needs or that were used in the last
-    /// 30 days; no file that is needed is missing; every pair clip, the story and the whole as-run log are there.
+    /// 30 days; no file that is needed is missing; every pair clip, every story and the whole as-run log are there.
     /// </summary>
     [Fact]
     public async Task ExecuteAsync_FortyDaysOfBlocks_LeavesWhatIsRecentOrNeededAsync()
@@ -91,7 +92,12 @@ public sealed class StateCleanupTests : IDisposable
         await this.WriteBlockAsync("2026-12-14.1", s_now - s_day, this.Speech("2026-12-14.1", s_now - s_day));
         await this.EndAsync("2026-12-14.1");
         string leadIn = this.Put("audio/lead-in-16800.wav", s_now.AddDays(-100));
-        string story = this.Put("stories/audio/" + Key("story") + ".wav", s_now.AddDays(-100));
+        string[] stories = [.. (await StoriesSeed.WriteAsync(this._stateRoot, 100, 200)).Select(s => this._paths.StoryFile(s.AudioKey)), this._paths.Stories];
+        foreach (string file in stories)
+        {
+            File.SetLastWriteTimeUtc(file, s_now.AddDays(-100).UtcDateTime);
+        }
+
         using StateCleanup cleanup = this.Create();
         await cleanup.StartAsync(TestContext.Current.CancellationToken);
 
@@ -130,7 +136,7 @@ public sealed class StateCleanupTests : IDisposable
         }
 
         Assert.True(File.Exists(leadIn));
-        Assert.True(File.Exists(story));
+        Assert.All(stories, file => Assert.True(File.Exists(file)));
         Assert.Equal(this._records, File.ReadLines(this._paths.AsRun).Count());
         Assert.Empty(this._logs.Messages);
     }
@@ -517,6 +523,7 @@ public sealed class StateCleanupTests : IDisposable
     [InlineData("ident")]
     [InlineData("sign-off")]
     [InlineData("link of a lasting show")]
+    [InlineData("announcement of a story")]
     [InlineData("pool")]
     [InlineData("pool, above the level")]
     [InlineData("pool, pair without English")]
@@ -550,6 +557,10 @@ public sealed class StateCleanupTests : IDisposable
                 break;
             case "link of a lasting show":
                 needed = await StateSeed.PhraseAsync(this._stateRoot, "And now, Title of show-a, from Publisher of show-a.");
+                break;
+            case "announcement of a story":
+                await StoriesSeed.WriteAsync(this._stateRoot, 100);
+                needed = await StateSeed.PhraseAsync(this._stateRoot, StoriesSeed.FirstLink);
                 break;
             default:
                 needed = pairs[neededBy == "pool" ? 0 : neededBy == "pool, above the level" ? 1 : 2].AudioKey;
@@ -845,6 +856,7 @@ public sealed class StateCleanupTests : IDisposable
             new LastGoodBulletinStore(this._paths, TestSettings.Director(configuration), NullLogger<LastGoodBulletinStore>.Instance),
             new PhraseIndex(this._paths, speech, NullLogger<PhraseIndex>.Instance),
             TestSettings.FeedList(configuration, this._time),
+            new StoryStore(this._paths, NullLogger<StoryStore>.Instance),
             new PairPool(this._paths, NullLogger<PairPool>.Instance),
             speech,
             new Timetable(TestSettings.Timetable(configuration), clock),

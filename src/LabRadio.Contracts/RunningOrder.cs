@@ -24,14 +24,14 @@ public sealed record RunningOrder(
 /// <param name="Index">Unique in the block; 0-based, from <see cref="RunningOrder.FillIndexBase"/> in a fill order.</param>
 /// <param name="Unit">0 ident; then the news units, the pairs unit and the podcast unit that are present, each in order; last: sign-off.</param>
 /// <param name="Kind">The entry kind.</param>
-/// <param name="AudioKey">64 lower-case hexadecimal characters; <c>audio/&lt;audio_key&gt;.wav</c> exists when written, or <c>episodes/&lt;audio_key&gt;.mp3</c> for an <c>episode</c> entry.</param>
+/// <param name="AudioKey">64 lower-case hexadecimal characters; <c>audio/&lt;audio_key&gt;.wav</c> exists when written, <c>episodes/&lt;audio_key&gt;.mp3</c> for an <c>episode</c> entry, or <c>stories/audio/&lt;audio_key&gt;.wav</c> for a <c>story</c> entry.</param>
 /// <param name="Seconds">The audio length; greater than 0.</param>
 /// <param name="GapAfter">The entry gap; 0 on the last entry.</param>
 /// <param name="GainDb">The speech gain; at most 0.</param>
 /// <param name="DisplayText">The spoken text.</param>
-/// <param name="Credit">The source name on news entries, the credit line on pair and episode entries; else null.</param>
-/// <param name="RefIds">The item id of a news item, the pair id of a pair entry or the episode id of an episode; empty otherwise.</param>
-/// <param name="PublisherLink">The link to the publisher on an <c>episode</c> entry; else null and absent on the wire.</param>
+/// <param name="Credit">The source name on news entries, the credit line on pair, episode and story entries; else null.</param>
+/// <param name="RefIds">The item id of a news item, the pair id of a pair entry, the episode id of an episode or the story id of a story; empty otherwise.</param>
+/// <param name="PublisherLink">The link to the publisher on an <c>episode</c> entry, to the source on a <c>story</c> entry; else null and absent on the wire.</param>
 /// <param name="FeedId">The feed id of the show on an <c>episode</c> entry; else null and absent on the wire.</param>
 /// <param name="Replay">True on an <c>episode</c> entry whose episode has aired before; else false and absent on the wire.</param>
 /// <param name="Fill">True on every entry of a fill piece; else false and absent on the wire.</param>

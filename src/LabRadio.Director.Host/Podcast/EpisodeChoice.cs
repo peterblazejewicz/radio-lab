@@ -50,7 +50,7 @@ internal sealed record BlockEpisodes(
 /// </summary>
 internal static class EpisodeChoice
 {
-    /// <summary>The most starts of an episode on one broadcast day, planned, repeated or as fill.</summary>
+    /// <summary>The most starts of an episode or a story on one broadcast day, planned, repeated or as fill.</summary>
     public const int MaxStartsPerDay = 2;
 
     /// <summary>The reason of a lasting show of which no run has played an episode.</summary>

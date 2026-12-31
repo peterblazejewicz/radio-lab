@@ -12,6 +12,7 @@ using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
+using LabRadio.Director.Host.Stories;
 using LabRadio.Shared.Personas;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
@@ -38,6 +39,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="summaries">The segment summary store.</param>
 /// <param name="bulletins">The last good bulletin store: the build time of a news fallback.</param>
 /// <param name="episodes">The episode stores, from which fill is chosen.</param>
+/// <param name="stories">The list of the recorded stories, from which fill is chosen.</param>
 /// <param name="pool">The pool of the sentence pairs, from which fill is chosen.</param>
 /// <param name="asRun">The as-run log, which tells what has aired.</param>
 /// <param name="director">The director settings: the segment limit of a phrase-index entry, the lead-in and the play margin.</param>
@@ -57,6 +59,7 @@ internal sealed class RunningOrderExecutor(
     SegmentSummaryStore summaries,
     LastGoodBulletinStore bulletins,
     EpisodeStore episodes,
+    StoryStore stories,
     PairPool pool,
     AsRunIndex asRun,
     IOptions<DirectorSettings> director,
@@ -86,8 +89,9 @@ internal sealed class RunningOrderExecutor(
     private static readonly string[] s_numberWords = ["one", "two", "three", "four", "five"];
 
     /// <summary>
-    /// The most texts that the fill looks for before it takes a piece: a link for each number of pairs, and the English of as many pairs. At
-    /// the end of a block the English of no pair may fit; without a limit the choice would go through the whole pool.
+    /// The most texts that the fill looks for before it takes a piece, sized for a link for each number of pairs and the English of as
+    /// many pairs; the links of stories count too. At the end of a block the English of no pair may fit; without a limit the choice would
+    /// go through the whole pool.
     /// </summary>
     private const int MaxTextsPerPiece = 2 * PairSelection.MaxPairs;
 
@@ -152,7 +156,7 @@ internal sealed class RunningOrderExecutor(
             // An ident is made only when something can follow it.
             FillMaterial? material = await this.ReadMaterialAsync(window.Block, linked.Token).ConfigureAwait(false);
             if (news.Status == SegmentStatus.Omitted && pairs.Status == SegmentStatus.Omitted && podcast.Status == SegmentStatus.Omitted
-                && (material is null || (material.Pairs.Count == 0 && material.Shows.All(s => s.Episodes is not { Count: > 0 }))))
+                && (material is null || (material.Pairs.Count == 0 && material.Stories.Count == 0 && material.Shows.All(s => s.Episodes is not { Count: > 0 }))))
             {
                 continuity.Done();
                 return ProgrammeOutcome.Skipped(window.ProgrammeId, AsRunReason.ContentOmitted);
@@ -297,6 +301,9 @@ internal sealed class RunningOrderExecutor(
     /// <summary>The wording of the podcast link.</summary>
     internal static string PodcastLink(string showTitle, string publisher) => $"And now, {showTitle}, from {publisher}.";
 
+    /// <summary>The wording of the announcement of a story, with its English title.</summary>
+    internal static string StoryLink(string titleEn) => $"And now, {titleEn}, a story in Japanese.";
+
     /// <summary>The unit's entries with the link first; a link neither rendered nor in the phrase index is left out.</summary>
     private async Task<IReadOnlyList<SegmentEntry>> WithLinkAsync(string text, IReadOnlyList<SegmentEntry> entries, bool speechReady, NewsroomReports reports, CancellationToken cancellationToken)
     {
@@ -357,7 +364,7 @@ internal sealed class RunningOrderExecutor(
     {
         try
         {
-            return await FillMaterial.ReadAsync(block.Id, this._feeds, episodes, pool, asRun, cancellationToken).ConfigureAwait(false);
+            return await FillMaterial.ReadAsync(block.Id, this._feeds, episodes, stories, pool, asRun, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -492,11 +499,12 @@ internal sealed class RunningOrderExecutor(
         }
     }
 
-    /// <summary>What a block holds with the pairs and the episodes that some entries name, in the place of those that it held.</summary>
+    /// <summary>What a block holds with the pairs, the episodes and the stories that some entries name, in the place of those that it held.</summary>
     internal static Choices NamedBy(Choices own, IReadOnlyList<RunningOrderEntry> entries) => own with
     {
         Pairs = [.. entries.Where(e => e.Kind == EntryKind.PairJapanese).SelectMany(e => e.RefIds)],
         Episodes = [.. entries.Where(e => e.Kind == EntryKind.Episode).SelectMany(e => e.RefIds, (e, episodeId) => new ChosenEpisode(e.FeedId!, episodeId))],
+        Stories = [.. entries.Where(e => e.Kind == EntryKind.Story).SelectMany(e => e.RefIds)],
     };
 
     /// <summary>The planned entries without the sign-off. The last one has a gap too, because fill or the sign-off can follow it.</summary>

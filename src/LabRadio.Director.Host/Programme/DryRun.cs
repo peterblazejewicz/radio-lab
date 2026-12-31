@@ -11,6 +11,7 @@ using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Stories;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Shared.Hosting;
@@ -81,6 +82,9 @@ internal sealed class DryRun(
     /// <summary>The airings of each pair, likewise.</summary>
     private readonly Dictionary<string, int> _pairAirings = new(StringComparer.Ordinal);
 
+    /// <summary>The last start of each story, likewise.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _storyStarts = new(StringComparer.Ordinal);
+
     /// <summary>The blocks of the report so far.</summary>
     private readonly List<WalkedBlock> _walked = [];
 
@@ -138,9 +142,9 @@ internal sealed class DryRun(
         }
     }
 
-    /// <summary>The episodes and the pairs of some units.</summary>
+    /// <summary>The episodes, the pairs and the stories of some units.</summary>
     private static Choices NamedBy(IEnumerable<WalkedUnit> units) =>
-        RunningOrderExecutor.NamedBy(new Choices([], [], [], Downloads: 0), [.. units.SelectMany(u => u.Entries)]);
+        RunningOrderExecutor.NamedBy(new Choices([], [], [], [], Downloads: 0), [.. units.SelectMany(u => u.Entries)]);
 
     private static double? MedianOf(IEnumerable<double> values)
     {
@@ -203,6 +207,11 @@ internal sealed class DryRun(
             this._pairAirings.Add(pair, count);
         }
 
+        foreach ((string story, IReadOnlyList<DateTimeOffset> starts) in asRun.StoryStarts())
+        {
+            this._storyStarts.Add(story, starts.Max());
+        }
+
         double stockSeconds = this._shows.Sum(s => StockEpisodes.Of(s.Show, s.Episodes!, this._airings, this._files.Contains).Sum(e => e.Seconds!.Value));
 
         // What a block of now holds has aired before the first block of the report.
@@ -216,9 +225,14 @@ internal sealed class DryRun(
             this.AddAiring(episode.Episode, now);
         }
 
+        foreach (string story in held.Stories)
+        {
+            this._storyStarts[story] = now;
+        }
+
         DateOnly first = this.FirstPreparation(clock, today) > now ? today : today.AddDays(1);
         DateOnly last = first.AddDays(Days - 1);
-        FillMaterial material = new(this._shows, this._airings, asRun.PlayedFeedIds(unnamedFeedId: null), pool.Candidates, this._pairAirings);
+        FillMaterial material = new(this._shows, this._airings, asRun.PlayedFeedIds(unnamedFeedId: null), new StoryStore(paths, NullLogger<StoryStore>.Instance).Read(), this._storyStarts, pool.Candidates, this._pairAirings);
         for (DateOnly day = first; day <= last; day = day.AddDays(1))
         {
             IReadOnlyList<Block> blocks = timetable.BlocksOf(day);
@@ -289,10 +303,12 @@ internal sealed class DryRun(
 
         // A block holds what it has taken until it ends. No other block takes that, so its airings can be known before it ends.
         WalkedBlock[] holders = [.. this._walked.Where(w => w.Block.End > now)];
+        Choices taken = NamedBy(holders.SelectMany(w => w.Units));
         HeldChoices held = new(
             new HashSet<string>(),
-            NamedBy(holders.SelectMany(w => w.Units)).Pairs.ToHashSet(StringComparer.Ordinal),
+            taken.Pairs.ToHashSet(StringComparer.Ordinal),
             [.. holders.SelectMany(w => NamedBy(w.Units).Episodes, (w, episode) => new HeldEpisode(w.Block.Id, episode))],
+            taken.Stories.ToHashSet(StringComparer.Ordinal),
             [.. blocks.Select(b => this.EpisodesOf(b, now))]);
 
         List<WalkedUnit> units = [];
@@ -370,6 +386,11 @@ internal sealed class DryRun(
             {
                 this.AddAiring(episode, unit.EndAt);
             }
+
+            foreach (string story in NamedBy([unit]).Stories)
+            {
+                this._storyStarts[story] = unit.StartAt;
+            }
         }
 
         foreach (string pair in NamedBy(units).Pairs)
@@ -386,7 +407,7 @@ internal sealed class DryRun(
         this._airings.Add(airing with { LastPlayedAt = at });
     }
 
-    /// <summary>What a block of the day does with its episodes at a moment, as the as-run log and the running orders would tell it.</summary>
+    /// <summary>What a block of the day does with its episodes and stories at a moment, as the as-run log and the running orders would tell it.</summary>
     private BlockEpisodes EpisodesOf(Block block, DateTimeOffset now)
     {
         IReadOnlyList<WalkedUnit> units = this._walked.Find(w => w.Block.Id == block.Id)?.Units ?? [];

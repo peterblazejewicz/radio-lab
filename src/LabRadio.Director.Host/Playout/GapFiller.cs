@@ -9,6 +9,7 @@ using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
+using LabRadio.Director.Host.Stories;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Personas;
 using Microsoft.Extensions.Options;
@@ -23,6 +24,7 @@ namespace LabRadio.Director.Host.Playout;
 /// <param name="orders">The store of the fill orders.</param>
 /// <param name="reservations">What the blocks hold.</param>
 /// <param name="episodes">The episode stores.</param>
+/// <param name="stories">The list of the recorded stories.</param>
 /// <param name="pool">The pool of sentence pairs.</param>
 /// <param name="asRun">The index of the as-run log.</param>
 /// <param name="phrases">The fixed phrases of the station.</param>
@@ -35,6 +37,7 @@ internal sealed class GapFiller(
     RunningOrderStore orders,
     Reservations reservations,
     EpisodeStore episodes,
+    StoryStore stories,
     PairPool pool,
     AsRunIndex asRun,
     StationPhrases phrases,
@@ -64,7 +67,7 @@ internal sealed class GapFiller(
     public async Task<RunningOrder?> FillAsync(FillGap gap, RunningOrderEntry? ident, CancellationToken cancellationToken)
     {
         NewsroomReports reports = newsroom.For(gap.Block.Id);
-        FillMaterial material = await FillMaterial.ReadAsync(gap.Block.Id, feeds.Value, episodes, pool, asRun, cancellationToken).ConfigureAwait(false);
+        FillMaterial material = await FillMaterial.ReadAsync(gap.Block.Id, feeds.Value, episodes, stories, pool, asRun, cancellationToken).ConfigureAwait(false);
 
         // An episode file is read whole for its check, and other blocks can claim meanwhile, so the choice is then made again.
         Dictionary<string, bool> files = new(StringComparer.Ordinal);
@@ -114,7 +117,7 @@ internal sealed class GapFiller(
 
         async Task<RunningOrder?> AddAsync(HeldChoices held)
         {
-            IReadOnlyList<RunningOrderEntry>? piece = await choice.ChooseAsync(gap, material, held, new Choices([], [], [], Downloads: 0), cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<RunningOrderEntry>? piece = await choice.ChooseAsync(gap, material, held, new Choices([], [], [], [], Downloads: 0), cancellationToken).ConfigureAwait(false);
             if (piece is null || toCheck is not null)
             {
                 return null;

@@ -10,6 +10,7 @@ using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Stories;
 using LabRadio.Shared.Storage;
 using Microsoft.Extensions.Options;
 
@@ -18,14 +19,15 @@ namespace LabRadio.Director.Host.Programme;
 /// <summary>
 /// Removes old files from the state root at the start and at the end of the on-air hours of each day: the checkpoints of a block once it
 /// ended, its other files 7 days later, a speech file that was not used for 30 days and that nothing needs, and the mute state of an earlier
-/// build. A file with any other name stays, and so do the pair clips and the as-run log. A failure is logged, and the next clean-up tries
-/// again.
+/// build. A file with any other name stays, and so do the pair clips, the stories and the as-run log. A failure is logged, and the next
+/// clean-up tries again.
 /// </summary>
 /// <param name="paths">The state-root paths.</param>
 /// <param name="index">The as-run index, which says whether a block has ended.</param>
 /// <param name="bulletins">The last good bulletin.</param>
 /// <param name="phrases">The phrase index.</param>
 /// <param name="feeds">The feed list, which gives the fixed phrases.</param>
+/// <param name="stories">The list of the recorded stories, whose links are fixed phrases too.</param>
 /// <param name="pool">The pair pool.</param>
 /// <param name="speech">The speech files.</param>
 /// <param name="timetable">The timetable, for the end of a block without a running order.</param>
@@ -38,6 +40,7 @@ internal sealed class StateCleanup(
     LastGoodBulletinStore bulletins,
     PhraseIndex phrases,
     IOptions<FeedListSettings> feeds,
+    StoryStore stories,
     PairPool pool,
     SpeechFiles speech,
     Timetable timetable,
@@ -225,7 +228,7 @@ internal sealed class StateCleanup(
         {
             HashSet<string> needed = pool.ClipKeys();
             file = paths.PhraseIndex;
-            needed.UnionWith(await phrases.AudioIdsOfAsync(StationPhrases.TextsOf(feeds.Value.Feeds), cancellationToken).ConfigureAwait(false));
+            needed.UnionWith(await phrases.AudioIdsOfAsync(StationPhrases.TextsOf(feeds.Value.Feeds, stories.Read()), cancellationToken).ConfigureAwait(false));
             file = paths.LastGoodBulletin;
             LastGoodBulletin? bulletin = await bulletins.ReadAsync(cancellationToken).ConfigureAwait(false);
             needed.UnionWith(bulletin?.Entries.Select(e => e.AudioKey) ?? []);

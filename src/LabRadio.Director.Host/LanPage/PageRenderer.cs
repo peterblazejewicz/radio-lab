@@ -212,7 +212,7 @@ internal static class PageRenderer
                         Pair(html, entry.RefIds[0], unit, poolEnglish, playlist);
                     }
                 }
-                else if (entry.Kind == EntryKind.Episode)
+                else if (entry.Kind is EntryKind.Episode or EntryKind.Story)
                 {
                     html.Append("<p data-room-speaker-only=\"\">On the room speaker only: ").Append(entry.Replay ? RunningOrderExecutor.RepeatMark : string.Empty).Append(Encode(entry.DisplayText)).Append('.');
                     if (entry.Credit is not null)
@@ -248,13 +248,13 @@ internal static class PageRenderer
     }
 
     /// <summary>
-    /// The entries whose audio the page offers: every entry of every unit, a unit's link included, by unit in index order; the podcast
-    /// unit and its link are left out. The audio route serves the keys of these entries only.
+    /// The entries whose audio the page offers: every entry of every unit, a unit's link included, by unit in index order; the podcast and
+    /// story units and their links are left out. The audio route serves the keys of these entries only.
     /// </summary>
     /// <param name="order">The running order.</param>
     /// <returns>The entries.</returns>
     public static IEnumerable<RunningOrderEntry> Playlist(RunningOrder order) =>
-        RunningOrderUnits.Of(order).Where(u => KindOf(u) != UnitKind.Podcast).SelectMany(u => u);
+        RunningOrderUnits.Of(order).Where(u => KindOf(u) is not (UnitKind.Podcast or UnitKind.Story)).SelectMany(u => u);
 
     /// <summary>
     /// One pair: its Japanese sentence, its English sentence from the running order or else from the pool, and its credit line; a pair
@@ -290,7 +290,7 @@ internal static class PageRenderer
         html.Append("</div>");
     }
 
-    /// <summary>The credits footer: the news source names, the podcast credit, the Tatoeba lines and the voice credit.</summary>
+    /// <summary>The credits footer: the news source names, the podcast and story credits, the Tatoeba lines and the voice credit.</summary>
     private static void Credits(StringBuilder html, RunningOrder order)
     {
         html.Append("<footer data-credits=\"\">");
@@ -302,6 +302,11 @@ internal static class PageRenderer
         foreach (string podcast in order.Entries.Where(e => e.Kind == EntryKind.Episode && e.Credit is not null).Select(e => e.Credit!).Distinct(StringComparer.Ordinal))
         {
             html.Append("<p>Podcast: ").Append(Encode(podcast)).Append("</p>");
+        }
+
+        foreach (string story in order.Entries.Where(e => e.Kind == EntryKind.Story && e.Credit is not null).Select(e => e.Credit!).Distinct(StringComparer.Ordinal))
+        {
+            html.Append("<p>Story: ").Append(Encode(story)).Append("</p>");
         }
 
         foreach (string pair in order.Entries.Where(e => RunningOrderUnits.IsPair(e.Kind) && e.Credit is not null).Select(e => e.Credit!).Distinct(StringComparer.Ordinal))

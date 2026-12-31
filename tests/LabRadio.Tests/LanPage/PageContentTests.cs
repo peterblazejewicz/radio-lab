@@ -1,8 +1,10 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Net;
 using System.Xml.Linq;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.LanPage;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.LanPage;
@@ -122,6 +124,88 @@ public sealed class PageContentTests
         XElement link = Assert.Single(podcast.Elements("a"));
         Assert.Equal(LanPageRig.PublisherLink, link.Attribute("href")!.Value);
         Assert.Equal("noreferrer", link.Attribute("rel")!.Value);
+    }
+
+    /// <summary>
+    /// A story stays on the room speaker as an episode does: the page has its title, its credit and the link to its source, and offers no
+    /// audio of it nor of its announcement.
+    /// </summary>
+    [Fact]
+    public async Task Page_Story_IsMarkedRoomSpeakerOnlyWithItsCreditAndLinkAsync()
+    {
+        // Arrange
+        RunningOrder order = LanPageRig.Programme();
+        order = order with
+        {
+            Entries = [.. order.Entries.Select(e => e.Kind == EntryKind.Episode
+                ? e with { Kind = EntryKind.Story, DisplayText = "ちいさなはなし", Credit = "Credit line of the story", RefIds = ["story-1"], PublisherLink = "https://stories.example/1" }
+                : e)],
+        };
+        using DirectorTestHost host = await LanPageRig.StartAsync();
+        await LanPageRig.WriteAsync(host, order);
+
+        // Act
+        XDocument page = await LanPageRig.PageAsync(host);
+
+        // Assert
+        XElement story = Assert.Single(LanPageRig.With(page, "data-room-speaker-only"));
+        Assert.Equal("On the room speaker only: ちいさなはなし. Credit line of the story. https://stories.example/1", story.Value);
+        Assert.Equal("https://stories.example/1", Assert.Single(story.Elements("a")).Attribute("href")!.Value);
+        Assert.Equal("story", story.Parent!.Attribute("data-kind")!.Value);
+        Assert.Empty(story.Parent!.Descendants("audio"));
+        Assert.DoesNotContain(PageRenderer.Playlist(order), e => e.Unit == 3);
+    }
+
+    /// <summary>
+    /// A story on air, of the planned fill in the running order or of the run-time fill, has its title, its credit and its link, and its
+    /// credit stands at the foot of the page. No audio of it nor of its announcement is offered or served, though a file of each key is in
+    /// the audio folder.
+    /// </summary>
+    /// <param name="isRunTime">Whether the story is in the fill order of the block and not in its running order.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Page_StoryOnAir_HasItsCreditAtTheFootAndNoAudioAsync(bool isRunTime)
+    {
+        // Arrange
+        string linkKey = new('e', 64);
+        string storyKey = new('f', 64);
+        RunningOrderEntry link = new(9, 3, EntryKind.Link, linkKey, 3, 0.5, 0, "And now, a story in Japanese.", null, [], Fill: true);
+        RunningOrderEntry story = new(10, 3, EntryKind.Story, storyKey, 240, 0.5, 0, "ちいさなはなし", "Credit line of the story", ["story-1"], "https://stories.example/1", Fill: true);
+        RunningOrder order = LanPageRig.Programme();
+        if (!isRunTime)
+        {
+            order = order with { Entries = [.. order.Entries.Select(e => e.Index == link.Index ? link : e.Index == story.Index ? story : e)] };
+        }
+
+        using DirectorTestHost host = await LanPageRig.StartAsync(
+            new TrackingTimeProvider(PlayoutRig.StartAt + TimeSpan.FromMinutes(30)),
+            values => PlayoutRig.SetBlocks(values, "22:00", "07:00", "08:00"));
+        await LanPageRig.WriteAsync(host, order);
+        if (isRunTime)
+        {
+            await LanPageRig.AddFillAsync(host, LanPageRig.ProgrammeId, [link, story]);
+        }
+
+        // A second story of the same collection: its credit is the same line.
+        await LanPageRig.AddFillAsync(host, LanPageRig.ProgrammeId, [story with { AudioKey = new('0', 64), DisplayText = "べつのはなし", RefIds = ["story-2"] }]);
+
+        LanPageRig.Wav(host.StateRoot, linkKey);
+        LanPageRig.Wav(host.StateRoot, storyKey);
+        string cookie = await LanPageRig.CookieAsync(host);
+
+        // Act
+        XDocument page = await LanPageRig.PageAsync(host);
+        using HttpResponseMessage linkAudio = await LanPageRig.SendAsync(host, LanPageRoutes.AudioRoute + "/" + linkKey, cookie);
+        using HttpResponseMessage storyAudio = await LanPageRig.SendAsync(host, LanPageRoutes.AudioRoute + "/" + storyKey, cookie);
+
+        // Assert
+        XElement shown = Assert.Single(LanPageRig.With(page, "data-room-speaker-only"), e => e.Value.Contains("ちいさなはなし", StringComparison.Ordinal));
+        Assert.Equal("On the room speaker only: ちいさなはなし. Credit line of the story. https://stories.example/1", shown.Value);
+        Assert.Single(Assert.Single(LanPageRig.With(page, "data-credits")).Elements("p"), p => p.Value == "Story: Credit line of the story");
+        Assert.Empty(shown.Parent!.Descendants("audio"));
+        Assert.Equal(HttpStatusCode.NotFound, linkAudio.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, storyAudio.StatusCode);
     }
 
     /// <summary>The text of an episode that aired before starts with the word that marks a repeat; the text of any other one does not.</summary>

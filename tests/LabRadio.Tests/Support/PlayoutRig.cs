@@ -13,6 +13,7 @@ using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Stories;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Personas;
 using LabRadio.Shared.Processes;
@@ -76,12 +77,15 @@ internal sealed class PlayoutRig : IDisposable
         this._episodes = TestSettings.CreateEpisodeStore(stateRoot, this._loggers.CreateLogger<EpisodeStore>());
         this._phrases = new PhraseIndex(this.Paths, TestSettings.CreateSpeechFiles(stateRoot, time), this._loggers.CreateLogger<PhraseIndex>());
 
+        StoryStore stories = new(this.Paths, this._loggers.CreateLogger<StoryStore>());
+
         // No service: a call of the speech host fails the test.
-        this._stationPhrases = new StationPhrases(this._phrases, newsroom, new ServiceCollection().BuildServiceProvider(), feeds, Options.Create(director), time, this._loggers.CreateLogger<StationPhrases>());
+        this._stationPhrases = new StationPhrases(this._phrases, newsroom, new ServiceCollection().BuildServiceProvider(), feeds, stories, Options.Create(director), time, this._loggers.CreateLogger<StationPhrases>());
         this.Filler = new GapFiller(
             orders,
             this.Reservations,
             this._episodes,
+            stories,
             new PairPool(this.Paths, this._loggers.CreateLogger<PairPool>()),
             this.Index,
             this._stationPhrases,

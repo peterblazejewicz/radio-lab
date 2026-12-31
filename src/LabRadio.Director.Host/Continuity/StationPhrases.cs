@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Threading.Channels;
+using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
+using LabRadio.Director.Host.Stories;
 using LabRadio.Director.Host.Workflow;
 using Microsoft.Extensions.Options;
 
@@ -23,6 +25,7 @@ namespace LabRadio.Director.Host.Continuity;
 /// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
 /// <param name="services">The services: the speech client and the downloader are built for each phrase.</param>
 /// <param name="feeds">The feed list, which gives the shows and the sources.</param>
+/// <param name="stories">The list of the recorded stories.</param>
 /// <param name="director">The director settings: the segment limit of a recording.</param>
 /// <param name="time">The clock of the wait after a failure.</param>
 /// <param name="logger">The logger.</param>
@@ -31,6 +34,7 @@ internal sealed class StationPhrases(
     NewsroomStatus newsroom,
     IServiceProvider services,
     IOptions<FeedListSettings> feeds,
+    StoryStore stories,
     IOptions<DirectorSettings> director,
     TimeProvider time,
     ILogger<StationPhrases> logger) : BackgroundService
@@ -42,15 +46,17 @@ internal sealed class StationPhrases(
     private readonly Channel<bool> _missing = Channel.CreateBounded<bool>(1);
 
     /// <summary>
-    /// Lists the texts: ident, sign-off, the link of each lasting show, the link of each number of pairs, and the attributions of each
-    /// source. A dated show airs only as planned, with a link that its preparation makes, so it has none here.
+    /// Lists the texts: ident, sign-off, the link of each lasting show and of each story, the link of each number of pairs, and the
+    /// attributions of each source. A dated show airs only as planned, with a link that its preparation makes, so it has none here.
     /// </summary>
     /// <param name="feeds">The configured feeds.</param>
+    /// <param name="stories">The recorded stories.</param>
     /// <returns>The texts, in the order in which they are first made.</returns>
-    public static IReadOnlyList<string> TextsOf(IReadOnlyList<FeedDefinition> feeds) =>
+    public static IReadOnlyList<string> TextsOf(IReadOnlyList<FeedDefinition> feeds, IReadOnlyList<StoryRecord> stories) =>
     [
         .. new[] { RunningOrderExecutor.Ident, RunningOrderExecutor.SignOff }
             .Concat(feeds.Where(f => f.Kind == ShowKind.Lasting).Select(f => RunningOrderExecutor.PodcastLink(f.ShowTitle!, f.Publisher!)))
+            .Concat(stories.Select(s => RunningOrderExecutor.StoryLink(s.TitleEn)))
             .Concat(Enumerable.Range(1, PairSelection.MaxPairs).Select(RunningOrderExecutor.PairsLink))
             .Concat(feeds.Where(f => f.Role == FeedRole.News).Select(f => DateLine.Attribution(f.SourceName)))
             .Concat(feeds.Where(f => f.Role == FeedRole.NewsJapanese).Select(f => DateLine.JapaneseAttribution(f.SourceName))),
@@ -88,7 +94,7 @@ internal sealed class StationPhrases(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // The text that was looked at last is at the end.
-        Queue<string> texts = new(TextsOf(feeds.Value.Feeds));
+        Queue<string> texts = new(TextsOf(feeds.Value.Feeds, stories.Read()));
         bool failing = false;
         try
         {
@@ -100,6 +106,9 @@ internal sealed class StationPhrases(
                     if (await this.NextMissingAsync(texts, stoppingToken).ConfigureAwait(false) is not { } text)
                     {
                         await this._missing.Reader.ReadAsync(stoppingToken).ConfigureAwait(false);
+
+                        // Every text had a recording, so none waits for its turn. The list of the stories can have changed.
+                        texts = new(TextsOf(feeds.Value.Feeds, stories.Read()));
                     }
                     else if (!await this.MakeAsync(text, stoppingToken).ConfigureAwait(false))
                     {

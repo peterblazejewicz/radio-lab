@@ -197,7 +197,7 @@ internal sealed class SimulatedBroadcast : IDisposable
     private async Task SettleAtStartAsync()
     {
         StationPhrases phrases = this.Host.Services.GetRequiredService<StationPhrases>();
-        foreach (string text in StationPhrases.TextsOf(this.Host.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds))
+        foreach (string text in StationPhrases.TextsOf(this.Host.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds, []))
         {
             await Eventually.HoldsAsync(async () => await phrases.FindAsync(text, TestContext.Current.CancellationToken).ConfigureAwait(false) is not null).ConfigureAwait(false);
         }

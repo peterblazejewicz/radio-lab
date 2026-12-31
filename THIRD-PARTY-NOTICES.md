@@ -78,6 +78,7 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | Source | Licence or terms | Credit line |
 |---|---|---|
 | Tatoeba sentences and audio | CC BY 2.0 FR or CC0 (sentences); CC BY 4.0 or CC BY-NC 4.0 per recording (audio) | "Tatoeba", the contributor, the audio licence, the sentence-text licence and the public sentence URL; the audio is marked as loudness-normalised |
+| LibriVox recordings of Japanese stories (`https://librivox.org`; the Internet Archive hosts the audio) | public domain recordings of texts whose author died in 1943 (terms read 2026-12-31; `docs/research/lab-radio-research.md` §8.4); imported once on the workstation, never committed | title, collection credit and link; played on the room speaker only; the audio is loudness-normalised |
 | The Mainichi, English feed (`https://mainichi.jp/rss/etc/english_latest.rss`) | personal or non-commercial use; no AI clause that applies (read by hand 2026-12-13; `docs/research/lab-radio-research.md` §8.1 and §13) | source name and link; items are restated, never reproduced |
 | The Mainichi, Japanese feed (`https://mainichi.jp/rss/etc/mainichi-flash.rss`) | personal or non-commercial use; no change that alters the sense of the article; the terms of the digital service allow private use (read by hand 2026-12-28; `docs/research/lab-radio-research.md` §8.1) | "From Japanese headlines of The Mainichi, translated by a language model." and link; only titles are read, and they are translated, never reproduced |
 | nippon.com English feed (`https://www.nippon.com/list/feed/rss_en`) | reproduction needs approval except as the law allows; restatement is not reproduction; no AI clause | source name and link; items are restated, never reproduced |
@@ -96,7 +97,7 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | Tool | Licence | Use |
 |---|---|---|
 | llama.cpp (`llama-server`) | MIT | serves the writer model on the GPU board; a public build with the Hexagon backend, fetched at deploy time, serves the first translation model on the director board (its release and hash are recorded outside the repository); separate processes, not linked |
-| FFmpeg | LGPL-2.1+ or GPL (by build) | Tatoeba loudness normalisation and the podcast loudness measure, both on the workstation; a separate process; nothing ships |
+| FFmpeg | LGPL-2.1+ or GPL (by build) | loudness normalisation of the Tatoeba clips and the stories and the podcast loudness measure, all on the workstation; a separate process; nothing ships |
 | PipeWire `pw-play` | MIT | playback child process on the director board; not shipped |
 | libsndfile (`libsndfile.so.1`) | LGPL-2.1+ | decodes the podcast episode to count its frames (its length); loaded at run time from the system by the director through P/Invoke; not linked at build time, not shipped |
 | Mesa (`libEGL.so.1`, `libgbm.so.1`) | MIT; some components have their own licences (`docs/license.rst` upstream) | draws for the display program; loaded at run time from the system; not shipped |

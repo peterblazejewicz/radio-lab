@@ -4,6 +4,7 @@
 using System.Net;
 using LabRadio.Pairs.Import.Audio;
 using LabRadio.Pairs.Import.Configuration;
+using LabRadio.Pairs.Import.Fetch;
 using LabRadio.Shared.Hosting;
 using LabRadio.Shared.Processes;
 using Microsoft.Extensions.Configuration;
@@ -12,10 +13,13 @@ using Microsoft.Extensions.Logging;
 
 namespace LabRadio.Pairs.Import;
 
-/// <summary>The composition root of the import: the services, the settings check and the exit codes. No telemetry is exported.</summary>
+/// <summary>The composition root of the import of the pairs and of that of the stories: the services, the settings check and the exit codes. No telemetry is exported.</summary>
 internal static class ImportApp
 {
-    /// <summary>The name of the clip client.</summary>
+    /// <summary>The argument of the program that chooses the import of the stories.</summary>
+    public const string StoriesArgument = "stories";
+
+    /// <summary>The name of the client of both imports.</summary>
     public const string HttpClientName = "labradio.clips";
 
     /// <summary>The exit code of a run that ended; failed clips are logged and tried by the next run.</summary>
@@ -33,13 +37,38 @@ internal static class ImportApp
     /// <summary>The exit code of an interrupted run (Ctrl+C).</summary>
     public const int Interrupted = 130;
 
-    /// <summary>Runs the import once.</summary>
+    /// <summary>The seconds after which a clip is cut; a story is never cut.</summary>
+    private const int ClipSeconds = 60;
+
+    /// <summary>The exit code of a run that ended.</summary>
+    /// <param name="stopReason">The reason a host got no further request, or null.</param>
+    /// <returns>The exit code.</returns>
+    public static int ExitCodeOf(string? stopReason) => stopReason switch
+    {
+        null => Success,
+        ClipFetchPolicy.RobotsUnreachable => RobotsUnreachable,
+        _ => SourceStopped,
+    };
+
+    /// <summary>Runs the import of the pairs once.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <param name="configure">Adds or replaces services after the production ones.</param>
     /// <param name="console">The console of the progress lines.</param>
     /// <param name="cancellationToken">The token of Ctrl+C.</param>
     /// <returns>The exit code.</returns>
-    public static async Task<int> RunAsync(IConfiguration configuration, Action<IServiceCollection> configure, TextWriter console, CancellationToken cancellationToken)
+    public static Task<int> RunAsync(IConfiguration configuration, Action<IServiceCollection> configure, TextWriter console, CancellationToken cancellationToken) =>
+        RunAsync(stories: false, configuration, configure, console, cancellationToken);
+
+    /// <summary>Runs the import of the stories once.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="configure">Adds or replaces services after the production ones.</param>
+    /// <param name="console">The console of the report.</param>
+    /// <param name="cancellationToken">The token of Ctrl+C.</param>
+    /// <returns>The exit code.</returns>
+    public static Task<int> RunStoriesAsync(IConfiguration configuration, Action<IServiceCollection> configure, TextWriter console, CancellationToken cancellationToken) =>
+        RunAsync(stories: true, configuration, configure, console, cancellationToken);
+
+    private static async Task<int> RunAsync(bool stories, IConfiguration configuration, Action<IServiceCollection> configure, TextWriter console, CancellationToken cancellationToken)
     {
         ServiceCollection services = new();
         services.AddLogging();
@@ -53,7 +82,7 @@ internal static class ImportApp
         {
             ILogger logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ImportApp).FullName!);
             ImportSettings settings = new();
-            List<string> failures = settings.Populate(configuration);
+            List<string> failures = stories ? settings.PopulateStories(configuration) : settings.Populate(configuration);
             foreach (string failure in failures)
             {
                 logger.LogError("{Failure}", failure);
@@ -64,21 +93,19 @@ internal static class ImportApp
                 return ConfigurationError;
             }
 
-            FfmpegLoudness ffmpeg = new(provider.GetRequiredService<IProcessRunner>(), settings.FfmpegPath, new ImportPaths(settings.StateRoot).Work, settings.LoudnessFloor);
-            ImportRun run = new(
-                settings,
-                ffmpeg,
-                provider.GetRequiredService<IHttpClientFactory>().CreateClient(HttpClientName),
-                provider.GetRequiredService<TimeProvider>(),
-                console,
-                logger);
+            FfmpegLoudness ffmpeg = new(provider.GetRequiredService<IProcessRunner>(), settings.FfmpegPath, new ImportPaths(settings.StateRoot).Work, settings.LoudnessFloor, stories ? null : ClipSeconds);
+            HttpClient http = provider.GetRequiredService<IHttpClientFactory>().CreateClient(HttpClientName);
+            TimeProvider time = provider.GetRequiredService<TimeProvider>();
             try
             {
-                return await run.RunAsync(cancellationToken).ConfigureAwait(false);
+                Task<int> run = stories
+                    ? new StoryImport(settings, ffmpeg, http, time, console, logger).RunAsync(cancellationToken)
+                    : new ImportRun(settings, ffmpeg, http, time, console, logger).RunAsync(cancellationToken);
+                return await run.ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // Cancelled before the run reached its clips, for example during ffmpeg -version or the fetch state read.
+                // A run of the pairs that was cancelled before it reached its clips, or a run of the stories at any point.
                 return Interrupted;
             }
         }

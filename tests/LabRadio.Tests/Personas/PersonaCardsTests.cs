@@ -113,6 +113,7 @@ public sealed class PersonaCardsTests
     [InlineData(PersonaId.Continuity, "Fills a gap on air from stored recordings only")]
     [InlineData(PersonaId.Continuity, "In a pause, begins no entry")]
     [InlineData(PersonaId.Recordings, "Starts no download for the stock while a preparation is due or runs")]
+    [InlineData(PersonaId.Recordings, "Gives a story as fill only, and starts each at most twice in the scheduled blocks of a day")]
     [InlineData(PersonaId.Playout, "Starts a block that follows the one before it without a new check of the room speaker, unless an entry or a check failed or the radio has just started.")]
     [InlineData(PersonaId.Playout, "When the room speaker does not answer, tries it again")]
     [InlineData(PersonaId.Timetable, "The dry run changes no file and sends no request")]
@@ -166,6 +167,18 @@ public sealed class PersonaCardsTests
 
         // Assert
         Assert.Contains(part, skill.Description, StringComparison.Ordinal);
+    }
+
+    /// <summary>The recorded stories are recorded material, and the fill has them, and the card says so.</summary>
+    [Fact]
+    public void Load_RecordingsCard_NamesTheStories()
+    {
+        // Arrange & Act
+        PersonaCard card = Assert.Single(PersonaCards.Load().Cards, c => c.Id == PersonaId.Recordings);
+
+        // Assert
+        Assert.Contains("recorded stories", card.Responsibility, StringComparison.Ordinal);
+        Assert.Contains("recorded stories", Assert.Single(card.Skills, s => s.Name == "supply_fill").Description, StringComparison.Ordinal);
     }
 
     /// <summary>The filter leaves out what another block holds, and its card says so.</summary>

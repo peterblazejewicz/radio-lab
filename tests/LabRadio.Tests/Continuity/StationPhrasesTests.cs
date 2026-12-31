@@ -58,7 +58,10 @@ public sealed class StationPhrasesTests : IAsyncLifetime
         return ValueTask.CompletedTask;
     }
 
-    /// <summary>The list has every phrase once and no link of a dated show, whose episodes air only as planned.</summary>
+    /// <summary>
+    /// The list has every phrase once, with the announcement of each story behind the links of the shows, and no link of a dated show, whose
+    /// episodes air only as planned.
+    /// </summary>
     [Fact]
     public void TextsOf_FeedListOfTheTests_ListsEachPhrase()
     {
@@ -66,10 +69,14 @@ public sealed class StationPhrasesTests : IAsyncLifetime
         IReadOnlyList<FeedDefinition> feeds = TestSettings.FeedList(TestSettings.Configuration(this._stateRoot, AddFeeds), this._time).Value.Feeds;
 
         // Act
-        IReadOnlyList<string> texts = StationPhrases.TextsOf(feeds);
+        IReadOnlyList<string> texts = StationPhrases.TextsOf(feeds, []);
+        IReadOnlyList<string> withStories = StationPhrases.TextsOf(feeds, [StoriesSeed.Record(1, "key-1", 100), StoriesSeed.Record(2, "key-2", 100)]);
 
         // Assert
         Assert.Equal(s_phrases, texts);
+        Assert.Equal(
+            [.. s_phrases[..3], "And now, Placeholder story 1, a story in Japanese.", "And now, Placeholder story 2, a story in Japanese.", .. s_phrases[3..]],
+            withStories);
     }
 
     /// <summary>After a start with nothing stored every fixed phrase is made once, with no question for one, and then has a recording.</summary>
@@ -91,6 +98,37 @@ public sealed class StationPhrasesTests : IAsyncLifetime
         Assert.Equal(s_phrases.Order(StringComparer.Ordinal), this._server.Calls.Select(c => c.Text).Order(StringComparer.Ordinal));
         Assert.All(recordings, recording => Assert.Equal(0.5, recording.Seconds));
         Assert.Equal(s_phrases.Length, recordings.Select(r => r.Id).Distinct().Count());
+    }
+
+    /// <summary>
+    /// The announcement of a story is made in the background: at the start when the story is in the list by then, and for one that comes
+    /// into the list later at the first question for it.
+    /// </summary>
+    /// <param name="isThereAtTheStart">Whether the list has the story at the start.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_StoryInTheList_MakesItsAnnouncementAsync(bool isThereAtTheStart)
+    {
+        // Arrange
+        if (isThereAtTheStart)
+        {
+            await StoriesSeed.WriteAsync(this._stateRoot, 100);
+        }
+
+        using DirectorTestHost host = await this.StartAsync();
+        await this._server.WaitForCallsAsync(s_phrases.Length + (isThereAtTheStart ? 1 : 0), TestContext.Current.CancellationToken);
+        if (!isThereAtTheStart)
+        {
+            await StoriesSeed.WriteAsync(this._stateRoot, 100);
+        }
+
+        // Act
+        PhraseEntry made = await MadeAsync(host, StoriesSeed.FirstLink);
+
+        // Assert
+        Assert.Equal(0.5, made.Seconds);
+        Assert.Equal(s_phrases.Append(StoriesSeed.FirstLink).Order(StringComparer.Ordinal), this._server.Calls.Select(c => c.Text).Order(StringComparer.Ordinal));
     }
 
     /// <summary>A phrase that an earlier run stored is not made again.</summary>

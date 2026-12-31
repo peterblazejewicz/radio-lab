@@ -444,6 +444,81 @@ public sealed class DryRunTests : IDisposable
         Assert.Equal(3, LinesOf(report, "block ").Count(l => l.Contains("fill=00:18:21", StringComparison.Ordinal)));
     }
 
+    /// <summary>
+    /// Stories fill the time without an episode as on the radio: the one that aired longest ago first, none in two blocks that overlap with
+    /// their preparation. They count as replayed, never as new, and their host gets no request.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_TwoStories_TakeTurnsInTheFillAsync()
+    {
+        // Arrange
+        await StoriesSeed.WriteAsync(this._stateRoot, 1000, 1100);
+
+        // Act
+        (_, string report, _) = await this.RunAsync(v => ThreeBlocks(v, "show-b"));
+
+        // Assert
+        string[] oneDay = ["fill=00:16:41", "fill=00:18:21", "fill=00:16:41"];
+        string[] theNext = ["fill=00:18:21", "fill=00:16:41", "fill=00:18:21"];
+        Assert.Equal([.. oneDay, .. theNext, .. oneDay, .. theNext, .. oneDay, .. theNext, .. oneDay], LinesOf(report, "block ").Select(FillOf));
+        Assert.StartsWith("day date=2026-12-15 new_hours=0.0 replayed_hours=0.9 ", LinesOf(report, "day ")[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("stories.example", report, StringComparison.Ordinal);
+    }
+
+    /// <summary>The one story starts in the first and in the third block of a day and in no later one: twice is the most on one day.</summary>
+    [Fact]
+    public async Task RunAsync_OneStoryInSixBlocks_StartsTwiceADayAsync()
+    {
+        // Arrange
+        await StoriesSeed.WriteAsync(this._stateRoot, 1000);
+
+        // Act
+        (_, string report, _) = await this.RunAsync(v =>
+        {
+            AddShows(v, "06:00", "09:00");
+            TimeOnly start = new(6, 0);
+            for (int block = 0; block < 6; block++)
+            {
+                TimeOnly? repeats = block < 3 ? null : start.AddMinutes(30 * (block - 3));
+                DirectorTestHost.AddBlock(v, block, new TimetableEntry(start.AddMinutes(30 * block), News: false, Pairs: true, repeats is null ? ["show-a"] : [], repeats));
+            }
+        });
+
+        // Assert
+        string[] oneDay = ["fill=00:16:41", "fill=00:00:00", "fill=00:16:41", "fill=00:00:00", "fill=00:00:00", "fill=00:00:00"];
+        Assert.Equal(Enumerable.Repeat(oneDay, 7).SelectMany(fill => fill), LinesOf(report, "block ").Select(FillOf));
+    }
+
+    /// <summary>The first story is the one whose last start is the oldest, by the as-run log and by what a block on air holds now.</summary>
+    /// <param name="isOnAir">Whether a block holds the story now; else the as-run log has its start.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_StoryAiredBeforeTheReport_ComesAfterTheOtherAsync(bool isOnAir)
+    {
+        // Arrange
+        await StoriesSeed.WriteAsync(this._stateRoot, 1000, 1100);
+        DateTimeOffset start = new(2026, 12, 14, 6, 0, 0, TimeSpan.Zero);
+        if (isOnAir)
+        {
+            RunningOrderEntry entry = new(0, 1, EntryKind.Story, new string('a', 64), 1000, 0, 0, "Placeholder", null, ["story-1"], Fill: true);
+            await StateSeed.RunningOrderAsync(this._stateRoot, new RunningOrder("2026-12-14T0600", start, start.AddHours(1), [entry]));
+        }
+        else
+        {
+            await StoriesSeed.StartedAsync(this._stateRoot, "story-1", start.AddDays(-9));
+            await StoriesSeed.StartedAsync(this._stateRoot, "story-1", start.AddDays(-1));
+        }
+
+        await StoriesSeed.StartedAsync(this._stateRoot, "story-2", start.AddDays(-5));
+
+        // Act
+        (_, string report, _) = await this.RunAsync(v => ThreeBlocks(v, "show-b"), new FakeTimeProvider(start.AddMinutes(30)));
+
+        // Assert
+        Assert.Equal(["fill=00:18:21", "fill=00:16:41", "fill=00:18:21"], LinesOf(report, "block ").Take(3).Select(FillOf));
+    }
+
     /// <summary>An episode that failed in two programmes is not chosen, also after the airings of the report are added.</summary>
     [Fact]
     public async Task RunAsync_EpisodeThatFailedTwice_IsNotChosenAsync()
@@ -857,6 +932,9 @@ public sealed class DryRunTests : IDisposable
     private static string[] LinesOf(string report, string start) =>
         [.. report.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith(start, StringComparison.Ordinal))];
 
+    /// <summary>The field of a block line that has the time of its fill.</summary>
+    private static string FillOf(string line) => line.Split(' ').Single(field => field.StartsWith("fill=", StringComparison.Ordinal));
+
     /// <summary>An episode that was never requested; the higher number is the newer one.</summary>
     private static EpisodeRecord NotStored(FeedDefinition show, int number, int? seconds) =>
         EpisodeStoreSeed.Episode(string.Empty, number, new Uri("https://media." + show.Id + ".example/" + number + ".mp3"), s_now.AddDays(-20).AddHours(number), seconds, show: show);
@@ -922,6 +1000,7 @@ public sealed class DryRunTests : IDisposable
     {
         await this.SeedShowAAsync().ConfigureAwait(false);
         await PairPoolSeed.WriteAsync(this._stateRoot, [(1, 5), (2, 6)]).ConfigureAwait(false);
+        await StoriesSeed.WriteAsync(this._stateRoot, 100).ConfigureAwait(false);
         await StateSeed.PhraseAsync(this._stateRoot, "And now, Title of show-a, from Publisher of show-a.").ConfigureAwait(false);
         await StateSeed.BulletinAsync(this._stateRoot, s_now).ConfigureAwait(false);
         DateTimeOffset start = new(2026, 12, 14, 6, 0, 0, TimeSpan.Zero);

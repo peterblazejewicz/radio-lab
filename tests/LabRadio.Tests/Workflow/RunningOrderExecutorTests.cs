@@ -1269,6 +1269,52 @@ public sealed class RunningOrderExecutorTests
     }
 
     /// <summary>
+    /// A story is enough for a block whose parts are all left out. It comes once, with its announcement, which the speech host makes, with the
+    /// gain of the pair clips and as fill, and the block holds it.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_EveryPartLeftOutWithAStory_WritesItWithItsAnnouncementAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        StoryRecord story = (await StoriesSeed.WriteAsync(rig.Host.StateRoot, 200))[0];
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1)));
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = await OrderAsync(rig);
+        Assert.Equal([EntryKind.Ident, EntryKind.Link, EntryKind.Story], order.Entries.Select(e => e.Kind));
+        Assert.Equal("And now, Placeholder story 1, a story in Japanese.", order.Entries[1].DisplayText);
+        Assert.Equivalent(
+            new RunningOrderEntry(2, 1, EntryKind.Story, story.AudioKey, 200, 0, -9, "おはなし1", "Credit line of story 1", ["story-1"], "https://stories.example/1", Fill: true),
+            order.Entries[2],
+            strict: true);
+        Assert.Single(rig.Speech.Calls, c => c.Text == order.Entries[1].DisplayText);
+        Assert.Equal(["story-1"], (await HeldByOthersAsync(rig)).Stories);
+    }
+
+    /// <summary>Of two stories that have aired the one whose last start is the oldest comes first.</summary>
+    [Fact]
+    public async Task HandleAsync_StoriesThatHaveAired_StartsWithTheOldestLastStartAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        DateTimeOffset morning = new(2026, 12, 14, 6, 0, 0, TimeSpan.Zero);
+        await StoriesSeed.WriteAsync(rig.Host.StateRoot, 200, 200);
+        await StoriesSeed.StartedAsync(rig.Host.StateRoot, "story-1", morning.AddDays(-9));
+        await StoriesSeed.StartedAsync(rig.Host.StateRoot, "story-1", morning);
+        await StoriesSeed.StartedAsync(rig.Host.StateRoot, "story-2", morning.AddDays(-5));
+
+        // Act
+        await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, PodcastOmitted, ContextOf(TimeSpan.FromHours(1)));
+
+        // Assert
+        Assert.Equal(["story-2", "story-1"], (await OrderAsync(rig)).Entries.Where(e => e.Kind == EntryKind.Story).Select(e => e.RefIds[0]));
+    }
+
+    /// <summary>
     /// A stored episode of a lasting show is enough for a block whose parts are all left out. One of a dated show is no fill, so there is
     /// nothing to air and not even an ident is asked for.
     /// </summary>
@@ -1657,7 +1703,7 @@ public sealed class RunningOrderExecutorTests
         }
 
         Block block = rig.Services.GetRequiredService<Timetable>().BlocksOf(new DateOnly(2026, 12, 15))[1];
-        Choices claims = new([], [], [new ChosenEpisode(EpisodeStoreSeed.FeedId, EpisodeStoreSeed.EpisodeId(1))], 0);
+        Choices claims = new([], [], [new ChosenEpisode(EpisodeStoreSeed.FeedId, EpisodeStoreSeed.EpisodeId(1))], [], 0);
         await rig.Services.GetRequiredService<Reservations>().ChooseAsync(block, (_, _) => Task.FromResult((claims, 0)), TestContext.Current.CancellationToken);
 
         // Act
@@ -1667,13 +1713,14 @@ public sealed class RunningOrderExecutorTests
         Assert.Equal(isTaken ? [EpisodeStoreSeed.EpisodeId(1)] : [], (await OrderAsync(rig, block.Id)).Entries.Where(e => e.Kind == EntryKind.Episode).SelectMany(e => e.RefIds));
     }
 
-    /// <summary>Two preparations that fill at the same time share no piece and leave none: every pair and every episode is in one of them.</summary>
+    /// <summary>Two preparations that fill at the same time share no piece and leave none: every pair, every story and every episode is in one of them.</summary>
     [Fact]
     public async Task HandleAsync_TwoPreparationsFillAtOnce_ShareNothingAsync()
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
         await SeedAiredEpisodesAsync(rig, 4);
+        await StoriesSeed.WriteAsync(rig.Host.StateRoot, 100, 100, 100);
         await SeedFreePairsAsync(rig, 20);
 
         // Act
@@ -1685,6 +1732,7 @@ public sealed class RunningOrderExecutorTests
         RunningOrderEntry[] fill = [.. (await OrderAsync(rig)).Entries.Concat((await OrderAsync(rig, "2026-12-16")).Entries).Where(e => e.Fill)];
         Assert.Equal(Enumerable.Range(9000011, 20).Select(id => id.ToString(CultureInfo.InvariantCulture)), fill.Where(e => e.Kind == EntryKind.PairJapanese).Select(e => e.RefIds[0]).Order(StringComparer.Ordinal));
         Assert.Equal(Enumerable.Range(1, 4).Select(EpisodeStoreSeed.EpisodeId), fill.Where(e => e.Kind == EntryKind.Episode).Select(e => e.RefIds[0]).Order(StringComparer.Ordinal));
+        Assert.Equal(["story-1", "story-2", "story-3"], fill.Where(e => e.Kind == EntryKind.Story).Select(e => e.RefIds[0]).Order(StringComparer.Ordinal));
     }
 
     /// <summary>

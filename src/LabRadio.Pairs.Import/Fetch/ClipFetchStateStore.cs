@@ -5,9 +5,9 @@ using LabRadio.Shared.Storage;
 
 namespace LabRadio.Pairs.Import.Fetch;
 
-/// <summary>Reads and writes <c>import/fetch/&lt;clip-host&gt;.json</c>, atomically.</summary>
+/// <summary>Reads and writes <c>import/fetch/&lt;host&gt;.json</c>, atomically.</summary>
 /// <param name="paths">The import state root layout.</param>
-/// <param name="host">The clip host, lower case.</param>
+/// <param name="host">The audio host, lower case.</param>
 internal sealed class ClipFetchStateStore(ImportPaths paths, string host)
 {
     private const string Extension = ".json";

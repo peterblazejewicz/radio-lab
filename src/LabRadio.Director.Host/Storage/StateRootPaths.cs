@@ -79,6 +79,14 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the pair pool, which only the copy step from the workstation writes.</summary>
     public string PairPool => StateRootLayout.PoolPath(this.Root);
 
+    /// <summary>Gets the list of the recorded stories, which only the copy step from the workstation writes.</summary>
+    public string Stories => Path.Combine(this.Root, StateRootLayout.StoriesFolder, StateRootLayout.StoriesFile);
+
+    /// <summary>Gets the stored WAV of one story.</summary>
+    /// <param name="id">The audio id (64 lower-case hexadecimal characters).</param>
+    /// <returns>The path.</returns>
+    public string StoryFile(string id) => Path.Combine(this.Root, StateRootLayout.StoriesFolder, StateRootLayout.AudioFolder, StateRootLayout.WavFile(id));
+
     /// <summary>Gets the gate results (JSONL, one writer: the gate result log).</summary>
     public string GateResults => Path.Combine(this.Root, "gate", "gate-results.jsonl");
 

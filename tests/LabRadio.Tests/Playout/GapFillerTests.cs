@@ -1,6 +1,8 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Net;
+using System.Net.Sockets;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Continuity;
 using LabRadio.Director.Host.News;
@@ -8,6 +10,7 @@ using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
@@ -334,7 +337,7 @@ public sealed class GapFillerTests
 
         // Assert
         Assert.Equal(["9000002"], fill!.Entries.SelectMany(e => e.RefIds));
-        ChoiceFile? file = await LabRadio.Shared.Storage.AtomicFile.ReadJsonAsync<ChoiceFile>(rig.Paths.Choices(holderId), TestContext.Current.CancellationToken);
+        ChoiceFile? file = await AtomicFile.ReadJsonAsync<ChoiceFile>(rig.Paths.Choices(holderId), TestContext.Current.CancellationToken);
         Assert.Equal(["9000001"], file!.Pairs);
     }
 
@@ -429,6 +432,73 @@ public sealed class GapFillerTests
             ],
             Ended(rig));
         Assert.InRange(rig.AllRecords(SecondId)[0].At, s_second.AddSeconds(-60), s_second.AddSeconds(-60).AddMilliseconds(1));
+    }
+
+    /// <summary>
+    /// A story in the time of a block that failed: its announcement airs, then its recording from the folder of the stories, and the log has
+    /// its start. The address of its source leads to a listener of the test, which gets no connection.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_StoryInTheFill_AirsWithItsAnnouncementAndSendsNothingAsync()
+    {
+        // Arrange
+        using TcpListener source = new(IPAddress.Loopback, 0);
+        source.Start();
+        using PlayoutRig rig = Create(s_second.AddMinutes(-3));
+        StoryRecord story = (await StoriesSeed.WriteAsync(rig.StateRoot, 100))[0] with { Source = "http://" + source.LocalEndpoint + "/" };
+        await JsonLines.WriteAllAsync(rig.Paths.Stories, [story], TestContext.Current.CancellationToken);
+        await StateSeed.PhraseAsync(rig.StateRoot, Ident);
+        string link = await StateSeed.PhraseAsync(rig.StateRoot, "And now, Placeholder story 1, a story in Japanese.");
+        await rig.Log.RecordProgrammeSkipAsync(FirstId, PlayoutRig.StartAt, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.RunUntilIdleAsync(s_second);
+
+        // Assert
+        Assert.Equal(
+            [
+                (null, EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.PreparationTimeout),
+                (100000, EntryKind.Ident, AsRunOutcome.Played, null),
+                (100001, EntryKind.Link, AsRunOutcome.Played, null),
+                (100002, EntryKind.Story, AsRunOutcome.Played, null),
+            ],
+            Ended(rig));
+        Assert.Equal(
+            [(rig.Paths.AudioFile(link), 2.5), (Path.Combine(rig.StateRoot, "stories", "audio", story.AudioKey + ".wav"), 100)],
+            rig.Scripted.Plays.TakeLast(2).Select(p => (p.Path, p.Seconds)));
+        Assert.Equal((true, "story-1"), (rig.Records()[^1].Fill, rig.Records()[^1].RefIds.Single()));
+        Assert.Equal(["story-1"], rig.Index.StoryStarts().Keys);
+        Assert.False(source.Pending());
+    }
+
+    /// <summary>A story that a crash of the director cut does not play again; the fill goes on with the next piece.</summary>
+    [Fact]
+    public async Task ExecuteAsync_RestartInAStory_GoesOnWithTheNextPieceAsync()
+    {
+        // Arrange
+        using PlayoutRig first = Create(s_second.AddMinutes(-3));
+        await StoriesSeed.WriteAsync(first.StateRoot, 60);
+        await PairPoolSeed.WriteAsync(first.StateRoot, [(9000001, 5)]);
+        await StateSeed.PhraseAsync(first.StateRoot, Ident);
+        await first.Log.RecordProgrammeSkipAsync(FirstId, PlayoutRig.StartAt, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
+        first.Scripted.Script(ScriptedResult.Played, ScriptedResult.Played, ScriptedResult.Held);
+        await first.Service.StartAsync(TestContext.Current.CancellationToken);
+        await first.Time.AdvanceTimerAsync(s_gap);
+        await first.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
+        using PlayoutRig second = first.RestartOnCopy(first.Time.GetUtcNow().AddSeconds(10));
+
+        // Act
+        await second.RunUntilIdleAsync(s_second);
+
+        // Assert
+        Assert.Equal(
+            [
+                (null, EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.PreparationTimeout),
+                (100000, EntryKind.Ident, AsRunOutcome.Played, null),
+                (100001, EntryKind.Story, AsRunOutcome.Interrupted, null),
+                (100002, EntryKind.PairJapanese, AsRunOutcome.Played, null),
+            ],
+            Ended(second));
     }
 
     /// <summary>

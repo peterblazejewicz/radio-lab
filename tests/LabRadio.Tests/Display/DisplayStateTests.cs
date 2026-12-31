@@ -156,6 +156,27 @@ public sealed class DisplayStateTests
         Assert.Equal(OnAir(Episode, """{"kind":"episode","text":"Repeat: An invented episode title","japanese":null,"english":null,"credit":"Invented episode credit"}"""), body);
     }
 
+    /// <summary>A story gives its Japanese title as the text of the entry, with its credit and no mark of a repeat.</summary>
+    [Fact]
+    public async Task GetDisplay_Story_GivesItsTitleAndCreditAsync()
+    {
+        // Arrange
+        RunningOrder order = Mixed();
+        order = order with
+        {
+            Entries = [.. order.Entries.Select(e => e.Index == Episode
+                ? e with { Kind = EntryKind.Story, DisplayText = "ちいさなはなし", Credit = "Invented story credit", RefIds = ["story-1"] }
+                : e)],
+        };
+        using Air air = await Air.StartAsync(order, Episode);
+
+        // Act
+        string body = await ReadAsync(air.Host);
+
+        // Assert
+        Assert.Equal(OnAir(Episode, """{"kind":"story","text":"ちいさなはなし","japanese":null,"english":null,"credit":"Invented story credit"}"""), body);
+    }
+
     /// <summary>An entry of the fill order is on air as any other one, with its own index and the mark of a repeat.</summary>
     [Fact]
     public async Task GetDisplay_FillEntry_IsOnAirWithTheMarkOfARepeatAsync()

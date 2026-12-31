@@ -82,6 +82,47 @@ public sealed class ReservationsTests : IDisposable
     }
 
     /// <summary>
+    /// A story that the running order or the fill order of a block names is held until the end of the block, also after a restart; one that a
+    /// step has only chosen is held as well, and it is not in the choice file, because a step that runs again chooses its fill anew.
+    /// </summary>
+    /// <param name="namedBy">What names the story.</param>
+    /// <param name="restart">Whether the host starts again before the question.</param>
+    /// <param name="isHeld">Whether the story is held.</param>
+    [Theory]
+    [InlineData("choice", false, true)]
+    [InlineData("choice", true, false)]
+    [InlineData("running order", false, true)]
+    [InlineData("running order", true, true)]
+    [InlineData("fill order", false, true)]
+    [InlineData("fill order", true, true)]
+    public async Task ChooseAsync_StoryOfAnotherBlock_IsHeldAsync(string namedBy, bool restart, bool isHeld)
+    {
+        // Arrange
+        RunningOrderEntry story = PlayoutRig.Entry(1, 1, EntryKind.Story, 60, 0) with { RefIds = ["story-1"], Fill = true };
+        await ChangeAsync(this._reservations, FirstId, own => own with { Stories = namedBy == "choice" ? ["story-1"] : [] });
+        if (namedBy == "running order")
+        {
+            RunningOrder order = new(FirstId, s_now, s_end, [PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0), story]);
+            await this.WriteOrderAsync(order);
+            await this._reservations.OrderWrittenAsync(order);
+        }
+        else if (namedBy == "fill order")
+        {
+            await this._reservations.AddFillAsync(
+                BlockOf(FirstId),
+                async _ => await new RunningOrderStore(this._paths).AddFillAsync(BlockOf(FirstId), [[story]], TestContext.Current.CancellationToken).ConfigureAwait(false),
+                TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        HeldChoices held = await HeldForAsync(restart ? this.Create() : this._reservations, SecondId);
+
+        // Assert
+        Assert.Equal(isHeld ? ["story-1"] : [], held.Stories);
+        Assert.Empty(held.Episodes);
+    }
+
+    /// <summary>
     /// The next block sees the episode that a block on air has still to play, with its show, so that the turn of the shows can count it.
     /// The block on air is not repeated, so the episode has that one start to come and no second one.
     /// </summary>

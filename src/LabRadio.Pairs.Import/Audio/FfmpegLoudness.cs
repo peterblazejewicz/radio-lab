@@ -30,15 +30,16 @@ internal sealed record Normalisation(
     string? StderrTail = null);
 
 /// <summary>
-/// Normalises a clip with FFmpeg, one process per step and files only in the work folder: decode to 16-bit PCM, downmix with equal
-/// weights and trim the silence at both ends, measure, apply one gain to the loudness target capped by the true peak, measure again.
+/// Normalises a clip or a story with FFmpeg, one process per step and files only in the work folder: decode to 16-bit PCM, downmix
+/// with equal weights and trim the silence at both ends, measure, apply one gain to the loudness target capped by the true peak, measure again.
 /// The measure is the EBU R128 meter's per-frame metadata: the last integrated loudness and the largest true peak.
 /// </summary>
 /// <param name="runner">The process runner; FFmpeg runs with its cleared environment and no timeout.</param>
 /// <param name="ffmpegPath">The FFmpeg program path.</param>
 /// <param name="work">The work folder.</param>
 /// <param name="loudnessFloor">The lowest loudness of a kept WAV.</param>
-internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpegPath, string work, double loudnessFloor)
+/// <param name="cutAfterSeconds">The seconds after which the decode step stops writing: a longer source is cut there, not failed. Null decodes it whole and fails at the first decode error: a damaged recording would else be written short.</param>
+internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpegPath, string work, double loudnessFloor, int? cutAfterSeconds)
 {
     /// <summary>The drop reason of a WAV under the loudness floor, or of a clip with no measurable loudness.</summary>
     public const string BelowFloor = "below_floor";
@@ -53,7 +54,13 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
     private const double TruePeakLimit = -1.5;
     private const double GainCap = -1.6;
     private const double AbsoluteGate = -70;
-    private const int OutputLimit = 262144;
+
+    /// <summary>
+    /// The most characters of a step's output. The meter prints about 240 for each 100 ms, so this holds more than an hour and a half; a
+    /// longer recording fails its measure, it is never cut without a word.
+    /// </summary>
+    private const int OutputLimit = 16777216;
+
     private const int StderrTailLength = 512;
     private const string TrimFilter = "silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05";
     private const string MeasureFilter = "ebur128=peak=true:metadata=1:dualmono=false,ametadata=print:file=-";
@@ -65,9 +72,6 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
 
     /// <summary>The protocols the decode step may open: local files only, so the source cannot make FFmpeg fetch a URL.</summary>
     private const string SourceProtocols = "file";
-
-    /// <summary>The seconds after which the decode step stops writing; a longer clip is cut here, not failed.</summary>
-    private const string DecodeLimitSeconds = "60";
 
     private const string SourceMark = "<source>";
     private const string OutputMark = "<output>";
@@ -103,7 +107,9 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
         string trimmed = Path.Combine(work, "trimmed.wav");
         string normalised = Path.Combine(work, "normalised.wav");
 
-        Step decode = await this.RunAsync(source, decoded, ["-t", DecodeLimitSeconds, .. s_pcm, "-y", decoded], cancellationToken, ["-f", SourceFormat, "-protocol_whitelist", SourceProtocols]).ConfigureAwait(false);
+        string[] cut = cutAfterSeconds is { } limit ? ["-t", limit.ToString(CultureInfo.InvariantCulture)] : [];
+        string[] strict = cutAfterSeconds is null ? ["-xerror"] : [];
+        Step decode = await this.RunAsync(source, decoded, [.. cut, .. s_pcm, "-y", decoded], cancellationToken, [.. strict, "-f", SourceFormat, "-protocol_whitelist", SourceProtocols]).ConfigureAwait(false);
         if (decode.Failure is { } decodeFailure)
         {
             return new Normalisation(MeasureFailed, StderrTail: decodeFailure);

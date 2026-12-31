@@ -45,7 +45,7 @@ internal sealed class PlayoutSettings
     /// <summary>Gets the gain of speech entries (−40 to 0 dB; a positive value stops start-up).</summary>
     public double SpeechGainDb { get; private set; }
 
-    /// <summary>Gets the gain of the Japanese Tatoeba clips (−40 to 0 dB; a positive value stops start-up).</summary>
+    /// <summary>Gets the gain of the Japanese Tatoeba clips and of the stories, which have the same loudness (−40 to 0 dB; a positive value stops start-up).</summary>
     public double TatoebaGainDb { get; private set; }
 
     /// <summary>Gets the gain of podcast episodes (−40 to 0 dB; a positive value stops start-up).</summary>
@@ -57,7 +57,7 @@ internal sealed class PlayoutSettings
     /// <returns>The gain.</returns>
     public double GainOf(EntryKind kind, double showGainDb) => kind switch
     {
-        EntryKind.PairJapanese => this.TatoebaGainDb,
+        EntryKind.PairJapanese or EntryKind.Story => this.TatoebaGainDb,
         EntryKind.Episode => this.PodcastGainDb + showGainDb,
         _ => this.SpeechGainDb,
     };

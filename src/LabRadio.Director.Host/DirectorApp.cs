@@ -21,6 +21,7 @@ using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Startup;
 using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Stories;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Director.Host.Writer;
 using LabRadio.ServiceDefaults.Authentication;
@@ -327,6 +328,7 @@ internal static class DirectorApp
         services.AddSingleton<EpisodeArchive>();
         services.AddSingleton<SegmentSummaryStore>();
         services.AddSingleton<PairPool>();
+        services.AddSingleton<StoryStore>();
         services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(sp => resumed => ProgrammeWorkflow.Build(sp, resumed));
         services.AddSingleton<ProgrammeClock>();
         services.AddSingleton<Timetable>();

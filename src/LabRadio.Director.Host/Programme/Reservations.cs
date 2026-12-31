@@ -20,8 +20,9 @@ internal sealed record ChosenEpisode(string FeedId, string EpisodeId);
 /// <param name="Items">The ids of the news items and of the Japanese headlines.</param>
 /// <param name="Pairs">The ids of the sentence pairs.</param>
 /// <param name="Episodes">The episodes, in the order in which they were chosen.</param>
+/// <param name="Stories">The ids of the recorded stories.</param>
 /// <param name="Downloads">The enclosure requests of the preparation, those before a restart included.</param>
-internal sealed record Choices(IReadOnlyList<string> Items, IReadOnlyList<string> Pairs, IReadOnlyList<ChosenEpisode> Episodes, int Downloads);
+internal sealed record Choices(IReadOnlyList<string> Items, IReadOnlyList<string> Pairs, IReadOnlyList<ChosenEpisode> Episodes, IReadOnlyList<string> Stories, int Downloads);
 
 /// <summary>An episode that a block holds.</summary>
 /// <param name="BlockId">The id of the block.</param>
@@ -32,6 +33,7 @@ internal sealed record HeldEpisode(string BlockId, ChosenEpisode Episode);
 /// <param name="Items">The ids of the news items and of the Japanese headlines.</param>
 /// <param name="Pairs">The ids of the sentence pairs.</param>
 /// <param name="Episodes">The episodes, each with its block.</param>
+/// <param name="Stories">The ids of the recorded stories.</param>
 /// <param name="Day">
 /// The blocks of the broadcast day, that of a choice included, with what each does with its episodes; for a development run its own blocks.
 /// </param>
@@ -39,6 +41,7 @@ internal sealed record HeldChoices(
     IReadOnlySet<string> Items,
     IReadOnlySet<string> Pairs,
     IReadOnlyList<HeldEpisode> Episodes,
+    IReadOnlySet<string> Stories,
     IReadOnlyList<BlockEpisodes> Day);
 
 /// <summary>The choice file of a block in preparation.</summary>
@@ -65,7 +68,7 @@ internal sealed record ChoiceFile(
 internal sealed record PreparedBlock(DateTimeOffset EndAt, bool News, bool Pairs, IReadOnlyList<string> Shows, string? Repeats);
 
 /// <summary>
-/// What the blocks hold: the news items, sentence pairs and episodes that no other block may take. A block holds what its choice file
+/// What the blocks hold: the news items, sentence pairs, episodes and stories that no other block may take. A block holds what its choice file
 /// names until its running order is written, then what the entries of its running order name, until it ends. Beside that it holds what its
 /// fill order names, until the end that the timetable gives it, also against its own preparation. One lock covers a choice from the
 /// reading of what is held to the write of the choice file or of the fill order, so two that choose at the same moment share nothing. The
@@ -141,7 +144,7 @@ internal sealed class Reservations(
         {
             SortedDictionary<string, Choices> all = this._held ??= await this.ReadAllAsync(cancellationToken).ConfigureAwait(false);
             HeldChoices held = await this.HeldAsync(all, block.Id, this.DayOf(block), cancellationToken).ConfigureAwait(false);
-            (Choices own, T result) = await choose(held, all.GetValueOrDefault(block.Id) ?? new Choices([], [], [], Downloads: 0)).ConfigureAwait(false);
+            (Choices own, T result) = await choose(held, all.GetValueOrDefault(block.Id) ?? new Choices([], [], [], [], Downloads: 0)).ConfigureAwait(false);
             ChoiceFile file = new(
                 block.Id,
                 new PreparedBlock(block.End, block.News, block.Pairs, block.Shows, block.Repeats),
@@ -241,6 +244,7 @@ internal sealed class Reservations(
             [.. order.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds)],
             [.. order.Entries.Where(e => e.Kind == EntryKind.PairJapanese).SelectMany(e => e.RefIds)],
             EpisodesOf(order.Entries),
+            [.. order.Entries.Where(e => e.Kind == EntryKind.Story).SelectMany(e => e.RefIds)],
             Downloads: 0);
 
     private static ChosenEpisode[] EpisodesOf(IEnumerable<RunningOrderEntry> entries) =>
@@ -296,7 +300,8 @@ internal sealed class Reservations(
             {
                 if (await AtomicFile.ReadJsonAsync<ChoiceFile>(paths.Choices(id), cancellationToken).ConfigureAwait(false) is { } file && file.Block.EndAt > time.GetUtcNow())
                 {
-                    held.Add(id, new Choices(file.Items, file.Pairs, file.Episodes, file.Downloads));
+                    // Only the fill has stories, and the step that adds it chooses it again.
+                    held.Add(id, new Choices(file.Items, file.Pairs, file.Episodes, [], file.Downloads));
                 }
             }
             catch (JsonException ex)
@@ -326,6 +331,7 @@ internal sealed class Reservations(
             others.SelectMany(h => h.Value.Items).ToHashSet(StringComparer.Ordinal),
             others.SelectMany(h => h.Value.Pairs).ToHashSet(StringComparer.Ordinal),
             [.. others.SelectMany(h => h.Value.Episodes, (h, episode) => new HeldEpisode(h.Key, episode))],
+            others.SelectMany(h => h.Value.Stories).ToHashSet(StringComparer.Ordinal),
             await this.DayAsync(day, all, cancellationToken).ConfigureAwait(false));
     }
 
