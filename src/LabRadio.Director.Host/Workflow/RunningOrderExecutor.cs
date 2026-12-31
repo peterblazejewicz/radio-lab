@@ -20,7 +20,8 @@ namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
 /// <c>RunningOrderExecutor</c>: it keeps the news, pairs and podcast results in workflow state as they arrive, and when all three
-/// are there it builds the ident, the news units, the pairs unit, one unit for each episode, fill until no piece fits and, in the last
+/// are there it builds the ident, the news units, one unit for each episode of a dated show, which is in the place of the news, the pairs
+/// unit, one unit for each other episode, fill until no piece fits and, in the last
 /// block of the day, the sign-off into the running order, under <c>Programme:RunningOrderBudget</c>. An ident without a recording is left
 /// out, and there is no running order when neither a segment nor fill has anything to air. Once the order is written, what it names takes
 /// the place of what the block had claimed. A segment summary that cannot be written and a fault in the fill are logged and the build goes
@@ -163,11 +164,13 @@ internal sealed class RunningOrderExecutor(
             IReadOnlyList<SegmentEntry> pairsUnit = pairCount > 0
                 ? await this.WithLinkAsync(PairsLink(pairCount), pairs.Entries, window.SpeechReady, linked.Token).ConfigureAwait(false)
                 : pairs.Entries;
-            // After the news, each a unit of its own: the pairs, then every episode in its order of air, with the gain of its show.
-            List<(IReadOnlyList<SegmentEntry> Entries, double ShowGainDb)> units = [(pairsUnit, 0)];
+            // After the news, each a unit of its own: the episodes of dated shows, the pairs, then every other episode, with the gain of its show.
+            List<(IReadOnlyList<SegmentEntry> Entries, double ShowGainDb)> bulletins = [];
+            List<(IReadOnlyList<SegmentEntry> Entries, double ShowGainDb)> episodeUnits = [];
             foreach (SegmentEntry episode in podcast.Entries)
             {
-                units.Add(await this.EpisodeUnitAsync(episode, window.SpeechReady, linked.Token).ConfigureAwait(false));
+                FeedDefinition? show = this.ShowOf(episode);
+                (show is { Kind: ShowKind.Dated } ? bulletins : episodeUnits).Add(await this.EpisodeUnitAsync(episode, show, window.SpeechReady, linked.Token).ConfigureAwait(false));
             }
 
             PhraseEntry? signOff = null;
@@ -180,7 +183,7 @@ internal sealed class RunningOrderExecutor(
                 }
             }
 
-            List<RunningOrderEntry> entries = this.Entries(ident, news.Entries, units);
+            List<RunningOrderEntry> entries = this.Entries(ident, news.Entries, [.. bulletins, (pairsUnit, 0), .. episodeUnits]);
             if (material is not null)
             {
                 try
@@ -273,11 +276,11 @@ internal sealed class RunningOrderExecutor(
 
     /// <summary>
     /// The unit of one episode: its link, then the episode with the credit and the publisher link of its show; with it, the gain of the
-    /// show.
+    /// show. Without a configured show it is the episode alone.
     /// </summary>
-    private async Task<(IReadOnlyList<SegmentEntry> Entries, double ShowGainDb)> EpisodeUnitAsync(SegmentEntry episode, bool speechReady, CancellationToken cancellationToken)
+    private async Task<(IReadOnlyList<SegmentEntry> Entries, double ShowGainDb)> EpisodeUnitAsync(SegmentEntry episode, FeedDefinition? show, bool speechReady, CancellationToken cancellationToken)
     {
-        if (this.ShowOf(episode) is not { } show)
+        if (show is null)
         {
             return ([episode], 0);
         }
@@ -493,7 +496,7 @@ internal sealed class RunningOrderExecutor(
     private List<RunningOrderEntry> Entries(PhraseEntry? ident, IReadOnlyList<SegmentEntry> news, IReadOnlyList<(IReadOnlyList<SegmentEntry> Entries, double ShowGainDb)> units)
     {
         // Unit 0 is that of the ident, also when it is missing; then the date line, the attribution and the first item; one unit per further
-        // item; one unit for the attribution of the items from Japanese and all of them; one unit for all pairs; one unit for each episode.
+        // item; one unit for the attribution of the items from Japanese and all of them; then the other units as they are given.
         List<(int Unit, EntryKind Kind, string AudioKey, double Seconds, string Text, string? Credit, IReadOnlyList<string> RefIds, string? PublisherLink, string? FeedId, bool Replay, double ShowGainDb)> rows =
             ident is null ? [] : [(0, EntryKind.Ident, ident.Id, ident.Seconds, Ident, null, [], null, null, false, 0)];
         int unit = 0;

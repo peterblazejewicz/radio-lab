@@ -6,6 +6,7 @@ using System.Net;
 using System.Xml;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Newsroom;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Shared.Fetch;
 using LabRadio.Shared.Personas;
 using Microsoft.Extensions.Options;
@@ -35,9 +36,15 @@ internal enum FeedFetchKind
 
     /// <summary>
     /// robots.txt cannot be read or holds requests with <c>Retry-After</c>: no feed request. Or it disallows the path of the feed or of a
-    /// redirect: no request for that path.
+    /// redirect: no request for that path. For a podcast feed this was the fetch for the block.
     /// </summary>
     Disallowed,
+
+    /// <summary>
+    /// robots.txt holds a podcast feed with a <c>Retry-After</c> that ends before the preparation start of the block: no feed request yet, and
+    /// the block has one more attempt at the end of the hold.
+    /// </summary>
+    Held,
 }
 
 /// <summary>The result of one fetch attempt.</summary>
@@ -59,10 +66,11 @@ internal sealed record FeedFetch(FeedFetchKind Kind, DateTimeOffset NextFetchAt,
 /// a feed fetch under the stored read after a server error logs a review warning; its <c>Crawl-delay</c>, capped, spaces every request
 /// to the host. Every rule value is a policy constant here or in the shared policy. The end of each <c>Retry-After</c> or
 /// doubled-interval hold, of the feed or of robots.txt, is kept as the backoff end, without the floors, so the next fetch is never
-/// earlier; a 200 or a 304 clears it. The podcast feed has no configured interval: its interval for the floors and the doubled backoff
-/// is one programme day, and after every outcome its next fetch is the next programme day's fetch time, the preparation start minus the
-/// fetch lead jittered by ±10 % of the lead, never earlier than the backoff end or the floors; only after a hold from robots.txt that
-/// ends before the caller's end bound it is the end of the hold. A feed request is sent only when it can end before that bound. The
+/// earlier; a 200 or a 304 clears it. A podcast feed has no configured interval: its interval for the floors and the doubled backoff is
+/// one day, and after every outcome its next fetch is the fetch time of the next block that needs one, the preparation start minus the fetch
+/// lead jittered by ±10 % of the lead, never earlier than the backoff end or the floors; only after the first hold from robots.txt for a
+/// block that ends before the caller's end bound it is the end of the hold. A block has one fetch, also one that ended at robots.txt, and a
+/// block before the last one fetched for gets none. A feed request is sent only when it can end before that bound. The
 /// per-host state lives in <see cref="FetchStateStore"/>, so a restart keeps every rule of this class.
 /// </summary>
 internal sealed class FetchEtiquette : IDisposable
@@ -150,40 +158,41 @@ internal sealed class FetchEtiquette : IDisposable
     /// </param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>What the attempt did and when the next may run.</returns>
-    /// <exception cref="ArgumentException">The feed is the podcast feed, which needs the next programme day's preparation start.</exception>
+    /// <exception cref="ArgumentException">The feed is a podcast feed, which needs the preparation start of the next block.</exception>
     public Task<FeedFetch> FetchNewsFeedAsync(FeedDefinition feed, DateTimeOffset endBy, CancellationToken cancellationToken)
     {
         if (feed.Role == FeedRole.Podcast)
         {
-            throw new ArgumentException("The podcast feed is fetched with the next programme day's preparation start.", nameof(feed));
+            throw new ArgumentException("A podcast feed is fetched with the preparation start of the next block.", nameof(feed));
         }
 
-        return this.FetchAsync(feed, programmeDay: null, endBy, nextPreparationStart: null, cancellationToken);
+        return this.FetchAsync(feed, blockId: null, endBy, nextPreparationStart: null, isAfterRobotsHold: false, cancellationToken);
     }
 
     /// <summary>
-    /// Makes one fetch attempt of the podcast feed on this provider's host under the etiquette; one attempt at a time. After every
-    /// outcome its next fetch is the fetch time of the next programme day, drawn from <paramref name="nextPreparationStart"/>; only after a
+    /// Makes one fetch attempt of a podcast feed on this provider's host under the etiquette; one attempt at a time. After every
+    /// outcome its next fetch is the fetch time of the next block, drawn from <paramref name="nextPreparationStart"/>; only after the first
     /// hold from robots.txt that ends before <paramref name="preparationStart"/> it is the end of the hold.
     /// </summary>
     /// <param name="feed">The podcast feed: its URL, fetch lead, role, id and source name.</param>
-    /// <param name="programmeDay">The programme day of the fetch, stored with its first request for the feed.</param>
+    /// <param name="blockId">The id of the block that the fetch is for, stored with its first request for the feed, or when robots.txt ends it.</param>
     /// <param name="preparationStart">
-    /// The day's preparation start: every request of the attempt, the robots.txt read included, is sent only when its earliest send time
+    /// The preparation start of the block: every request of the attempt, the robots.txt read included, is sent only when its earliest send time
     /// plus <c>Feed:RequestTimeout</c> is before it, else the attempt sends nothing more and is not due.
     /// </param>
-    /// <param name="nextPreparationStart">The preparation start of the next programme day.</param>
+    /// <param name="nextPreparationStart">The preparation start of the next block that needs a fetch.</param>
+    /// <param name="isAfterRobotsHold">Whether an earlier attempt for the block was <see cref="FeedFetchKind.Held"/>: another hold ends its fetch.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>What the attempt did and when the next may run.</returns>
-    /// <exception cref="ArgumentException">The feed is a news feed, which has its own interval and no programme day.</exception>
-    public Task<FeedFetch> FetchPodcastFeedAsync(FeedDefinition feed, DateOnly programmeDay, DateTimeOffset preparationStart, DateTimeOffset nextPreparationStart, CancellationToken cancellationToken)
+    /// <exception cref="ArgumentException">The feed is a news feed, which has its own interval and no block.</exception>
+    public Task<FeedFetch> FetchPodcastFeedAsync(FeedDefinition feed, string blockId, DateTimeOffset preparationStart, DateTimeOffset nextPreparationStart, bool isAfterRobotsHold, CancellationToken cancellationToken)
     {
         if (feed.Role != FeedRole.Podcast)
         {
             throw new ArgumentException("A news feed is fetched with its end bound only.", nameof(feed));
         }
 
-        return this.FetchAsync(feed, programmeDay, preparationStart, nextPreparationStart, cancellationToken);
+        return this.FetchAsync(feed, blockId, preparationStart, nextPreparationStart, isAfterRobotsHold, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -208,12 +217,23 @@ internal sealed class FetchEtiquette : IDisposable
 
     private static DateTimeOffset Later(DateTimeOffset a, DateTimeOffset? b) => b > a ? b.Value : a;
 
-    private async Task<FeedFetch> FetchAsync(FeedDefinition feed, DateOnly? programmeDay, DateTimeOffset endBy, DateTimeOffset? nextPreparationStart, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether a podcast feed has had its fetch for a block: the last one was for it or for a later block, whose id sorts after it. A lasting
+    /// show has one fetch a day, so one for any block of the day or of a later day counts: that holds also when the on-air hours have moved
+    /// since. An id that is not that of a block says nothing about the blocks of a dated show.
+    /// </summary>
+    private static bool HasHadFetch(FeedDefinition feed, FeedFetchState schedule, string blockId) =>
+        schedule.LastFetchFor is { } last
+        && (feed.Kind == ShowKind.Lasting
+            ? ProgrammeIds.DateOf(last) >= ProgrammeIds.DateOf(blockId)
+            : ProgrammeIds.IsBlock(last) && string.CompareOrdinal(last, blockId) >= 0);
+
+    private async Task<FeedFetch> FetchAsync(FeedDefinition feed, string? blockId, DateTimeOffset endBy, DateTimeOffset? nextPreparationStart, bool isAfterRobotsHold, CancellationToken cancellationToken)
     {
         await this._gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await this.AttemptAsync(feed, programmeDay, endBy, nextPreparationStart, cancellationToken).ConfigureAwait(false);
+            return await this.AttemptAsync(feed, blockId, endBy, nextPreparationStart, isAfterRobotsHold, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -221,7 +241,7 @@ internal sealed class FetchEtiquette : IDisposable
         }
     }
 
-    private async Task<FeedFetch> AttemptAsync(FeedDefinition feed, DateOnly? programmeDay, DateTimeOffset endBy, DateTimeOffset? nextPreparationStart, CancellationToken cancellationToken)
+    private async Task<FeedFetch> AttemptAsync(FeedDefinition feed, string? blockId, DateTimeOffset endBy, DateTimeOffset? nextPreparationStart, bool isAfterRobotsHold, CancellationToken cancellationToken)
     {
         Uri url = feed.Url;
         string key = url.AbsoluteUri;
@@ -237,28 +257,28 @@ internal sealed class FetchEtiquette : IDisposable
         FeedFetchState schedule = state.Feed(key) ?? new FeedFetchState(now, 0);
         TimeSpan floor = Max(Floor, TimeSpan.FromSeconds(schedule.FeedFloor));
 
-        // A programme day has one fetch. On a later day a stored next fetch outside the windows of this day and the next one is left from
-        // before the programme time moved; then only the floor holds the podcast feed.
+        // A block has one fetch. For another block a stored next fetch outside the windows of this one and the next is left from before a
+        // downtime, a floor or a change of the timetable; then only the floor holds the podcast feed. It counts from the last request for the
+        // feed or from a failed read of robots.txt, which the next attempt repeats. The end of a hold may come before it.
         DateTimeOffset allowed = schedule.NextFetchAt;
-        if (nextPreparationStart is { } nextStart && schedule.LastProgrammeDay is { } lastDay)
+        bool hasHadFetch = blockId is not null && HasHadFetch(feed, schedule, blockId);
+        if (hasHadFetch)
         {
-            if (lastDay == programmeDay)
-            {
-                allowed = Later(allowed, endBy);
-            }
-            else if (!IsInWindow(feed, endBy, allowed) && !IsInWindow(feed, nextStart, allowed))
-            {
-                allowed = schedule.LastRequestAt!.Value + floor;
-            }
+            allowed = Later(allowed, endBy);
+        }
+        else if (nextPreparationStart is { } nextStart && schedule.LastRequestAt is { } lastRequest
+            && allowed != state.BackoffUntil && !IsInWindow(feed, endBy, allowed) && !IsInWindow(feed, nextStart, allowed))
+        {
+            allowed = Later(lastRequest, state.Robots is { Status: RobotsStatus.Unreachable } failed ? failed.FetchedAt : null) + floor;
         }
 
         // A hold of the host, also one that another feed or an enclosure of the host got, keeps the feed not due.
         DateTimeOffset due = Later(allowed, state.BackoffUntil);
         if (now < due)
         {
-            if (due >= endBy && schedule.LastProgrammeDay != programmeDay)
+            if (due >= endBy && blockId is not null && !hasHadFetch)
             {
-                this._logger.LogWarning("Feed {FeedId} is held until {Until}, past the preparation start; no request on this programme day.", feed.Id, due);
+                this._logger.LogWarning("Feed {FeedId} is held until {Until}, past the preparation start; no request before this preparation.", feed.Id, due);
             }
 
             return new FeedFetch(FeedFetchKind.NotDue, due);
@@ -266,8 +286,8 @@ internal sealed class FetchEtiquette : IDisposable
 
         // The work begins here and not before: neither a feed that waits nor one that is stopped is read.
         using PersonaWork work = this._newsroom.Begin(PersonaId.FeedIntake);
-        DateTimeOffset? nextDay = nextPreparationStart is { } start ? this.FetchAt(feed, start) : null;
-        FeedFetch fetch = await this.ReadDueAsync(state.ForDay(today).WithFeed(key, schedule), feed, programmeDay, now, floor, nextDay, endBy, cancellationToken).ConfigureAwait(false);
+        DateTimeOffset? nextBlock = nextPreparationStart is { } start ? this.FetchAt(feed, start) : null;
+        FeedFetch fetch = await this.ReadDueAsync(state.ForDay(today).WithFeed(key, schedule), feed, blockId, now, floor, nextBlock, endBy, isAfterRobotsHold, cancellationToken).ConfigureAwait(false);
         switch (fetch.Kind)
         {
             case FeedFetchKind.Fetched:
@@ -290,7 +310,7 @@ internal sealed class FetchEtiquette : IDisposable
     /// Reads a feed that is due: robots.txt first when its read is due, then the feed. Each outcome is written into the state of the host
     /// with the next fetch of the feed; not due means here that a request could not end before the caller's end bound.
     /// </summary>
-    private async Task<FeedFetch> ReadDueAsync(FetchState state, FeedDefinition feed, DateOnly? programmeDay, DateTimeOffset now, TimeSpan floor, DateTimeOffset? nextDay, DateTimeOffset endBy, CancellationToken cancellationToken)
+    private async Task<FeedFetch> ReadDueAsync(FetchState state, FeedDefinition feed, string? blockId, DateTimeOffset now, TimeSpan floor, DateTimeOffset? nextBlock, DateTimeOffset endBy, bool isAfterRobotsHold, CancellationToken cancellationToken)
     {
         Uri url = feed.Url;
         string key = url.AbsoluteUri;
@@ -306,8 +326,8 @@ internal sealed class FetchEtiquette : IDisposable
             if (robots.Refused)
             {
                 return late
-                    ? await this.LateAsync(state, feed, now, floor, nextDay, endBy, cancellationToken).ConfigureAwait(false)
-                    : await this.CappedAsync(state, feed, now, today, floor, nextDay, cancellationToken).ConfigureAwait(false);
+                    ? await this.LateAsync(state, feed, now, floor, nextBlock, endBy, cancellationToken).ConfigureAwait(false)
+                    : await this.CappedAsync(state, feed, now, today, floor, nextBlock, cancellationToken).ConfigureAwait(false);
             }
 
             (state, RobotsDecision decision, rules) = this.ApplyRobots(state, robots, now, feed.Id);
@@ -318,23 +338,30 @@ internal sealed class FetchEtiquette : IDisposable
 
             if (decision.InUse is null || decision.HoldUntil > now)
             {
-                // No request for the podcast feed was sent on this programme day, so the day is not lost when the hold ends in time.
-                DateTimeOffset next = nextDay is not null && decision.HoldUntil > now && decision.HoldUntil < endBy
-                    ? decision.HoldUntil.Value
-                    : Later(this.NormalNext(now, feed, floor, nextDay), decision.HoldUntil);
+                // No request for the podcast feed was sent for this block, so its fetch is not lost when the first hold ends in time. Every
+                // other end is a failed fetch, which is not made again for the block, also not after a restart.
+                bool endsInTime = nextBlock is not null && decision.HoldUntil > now && decision.HoldUntil < endBy;
+                bool isHeld = endsInTime && !isAfterRobotsHold;
+                DateTimeOffset next = isHeld ? decision.HoldUntil!.Value : Later(this.NormalNext(now, feed, floor, nextBlock), decision.HoldUntil);
+                state = isHeld ? state : state.WithFeed(key, state.Feeds![key] with { LastFetchFor = blockId });
                 await this.WriteNextAsync(state, key, next, cancellationToken).ConfigureAwait(false);
                 this._logger.LogWarning("robots.txt answer ({Reply}) allows no request for {FeedId} now; next attempt at {Next}.", decision.Reply, feed.Id, next);
-                return new FeedFetch(FeedFetchKind.Disallowed, next);
+                if (endsInTime && isAfterRobotsHold)
+                {
+                    this._logger.LogWarning("robots.txt holds {FeedId} a second time: no further attempt before this preparation.", feed.Id);
+                }
+
+                return new FeedFetch(isHeld ? FeedFetchKind.Held : FeedFetchKind.Disallowed, next);
             }
 
             await this._store.WriteAsync(state, cancellationToken).ConfigureAwait(false);
         }
 
-        (state, FetchExchange exchange, bool sendLate) = await this.SendAsync(state, url, state.Validators.GetValueOrDefault(key), rules, endBy, cancellationToken, feed, programmeDay).ConfigureAwait(false);
+        (state, FetchExchange exchange, bool sendLate) = await this.SendAsync(state, url, state.Validators.GetValueOrDefault(key), rules, endBy, cancellationToken, feed, blockId).ConfigureAwait(false);
         now = this._time.GetUtcNow();
         if (exchange.Failure == RobotsPolicy.DisallowedFailure)
         {
-            DateTimeOffset next = this.NormalNext(now, feed, floor, nextDay);
+            DateTimeOffset next = this.NormalNext(now, feed, floor, nextBlock);
             await this.WriteNextAsync(state, key, next, cancellationToken).ConfigureAwait(false);
             this._logger.LogWarning("robots.txt does not allow the path of {FeedId}, or a path that it redirects to; no request for that path.", feed.Id);
             return new FeedFetch(FeedFetchKind.Disallowed, next);
@@ -343,13 +370,13 @@ internal sealed class FetchEtiquette : IDisposable
         if (exchange.Refused)
         {
             return sendLate
-                ? await this.LateAsync(state, feed, now, floor, nextDay, endBy, cancellationToken).ConfigureAwait(false)
-                : await this.CappedAsync(state, feed, now, today, floor, nextDay, cancellationToken).ConfigureAwait(false);
+                ? await this.LateAsync(state, feed, now, floor, nextBlock, endBy, cancellationToken).ConfigureAwait(false)
+                : await this.CappedAsync(state, feed, now, today, floor, nextBlock, cancellationToken).ConfigureAwait(false);
         }
 
         if (exchange.Failure is { } failure)
         {
-            return await this.BackoffAsync(state, feed, now, floor, nextDay, failure, cancellationToken).ConfigureAwait(false);
+            return await this.BackoffAsync(state, feed, now, floor, nextBlock, failure, cancellationToken).ConfigureAwait(false);
         }
 
         if (StopReasons.Of(exchange.Status) is { } refusal)
@@ -360,33 +387,33 @@ internal sealed class FetchEtiquette : IDisposable
         switch (exchange.Status)
         {
             case HttpStatusCode.OK:
-                return await this.FetchedAsync(state, feed, now, key, exchange, floor, nextDay, cancellationToken).ConfigureAwait(false);
+                return await this.FetchedAsync(state, feed, now, key, exchange, floor, nextBlock, cancellationToken).ConfigureAwait(false);
             case HttpStatusCode.NotModified:
             {
-                DateTimeOffset next = this.NormalNext(now, feed, floor, nextDay);
+                DateTimeOffset next = this.NormalNext(now, feed, floor, nextBlock);
                 state = state.WithFeed(key, state.Feeds![key] with { GoneInterval = null });
                 await this.WriteNextAsync(state with { CurrentInterval = this.BackoffStart.TotalSeconds, BackoffUntil = null }, key, next, cancellationToken).ConfigureAwait(false);
                 return new FeedFetch(FeedFetchKind.NotModified, next);
             }
 
             case HttpStatusCode.NotFound or HttpStatusCode.Gone:
-                return await this.GoneAsync(state, feed, now, exchange, floor, nextDay, cancellationToken).ConfigureAwait(false);
+                return await this.GoneAsync(state, feed, now, exchange, floor, nextBlock, cancellationToken).ConfigureAwait(false);
         }
 
         if (exchange.RetryAfter is { } retryAfter)
         {
             TimeSpan hold = RetryAfter.Capped(retryAfter);
             DateTimeOffset backoffUntil = now + hold;
-            DateTimeOffset next = Later(now + Max(hold, floor), nextDay);
+            DateTimeOffset next = Later(now + Max(hold, floor), nextBlock);
             await this.WriteNextAsync(state with { BackoffUntil = backoffUntil }, key, next, cancellationToken).ConfigureAwait(false);
             this._logger.LogWarning("Feed {FeedId} answered {Status} with Retry-After; next fetch at {Next}.", feed.Id, (int)exchange.Status, next);
             return new FeedFetch(FeedFetchKind.Failed, next);
         }
 
-        return await this.BackoffAsync(state, feed, now, floor, nextDay, ((int)exchange.Status).ToString(CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
+        return await this.BackoffAsync(state, feed, now, floor, nextBlock, ((int)exchange.Status).ToString(CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<FeedFetch> FetchedAsync(FetchState state, FeedDefinition feed, DateTimeOffset now, string key, FetchExchange exchange, TimeSpan floor, DateTimeOffset? nextDay, CancellationToken cancellationToken)
+    private async Task<FeedFetch> FetchedAsync(FetchState state, FeedDefinition feed, DateTimeOffset now, string key, FetchExchange exchange, TimeSpan floor, DateTimeOffset? nextBlock, CancellationToken cancellationToken)
     {
         FeedDocument document;
         try
@@ -396,14 +423,14 @@ internal sealed class FetchEtiquette : IDisposable
         }
         catch (XmlException)
         {
-            return await this.BackoffAsync(state, feed, now, floor, nextDay, UnreadableFailure, cancellationToken).ConfigureAwait(false);
+            return await this.BackoffAsync(state, feed, now, floor, nextBlock, UnreadableFailure, cancellationToken).ConfigureAwait(false);
         }
 
         Dictionary<string, FeedValidators> validators = new(state.Validators, StringComparer.Ordinal)
         {
             [key] = new FeedValidators(exchange.ETag, exchange.LastModified),
         };
-        DateTimeOffset next = this.NormalNext(now, feed, Max(Floor, document.Floor), nextDay);
+        DateTimeOffset next = this.NormalNext(now, feed, Max(Floor, document.Floor), nextBlock);
         state = state.WithFeed(key, state.Feeds![key] with { FeedFloor = document.Floor.TotalSeconds, GoneInterval = null });
         await this.WriteNextAsync(state with { CurrentInterval = this.BackoffStart.TotalSeconds, Validators = validators, BackoffUntil = null }, key, next, cancellationToken).ConfigureAwait(false);
         if (this._logger.IsEnabled(LogLevel.Information))
@@ -423,16 +450,16 @@ internal sealed class FetchEtiquette : IDisposable
     }
 
     /// <summary>
-    /// The next fetch of a feed that is gone (404 or 410): its own wait, doubled at each such answer, or on a podcast feed the next programme day, while the host's backoff stays as it
-    /// is. A <c>Retry-After</c> of the answer still holds the host, and the feed waits at least as long.
+    /// The next fetch of a feed that is gone (404 or 410): its own wait, doubled at each such answer, or on a podcast feed the next block,
+    /// while the host's backoff stays as it is. A <c>Retry-After</c> of the answer still holds the host, and the feed waits at least as long.
     /// </summary>
-    private async Task<FeedFetch> GoneAsync(FetchState state, FeedDefinition feed, DateTimeOffset now, FetchExchange exchange, TimeSpan floor, DateTimeOffset? nextDay, CancellationToken cancellationToken)
+    private async Task<FeedFetch> GoneAsync(FetchState state, FeedDefinition feed, DateTimeOffset now, FetchExchange exchange, TimeSpan floor, DateTimeOffset? nextBlock, CancellationToken cancellationToken)
     {
         string key = feed.Url.AbsoluteUri;
         FeedFetchState schedule = state.Feeds![key];
         TimeSpan wait = Backoff.Doubled(schedule.GoneInterval is { } last ? TimeSpan.FromSeconds(last) : Interval(feed));
         DateTimeOffset? backoffUntil = exchange.RetryAfter is { } retryAfter ? now + RetryAfter.Capped(retryAfter) : state.BackoffUntil;
-        DateTimeOffset next = Later(nextDay is { } day ? Later(now + floor, day) : now + Max(wait, floor), backoffUntil);
+        DateTimeOffset next = Later(nextBlock is { } block ? Later(now + floor, block) : now + Max(wait, floor), backoffUntil);
         state = state.WithFeed(key, schedule with { GoneInterval = wait.TotalSeconds });
         await this.WriteNextAsync(state with { BackoffUntil = backoffUntil }, key, next, cancellationToken).ConfigureAwait(false);
         this._logger.LogWarning("Feed {FeedId} is gone ({Status}); it alone waits until {Next}.", feed.Id, (int)exchange.Status, next);
@@ -443,11 +470,11 @@ internal sealed class FetchEtiquette : IDisposable
     /// Doubles the backoff of the host after an error; the feed waits at least that long, and a news feed at least its own interval, which
     /// is longer than the backoff when another feed of the host has a shorter one.
     /// </summary>
-    private async Task<FeedFetch> BackoffAsync(FetchState state, FeedDefinition feed, DateTimeOffset now, TimeSpan floor, DateTimeOffset? nextDay, string failure, CancellationToken cancellationToken)
+    private async Task<FeedFetch> BackoffAsync(FetchState state, FeedDefinition feed, DateTimeOffset now, TimeSpan floor, DateTimeOffset? nextBlock, string failure, CancellationToken cancellationToken)
     {
         TimeSpan interval = this.DoubledBackoff(state);
         DateTimeOffset backoffUntil = now + interval;
-        DateTimeOffset next = Later(now + Max(Max(interval, floor), feed.Interval ?? TimeSpan.Zero), nextDay);
+        DateTimeOffset next = Later(now + Max(Max(interval, floor), feed.Interval ?? TimeSpan.Zero), nextBlock);
         await this.WriteNextAsync(state with { CurrentInterval = interval.TotalSeconds, BackoffUntil = backoffUntil }, feed.Url.AbsoluteUri, next, cancellationToken).ConfigureAwait(false);
         this._logger.LogWarning("Feed fetch failed ({Failure}) for {FeedId}; next fetch at {Next}.", failure, feed.Id, next);
         return new FeedFetch(FeedFetchKind.Failed, next);
@@ -460,10 +487,10 @@ internal sealed class FetchEtiquette : IDisposable
     private TimeSpan DoubledBackoff(FetchState state) => Backoff.Doubled(Max(TimeSpan.FromSeconds(state.CurrentInterval), this.BackoffStart));
 
     /// <summary>The next fetch after the cap stops an attempt: the later of the next UTC midnight and the normal next fetch.</summary>
-    private async Task<FeedFetch> CappedAsync(FetchState state, FeedDefinition feed, DateTimeOffset now, DateOnly today, TimeSpan floor, DateTimeOffset? nextDay, CancellationToken cancellationToken)
+    private async Task<FeedFetch> CappedAsync(FetchState state, FeedDefinition feed, DateTimeOffset now, DateOnly today, TimeSpan floor, DateTimeOffset? nextBlock, CancellationToken cancellationToken)
     {
         DateTimeOffset midnight = new(today.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        DateTimeOffset next = Later(midnight, this.NormalNext(now, feed, floor, nextDay));
+        DateTimeOffset next = Later(midnight, this.NormalNext(now, feed, floor, nextBlock));
         await this.WriteNextAsync(state, feed.Url.AbsoluteUri, next, cancellationToken).ConfigureAwait(false);
         this._logger.LogWarning("Daily request cap of {Cap} reached; no request for {FeedId} until {Next}.", DailyRequestCap, feed.Id, next);
         return new FeedFetch(FeedFetchKind.Capped, next);
@@ -473,20 +500,20 @@ internal sealed class FetchEtiquette : IDisposable
     /// The next fetch after a request could not end before the caller's end bound: the normal next fetch, never earlier than the
     /// backoff end; no request is sent.
     /// </summary>
-    private async Task<FeedFetch> LateAsync(FetchState state, FeedDefinition feed, DateTimeOffset now, TimeSpan floor, DateTimeOffset? nextDay, DateTimeOffset endBy, CancellationToken cancellationToken)
+    private async Task<FeedFetch> LateAsync(FetchState state, FeedDefinition feed, DateTimeOffset now, TimeSpan floor, DateTimeOffset? nextBlock, DateTimeOffset endBy, CancellationToken cancellationToken)
     {
-        DateTimeOffset next = Later(this.NormalNext(now, feed, floor, nextDay), state.BackoffUntil);
+        DateTimeOffset next = Later(this.NormalNext(now, feed, floor, nextBlock), state.BackoffUntil);
         await this.WriteNextAsync(state, feed.Url.AbsoluteUri, next, cancellationToken).ConfigureAwait(false);
         this._logger.LogWarning("The next request for {FeedId} cannot end before {EndBy}; no request until {Next}.", feed.Id, endBy, next);
         return new FeedFetch(FeedFetchKind.NotDue, next);
     }
 
     /// <summary>
-    /// The normal next fetch: now plus the jittered interval, at least the floor; on the podcast feed the next programme day's fetch
-    /// time, at least now plus the floor.
+    /// The normal next fetch: now plus the jittered interval, at least the floor; on a podcast feed the fetch time of
+    /// the next block, at least now plus the floor.
     /// </summary>
-    private DateTimeOffset NormalNext(DateTimeOffset now, FeedDefinition feed, TimeSpan floor, DateTimeOffset? nextDay) =>
-        nextDay is { } day ? Later(now + floor, day) : now + Max(this.Jittered(Interval(feed)), floor);
+    private DateTimeOffset NormalNext(DateTimeOffset now, FeedDefinition feed, TimeSpan floor, DateTimeOffset? nextBlock) =>
+        nextBlock is { } block ? Later(now + floor, block) : now + Max(this.Jittered(Interval(feed)), floor);
 
     /// <summary>Writes the state of the host with a new next fetch of one of its feeds.</summary>
     private Task WriteNextAsync(FetchState state, string key, DateTimeOffset next, CancellationToken cancellationToken) =>
@@ -504,35 +531,35 @@ internal sealed class FetchEtiquette : IDisposable
     }
 
     /// <summary>
-    /// The podcast feed's fetch time of the programme day whose preparation starts at <paramref name="preparationStart"/>: the
+    /// The podcast feed's fetch time for the block whose preparation starts at <paramref name="preparationStart"/>: the
     /// preparation start minus the fetch lead, plus the lead × 0.1 × u with u uniform in [−1, 1], one draw of the jitter source.
     /// </summary>
     /// <param name="feed">The podcast feed.</param>
-    /// <param name="preparationStart">The day's preparation start.</param>
+    /// <param name="preparationStart">The preparation start of the block.</param>
     /// <returns>The fetch time.</returns>
     public DateTimeOffset FetchAt(FeedDefinition feed, DateTimeOffset preparationStart) =>
-        DayFetchAt(feed, preparationStart, (2 * this._random.NextDouble()) - 1);
+        BlockFetchAt(feed, preparationStart, (2 * this._random.NextDouble()) - 1);
 
     /// <summary>
-    /// The start of the podcast feed's fetch window of the programme day whose preparation starts at
+    /// The start of the podcast feed's fetch window for the block whose preparation starts at
     /// <paramref name="preparationStart"/>: the earliest time <see cref="FetchAt"/> gives, at u = −1.
     /// </summary>
     /// <param name="feed">The podcast feed.</param>
-    /// <param name="preparationStart">The day's preparation start.</param>
+    /// <param name="preparationStart">The preparation start of the block.</param>
     /// <returns>The window start.</returns>
     public static DateTimeOffset EarliestFetchAt(FeedDefinition feed, DateTimeOffset preparationStart) =>
-        DayFetchAt(feed, preparationStart, -1);
+        BlockFetchAt(feed, preparationStart, -1);
 
-    /// <summary>Whether <see cref="FetchAt"/> can give a time for the programme day whose preparation starts at <paramref name="preparationStart"/>.</summary>
+    /// <summary>Whether <see cref="FetchAt"/> can give a time for the block whose preparation starts at <paramref name="preparationStart"/>.</summary>
     /// <param name="feed">The podcast feed.</param>
-    /// <param name="preparationStart">The day's preparation start.</param>
+    /// <param name="preparationStart">The preparation start of the block.</param>
     /// <param name="at">The time.</param>
     /// <returns>True from u = −1 to u = 1, both included.</returns>
     public static bool IsInWindow(FeedDefinition feed, DateTimeOffset preparationStart, DateTimeOffset at) =>
-        at >= EarliestFetchAt(feed, preparationStart) && at <= DayFetchAt(feed, preparationStart, 1);
+        at >= EarliestFetchAt(feed, preparationStart) && at <= BlockFetchAt(feed, preparationStart, 1);
 
     /// <summary>The preparation start minus the fetch lead, plus the lead × 0.1 × <paramref name="u"/>.</summary>
-    private static DateTimeOffset DayFetchAt(FeedDefinition feed, DateTimeOffset preparationStart, double u)
+    private static DateTimeOffset BlockFetchAt(FeedDefinition feed, DateTimeOffset preparationStart, double u)
     {
         TimeSpan fetchLead = feed.FetchLead!.Value;
         return preparationStart - fetchLead + (fetchLead * Jitter * u);
@@ -550,7 +577,7 @@ internal sealed class FetchEtiquette : IDisposable
     /// disallow, also that of a redirect hop, gets no request and is the failure <see cref="RobotsPolicy.DisallowedFailure"/>. A read
     /// of robots.txt keeps only the crawl delay of the rules.
     /// </summary>
-    private async Task<(FetchState State, FetchExchange Exchange, bool Late)> SendAsync(FetchState state, Uri url, FeedValidators? validators, RobotsTxt? rules, DateTimeOffset endBy, CancellationToken cancellationToken, FeedDefinition? feed = null, DateOnly? programmeDay = null)
+    private async Task<(FetchState State, FetchExchange Exchange, bool Late)> SendAsync(FetchState state, Uri url, FeedValidators? validators, RobotsTxt? rules, DateTimeOffset endBy, CancellationToken cancellationToken, FeedDefinition? feed = null, string? blockId = null)
     {
         FeedSettings settings = this._settings.Value;
         EtiquetteSender sender = new(this._httpFactory.CreateClient(HttpClientName), this._time, this._userAgent, settings.RedirectLimit, settings.MaxBodyBytes, settings.RequestTimeout);
@@ -566,7 +593,7 @@ internal sealed class FetchEtiquette : IDisposable
         }
 
         string? feedUrl = feed?.Url.AbsoluteUri;
-        HostTurn turn = new(this, state, RobotsPolicy.CrawlDelay(rules, TimeSpan.Zero), endBy, feedUrl, programmeDay);
+        HostTurn turn = new(this, state, RobotsPolicy.CrawlDelay(rules, TimeSpan.Zero), endBy, feedUrl, blockId);
         bool disallowed = false;
         FetchExchange exchange = await sender.SendAsync(new FetchRequest(url, headers, feed is null ? null : HopAllowed), BeforeAsync, (_, answered) => turn.SpacedAsync(answered, cancellationToken), cancellationToken).ConfigureAwait(false);
         if (disallowed)
@@ -775,8 +802,8 @@ internal sealed class FetchEtiquette : IDisposable
     /// <param name="crawlDelay">The crawl delay of the rules in use.</param>
     /// <param name="endBy">The time by which each request must end; <see cref="DateTimeOffset.MaxValue"/> for none.</param>
     /// <param name="feedUrl">The URL of the feed whose stored state keeps the time and the outcome of each request; null for robots.txt and an enclosure.</param>
-    /// <param name="programmeDay">The programme day of a request for a podcast feed, else null.</param>
-    internal sealed class HostTurn(FetchEtiquette provider, FetchState state, TimeSpan crawlDelay, DateTimeOffset endBy, string? feedUrl = null, DateOnly? programmeDay = null)
+    /// <param name="blockId">The id of the block that a request for a podcast feed is for, else null.</param>
+    internal sealed class HostTurn(FetchEtiquette provider, FetchState state, TimeSpan crawlDelay, DateTimeOffset endBy, string? feedUrl = null, string? blockId = null)
     {
         /// <summary>Gets the provider of the host.</summary>
         public FetchEtiquette Provider => provider;
@@ -820,7 +847,7 @@ internal sealed class FetchEtiquette : IDisposable
             this.State = this.State with { RequestCount = this.State.RequestCount + 1, NextRequestAt = sentAt + crawlDelay, LastRequestAt = sentAt };
             if (feedUrl is not null)
             {
-                this.State = this.State.WithFeed(feedUrl, this.State.Feeds![feedUrl] with { LastRequestAt = sentAt, LastProgrammeDay = programmeDay });
+                this.State = this.State.WithFeed(feedUrl, this.State.Feeds![feedUrl] with { LastRequestAt = sentAt, LastFetchFor = blockId });
             }
 
             await provider._store.WriteAsync(this.State, cancellationToken).ConfigureAwait(false);

@@ -2,7 +2,7 @@
   "id": "feed_intake",
   "number": 1,
   "name": "Tape machines and messengers",
-  "responsibility": "Brings in the news items from the feeds of the publishers.",
+  "responsibility": "Brings in the news items and the entries of the podcast episodes from the feeds of the publishers.",
   "kind": "mechanical",
   "hosts": [
     "director"
@@ -10,7 +10,7 @@
   "skills": [
     {
       "name": "read_feeds",
-      "description": "Reads the feeds of the publishers at set intervals, under the rules of each site.",
+      "description": "Reads the news feeds at set intervals, the feed of a dated show before each block with news and the feed of a lasting show once a day, under the rules of each site.",
       "component": "FetchEtiquette",
       "callable": false
     }

@@ -536,6 +536,8 @@ public sealed class KillAndResumeTests
     [InlineData("fill that is twice in one block", "https://podcast.example/episodes/4 is in 2026-12-15T0730 and 2026-12-15T0730.", "https://podcast.example/episodes/4 started 2 times.", "https://podcast.example/episodes/4 played 2 times.")]
     [InlineData("fill that repeats an aired episode twice in one block", "https://podcast.example/episodes/1 is in 2026-12-15T0700 and 2026-12-15T0730 and 2026-12-15T0730.", "https://podcast.example/episodes/1 started 3 times.", "https://podcast.example/episodes/1 played 3 times.")]
     [InlineData("fill of an episode which the ended block did not air", "https://podcast.example/episodes/1 is in 2026-12-15T0700 and 2026-12-15T0730.")]
+    [InlineData("an episode of the block that is repeated")]
+    [InlineData("a bulletin of the block that is repeated", "https://podcast.example/episodes/1 is in 2026-12-15T0700 and 2026-12-15T0730.", "https://podcast.example/episodes/1 started 2 times.", "https://podcast.example/episodes/1 played 2 times.")]
     [InlineData("a lost count of the downloads", "The preparation of 2026-12-15T0730 sent 3 enclosure requests.")]
     [InlineData("an episode requested again", "https://podcast.example/episodes/3 was requested 2 times.")]
     [InlineData("a request for no block", "https://podcast.example/episodes/8 was requested for no block.")]
@@ -555,6 +557,7 @@ public sealed class KillAndResumeTests
             [.. EpisodeIds(NewestEpisode, NewestEpisode + 1)],
             [.. first.Entries.Concat(second.Entries).Select(e => e.AudioKey)]);
         DayLeft repeated = WithSecond(With(second, 4, first.Entries[4] with { Fill = true }), hasAired: true);
+        DayLeft planned = WithSecond(With(second, 4, first.Entries[4]), hasAired: true) with { Repeats = new Dictionary<string, string> { [NextId] = OnAirId } };
         DayLeft left = wrong switch
         {
             "nothing" => right,
@@ -595,6 +598,12 @@ public sealed class KillAndResumeTests
                 Records = [.. repeated.Records.Where(r => r is not { ProgrammeId: OnAirId, EntryIndex: 4, Event: AsRunEvent.Started })],
                 Played = [.. repeated.Played.Except([first.Entries[4].AudioKey]), first.Entries[4].AudioKey],
             },
+            "an episode of the block that is repeated" => planned,
+            "a bulletin of the block that is repeated" => planned with
+            {
+                Orders = [.. planned.Orders.Select(AsBulletin)],
+                Written = [.. planned.Written.Select(w => (AsBulletin(w.Text), w.At))],
+            },
             "a lost count of the downloads" => right with
             {
                 Chosen = [.. right.Chosen, (NextId, EpisodeStoreSeed.EpisodeId(LastEpisode))],
@@ -623,6 +632,9 @@ public sealed class KillAndResumeTests
 
         static RunningOrder With(RunningOrder order, int index, RunningOrderEntry entry) =>
             order with { Entries = [.. order.Entries.Select(e => e.Index == index ? entry : e)] };
+
+        // The episode of each running order is one of the dated show.
+        static string AsBulletin(string text) => TextOf(With(Parse(text), 4, Parse(text).Entries[4] with { FeedId = BroadcastContent.BulletinShow.Id }));
 
         static string TextOf(RunningOrder order) => JsonSerializer.Serialize(order, RecordJson.Options);
 

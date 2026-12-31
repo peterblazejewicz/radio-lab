@@ -160,6 +160,33 @@ public sealed class FetchStateStoreTests
         Assert.Null(state.LastOutcome);
     }
 
+    /// <summary>
+    /// The state of a podcast feed of the tenth build, which names the programme day of its last request, reads with the times and the outcome
+    /// and without a block; the next write names no day, and a block once there was a fetch for one.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_PodcastFeedOfTheTenthBuild_ReadsWithoutABlockAsync()
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync();
+        const string Url = "https://podcast.example/rss";
+        const string TenthBuildFile = """{"host":"HOST","stop_reason":null,"next_fetch_at":"2026-12-31T06:30:00+00:00","current_interval":86400,"feed_floor":3600,"request_day":"2026-12-30","request_count":3,"robots":null,"validators":{},"feeds":{"https://podcast.example/rss":{"next_fetch_at":"2026-12-31T06:30:00+00:00","feed_floor":3600,"last_programme_day":"2026-12-30","last_request_at":"2026-12-30T06:30:00+00:00","last_outcome":"200"}}}""";
+        await WriteAsync(rig, TenthBuildFile.Replace("HOST", rig.Host, StringComparison.Ordinal));
+
+        // Act
+        FetchState? state = await rig.Store.ReadAsync(rig.Host, TestContext.Current.CancellationToken);
+        FeedFetchState? feed = state?.Feed(Url);
+        await rig.Store.WriteAsync(state!.WithFeed(Url, feed! with { LastFetchFor = "2026-12-31T0700" }), TestContext.Current.CancellationToken);
+        string written = await File.ReadAllTextAsync(Path.Combine(rig.StateRoot, "source", "hosts", rig.Host + ".json"), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(
+            new FeedFetchState(new DateTimeOffset(2026, 12, 31, 6, 30, 0, TimeSpan.Zero), 3600, LastRequestAt: new DateTimeOffset(2026, 12, 30, 6, 30, 0, TimeSpan.Zero), LastOutcome: "200"),
+            feed);
+        Assert.Contains("\"feed_floor\":3600,\"last_fetch_for\":\"2026-12-31T0700\",\"last_request_at\"", written, StringComparison.Ordinal);
+        Assert.DoesNotContain("last_programme_day", written, StringComparison.Ordinal);
+    }
+
     private static async Task WriteAsync(FeedRig rig, string json)
     {
         string folder = Path.Combine(rig.StateRoot, "source", "hosts");

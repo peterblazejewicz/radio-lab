@@ -233,24 +233,24 @@ checkout. Phase 5 can go on beside it. A fault goes through the bug extension.
 
 ### Tests first
 
-- [ ] T080 [P] [US3] SC-013 (1) and (2) in `Tests/Source/ItemFilterTests.cs`, (3) to (5) in `StoryChoiceTests.cs`, for headlines from Japanese too in `JapaneseHeadlinesTests.cs`; (3) also in `Tests/Workflow/SelectExecutorTests.cs`, with the calls that the writer got, and a news feed whose items were all dropped, which gives way to the next feed; an item that a time limit, a translator or the speech host lost may come again; a drop in a development run counts, also in `Tests/Workflow/ReplayPreparationTests.cs` (FR-028, FR-029)
-- [ ] T081 [P] [US3] SC-013 (8), (9) and (10) in `Tests/News/LastGoodBulletinTests.cs` and `Tests/Workflow/NewsRoutingTests.cs`; a bulletin with an item that another block holds does not air (FR-030)
-- [ ] T082 [P] [US3] SC-013 (6) and (7) in `Tests/Workflow/PodcastCandidateExecutorTests.cs`; a dated show in no block without news and not beside a bulletin with stories; its download counts among the 2, its length in the time left. Its place before the pairs, in `RunningOrderExecutorTests.cs` (FR-030)
-- [ ] T083 [P] [US3] SC-014, 4 of 4, in `Tests/Source/PodcastFetchScheduleTests.cs`; a lasting show once a day; the one fetch after a hold; no second request for the block that `last_fetch_for` names, also after a restart. An M10 state with `last_programme_day`, in `FetchStateStoreTests.cs`; its cases in `HostFetchFeedTests.cs` and `Tests/Contracts/CompatibilityTests.cs` (FR-031, FR-049)
-- [ ] T084 [P] [US3] SC-013 (11) in `Tests/Workflow/NewsExecutorTests.cs`, for a line of the bulletin and for the attribution of the headlines, with the log line, and in `Tests/Newsroom/NewsReportTests.cs` (FR-032)
+- [X] T080 [P] [US3] SC-013 (1) and (2) in `Tests/Source/ItemFilterTests.cs`, (3) to (5) in `StoryChoiceTests.cs`, for headlines from Japanese too in `JapaneseHeadlinesTests.cs`; (3) also in `Tests/Workflow/SelectExecutorTests.cs`, with the calls that the writer got, and a news feed whose items were all dropped, which gives way to the next feed; an item that a time limit, a translator or the speech host lost may come again; a drop in a development run counts, also in `Tests/Workflow/ReplayPreparationTests.cs` (FR-028, FR-029)
+- [X] T081 [P] [US3] SC-013 (8), (9) and (10) in `Tests/News/LastGoodBulletinTests.cs` and `Tests/Workflow/NewsRoutingTests.cs`; a bulletin with an item that another block holds does not air (FR-030)
+- [X] T082 [P] [US3] SC-013 (6) and (7) in `Tests/Workflow/PodcastCandidateExecutorTests.cs`; a dated show in no block without news and not beside a bulletin with stories; its download counts among the 2, its length in the time left. Its place before the pairs, in `RunningOrderExecutorTests.cs` (FR-030)
+- [X] T083 [P] [US3] SC-014, 4 of 4, in `Tests/Source/PodcastFetchScheduleTests.cs`; a lasting show once a day; the one fetch after a hold; no second request for the block that `last_fetch_for` names, also after a restart. An M10 state with `last_programme_day`, in `FetchStateStoreTests.cs`; its cases in `HostFetchFeedTests.cs` and `Tests/Contracts/CompatibilityTests.cs` (FR-031, FR-049)
+- [X] T084 [P] [US3] SC-013 (11) in `Tests/Workflow/NewsExecutorTests.cs`, for a line of the bulletin and for the attribution of the headlines, with the log line, and in `Tests/Newsroom/NewsReportTests.cs` (FR-032)
 
 ### Implementation
 
-- [ ] T085 [US3] `Director/Source/StoryChoice.cs` leaves out the dropped ids of `GateResultIndex`, for headlines from Japanese too; `ItemFilter.cs` stays as T027 left it (research.md R15). T080 passes (FR-028, FR-029)
-- [ ] T086 [P] [US3] `Director/Workflow/LastGoodBulletinExecutor.cs`. T081 passes (FR-030)
-- [ ] T087 [US3] `Director/Workflow/PodcastCandidateExecutor.cs` takes the newest bulletin when the news result is omitted, and `RunningOrderExecutor.cs` puts it before the pairs (research.md R8). T082 passes (FR-030)
-- [ ] T088 [P] [US3] `Director/Source/FeedSourceService.cs`, `FetchEtiquette.cs` and `FetchStateStore.cs`: due times for each news block; `FeedFetchState.last_fetch_for` of data-model.md "Records that change". With no news block a dated show gets no fetch, as `FeedListSettings` counts it. T083 passes (FR-031)
-- [ ] T089 [P] [US3] `Director/Workflow/NewsExecutor.cs`: a spoken line airs when the phrase index cannot be written. T084 passes (FR-032)
-- [ ] T090 [US3] Four news blocks of one day in `Tests/EndToEnd/BroadcastDayTests.cs`: no story twice. The two counts of SC-008, 0 repeated news items and 0 repeated NHK bulletins, in its 3 windows; SC-009 (9) with no new NHK bulletin in `BroadcastFaultTests.cs` (FR-028, FR-030)
-- [ ] T091 [US3] Cards against the code: `Cards/story_choice.json` (each news block, memory of dropped items, the bulletin that aired), `podcast_choice.json` (the NHK bulletin), `feed_intake.json`; their skill tests (FR-047)
-- [ ] T092 [US3] Delivery gate of User Story 3 with `scripts/verify.sh` (as T012)
-- [ ] T093 [US3] Review gate of User Story 3, findings in `specs/012-non-stop-radio/tasks.md` (as T013)
-- [ ] T094 [US3] Commit of User Story 3 with a complete `THIRD-PARTY-NOTICES.md` (as T014)
+- [X] T085 [US3] `Director/Source/StoryChoice.cs` leaves out the dropped ids of `GateResultIndex`, for headlines from Japanese too; `ItemFilter.cs` stays as T027 left it (research.md R15). T080 passes (FR-028, FR-029)
+- [X] T086 [P] [US3] `Director/Workflow/LastGoodBulletinExecutor.cs`. T081 passes (FR-030)
+- [X] T087 [US3] `Director/Workflow/PodcastCandidateExecutor.cs` takes the newest bulletin when the news result is omitted, and `RunningOrderExecutor.cs` puts it before the pairs (research.md R8). T082 passes (FR-030)
+- [X] T088 [P] [US3] `Director/Source/FeedSourceService.cs`, `FetchEtiquette.cs` and `FetchStateStore.cs`: due times for each news block; `FeedFetchState.last_fetch_for` of data-model.md "Records that change". With no news block a dated show gets no fetch, as `FeedListSettings` counts it. T083 passes (FR-031)
+- [X] T089 [P] [US3] `Director/Workflow/NewsExecutor.cs`: a spoken line airs when the phrase index cannot be written. T084 passes (FR-032)
+- [X] T090 [US3] Four news blocks of one day in `Tests/EndToEnd/BroadcastDayTests.cs`: no story twice. The two counts of SC-008, 0 repeated news items and 0 repeated NHK bulletins, in its 3 windows; SC-009 (9) with no new NHK bulletin in `BroadcastFaultTests.cs` (FR-028, FR-030)
+- [X] T091 [US3] Cards against the code: `Cards/story_choice.json` (each news block, memory of dropped items, the bulletin that aired), `podcast_choice.json` (the NHK bulletin), `feed_intake.json`; their skill tests (FR-047)
+- [X] T092 [US3] Delivery gate of User Story 3 with `scripts/verify.sh` (as T012)
+- [X] T093 [US3] Review gate of User Story 3, findings in `specs/012-non-stop-radio/tasks.md` (as T013)
+- [X] T094 [US3] Commit of User Story 3 with a complete `THIRD-PARTY-NOTICES.md` (as T014)
 
 **Checkpoint**: a useful stop.
 
@@ -371,7 +371,7 @@ reaches.
 - [ ] T142 Milestone ids leave the comments of `src/` and `tests/`: first the pattern in `Tests/Conventions/CommentReferenceScanTests.cs`, with planted text, then the sweep; no behaviour changes (spec.md "Carried topics", `milestone-ids-in-comments`)
 - [ ] T158 The archive is nearly full and the fill of the block on air plays the aired episode that the archive would remove first: its file is protected until that block ends, so the next preparation finds no room and gives up its downloads (`Programme/Reservations.cs`, `Podcast/EpisodeArchive.cs`, `Workflow/PodcastCandidateExecutor.cs`, `Continuity/FillChoice.cs`). A red test first, then the smallest change; the listener hears a stored episode in place of a new one, no silence (FR-013, FR-020; found while the unstable tests of Phase 3 were repaired)
 - [ ] T159 One copy of the rules for the choice of an episode: the stock moves to the overload of `Podcast/EpisodeChoice.cs` that takes a block, and the overloads of `Choose` and `Fits` that take a `PrepareProgramme` go with their tests; no behaviour changes (review of Phase 3)
-- [ ] T160 `Playout/BlockPlayer.cs` in three files: `BlockAir` and `BlockOrders` get files of their own, after the merges of Stories 3 to 5; no behaviour changes (review of Phase 3)
+- [ ] T160 `Playout/BlockPlayer.cs` in three files: `BlockAir` and `BlockOrders` get files of their own and only what each one uses, after the merges of Stories 3 to 5; no behaviour changes (review of Phase 3)
 - [ ] T143 SC-022 by quickstart.md §10, step 1: a reviewer with fresh context compares the 16 cards with the grounding and the code, 0 false limits; `Tests/Conventions/PeriodNameScanTests.cs` finds 0 period names outside the card files (FR-047, FR-048)
 - [ ] T144 [P] `docs/ideas/lab-radio.md`: the sections of plan.md that T002 left; version and changelog. 1 of 9 (FR-052)
 - [ ] T145 [P] `docs/grounding/radio-lab-role-mapping.md` (with the held items at the Copytaster) and `docs/grounding/1940s-radio-newsroom.md` §6. 3 of 9 (FR-048, FR-052)
@@ -435,6 +435,7 @@ Searched in `src/` on 2026-12-30. A value that a task needs and that is not here
 | `PlayoutServiceTests`; `PlayoutRestartTests`; `StartUpScanTests`; `HardOutTests`; `CrashRestartTests` | T034, T060, T061; T034; T010, T034; T060; T062 |
 | `PairsPlayoutTests`, `M1RunningOrderTests`, `M2RunningOrderTests`; `PodcastPlayoutTests`; `PlayoutCueTests`, `StartedRecordTests` | T060; T060, T062; T062 |
 | `FailureCaseTests`, `BranchFaultTests`; `NewsRoutingTests`; `LastGoodBulletinTests`; `RunningOrderExecutorTests`; `PodcastCandidateExecutorTests` | T058; T058, T081; T081; T025, T057, T082; T023, T082 |
+| `FailureCaseTests`, `NewsExecutorTests`, `AsRunJoinTests`: the cases of Story 3 | T085; T086; T086 |
 | `PairsFailureCaseTests`; `ProgrammeWorkflowTests`; `ReplayPreparationTests` | T057, T058; T024; T024, T030, T080 |
 | `PlayoutReportTests` (a failed entry, an ident not played, an unreadable running order), `PersonaStatesTests` (the last record), `MuteTests` (two blocks), `BroadcastControlTests` (the next block), `DevelopmentTriggerTests` (three blocks) | T060, T061, T065 |
 | `CrashRestartTests`, `KillAndResumeTests`, `StartUpScanTests`, `PlayoutRestartTests`, `PlayoutServiceTests`, `BroadcastControlTests`, `PreparationRunnerTests`, `PreparationSchedulerTests`, `AsRunJoinTests`, `PlayoutReportTests`, `PersonaStatesTests`, `RecordingReportTests`, `NewsroomWireTests`, `PageScriptTests`, `HistoryTests` (silence records) | T066 |

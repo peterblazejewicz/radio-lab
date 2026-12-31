@@ -4,6 +4,7 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
@@ -13,11 +14,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.News;
 
-/// <summary>Tests for the one last-good-bulletin function.</summary>
+/// <summary>Tests for the one last-good-bulletin function, and for the loader that keeps out a bulletin that has aired.</summary>
 public sealed class LastGoodBulletinTests : IDisposable
 {
     private const string StoredDateLine = "Here is the news from Japan of Sunday, December thirteenth.";
     private const string LoaderId = "last-good-bulletin";
+    private const string FirstItem = "https://feed.example/old";
+    private const string SecondItem = "https://feed.example/old-2";
+    private const string RefusedLine = "The last good bulletin does not air: one of its items has aired or is held by another block.";
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-last-good-").FullName;
 
@@ -201,7 +205,8 @@ public sealed class LastGoodBulletinTests : IDisposable
 
     /// <summary>
     /// A run without fresh news (speech not ready) ends omitted in the news executor and, in the loader, as the fallback with a fresh
-    /// stored bulletin and omitted with one 49 h old; both leave the stored bulletin byte for byte unchanged.
+    /// stored bulletin and omitted with one 49 h old; both leave the stored bulletin byte for byte unchanged, and only the first one writes down
+    /// what its block holds.
     /// </summary>
     /// <param name="hours">The age of the stored bulletin in hours.</param>
     /// <param name="status">The expected segment status of the loader.</param>
@@ -229,6 +234,115 @@ public sealed class LastGoodBulletinTests : IDisposable
         Assert.Equal(status, result.Status);
         Assert.Equal(SegmentReason.SpeechUnavailable, result.Reason);
         Assert.Equal(before, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+        Assert.Equal(status == SegmentStatus.Fallback, File.Exists(Path.Combine(rig.Host.StateRoot, "checkpoints", "2026-12-15", "choices.json")));
+        Assert.DoesNotContain(RefusedLine, rig.Host.Logs.Messages);
+    }
+
+    /// <summary>
+    /// A bulletin airs only when none of its items has aired; one item is enough to keep it out, and one log line without its text says so. The
+    /// play of a development run is no airing, and a development run may use a bulletin that has aired, as it may use every aired item.
+    /// </summary>
+    /// <param name="playedIn">The programme that played the second of its two items; null for none.</param>
+    /// <param name="programmeId">The id of the programme without fresh news.</param>
+    /// <param name="status">The expected segment status.</param>
+    [Theory]
+    [Skill("last_good_bulletin", typeof(LastGoodBulletinExecutor))]
+    [InlineData("2026-12-14T1200", "2026-12-15T0700", SegmentStatus.Omitted)]
+    [InlineData(null, "2026-12-15T0700", SegmentStatus.Fallback)]
+    [InlineData("2026-12-14.1", "2026-12-15T0700", SegmentStatus.Fallback)]
+    [InlineData("2026-12-14T1200", "2026-12-15.1", SegmentStatus.Fallback)]
+    public async Task HandleAsync_BulletinWithAPlayedItem_AirsOnlyWhenItHasNotAiredAsync(string? playedIn, string programmeId, SegmentStatus status)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await StoreTwoItemsAsync(rig);
+        if (playedIn is not null)
+        {
+            await StateSeed.PlayedItemAsync(rig.Host.StateRoot, playedIn, SecondItem, ProgrammeRig.Now.AddHours(-18));
+        }
+
+        // Act
+        SegmentResult result = await LoadAsync(rig, programmeId);
+
+        // Assert
+        Assert.Equal((status, SegmentReason.WriterUnavailable), (result.Status, result.Reason));
+        Assert.Equal(status == SegmentStatus.Fallback ? 4 : 0, result.Entries.Count);
+        Assert.Equal(status == SegmentStatus.Fallback ? 0 : 1, rig.Host.Logs.Messages.Count(m => m == RefusedLine));
+    }
+
+    /// <summary>
+    /// A bulletin with an item that another block holds does not air, in a development run either, and one log line says so. The items that the
+    /// block itself chose and could not write are no obstacle.
+    /// </summary>
+    /// <param name="holder">The id of the block that holds the second of its two items.</param>
+    /// <param name="programmeId">The id of the programme without fresh news.</param>
+    /// <param name="status">The expected segment status.</param>
+    [Theory]
+    [InlineData("2026-12-15T1200", "2026-12-15T0700", SegmentStatus.Omitted)]
+    [InlineData("2026-12-15T1200", "2026-12-15.1", SegmentStatus.Omitted)]
+    [InlineData("2026-12-15T0700", "2026-12-15T0700", SegmentStatus.Fallback)]
+    public async Task HandleAsync_BulletinWithAHeldItem_AirsOnlyWhenTheBlockHoldsItAsync(string holder, string programmeId, SegmentStatus status)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await StoreTwoItemsAsync(rig);
+        await rig.Services.GetRequiredService<Reservations>().ChooseAsync(
+            ProgrammeRig.Window(programmeId: holder).Block, (_, own) => Task.FromResult((own with { Items = [SecondItem] }, true)), TestContext.Current.CancellationToken);
+
+        // Act
+        SegmentResult result = await LoadAsync(rig, programmeId);
+
+        // Assert
+        Assert.Equal((status, SegmentReason.WriterUnavailable), (result.Status, result.Reason));
+        Assert.Equal(status == SegmentStatus.Fallback ? 0 : 1, rig.Host.Logs.Messages.Count(m => m == RefusedLine));
+    }
+
+    /// <summary>
+    /// The block holds the items of the bulletin that it airs, beside what its other steps chose: another block without fresh news gets no
+    /// bulletin, and the block itself gets it again when the step runs again.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_BulletinAirs_ItsItemsAreHeldForTheBlockAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await StoreTwoItemsAsync(rig);
+        Reservations reservations = rig.Services.GetRequiredService<Reservations>();
+        Block block = ProgrammeRig.Window(programmeId: "2026-12-15T0700").Block;
+        await reservations.ChooseAsync(
+            block, (_, own) => Task.FromResult((own with { Items = [SecondItem, "https://feed.example/new"], Pairs = ["9000001"], Downloads = 1 }, true)), TestContext.Current.CancellationToken);
+
+        // Act
+        SegmentResult first = await LoadAsync(rig, "2026-12-15T0700");
+        SegmentResult other = await LoadAsync(rig, "2026-12-15T1200");
+        SegmentResult again = await LoadAsync(rig, "2026-12-15T0700");
+        Choices own = await reservations.ChooseAsync(block, (_, own) => Task.FromResult((own, own)), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([SegmentStatus.Fallback, SegmentStatus.Omitted, SegmentStatus.Fallback], new[] { first, other, again }.Select(r => r.Status));
+        Assert.Equal([SecondItem, "https://feed.example/new", FirstItem], own.Items);
+        Assert.Equal(["9000001"], own.Pairs);
+        Assert.Equal(1, own.Downloads);
+    }
+
+    /// <summary>
+    /// The items of the bulletin cannot be held, because a folder lies at the path of the choice file: the bulletin does not air, so that no
+    /// other block airs it too.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_ItemsCannotBeHeld_GivesOmittedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await StoreTwoItemsAsync(rig);
+        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, "checkpoints", "2026-12-15T0700", "choices.json"));
+
+        // Act
+        SegmentResult result = await LoadAsync(rig, "2026-12-15T0700");
+
+        // Assert
+        Assert.Equal((SegmentStatus.Omitted, SegmentReason.WriterUnavailable), (result.Status, result.Reason));
+        Assert.Contains(rig.Host.Logs.Messages, m => m.StartsWith("Last good bulletin loader failed (", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -324,6 +438,22 @@ public sealed class LastGoodBulletinTests : IDisposable
             ],
             result.Entries.Select(e => e.DisplayText));
         Assert.Equal(ready.Entries.Select(e => e.AudioKey), result.Entries.Select(e => e.AudioKey));
+    }
+
+    /// <summary>Runs the loader for a programme whose news failed because the writer was not there.</summary>
+    private static Task<SegmentResult> LoadAsync(ProgrammeRig rig, string programmeId) =>
+        rig.Create<LastGoodBulletinExecutor>(LoaderId).HandleAsync(
+            new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.WriterUnavailable, []),
+            new FakeWorkflowContext(ProgrammeRig.Window(programmeId: programmeId)),
+            TestContext.Current.CancellationToken).AsTask();
+
+    /// <summary>Stores a bulletin 1 h old of four entries, of which two are items.</summary>
+    private static async Task StoreTwoItemsAsync(ProgrammeRig rig)
+    {
+        LastGoodBulletin stored = await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1)).ConfigureAwait(false);
+        await rig.Services.GetRequiredService<LastGoodBulletinStore>().WriteAsync(
+            stored with { RefIds = [FirstItem, SecondItem], Entries = [.. stored.Entries, stored.Entries[^1] with { RefIds = [SecondItem] }] },
+            TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private Task<LastGoodBulletin> StoreAsync(DateTimeOffset buildTime) => StateSeed.BulletinAsync(this._stateRoot, buildTime);

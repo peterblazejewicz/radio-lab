@@ -363,7 +363,8 @@ public sealed class NewsExecutorTests
 
     /// <summary>
     /// An executor failure goes through the loader of the last good bulletin too: with a fresh stored bulletin the news executor ends
-    /// omitted, reason <c>executor_failed</c>, and the loader gives the fallback with that reason and the stored entries.
+    /// omitted, reason <c>executor_failed</c>, and the loader gives the fallback with that reason and the stored entries. The workflow state
+    /// fails for the news executor only, because the loader reads its block from it.
     /// </summary>
     [Fact]
     public async Task HandleAsync_ExceptionWithFreshStoredBulletin_EndsFallbackExecutorFailedAsync()
@@ -375,6 +376,7 @@ public sealed class NewsExecutorTests
 
         // Act
         SegmentResult news = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), context, TestContext.Current.CancellationToken);
+        context.ReadFailure = null;
         SegmentResult result = await rig.Create<LastGoodBulletinExecutor>(LoaderId).HandleAsync(news, context, TestContext.Current.CancellationToken);
 
         // Assert
@@ -756,6 +758,29 @@ public sealed class NewsExecutorTests
             rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows.Skip(1));
         Assert.NotNull(await rig.Services.GetRequiredService<PhraseIndex>().LookupAsync(PhraseText, TestContext.Current.CancellationToken));
         BulletinInvariant.Holds(result.Entries, s_gap);
+    }
+
+    /// <summary>
+    /// The phrase index cannot be written, because a folder lies at its path: each line that was spoken airs all the same, the two of the
+    /// bulletin and the phrase before the item from Japanese, with one log line for each.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_PhraseIndexNotWritable_AirsEverySpokenLineAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        rig.Model.Script(WriterStep.Reply("The hall opens."), WriterStep.Reply("A library reopens."));
+        rig.Translator.Script(WriterStep.Reply("The library reopens."));
+        Directory.CreateDirectory(new StateRootPaths(rig.Host.StateRoot).PhraseIndex);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(1, "図書館が再開"), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Ready, null), (result.Status, result.Reason));
+        Assert.Equal([DateLineText, AttributionText, "The hall opens.", PhraseText, "The library reopens."], result.Entries.Select(e => e.DisplayText));
+        Assert.Equal(result.Entries.Select(e => rig.Speech.Seed(e.DisplayText)), result.Entries.Select(e => e.AudioKey));
+        Assert.Equal(3, rig.Host.Logs.Messages.Count(m => m.StartsWith("Phrase index not updated (", StringComparison.Ordinal)));
     }
 
     /// <summary>With no English item left, no headline is translated and the present fallback airs.</summary>

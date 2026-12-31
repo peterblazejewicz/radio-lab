@@ -2,7 +2,7 @@
   "id": "podcast_choice",
   "number": 15,
   "name": "News Talks Editor",
-  "responsibility": "Chooses the podcast episodes of a block.",
+  "responsibility": "Chooses the podcast episodes of a block, and a bulletin of a dated show in the place of omitted news.",
   "kind": "mechanical",
   "hosts": [
     "director"
@@ -10,7 +10,7 @@
   "skills": [
     {
       "name": "choose_episode",
-      "description": "Chooses the episodes that fit into the block, in the order in which to try them.",
+      "description": "Chooses the episodes that fit into the block, in the order in which to try them. When the news of a block is omitted, the bulletins of a dated show come first, from the newest on.",
       "component": "EpisodeChoice",
       "callable": false
     }
@@ -35,7 +35,13 @@
       "enforced": true
     },
     {
-      "text": "Goes by the turns of the shows that the block names, not by the news of the day. A repeat block takes the episodes of the block that it repeats. It goes by the turns only when it can take none of those.",
+      "text": "Goes by the turns of the shows that the block names, not by the news of the day. A repeat block takes the episodes of the block that it repeats, but not its bulletin. It goes by the turns only when it can take none of those.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "In a scheduled block, takes a bulletin of a dated show only in the place of omitted news: one, and none that has aired.",
       "mark": "project",
       "source": null,
       "enforced": true

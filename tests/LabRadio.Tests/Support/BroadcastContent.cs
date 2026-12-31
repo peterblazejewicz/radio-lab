@@ -13,18 +13,27 @@ using LabRadio.Tests.Fakes;
 
 namespace LabRadio.Tests.Support;
 
-/// <summary>What a <see cref="SimulatedBroadcast"/> has to air: three lasting shows, each on hosts of its own, news and sentence pairs.</summary>
+/// <summary>What a <see cref="SimulatedBroadcast"/> has to air: three lasting shows and a dated one, each on hosts of its own, news and sentence pairs.</summary>
 internal sealed class BroadcastContent
 {
     /// <summary>The index of the first show in the feed list, after the two news feeds.</summary>
     private const int FirstShowEntry = 2;
 
+    /// <summary>The highest number of an episode of a lasting show; a bulletin has a higher one.</summary>
+    private const int LastEpisode = 300;
+
+    /// <summary>The length of a bulletin.</summary>
+    private const int BulletinSeconds = 300;
+
     /// <summary>The first day on which an episode of the archive aired.</summary>
     private static readonly DateTimeOffset s_airedFrom = new(2026, 12, 1, 7, 0, 0, TimeSpan.Zero);
 
-    /// <summary>Gets the shows.</summary>
+    /// <summary>Gets the lasting shows.</summary>
     public static IReadOnlyList<FeedDefinition> Shows { get; } =
         [.. new[] { "show-a", "show-b", "show-c" }.Select(id => DirectorTestHost.Show(id) with { Kind = ShowKind.Lasting, MaxItemAge = null })];
+
+    /// <summary>Gets the dated show, whose newest bulletin takes the place of the news.</summary>
+    public static FeedDefinition BulletinShow { get; } = DirectorTestHost.Show("show-news");
 
     /// <summary>Gets fourteen episodes of 26 minutes; a block of an hour can take two.</summary>
     public static IReadOnlyList<(int Number, int Seconds)> LongEpisodes { get; } = [.. Enumerable.Range(1, 14).Select(n => (n, 26 * 60))];
@@ -56,13 +65,16 @@ internal sealed class BroadcastContent
     /// <summary>Gets the stories that the first news feed gives, one list for each fetch; the last one goes on.</summary>
     public IReadOnlyList<FeedItem[]> News { get; init; } = [[]];
 
+    /// <summary>Gets the bulletins that are new in the feed of the dated show, one list for each fetch; the feed keeps them, and later fetches find no new one.</summary>
+    public IReadOnlyList<(int Number, DateTimeOffset PublishedAt)[]> Bulletins { get; init; } = [];
+
     /// <summary>Gets the episode meter, which knows the length of each new episode.</summary>
     public FakeEpisodeMeter Meter { get; } = new();
 
-    /// <summary>The show of an episode.</summary>
+    /// <summary>The show of an episode or a bulletin.</summary>
     /// <param name="number">The number of the episode.</param>
     /// <returns>The show.</returns>
-    public static FeedDefinition ShowOf(int number) => Shows[number % Shows.Count];
+    public static FeedDefinition ShowOf(int number) => number > LastEpisode ? BulletinShow : Shows[number % Shows.Count];
 
     /// <summary>The stories of a day: at each fetch eight that the one before it did not have.</summary>
     /// <param name="start">The time of the first fetch; the next ones follow at the interval of the first news feed.</param>
@@ -84,9 +96,9 @@ internal sealed class BroadcastContent
     /// <param name="values">The configuration values.</param>
     public static void AddShows(IDictionary<string, string?> values)
     {
-        for (int index = 0; index < Shows.Count; index++)
+        foreach ((int index, FeedDefinition show) in Shows.Append(BulletinShow).Index())
         {
-            DirectorTestHost.AddShow(values, FirstShowEntry + index, Shows[index]);
+            DirectorTestHost.AddShow(values, FirstShowEntry + index, show);
         }
     }
 
@@ -108,7 +120,7 @@ internal sealed class BroadcastContent
             server.Script(show.Url.Host + show.Url.AbsolutePath, Feed(FeedBodies.Podcast(listed)));
         }
 
-        foreach ((int number, int seconds) in this.New)
+        foreach ((int number, int seconds) in this.New.Concat(this.Bulletins.SelectMany(b => b).Select(b => (b.Number, BulletinSeconds))))
         {
             Uri url = UrlOf(number);
             server.Script(url.AbsolutePath, ClipAnswer.Bytes(GeneratedMp3.Build(25, "episode " + number)));
@@ -129,6 +141,8 @@ internal sealed class BroadcastContent
         {
             server.Script("feed.example/rss", Feed(FeedBodies.News(this.News[Math.Min(fetch, this.News.Count - 1)])));
             server.Script("news.example/rss", Feed(FeedBodies.News()));
+            EpisodeRecord[] bulletins = [.. this.Bulletins.Take(fetch + 1).SelectMany(b => b).Select(b => Episode(b.Number, BulletinSeconds, storedFrames: null) with { PublishedAt = b.PublishedAt })];
+            server.Script(BulletinShow.Url.Host + BulletinShow.Url.AbsolutePath, Feed(FeedBodies.Podcast(bulletins)));
         }
 
         EpisodeRecord Episode(int number, int seconds, int? storedFrames) =>

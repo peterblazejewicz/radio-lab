@@ -51,6 +51,7 @@ public sealed class PodcastCandidateExecutorTests
     private static readonly DateTimeOffset s_requestedAt = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
     private static readonly TimeSpan s_poll = TimeSpan.FromMilliseconds(10);
     private static readonly SegmentResult s_newsOmitted = new(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []);
+    private static readonly SegmentResult s_newsReady = new(SegmentKind.News, SegmentStatus.Ready, null, []);
 
     /// <summary>The time limit of one download: a third of the podcast budget of 1 min.</summary>
     private static readonly TimeSpan s_downloadLimit = TimeSpan.FromSeconds(20);
@@ -576,8 +577,8 @@ public sealed class PodcastCandidateExecutorTests
 
     /// <summary>
     /// Three lasting shows and a dated one, the lasting ones with hand-written feeds of old episodes, over seven programme days with time
-    /// for one episode each: the lasting shows take turns, each with a new episode, and the dated show, which has a fresh episode, never
-    /// plays; each entry names its show and has the credit line of it.
+    /// for one episode each and with no news planned: the lasting shows take turns, each with a new episode, and the dated show, which has a
+    /// fresh episode, never plays; each entry names its show and has the credit line of it.
     /// </summary>
     [Fact]
     public async Task HandleAsync_ThreeShowsOverSevenDays_TakeTurnsAsync()
@@ -597,7 +598,7 @@ public sealed class PodcastCandidateExecutorTests
         for (int day = 0; day < 7; day++)
         {
             PrepareProgramme first = rig.ShowsWindow(programmeId: "2026-12-" + (15 + day));
-            PrepareProgramme window = first with { Block = first.Block with { PlannedStart = first.StartAt.AddDays(day), End = first.StartAt.AddDays(day).AddMinutes(4) } };
+            PrepareProgramme window = first with { Block = first.Block with { News = false, PlannedStart = first.StartAt.AddDays(day), End = first.StartAt.AddDays(day).AddMinutes(4) } };
             SegmentEntry entry = Assert.Single((await rig.CandidateAsync(window)).Entries);
             played.Add((entry.FeedId, entry.Credit, Assert.Single(entry.RefIds)));
             await EpisodeStoreSeed.AsRunShowAsync(rig.Host.StateRoot, window.ProgrammeId, window.StartAt, entry.FeedId, entry.RefIds[0]);
@@ -1179,7 +1180,7 @@ public sealed class PodcastCandidateExecutorTests
 
     /// <summary>
     /// After two failed downloads a replay plays. The log names the show whose episode did not play, and not the show of the replay, whose
-    /// newer episode was one of the two. The dated show has a new episode, but it is no show of the block, so nobody asks for it.
+    /// newer episode was one of the two. The dated show has a new episode, but it is no show of the block and there is news, so nobody asks for it.
     /// </summary>
     [Fact]
     public async Task HandleAsync_TwoFailedDownloads_ReplaysAndLeavesOutTheDatedShowAsync()
@@ -1192,7 +1193,7 @@ public sealed class PodcastCandidateExecutorTests
         await AiredAsync(rig, s_showA, 3, daysAgo: 1);
 
         // Act
-        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+        SegmentResult result = await RunAsync(rig, s_newsReady);
 
         // Assert
         AssertPlays(result, s_showA, 3);
@@ -1464,7 +1465,7 @@ public sealed class PodcastCandidateExecutorTests
         await File.WriteAllBytesAsync(new StateRootPaths(rig.Host.StateRoot).EpisodeFile(damaged.Sha256!), [1], TestContext.Current.CancellationToken);
 
         // Act
-        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+        SegmentResult result = await RunAsync(rig, s_newsReady);
 
         // Assert
         AssertPlays(result, s_showB, 2);
@@ -1800,6 +1801,282 @@ public sealed class PodcastCandidateExecutorTests
         Assert.Equal(["Podcast segment Omitted (NoEpisode)."], ResultLines(rig));
     }
 
+    /// <summary>
+    /// With no news the newest bulletin of the dated show comes first, although a show of the block is waiting for its turn; the block takes
+    /// no second bulletin. A second run of the step takes the same ones, because what the block holds itself does not keep them from it.
+    /// </summary>
+    [Fact]
+    [Skill("choose_episode", typeof(EpisodeChoice))]
+    public async Task HandleAsync_NoNews_TakesTheNewestBulletinFirstAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA);
+        await SeedAsync(rig, DirectorTestHost.PodcastShow, Bulletin(rig, 1, hoursOld: 2), Bulletin(rig, 2, hoursOld: 1));
+        await SeedAsync(rig, s_showA, Stored(rig, 3, s_showA, 600));
+
+        // Act
+        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Ready, null), (result.Status, result.Reason));
+        Assert.Equal(["radio-podcast-en/2", "show-a/3"], Names(result));
+        Assert.Equal(("Example Show: Placeholder episode 2", 300, false), (result.Entries[0].DisplayText, result.Entries[0].Seconds, result.Entries[0].Replay));
+        (List<string> episodes, int downloads) = await ChoicesAsync(rig, "2026-12-15");
+        Assert.Equal(["radio-podcast-en/2", "show-a/3"], episodes);
+        Assert.Equal(0, downloads);
+    }
+
+    /// <summary>
+    /// A block takes no bulletin beside news that has stories, of the present day or of the last good bulletin, and none when it has no news
+    /// at all: its shows alone give the episodes, and no request goes out.
+    /// </summary>
+    /// <param name="hasNews">Whether the block has news.</param>
+    /// <param name="status">The status of the news result.</param>
+    /// <param name="reason">Its reason.</param>
+    [Theory]
+    [InlineData(true, SegmentStatus.Ready, null)]
+    [InlineData(true, SegmentStatus.Fallback, SegmentReason.NoItems)]
+    [InlineData(false, SegmentStatus.Omitted, SegmentReason.NotPlanned)]
+    public async Task HandleAsync_NewsHasStoriesOrIsNotPlanned_TakesNoBulletinAsync(bool hasNews, SegmentStatus status, SegmentReason? reason)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA);
+        await rig.SeedEpisodesAsync(rig.Episode(1));
+        await SeedAsync(rig, s_showA, Stored(rig, 2, s_showA, 600));
+        PrepareProgramme window = rig.ShowsWindow();
+        window = window with { Block = window.Block with { News = hasNews } };
+
+        // Act
+        SegmentResult result = await Create(rig).HandleAsync(new SegmentResult(SegmentKind.News, status, reason, []), new FakeWorkflowContext(window), TestContext.Current.CancellationToken);
+
+        // Assert
+        AssertPlays(result, s_showA, 2);
+        Assert.Empty(rig.Enclosures.Requests);
+        Assert.Empty(Lines(rig, PassedOverPrefix));
+    }
+
+    /// <summary>
+    /// A bulletin that has aired does not come again. An older one that has not aired and is not stored takes its place while it is within
+    /// the age limit of 6 h; else the block has the episodes of its shows alone, with no request, and the log names the dated show.
+    /// </summary>
+    /// <param name="hoursOld">The age of the older bulletin.</param>
+    /// <param name="expected">The episodes of the block.</param>
+    /// <param name="passedOver">The lines about shows without an episode.</param>
+    [Theory]
+    [InlineData(6, new[] { "radio-podcast-en/1", "show-a/3" }, new string[0])]
+    [InlineData(7, new[] { "show-a/3" }, new[] { "Show passed over: feed radio-podcast-en, no_episode." })]
+    public async Task HandleAsync_NewestBulletinHasAired_DoesNotTakeItAsync(int hoursOld, string[] expected, string[] passedOver)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA);
+        await SeedAsync(rig, DirectorTestHost.PodcastShow, rig.Episode(1) with { PublishedAt = ProgrammeRig.Now.AddHours(-hoursOld) }, Bulletin(rig, 2, hoursOld: 1));
+        await SeedAsync(rig, s_showA, Stored(rig, 3, s_showA, 600));
+        await EpisodeStoreSeed.AsRunShowAsync(rig.Host.StateRoot, "2026-12-14", ProgrammeRig.Now.AddMinutes(-30), DatedFeedId, EpisodeStoreSeed.EpisodeId(2));
+
+        // Act
+        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+
+        // Assert
+        Assert.Equal(expected, Names(result));
+        Assert.Equal(passedOver, Lines(rig, PassedOverPrefix));
+        Assert.Equal(hoursOld == 6 ? [EnclosurePath] : [], EnclosurePaths(rig));
+    }
+
+    /// <summary>While the block on air holds a bulletin that it has not started, the next block has the episodes of its shows alone.</summary>
+    [Fact]
+    public async Task HandleAsync_BlockOnAirHoldsTheBulletin_DoesNotTakeItAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync(s_beforeSecondBlock);
+        await SeedBulletinOfTheFirstBlockAsync(rig);
+        await rig.Services.GetRequiredService<Reservations>().OrderWrittenAsync((await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync(FirstId, TestContext.Current.CancellationToken))!);
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(BlockWindow(rig, SecondId));
+
+        // Assert
+        AssertPlays(result, s_showB, 2);
+    }
+
+    /// <summary>
+    /// A second run of a preparation, as after a restart, takes the bulletin that the first one chose, not an older one: what the block
+    /// itself holds does not keep the bulletin from it.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_SecondRunOfABlockWithABulletin_TakesTheSameOneAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync(s_beforeSecondBlock);
+        await SeedAsync(rig, DirectorTestHost.PodcastShow, Bulletin(rig, 5, hoursOld: 1), Bulletin(rig, 6, hoursOld: 2));
+        await SeedAsync(rig, s_showB, Stored(rig, 2, s_showB, 600));
+        SegmentResult first = await rig.CandidateAsync(BlockWindow(rig, SecondId));
+
+        // Act
+        SegmentResult second = await rig.CandidateAsync(BlockWindow(rig, SecondId));
+
+        // Assert
+        Assert.Equal(["radio-podcast-en/5", "show-b/2"], Names(first));
+        Assert.Equal(["radio-podcast-en/5", "show-b/2"], Names(second));
+    }
+
+    /// <summary>
+    /// A bulletin that the first block had and did not start is free after the end of that block: the next one takes it, although the
+    /// repeat of the first block is still to come, because a repeat takes no bulletin over.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_EndedBlockDidNotStartTheBulletin_TakesItAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync(new DateTimeOffset(2026, 12, 15, 10, 1, 0, TimeSpan.Zero));
+        await SeedBulletinOfTheFirstBlockAsync(rig);
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(BlockWindow(rig, SecondId));
+
+        // Assert
+        Assert.Equal(["radio-podcast-en/5", "show-b/2"], Names(result));
+    }
+
+    /// <summary>
+    /// The download of a bulletin is one of the two of a preparation, whether it brings a file or not: one download is left for the show of
+    /// the block.
+    /// </summary>
+    /// <param name="fails">Whether the request for the bulletin gets the answer 404.</param>
+    /// <param name="expected">The episodes of the block.</param>
+    [Theory]
+    [InlineData(false, new[] { "radio-podcast-en/9", "show-a/4" })]
+    [InlineData(true, new[] { "show-a/4" })]
+    public async Task HandleAsync_BulletinIsNotStored_LeavesOneDownloadAsync(bool fails, string[] expected)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA);
+        await rig.SeedEpisodesAsync(rig.Episode(9));
+        await SeedFourAsync(rig);
+        rig.Enclosures.Script("/episodes/9.mp3", fails ? ClipAnswer.Status(404) : ClipAnswer.Bytes(GeneratedMp3.Build(25, "bulletin")));
+
+        // Act
+        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+
+        // Assert
+        Assert.Equal(expected, Names(result));
+        Assert.Equal(["/episodes/9.mp3", "/episodes/4.mp3"], EnclosurePaths(rig));
+        (List<string> episodes, int downloads) = await ChoicesAsync(rig, "2026-12-15");
+        Assert.Equal(expected, episodes);
+        Assert.Equal(2, downloads);
+    }
+
+    /// <summary>
+    /// The bulletin takes its time from the 1620 s of a block of 30 min: one of 600 s with a link of 4 s and two gaps of 0.5 s leaves 1015 s
+    /// for an episode.
+    /// </summary>
+    /// <param name="seconds">The length of the episode.</param>
+    /// <param name="expected">The episodes of the block.</param>
+    [Theory]
+    [InlineData(1015, new[] { "radio-podcast-en/1", "show-a/2" })]
+    [InlineData(1015.5, new[] { "radio-podcast-en/1" })]
+    public async Task HandleAsync_EpisodeAfterABulletin_HasTheTimeThatItLeavesAsync(double seconds, string[] expected)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA);
+        await SeedAsync(rig, DirectorTestHost.PodcastShow, Bulletin(rig, 1, hoursOld: 1) with { Seconds = 600 });
+        await SeedAsync(rig, s_showA, Stored(rig, 2, s_showA, seconds));
+        await RunningOrderExecutorTests.SeedPhraseAsync(rig, "And now, Example Show, from Example Publisher.", new string('a', 64), 4);
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(rig.ShowsWindow(hardOutAt: s_halfHourEnd));
+
+        // Assert
+        Assert.Equal(expected, Names(result));
+    }
+
+    /// <summary>
+    /// A bulletin that needs more than the 1620 s of a block of 30 min, or whose file is larger than an episode may be, does not come, and
+    /// it gets no request.
+    /// </summary>
+    /// <param name="seconds">The length that the feed states.</param>
+    /// <param name="bytes">The size that the feed states; the largest one allowed is 1 MiB.</param>
+    /// <param name="expected">The episodes of the block.</param>
+    /// <param name="passedOver">The lines about shows without an episode.</param>
+    [Theory]
+    [InlineData(1620, 1048576, new[] { "radio-podcast-en/1" }, new[] { "Show passed over: feed show-a, too_long." })]
+    [InlineData(1621, 1048576, new[] { "show-a/2" }, new[] { "Show passed over: feed radio-podcast-en, too_long." })]
+    [InlineData(1620, 1048577, new[] { "show-a/2" }, new[] { "Show passed over: feed radio-podcast-en, too_large." })]
+    public async Task HandleAsync_BulletinTooLongOrTooLarge_IsPassedOverAsync(int seconds, long bytes, string[] expected, string[] passedOver)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(values => values[PodcastSettings.MaxEnclosureBytesKey] = MaxEpisodeBytes.ToString(CultureInfo.InvariantCulture), s_showA);
+        await rig.SeedEpisodesAsync(rig.Episode(1, feedSeconds: seconds) with { FeedBytes = bytes });
+        await SeedAsync(rig, s_showA, Stored(rig, 2, s_showA, 600));
+        rig.Meter.Script(PartName(rig.Episode(1).EnclosureUrl), seconds);
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(rig.ShowsWindow(hardOutAt: s_halfHourEnd));
+
+        // Assert
+        Assert.Equal(expected, Names(result));
+        Assert.Equal(expected[0] == "show-a/2" ? [] : [EnclosurePath], EnclosurePaths(rig));
+        Assert.Equal(passedOver, Lines(rig, PassedOverPrefix));
+    }
+
+    /// <summary>
+    /// A repeat has a bulletin of its own before the episodes that it takes over. When the file of the one episode of the earlier block is
+    /// damaged, the repeat chooses from the shows of that block, although it has the bulletin already.
+    /// </summary>
+    /// <param name="isDamaged">Whether the file of the repeated episode is damaged.</param>
+    /// <param name="expected">The episodes of the repeat.</param>
+    [Theory]
+    [InlineData(false, new[] { "radio-podcast-en/5", "show-a/1" })]
+    [InlineData(true, new[] { "radio-podcast-en/5", "show-b/2" })]
+    public async Task HandleAsync_RepeatWithoutNews_TakesABulletinFirstAsync(bool isDamaged, string[] expected)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync();
+        EpisodeRecord repeated = Stored(rig, 1, s_showA, 600);
+        await SeedAsync(rig, DirectorTestHost.PodcastShow, Bulletin(rig, 5, hoursOld: 1));
+        await SeedAsync(rig, s_showA, repeated);
+        await SeedAsync(rig, s_showB, Stored(rig, 2, s_showB, 600));
+        await WriteFirstBlockAsync(rig, (s_showA, repeated, "played"));
+        if (isDamaged)
+        {
+            await File.WriteAllBytesAsync(new StateRootPaths(rig.Host.StateRoot).EpisodeFile(repeated.Sha256!), [1], TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(BlockWindow(rig, RepeatId));
+
+        // Assert
+        Assert.Equal(expected, Names(result));
+    }
+
+    /// <summary>A development run that names a lasting show takes no bulletin, although it has no news.</summary>
+    [Fact]
+    public async Task HandleAsync_RunNamesALastingShow_TakesNoBulletinAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA);
+        await SeedAsync(rig, DirectorTestHost.PodcastShow, Bulletin(rig, 1, hoursOld: 1));
+        await SeedAsync(rig, s_showA, Stored(rig, 2, s_showA, 600));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(rig.ShowsWindow("2026-12-15.1") with { FeedId = s_showA.Id });
+
+        // Assert
+        AssertPlays(result, s_showA, 2);
+    }
+
+    /// <summary>Stores a bulletin, which the running order of the first block names and which has not started, and an episode of the second show.</summary>
+    private static async Task SeedBulletinOfTheFirstBlockAsync(ProgrammeRig rig)
+    {
+        EpisodeRecord bulletin = Bulletin(rig, 5, hoursOld: 1);
+        await SeedAsync(rig, DirectorTestHost.PodcastShow, bulletin).ConfigureAwait(false);
+        await SeedAsync(rig, s_showB, Stored(rig, 2, s_showB, 600)).ConfigureAwait(false);
+        await WriteFirstBlockAsync(rig, (DirectorTestHost.PodcastShow, bulletin, "to come")).ConfigureAwait(false);
+    }
+
+    /// <summary>A bulletin of 300 s with a stored file of its own, published some hours before now.</summary>
+    private static EpisodeRecord Bulletin(ProgrammeRig rig, int number, int hoursOld) =>
+        Stored(rig, number, DirectorTestHost.PodcastShow, 300) with { PublishedAt = rig.Time.GetUtcNow().AddHours(-hoursOld) };
+
     private static FeedDefinition Lasting(string id) => DirectorTestHost.Show(id) with { Kind = ShowKind.Lasting, MaxItemAge = null };
 
     /// <summary>Starts a rig whose feed list has these shows after the dated show of the test feed list.</summary>
@@ -1880,14 +2157,14 @@ public sealed class PodcastCandidateExecutorTests
         AsRunLog log = rig.Services.GetRequiredService<AsRunLog>();
         foreach ((string end, int index) in episodes.Select((e, i) => (e.End, i + 1)))
         {
-            if (end != "left out")
+            if (end is not ("left out" or "to come"))
             {
                 await log.RecordStartedAsync(order, order.Entries[index], TestContext.Current.CancellationToken).ConfigureAwait(false);
             }
 
             (AsRunOutcome Outcome, AsRunReason? Reason)? record = end switch
             {
-                "on air" => null,
+                "on air" or "to come" => null,
                 "crash" => (AsRunOutcome.Interrupted, null),
                 "stop" => (AsRunOutcome.Failed, AsRunReason.Shutdown),
                 "left out" => (AsRunOutcome.Skipped, AsRunReason.HardOut),

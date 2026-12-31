@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.ObjectModel;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
@@ -69,7 +70,7 @@ internal static class EpisodeChoice
 
     /// <summary>
     /// Gives the episodes that a block may play next: from its own shows, or for a repeat those of its block. When a repeat has taken none
-    /// yet and may try none of those, it chooses from the shows of its block from then on.
+    /// of its shows yet and may try none of those, it chooses from the shows of its block from then on.
     /// </summary>
     /// <param name="block">The block.</param>
     /// <param name="namedFeedId">The feed id of the one show that a development run may play; null for none.</param>
@@ -110,7 +111,7 @@ internal static class EpisodeChoice
         if (earlier is not null && !isFromShows)
         {
             IReadOnlyList<EpisodeCandidate> repeated = Repeat(earlier, shows, airings, taken, others, timeLeft, isStored);
-            if (taken.Count > 0 || repeated.Any(mayTry))
+            if (taken.Any(t => feedIds.Contains(t.FeedId)) || repeated.Any(mayTry))
             {
                 return (repeated, [], IsFromShows: false);
             }
@@ -120,6 +121,47 @@ internal static class EpisodeChoice
             Choose(block, namedFeedId, shows, airings, playedFeedIds, held, taken, others, now, timeLeft, maxBytes, isStored);
         return (candidates, passedOver, IsFromShows: earlier is not null);
     }
+
+    /// <summary>
+    /// Gives the bulletins that a block may play in the place of its news: the episodes of the dated shows, by the rules for the episodes of
+    /// a block. A repeat takes no bulletin over from the block that it repeats, so of the starts of a bulletin on the day only those that
+    /// were made count.
+    /// </summary>
+    /// <param name="block">The block, which has taken no bulletin yet.</param>
+    /// <param name="namedFeedId">The feed id of the one show that a development run may play; null for none.</param>
+    /// <param name="stores">The shows with their episodes, in any order.</param>
+    /// <param name="airings">The airings of the as-run log.</param>
+    /// <param name="held">The episodes that other blocks hold.</param>
+    /// <param name="day">The blocks of the broadcast day, or of the development run.</param>
+    /// <param name="now">The current time, from which the age is counted.</param>
+    /// <param name="timeLeft">The time that the block has for an episode.</param>
+    /// <param name="maxBytes">The largest size of an enclosure that may be requested.</param>
+    /// <param name="isStored">Whether the episode file of a SHA-256 is present.</param>
+    /// <returns>The bulletins in the order in which to try them, and each dated show that has none, with its reason.</returns>
+    public static (IReadOnlyList<EpisodeCandidate> Candidates, IReadOnlyList<(string FeedId, string Reason)> PassedOver) Bulletins(
+        Block block,
+        string? namedFeedId,
+        IReadOnlyList<ShowEpisodes> stores,
+        IReadOnlyList<EpisodeAiring> airings,
+        IReadOnlyList<ChosenEpisode> held,
+        IReadOnlyList<BlockEpisodes> day,
+        DateTimeOffset now,
+        TimeSpan timeLeft,
+        long maxBytes,
+        Func<string, bool> isStored) =>
+        Choose(
+            block,
+            namedFeedId,
+            [.. stores.Where(s => s.Show.Kind == ShowKind.Dated)],
+            airings,
+            ReadOnlySet<string>.Empty,
+            held,
+            taken: [],
+            [.. day.Select(b => b with { Held = [], Planned = [] })],
+            now,
+            timeLeft,
+            maxBytes,
+            isStored);
 
     /// <summary>Orders the episodes that a block may play next.</summary>
     /// <param name="block">The block: its id, which in a development run skips the aired check, and whether it is a repeat.</param>

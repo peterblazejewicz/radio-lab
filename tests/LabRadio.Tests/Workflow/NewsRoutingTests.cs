@@ -92,7 +92,7 @@ public sealed class NewsRoutingTests
     public async Task Run_FreshNews_GivesEachConsumerOneReadyResultAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
         await SeedPairAndEpisodeAsync(rig);
         await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
@@ -114,7 +114,7 @@ public sealed class NewsRoutingTests
     public async Task Run_NoFreshNewsAndAStoredBulletin_GivesEachConsumerOneFallbackResultAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
         await SeedPairAndEpisodeAsync(rig);
         await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
 
@@ -134,7 +134,7 @@ public sealed class NewsRoutingTests
     public async Task Run_NoFreshNewsAndNoStoredBulletin_GivesEachConsumerOneOmittedResultAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
         await SeedPairAndEpisodeAsync(rig);
 
         // Act
@@ -142,6 +142,30 @@ public sealed class NewsRoutingTests
 
         // Assert
         ProgrammeRun.AssertOneNewsResultPerConsumer(events, SegmentStatus.Omitted, SegmentReason.NoItems);
+        await AssertDayAsync(rig, OmittedOrder, OmittedSummary);
+    }
+
+    /// <summary>
+    /// Nothing new: the only item of the feed has aired, and so has that of the last good bulletin of an hour ago. Each consumer gets one
+    /// omitted result with the reason of the news failure, and the programme airs without news.
+    /// </summary>
+    [Fact]
+    public async Task Run_EveryItemAndTheStoredBulletinAired_GivesEachConsumerOneOmittedResultAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
+        await SeedPairAndEpisodeAsync(rig);
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
+        await StateSeed.PlayedItemAsync(rig.Host.StateRoot, "2026-12-14", "https://feed.example/a", ProgrammeRig.Now.AddHours(-20));
+        await StateSeed.PlayedItemAsync(rig.Host.StateRoot, "2026-12-14", "https://feed.example/old", ProgrammeRig.Now.AddHours(-20));
+
+        // Act
+        IReadOnlyList<WorkflowEvent> events = await ProgrammeRun.WatchAsync(rig);
+
+        // Assert
+        ProgrammeRun.AssertOneNewsResultPerConsumer(events, SegmentStatus.Omitted, SegmentReason.NoItems);
+        Assert.Empty(rig.Model.Requests);
         await AssertDayAsync(rig, OmittedOrder, OmittedSummary);
     }
 

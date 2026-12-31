@@ -18,7 +18,6 @@ namespace LabRadio.Director.Host.Programme;
 /// <param name="timetable">The blocks of a day.</param>
 /// <param name="control">What may go on air: no preparation starts in a pause.</param>
 /// <param name="clock">The programme clock.</param>
-/// <param name="entries">The timetable setting, which tells whether anything is scheduled.</param>
 /// <param name="settings">The programme settings.</param>
 /// <param name="time">The clock.</param>
 /// <param name="lifetime">The host lifetime: its stopping token ends the scheduler as the host stop does.</param>
@@ -28,7 +27,6 @@ internal sealed class PreparationScheduler(
     Timetable timetable,
     BroadcastControl control,
     ProgrammeClock clock,
-    IOptions<TimetableSettings> entries,
     IOptions<ProgrammeSettings> settings,
     TimeProvider time,
     IHostApplicationLifetime lifetime,
@@ -40,7 +38,7 @@ internal sealed class PreparationScheduler(
     /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (entries.Value.Entries.Count == 0)
+        if (timetable.IsEmpty)
         {
             return;
         }

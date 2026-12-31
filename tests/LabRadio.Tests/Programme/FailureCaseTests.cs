@@ -132,7 +132,10 @@ public sealed class FailureCaseTests
         Assert.All(news, r => Assert.Equal("\"continuity_failed\"", Literal(r.Reason)));
     }
 
-    /// <summary>Failure case: every item is dropped at the gate; the news reason is <c>all_items_dropped</c>.</summary>
+    /// <summary>
+    /// Failure case: every item is dropped at the gate; the news reason is <c>all_items_dropped</c>. Each run starts without the check results
+    /// of the one before, which would keep the item out of the choice.
+    /// </summary>
     [Fact]
     public async Task Run_AllItemsDroppedAtTheGate_EndsAllItemsDroppedAsync()
     {
@@ -141,7 +144,19 @@ public sealed class FailureCaseTests
         await rig.StoreAsync(ProgrammeRig.Item("a", "Halls open"));
 
         // Act
-        IReadOnlyList<SegmentResult> news = await RunCaseAsync(rig, arrange: () => rig.Model.Script(ModelStep.Reply("Kawa opened 9 halls.")), drive: () => Task.CompletedTask);
+        IReadOnlyList<SegmentResult> news = await RunCaseAsync(
+            rig,
+            arrange: () =>
+            {
+                string gateResults = new StateRootPaths(rig.Host.StateRoot).GateResults;
+                if (File.Exists(gateResults))
+                {
+                    File.Delete(gateResults);
+                }
+
+                rig.Model.Script(ModelStep.Reply("Kawa opened 9 halls."));
+            },
+            drive: () => Task.CompletedTask);
 
         // Assert
         Assert.All(news, r => Assert.Equal(AllItemsDroppedReason, Literal(r.Reason)));

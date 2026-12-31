@@ -7,6 +7,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -40,6 +41,18 @@ internal static class StateSeed
         await new LastGoodBulletinStore(paths, TestSettings.Director(TestSettings.Configuration(stateRoot)), TestSettings.CreateNewsroomStatus(TimeProvider.System), NullLogger<LastGoodBulletinStore>.Instance).WriteAsync(bulletin, TestContext.Current.CancellationToken).ConfigureAwait(false);
         return bulletin;
     }
+
+    /// <summary>Appends the as-run record of a news item that a programme played.</summary>
+    /// <param name="stateRoot">The state root.</param>
+    /// <param name="programmeId">The programme id.</param>
+    /// <param name="itemId">The item id.</param>
+    /// <param name="at">The time of the play.</param>
+    /// <returns>A task that completes when the record is written.</returns>
+    public static Task PlayedItemAsync(string stateRoot, string programmeId, string itemId, DateTimeOffset at) =>
+        JsonLines.AppendAsync(
+            new StateRootPaths(stateRoot).AsRun,
+            new AsRunEntry(programmeId, 3, AsRunEvent.Ended, EntryKind.NewsItem, [itemId], at, at, AsRunOutcome.Played, null),
+            TestContext.Current.CancellationToken);
 
     /// <summary>Stores a continuity text in the phrase index with its WAV, as an earlier <c>speak</c> would have.</summary>
     /// <param name="stateRoot">The state root.</param>

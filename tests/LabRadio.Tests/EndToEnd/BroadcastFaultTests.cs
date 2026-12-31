@@ -180,7 +180,7 @@ public sealed class BroadcastFaultTests
             broadcast.Left().Records.Where(r => r.Event == AsRunEvent.Ended && r.RefIds.SequenceEqual(damaged.RefIds)).Select(r => (r.ProgrammeId, r.Outcome!.Value)));
     }
 
-    /// <summary>The speech host gives no answer from before the preparation of the second block to after that of the third one, which has no new story then.</summary>
+    /// <summary>The speech host gives no answer from before the preparation of the second block to after that of the third one, which has no story then.</summary>
     [Fact]
     public async Task Broadcast_SpeechHostSilentForTwoHours_HasNoGapAsync()
     {
@@ -194,17 +194,20 @@ public sealed class BroadcastFaultTests
         // Assert
         AssertAir(broadcast);
         Assert.NotEmpty(outage.Held);
-        ILookup<string, string> stories = broadcast.Left().Records.Where(r => r.Kind == EntryKind.NewsItem).SelectMany(r => r.RefIds, (r, id) => (r.ProgrammeId, Id: id)).ToLookup(r => r.ProgrammeId, r => r.Id);
-        Assert.Subset(stories[FirstBlock].ToHashSet(), stories[ThirdBlock].ToHashSet());
+        Assert.Equal([FirstBlock], NewsOf(broadcast.Left()).Select(n => n.BlockId).Distinct());
     }
 
-    /// <summary>The writer host gives no answer on the whole day, so no block has news.</summary>
+    /// <summary>
+    /// The writer host gives no answer on the whole day, and the dated show has one bulletin. The first block airs it in the place of its news;
+    /// the third one, which repeats the first one, has neither news nor a bulletin, and episodes and pairs take its time.
+    /// </summary>
     [Fact]
     public async Task Broadcast_WriterHostSilent_HasNoGapAsync()
     {
         // Arrange
         Outage outage = new(s_start, SimulatedBroadcast.At(23));
-        using SimulatedBroadcast broadcast = await StartAsync(builder => outage.AddTo(builder.Services, WriterClient.HttpClientName));
+        BroadcastContent content = Content(bulletins: [[(301, SimulatedBroadcast.At(5))]]);
+        using SimulatedBroadcast broadcast = await StartAsync(builder => outage.AddTo(builder.Services, WriterClient.HttpClientName), content);
 
         // Act
         await RunToTheEndAsync(broadcast);
@@ -212,7 +215,8 @@ public sealed class BroadcastFaultTests
         // Assert
         AssertAir(broadcast);
         Assert.NotEmpty(outage.Held);
-        Assert.DoesNotContain(broadcast.Left().Records, r => r.Kind == EntryKind.NewsItem);
+        Assert.Equal([(FirstBlock, EpisodeStoreSeed.EpisodeId(301))], NewsOf(broadcast.Left()));
+        Assert.Empty(FaultsOf(broadcast.Left()));
     }
 
     /// <summary>There is no episode and no pair, so that a block has its news or nothing.</summary>
@@ -279,9 +283,9 @@ public sealed class BroadcastFaultTests
     }
 
     /// <summary>Episodes and pairs that last for the day, and new stories at each fetch. A test whose first preparation runs beside the first fetch has no stories.</summary>
-    private static BroadcastContent Content(bool hasNews = true)
+    private static BroadcastContent Content(bool hasNews = true, (int Number, DateTimeOffset PublishedAt)[][]? bulletins = null)
     {
-        BroadcastContent content = new() { News = hasNews ? BroadcastContent.NewStories(s_start) : [[]], IsNewKnown = true };
+        BroadcastContent content = new() { News = hasNews ? BroadcastContent.NewStories(s_start) : [[]], IsNewKnown = true, Bulletins = bulletins ?? [] };
         content.Aired.AddRange([.. BroadcastContent.LongEpisodes, .. BroadcastContent.ShortEpisodes]);
         return content;
     }

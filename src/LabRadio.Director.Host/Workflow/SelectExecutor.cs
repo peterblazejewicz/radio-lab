@@ -15,8 +15,8 @@ namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
 /// <c>Select</c>: writes the programme window to the shared scope, then walks the news feeds in list order and sends the stories
-/// that <see cref="StoryChoice"/> chooses from the usable items of the first feed that has one. <see cref="ItemFilter"/> decides which
-/// items are usable. The list never holds items of two feeds; no usable feed and every exception send an empty list. When the first news
+/// that <see cref="StoryChoice"/> chooses from the first feed that has a usable item: one that <see cref="ItemFilter"/> leaves in and no
+/// check dropped. The list never holds items of two feeds; no usable feed and every exception send an empty list. When the first news
 /// feed is chosen, the headlines of <see cref="JapaneseHeadlines"/> fill the list up, in a list of their own; a failure in this part
 /// costs the headlines only. One log line names the chosen feed and the outcome of each feed read. The work of each of the three is reported
 /// where it is called, one after the other, so a failure is that of the one whose work it stops. A block without news gets an empty list at
@@ -119,12 +119,12 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
             (int stored, IReadOnlyList<FeedItem> kept) = await this._filter.ReadNewsAsync(feed, held, development, now, cancellationToken).ConfigureAwait(false);
             filtering.Add(kept.Count);
             filtering.Done();
-            outcomes.Add(Outcome(feed, stored, kept.Count));
 
             using PersonaWork choosing = this._newsroom.Begin(PersonaId.StoryChoice);
-            selected = this._choice.Choose(feed, kept, development);
+            (selected, int usable) = this._choice.Choose(feed, kept, development);
             choosing.Add(selected.Items.Count);
             choosing.Done();
+            outcomes.Add(Outcome(feed, stored, usable));
             if (selected.FeedId is not null)
             {
                 break;

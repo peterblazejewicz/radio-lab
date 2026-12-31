@@ -24,14 +24,26 @@ public sealed class BroadcastDayTests
     private static readonly DateTimeOffset s_start = SimulatedBroadcast.At(0);
 
     /// <summary>
+    /// The new bulletins at the fetches before the four blocks with news, as a dated show has them: several on a day, and at times none since
+    /// the last fetch.
+    /// </summary>
+    private static readonly (int Number, DateTimeOffset PublishedAt)[][] s_bulletins =
+    [
+        [(301, SimulatedBroadcast.At(5))],
+        [(302, SimulatedBroadcast.At(8)), (303, SimulatedBroadcast.At(9))],
+        [],
+        [(304, SimulatedBroadcast.At(16)), (305, SimulatedBroadcast.At(17))],
+    ];
+
+    /// <summary>
     /// A day with new stories at every fetch and fourteen new episodes, which the stock and the preparations download, so that each block of
-    /// the first half has one.
+    /// the first half has one. Each block with news airs the stories of the last fetch before it, and no bulletin takes their place.
     /// </summary>
     [Fact]
     public async Task Broadcast_NewEpisodes_HasNoGapAsync()
     {
         // Arrange
-        BroadcastContent content = new() { News = BroadcastContent.NewStories(s_start) };
+        BroadcastContent content = new() { News = BroadcastContent.NewStories(s_start), Bulletins = s_bulletins };
         content.New.AddRange(BroadcastContent.LongEpisodes);
         content.Aired.AddRange(BroadcastContent.ShortEpisodes);
         using SimulatedBroadcast broadcast = await SimulatedBroadcast.StartAsync(s_start, ADay, content);
@@ -41,6 +53,7 @@ public sealed class BroadcastDayTests
 
         // Assert
         AssertHasNoGap(broadcast);
+        AssertAirsNewStories(broadcast);
         string[] fresh = [.. BroadcastContent.LongEpisodes.Select(e => EpisodeStoreSeed.EpisodeId(e.Number))];
         Assert.All(broadcast.Blocks.Take(7), block => Assert.Contains(broadcast.Left().Records, r => r.ProgrammeId == block.Id && r.Event == AsRunEvent.Started && r.RefIds.Intersect(fresh).Any()));
     }
@@ -76,7 +89,7 @@ public sealed class BroadcastDayTests
     public async Task Broadcast_ReplaysOnly_HasNoGapAsync()
     {
         // Arrange
-        BroadcastContent content = new() { News = BroadcastContent.NewStories(s_start) };
+        BroadcastContent content = new() { News = BroadcastContent.NewStories(s_start), Bulletins = s_bulletins };
         content.Aired.AddRange([.. BroadcastContent.LongEpisodes, .. BroadcastContent.ShortEpisodes]);
         using SimulatedBroadcast broadcast = await SimulatedBroadcast.StartAsync(s_start, ADay, content);
 
@@ -85,18 +98,21 @@ public sealed class BroadcastDayTests
 
         // Assert
         AssertHasNoGap(broadcast);
+        AssertAirsNewStories(broadcast);
         Assert.DoesNotContain(broadcast.Host.Enclosures.Requests, r => r.Path.StartsWith(ProgrammeRig.EnclosurePathPrefix, StringComparison.Ordinal));
     }
 
     /// <summary>
-    /// A day on which the news feed gives the same five stories at every fetch. The first news block takes them, and the later ones air its
-    /// bulletin again, so the check that no story airs twice does not hold.
+    /// A day on which the news feed gives the same five stories at every fetch. The first news block takes them. Each later one airs a bulletin
+    /// of the dated show, the newest that has not aired: the block at 14:00, before which the feed has no new one, takes the older one of the
+    /// two that the fetch before 10:00 found.
     /// </summary>
     [Fact]
     public async Task Broadcast_NoNewStory_HasNoGapAsync()
     {
         // Arrange
-        BroadcastContent content = new() { News = [BroadcastContent.NewStories(s_start)[0][..5]] };
+        FeedItem[] stories = BroadcastContent.NewStories(s_start)[0][..5];
+        BroadcastContent content = new() { News = [stories], Bulletins = s_bulletins };
         content.New.AddRange(BroadcastContent.LongEpisodes);
         content.Aired.AddRange(BroadcastContent.ShortEpisodes);
         using SimulatedBroadcast broadcast = await SimulatedBroadcast.StartAsync(s_start, ADay, content);
@@ -105,7 +121,13 @@ public sealed class BroadcastDayTests
         await AirTheDayAsync(broadcast);
 
         // Assert
-        AssertHasNoGap(broadcast, storiesAirAgain: true);
+        AssertHasNoGap(broadcast);
+        Assert.Equal(
+            [
+                .. stories.Select(s => ("2026-12-15T0700", s.ItemId)),
+                ("2026-12-15T1000", EpisodeStoreSeed.EpisodeId(303)), ("2026-12-15T1400", EpisodeStoreSeed.EpisodeId(302)), ("2026-12-15T1800", EpisodeStoreSeed.EpisodeId(305)),
+            ],
+            NewsOf(broadcast.Left()));
     }
 
     /// <summary>
@@ -242,12 +264,28 @@ public sealed class BroadcastDayTests
         await broadcast.RunToAsync(s_start.AddDays(1)).ConfigureAwait(false);
     }
 
-    private static void AssertHasNoGap(SimulatedBroadcast broadcast, bool storiesAirAgain = false)
+    /// <summary>
+    /// Checks the whole day: nothing is wrong on air, no story and no bulletin is in two running orders or on air twice, no host gets too many
+    /// requests, and each log is read from its start once.
+    /// </summary>
+    private static void AssertHasNoGap(SimulatedBroadcast broadcast)
     {
         DayLeft left = broadcast.Left();
         Assert.Empty(AirFaultsOf(broadcast.Blocks, left.Records));
-        Assert.DoesNotContain(FaultsOf(left), fault => !storiesAirAgain || !fault.StartsWith("https://feed.example/", StringComparison.Ordinal));
+        Assert.Empty(FaultsOf(left));
         Assert.Empty(RequestFaultsOf(broadcast.Host.Enclosures.Requests.Select(r => (r.Host, r.Start))));
         Assert.Equal((1, 1), (broadcast.AsRun.CompleteReads, broadcast.Host.Services.GetRequiredService<GateResultIndex>().CompleteReads));
+    }
+
+    /// <summary>Checks that each of the four blocks with news airs the five newest stories of the last fetch before it, and no bulletin.</summary>
+    private static void AssertAirsNewStories(SimulatedBroadcast broadcast)
+    {
+        FeedItem[][] stories = BroadcastContent.NewStories(s_start);
+        Assert.Equal(
+            [
+                .. stories[2][..5].Select(s => ("2026-12-15T0700", s.ItemId)), .. stories[3][..5].Select(s => ("2026-12-15T1000", s.ItemId)),
+                .. stories[4][..5].Select(s => ("2026-12-15T1400", s.ItemId)), .. stories[5][..5].Select(s => ("2026-12-15T1800", s.ItemId)),
+            ],
+            NewsOf(broadcast.Left()));
     }
 }

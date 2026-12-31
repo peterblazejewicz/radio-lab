@@ -292,8 +292,5 @@ public sealed class ItemFilterTests : IDisposable
         AtomicFile.WriteJsonAsync(new StateRootPaths(this._stateRoot).Items(FeedId), new ItemStore.StoreFile(items), TestContext.Current.CancellationToken);
 
     private Task PlayedAsync(string programmeId, string itemId) =>
-        JsonLines.AppendAsync(
-            new StateRootPaths(this._stateRoot).AsRun,
-            new AsRunEntry(programmeId, 3, AsRunEvent.Ended, EntryKind.NewsItem, [itemId], s_now.AddDays(-1), s_now.AddDays(-1), AsRunOutcome.Played, null),
-            TestContext.Current.CancellationToken);
+        StateSeed.PlayedItemAsync(this._stateRoot, programmeId, itemId, s_now.AddDays(-1));
 }

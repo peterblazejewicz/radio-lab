@@ -202,7 +202,7 @@ internal sealed class NewsExecutor(
                     continue;
                 }
 
-                attribution ??= await this.RenderLineAsync(bulletin, EntryKind.Attribution, DateLine.JapaneseAttribution(feed.SourceName), cancellationToken).ConfigureAwait(false);
+                attribution ??= await this.RenderLineAsync(EntryKind.Attribution, DateLine.JapaneseAttribution(feed.SourceName), cancellationToken).ConfigureAwait(false);
                 if (attribution is null)
                 {
                     return;
@@ -316,7 +316,7 @@ internal sealed class NewsExecutor(
         ];
         foreach ((EntryKind kind, string text) in lines)
         {
-            if (await this.RenderLineAsync(bulletin, kind, text, cancellationToken).ConfigureAwait(false) is not { } entry)
+            if (await this.RenderLineAsync(kind, text, cancellationToken).ConfigureAwait(false) is not { } entry)
             {
                 return false;
             }
@@ -327,9 +327,9 @@ internal sealed class NewsExecutor(
         return true;
     }
 
-    /// <summary>Renders a continuity line and puts it into the phrase index. An index that cannot be written is a fault of the bulletin.</summary>
+    /// <summary>Renders a continuity line and puts it into the phrase index. The line airs also when the index cannot be written.</summary>
     /// <returns>The entry; null when the line could not be rendered.</returns>
-    private async Task<SegmentEntry?> RenderLineAsync(Bulletin bulletin, EntryKind kind, string text, CancellationToken cancellationToken)
+    private async Task<SegmentEntry?> RenderLineAsync(EntryKind kind, string text, CancellationToken cancellationToken)
     {
         PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, newsroom, text, cancellationToken).ConfigureAwait(false);
         if (audio is null)
@@ -344,9 +344,8 @@ internal sealed class NewsExecutor(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // The part from Japanese catches it, and the bulletin airs without that part and ends well.
-            bulletin.Work?.Fault();
-            throw;
+            // The recording is valid; the index is only the store for a time when speech is down.
+            logger.LogWarning("Phrase index not updated ({Failure}); the rendered entry is kept.", ex.GetType().Name);
         }
 
         return new SegmentEntry(kind, audio.Id, audio.Seconds, text, null, []);

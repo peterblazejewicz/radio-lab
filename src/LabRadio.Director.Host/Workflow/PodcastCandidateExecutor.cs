@@ -16,24 +16,25 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
-/// The podcast candidate: it removes the files of dated shows that are done, then takes episodes for the block one after another, until
-/// none fits into the time left or <c>Programme:PodcastBudget</c> ends. The order is that of <see cref="EpisodeChoice"/>. A repeat takes the
-/// episodes that the running order of its block names, stored ones only; when none of them can play, or there is no running order, it
-/// chooses from the shows of that block. Each episode is written to the choice file of the block before anything is done with it, with its
-/// download when it needs one, so that no other block takes it and a restart counts the download. The file check, the request and the
-/// measuring come after that, so another preparation can choose meanwhile. After a failed or refused download, a file that cannot be read,
-/// or one whose measured seconds do not fit, the episode is free again and the next one has its turn; a downloaded file that does not fit is
-/// kept for a later programme. One preparation makes at most two downloads, its earlier starts included; then only stored episodes count.
-/// A download counts when its request time was written: an episode of a held or stopped host, one whose path robots.txt disallows, or one
-/// that a feed read dropped meanwhile, is no download, and a host that takes no request now is not asked again in the run. Before each
-/// download the archive makes room for an episode of the size limit; when it cannot, the run sends no request. With no meter available it
-/// sends no request either. Preparations download one after the other: a run that waits for another one as long as a download may take
-/// sends no request any more. A result of any kind and status only starts it. It ends with exactly one <see cref="SegmentResult"/>, ready with
-/// one entry for each episode in the order of air, each with its show, or omitted with the reason of the last episode tried. When the
-/// budget or an unexpected failure cuts it, the episodes that are ready air and the one that is not is free again; only a cancelled run
-/// token propagates, and then the choices stay for the next start. It makes no <c>speak</c> call. It logs each show that gave no episode
-/// with its reason, each episode tried, each fit check with its numbers, the source of the seconds and the verdict, the measured seconds
-/// against the feed's, and each episode that is to air.
+/// The podcast candidate: it removes the files of dated shows that are done, then takes episodes for the block one after another, until none
+/// fits into the time left or <c>Programme:PodcastBudget</c> ends. The order is that of <see cref="EpisodeChoice"/>. When the block has news
+/// and the news result is omitted, one bulletin of a dated show takes the place of the news: it comes before all other episodes, and its
+/// download and its time count as those of any other. A repeat takes the episodes that the running order of its block names, stored ones only;
+/// when none of them can play, or there is no running order, it chooses from the shows of that block. Each episode is written to the choice
+/// file of the block before anything is done with it, with its download when it needs one, so that no other block takes it and a restart counts
+/// the download. The file check, the request and the measuring come after that, so another preparation can choose meanwhile. After a failed or
+/// refused download, a file that cannot be read, or one whose measured seconds do not fit, the episode is free again and the next one has its
+/// turn; a downloaded file that does not fit is kept for a later programme. One preparation makes at most two downloads, its earlier starts
+/// included; then only stored episodes count. A download counts when its request time was written: an episode of a held or stopped host, one
+/// whose path robots.txt disallows, or one that a feed read dropped meanwhile, is no download, and a host that takes no request now is not
+/// asked again in the run. Before each download the archive makes room for an episode of the size limit; when it cannot, the run sends no
+/// request. With no meter available it sends no request either. Preparations download one after the other: a run that waits for another one as
+/// long as a download may take sends no request any more. The news result starts it, and only its status counts. It ends with exactly one
+/// <see cref="SegmentResult"/>, ready with one entry for each episode in the order of air, each with its show, or omitted with the reason of
+/// the last episode tried. When the budget or an unexpected failure cuts it, the episodes that are ready air and the one that is not is free
+/// again; only a cancelled run token propagates, and then the choices stay for the next start. It makes no <c>speak</c> call. It logs each show
+/// that gave no episode with its reason, each episode tried, each fit check with its numbers, the source of the seconds and the verdict, the
+/// measured seconds against the feed's, and each episode that is to air.
 /// </summary>
 /// <param name="id">The executor id.</param>
 /// <param name="store">The episode store.</param>
@@ -94,7 +95,7 @@ internal sealed class PodcastCandidateExecutor(
             // Read before any awaited call: executors of one superstep share a state store without a lock.
             PrepareProgramme window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("No programme window in workflow state.");
-            progress = new Progress(window);
+            progress = new Progress(window) { NeedsBulletin = window.Block.News && message.Status == SegmentStatus.Omitted };
             await this.PrepareAsync(progress, linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -196,21 +197,40 @@ internal sealed class PodcastCandidateExecutor(
             int downloads = progress.Downloads ??= own.Downloads;
             IReadOnlyList<ChosenEpisode> taken = progress.Taken;
             string? unnamedFeedId = feeds.Value.UnnamedEpisodeFeedId;
+            IReadOnlyList<EpisodeAiring> airings = asRun.EpisodeAirings(unnamedFeedId);
+            ChosenEpisode[] heldByOthers = [.. held.Episodes.Select(h => h.Episode)];
+            DateTimeOffset now = time.GetUtcNow();
             (candidates, passedOver, progress.IsFromShows) = EpisodeChoice.Next(
                 block,
                 progress.Window.FeedId,
                 stores,
-                asRun.EpisodeAirings(unnamedFeedId),
+                airings,
                 asRun.PlayedFeedIds(unnamedFeedId),
-                [.. held.Episodes.Select(h => h.Episode)],
+                heldByOthers,
                 taken,
                 held.Day,
-                time.GetUtcNow(),
+                now,
                 timeLeft,
                 podcast.Value.MaxEnclosureBytes,
                 store.IsStored,
                 MayTry,
                 progress.IsFromShows);
+            if (progress.NeedsBulletin)
+            {
+                (IReadOnlyList<EpisodeCandidate> bulletins, IReadOnlyList<(string FeedId, string Reason)> withoutBulletin) = EpisodeChoice.Bulletins(
+                    block,
+                    progress.Window.FeedId,
+                    stores,
+                    airings,
+                    heldByOthers,
+                    held.Day,
+                    now,
+                    timeLeft,
+                    podcast.Value.MaxEnclosureBytes,
+                    store.IsStored);
+                candidates = [.. bulletins, .. candidates];
+                passedOver = [.. passedOver, .. withoutBulletin];
+            }
 
             EpisodeCandidate[] tryable = [.. candidates.Where(MayTry)];
             return (
@@ -411,6 +431,7 @@ internal sealed class PodcastCandidateExecutor(
         progress.Ready.Add(new SegmentEntry(EntryKind.Episode, sha256, seconds, TextOf(show, episode), episode.Credit, [episode.EpisodeId], episode.PublisherLink, FeedId: show.Id, Replay: isReplay));
         PhraseEntry? link = await phrases.LookupAsync(RunningOrderExecutor.PodcastLink(show.ShowTitle!, show.Publisher!), cancellationToken).ConfigureAwait(false);
         progress.TakenSeconds.Add(seconds + (link?.Seconds ?? 0));
+        progress.NeedsBulletin &= show.Kind != ShowKind.Dated;
     }
 
     /// <summary>The text of an episode on page and display.</summary>
@@ -513,6 +534,9 @@ internal sealed class PodcastCandidateExecutor(
 
         /// <summary>Gets or sets the downloads of the preparation, those of its earlier starts included; null until the choice file is read.</summary>
         public int? Downloads { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether a bulletin of a dated show is still to take the place of the news.</summary>
+        public bool NeedsBulletin { get; set; }
 
         /// <summary>Gets or sets a value indicating whether a repeat chooses from the shows, because no episode of its block can play.</summary>
         public bool IsFromShows { get; set; }

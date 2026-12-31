@@ -574,6 +574,7 @@ public sealed class FeedSourceServiceTests
         values[FeedListSettings.Key(1, FeedListSettings.UrlField)] = "https://news.example" + FakeFeedServer.NipponPath;
         values[FeedListSettings.Key(2, FeedListSettings.UrlField)] = "https://" + PodcastHost + FakeFeedServer.PodcastPath;
         values[ProgrammeSettings.OnAirStartKey] = "07:00";
+        DirectorTestHost.MakePodcastShowLasting(values);
         adjust?.Invoke(values);
         DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, builder =>
         {
@@ -608,6 +609,8 @@ public sealed class FeedSourceServiceTests
     private static void AddShow(IDictionary<string, string?> values, int index, string id, TimeSpan fetchLead) =>
         DirectorTestHost.AddShow(values, index, DirectorTestHost.Show(id) with
         {
+            Kind = ShowKind.Lasting,
+            MaxItemAge = null,
             Url = new Uri("https://" + id + ".example" + FakeFeedServer.PodcastPath),
             EnclosureHosts = DirectorTestHost.PodcastShow.EnclosureHosts,
             FetchLead = fetchLead,

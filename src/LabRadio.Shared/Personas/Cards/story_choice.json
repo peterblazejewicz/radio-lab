@@ -2,7 +2,7 @@
   "id": "story_choice",
   "number": 5,
   "name": "Duty Editor",
-  "responsibility": "Chooses the source, the stories and their order, and decides what airs when there is no fresh news.",
+  "responsibility": "Chooses the source, the stories and their order for each block with news, and decides whether the last good bulletin airs when there is no fresh news.",
   "kind": "mechanical",
   "hosts": [
     "director"
@@ -10,13 +10,13 @@
   "skills": [
     {
       "name": "choose_stories",
-      "description": "Chooses the news source of a bulletin, its stories and their order.",
+      "description": "For each block with news, chooses the news source, the stories and their order.",
       "component": "StoryChoice",
       "callable": false
     },
     {
       "name": "last_good_bulletin",
-      "description": "Puts the last good bulletin in the place of the news when no fresh bulletin is ready.",
+      "description": "Puts the last good bulletin in the place of the news when no fresh bulletin is ready and no other block holds one of its stories.",
       "component": "LastGoodBulletinExecutor",
       "callable": false
     }
@@ -41,13 +41,25 @@
       "enforced": true
     },
     {
-      "text": "Leaves out a Japanese headline that shares a number or a known name with an English story of the bulletin. The check does not read every number in words: it does not count, for example, 'one' alone, as in 'One library reopens'.",
+      "text": "Leaves out a Japanese headline that shares a number or a known name with an English story of the bulletin or with one that aired in the last 48 hours. The check does not read every number in words: it does not count, for example, 'one' alone, as in 'One library reopens'.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Chooses no story or headline again whose text a check dropped. One that was lost to a failure or a time limit may be chosen again.",
       "mark": "project",
       "source": null,
       "enforced": true
     },
     {
       "text": "Uses the last good bulletin only when it is at most 48 hours old.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "For a scheduled block, uses no last good bulletin of which a story has aired in a scheduled block.",
       "mark": "project",
       "source": null,
       "enforced": true

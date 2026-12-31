@@ -6,6 +6,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
@@ -556,7 +557,7 @@ public sealed class RunningOrderExecutorTests
     public async Task HandleAsync_SegmentCombination_WritesTheUnitsInOrderAsync(bool news, bool pairs, bool podcast, EntryKind[] kinds, int[] units)
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
 
         // Act
         ProgrammeOutcome outcome = await rig.RunningOrderAsync(
@@ -645,6 +646,7 @@ public sealed class RunningOrderExecutorTests
             values["LabRadio:Playback:Gain:Speech"] = "-3";
             values["LabRadio:Playback:Gain:Podcast"] = "-12";
             values["LabRadio:Programme:EntryGap"] = "00:00:01";
+            DirectorTestHost.MakePodcastShowLasting(values);
         });
 
         // Act
@@ -963,8 +965,8 @@ public sealed class RunningOrderExecutorTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
         {
             values["LabRadio:Playback:Gain:Podcast"] = "-12";
-            DirectorTestHost.AddShow(values, 3, DirectorTestHost.Show("show-a") with { Gain = -2 });
-            DirectorTestHost.AddShow(values, 4, DirectorTestHost.Show("show-b") with { Gain = -5 });
+            DirectorTestHost.AddShow(values, 3, DirectorTestHost.Show("show-a") with { Kind = ShowKind.Lasting, MaxItemAge = null, Gain = -2 });
+            DirectorTestHost.AddShow(values, 4, DirectorTestHost.Show("show-b") with { Kind = ShowKind.Lasting, MaxItemAge = null, Gain = -5 });
         });
         SegmentResult podcast = new(SegmentKind.Podcast, SegmentStatus.Ready, null, [EpisodeOf("show-b", 1), EpisodeOf("show-x", 2), EpisodeOf("show-a", 3, replay: true), EpisodeOf("show-b", 4)]);
 
@@ -995,6 +997,53 @@ public sealed class RunningOrderExecutorTests
     }
 
     /// <summary>
+    /// An episode of a dated show is in the place of the news: its unit, with its link and the gain of its show, comes before the pairs,
+    /// also when the podcast result names it after another episode, which stays behind the pairs.
+    /// </summary>
+    /// <param name="isFirst">Whether the podcast result names the episode of the dated show first.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_EpisodeOfADatedShow_ComesBeforeThePairsAsync(bool isFirst)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
+        {
+            values["LabRadio:Playback:Gain:Podcast"] = "-12";
+            values[FeedListSettings.Key(2, FeedListSettings.GainField)] = "-3";
+            DirectorTestHost.AddShow(values, 3, DirectorTestHost.Show("show-a") with { Kind = ShowKind.Lasting, MaxItemAge = null, Gain = -2 });
+        });
+        SegmentEntry[] episodes = [EpisodeOf("radio-podcast-en", 1), EpisodeOf("show-a", 2)];
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(
+            NewsOmitted,
+            Pairs(SegmentStatus.Ready, 1),
+            new SegmentResult(SegmentKind.Podcast, SegmentStatus.Ready, null, isFirst ? episodes : [.. episodes.Reverse()]));
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal(
+            [
+                (0, EntryKind.Ident, null),
+                (1, EntryKind.Link, null),
+                (1, EntryKind.Episode, "radio-podcast-en"),
+                (2, EntryKind.Link, null),
+                (2, EntryKind.PairJapanese, null),
+                (2, EntryKind.PairEnglish, null),
+                (3, EntryKind.Link, null),
+                (3, EntryKind.Episode, "show-a"),
+                (4, EntryKind.SignOff, null),
+            ],
+            order.Entries.Select(e => (e.Unit, e.Kind, e.FeedId)));
+        Assert.Equal(
+            ["And now, Example Show, from Example Publisher.", "Now, one sentence in Japanese.", "And now, Title of show-a, from Publisher of show-a."],
+            order.Entries.Where(e => e.Kind == EntryKind.Link).Select(e => e.DisplayText));
+        Assert.Equal([-15.0, -14.0], order.Entries.Where(e => e.Kind == EntryKind.Episode).Select(e => e.GainDb));
+    }
+
+    /// <summary>
     /// The sign-off ends the last block of the day only: any other block ends with its last unit and renders no sign-off. A part that the
     /// block does not have has no unit and no link, and the order is written.
     /// </summary>
@@ -1008,7 +1057,7 @@ public sealed class RunningOrderExecutorTests
     public async Task HandleAsync_Block_SignsOffOnlyWhenItIsTheLastAsync(bool last, bool planned)
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
         PrepareProgramme window = ProgrammeRig.Window();
         FakeWorkflowContext context = new(window with { Block = window.Block with { Last = last, News = planned, Pairs = planned } });
 
@@ -1748,13 +1797,13 @@ public sealed class RunningOrderExecutorTests
     private static SegmentEntry EpisodeOf(string feedId, int number, bool replay = false) =>
         new(EntryKind.Episode, s_episodeKey, 100 * number, "Placeholder episode " + number, "Example credit line", ["https://podcast.example/episodes/" + number], "https://publisher.example/show", feedId, replay);
 
-    /// <summary>A hand-made ready podcast result of one episode of 659.5 s.</summary>
+    /// <summary>A hand-made ready podcast result of one episode of 659.5 s of the podcast feed of the test feed list.</summary>
     internal static SegmentResult Podcast() =>
         new(
             SegmentKind.Podcast,
             SegmentStatus.Ready,
             null,
-            [new SegmentEntry(EntryKind.Episode, s_episodeKey, 659.5, "Example Show: Placeholder episode 1", "Example credit line", ["https://podcast.example/episodes/1"], "https://publisher.example/show")]);
+            [new SegmentEntry(EntryKind.Episode, s_episodeKey, 659.5, "Example Show: Placeholder episode 1", "Example credit line", ["https://podcast.example/episodes/1"], "https://publisher.example/show", EpisodeStoreSeed.FeedId)]);
 
     /// <summary>A hand-made pairs result of pairs 9000001 up: a Japanese entry per pair, and its English entry when ready.</summary>
     internal static SegmentResult Pairs(SegmentStatus status, int count) =>

@@ -34,6 +34,13 @@ internal static class DayChecks
     /// <returns>True for content.</returns>
     public static bool IsContent(EntryKind kind) => kind is EntryKind.NewsItem or EntryKind.PairJapanese or EntryKind.PairEnglish or EntryKind.Episode;
 
+    /// <summary>The news that was on air: the stories, and the bulletins of the dated show in the place of them.</summary>
+    /// <param name="day">What the day left behind.</param>
+    /// <returns>The block and the id of each, in the order of air.</returns>
+    public static IEnumerable<(string BlockId, string RefId)> NewsOf(DayLeft day) =>
+        day.Records.Where(r => r.Event == AsRunEvent.Started && (r.Kind == EntryKind.NewsItem || r.FeedId == BroadcastContent.BulletinShow.Id))
+            .SelectMany(r => r.RefIds, (r, refId) => (r.ProgrammeId, refId));
+
     /// <summary>
     /// The checks of a day with restarts: one running order for each block, the one that was written first; no record twice, none beside a
     /// record of the whole block and none that is not of the running order or the fill order; no content entry started or played twice and no
@@ -119,9 +126,9 @@ internal static class DayChecks
             return fill.Entry.Fill && before.Length > 0 && before.All(c => WasOnAir(c, ChosenAt(fill)));
         }
 
-        // A block of the second half repeats the episodes of its block of the first half.
+        // A block of the second half repeats the episodes of its block of the first half, but no bulletin.
         bool IsPlannedRepeat((string BlockId, RunningOrderEntry Entry) repeat) =>
-            repeat.Entry is { Kind: EntryKind.Episode, Fill: false } && day.Repeats.TryGetValue(repeat.BlockId, out string? source)
+            repeat.Entry is { Kind: EntryKind.Episode, Fill: false } && repeat.Entry.FeedId != BroadcastContent.BulletinShow.Id && day.Repeats.TryGetValue(repeat.BlockId, out string? source)
             && content.Any(c => c.BlockId == source && c.Entry.Kind == EntryKind.Episode && c.Entry.RefIds.SequenceEqual(repeat.Entry.RefIds));
 
         DateTimeOffset ChosenAt((string BlockId, RunningOrderEntry Entry) fill) => IsOfFillOrder(fill.Entry.Index)

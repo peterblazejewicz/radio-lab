@@ -761,7 +761,7 @@ public sealed class CompatibilityTests : IDisposable
         await WriteEighthBuildHostFileAsync(rig, "\"http_403\"");
         FetchState state = (await rig.StateAsync())
             .WithFeed(rig.Feed.Url.AbsoluteUri, new FeedFetchState(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero), 3600))
-            .WithFeed(OtherFeedUrl, new FeedFetchState(new DateTimeOffset(2026, 12, 16, 6, 12, 0, TimeSpan.Zero), 60, 86400, new DateOnly(2026, 12, 15), new DateTimeOffset(2026, 12, 15, 6, 12, 0, TimeSpan.Zero), "404")) with
+            .WithFeed(OtherFeedUrl, new FeedFetchState(new DateTimeOffset(2026, 12, 16, 6, 12, 0, TimeSpan.Zero), 60, 86400, "2026-12-15T0700", new DateTimeOffset(2026, 12, 15, 6, 12, 0, TimeSpan.Zero), "404")) with
         {
             RobotsForbidden = true,
         };
@@ -772,7 +772,7 @@ public sealed class CompatibilityTests : IDisposable
         EighthBuildFetchState? earlier = JsonSerializer.Deserialize<EighthBuildFetchState>(json, RecordJson.Options);
 
         // Assert
-        const string Feeds = ""","feeds":{"FEED":{"next_fetch_at":"2026-12-15T12:00:00+00:00","feed_floor":3600},"https://feed.example/other":{"next_fetch_at":"2026-12-16T06:12:00+00:00","feed_floor":60,"gone_interval":86400,"last_programme_day":"2026-12-15","last_request_at":"2026-12-15T06:12:00+00:00","last_outcome":"404"}},"robots_forbidden":true}""";
+        const string Feeds = ""","feeds":{"FEED":{"next_fetch_at":"2026-12-15T12:00:00+00:00","feed_floor":3600},"https://feed.example/other":{"next_fetch_at":"2026-12-16T06:12:00+00:00","feed_floor":60,"gone_interval":86400,"last_fetch_for":"2026-12-15T0700","last_request_at":"2026-12-15T06:12:00+00:00","last_outcome":"404"}},"robots_forbidden":true}""";
         Assert.EndsWith(Feeds.Replace("FEED", rig.Feed.Url.AbsoluteUri, StringComparison.Ordinal), json, StringComparison.Ordinal);
         Assert.Equal(
             ["host", "stop_reason", "next_fetch_at", "current_interval", "feed_floor", "request_day", "request_count", "robots", "validators"],

@@ -296,7 +296,7 @@ internal sealed class FeedListSettings
 
     private static FeedDefinition ReadPodcast(IConfiguration configuration, int index, TimeSpan? requestTimeout, DateOnly today, List<string> failures)
     {
-        RejectSet(configuration, Key(index, IntervalField), "the podcast feed is fetched once per programme day and takes no interval", failures);
+        RejectSet(configuration, Key(index, IntervalField), "a podcast feed is fetched before the preparation of a block and takes no interval", failures);
         RejectSet(configuration, Key(index, EnabledField), EnabledReason, failures);
         ShowKind? kind = null;
         TimeSpan? maxItemAge = null;

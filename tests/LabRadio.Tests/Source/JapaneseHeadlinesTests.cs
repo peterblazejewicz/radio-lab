@@ -4,6 +4,7 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
@@ -12,7 +13,10 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Source;
 
-/// <summary>Tests for the read of the Japanese headlines, alone: the allowed sections, and nothing else, decide which are passed on.</summary>
+/// <summary>
+/// Tests for the read of the Japanese headlines: the allowed sections, and nothing else, decide which are passed on, and one that a check
+/// dropped then gets no place among the stories.
+/// </summary>
 public sealed class JapaneseHeadlinesTests : IDisposable
 {
     private const string FeedId = "harbor-ja";
@@ -68,6 +72,38 @@ public sealed class JapaneseHeadlinesTests : IDisposable
         // Assert
         Assert.Equal(4, stored);
         Assert.Equal([old, first, again], headlines);
+    }
+
+    /// <summary>
+    /// A headline whose text a check dropped is passed on, and the choice of the stories leaves it out. One that passed the check and was lost
+    /// after it, and one that was lost before its check, gets its place again.
+    /// </summary>
+    /// <param name="verdict">The verdict of the check; null when no check has seen the headline.</param>
+    /// <param name="hasPlace">Whether the headline gets a place.</param>
+    [Theory]
+    [InlineData(GateVerdict.Drop, false)]
+    [InlineData(GateVerdict.Pass, true)]
+    [InlineData(null, true)]
+    public async Task ReadAsync_HeadlineOfAnEarlierRun_HasNoPlaceOnlyWhenACheckDroppedItAsync(GateVerdict? verdict, bool hasPlace)
+    {
+        // Arrange
+        await this.StoreAsync(Item("a", AllowedLink));
+        if (verdict is { } given)
+        {
+            await TestSelect.CheckedAsync(this._stateRoot, "2026-12-14", "a", given);
+        }
+
+        FakeTimeProvider clock = new(s_now);
+        StoryChoice choice = TestSelect.CreateChoice(this._stateRoot, clock, TestSettings.FeedList(TestSettings.Configuration(this._stateRoot), clock));
+
+        // Act
+        (_, IReadOnlyList<FeedItem> headlines) = await this.ReadAsync();
+        (SelectedItems selected, int usable) = await choice.FillUpAsync(new SelectedItems([], "mainichi-en"), headlines, development: false, s_now, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Single(headlines);
+        Assert.Equal(hasPlace ? ["a"] : Array.Empty<string>(), selected.FromJapanese.Select(i => i.ItemId));
+        Assert.Equal(hasPlace ? 1 : 0, usable);
     }
 
     /// <summary>A feed without a store has no headlines.</summary>

@@ -55,7 +55,7 @@ public sealed class FeedReportTests
         DateTimeOffset preparationStart = FeedRig.Start.AddMinutes(45);
 
         // Act
-        await rig.Etiquette().FetchPodcastFeedAsync(rig.Feed, new DateOnly(2026, 12, 15), preparationStart, preparationStart.AddDays(1), TestContext.Current.CancellationToken);
+        await rig.Etiquette().FetchPodcastFeedAsync(rig.Feed, "2026-12-15T0700", preparationStart, preparationStart.AddDays(1), isAfterRobotsHold: false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(["waiting - 0", "working 06:00 0", "working 06:00 1", "done 06:00 1"], rig.Newsroom.Of(PersonaId.FeedIntake));
@@ -529,6 +529,7 @@ public sealed class FeedReportTests
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(stateRoot, new Uri("http://127.0.0.1:18081/"));
         values[FeedListSettings.Key(FeedRig.Podcast, FeedListSettings.UrlField)] = "https://" + PodcastHost + FakeFeedServer.PodcastPath;
         values[ProgrammeSettings.OnAirStartKey] = "07:00";
+        DirectorTestHost.MakePodcastShowLasting(values);
         return DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, builder =>
         {
             server.PinFeedClient(builder.Services);

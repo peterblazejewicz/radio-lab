@@ -3,22 +3,20 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Source;
 
 /// <summary>
-/// Tests for the choice of the stories, alone: whether a feed may be used, the order and the limit of the stories, and the headlines that
-/// fill the list up.
+/// Tests for the choice of the stories, alone: whether a feed may be used, the items that a check dropped, the order and the limit of the
+/// stories, and the headlines that fill the list up.
 /// </summary>
 public sealed class StoryChoiceTests : IDisposable
 {
@@ -91,7 +89,7 @@ public sealed class StoryChoiceTests : IDisposable
         // Act
         string? first = await choice.SkipReasonAsync(this.FirstFeed, development: false, TestContext.Current.CancellationToken);
         string? second = await choice.SkipReasonAsync(this.SecondFeed, development: false, TestContext.Current.CancellationToken);
-        SelectedItems selected = choice.Choose(this.SecondFeed, usable, development: false);
+        (SelectedItems selected, _) = choice.Choose(this.SecondFeed, usable, development: false);
 
         // Assert
         Assert.Equal(("stopped http_403", null), (first, second));
@@ -117,7 +115,7 @@ public sealed class StoryChoiceTests : IDisposable
         ];
 
         // Act
-        SelectedItems selected = this.Create().Choose(this.FirstFeed, usable, development: false);
+        (SelectedItems selected, _) = this.Create().Choose(this.FirstFeed, usable, development: false);
 
         // Assert
         Assert.Equal(FirstFeedId, selected.FeedId);
@@ -145,24 +143,89 @@ public sealed class StoryChoiceTests : IDisposable
         ];
 
         // Act
-        SelectedItems selected = this.Create().Choose(this.FirstFeed, usable, development);
+        (SelectedItems selected, _) = this.Create().Choose(this.FirstFeed, usable, development);
 
         // Assert
         Assert.Equal(expected.Split(' '), selected.Items.Select(i => i.ItemId));
     }
 
-    /// <summary>Of more than eight items the eight newest are chosen.</summary>
+    /// <summary>Of more than eight items the eight newest are chosen; the count has the item without a place too.</summary>
     [Fact]
     public void Choose_NineItems_TakesTheEightNewest()
     {
         // Arrange
-        FeedItem[] usable = [.. Enumerable.Range(1, 9).Reverse().Select(n => Item($"n{n}", publishedHours: -n))];
+        FeedItem[] items = [.. Enumerable.Range(1, 9).Reverse().Select(n => Item($"n{n}", publishedHours: -n))];
 
         // Act
-        SelectedItems selected = this.Create().Choose(this.FirstFeed, usable, development: false);
+        (SelectedItems selected, int usable) = this.Create().Choose(this.FirstFeed, items, development: false);
 
         // Assert
         Assert.Equal(["n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8"], selected.Items.Select(i => i.ItemId));
+        Assert.Equal(9, usable);
+    }
+
+    /// <summary>
+    /// An item whose text a check dropped is not chosen again, whichever run the check was in and whichever run chooses. One that passed the
+    /// check and was lost after it, and one that was lost before its check, can be chosen again.
+    /// </summary>
+    /// <param name="programmeId">The programme of the check; null when no check has seen the item.</param>
+    /// <param name="verdict">The verdict of the check.</param>
+    /// <param name="development">Whether the choice is for a development run.</param>
+    /// <param name="isChosen">Whether the item is chosen.</param>
+    [Theory]
+    [Skill("choose_stories", typeof(StoryChoice))]
+    [InlineData(Scheduled, GateVerdict.Drop, false, false)]
+    [InlineData(Development, GateVerdict.Drop, false, false)]
+    [InlineData(Scheduled, GateVerdict.Drop, true, false)]
+    [InlineData(Scheduled, GateVerdict.Pass, false, true)]
+    [InlineData(null, GateVerdict.Pass, false, true)]
+    public async Task Choose_ItemOfAnEarlierRun_IsLeftOutOnlyWhenACheckDroppedItAsync(string? programmeId, GateVerdict verdict, bool development, bool isChosen)
+    {
+        // Arrange
+        if (programmeId is not null)
+        {
+            await TestSelect.CheckedAsync(this._stateRoot, programmeId, "earlier", verdict);
+        }
+
+        // Act
+        (SelectedItems selected, int usable) = this.Create().Choose(this.FirstFeed, [Item("earlier", publishedHours: -1), Item("new", publishedHours: -2)], development);
+
+        // Assert
+        Assert.Equal(isChosen ? ["earlier", "new"] : ["new"], selected.Items.Select(i => i.ItemId));
+        Assert.Equal(isChosen ? 2 : 1, usable);
+    }
+
+    /// <summary>A dropped item takes no place: of nine items without the newest one, which was dropped, the other eight are chosen.</summary>
+    [Fact]
+    public async Task Choose_NewestOfNineItemsDropped_TakesTheOtherEightAsync()
+    {
+        // Arrange
+        await TestSelect.CheckedAsync(this._stateRoot, Scheduled, "n1", GateVerdict.Drop);
+        FeedItem[] items = [.. Enumerable.Range(1, 9).Select(n => Item($"n{n}", publishedHours: -n))];
+
+        // Act
+        (SelectedItems selected, int usable) = this.Create().Choose(this.FirstFeed, items, development: false);
+
+        // Assert
+        Assert.Equal(["n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9"], selected.Items.Select(i => i.ItemId));
+        Assert.Equal(8, usable);
+    }
+
+    /// <summary>A feed whose items were all dropped is not chosen, like one without a usable item.</summary>
+    [Fact]
+    public async Task Choose_EveryItemDropped_GivesNoFeedAsync()
+    {
+        // Arrange
+        await TestSelect.CheckedAsync(this._stateRoot, Scheduled, "a", GateVerdict.Drop);
+        await TestSelect.CheckedAsync(this._stateRoot, Scheduled, "b", GateVerdict.Drop);
+
+        // Act
+        (SelectedItems selected, int usable) = this.Create().Choose(this.FirstFeed, [Item("a"), Item("b")], development: false);
+
+        // Assert
+        Assert.Null(selected.FeedId);
+        Assert.Empty(selected.Items);
+        Assert.Equal(0, usable);
     }
 
     /// <summary>A feed without a usable item is not chosen.</summary>
@@ -170,7 +233,7 @@ public sealed class StoryChoiceTests : IDisposable
     public void Choose_NoUsableItem_GivesNoFeed()
     {
         // Arrange & Act
-        SelectedItems selected = this.Create().Choose(this.FirstFeed, [], development: false);
+        (SelectedItems selected, _) = this.Create().Choose(this.FirstFeed, [], development: false);
 
         // Assert
         Assert.Null(selected.FeedId);
@@ -200,6 +263,29 @@ public sealed class StoryChoiceTests : IDisposable
         Assert.Equal((FirstFeedId, chosen.Items), (selected.FeedId, selected.Items));
         Assert.Equal(Enumerable.Range(1, expected).Select(n => $"ja{n}"), selected.FromJapanese.Select(i => i.ItemId));
         Assert.Equal(9, usable);
+    }
+
+    /// <summary>
+    /// A headline whose text a check dropped, in a scheduled programme or in a development run, takes no place in either: the next one gets it.
+    /// </summary>
+    /// <param name="checkedIn">The programme of the check.</param>
+    /// <param name="development">Whether the choice is for a development run.</param>
+    [Theory]
+    [InlineData(Scheduled, false)]
+    [InlineData(Development, false)]
+    [InlineData(Scheduled, true)]
+    public async Task FillUpAsync_DroppedHeadline_LeavesItsPlaceToTheNextOneAsync(string checkedIn, bool development)
+    {
+        // Arrange
+        await TestSelect.CheckedAsync(this._stateRoot, checkedIn, "ja1", GateVerdict.Drop);
+        FeedItem[] headlines = [.. Enumerable.Range(1, 4).Select(n => Item($"ja{n}", "図書館が開館", publishedHours: -n))];
+
+        // Act
+        (SelectedItems selected, int usable) = await this.FillUpAsync(Chosen([.. Enumerable.Repeat("Ferry service resumes", 6)]), headlines, development);
+
+        // Assert
+        Assert.Equal(["ja2", "ja3"], selected.FromJapanese.Select(i => i.ItemId));
+        Assert.Equal(3, usable);
     }
 
     /// <summary>In a development run the headlines that no run has played go first.</summary>
@@ -292,23 +378,11 @@ public sealed class StoryChoiceTests : IDisposable
 
     private static SelectedItems Chosen(params string[] titles) => new([.. titles.Select((title, n) => Item($"en{n}", title))], FirstFeedId);
 
-    private StoryChoice Create()
-    {
-        StateRootPaths paths = new(this._stateRoot);
-        return new StoryChoice(
-            TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance),
-            new AsRunIndex(paths, new FakeTimeProvider(s_now), NullLogger<AsRunIndex>.Instance),
-            new FetchStateStore(paths),
-            TestGate.Data,
-            this._feeds);
-    }
+    private StoryChoice Create() => TestSelect.CreateChoice(this._stateRoot, new FakeTimeProvider(s_now), this._feeds);
 
     private Task<(SelectedItems Selected, int Usable)> FillUpAsync(SelectedItems chosen, FeedItem[] headlines, bool development = false) =>
         this.Create().FillUpAsync(chosen, headlines, development, s_now, TestContext.Current.CancellationToken);
 
     private Task PlayedAsync(string programmeId, string itemId, int hoursAgo) =>
-        JsonLines.AppendAsync(
-            new StateRootPaths(this._stateRoot).AsRun,
-            new AsRunEntry(programmeId, 3, AsRunEvent.Ended, EntryKind.NewsItem, [itemId], s_now.AddHours(-hoursAgo), s_now.AddHours(-hoursAgo), AsRunOutcome.Played, null),
-            TestContext.Current.CancellationToken);
+        StateSeed.PlayedItemAsync(this._stateRoot, programmeId, itemId, s_now.AddHours(-hoursAgo));
 }

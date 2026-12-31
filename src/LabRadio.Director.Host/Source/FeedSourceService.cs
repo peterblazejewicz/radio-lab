@@ -15,22 +15,25 @@ namespace LabRadio.Director.Host.Source;
 /// filled by the first allowed fetch), stores the items in <see cref="ItemStore"/>, then waits for the next fetch time in steps of at
 /// most <see cref="MaxWait"/>, so a far next fetch time (a large <c>ttl</c> or <c>syn</c> period) never exceeds the longest timer; a
 /// step that ends early gives a not-due attempt with no request. An exception of a news attempt is logged and the next attempt waits the
-/// feed interval. The loop of each podcast feed runs once per programme day, from the day of the start: a day whose preparation start
-/// has passed gets no attempt, and so does a day whose attempt stored a next fetch in the window of the next day. The provider sends no
-/// second request on a day whose request for the feed is stored, so an attempt after the programme time moved sends nothing. Else the
-/// fetch time is the next fetch time the provider stored when it is inside the day's fetch window, else (no state, a downtime, a failed attempt, a floor, or a programme time that
-/// moved) a time drawn for the day. A state with no programme day, of an earlier build, keeps a stored time that is not before the
-/// window. A fetch time at or after the day's preparation start skips the day; else the loop waits for it in steps of at most <see
-/// cref="MaxWait"/> and makes one attempt that must end before the preparation start, with the next programme day's preparation start
-/// for the provider's next fetch time, whatever its outcome, and stores a read in <see cref="EpisodeStore"/>. An attempt inside a hold
-/// of the host sends nothing and is made again at the end of the hold when that is before the preparation start; so is, once a day, an
-/// attempt whose own read of robots.txt got the hold. That count is kept in memory: a restart before the preparation start begins it
-/// again, and the feed still gets at most one request a day. An exception of a podcast attempt is logged and the loop waits for the day's
-/// preparation start before the next day. A feed that fails or gives no answer holds only its own loop. A stopped source ends its loop;
-/// cancellation of the host ends every loop.
+/// feed interval. The loop of each podcast feed goes from block to block, from the day of the start: a dated show is fetched before the
+/// preparation of each block with news, a lasting show before the first preparation of the day. A dated show of a timetable with no news
+/// has no loop. A block whose preparation has started gets no attempt, and neither does one whose attempt stored a next fetch in the
+/// window of the next block. The provider makes no second fetch for a block and none for one before the last block it fetched for, so an
+/// attempt after a change of the timetable or a restart sends nothing. Else the fetch time is the next fetch time the provider stored when
+/// it is inside the fetch window of the block, else (no state, a downtime, a failed attempt, a floor, or a timetable that changed) a time
+/// drawn for the block. A state with no time of a last request, of an earlier build, keeps a stored time that is not before the window. A
+/// fetch time at or after the preparation start skips the block; else the loop waits for it in steps of at most <see cref="MaxWait"/> and
+/// makes one attempt that must end before the preparation start, with the preparation start of the next block for the provider's next fetch
+/// time, whatever its outcome, and stores a read in <see cref="EpisodeStore"/>. An attempt inside a hold of the host sends nothing and is
+/// made again at the end of the hold when that is before the preparation start; so is, once for each block, an attempt whose own read of
+/// robots.txt got the hold. That count is kept in memory: a restart inside the hold begins it again, and the feed still gets at most one
+/// request for the block. An exception of a podcast attempt is logged and the loop waits for the preparation start before the next block. A
+/// feed that fails or gives no answer holds only its own loop. A stopped source ends its loop; cancellation of the host ends every loop.
 /// </summary>
 /// <param name="feeds">The feed list.</param>
-/// <param name="programme">The programme settings: the preparation lead.</param>
+/// <param name="programme">The programme settings: the preparation lead and the start of the on-air hours.</param>
+/// <param name="entries">The timetable setting, which tells whether a block has news.</param>
+/// <param name="timetable">The blocks of a day.</param>
 /// <param name="clock">The programme clock.</param>
 /// <param name="providers">The etiquette providers by host.</param>
 /// <param name="states">The per-host fetch state: the stored next fetch time of each podcast feed.</param>
@@ -42,6 +45,8 @@ namespace LabRadio.Director.Host.Source;
 internal sealed class FeedSourceService(
     IOptions<FeedListSettings> feeds,
     IOptions<ProgrammeSettings> programme,
+    IOptions<TimetableSettings> entries,
+    Timetable timetable,
     ProgrammeClock clock,
     FetchEtiquetteRegistry providers,
     FetchStateStore states,
@@ -98,35 +103,38 @@ internal sealed class FeedSourceService(
 
     private async Task RunPodcastAsync(FeedDefinition feed, CancellationToken stoppingToken)
     {
-        FetchEtiquette etiquette = providers.For(feed.Url.Host);
-        DateOnly day = clock.LocalDay(time.GetUtcNow());
-        TimeSpan preparationLead = programme.Value.PreparationLead;
-        while (true)
+        if (feed.Kind == ShowKind.Dated && !entries.Value.Entries.Any(e => e.News))
         {
-            DateTimeOffset preparationStart = clock.Day(day).OnAirStartAt - preparationLead;
+            return;
+        }
 
-            // A day whose preparation start has passed gets no attempt: its write would move the next fetch past the next day's window.
+        FetchEtiquette etiquette = providers.For(feed.Url.Host);
+        IEnumerable<(string Id, DateTimeOffset PreparationStart)> blocks = this.FetchedBlocks(feed, clock.LocalDay(time.GetUtcNow()));
+        foreach (((string blockId, DateTimeOffset preparationStart), (_, DateTimeOffset nextPreparationStart)) in blocks.Zip(blocks.Skip(1)))
+        {
+            // A block whose preparation has started gets no attempt: its write would move the next fetch past the window of the next one.
             if (time.GetUtcNow() >= preparationStart)
             {
-                day = day.AddDays(1);
                 continue;
             }
 
             FeedFetch? fetch = null;
             try
             {
-                // The next programme day by the programme clock, so a daylight-saving change moves its preparation start.
-                DateTimeOffset nextPreparationStart = clock.Day(day.AddDays(1)).OnAirStartAt - preparationLead;
                 FetchState? state = await states.ReadAsync(feed.Url.Host, stoppingToken).ConfigureAwait(false);
                 FeedFetchState? schedule = state?.Feed(feed.Url.AbsoluteUri);
-                DateTimeOffset fetchAt = schedule is not null && FetchEtiquette.IsInWindow(feed, nextPreparationStart, schedule.NextFetchAt) ? preparationStart
-                    : schedule is not null && IsStoredTimeOfTheDay(feed, preparationStart, schedule) ? schedule.NextFetchAt
+
+                // The windows of two blocks that start close together overlap: a time in both is that of the first one. A time in the window
+                // of the next block only leaves this one out: its fetch was made, or it came into the timetable after the time was stored,
+                // and then it loses its first fetch.
+                DateTimeOffset fetchAt = schedule is not null && IsStoredTimeOfTheBlock(feed, preparationStart, schedule) ? schedule.NextFetchAt
+                    : schedule is not null && FetchEtiquette.IsInWindow(feed, nextPreparationStart, schedule.NextFetchAt) ? preparationStart
                     : etiquette.FetchAt(feed, preparationStart);
                 bool isAfterRobotsHold = false;
                 while (fetchAt < preparationStart)
                 {
                     await this.WaitUntilAsync(fetchAt, stoppingToken).ConfigureAwait(false);
-                    fetch = await etiquette.FetchPodcastFeedAsync(feed, day, preparationStart, nextPreparationStart, stoppingToken).ConfigureAwait(false);
+                    fetch = await etiquette.FetchPodcastFeedAsync(feed, blockId, preparationStart, nextPreparationStart, isAfterRobotsHold, stoppingToken).ConfigureAwait(false);
                     if (fetch.Kind == FeedFetchKind.Stopped)
                     {
                         return;
@@ -137,26 +145,39 @@ internal sealed class FeedSourceService(
                         await episodes.MergeAsync(feed, document, time.GetUtcNow(), stoppingToken).ConfigureAwait(false);
                     }
 
-                    // Only a hold from robots.txt that ends in time gives a refused feed a next fetch on the same day.
-                    bool isRobotsHold = fetch.Kind == FeedFetchKind.Disallowed && fetch.NextFetchAt < preparationStart;
-                    if (isRobotsHold && isAfterRobotsHold)
-                    {
-                        logger.LogWarning("robots.txt holds {FeedId} a second time: no further attempt on this programme day.", feed.Id);
-                        break;
-                    }
-
-                    isAfterRobotsHold |= isRobotsHold;
-                    fetchAt = isRobotsHold || fetch.Kind == FeedFetchKind.NotDue ? fetch.NextFetchAt : preparationStart;
+                    isAfterRobotsHold |= fetch.Kind == FeedFetchKind.Held;
+                    fetchAt = fetch.Kind is FeedFetchKind.Held or FeedFetchKind.NotDue ? fetch.NextFetchAt : preparationStart;
                 }
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 this.ReportNotStored(fetch);
-                logger.LogError("Podcast feed attempt failed ({Failure}) for {FeedId}; next attempt on the next programme day.", ex.GetType().Name, feed.Id);
+                logger.LogError("Podcast feed attempt failed ({Failure}) for {FeedId}; next attempt before the preparation of the next block that needs it.", ex.GetType().Name, feed.Id);
                 await this.WaitUntilAsync(preparationStart, stoppingToken).ConfigureAwait(false);
             }
+        }
+    }
 
-            day = day.AddDays(1);
+    /// <summary>
+    /// The blocks before whose preparation a podcast feed is fetched, in the order of air and without an end: each block with news for a dated
+    /// show; for a lasting show the first block of the day, which starts with the on-air hours, also when nothing is scheduled, because a
+    /// development run takes its episodes too.
+    /// </summary>
+    private IEnumerable<(string Id, DateTimeOffset PreparationStart)> FetchedBlocks(FeedDefinition feed, DateOnly day)
+    {
+        TimeSpan lead = programme.Value.PreparationLead;
+        for (; ; day = day.AddDays(1))
+        {
+            if (feed.Kind == ShowKind.Lasting)
+            {
+                yield return (ProgrammeIds.Block(day, programme.Value.OnAirStart), clock.Day(day).OnAirStartAt - lead);
+                continue;
+            }
+
+            foreach (Block block in timetable.BlocksOf(day).Where(b => b.News))
+            {
+                yield return (block.Id, block.PlannedStart - lead);
+            }
         }
     }
 
@@ -172,9 +193,9 @@ internal sealed class FeedSourceService(
         }
     }
 
-    /// <summary>Whether the stored next fetch is the day's fetch time.</summary>
-    private static bool IsStoredTimeOfTheDay(FeedDefinition feed, DateTimeOffset preparationStart, FeedFetchState schedule) =>
-        schedule.LastProgrammeDay is null
+    /// <summary>Whether the stored next fetch is the fetch time of the block whose preparation starts at the given time.</summary>
+    private static bool IsStoredTimeOfTheBlock(FeedDefinition feed, DateTimeOffset preparationStart, FeedFetchState schedule) =>
+        schedule.LastRequestAt is null
             ? schedule.NextFetchAt >= FetchEtiquette.EarliestFetchAt(feed, preparationStart)
             : FetchEtiquette.IsInWindow(feed, preparationStart, schedule.NextFetchAt);
 

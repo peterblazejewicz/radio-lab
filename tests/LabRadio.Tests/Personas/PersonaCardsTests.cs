@@ -89,6 +89,10 @@ public sealed class PersonaCardsTests
     [InlineData(PersonaId.Continuity, "the podcast episode and the closing line")]
     [InlineData(PersonaId.Continuity, "Builds no programme without the opening line")]
     [InlineData(PersonaId.Recordings, "for a programme")]
+    [InlineData(PersonaId.StoryChoice, "decides what airs when there is no fresh news")]
+    [InlineData(PersonaId.StoryChoice, "with an English story of the bulletin.")]
+    [InlineData(PersonaId.FeedIntake, "Brings in the news items from the feeds")]
+    [InlineData(PersonaId.FeedIntake, "Reads the feeds of the publishers at set intervals")]
     public void Load_CardAfterTheChangeToBlocks_HasNoUntrueSentence(PersonaId id, string sentence)
     {
         // Arrange & Act
@@ -98,7 +102,7 @@ public sealed class PersonaCardsTests
         Assert.DoesNotContain(TextsOf(card), text => text.Contains(sentence, StringComparison.Ordinal));
     }
 
-    /// <summary>A card says what the radio does since it has fill, a pause, a stock between the preparations and a dry run.</summary>
+    /// <summary>A card says what the radio does since it has fill, a pause, a stock between the preparations, a dry run and several blocks with news.</summary>
     /// <param name="id">The card.</param>
     /// <param name="start">The start of the limit.</param>
     [Theory]
@@ -109,6 +113,9 @@ public sealed class PersonaCardsTests
     [InlineData(PersonaId.Playout, "Starts a block that follows the one before it without a new check")]
     [InlineData(PersonaId.Playout, "When the room speaker does not answer, tries it again")]
     [InlineData(PersonaId.Timetable, "The dry run changes no file and sends no request")]
+    [InlineData(PersonaId.StoryChoice, "Chooses no story or headline again whose text a check dropped")]
+    [InlineData(PersonaId.StoryChoice, "For a scheduled block, uses no last good bulletin of which a story has aired")]
+    [InlineData(PersonaId.PodcastChoice, "In a scheduled block, takes a bulletin of a dated show only in the place of omitted news")]
     public void Load_CardOfNewBehaviour_HasAnEnforcedProjectLimit(PersonaId id, string start)
     {
         // Arrange & Act
@@ -118,6 +125,23 @@ public sealed class PersonaCardsTests
         PersonaLimit limit = Assert.Single(card.Limits, l => l.Text.StartsWith(start, StringComparison.Ordinal));
         Assert.Equal(LimitMark.Project, limit.Mark);
         Assert.True(limit.Enforced);
+    }
+
+    /// <summary>The skills of the news say what they do since a day has several blocks with news.</summary>
+    /// <param name="name">The name of the skill.</param>
+    /// <param name="part">A part of its description.</param>
+    [Theory]
+    [InlineData("choose_stories", "For each block with news")]
+    [InlineData("last_good_bulletin", "no other block holds one of its stories")]
+    [InlineData("choose_episode", "the bulletins of a dated show come first")]
+    [InlineData("read_feeds", "the feed of a dated show before each block with news")]
+    public void Load_SkillOfTheNews_SaysWhatItDoesForSeveralBlocks(string name, string part)
+    {
+        // Arrange & Act
+        PersonaSkill skill = Assert.Single(PersonaCards.Load().Cards.SelectMany(c => c.Skills), s => s.Name == name);
+
+        // Assert
+        Assert.Contains(part, skill.Description, StringComparison.Ordinal);
     }
 
     /// <summary>The filter leaves out what another block holds, and its card says so.</summary>

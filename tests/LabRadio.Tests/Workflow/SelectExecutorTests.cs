@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
@@ -10,16 +11,18 @@ using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Workflow;
 
-/// <summary>Tests for <c>Select</c>: order, the 8-item cap, the empty list and the catch-all.</summary>
+/// <summary>Tests for <c>Select</c>: order, the 8-item cap, the empty list, the items of earlier runs and the catch-all.</summary>
 public sealed class SelectExecutorTests : IDisposable
 {
     private const string FeedId = "mainichi-en";
     private const string SecondFeedId = "nippon-en";
     private const string JapaneseFeedId = "mainichi-ja";
+    private const string Headline = "図書館が再開";
     private static readonly DateTimeOffset s_fetched = new(2026, 12, 15, 3, 0, 0, TimeSpan.Zero);
     private static readonly PrepareProgramme s_start = ProgrammeRig.Window();
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-select-").FullName;
@@ -177,8 +180,9 @@ public sealed class SelectExecutorTests : IDisposable
         CancellingClock clock = new(runToken);
         SelectExecutor select = TestSelect.Create(this._stateRoot, clock, values => DirectorTestHost.AddJapaneseFeed(values, 3));
 
-        // The step reads the clock once at its start, then the item store when it renames the store of the headlines that does not parse.
-        clock.ReadingsLeft = 2;
+        // The step reads the clock once at its start and once for the results of the checks, then the item store when it renames the store of the
+        // headlines that does not parse.
+        clock.ReadingsLeft = 3;
 
         // Act
         Task<SelectedItems> run = select.HandleAsync(s_start, new FakeWorkflowContext(), runToken.Token).AsTask();
@@ -301,9 +305,120 @@ public sealed class SelectExecutorTests : IDisposable
         Assert.Empty(await HeldItemsAsync(reservations));
     }
 
+    /// <summary>
+    /// A story and a headline that a check dropped in an earlier run, a development run or not, are not chosen again: the writer host and the
+    /// translator get no call for them. The story that passed and did not air is.
+    /// </summary>
+    /// <param name="earlier">The programme id of the earlier run.</param>
+    [Theory]
+    [InlineData("2026-12-15")]
+    [InlineData("2026-12-15.1")]
+    public async Task HandleAsync_DroppedStoryAndHeadline_AreNotSentToTheWriterAgainAsync(string earlier)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Docks open"));
+        await StoreHeadlineAsync(rig);
+        rig.Model.Script(WriterStep.Reply("Kawa opened 9 halls."), WriterStep.Reply("The docks open."), WriterStep.Reply("A library lent 8 books."), WriterStep.Reply("The docks open."));
+        rig.Translator.Script(WriterStep.Reply("The library lent 9 books."));
+        await SelectAndWriteAsync(rig, earlier);
+
+        // Act
+        SelectedItems selected = await SelectAndWriteAsync(rig, "2026-12-16");
+
+        // Assert
+        Assert.Equal(["https://feed.example/b"], Ids(selected.Items));
+        Assert.Empty(selected.FromJapanese);
+        Assert.Equal(
+            [("write", "Hall opens"), ("write", "Docks open"), ("translate", Headline), ("write", "Docks open")],
+            rig.Model.Requests.Select(r => (r.MetadataOp, r.Title)));
+        Assert.Single(rig.Translator.Requests);
+    }
+
+    /// <summary>
+    /// A story that the writer, the speech host or the time limit of the news lost, and a headline that the translator lost, are chosen again.
+    /// </summary>
+    /// <param name="cause">What lost the item.</param>
+    /// <param name="lost">The key of the item.</param>
+    [Theory]
+    [InlineData("writer", "a")]
+    [InlineData("speech host", "a")]
+    [InlineData("time limit", "a")]
+    [InlineData("translator", "ja")]
+    public async Task HandleAsync_ItemLostToAFailure_IsChosenAgainAsync(string cause, string lost)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        await StoreHeadlineAsync(rig);
+        rig.Model.Script(cause switch
+        {
+            "writer" => WriterStep.TypedError(WriteErrorCode.ModelError),
+            "time limit" => WriterStep.Hang,
+            _ => WriterStep.Reply("The hall opens."),
+        });
+        rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, cause == "speech host" ? SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed) : SpeechStep.Success);
+        rig.Translator.Script(WriterStep.TypedError(WriteErrorCode.ModelError));
+
+        // Act
+        Task<SelectedItems> earlier = SelectAndWriteAsync(rig, "2026-12-15");
+        if (cause == "time limit")
+        {
+            await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
+            rig.Time.Advance(rig.Services.GetRequiredService<IOptions<ProgrammeSettings>>().Value.NewsBudget);
+        }
+
+        await earlier.ConfigureAwait(true);
+        SelectedItems selected = await SelectAsync(rig, new FakeWorkflowContext(), "2026-12-16");
+
+        // Assert
+        Assert.Contains("https://feed.example/" + lost, Ids([.. selected.Items, .. selected.FromJapanese]));
+    }
+
+    /// <summary>A news feed whose stories were all dropped gives way to the next one, and the log line counts them as not usable.</summary>
+    [Fact]
+    public async Task HandleAsync_EveryStoryOfAFeedDropped_TakesTheNextFeedAsync()
+    {
+        // Arrange
+        await this.StoreAsync(FeedId, Item("a", s_fetched.AddHours(-1)), Item("b", s_fetched.AddHours(-2)));
+        await this.StoreAsync(SecondFeedId, Item("n", s_fetched.AddHours(-3)));
+        await TestSelect.CheckedAsync(this._stateRoot, "2026-12-14", "https://feed.example/a", GateVerdict.Drop);
+        await TestSelect.CheckedAsync(this._stateRoot, "2026-12-14", "https://feed.example/b", GateVerdict.Drop);
+        using ListLoggerProvider logs = new();
+        using ILoggerFactory loggers = LoggerFactory.Create(b => b.AddProvider(logs));
+        SelectExecutor select = TestSelect.Create(this._stateRoot, new FakeTimeProvider(s_fetched), logger: loggers.CreateLogger<SelectExecutor>());
+
+        // Act
+        SelectedItems selected = await select.HandleAsync(s_start, new FakeWorkflowContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(SecondFeedId, selected.FeedId);
+        Assert.Equal(["https://feed.example/n"], Ids(selected.Items));
+        Assert.Equal(["Select chose nippon-en; mainichi-en: 2 stored, 0 usable; nippon-en: 1 stored, 1 usable."], logs.Messages);
+    }
+
     /// <summary>The items that a programme of another day finds held.</summary>
     private static Task<IReadOnlySet<string>> HeldItemsAsync(Reservations reservations) =>
         reservations.ChooseAsync(ProgrammeRig.Window(programmeId: "2026-12-16").Block, (held, own) => Task.FromResult((own, held.Items)), TestContext.Current.CancellationToken);
+
+    private static Task<SelectedItems> SelectAsync(ProgrammeRig rig, FakeWorkflowContext context, string programmeId) =>
+        rig.Create<SelectExecutor>(ProgrammeWorkflow.SelectId).HandleAsync(ProgrammeRig.Window(programmeId: programmeId), context, TestContext.Current.CancellationToken).AsTask();
+
+    /// <summary>Runs the selection and the news step of a programme, which then holds nothing more and has aired nothing.</summary>
+    private static async Task<SelectedItems> SelectAndWriteAsync(ProgrammeRig rig, string programmeId)
+    {
+        FakeWorkflowContext context = new();
+        SelectedItems selected = await SelectAsync(rig, context, programmeId).ConfigureAwait(false);
+        await rig.Create<NewsExecutor>(ProgrammeWorkflow.NewsId).HandleAsync(selected, context, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await rig.Services.GetRequiredService<Reservations>().ReleaseAsync(programmeId).ConfigureAwait(false);
+        return selected;
+    }
+
+    private static Task StoreHeadlineAsync(ProgrammeRig rig) =>
+        rig.Services.GetRequiredService<ItemStore>().MergeAsync(
+            JapaneseFeedId,
+            [ProgrammeRig.JapaneseItem("ja", Headline) with { Url = "https://feed.example/articles/20261215/k00/00m/010/000001000c" }],
+            TestContext.Current.CancellationToken);
 
     private static string[] Ids(IReadOnlyList<FeedItem> items) => [.. items.Select(i => i.ItemId)];
 

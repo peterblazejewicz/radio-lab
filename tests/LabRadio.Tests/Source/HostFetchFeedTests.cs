@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Shared.Fetch;
 using LabRadio.Tests.Fakes;
@@ -12,7 +13,7 @@ namespace LabRadio.Tests.Source;
 
 /// <summary>
 /// The fetch etiquette of each feed of the test feed list, against the fake feed server on a fake clock: the Mainichi feed (RSS 1.0,
-/// every 180 min), the nippon.com feed (RSS 2.0, every 720 min) and the podcast feed (RSS 2.0, once per programme day). Each podcast
+/// every 180 min), the nippon.com feed (RSS 2.0, every 720 min) and the podcast feed (RSS 2.0, once for a block). Each podcast
 /// fetch must end before the day's preparation start, 06:45 (the 07:00 slot minus the 15 min preparation lead); its next fetch is the
 /// next day's preparation start minus the 30 min fetch lead, jittered by 10 % of the lead.
 /// </summary>
@@ -571,7 +572,7 @@ public sealed class HostFetchFeedTests
         rig.Time.SetUtcNow(fetchAt);
 
         // Act
-        FeedFetch fetch = await rig.Etiquette(new FixedRandom(0.5)).FetchPodcastFeedAsync(rig.Feed, new DateOnly(2027, 3, 13), preparationStart, nextPreparationStart, TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette(new FixedRandom(0.5)).FetchPodcastFeedAsync(rig.Feed, "2027-03-13T0700", preparationStart, nextPreparationStart, isAfterRobotsHold: false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(FeedFetchKind.Fetched, fetch.Kind);
@@ -600,13 +601,13 @@ public sealed class HostFetchFeedTests
         FetchEtiquette etiquette = rig.Etiquette();
 
         // Act & Assert
-        await Assert.ThrowsAsync<ArgumentException>(() => etiquette.FetchPodcastFeedAsync(rig.Feed, new DateOnly(2026, 12, 15), FeedRig.Start, FeedRig.Start.AddDays(1), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => etiquette.FetchPodcastFeedAsync(rig.Feed, "2026-12-15T0700", FeedRig.Start, FeedRig.Start.AddDays(1), isAfterRobotsHold: false, TestContext.Current.CancellationToken));
         Assert.Empty(rig.Server.Requests);
     }
 
     /// <summary>
     /// Two podcast feeds on one host are each fetched once on each of two programme days, at their own times and with their own
-    /// validators; robots.txt is read once a day for both, and each fetch keeps its programme day.
+    /// validators; robots.txt is read once a day for both, and each fetch keeps the id of its block.
     /// </summary>
     [Fact]
     public async Task FetchFeed_TwoPodcastsOnOneHost_EachOnceADayAsync()
@@ -640,8 +641,8 @@ public sealed class HostFetchFeedTests
         Assert.Equal("\"second\"", rig.Server.RequestsTo(SecondPath)[1].Header("if-none-match"));
         FetchState state = await rig.StateAsync();
         Assert.Equal(
-            [(new DateOnly(2026, 12, 16), s_start.AddMinutes(1452), "200"), (new DateOnly(2026, 12, 16), s_start.AddMinutes(1463), "200")],
-            new[] { rig.Feed, second }.Select(f => state.Feeds![f.Url.AbsoluteUri]).Select(e => (e.LastProgrammeDay!.Value, e.LastRequestAt!.Value, e.LastOutcome!)));
+            [("2026-12-16T0700", s_start.AddMinutes(1452), "200"), ("2026-12-16T0700", s_start.AddMinutes(1463), "200")],
+            new[] { rig.Feed, second }.Select(f => state.Feeds![f.Url.AbsoluteUri]).Select(e => (e.LastFetchFor!, e.LastRequestAt!.Value, e.LastOutcome!)));
     }
 
     /// <summary>
@@ -901,26 +902,96 @@ public sealed class HostFetchFeedTests
     }
 
     /// <summary>
-    /// A podcast feed gets no second request on a programme day, also when it is asked for directly: the first request ended with the
-    /// process, so the stored next fetch is in the past, and the preparation start has moved to 11:45.
+    /// A podcast feed gets no second request for a block, also when it is asked for directly: the first request ended with the process, so
+    /// the stored next fetch is in the past, and the preparation start has moved to 11:45.
     /// </summary>
     [Fact]
-    public async Task FetchPodcastFeedAsync_DayWithARequest_SendsNoSecondOneAsync()
+    public async Task FetchPodcastFeedAsync_BlockWithARequest_SendsNoSecondOneAsync()
     {
         // Arrange
         using FeedRig rig = await FeedRig.StartAsync(feed: FeedRig.Podcast);
         await SeedAsync(rig, requestCount: 2);
-        DateOnly day = new(2026, 12, 15);
-        FeedFetchState requested = new(s_start.AddHours(-3), 0, LastProgrammeDay: day, LastRequestAt: s_start.AddHours(-3));
+        const string Block = "2026-12-15T0700";
+        FeedFetchState requested = new(s_start.AddHours(-3), 0, LastFetchFor: Block, LastRequestAt: s_start.AddHours(-3));
         await rig.Store.WriteAsync((await rig.StateAsync()).WithFeed(rig.Feed.Url.AbsoluteUri, requested), TestContext.Current.CancellationToken);
         DateTimeOffset preparationStart = s_start.AddMinutes(345);
 
         // Act
-        FeedFetch fetch = await rig.Etiquette().FetchPodcastFeedAsync(rig.Feed, day, preparationStart, preparationStart.AddDays(1), TestContext.Current.CancellationToken);
+        FeedFetch fetch = await rig.Etiquette().FetchPodcastFeedAsync(rig.Feed, Block, preparationStart, preparationStart.AddDays(1), isAfterRobotsHold: false, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((FeedFetchKind.NotDue, preparationStart), (fetch.Kind, fetch.NextFetchAt));
         Assert.Empty(rig.Server.Requests);
+    }
+
+    /// <summary>
+    /// A block has had its fetch when the last one was for it or for a later block, which happens when the timetable changed or the service
+    /// started again; for a lasting show the days count. The id of a development run or of a whole day names no block, so it holds back no
+    /// fetch of a dated show, also when its text sorts after the id of the block.
+    /// </summary>
+    /// <param name="kind">The kind of the show: dated or lasting.</param>
+    /// <param name="lastFetchFor">The stored id of the last fetch; null for none.</param>
+    /// <param name="isSent">Whether the fetch for the block of 09:00 is sent.</param>
+    [Theory]
+    [InlineData("Dated", "2026-12-15T0900", false)]
+    [InlineData("Dated", "2026-12-15T0910", false)]
+    [InlineData("Dated", "2026-12-16T0700", false)]
+    [InlineData("Dated", "2026-12-15T0859", true)]
+    [InlineData("Dated", "2026-12-14T2200", true)]
+    [InlineData("Dated", "2026-12-16", true)]
+    [InlineData("Dated", "2026-12-16.1", true)]
+    [InlineData("Dated", null, true)]
+    [InlineData("Lasting", "2026-12-15T0500", false)]
+    [InlineData("Lasting", "2026-12-16T0700", false)]
+    [InlineData("Lasting", "2026-12-15", false)]
+    [InlineData("Lasting", "2026-12-14T2200", true)]
+    [InlineData("Lasting", null, true)]
+    public async Task FetchPodcastFeedAsync_LastFetchOfABlock_LeavesOutTheBlocksUpToItAsync(string kind, string? lastFetchFor, bool isSent)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync(feed: FeedRig.Podcast);
+        await SeedAsync(rig, requestCount: 0);
+        FeedDefinition feed = rig.Feed with { Kind = Enum.Parse<ShowKind>(kind) };
+        FeedFetchState fetched = new(s_start.AddHours(-3), 0, LastFetchFor: lastFetchFor, LastRequestAt: s_start.AddHours(-3));
+        await rig.Store.WriteAsync((await rig.StateAsync()).WithFeed(feed.Url.AbsoluteUri, fetched), TestContext.Current.CancellationToken);
+        DateTimeOffset preparationStart = s_start.AddMinutes(165);
+
+        // Act
+        FeedFetch fetch = await rig.Etiquette().FetchPodcastFeedAsync(feed, "2026-12-15T0900", preparationStart, preparationStart.AddDays(1), isAfterRobotsHold: false, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(isSent ? FeedFetchKind.Fetched : FeedFetchKind.NotDue, fetch.Kind);
+        Assert.Equal(isSent ? 1 : 0, rig.Server.RequestsTo(feed.Url.AbsolutePath).Count);
+    }
+
+    /// <summary>
+    /// The least time between two fetches of a podcast feed counts from a failed read of robots.txt too, which the attempt would repeat: 10 min
+    /// after one the feed is due in 20 min, although its own last request was the day before. A good read is not repeated and holds back nothing.
+    /// </summary>
+    /// <param name="status">The status of the last read of robots.txt: unreachable or unavailable.</param>
+    /// <param name="kind">What the attempt does.</param>
+    /// <param name="requests">The requests sent.</param>
+    [Theory]
+    [InlineData("Unreachable", "NotDue", 0)]
+    [InlineData("Unavailable", "Fetched", 1)]
+    public async Task FetchPodcastFeedAsync_RobotsReadBeforeAnAttemptOutsideTheWindow_WaitsOnlyAfterAFailedReadAsync(string status, string kind, int requests)
+    {
+        // Arrange
+        using FeedRig rig = await FeedRig.StartAsync(feed: FeedRig.Podcast);
+        await SeedAsync(rig, requestCount: 1);
+        RobotsCache read = new(s_start.AddMinutes(-10), Enum.Parse<RobotsStatus>(status), null);
+        FeedFetchState fetched = new(s_start.AddDays(-1), 0, LastFetchFor: "2026-12-14T0700", LastRequestAt: s_start.AddDays(-1));
+        await rig.Store.WriteAsync(
+            (await rig.StateAsync() with { Robots = read, RobotsGoodRead = read.Status == RobotsStatus.Unreachable ? null : read }).WithFeed(rig.Feed.Url.AbsoluteUri, fetched),
+            TestContext.Current.CancellationToken);
+
+        // Act
+        FeedFetch fetch = await FetchAsync(rig, rig.Etiquette());
+
+        // Assert
+        Assert.Equal(kind, fetch.Kind.ToString());
+        Assert.Equal(requests, rig.Server.Requests.Count);
+        Assert.Equal(requests == 0 ? s_start.AddMinutes(20) : s_start.AddMinutes(1452), fetch.NextFetchAt);
     }
 
     /// <summary>
@@ -1083,7 +1154,7 @@ public sealed class HostFetchFeedTests
     /// <summary>One attempt of a feed on the host and with the role of the rig's feed, with the same bounds.</summary>
     private static Task<FeedFetch> FetchAsync(FeedRig rig, FetchEtiquette etiquette, FeedDefinition feed) =>
         feed.Role == FeedRole.Podcast
-            ? etiquette.FetchPodcastFeedAsync(feed, DateOnly.FromDateTime(EndBy(rig).UtcDateTime), EndBy(rig), EndBy(rig).AddDays(1), TestContext.Current.CancellationToken)
+            ? etiquette.FetchPodcastFeedAsync(feed, ProgrammeIds.Block(DateOnly.FromDateTime(EndBy(rig).UtcDateTime), TimeOnly.FromTimeSpan(s_slotTime)), EndBy(rig), EndBy(rig).AddDays(1), isAfterRobotsHold: false, TestContext.Current.CancellationToken)
             : etiquette.FetchNewsFeedAsync(feed, EndBy(rig), TestContext.Current.CancellationToken);
 
     /// <summary>No bound for a news feed; for the podcast feed the next preparation start (the UTC slot minus the preparation lead).</summary>

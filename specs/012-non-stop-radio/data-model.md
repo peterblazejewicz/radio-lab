@@ -132,7 +132,7 @@ Fill counts as aired in a scheduled block. Its records have `fill` set. A feed i
 | `AsRunReason` | `paused`, `nothing_fits`, `not_running` | |
 | `SegmentReason` | `not_planned` | the block does not have this part |
 | `EpisodeAiring` (memory) | – | counts blocks as programmes |
-| `FeedFetchState` | `last_fetch_for` | the block whose preparation the last request of a podcast feed was for |
+| `FeedFetchState` | `last_fetch_for` | the block that the last fetch of a podcast feed was for, also one that failed at robots.txt |
 
 A block has at most one block-level `ended` record. It stands beside records of fill, never beside records of planned entries. A silence
 record belongs to the block in whose time it starts and does not end it. A silence over several broadcast days gives one record for each,
