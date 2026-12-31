@@ -248,7 +248,10 @@ public sealed class DeviceLossTests : IDisposable
         Assert.Contains(nameof(InvalidOperationException), Assert.Single(this._log.Messages), StringComparison.Ordinal);
     }
 
-    /// <summary>A screen that stays as it is draws no frame, and that is no failure: the program ends only when its drawing ends.</summary>
+    /// <summary>
+    /// A screen that stays as it is draws no frame, and that is no failure: the program ends only when its drawing ends. The time is not much
+    /// longer than the limit of a frame, because each second reads the device files, and a virus scanner can hold a new file for a moment.
+    /// </summary>
     [Fact]
     public async Task Run_ScreenDoesNotChange_GoesOnAsync()
     {
@@ -260,9 +263,9 @@ public sealed class DeviceLossTests : IDisposable
         {
             window.Show(Entry(8));
             int before = window.Frames;
-            this._time.Advance(TimeSpan.FromHours(1));
+            this._time.Advance(2 * s_frameLimit);
             window.Show(Entry(8));
-            this._time.Advance(TimeSpan.FromHours(1));
+            this._time.Advance(2 * s_frameLimit);
             frames = window.Frames - before;
         });
 
