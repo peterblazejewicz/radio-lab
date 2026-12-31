@@ -55,8 +55,34 @@ public sealed class StoryImportTests
         Assert.False(File.Exists(rig.PoolPath));
     }
 
-    /// <summary>A story goes through the steps of a pair clip, with the same loudness target and peak limit; only the decode has no time limit and
-    /// stops at the first error.</summary>
+    /// <summary>
+    /// A recording of 90 minutes is stored; one that is longer is left out, not cut, and before the trim, which holds a whole recording in
+    /// memory. A new download would not help, so the line names no source to delete.
+    /// </summary>
+    /// <param name="samples">The samples of the recording, 1,000 for each second.</param>
+    /// <param name="expectedSteps">The FFmpeg runs, that for the version included.</param>
+    /// <param name="expectedLine">The line of a story that is left out, or null.</param>
+    [Theory]
+    [InlineData(5_400_000, 6, null)]
+    [InlineData(5_400_001, 2, "story story-01: left out (measure_failed)")]
+    public async Task Run_RecordingAtTheLongestLength_IsStoredUpToItAsync(int samples, int expectedSteps, string? expectedLine)
+    {
+        // Arrange
+        using ImportRig rig = await StartAsync();
+        await WriteListAsync(rig, Entry("story-01", One));
+        rig.Runner.Script(SourceName(rig, "story-01", One), new ClipScript(SampleRate: 1000, Samples: samples));
+
+        // Act
+        ImportResult result = await rig.RunStoriesAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(expectedSteps, rig.Runner.Calls.Count);
+        Assert.Equal(expectedLine is null ? 1 : 0, Stories(rig).Count);
+        Assert.Equal(expectedLine, result.Console.SingleOrDefault(l => l.StartsWith("story story-01: left out", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A story goes through the steps of a pair clip, with the same loudness target and peak limit; only the decode goes on to one second
+    /// over the longest length, so a longer recording is seen, and stops at the first error.</summary>
     /// <param name="loudness">The loudness before the gain.</param>
     /// <param name="peak">The linear true peak before the gain.</param>
     /// <param name="expectedGain">The gain in dB.</param>
@@ -77,7 +103,7 @@ public sealed class StoryImportTests
         // Assert
         IReadOnlyList<ProcessCall> calls = rig.Runner.Calls;
         Assert.Equal(6, calls.Count);
-        Assert.Equal([.. s_quiet, "-xerror", "-f", "mp3", "-protocol_whitelist", "file", "-i", source, "-c:a", "pcm_s16le", "-y", rig.Under("import/work/decoded.wav")], calls[1].Arguments);
+        Assert.Equal([.. s_quiet, "-xerror", "-f", "mp3", "-protocol_whitelist", "file", "-i", source, "-t", "5401", "-c:a", "pcm_s16le", "-y", rig.Under("import/work/decoded.wav")], calls[1].Arguments);
         Assert.Equal(FormattableString.Invariant($"volume={expectedGain}dB:precision=double"), calls[4].Arguments[8]);
         JsonElement story = Assert.Single(result.Events("story"));
         Assert.Equal(expectedGain, story.GetProperty("gain_db").GetDouble());

@@ -375,6 +375,7 @@ reaches.
 - [X] T161 The display asks the audio output agent for `state` twice a second: with an OTLP endpoint set, each answered question exports a server span. An answered `state` exports none, as the regular request of the display to the director already does (`Display/DisplayRoutes.cs`); a refused or failed one still does. `src/LabRadio.AudioOutput.Host/`, a test first (review of Story 4)
 - [X] T162 [P] One helper of the tests in the place of `Support/DeniedFileCreation.cs`, `DeniedRead.cs` and `UnlistedFolder.cs`, with the denied right as an argument; no expectation changes (review of Story 4)
 - [X] T163 [P] The tests of the preparation start after the background read of the pair pool at the start of the host (`Display/PairPoolWarmUp.cs`), so it never meets the pool file that a test writes or locks: one wait in `Support/ProgrammeRig.cs`; no expectation changes
+- [X] T164 A story of more than 90 minutes is left out before the trim, which holds a whole recording in memory: a small file at a low bit rate could else take several GB of the workstation. `src/LabRadio.Pairs.Import/Audio/FfmpegLoudness.cs`, `ImportApp.cs`, `Tests/Import/StoryImportTests.cs`; before T136 (security review of Phase 8)
 - [X] T143 SC-022 by quickstart.md §10, step 1: a reviewer with fresh context compares the 16 cards with the grounding and the code, 0 false limits; `Tests/Conventions/PeriodNameScanTests.cs` finds 0 period names outside the card files (FR-047, FR-048)
 - [X] T144 [P] `docs/ideas/lab-radio.md`: the sections of plan.md that T002 left; version and changelog. 1 of 9 (FR-052)
 - [X] T145 [P] `docs/grounding/radio-lab-role-mapping.md` (with the held items at the Copytaster) and `docs/grounding/1940s-radio-newsroom.md` §6. 3 of 9 (FR-048, FR-052)
@@ -601,7 +602,7 @@ Searched in `src/` on 2026-12-30. A value that a task needs and that is not here
 - Phase 7 after T123 and T079: T124 → T125, T126 and T127.
 - Phase 8: T128, T129 and T130 at any time after T014. The rest after T076 and T128, one after the other with Phases 5 and 6. T141 after T140 and
   T124.
-- Phase 9 after the last story: T142, T143 and T158 to T163, then T144 to T148 side by side; T149 after T123, in a session of its own; T150 → T151 → T152.
+- Phase 9 after the last story: T142, T143 and T158 to T164, then T144 to T148 side by side; T149 after T123, in a session of its own; T150 → T151 → T152.
 - Phase 10 after T152, T127 and T141: T153 → T154 → T155 → T156.
 - All tests of `Tests/` are one assembly: a test compiles when the types of the others exist. Workers side by side join before the red run
   is logged; a setting key in `Support/` or `Fakes/` is always the constant (a scan test checks it).

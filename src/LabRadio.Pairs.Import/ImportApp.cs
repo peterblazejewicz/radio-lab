@@ -37,8 +37,11 @@ internal static class ImportApp
     /// <summary>The exit code of an interrupted run (Ctrl+C).</summary>
     public const int Interrupted = 130;
 
-    /// <summary>The seconds after which a clip is cut; a story is never cut.</summary>
+    /// <summary>The seconds after which a clip is cut.</summary>
     private const int ClipSeconds = 60;
+
+    /// <summary>The seconds of the longest story; a longer one is left out, never cut.</summary>
+    private const int MaxStorySeconds = 5400;
 
     /// <summary>The exit code of a run that ended.</summary>
     /// <param name="stopReason">The reason a host got no further request, or null.</param>
@@ -93,7 +96,7 @@ internal static class ImportApp
                 return ConfigurationError;
             }
 
-            FfmpegLoudness ffmpeg = new(provider.GetRequiredService<IProcessRunner>(), settings.FfmpegPath, new ImportPaths(settings.StateRoot).Work, settings.LoudnessFloor, stories ? null : ClipSeconds);
+            FfmpegLoudness ffmpeg = new(provider.GetRequiredService<IProcessRunner>(), settings.FfmpegPath, new ImportPaths(settings.StateRoot).Work, settings.LoudnessFloor, stories ? MaxStorySeconds : ClipSeconds, isWhole: stories);
             HttpClient http = provider.GetRequiredService<IHttpClientFactory>().CreateClient(HttpClientName);
             TimeProvider time = provider.GetRequiredService<TimeProvider>();
             try

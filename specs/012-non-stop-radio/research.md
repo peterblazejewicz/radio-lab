@@ -333,7 +333,7 @@ fact from a package source or documentation that no run showed, **inferred** a c
   (untracked). It reuses `EtiquetteSender`, `RobotsPolicy`, `FfmpegLoudness`, the content-addressed WAV files and the copy step to the
   board. The director reads `stories/stories.jsonl` and `stories/audio/<sha256>.wav`.
 - **What must change in the tool** (read): `FfmpegLoudness` stops at 60 s, so a story would be cut without a word: the limit becomes a
-  parameter. The clip limit of 16 MiB is too small for 16 minutes at a higher bit rate: a limit of its own. The policy knows one host and
+  parameter. A story is kept whole or left out: over 90 minutes it is `measure_failed` before the trim, which holds it in memory. The clip limit of 16 MiB is too small for 16 minutes at a higher bit rate: a limit of its own. The policy knows one host and
   one path form: hosts from the list, each with robots.txt and state of its own. A redirect is checked against robots.txt on every hop, for
   clips too.
 - **Level**: −16 LUFS with a true peak of at most −1.5 dBTP, as the pair clips, and the same playback gain. A story that the peak keeps under

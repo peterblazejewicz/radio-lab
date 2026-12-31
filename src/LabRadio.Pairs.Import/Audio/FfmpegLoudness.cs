@@ -38,8 +38,9 @@ internal sealed record Normalisation(
 /// <param name="ffmpegPath">The FFmpeg program path.</param>
 /// <param name="work">The work folder.</param>
 /// <param name="loudnessFloor">The lowest loudness of a kept WAV.</param>
-/// <param name="cutAfterSeconds">The seconds after which the decode step stops writing: a longer source is cut there, not failed. Null decodes it whole and fails at the first decode error: a damaged recording would else be written short.</param>
-internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpegPath, string work, double loudnessFloor, int? cutAfterSeconds)
+/// <param name="maxSeconds">The most seconds of a source.</param>
+/// <param name="isWhole">Whether a source is kept whole or not at all: a longer one fails before the trim, which holds all of it in memory, and so does one with a decode error, which would else be written short. False cuts a longer source at the limit.</param>
+internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpegPath, string work, double loudnessFloor, int maxSeconds, bool isWhole)
 {
     /// <summary>The drop reason of a WAV under the loudness floor, or of a clip with no measurable loudness.</summary>
     public const string BelowFloor = "below_floor";
@@ -47,7 +48,7 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
     /// <summary>The drop reason of a WAV whose true peak is over the limit.</summary>
     public const string TruePeakOver = "true_peak_over";
 
-    /// <summary>The drop reason of a failed FFmpeg step, a truncated output or an output WAV whose header cannot be read.</summary>
+    /// <summary>The drop reason of a failed FFmpeg step, a truncated output, an output WAV whose header cannot be read or a whole source over the longest length.</summary>
     public const string MeasureFailed = "measure_failed";
 
     private const double TargetLoudness = -16;
@@ -56,8 +57,8 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
     private const double AbsoluteGate = -70;
 
     /// <summary>
-    /// The most characters of a step's output. The meter prints about 240 for each 100 ms, so this holds more than an hour and a half; a
-    /// longer recording fails its measure, it is never cut without a word.
+    /// The most characters of a step's output. The meter prints about 240 for each 100 ms, so this holds more than an hour and a half, the
+    /// longest story.
     /// </summary>
     private const int OutputLimit = 16777216;
 
@@ -107,9 +108,10 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
         string trimmed = Path.Combine(work, "trimmed.wav");
         string normalised = Path.Combine(work, "normalised.wav");
 
-        string[] cut = cutAfterSeconds is { } limit ? ["-t", limit.ToString(CultureInfo.InvariantCulture)] : [];
-        string[] strict = cutAfterSeconds is null ? ["-xerror"] : [];
-        Step decode = await this.RunAsync(source, decoded, [.. cut, .. s_pcm, "-y", decoded], cancellationToken, [.. strict, "-f", SourceFormat, "-protocol_whitelist", SourceProtocols]).ConfigureAwait(false);
+        // One second more than a whole source may have, so a longer one is seen.
+        int decodeSeconds = isWhole ? maxSeconds + 1 : maxSeconds;
+        string[] strict = isWhole ? ["-xerror"] : [];
+        Step decode = await this.RunAsync(source, decoded, ["-t", decodeSeconds.ToString(CultureInfo.InvariantCulture), .. s_pcm, "-y", decoded], cancellationToken, [.. strict, "-f", SourceFormat, "-protocol_whitelist", SourceProtocols]).ConfigureAwait(false);
         if (decode.Failure is { } decodeFailure)
         {
             return new Normalisation(MeasureFailed, StderrTail: decodeFailure);
@@ -123,6 +125,11 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
         catch (Exception ex) when (ex is InvalidDataException or IOException)
         {
             return new Normalisation(MeasureFailed, StderrTail: string.Empty);
+        }
+
+        if (isWhole && header.Seconds > maxSeconds)
+        {
+            return new Normalisation(MeasureFailed, header.Channels, header.SampleRate, StderrTail: string.Empty);
         }
 
         string filter = header.Channels > 1 ? Downmix(header.Channels) + "," + Trim() : Trim();
