@@ -66,7 +66,7 @@ internal static class LanPageRig
     /// <param name="adjust">Changes to the configuration values.</param>
     /// <returns>The running host.</returns>
     public static Task<DirectorTestHost> StartAsync(FakeTimeProvider? now = null, Action<IDictionary<string, string?>>? adjust = null) =>
-        StationRig.StartAsync(now ?? new FakeTimeProvider(PlayoutRig.StartAt - TimeSpan.FromHours(1)), root => StationRig.RecordsAsync(root, StationRig.EarlierDay()), adjust: adjust);
+        StationRig.StartAsync(now ?? new TrackingTimeProvider(PlayoutRig.StartAt - TimeSpan.FromHours(1)), root => StationRig.RecordsAsync(root, StationRig.EarlierDay()), adjust: adjust);
 
     /// <summary>
     /// The programme: the ident (unit 0); the date line, the attribution and one item (unit 1); the pairs link and two pairs (unit 2);
@@ -97,13 +97,17 @@ internal static class LanPageRig
         return new RunningOrder(programmeId, start, start + TimeSpan.FromHours(1), entries);
     }
 
-    /// <summary>Writes a running order and, when given, its segment summary to the state root of a running host.</summary>
+    /// <summary>
+    /// Writes a running order and, when given, its segment summary to the state root of a running host, once playout waits, so that playout
+    /// does not take the running order.
+    /// </summary>
     /// <param name="host">The host.</param>
     /// <param name="order">The running order.</param>
     /// <param name="summary">The segment summary, or null for none.</param>
     /// <returns>A task that completes when the files are written.</returns>
     public static async Task WriteAsync(DirectorTestHost host, RunningOrder order, SegmentSummary? summary = null)
     {
+        await StationRig.PlayoutIdleAsync(host).ConfigureAwait(false);
         if (summary is not null)
         {
             await new SegmentSummaryStore(new StateRootPaths(host.StateRoot)).WriteAsync(summary, TestContext.Current.CancellationToken).ConfigureAwait(false);

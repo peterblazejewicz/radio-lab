@@ -49,7 +49,10 @@ builder.Services.AddSingleton<ISynthesiser>(sp =>
     _ = sp.GetRequiredService<SynthesisProfile>();
     return new KokoroSynthesiser(sp.GetRequiredService<IOptions<SpeechSettings>>().Value);
 });
-builder.Services.AddSingleton(sp => new AudioStore(sp.GetRequiredService<IOptions<HostSettings>>().Value.StateRoot));
+builder.Services.AddSingleton(sp => new AudioStore(
+    sp.GetRequiredService<IOptions<HostSettings>>().Value.StateRoot,
+    sp.GetRequiredService<TimeProvider>(),
+    sp.GetRequiredService<ILogger<AudioStore>>()));
 builder.Services.AddSingleton(sp =>
 {
     string profileHash = sp.GetRequiredService<SynthesisProfile>().Hash;
@@ -82,7 +85,9 @@ return await StartupExit.RunAsync(app, () =>
 
     SpeechSettings speechSettings = app.Services.GetRequiredService<IOptions<SpeechSettings>>().Value;
     _ = app.Services.GetRequiredService<SpeechService>();
-    app.Services.GetRequiredService<AudioStore>().DeletePartFiles();
+    AudioStore audio = app.Services.GetRequiredService<AudioStore>();
+    audio.DeletePartFiles();
+    audio.StartCleanUp();
 
     app.UseAuthentication();
     app.UseAuthorization();

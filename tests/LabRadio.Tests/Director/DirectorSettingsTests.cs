@@ -74,7 +74,7 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData(LeadInKey, "-00:00:01")]
     [InlineData(LeadInKey, "not-a-duration")]
     [InlineData(MarginKey, "00:00:00.999")]
-    [InlineData(MarginKey, "00:00:30.001")]
+    [InlineData(MarginKey, "00:00:10.001")]
     [InlineData(MarginKey, "-00:00:05")]
     [InlineData(MarginKey, "not-a-duration")]
     [InlineData(SinkControlTimeoutKey, "00:00:00.999")]
@@ -153,7 +153,7 @@ public sealed class DirectorSettingsTests : IDisposable
         values[PreparationLeadKey] = "00:21:00";
         values[DownloadTimeoutKey] = "00:01:00";
         values[LeadInKey] = "00:00:03";
-        values[MarginKey] = "00:00:30";
+        values[MarginKey] = "00:00:10";
         WebApplication app = Build(values);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
@@ -165,7 +165,7 @@ public sealed class DirectorSettingsTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(300), settings.CallBudget);
         Assert.Equal(TimeSpan.FromSeconds(60), settings.DownloadTimeout);
         Assert.Equal(TimeSpan.FromSeconds(3), settings.LeadIn);
-        Assert.Equal(TimeSpan.FromSeconds(30), settings.Margin);
+        Assert.Equal(TimeSpan.FromSeconds(10), settings.Margin);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }

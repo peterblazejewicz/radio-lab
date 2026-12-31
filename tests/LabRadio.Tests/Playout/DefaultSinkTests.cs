@@ -1,9 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Time.Testing;
@@ -38,7 +36,6 @@ public sealed class DefaultSinkTests
         // Arrange
         FakeAudioPlayer runner = new() { DefaultSinkName = defaultSink };
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt, runner: runner);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Airing);
 
         // Act
         MuteChange change = await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
@@ -74,23 +71,21 @@ public sealed class DefaultSinkTests
     }
 
     /// <summary>
-    /// The muted programme ends while another sink is the default: mute is off and that sink is not unmuted. The unmute comes at the next
+    /// The day of the mute ends while another sink is the default: mute is off and that sink is not unmuted. The unmute comes at the next
     /// entry boundary, once the default is the sink of playout again.
     /// </summary>
     [Fact]
-    public async Task Release_OtherDefaultSinkAtTheEndOfTheProgramme_UnmutesAtTheNextEntryBoundaryAsync()
+    public async Task EndWhenOverAsync_OtherDefaultSinkAtTheEndOfTheDay_UnmutesAtTheNextEntryBoundaryAsync()
     {
         // Arrange
         FakeAudioPlayer runner = new();
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt, runner: runner);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Preparing);
         await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
-        await rig.Log.RecordProgrammeSkipAsync(PlayoutRig.ProgrammeId, PlayoutRig.StartAt, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromHours(15));
         runner.DefaultSinkName = OtherSink;
 
         // Act
-        rig.Gate.Release();
-        await rig.Mute.WaitForGateWorkAsync();
+        await rig.Mute.EndWhenOverAsync(TestContext.Current.CancellationToken);
         bool onAfterTheEnd = rig.Mute.State.On;
         int startsAfterTheEnd = runner.SinkStarts.Count;
         runner.DefaultSinkName = DirectorTestHost.SinkName;
@@ -114,7 +109,6 @@ public sealed class DefaultSinkTests
         // Arrange
         FakeAudioPlayer runner = new();
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt, runner: runner);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Airing);
         await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
         runner.DefaultSinkName = OtherSink;
 
@@ -196,7 +190,6 @@ public sealed class DefaultSinkTests
             _ => HangAsync,
         });
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt, runner: runner);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Airing);
 
         // Act
         Task<MuteChange> call = rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
@@ -227,7 +220,6 @@ public sealed class DefaultSinkTests
         FakeAudioPlayer runner = new();
         runner.Inspect(_ => Task.FromResult((0, "id 163, type PipeWire:Interface:Node\n    client.id = \"31\"\n" + line + "\n")));
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt, runner: runner);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Airing);
 
         // Act
         MuteChange change = await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
@@ -246,7 +238,6 @@ public sealed class DefaultSinkTests
         FakeAudioPlayer runner = new();
         runner.SinkExitWith(1);
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt, runner: runner);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Airing);
 
         // Act
         MuteChange change = await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
@@ -273,7 +264,6 @@ public sealed class DefaultSinkTests
         });
         runner.SinkHang();
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt, runner: runner);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Airing);
 
         // Act
         Task<MuteChange> call = rig.Mute.MuteAsync(TestContext.Current.CancellationToken);

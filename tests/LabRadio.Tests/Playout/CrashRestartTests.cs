@@ -4,7 +4,6 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Personas;
 using LabRadio.Tests.Fakes;
@@ -174,7 +173,7 @@ public sealed class CrashRestartTests
             ],
             Outcomes(second));
         Assert.Equal([Probe, 4, 5, 6], Played(second, order));
-        Assert.Empty(second.Reader.AiredItemIds());
+        Assert.Empty(second.Index.AiredItemIds());
         AssertGoesOnAndPlaysContentOnce(order, repeated: null, first, second);
     }
 
@@ -430,7 +429,11 @@ public sealed class CrashRestartTests
         CancellationToken ct = TestContext.Current.CancellationToken;
         TimeSpan pairsBudget = TimeSpan.FromSeconds(70);
         DateTimeOffset readyAt = new(2026, 12, 15, 7, 30, 0, TimeSpan.Zero);
-        using ProgrammeRig first = await ProgrammeRig.StartAsync(adjust: v => v[ProgrammeSettings.PairsBudgetKey] = pairsBudget.ToString());
+        using ProgrammeRig first = await ProgrammeRig.StartAsync(adjust: v =>
+        {
+            v[ProgrammeSettings.PairsBudgetKey] = pairsBudget.ToString();
+            DirectorTestHost.AddDayBlock(v);
+        });
         await first.SeedEverySegmentAsync();
         first.Model.Script(ModelStep.Reply("The hall opens."));
         using TimerHold kill = await first.KillAtAsync(pairsBudget);
@@ -439,13 +442,12 @@ public sealed class CrashRestartTests
             sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Margin)));
 
         // Act
-        await second.PrepareScheduledAsync();
-        await second.Time.AdvanceTimersUntilAsync(second.Services.GetRequiredService<ProgrammeGate>().TakeAsync(ct), maxTimers: 1000, ignore: Timeout.InfiniteTimeSpan);
+        await second.PrepareAndAirAsync(second.Scheduled);
 
         // Assert
         second.AssertResumed(step: 1);
-        RunningOrder? order = await second.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", ct);
-        IReadOnlyList<AsRunEntry> records = second.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15");
+        RunningOrder? order = await second.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15T0700", ct);
+        IReadOnlyList<AsRunEntry> records = second.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15T0700");
         Assert.Equal(new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), order!.StartAt);
         Assert.Equal(order.Entries.Select(e => (int?)e.Index), records.Where(r => r.Event == AsRunEvent.Started).Select(r => r.EntryIndex));
         Assert.Equal(order.Entries.Select(e => ((int?)e.Index, (AsRunOutcome?)AsRunOutcome.Played)), records.Where(r => r.Event == AsRunEvent.Ended).Select(r => (r.EntryIndex, r.Outcome)));

@@ -4,236 +4,268 @@
 using System.Globalization;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Playout;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Station;
-using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Station;
 
 /// <summary>
-/// Tests for the current-programme resolver over a hand-written state root, with the slot of the test configuration (07:00 to
-/// 22:00 UTC): the gate holder first, then the newest running order of the on-air day, then the day states.
+/// Tests for the current-programme resolver over a hand-written state root, with a timetable of two blocks, 07:00 to 08:00 and 08:00 to
+/// 22:00 UTC: the block that playout has first, then the newest running order of the local day, then the state of the block of now.
 /// </summary>
-public sealed class CurrentProgrammeTests : IDisposable
+public sealed class CurrentProgrammeTests
 {
-    private static readonly DateTimeOffset s_slot = new(2026, 12, 15, 7, 0, 0, TimeSpan.Zero);
+    private const string FirstId = "2026-12-15T0700";
+    private const string SecondId = "2026-12-15T0800";
+    private static readonly DateTimeOffset s_first = new(2026, 12, 15, 7, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset s_second = new(2026, 12, 15, 8, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset s_onAirEnd = new(2026, 12, 15, 22, 0, 0, TimeSpan.Zero);
 
-    private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-current-").FullName;
-    private readonly ProgrammeGate _gate = new();
-
-    /// <summary>The programme that holds the gate with a running order is current past 00:00 UTC, also when the new day has a running order.</summary>
+    /// <summary>
+    /// The block that playout has is current, first while it waits for its planned start and then on air, also when the running order of
+    /// the next block is written already.
+    /// </summary>
     [Fact]
-    public async Task ResolveAsync_GateHolderPastMidnight_IsCurrentAsync()
+    public async Task ResolveAsync_PlayoutHasABlock_IsCurrentBeforeTheNewerRunningOrderAsync()
     {
         // Arrange
-        await StateSeed.RunningOrderAsync(this._stateRoot, Order("2026-12-15", s_slot));
-        await StateSeed.RunningOrderAsync(this._stateRoot, Order("2026-12-16", s_slot.AddDays(1)));
-        this._gate.Hold("2026-12-15", ProgrammePhase.Airing);
+        using PlayoutRig rig = Create(s_first.AddMinutes(-15));
+        await rig.WriteAsync(Order(FirstId, s_first));
+        await rig.WriteAsync(Order(SecondId, s_second));
+        rig.Scripted.Script(ScriptedResult.Held);
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        CurrentProgrammeResolver resolver = Resolver(rig);
 
         // Act
-        CurrentProgramme current = await this.Create(new DateTimeOffset(2026, 12, 16, 0, 30, 0, TimeSpan.Zero)).ResolveAsync(TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
+        CurrentProgramme waiting = await resolver.ResolveAsync(TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromMinutes(15));
+        await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
+        CurrentProgramme started = await resolver.ResolveAsync(TestContext.Current.CancellationToken);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(ProgrammeDayState.Current, current.State);
-        Assert.Equal("2026-12-15", current.ProgrammeId);
-        Assert.Equal(StatusPhase.Airing, current.Phase);
-        Assert.Equal("2026-12-15", current.Order!.ProgrammeId);
+        Assert.Equal((ProgrammeDayState.Current, FirstId, StatusPhase.WaitingToAir), (waiting.State, waiting.ProgrammeId, waiting.Phase));
+        Assert.Equal((ProgrammeDayState.Current, FirstId, StatusPhase.Airing), (started.State, started.ProgrammeId, started.Phase));
+        Assert.Equal(FirstId, started.Order!.ProgrammeId);
+        Assert.Equal((s_first, s_first.AddHours(1)), (started.StartAt, started.HardOutAt));
     }
 
     /// <summary>
-    /// Among the running orders of the day's ids with no programme-level record, the one that starts last is current; a later one with a
-    /// programme-level record and one of another day do not count.
+    /// Among the running orders of the day with no block-level record, those of development runs too, the one that starts last is current; a
+    /// later one with a block-level record and one of another day do not count.
     /// </summary>
     [Fact]
-    public async Task ResolveAsync_SeveralRunningOrders_TakesTheLatestStartWithoutAProgrammeLevelRecordAsync()
+    public async Task ResolveAsync_SeveralRunningOrders_TakesTheLatestStartWithoutABlockLevelRecordAsync()
     {
         // Arrange
-        await StateSeed.RunningOrderAsync(this._stateRoot, Order("2026-12-15", s_slot));
-        await StateSeed.RunningOrderAsync(this._stateRoot, Order("2026-12-15.1", s_slot.AddHours(2)));
-        await StateSeed.RunningOrderAsync(this._stateRoot, Order("2026-12-15.2", s_slot.AddHours(3)));
-        await StateSeed.RunningOrderAsync(this._stateRoot, Order("2026-12-16", s_slot.AddDays(1)));
-        await StationRig.RecordsAsync(this._stateRoot, StationRig.ProgrammeSkip("2026-12-15.2", s_slot.AddHours(3), AsRunReason.SinkUnavailable, s_slot.AddHours(3)));
+        using PlayoutRig rig = Create(s_first.AddHours(4));
+        await rig.WriteAsync(Order(FirstId, s_first));
+        await rig.WriteAsync(Order("2026-12-15.1", s_first.AddHours(2)));
+        await rig.WriteAsync(Order(SecondId, s_first.AddHours(3)));
+        await rig.WriteAsync(Order("2026-12-16T0700", s_first.AddDays(1)));
+        await StationRig.RecordsAsync(rig.StateRoot, StationRig.ProgrammeSkip(SecondId, s_first.AddHours(3), AsRunReason.SinkUnavailable, s_first.AddHours(3)));
 
         // Act
-        CurrentProgramme current = await this.Create(s_slot.AddHours(4)).ResolveAsync(TestContext.Current.CancellationToken);
+        CurrentProgramme current = await Resolver(rig).ResolveAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeDayState.Current, current.State);
         Assert.Equal("2026-12-15.1", current.ProgrammeId);
         Assert.Equal(StatusPhase.WaitingToAir, current.Phase);
-        Assert.Equal(s_slot.AddHours(2), current.StartAt);
+        Assert.Equal(s_first.AddHours(2), current.StartAt);
     }
 
-    /// <summary>A current programme whose every entry has a record has ended.</summary>
+    /// <summary>A current block whose every entry has a record has ended.</summary>
     [Fact]
     public async Task ResolveAsync_EveryEntryRecorded_IsEndedAsync()
     {
         // Arrange
-        RunningOrder order = Order("2026-12-15", s_slot);
-        await StateSeed.RunningOrderAsync(this._stateRoot, order);
-        await StationRig.RecordsAsync(this._stateRoot, [.. order.Entries.Select(e => StationRig.Played(order, e.Index, s_slot))]);
+        using PlayoutRig rig = Create(s_first.AddMinutes(30));
+        RunningOrder order = Order(FirstId, s_first);
+        await rig.WriteAsync(order);
+        await StationRig.RecordsAsync(rig.StateRoot, [.. order.Entries.Select(e => StationRig.Played(order, e.Index, s_first))]);
 
         // Act
-        CurrentProgramme current = await this.Create(s_slot.AddHours(2)).ResolveAsync(TestContext.Current.CancellationToken);
+        CurrentProgramme current = await Resolver(rig).ResolveAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(ProgrammeDayState.Current, current.State);
+        Assert.Equal(FirstId, current.ProgrammeId);
         Assert.Equal(StatusPhase.Ended, current.Phase);
     }
 
-    /// <summary>No running order and no as-run record: before the first programme, with nothing else set.</summary>
-    [Fact]
-    public async Task ResolveAsync_EmptyStateRoot_IsBeforeTheFirstProgrammeAsync()
+    /// <summary>
+    /// Nothing to name: no running order and no as-run record yet, or an empty timetable, whatever the log has of earlier days.
+    /// </summary>
+    /// <param name="emptyTimetable">Whether the timetable is empty and the log has a record; else both are the other way round.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResolveAsync_NothingAiredOrNothingPlanned_NamesNoProgrammeAsync(bool emptyTimetable)
     {
         // Arrange
-        CurrentProgrammeResolver resolver = this.Create(s_slot);
+        using PlayoutRig rig = emptyTimetable ? PlayoutRig.Create(s_first, values => PlayoutRig.SetBlocks(values, "22:00")) : Create(s_first);
+        if (emptyTimetable)
+        {
+            await StationRig.RecordsAsync(rig.StateRoot, StationRig.EarlierDay());
+        }
 
         // Act
-        CurrentProgramme current = await resolver.ResolveAsync(TestContext.Current.CancellationToken);
+        CurrentProgramme current = await Resolver(rig).ResolveAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new CurrentProgramme(ProgrammeDayState.BeforeFirstProgramme, null, null, null, null, null, null, null), current);
     }
 
     /// <summary>
-    /// The day's scheduled programme with a programme-level record is a skipped day with its reason and the slot, also when its running
-    /// order was written.
+    /// The block of now with a block-level record is skipped, with its reason, its planned start and its end, also when its running order
+    /// was written.
     /// </summary>
-    /// <param name="withRunningOrder">Whether the running order of the day was written.</param>
+    /// <param name="withRunningOrder">Whether the running order of the block was written.</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ResolveAsync_ProgrammeLevelRecordOfTheDay_IsASkippedDayAsync(bool withRunningOrder)
+    public async Task ResolveAsync_BlockLevelRecordOfTheBlockOfNow_IsSkippedAsync(bool withRunningOrder)
     {
         // Arrange
+        using PlayoutRig rig = Create(s_first.AddHours(3));
         if (withRunningOrder)
         {
-            await StateSeed.RunningOrderAsync(this._stateRoot, Order("2026-12-15", s_slot));
+            await rig.WriteAsync(Order(SecondId, s_second));
         }
 
-        await StationRig.RecordsAsync(this._stateRoot, StationRig.ProgrammeSkip("2026-12-15", s_slot, AsRunReason.MissedSlot, s_slot));
+        await StationRig.RecordsAsync(rig.StateRoot, StationRig.ProgrammeSkip(SecondId, s_second, AsRunReason.WorkflowFailed, s_second));
 
         // Act
-        CurrentProgramme current = await this.Create(s_slot.AddHours(3)).ResolveAsync(TestContext.Current.CancellationToken);
+        CurrentProgramme current = await Resolver(rig).ResolveAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(new CurrentProgramme(ProgrammeDayState.SkippedDay, "2026-12-15", null, StatusPhase.Skipped, AsRunReason.MissedSlot, s_slot, s_onAirEnd, null), current);
+        Assert.Equal(new CurrentProgramme(ProgrammeDayState.SkippedDay, SecondId, null, StatusPhase.Skipped, AsRunReason.WorkflowFailed, s_second, s_onAirEnd, null), current);
     }
 
-    /// <summary>The gate held for the preparation of the day's scheduled programme gives the state in preparation, with the slot.</summary>
+    /// <summary>The block of now whose preparation runs is in preparation, with its planned start and its end.</summary>
     [Fact]
-    public async Task ResolveAsync_DayInPreparation_IsInPreparationWithTheSlotAsync()
+    public async Task ResolveAsync_BlockInPreparation_IsInPreparationWithItsTimesAsync()
     {
         // Arrange
-        await StationRig.RecordsAsync(this._stateRoot, StationRig.EarlierDay());
-        this._gate.Hold("2026-12-15", ProgrammePhase.Preparing);
+        using PlayoutRig rig = Create(s_first.AddMinutes(-10));
+        await StationRig.RecordsAsync(rig.StateRoot, StationRig.EarlierDay());
+        rig.IsPreparing = id => id == FirstId;
 
         // Act
-        CurrentProgramme current = await this.Create(s_slot.AddMinutes(-10)).ResolveAsync(TestContext.Current.CancellationToken);
+        CurrentProgramme current = await Resolver(rig).ResolveAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(new CurrentProgramme(ProgrammeDayState.InPreparation, "2026-12-15", null, StatusPhase.Preparing, null, s_slot, s_onAirEnd, null), current);
+        Assert.Equal(new CurrentProgramme(ProgrammeDayState.InPreparation, FirstId, null, StatusPhase.Preparing, null, s_first, s_second, null), current);
     }
 
-    /// <summary>An earlier day's record and nothing of the day: the next programme, not prepared, with the slot.</summary>
+    /// <summary>In a running director the preparation runner tells what is in preparation: here the block whose writer call hangs.</summary>
     [Fact]
-    public async Task ResolveAsync_NothingOfTheDay_IsTheNextProgrammeWithTheSlotAsync()
+    public async Task ResolveAsync_PreparationOfTheDirectorRuns_IsInPreparationAsync()
     {
         // Arrange
-        await StationRig.RecordsAsync(this._stateRoot, StationRig.EarlierDay());
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.AddDayBlock);
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        await StationRig.RecordsAsync(rig.Host.StateRoot, StationRig.EarlierDay());
+        rig.Model.Script(ModelStep.Hang);
+        Task run = rig.PrepareScheduledAsync();
+        await rig.Model.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
 
         // Act
-        CurrentProgramme current = await this.Create(s_slot.AddHours(-1)).ResolveAsync(TestContext.Current.CancellationToken);
+        CurrentProgramme current = await rig.Services.GetRequiredService<CurrentProgrammeResolver>().ResolveAsync(TestContext.Current.CancellationToken);
+        await rig.Host.StopAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
 
         // Assert
-        Assert.Equal(new CurrentProgramme(ProgrammeDayState.NextProgramme, "2026-12-15", null, StatusPhase.NotPrepared, null, s_slot, s_onAirEnd, null), current);
+        Assert.Equal((ProgrammeDayState.InPreparation, FirstId, StatusPhase.Preparing), (current.State, current.ProgrammeId, current.Phase));
     }
 
     /// <summary>
-    /// A running order that no one holds, with an entry without a record and no programme-level record, waits to air, also past its
+    /// Nothing of the block of now: it is the next programme, not prepared, with its planned start and its end. Before the first block of
+    /// the day that is the first one, in the time of the second block that one, and after the end of the day the first one of the next day.
+    /// </summary>
+    /// <param name="now">Now.</param>
+    /// <param name="id">The block.</param>
+    /// <param name="startAt">Its planned start.</param>
+    /// <param name="hardOutAt">Its end.</param>
+    [Theory]
+    [InlineData("2026-12-15T06:00:00+00:00", FirstId, "2026-12-15T07:00:00+00:00", "2026-12-15T08:00:00+00:00")]
+    [InlineData("2026-12-15T07:59:59+00:00", FirstId, "2026-12-15T07:00:00+00:00", "2026-12-15T08:00:00+00:00")]
+    [InlineData("2026-12-15T08:00:00+00:00", SecondId, "2026-12-15T08:00:00+00:00", "2026-12-15T22:00:00+00:00")]
+    [InlineData("2026-12-15T22:00:00+00:00", "2026-12-16T0700", "2026-12-16T07:00:00+00:00", "2026-12-16T08:00:00+00:00")]
+    public async Task ResolveAsync_NothingOfTheBlock_IsTheNextProgrammeWithItsTimesAsync(string now, string id, string startAt, string hardOutAt)
+    {
+        // Arrange
+        using PlayoutRig rig = Create(Instant(now));
+        await StationRig.RecordsAsync(rig.StateRoot, StationRig.EarlierDay());
+
+        // Act
+        CurrentProgramme current = await Resolver(rig).ResolveAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new CurrentProgramme(ProgrammeDayState.NextProgramme, id, null, StatusPhase.NotPrepared, null, Instant(startAt), Instant(hardOutAt), null), current);
+    }
+
+    /// <summary>
+    /// The day is the local one: at 23:00 UTC it is the 16th in Asia/Tokyo, so a running order of the 15th is of an earlier day, and one of
+    /// the 16th is of this day.
+    /// </summary>
+    /// <param name="written">The block with a running order.</param>
+    /// <param name="isOfTheDay">Whether that is the block of now.</param>
+    [Theory]
+    [InlineData("2026-12-15T0800", false)]
+    [InlineData("2026-12-16T0800", true)]
+    public async Task ResolveAsync_LocalDayIsNotTheUtcDay_TakesTheRunningOrdersOfTheLocalDayAsync(string written, bool isOfTheDay)
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(new DateTimeOffset(2026, 12, 15, 23, 0, 0, TimeSpan.Zero), values =>
+        {
+            SetTwoBlocks(values);
+            values[ProgrammeSettings.TimeZoneKey] = "Asia/Tokyo";
+        });
+        await rig.WriteAsync(Order(written, s_first));
+
+        // Act
+        CurrentProgramme current = await Resolver(rig).ResolveAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(isOfTheDay ? ProgrammeDayState.Current : ProgrammeDayState.NextProgramme, current.State);
+        Assert.Equal("2026-12-16T0800", current.ProgrammeId);
+    }
+
+    /// <summary>
+    /// A running order that playout does not have, with an entry without a record and no block-level record, waits to air, also past its
     /// hard out.
     /// </summary>
     [Fact]
-    public async Task ResolveAsync_UnheldOrderPastItsHardOut_IsWaitingToAirAsync()
+    public async Task ResolveAsync_OpenRunningOrderPastItsHardOut_IsWaitingToAirAsync()
     {
         // Arrange
-        RunningOrder order = Order("2026-12-15", s_slot);
-        await StateSeed.RunningOrderAsync(this._stateRoot, order);
-        await StationRig.RecordsAsync(this._stateRoot, StationRig.Played(order, 0, s_slot));
+        using PlayoutRig rig = Create(s_first.AddHours(2));
+        RunningOrder order = Order(FirstId, s_first);
+        await rig.WriteAsync(order);
+        await StationRig.RecordsAsync(rig.StateRoot, StationRig.Played(order, 0, s_first));
 
         // Act
-        CurrentProgramme current = await this.Create(s_slot.AddHours(2)).ResolveAsync(TestContext.Current.CancellationToken);
+        CurrentProgramme current = await Resolver(rig).ResolveAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(ProgrammeDayState.Current, current.State);
-        Assert.Equal("2026-12-15", current.ProgrammeId);
-        Assert.Equal(StatusPhase.WaitingToAir, current.Phase);
-        Assert.Equal(s_slot.AddHours(1), current.HardOutAt);
+        Assert.Equal((ProgrammeDayState.Current, FirstId, StatusPhase.WaitingToAir), (current.State, current.ProgrammeId, current.Phase));
+        Assert.Equal(s_first.AddHours(1), current.HardOutAt);
     }
 
-    /// <summary>
-    /// In a zone where the local day at now is not the day of the on-air day's slot, the slot comes from the local day before or after:
-    /// Asia/Tokyo with the slot at 07:00 (the next local day), America/New_York with the slot at 21:00 (the local day before).
-    /// </summary>
-    /// <param name="zone">The time zone of the programme clock.</param>
-    /// <param name="slotTime">The local slot time.</param>
-    /// <param name="now">Now, in UTC.</param>
-    /// <param name="startAt">The expected start of the slot.</param>
-    /// <param name="hardOutAt">The expected end of the slot.</param>
-    [Theory]
-    [InlineData("Asia/Tokyo", "07:00", "2026-12-15T10:00:00+00:00", "2026-12-15T22:00:00+00:00", "2026-12-16T13:00:00+00:00")]
-    [InlineData("America/New_York", "21:00", "2026-12-15T12:00:00+00:00", "2026-12-15T02:00:00+00:00", "2026-12-15T03:00:00+00:00")]
-    public async Task ResolveAsync_LocalDayIsNotTheSlotDay_TakesTheSlotOfTheOnAirDayAsync(string zone, string slotTime, string now, string startAt, string hardOutAt)
-    {
-        // Arrange
-        await StationRig.RecordsAsync(this._stateRoot, StationRig.EarlierDay());
+    private static DateTimeOffset Instant(string text) => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture);
 
-        // Act
-        CurrentProgramme current = await this.Create(DateTimeOffset.Parse(now, CultureInfo.InvariantCulture), values =>
-        {
-            values[ProgrammeSettings.TimeZoneKey] = zone;
-            values[ProgrammeSettings.SlotTimeKey] = slotTime;
-        }).ResolveAsync(TestContext.Current.CancellationToken);
+    private static RunningOrder Order(string id, DateTimeOffset startAt) =>
+        PlayoutRig.Order(startAt + TimeSpan.FromHours(1)) with { ProgrammeId = id, StartAt = startAt };
 
-        // Assert
-        Assert.Equal(
-            new CurrentProgramme(
-                ProgrammeDayState.NextProgramme,
-                "2026-12-15",
-                null,
-                StatusPhase.NotPrepared,
-                null,
-                DateTimeOffset.Parse(startAt, CultureInfo.InvariantCulture),
-                DateTimeOffset.Parse(hardOutAt, CultureInfo.InvariantCulture),
-                null),
-            current);
-    }
+    private static void SetTwoBlocks(Dictionary<string, string?> values) => PlayoutRig.SetBlocks(values, "22:00", "07:00", "08:00");
 
-    /// <inheritdoc/>
-    public void Dispose()
-    {
-        this._gate.Dispose();
-        Directory.Delete(this._stateRoot, recursive: true);
-    }
+    private static PlayoutRig Create(DateTimeOffset now) => PlayoutRig.Create(now, SetTwoBlocks);
 
-    private static RunningOrder Order(string programmeId, DateTimeOffset startAt) =>
-        PlayoutRig.Order(startAt + TimeSpan.FromHours(1)) with { ProgrammeId = programmeId, StartAt = startAt };
-
-    private CurrentProgrammeResolver Create(DateTimeOffset now, Action<Dictionary<string, string?>>? change = null)
-    {
-        StateRootPaths paths = new(this._stateRoot);
-        return new CurrentProgrammeResolver(
-            this._gate,
-            new RunningOrderStore(paths),
-            new AsRunIndex(paths, new FakeTimeProvider(now), NullLogger<AsRunIndex>.Instance),
-            new SegmentSummaryStore(paths),
-            new ProgrammeClock(TestSettings.Programme(TestSettings.Configuration(this._stateRoot, change: change))),
-            new FakeTimeProvider(now));
-    }
+    private static CurrentProgrammeResolver Resolver(PlayoutRig rig) =>
+        new(rig.Player, id => rig.IsPreparing(id), new RunningOrderStore(rig.Paths), rig.Index, new SegmentSummaryStore(rig.Paths), rig.Timetable, rig.Clock, rig.Time);
 }

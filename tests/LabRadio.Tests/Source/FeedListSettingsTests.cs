@@ -134,7 +134,7 @@ public sealed class FeedListSettingsTests : IDisposable
 
     /// <summary>
     /// More than 20 scheduled requests of a day to one feed host stop start-up with one line that names the feed that passes the limit:
-    /// robots.txt once, a podcast feed once, and a news feed as often as its shortest interval of 0.9 times the configured one fits a day.
+    /// robots.txt once, a podcast feed once with one news block, and a news feed as often as its shortest interval of 0.9 times the configured one fits a day.
     /// </summary>
     /// <param name="interval0">The interval of the first news feed, on the first host.</param>
     /// <param name="url1">The URL of the second news feed.</param>
@@ -153,6 +153,7 @@ public sealed class FeedListSettingsTests : IDisposable
         values["LabRadio:Feeds:1:Url"] = url1;
         values[Feed1IntervalKey] = interval1;
         values["LabRadio:Feeds:2:Url"] = url2;
+        AddNewsBlocks(values, 1);
 
         // Act
         (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
@@ -162,6 +163,39 @@ public sealed class FeedListSettingsTests : IDisposable
         string line = Assert.Single(errors);
         Assert.Contains(key, line, StringComparison.Ordinal);
         Assert.DoesNotContain("feed.example", line, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// On the host of two news feeds with 1 + 9 + 7 or 1 + 9 + 10 requests of a day, a dated show counts once for each news block, and a
+    /// lasting show once whatever their number; the line of the 21st request names the show.
+    /// </summary>
+    /// <param name="interval1">The interval of the second news feed.</param>
+    /// <param name="newsBlocks">The number of blocks with news.</param>
+    /// <param name="lasting">Whether the lasting show, and not the dated one, is on the host.</param>
+    /// <param name="accepted">Whether start-up goes on.</param>
+    [Theory]
+    [InlineData("04:00:00", 3, false, true)]
+    [InlineData("04:00:00", 4, false, false)]
+    [InlineData("02:40:00", 0, false, true)]
+    [InlineData("02:40:00", 1, false, false)]
+    [InlineData("03:00:00", 4, true, true)]
+    [InlineData("02:40:00", 0, true, false)]
+    public async Task Start_ShowOnTheHostOfTheNews_CountsADatedOneForEachNewsBlockAsync(string interval1, int newsBlocks, bool lasting, bool accepted)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        AddNewsBlocks(values, newsBlocks);
+        values["LabRadio:Feeds:1:Url"] = "https://feed.example/other";
+        values[Feed1IntervalKey] = interval1;
+        string showUrlKey = lasting ? "LabRadio:Feeds:3:Url" : "LabRadio:Feeds:2:Url";
+        values[showUrlKey] = "https://feed.example/podcast.xml";
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(accepted ? 0 : ConfigExitCode, exitCode);
+        Assert.Equal(accepted ? Array.Empty<string>() : [showUrlKey], errors.Select(e => e[e.IndexOf(FeedsKey, StringComparison.Ordinal)..].Split(": ")[0]));
     }
 
     /// <summary>Two news feeds on one host with exactly 20 scheduled requests of a day, 1 + 9 + 10, are accepted.</summary>
@@ -715,6 +749,22 @@ public sealed class FeedListSettingsTests : IDisposable
     {
         DirectorTestHost.AddJapaneseFeed(values, 3);
         values["LabRadio:Feeds:3:Role"] = "news_japanese";
+    }
+
+    /// <summary>
+    /// Adds a lasting show and a timetable of three blocks with that show and a repeat of each, of which the given number have news, from
+    /// the first one on.
+    /// </summary>
+    private static void AddNewsBlocks(Dictionary<string, string?> values, int newsBlocks)
+    {
+        const string Show = "lasting-show";
+        DirectorTestHost.AddShow(values, 3, DirectorTestHost.Show(Show) with { Kind = ShowKind.Lasting, MaxItemAge = null });
+        for (int index = 0; index < 3; index++)
+        {
+            TimeOnly start = new(6 + index, 0);
+            DirectorTestHost.AddBlock(values, index, new TimetableEntry(start, index < newsBlocks, Pairs: false, [Show], Repeats: null));
+            DirectorTestHost.AddBlock(values, index + 3, new TimetableEntry(new TimeOnly(14 + index, 0), index + 3 < newsBlocks, Pairs: false, [], Repeats: start));
+        }
     }
 
     private static void RemoveEntry(Dictionary<string, string?> values, string prefix)

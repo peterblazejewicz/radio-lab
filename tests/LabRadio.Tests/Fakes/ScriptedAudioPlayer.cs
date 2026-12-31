@@ -76,6 +76,9 @@ internal sealed class ScriptedAudioPlayer(FakeTimeProvider time, TimeSpan margin
     /// <summary>Gets the sink-mute calls so far, in order.</summary>
     public IReadOnlyList<ScriptedSinkCall> SinkCalls => [.. this._sinkCalls];
 
+    /// <summary>Gets or sets the exception that each sink-mute call throws; null for none.</summary>
+    public Exception? SinkFault { get; set; }
+
     /// <summary>Queues the results of the next sink-mute calls with the value true (mute).</summary>
     /// <param name="results">The results, in order: true succeeds, false fails.</param>
     public void ScriptSinkMute(params bool[] results)
@@ -129,6 +132,11 @@ internal sealed class ScriptedAudioPlayer(FakeTimeProvider time, TimeSpan margin
         {
             this._sinkHeld.TrySetResult();
             await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (this.SinkFault is { } fault)
+        {
+            throw fault;
         }
 
         bool succeeded = !(muted ? this._muteScript : this._unmuteScript).TryDequeue(out bool next) || next;

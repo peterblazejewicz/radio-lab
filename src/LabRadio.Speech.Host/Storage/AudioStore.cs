@@ -11,16 +11,29 @@ namespace LabRadio.Speech.Host.Storage;
 
 /// <summary>
 /// Stored audio under <c>&lt;state root&gt;/speech/audio/&lt;id&gt;.wav</c>: 24 kHz mono 16-bit
-/// PCM, written as <c>&lt;id&gt;.part</c> and then renamed. Callers pass validated ids.
+/// PCM, written as <c>&lt;id&gt;.part</c> and then renamed. Callers pass validated ids. Each use of a stored file sets
+/// its write time, and the clean-up removes a file that was not used for 30 days.
 /// </summary>
-internal sealed class AudioStore
+internal sealed partial class AudioStore : IDisposable
 {
+    private static readonly TimeSpan s_unusedLimit = TimeSpan.FromDays(30);
+    private static readonly TimeSpan s_cleanUpInterval = TimeSpan.FromDays(1);
     private readonly string _folder;
+    private readonly TimeProvider _time;
+    private readonly ILogger<AudioStore> _logger;
+
+    // Held by each use and by the clean-up for one file, so no use falls between the look at its age and its delete.
+    private readonly Lock _fileLock = new();
+    private ITimer? _cleanUp;
 
     /// <summary>Initializes a new instance of the <see cref="AudioStore"/> class and creates its folder.</summary>
     /// <param name="stateRoot">The host's state root.</param>
-    public AudioStore(string stateRoot)
+    /// <param name="timeProvider">The clock of the write times and of the daily clean-up.</param>
+    /// <param name="logger">The logger.</param>
+    public AudioStore(string stateRoot, TimeProvider timeProvider, ILogger<AudioStore> logger)
     {
+        this._time = timeProvider;
+        this._logger = logger;
         this._folder = Directory.CreateDirectory(Path.Combine(stateRoot, "speech", "audio")).FullName;
     }
 
@@ -44,12 +57,31 @@ internal sealed class AudioStore
         return count;
     }
 
+    /// <summary>Removes the files not used for 30 days, now and then once a day until the store is disposed.</summary>
+    public void StartCleanUp()
+    {
+        this.DeleteUnused();
+        this._cleanUp = this._time.CreateTimer(_ => this.DeleteUnused(), null, s_cleanUpInterval, s_cleanUpInterval);
+    }
+
+    /// <inheritdoc/>
+    public void Dispose() => this._cleanUp?.Dispose();
+
     /// <summary>Returns the path of the stored file, or null when it is not stored.</summary>
     /// <param name="id">A validated audio id.</param>
     public string? Find(string id)
     {
         string path = this.PathOf(id);
-        return File.Exists(path) ? path : null;
+        lock (this._fileLock)
+        {
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            this.MarkUsed(path);
+            return path;
+        }
     }
 
     /// <summary>
@@ -63,18 +95,22 @@ internal sealed class AudioStore
     {
         seconds = 0;
         string path = this.PathOf(id);
-        if (!File.Exists(path))
+        lock (this._fileLock)
         {
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            if (StoredWav.TryReadSeconds(path, out seconds))
+            {
+                this.MarkUsed(path);
+                return true;
+            }
+
+            File.Delete(path);
             return false;
         }
-
-        if (StoredWav.TryReadSeconds(path, out seconds))
-        {
-            return true;
-        }
-
-        File.Delete(path);
-        return false;
     }
 
     /// <summary>
@@ -103,9 +139,62 @@ internal sealed class AudioStore
             file.Flush(flushToDisk: true);
         }
 
-        File.Move(part, this.PathOf(id), overwrite: true);
+        string path = this.PathOf(id);
+        lock (this._fileLock)
+        {
+            File.Move(part, path, overwrite: true);
+            this.MarkUsed(path);
+        }
+
         return (double)samples.Length / StoredWav.SampleRate;
     }
 
     private string PathOf(string id) => Path.Combine(this._folder, StateRootLayout.WavFile(id));
+
+    private void MarkUsed(string path)
+    {
+        try
+        {
+            File.SetLastWriteTimeUtc(path, this._time.GetUtcNow().UtcDateTime);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LogFailed(this._logger, "setting the write time", ex.GetType().Name);
+        }
+    }
+
+    // A file that a download still reads: Linux deletes the name and the read goes on; Windows refuses the delete, and
+    // the next clean-up tries again.
+    private void DeleteUnused()
+    {
+        DateTime oldest = (this._time.GetUtcNow() - s_unusedLimit).UtcDateTime;
+        try
+        {
+            foreach (string path in Directory.EnumerateFiles(this._folder, StateRootLayout.WavFile("*")))
+            {
+                try
+                {
+                    lock (this._fileLock)
+                    {
+                        if (File.GetLastWriteTimeUtc(path) < oldest)
+                        {
+                            File.Delete(path);
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    LogFailed(this._logger, "removing a file", ex.GetType().Name);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // An exception that leaves the timer callback would end the process.
+            LogFailed(this._logger, "listing the folder", ex.GetType().Name);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "audio store: {Step} failed ({Failure}).")]
+    private static partial void LogFailed(ILogger logger, string step, string failure);
 }

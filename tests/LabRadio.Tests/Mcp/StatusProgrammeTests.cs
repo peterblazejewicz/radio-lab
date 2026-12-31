@@ -12,7 +12,7 @@ namespace LabRadio.Tests.Mcp;
 /// <summary>The programme of the <c>status</c> reply in each of its six phases, over a hand-written state root (values as literals).</summary>
 public sealed class StatusProgrammeTests
 {
-    /// <summary>The day's scheduled programme with nothing written for it is not prepared, with the slot of the day.</summary>
+    /// <summary>A block of the timetable with nothing written for it is not prepared, with the times of the timetable.</summary>
     [Fact]
     public async Task Status_NothingOfTheDay_IsNotPreparedAsync()
     {
@@ -26,7 +26,7 @@ public sealed class StatusProgrammeTests
         AssertProgramme(programme, "not_prepared", "2026-12-15T22:00:00+00:00");
     }
 
-    /// <summary>The day's scheduled programme whose preparation holds the gate is preparing, with the slot of the day.</summary>
+    /// <summary>A block of the timetable whose preparation runs is preparing, with the times of the timetable.</summary>
     [Fact]
     public async Task Status_PreparationRuns_IsPreparingAsync()
     {
@@ -69,8 +69,9 @@ public sealed class StatusProgrammeTests
     {
         // Arrange
         using DirectorTestHost host = await StationRig.StartAsync(
-            new FakeTimeProvider(PlayoutRig.StartAt + TimeSpan.FromMinutes(30)),
+            new TrackingTimeProvider(PlayoutRig.StartAt + TimeSpan.FromMinutes(30)),
             root => StationRig.RecordsAsync(root, StationRig.EarlierDay()));
+        await StationRig.PlayoutIdleAsync(host);
         await StateSeed.RunningOrderAsync(host.StateRoot, StationRig.Order);
         AsRunEntry[] played = [.. StationRig.Order.Entries.Select(e => StationRig.Played(StationRig.Order, e.Index, PlayoutRig.StartAt))];
         await StationRig.RecordsAsync(host.StateRoot, [.. played[..^1], played[^1] with { Event = AsRunEvent.Started, Outcome = null }]);
@@ -110,7 +111,7 @@ public sealed class StatusProgrammeTests
         AssertProgramme(programme, "ended", "2026-12-15T08:00:00+00:00");
     }
 
-    /// <summary>The day's scheduled programme with a programme-level record is skipped with its reason.</summary>
+    /// <summary>A block of the timetable with a programme-level record is skipped with its reason.</summary>
     [Fact]
     public async Task Status_ProgrammeLevelRecord_IsSkippedWithItsReasonAsync()
     {
@@ -151,7 +152,7 @@ public sealed class StatusProgrammeTests
 
     private static void AssertProgramme(JsonElement programme, string phase, string hardOutAt, string? skipReason = null)
     {
-        Assert.Equal("2026-12-15", programme.GetProperty("programme_id").GetString());
+        Assert.Equal("2026-12-15T0700", programme.GetProperty("programme_id").GetString());
         Assert.False(programme.GetProperty("development").GetBoolean());
         Assert.Equal("2026-12-15T07:00:00+00:00", programme.GetProperty("start_at").GetString());
         Assert.Equal(hardOutAt, programme.GetProperty("hard_out_at").GetString());

@@ -53,9 +53,10 @@ public sealed class NewsroomStatusTests : IDisposable
         ImmutableArray<PersonaState> states = Present(this._status);
 
         // Assert
-        Assert.Equal(Enumerable.Range(1, 15), states.Select(s => (int)s.Id));
+        Assert.Equal(Enumerable.Range(1, 16), states.Select(s => (int)s.Id));
         Assert.Equal("Tape machines and messengers", states[0].Name);
         Assert.Equal("News Talks Editor", states[14].Name);
+        Assert.Equal("Programme Planner", states[15].Name);
         Assert.All(states, s => Assert.Equal(Waiting, Text(s)));
     }
 
@@ -71,7 +72,7 @@ public sealed class NewsroomStatusTests : IDisposable
 
         // Assert
         Assert.Equal("working 05:05 0", this.Of(PersonaId.NewsWriting));
-        Assert.Equal(14, Present(this._status).Count(s => Text(s) == Waiting));
+        Assert.Equal(15, Present(this._status).Count(s => Text(s) == Waiting));
     }
 
     /// <summary>The count grows while the piece goes on, and the start time stays.</summary>
@@ -907,7 +908,7 @@ public sealed class NewsroomStatusTests : IDisposable
             bool joins = round == Rounds / 2;
             Parallel.For(0, Calls, new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = TestContext.Current.CancellationToken }, i =>
             {
-                this.Piece((PersonaId)((i % 15) + 1), count: 1);
+                this.Piece((PersonaId)((i % 16) + 1), count: 1);
                 if (joins && i == Calls / 2)
                 {
                     late = new NewsroomChanges(this._status);

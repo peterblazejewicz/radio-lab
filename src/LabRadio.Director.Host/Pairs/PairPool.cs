@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
@@ -122,6 +123,17 @@ internal sealed class PairPool(StateRootPaths paths, ILogger<PairPool> logger)
         {
             return null;
         }
+    }
+
+    /// <summary>Gets the audio ids of the clips of every record, also of one that is no candidate, with no look at the clips.</summary>
+    /// <returns>The audio ids.</returns>
+    /// <exception cref="JsonException">The pool is missing or empty, or a line cannot be read, so that not every clip is known.</exception>
+    public HashSet<string> ClipKeys()
+    {
+        (IReadOnlyList<PairRecord> records, int skipped) = JsonLines.ReadCounted<PairRecord>(paths.PairPool, logger);
+        return records.Count > 0 && skipped == 0
+            ? records.Select(r => r.AudioKey).ToHashSet(StringComparer.Ordinal)
+            : throw new JsonException("The pool does not give every clip.");
     }
 
     private static bool IsReadable(PairRecord record) =>

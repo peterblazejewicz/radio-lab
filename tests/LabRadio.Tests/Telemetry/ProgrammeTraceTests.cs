@@ -119,6 +119,55 @@ public sealed class ProgrammeTraceTests
     }
 
     /// <summary>
+    /// Two runs that overlap, here a whole one while the news step of the other goes on, have a trace each: every step of a run is under the
+    /// root with its own id, and each log line of a step carries the id of its own run.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_TwoRunsOverlap_EachHasItsOwnTraceAndLogsAsync()
+    {
+        // Arrange
+        const string LongId = "2026-12-15T0744";
+        const string ShortId = "2026-12-15T0745";
+        List<Activity> exported = [];
+        ScopeLoggerProvider logs = new();
+        using ProgrammeRig rig = await StartAsync(exported, logs);
+        rig.WriterHost.Model.Script(ModelStep.Reply("The hall opens."));
+
+        // Act
+        Task longRun;
+        bool longRunHasEnded;
+        using (TimerHold inTheNewsStep = rig.Time.HoldNextTimer(TimeSpan.FromMinutes(10)))
+        {
+            longRun = rig.RunAsync(LongId);
+            await inTheNewsStep.WaitForTimerAsync();
+
+            // The long run holds the first item.
+            await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Hall opens again"));
+            await rig.RunAsync(ShortId);
+            longRunHasEnded = longRun.IsCompleted;
+        }
+
+        await longRun.ConfigureAwait(true);
+        rig.Services.GetRequiredService<TracerProvider>().ForceFlush();
+
+        // Assert
+        Assert.False(longRunHasEnded);
+        Activity[] spans = Snapshot(exported);
+        Activity[] roots = [.. new[] { LongId, ShortId }.Select(id => Assert.Single(spans, a => IsRootOf(a, id)))];
+        Assert.All(roots, root => Assert.Equal(default, root.ParentSpanId));
+        Assert.NotEqual(roots[0].TraceId, roots[1].TraceId);
+        foreach (Activity root in roots)
+        {
+            Activity[] trace = [.. spans.Where(a => a.TraceId == root.TraceId)];
+            string?[] steps = [.. trace.Where(a => IsUnder(a, root, trace)).Select(a => a.GetTagItem("executor.id") as string).Where(id => id is not null).Order(StringComparer.Ordinal)];
+            Assert.Equal(["news", "pairs", "podcast", "running-order", "running-order", "running-order", "select"], steps);
+        }
+
+        Assert.All([PairsCategory, PodcastCategory], category =>
+            Assert.Equal([LongId, ShortId], logs.Records.Where(r => r.Category == category).Select(r => r.ProgrammeId).Distinct().Order(StringComparer.Ordinal)));
+    }
+
+    /// <summary>
     /// A downloaded episode that fits by the feed's seconds and not by its measured seconds: the candidate logs the id of the episode tried,
     /// each fit check with the start, the allowance, the seconds and their source, the hard out and the verdict, the download outcome
     /// with the enclosure host, the status, the bytes, the feed id and the episode id, and the measured seconds against the feed's; no line holds the query string of
@@ -132,7 +181,7 @@ public sealed class ProgrammeTraceTests
         EpisodeRecord episode = rig.Episode(1, feedSeconds: 45);
         await rig.SeedEpisodesAsync(episode with { EnclosureUrl = episode.EnclosureUrl + "?token=query-value" });
         rig.Enclosures.Script(EnclosurePath, ClipAnswer.Bytes(GeneratedMp3.Build(25)));
-        PrepareProgramme window = new("2026-12-15", new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 15, 7, 3, 50, TimeSpan.Zero), true);
+        PrepareProgramme window = ProgrammeRig.Window(hardOutAt: new DateTimeOffset(2026, 12, 15, 7, 3, 50, TimeSpan.Zero));
 
         // Act
         SegmentResult result = await rig.CandidateAsync(window);

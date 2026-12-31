@@ -16,8 +16,8 @@ namespace LabRadio.Tests.Source;
 
 /// <summary>
 /// Tests for the podcast feed's daily fetch in the source service: the fetch time before the preparation start, its jitter, a fetch
-/// that cannot end before the preparation start, and one fetch per programme day. The test programme day runs in UTC with the slot at
-/// 07:00, a preparation lead of 15 min, a fetch lead of 30 min and a request timeout of 30 s. The news feeds of the test feed list are
+/// that cannot end before the preparation start, and one fetch per programme day. The preparation start is that of the first block of the
+/// day, which starts with the on-air hours: here 07:00 in UTC, with a preparation lead of 15 min, a fetch lead of 30 min and a request timeout of 30 s. The news feeds of the test feed list are
 /// stopped, so the podcast loop is the only one that waits.
 /// </summary>
 public sealed class PodcastFetchScheduleTests
@@ -33,7 +33,7 @@ public sealed class PodcastFetchScheduleTests
     private static readonly DateTimeOffset s_day = new(2026, 12, 15, 0, 0, 0, TimeSpan.Zero);
     private static readonly DateOnly s_today = new(2026, 12, 15);
     private static readonly DateOnly s_yesterday = new(2026, 12, 14);
-    private static readonly TimeSpan s_slot = TimeSpan.FromHours(7);
+    private static readonly TimeSpan s_onAirStart = TimeSpan.FromHours(7);
     private static readonly TimeSpan s_preparationLead = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan s_fetchLead = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan s_requestTimeout = TimeSpan.FromSeconds(30);
@@ -43,7 +43,7 @@ public sealed class PodcastFetchScheduleTests
     private static readonly TimeSpan s_syncWait = TimeSpan.FromMinutes(5);
 
     /// <summary>The first day's preparation start: 06:45.</summary>
-    private static readonly DateTimeOffset s_prepStart = s_day + s_slot - s_preparationLead;
+    private static readonly DateTimeOffset s_prepStart = s_day + s_onAirStart - s_preparationLead;
 
     /// <summary>The first day's fetch time with the draw 0 (u = −1): 06:12.</summary>
     private static readonly DateTimeOffset s_earliestFetch = s_prepStart - s_fetchLead - (s_fetchLead / 10);
@@ -258,7 +258,7 @@ public sealed class PodcastFetchScheduleTests
     }
 
     /// <summary>
-    /// Near midnight, with the slot at 00:10 and so the preparation start at 23:55 of the day before, a cold start at 23:40 makes no
+    /// Near midnight, with the on-air start at 00:10 and so the preparation start at 23:55 of the day before, a cold start at 23:40 makes no
     /// attempt for its own local day, whose preparation start has passed, and fetches at once for the next day, whose fetch window it is
     /// in; the next fetch is the following day's 23:25 (0.5 gives the preparation start minus the fetch lead).
     /// </summary>
@@ -272,11 +272,7 @@ public sealed class PodcastFetchScheduleTests
         string stateRoot = await StoppedNewsRootAsync();
 
         // Act
-        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0.5), change: values =>
-        {
-            values[ProgrammeSettings.OnAirStartKey] = "00:00";
-            values[ProgrammeSettings.SlotTimeKey] = "00:10";
-        });
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0.5), change: values => values[ProgrammeSettings.OnAirStartKey] = "00:10");
         TimeSpan nextWait = await NextWaitAsync(Service(host), time);
 
         // Assert
@@ -388,7 +384,7 @@ public sealed class PodcastFetchScheduleTests
 
     /// <summary>
     /// Across the spring-forward day of the programme zone (America/New_York, 2027-03-14) the next fetch after the day's fetch is 23 h
-    /// later: the 07:00 slot moves from 12:00 to 11:00 UTC, so with the draw 0.5 the fetch moves from 11:15 to 10:15 UTC.
+    /// later: the on-air start, 07:00, moves from 12:00 to 11:00 UTC, so with the draw 0.5 the fetch moves from 11:15 to 10:15 UTC.
     /// </summary>
     [Fact]
     public async Task Loop_AcrossSpringForward_NextFetchIs23HoursLaterAsync()
@@ -464,15 +460,53 @@ public sealed class PodcastFetchScheduleTests
     }
 
     /// <summary>
-    /// A programme time that moved since the last fetch, on the day before, changes the fetch time and loses no day: the stored next
-    /// fetch, 06:12, is outside the window of the new slot, 05:00 or 09:00, so the day's fetch runs at a time drawn in it.
+    /// Two shows and a timetable of two blocks: each feed is fetched once, 30 min before the preparation start of the first block, and
+    /// again only on the next day; the second block brings no fetch.
     /// </summary>
-    /// <param name="slot">The new slot time.</param>
+    [Fact]
+    public async Task Loop_TwoShowsInTwoBlocks_FetchesEachFeedOnceBeforeTheFirstPreparationAsync()
+    {
+        // Arrange
+        const string SecondHost = "second.example";
+        FeedDefinition second = DirectorTestHost.Show("second") with { Kind = ShowKind.Lasting, MaxItemAge = null, Url = new Uri("https://" + SecondHost + FakeFeedServer.PodcastPath) };
+        using FakeFeedServer server = await FakeFeedServer.StartAsync(TestContext.Current.CancellationToken);
+        using TrackingTimeProvider time = new(s_start);
+        string stateRoot = await StoppedNewsRootAsync();
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0.5), change: values =>
+        {
+            DirectorTestHost.MakePodcastShowLasting(values);
+            DirectorTestHost.AddShow(values, 3, second);
+            PlayoutRig.SetBlocks(values, "22:00", "07:00", "08:00");
+        });
+        FeedSourceService service = Service(host);
+
+        // Playout has nothing to air and waits for the end of the first block.
+        await time.WaitForTimerAsync(TimeSpan.FromHours(2), TestContext.Current.CancellationToken);
+        TimeSpan[] firstWaits = [await NextWaitAsync(service, time), await NextWaitAsync(service, time)];
+
+        // Act
+        time.Advance(firstWaits[0]);
+        TimeSpan[] nextWaits = [await NextWaitAsync(service, time), await NextWaitAsync(service, time)];
+
+        // Assert
+        TimeSpan untilTheFetch = s_prepStart - s_fetchLead - s_start;
+        Assert.Equal([untilTheFetch, untilTheFetch], firstWaits);
+        Assert.Equal([s_oneDay, s_oneDay], nextWaits);
+        Assert.Equal(
+            [PodcastHost, SecondHost],
+            server.Requests.Where(r => r.Path == FakeFeedServer.PodcastPath).Select(r => r.Host).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// An on-air start that moved since the last fetch, on the day before, changes the fetch time and loses no day: the stored next
+    /// fetch, 06:12, is outside the window of the new start, 05:00 or 09:00, so the day's fetch runs at a time drawn in it.
+    /// </summary>
+    /// <param name="onAirStart">The new start of the on-air hours.</param>
     /// <param name="fetchMinutes">The fetch time in minutes after midnight.</param>
     [Theory]
     [InlineData("05:00", 252)]
     [InlineData("09:00", 492)]
-    public async Task Loop_ProgrammeTimeMovedSinceTheLastFetch_FetchesInTheNewWindowAsync(string slot, int fetchMinutes)
+    public async Task Loop_OnAirStartMovedSinceTheLastFetch_FetchesInTheNewWindowAsync(string onAirStart, int fetchMinutes)
     {
         // Arrange
         DateTimeOffset start = s_day + TimeSpan.FromHours(3);
@@ -481,7 +515,7 @@ public sealed class PodcastFetchScheduleTests
         using TrackingTimeProvider time = new(start);
         string stateRoot = await StoppedNewsRootAsync();
         await SeedFeedAsync(stateRoot, s_yesterday, nextFetchAt: s_earliestFetch);
-        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0), change: values => SetSlot(values, slot));
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0), change: values => values[ProgrammeSettings.OnAirStartKey] = onAirStart);
         FeedSourceService service = Service(host);
         TimeSpan firstWait = await NextWaitAsync(service, time);
 
@@ -497,7 +531,7 @@ public sealed class PodcastFetchScheduleTests
     }
 
     /// <summary>
-    /// A day with a request for the feed gets no second one, although the programme time moved to 12:00 and its window has not come: a
+    /// A day with a request for the feed gets no second one, although the on-air start moved to 12:00 and its window has not come: a
     /// start at 08:00 waits for the new window, sends nothing at 11:12, and fetches in the window of the next day. That holds after a full
     /// attempt, which stored a next fetch on the next day, and after one whose process ended with the request open, which left the day's own.
     /// </summary>
@@ -505,7 +539,7 @@ public sealed class PodcastFetchScheduleTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Loop_ProgrammeTimeMovedAfterTheDaysRequest_SendsNoSecondRequestAsync(bool nextFetchStored)
+    public async Task Loop_OnAirStartMovedAfterTheDaysRequest_SendsNoSecondRequestAsync(bool nextFetchStored)
     {
         // Arrange
         DateTimeOffset start = s_day + TimeSpan.FromHours(8);
@@ -513,7 +547,7 @@ public sealed class PodcastFetchScheduleTests
         using TrackingTimeProvider time = new(start);
         string stateRoot = await StoppedNewsRootAsync();
         await SeedFeedAsync(stateRoot, s_today, nextFetchAt: nextFetchStored ? s_earliestFetch + s_oneDay : s_earliestFetch);
-        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0), change: values => SetSlot(values, "12:00"));
+        using DirectorTestHost host = await StartAsync(server, time, stateRoot, new FixedRandom(0), change: values => values[ProgrammeSettings.OnAirStartKey] = "12:00");
         FeedSourceService service = Service(host);
         TimeSpan step = await NextWaitAsync(service, time);
         time.Advance(step);
@@ -747,13 +781,6 @@ public sealed class PodcastFetchScheduleTests
         Assert.DoesNotContain(server.Requests, r => r.Host == PodcastHost);
     }
 
-    /// <summary>Sets the slot time and starts the on-air time at midnight, so that any slot is in it.</summary>
-    private static void SetSlot(Dictionary<string, string?> values, string slot)
-    {
-        values[ProgrammeSettings.OnAirStartKey] = "00:00";
-        values[ProgrammeSettings.SlotTimeKey] = slot;
-    }
-
     /// <summary>
     /// Writes a podcast host's state whose last request for the feed was at 06:12 of <paramref name="lastDay"/>.
     /// </summary>
@@ -826,6 +853,7 @@ public sealed class PodcastFetchScheduleTests
     {
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(stateRoot, s_speech);
         values[FeedListSettings.Key(2, FeedListSettings.UrlField)] = new UriBuilder(Uri.UriSchemeHttps, PodcastHost) { Path = FakeFeedServer.PodcastPath }.Uri.ToString();
+        values[ProgrammeSettings.OnAirStartKey] = "07:00";
         change?.Invoke(values);
         DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, builder =>
         {

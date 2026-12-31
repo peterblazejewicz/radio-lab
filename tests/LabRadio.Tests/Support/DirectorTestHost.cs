@@ -137,7 +137,6 @@ internal sealed class DirectorTestHost : IDisposable
         values[ProgrammeSettings.TimeZoneKey] = "Etc/UTC";
         values[ProgrammeSettings.OnAirStartKey] = "06:00";
         values[ProgrammeSettings.OnAirEndKey] = "22:00";
-        values[ProgrammeSettings.SlotTimeKey] = "07:00";
         values[ProgrammeSettings.PreparationLeadKey] = "00:15:00";
         values[ProgrammeSettings.NewsBudgetKey] = "00:10:00";
         values[ProgrammeSettings.LastGoodBudgetKey] = "00:00:10";
@@ -154,6 +153,7 @@ internal sealed class DirectorTestHost : IDisposable
         values[FeedSettings.MaxBodyBytesKey] = "1048576";
         values[FeedSettings.JoinWindowKey] = "14.00:00:00";
         AddFeedList(values);
+        values[TimetableSettings.TimetableKey] = string.Empty;
         values[PodcastSettings.MaxEnclosureBytesKey] = "16777216";
         values[PodcastSettings.EnclosureRedirectLimitKey] = "3";
         values[PodcastSettings.FitAllowanceKey] = "00:03:00";
@@ -207,6 +207,17 @@ internal sealed class DirectorTestHost : IDisposable
     }
 
     /// <summary>
+    /// Makes the podcast feed of the test feed list a lasting show with the same id and hosts, for a test whose programme has news and an
+    /// episode: a programme takes no episode of a dated show.
+    /// </summary>
+    /// <param name="values">The configuration values.</param>
+    public static void MakePodcastShowLasting(IDictionary<string, string?> values)
+    {
+        values[FeedListSettings.Key(2, FeedListSettings.KindField)] = FeedListSettings.LastingKind;
+        values[FeedListSettings.Key(2, FeedListSettings.MaxItemAgeField)] = null;
+    }
+
+    /// <summary>
     /// A podcast feed that is not in the test feed list, on hosts of its own and with a source name, title, publisher, credit line and
     /// publisher link of its own; the other values are those of <see cref="PodcastShow"/>.
     /// </summary>
@@ -248,6 +259,50 @@ internal sealed class DirectorTestHost : IDisposable
         values[FeedListSettings.Key(index, FeedListSettings.CreditField)] = show.Credit;
         values[FeedListSettings.Key(index, FeedListSettings.PublisherLinkField)] = show.PublisherLink?.ToString();
         values[FeedListSettings.Key(index, FeedListSettings.TermsCheckedOnField)] = show.TermsCheckedOn?.ToString("O", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Writes a block as one entry of the timetable; the first one takes the place of the empty timetable of the test configuration.</summary>
+    /// <param name="values">The configuration values.</param>
+    /// <param name="index">The index of the entry.</param>
+    /// <param name="block">The block; the feed list needs its shows, as lasting ones.</param>
+    public static void AddBlock(IDictionary<string, string?> values, int index, TimetableEntry block)
+    {
+        values.Remove(TimetableSettings.TimetableKey);
+        values[TimetableSettings.Key(index, TimetableSettings.StartField)] = block.Start.ToString("HH:mm", CultureInfo.InvariantCulture);
+        values[TimetableSettings.Key(index, TimetableSettings.NewsField)] = block.News.ToString();
+        values[TimetableSettings.Key(index, TimetableSettings.PairsField)] = block.Pairs.ToString();
+        values[TimetableSettings.Key(index, TimetableSettings.RepeatsField)] = block.Repeats?.ToString("HH:mm", CultureInfo.InvariantCulture);
+        for (int show = 0; show < block.Shows.Count; show++)
+        {
+            values[TimetableSettings.ShowKey(index, show)] = block.Shows[show];
+        }
+    }
+
+    /// <summary>
+    /// Writes a timetable of three blocks with news and sentence pairs: at 06:00, at the given time, and at 14:00, which repeats the first one.
+    /// </summary>
+    /// <param name="values">The configuration values.</param>
+    /// <param name="second">The start of the second block.</param>
+    /// <param name="firstShows">The shows of the first block; the feed list needs them, as lasting ones.</param>
+    /// <param name="secondShows">The shows of the second block, likewise.</param>
+    public static void AddRepeatDay(IDictionary<string, string?> values, TimeOnly second, IReadOnlyList<string> firstShows, IReadOnlyList<string> secondShows)
+    {
+        TimeOnly first = new(6, 0);
+        AddBlock(values, 0, new TimetableEntry(first, News: true, Pairs: true, firstShows, Repeats: null));
+        AddBlock(values, 1, new TimetableEntry(second, News: true, Pairs: true, secondShows, Repeats: null));
+        AddBlock(values, 2, new TimetableEntry(new TimeOnly(14, 0), News: true, Pairs: true, [], Repeats: first));
+    }
+
+    /// <summary>
+    /// Writes a timetable of one block with news, sentence pairs and the podcast feed of the test feed list, which becomes a lasting show:
+    /// from 07:00, then also the start of the on-air hours, to their end.
+    /// </summary>
+    /// <param name="values">The configuration values.</param>
+    public static void AddDayBlock(IDictionary<string, string?> values)
+    {
+        values[ProgrammeSettings.OnAirStartKey] = "07:00";
+        MakePodcastShowLasting(values);
+        AddBlock(values, 0, new TimetableEntry(new TimeOnly(7, 0), News: true, Pairs: true, [PodcastShow.Id], Repeats: null));
     }
 
     /// <summary>
@@ -381,6 +436,21 @@ internal sealed class DirectorTestHost : IDisposable
         }
 
         return await this.Client.SendAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Sends a POST with the control token for a caller that goes away before the reply, and waits until the host has ended the request.</summary>
+    /// <param name="path">The route.</param>
+    /// <returns>A task that completes when the host has ended the request.</returns>
+    public async Task PostAndLeaveAsync(string path)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue(ControlTokenAuthenticationHandler.BearerScheme, HostTestConfig.ControlToken);
+        using CancellationTokenSource caller = new();
+        Task call = this.Client.SendAsync(request, caller.Token);
+        await caller.CancelAsync().ConfigureAwait(false);
+
+        // The test server ends the call only when its request pipeline has ended, also after the caller has gone.
+        await call.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     /// <summary>Stops the host as SIGTERM does: <c>ApplicationStopping</c>, then the hosted services in reverse order.</summary>

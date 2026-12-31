@@ -15,7 +15,7 @@ public sealed class PersonaCardsTests
 
     /// <summary>Every persona has one card with every field, in the order of the numbers.</summary>
     [Fact]
-    public void Load_EmbeddedFiles_Gives15CardsInTheOrderOfTheNumbers()
+    public void Load_EmbeddedFiles_Gives16CardsInTheOrderOfTheNumbers()
     {
         // Arrange
         (int, PersonaId, PersonaKind, string, string)[] expected =
@@ -35,6 +35,7 @@ public sealed class PersonaCardsTests
             (13, PersonaId.Translation, PersonaKind.Llm, "Writer,Translator", "translate!"),
             (14, PersonaId.TranslationCheck, PersonaKind.Mechanical, "Director", "check_translation"),
             (15, PersonaId.PodcastChoice, PersonaKind.Mechanical, "Director", "choose_episode"),
+            (16, PersonaId.Timetable, PersonaKind.Mechanical, "Director", "lay_out_day"),
         ];
 
         // Act
@@ -60,6 +61,46 @@ public sealed class PersonaCardsTests
             Assert.All(card.Limits, l => Assert.NotEmpty(l.Text));
             Assert.All(card.Limits, l => Assert.Equal(l.Mark == LimitMark.Period, l.Source is not null));
         });
+    }
+
+    /// <summary>The radio has blocks in the place of one daily programme, so these cards speak of blocks only.</summary>
+    /// <param name="id">The card.</param>
+    [Theory]
+    [InlineData(PersonaId.ItemFilter)]
+    [InlineData(PersonaId.StoryChoice)]
+    [InlineData(PersonaId.Playout)]
+    [InlineData(PersonaId.PodcastChoice)]
+    public void Load_CardOfBlockWork_SaysNothingOfAProgramme(PersonaId id)
+    {
+        // Arrange & Act
+        PersonaCard card = Assert.Single(PersonaCards.Load().Cards, c => c.Id == id);
+
+        // Assert
+        Assert.All(
+            [card.Responsibility, .. card.Skills.Select(s => s.Description), .. card.Limits.Select(l => l.Text)],
+            text => Assert.DoesNotContain("programme", text, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The filter leaves out what another block holds, and its card says so.</summary>
+    [Fact]
+    public void Load_ItemFilterCard_SaysThatItLeavesOutHeldItems()
+    {
+        // Arrange & Act
+        PersonaCard card = Assert.Single(PersonaCards.Load().Cards, c => c.Id == PersonaId.ItemFilter);
+
+        // Assert
+        Assert.Contains("another block holds", Assert.Single(card.Skills).Description, StringComparison.Ordinal);
+    }
+
+    /// <summary>A repeat takes the episodes of its earlier block before any turn of the shows, and the card says so.</summary>
+    [Fact]
+    public void Load_PodcastChoiceCard_SaysWhatARepeatBlockTakes()
+    {
+        // Arrange & Act
+        PersonaCard card = Assert.Single(PersonaCards.Load().Cards, c => c.Id == PersonaId.PodcastChoice);
+
+        // Assert
+        Assert.Contains(card.Limits, l => l.Text.Contains("A repeat block", StringComparison.Ordinal));
     }
 
     /// <summary>The card of the pronunciation says that no code confirms the reading of a name.</summary>
@@ -104,7 +145,7 @@ public sealed class PersonaCardsTests
 
         // Assert
         Assert.Equal(BulletinPrefix + "the card is missing.", Assert.Single(cards.Failures));
-        Assert.Equal(14, cards.Cards.Count);
+        Assert.Equal(15, cards.Cards.Count);
     }
 
     /// <summary>A second card with the id of a persona is reported once, on the file that is not named after it.</summary>
@@ -129,7 +170,7 @@ public sealed class PersonaCardsTests
 
         // Assert
         Assert.Equal("Card copy: id: differs from the file name.", Assert.Single(cards.Failures));
-        Assert.Equal(15, cards.Cards.Count);
+        Assert.Equal(16, cards.Cards.Count);
     }
 
     /// <summary>A second card with the number of a persona is reported once, on the card whose number it is not.</summary>
@@ -171,7 +212,7 @@ public sealed class PersonaCardsTests
         // Assert
         string path = part.Length == 0 ? field : $"{part}[0].{field}";
         Assert.Equal($"{BulletinPrefix}{path}: is missing.", Assert.Single(cards.Failures));
-        Assert.Equal(14, cards.Cards.Count);
+        Assert.Equal(15, cards.Cards.Count);
     }
 
     /// <summary>A field with a value that the contract does not allow is reported with its card.</summary>
@@ -182,7 +223,7 @@ public sealed class PersonaCardsTests
     [InlineData("name", "\" \"", "is not a text")]
     [InlineData("responsibility", "7", "is not a text")]
     [InlineData("number", "\"4\"", "is not the number of a persona")]
-    [InlineData("number", "16", "is not the number of a persona")]
+    [InlineData("number", "17", "is not the number of a persona")]
     [InlineData("number", "1.5", "is not the number of a persona")]
     [InlineData("id", "\"weather\"", "is not a known value")]
     [InlineData("kind", "\"human\"", "is not a known value")]
@@ -355,7 +396,7 @@ public sealed class PersonaCardsTests
 
         // Assert
         Assert.Empty(cards.Failures);
-        Assert.Equal(15, cards.Cards.Count);
+        Assert.Equal(16, cards.Cards.Count);
     }
 
     private static PersonaCards Broken(string id, Action<JsonObject> change) =>

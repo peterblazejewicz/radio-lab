@@ -7,7 +7,6 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Playout;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -58,7 +57,7 @@ public sealed class DisplayIsolationTests
     {
         CancellationToken ending = TestContext.Current.CancellationToken;
         DisplayStateTests.PoolReads reads = new();
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: builder =>
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.AddDayBlock, builder =>
         {
             builder.Services.AddSingleton<IAudioPlayer>(sp => new ScriptedAudioPlayer(
                 (TrackingTimeProvider)sp.GetRequiredService<TimeProvider>(),
@@ -118,7 +117,7 @@ public sealed class DisplayIsolationTests
             await PassGapAsync(rig, entry).ConfigureAwait(false);
         }
 
-        await rig.Services.GetRequiredService<ProgrammeGate>().TakeAsync(ending).ConfigureAwait(false);
+        await Eventually.HoldsAsync(() => rig.Services.GetRequiredService<BlockPlayer>().Current is null).ConfigureAwait(false);
         if (display == Slow)
         {
             Assert.False(inTheSentence!.IsCompleted);

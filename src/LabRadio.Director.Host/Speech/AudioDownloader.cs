@@ -14,6 +14,7 @@ internal sealed class AudioDownloader
     public const string HttpClientName = "speech-download";
 
     private readonly HttpClient _http;
+    private readonly SpeechFiles _files;
     private readonly string _directory;
     private readonly TimeSpan _timeout;
     private readonly TimeProvider _time;
@@ -22,15 +23,16 @@ internal sealed class AudioDownloader
 
     /// <summary>Initializes a new instance of the <see cref="AudioDownloader"/> class.</summary>
     /// <param name="http">The HTTP client; its base address is the speech base URL.</param>
-    /// <param name="directory">The folder of the audio copies.</param>
+    /// <param name="files">The stored speech files; a download uses the one that it finds or writes.</param>
     /// <param name="timeout">The longest time one attempt may take, body included.</param>
     /// <param name="time">The clock of the attempt timeout.</param>
     /// <param name="locks">The locks that every downloader of the host shares.</param>
     /// <param name="logger">The logger.</param>
-    public AudioDownloader(HttpClient http, string directory, TimeSpan timeout, TimeProvider time, CallLocks locks, ILogger<AudioDownloader> logger)
+    public AudioDownloader(HttpClient http, SpeechFiles files, TimeSpan timeout, TimeProvider time, CallLocks locks, ILogger<AudioDownloader> logger)
     {
         this._http = http;
-        this._directory = directory;
+        this._files = files;
+        this._directory = files.Folder;
         this._timeout = timeout;
         this._time = time;
         this._locks = locks;
@@ -87,16 +89,16 @@ internal sealed class AudioDownloader
     private async Task<string?> DownloadInTurnAsync(string id, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(this._directory);
-        string final = Path.Combine(this._directory, StateRootLayout.WavFile(id));
-        if (File.Exists(final))
+        if (this._files.Use(id) is { } stored)
         {
-            if (StoredWav.TryReadSeconds(final, out _))
-            {
-                return final;
-            }
+            return stored;
+        }
 
+        string invalid = Path.Combine(this._directory, StateRootLayout.WavFile(id));
+        if (File.Exists(invalid))
+        {
             this._logger.LogWarning("Stored audio copy rejected: not a valid WAV; downloading again.");
-            File.Delete(final);
+            File.Delete(invalid);
         }
 
         string part = Path.Combine(this._directory, id + StateRootLayout.PartExtension);
@@ -108,8 +110,7 @@ internal sealed class AudioDownloader
                 using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, attemptTimeout.Token);
                 if (await this.TryFetchAsync(id, part, bounded.Token).ConfigureAwait(false))
                 {
-                    File.Move(part, final, overwrite: true);
-                    return final;
+                    return this._files.Store(id, part);
                 }
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested

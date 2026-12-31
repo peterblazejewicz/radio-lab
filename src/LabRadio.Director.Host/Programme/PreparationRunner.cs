@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Newsroom;
@@ -10,19 +11,21 @@ using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Personas;
+using LabRadio.Shared.Storage;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Programme;
 
 /// <summary>
-/// Runs preparations through the programme workflow and maps their outcome: written puts the
-/// programme id on the playout channel; skipped, an error event or no output is recorded as
-/// one programme-level as-run record; a run past its backstop is <c>preparation_timeout</c>; a run cancelled by the host stop records
-/// nothing. Every run writes checkpoints, and a scheduled run that an earlier process began goes on from the newest one; the runner
-/// deletes them once no start can use them. A caller holds the programme gate for each scheduled or development run; the runner releases
-/// it unless the run wrote a running order, which playout then releases when it ends the programme. As a hosted service its start deletes
-/// the checkpoints left over and its stop waits for a development run.
+/// Runs preparations through the programme workflow and maps their outcome: a written running order is left to playout, which looks for
+/// it at the signal that ends each preparation; skipped, an error event or no output is recorded as one programme-level as-run record; a run
+/// past its backstop is <c>preparation_timeout</c>; a run cancelled by the host stop records nothing. For a block that has no running order
+/// it is the only writer of the record that says why. Runs of different programmes can overlap, each with its own workflow, checkpoints,
+/// backstop and activity; a programme that is in preparation is not started again. Every run writes checkpoints, and a run of a block that
+/// an earlier process began goes on from the newest one; the runner deletes them once no start can use them. It also prepares the blocks of a
+/// development run, two at once, and ends each one in the broadcast control that has no running order, whose end playout reports. As a
+/// hosted service its start deletes the checkpoints left over and goes on with the run of the earlier process, and its stop waits for it.
 /// </summary>
 internal sealed class PreparationRunner : IHostedService
 {
@@ -38,6 +41,8 @@ internal sealed class PreparationRunner : IHostedService
     private const string NoCheckpoint = "no_checkpoint";
     private const string CheckpointDamaged = "checkpoint_damaged";
     private const string OtherBuild = "other_build";
+    private const string NoChoices = "no_choices";
+    private const string BlockChanged = "block_changed";
 
     private readonly Func<bool, Microsoft.Agents.AI.Workflows.Workflow> _buildWorkflow;
     private readonly AsRunLog _asRun;
@@ -46,16 +51,21 @@ internal sealed class PreparationRunner : IHostedService
     private readonly PreparationCounter _counter;
     private readonly CheckpointStore _checkpoints;
     private readonly CheckpointManager _checkpointManager;
+    private readonly Reservations _reservations;
     private readonly StateRootPaths _paths;
-    private readonly ProgrammeGate _gate;
+    private readonly BroadcastControl _control;
     private readonly ProgrammeClock _clock;
+    private readonly Timetable _timetable;
     private readonly SpeechReadiness _readiness;
     private readonly NewsroomStatus _newsroom;
-    private readonly PlayoutService _playout;
     private readonly ProgrammeSettings _settings;
     private readonly TimeProvider _time;
     private readonly CancellationToken _stopping;
     private readonly ILogger<PreparationRunner> _logger;
+    private readonly Lock _lock = new();
+
+    /// <summary>The ids of the programmes in preparation. The workflow package does not refuse a second run of a session id.</summary>
+    private readonly HashSet<string> _running = [];
     private Task _development = Task.CompletedTask;
 
     /// <summary>Initializes a new instance of the <see cref="PreparationRunner"/> class.</summary>
@@ -65,12 +75,13 @@ internal sealed class PreparationRunner : IHostedService
     /// <param name="orders">The running-order store.</param>
     /// <param name="counter">The preparation counter.</param>
     /// <param name="checkpoints">The checkpoint store of every run.</param>
+    /// <param name="reservations">What the programmes hold: a preparation claims from its start, and one that ends with nothing to air frees it.</param>
     /// <param name="paths">The state-root layout.</param>
-    /// <param name="gate">The programme gate.</param>
+    /// <param name="control">What may go on air: the development run, the last pause, and the signal at the end of each preparation.</param>
     /// <param name="clock">The programme clock.</param>
+    /// <param name="timetable">The blocks of a day, for which a start of the host keeps the checkpoints.</param>
     /// <param name="readiness">The speech readiness check.</param>
-    /// <param name="newsroom">The status of the newsroom, which every run resets.</param>
-    /// <param name="playout">The playout service; this runner is the only producer of its channel.</param>
+    /// <param name="newsroom">The status of the newsroom, which a run resets when no other one is active.</param>
     /// <param name="settings">The programme settings.</param>
     /// <param name="time">The clock of the backstop.</param>
     /// <param name="lifetime">The host lifetime; its stopping token cancels every run.</param>
@@ -82,12 +93,13 @@ internal sealed class PreparationRunner : IHostedService
         RunningOrderStore orders,
         PreparationCounter counter,
         CheckpointStore checkpoints,
+        Reservations reservations,
         StateRootPaths paths,
-        ProgrammeGate gate,
+        BroadcastControl control,
         ProgrammeClock clock,
+        Timetable timetable,
         SpeechReadiness readiness,
         NewsroomStatus newsroom,
-        PlayoutService playout,
         IOptions<ProgrammeSettings> settings,
         TimeProvider time,
         IHostApplicationLifetime lifetime,
@@ -100,12 +112,13 @@ internal sealed class PreparationRunner : IHostedService
         this._counter = counter;
         this._checkpoints = checkpoints;
         this._checkpointManager = CheckpointManager.CreateJson(checkpoints);
+        this._reservations = reservations;
         this._paths = paths;
-        this._gate = gate;
+        this._control = control;
         this._clock = clock;
+        this._timetable = timetable;
         this._readiness = readiness;
         this._newsroom = newsroom;
-        this._playout = playout;
         this._settings = settings.Value;
         this._time = time;
         this._stopping = lifetime.ApplicationStopping;
@@ -113,13 +126,26 @@ internal sealed class PreparationRunner : IHostedService
     }
 
     /// <summary>
-    /// Deletes the checkpoints that no start can use again: all but those of the scheduled programme of the present and of the next local
-    /// day, for which a slot shortly after midnight is prepared the day before, while that programme has no running order, no
-    /// programme-level record and a start left. A failure is logged; the host starts.
+    /// Deletes the checkpoints that no start can use again, then goes on with the preparations of the development run that is on.
     /// </summary>
     /// <param name="cancellationToken">The start-up token.</param>
     /// <returns>A task that completes when the folders are deleted.</returns>
     public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await this.DeleteOldCheckpointsAsync(cancellationToken).ConfigureAwait(false);
+        if (this._control.DevelopmentRun is { } run)
+        {
+            this._development = this.PrepareRunAsync(run.FeedId);
+        }
+    }
+
+    /// <summary>
+    /// Deletes all checkpoints but those of the development run that is on and of the blocks of the present and of the next local day, whose
+    /// first one can be prepared the day before, while the block has not passed, has no running order, no programme-level record and a start
+    /// left, is the same as when its preparation began, and has a newest checkpoint of this build. What the run of a deleted folder had chosen
+    /// is free, because the choices are read after this. A failure is logged; the host starts.
+    /// </summary>
+    private async Task DeleteOldCheckpointsAsync(CancellationToken cancellationToken)
     {
         if (!Directory.Exists(this._paths.Checkpoints))
         {
@@ -128,17 +154,25 @@ internal sealed class PreparationRunner : IHostedService
 
         try
         {
-            DateOnly today = this._clock.LocalDay(this._time.GetUtcNow());
-            string[] scheduled = [this._clock.Day(today).ProgrammeId, this._clock.Day(today.AddDays(1)).ProgrammeId];
+            DateTimeOffset now = this._time.GetUtcNow();
+            Block[] blocks = [.. this._timetable.BlocksFrom(now), .. this._control.RunBlocks.Where(b => b.End > now)];
             HashSet<string> done = [.. this._orders.ProgrammeIds(), .. this._index.TerminalProgrammes().Keys];
             foreach (string folder in Directory.GetDirectories(this._paths.Checkpoints))
             {
                 string id = Path.GetFileName(folder);
-                if (!scheduled.Contains(id)
-                    || done.Contains(id)
-                    || await this._counter.ReadAsync(id, cancellationToken).ConfigureAwait(false) >= PreparationCounter.MaxStarts)
+                try
                 {
-                    this.DeleteCheckpoints(id);
+                    if (blocks.FirstOrDefault(b => b.Id == id) is not { } block
+                        || done.Contains(id)
+                        || await this._counter.ReadAsync(id, cancellationToken).ConfigureAwait(false) >= PreparationCounter.MaxStarts
+                        || await this.IsOutdatedAsync(block, cancellationToken).ConfigureAwait(false))
+                    {
+                        this.DeleteCheckpoints(id);
+                    }
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    this._logger.LogWarning("Deletion of the old checkpoints failed for {ProgrammeId} ({Failure}).", id, ex.GetType().Name);
                 }
             }
         }
@@ -153,95 +187,102 @@ internal sealed class PreparationRunner : IHostedService
     /// <returns>A task that completes when the run's task has ended.</returns>
     public Task StopAsync(CancellationToken cancellationToken) => this._development.WaitAsync(cancellationToken);
 
+    /// <summary>Whether a preparation runs: from its first check until it has nothing left to do with the running order of its block.</summary>
+    /// <param name="programmeId">The id of the block, or of a development run.</param>
+    /// <returns>True while it runs.</returns>
+    public bool IsPreparing(string programmeId)
+    {
+        lock (this._lock)
+        {
+            return this._running.Contains(programmeId);
+        }
+    }
+
     /// <summary>
-    /// The scheduled preparation of a local day; the caller holds the programme gate. The first check that applies decides: a day with a
-    /// running order or a programme-level record starts nothing; a slot too late for the minimum length records <c>missed_slot</c>; a
-    /// counter at <see cref="PreparationCounter.MaxStarts"/> records <c>preparation_failed</c>; a counted start whose newest usable
-    /// checkpoint is that of a finished run records <c>workflow_failed</c>. Else the start is counted and one run starts: the first one
-    /// from the beginning, each later one from the newest usable checkpoint, or from the beginning when there is none.
+    /// The preparation of a block, also while that of another block runs. The first check that applies decides: a block that is in
+    /// preparation, or that has a running order or a programme-level record, starts nothing; a start too late for the minimum length, for
+    /// the first one with the whole lead before it, records <c>paused</c> when the broadcast was paused at the end of the block or when its
+    /// preparation was due, and <c>missed_slot</c> else; a block of a development run records <c>missed_slot</c> only when it has passed; a counter at <see cref="PreparationCounter.MaxStarts"/>
+    /// records <c>preparation_failed</c>; a counted start whose newest usable checkpoint is that of a finished run records <c>workflow_failed</c>.
+    /// Else the start is counted and one run starts: the first one from the beginning, each later one from the newest usable checkpoint, or
+    /// from the beginning when there is none.
     /// </summary>
-    /// <param name="localDay">The local on-air day.</param>
+    /// <param name="block">The block.</param>
     /// <param name="cancellationToken">The scheduler's token.</param>
     /// <returns>A task that completes when the run has ended.</returns>
-    public Task PrepareScheduledAsync(DateOnly localDay, CancellationToken cancellationToken)
-    {
-        ProgrammeDay day = this._clock.Day(localDay);
-        return this.PrepareAsync(day.ProgrammeId, day.StartAt, () => this.PrepareDayAsync(day, cancellationToken), cancellationToken);
-    }
+    public Task PrepareAsync(Block block, CancellationToken cancellationToken) => this.PrepareAsync(block, feedId: null, cancellationToken);
 
     /// <summary>
-    /// Starts a development run of the on-air day; the caller holds the programme gate and hands it
-    /// to this call. The id is the day's id with the next
-    /// sequence number; <c>start_at</c> is now and <c>hard_out_at</c> the day's. A slot too late for the minimum length records
-    /// <c>missed_slot</c> under the development id; else the run goes on in the background, cancelled by the host stop.
+    /// Starts a development run of blocks of one length, the first one from the request on; each has news, sentence pairs and every lasting
+    /// show. Their ids are that of the day with the next sequence numbers. The preparations go on in the background, the first two at once,
+    /// each at most until the end of its block; the host stop cancels them, and the next start goes on with them.
     /// </summary>
-    /// <param name="day">The current on-air day.</param>
+    /// <param name="requestedAt">The time of the request, in the on-air hours; the run ends inside them.</param>
+    /// <param name="blocks">How many blocks the run has.</param>
+    /// <param name="length">The length of each block.</param>
     /// <param name="feedId">The feed id of the one show that the run may play; null when the turn of the shows decides.</param>
     /// <param name="cancellationToken">The request token.</param>
-    /// <returns>The development id.</returns>
-    public async Task<string> StartDevelopmentAsync(ProgrammeDay day, string? feedId, CancellationToken cancellationToken)
+    /// <returns>The run; null, with nothing started, while the broadcast control does not let one start.</returns>
+    public async Task<DevelopmentRun?> StartDevelopmentAsync(DateTimeOffset requestedAt, int blocks, TimeSpan length, string? feedId, CancellationToken cancellationToken)
     {
-        bool handedOver = false;
-        try
+        DevelopmentRun? run = await this._control.TryStartRunAsync(PlanAsync, cancellationToken).ConfigureAwait(false);
+        if (run is not null)
         {
-            int sequence = 1 + this._orders.ProgrammeIds().Concat(this._index.ProgrammeIds())
-                .Select(id => ProgrammeIds.SequenceOf(id, day.ProgrammeId) ?? 0)
+            this._development = this.PrepareRunAsync(feedId);
+        }
+
+        return run;
+
+        async Task<DevelopmentRun> PlanAsync()
+        {
+            string dayId = ProgrammeIds.Day(this._clock.LocalDay(requestedAt));
+            int last = this._orders.ProgrammeIds().Concat(this._index.ProgrammeIds())
+                .Select(id => ProgrammeIds.SequenceOf(id, dayId) ?? 0)
                 .DefaultIfEmpty(0)
                 .Max();
-            string id = ProgrammeIds.Development(day.ProgrammeId, sequence);
-            DateTimeOffset now = this._time.GetUtcNow();
-            if (this.MissesSlot(day))
+            RunBlock[] planned =
+            [
+                .. Enumerable.Range(0, blocks).Select(i => new RunBlock(ProgrammeIds.Development(dayId, last + 1 + i), requestedAt + (i * length), requestedAt + ((i + 1) * length))),
+            ];
+            foreach (RunBlock block in planned)
             {
-                await this._asRun.RecordProgrammeSkipAsync(id, now, AsRunReason.MissedSlot, cancellationToken).ConfigureAwait(false);
-                this.DeleteCheckpoints(id);
-                return id;
+                // An earlier run that left neither an order nor a record of its block had the same id; its starts do not count here.
+                await this._counter.WriteAsync(block.Id, 0, cancellationToken).ConfigureAwait(false);
             }
 
-            this._development = Task.Run(() => this.RunDevelopmentAsync(id, now, day.HardOutAt, feedId), CancellationToken.None);
-            handedOver = true;
-            return id;
-        }
-        finally
-        {
-            // The background run owns the gate once started; every other end releases it here.
-            if (!handedOver)
-            {
-                this._gate.Release();
-            }
+            return new DevelopmentRun(requestedAt, (int)length.TotalMinutes, feedId, planned);
         }
     }
 
     /// <summary>
-    /// Runs the workflow for one programme under its backstop: inside the run's activity and log scope and under the backstop, the speech
-    /// readiness check sets <see cref="PrepareProgramme.SpeechReady"/> of the start message, then the workflow runs.
+    /// Runs the workflow for one block with the lead as its backstop: inside the run's activity and log scope and under the backstop, the
+    /// speech readiness check sets <see cref="PrepareProgramme.SpeechReady"/> of the start message, then the workflow runs.
     /// </summary>
-    /// <param name="programmeId">The programme id.</param>
-    /// <param name="startAt">The programme start.</param>
-    /// <param name="hardOutAt">The hard out.</param>
+    /// <param name="block">The block.</param>
     /// <param name="cancellationToken">The caller's token; it and the host stopping token cancel the run without a record.</param>
     /// <returns>The outcome; a skip has been recorded through the as-run log.</returns>
     /// <exception cref="OperationCanceledException">The host stops or the caller cancelled.</exception>
-    public Task<ProgrammeOutcome> RunAsync(string programmeId, DateTimeOffset startAt, DateTimeOffset hardOutAt, CancellationToken cancellationToken) =>
-        this.RunAsync(programmeId, startAt, hardOutAt, feedId: null, resumed: false, checkpoint: null, cancellationToken);
+    public Task<ProgrammeOutcome> RunAsync(Block block, CancellationToken cancellationToken) =>
+        this.RunAsync(block, feedId: null, this._settings.PreparationLead, resumed: false, checkpoint: null, cancellationToken);
 
     /// <summary>The one run path; only how the run is opened depends on <paramref name="resumed"/> and <paramref name="checkpoint"/>.</summary>
-    private async Task<ProgrammeOutcome> RunAsync(
-        string programmeId,
-        DateTimeOffset startAt,
-        DateTimeOffset hardOutAt,
-        string? feedId,
-        bool resumed,
-        StoredCheckpoint? checkpoint,
-        CancellationToken cancellationToken)
+    private async Task<ProgrammeOutcome> RunAsync(Block block, string? feedId, TimeSpan limit, bool resumed, StoredCheckpoint? checkpoint, CancellationToken cancellationToken)
     {
+        string programmeId = block.Id;
         using Activity? activity = DirectorApp.Source.StartActivity(ActivityName);
         activity?.SetTag(ProgrammeIdKey, programmeId);
         using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [ProgrammeIdKey] = programmeId });
-        this._gate.Hold(programmeId, ProgrammePhase.Preparing);
-        this._newsroom.Reset();
+        lock (this._lock)
+        {
+            // The states show the work of every active run, so a reset beside another one would wipe what that one has done.
+            if (this._running.Count <= 1)
+            {
+                this._newsroom.Reset();
+            }
+        }
 
         // The backstop is set on every start; the stop token joins the caller's token and the host stop.
-        using CancellationTokenSource backstop = new(this._settings.PreparationLead, this._time);
+        using CancellationTokenSource backstop = new(limit, this._time);
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this._stopping);
         using CancellationTokenSource end = CancellationTokenSource.CreateLinkedTokenSource(stop.Token, backstop.Token);
 
@@ -250,7 +291,7 @@ internal sealed class PreparationRunner : IHostedService
         try
         {
             // Opened inside the run's activity; the disposal waits for the end of the run.
-            StreamingRun run = await this.OpenAsync(programmeId, startAt, hardOutAt, feedId, resumed, checkpoint, end.Token).ConfigureAwait(false);
+            StreamingRun run = await this.OpenAsync(block, feedId, resumed, checkpoint, end.Token).ConfigureAwait(false);
             await using (run.ConfigureAwait(false))
             {
                 // Executors see only the run-loop token, which CancelRunAsync cancels; it is started, not awaited.
@@ -290,14 +331,8 @@ internal sealed class PreparationRunner : IHostedService
 
         if (outcome is { Status: ProgrammeStatus.Skipped, Reason: { } reason })
         {
-            await this._asRun.RecordProgrammeSkipAsync(programmeId, startAt, reason, cancellationToken).ConfigureAwait(false);
+            await this._asRun.RecordProgrammeSkipAsync(programmeId, block.PlannedStart, reason, cancellationToken).ConfigureAwait(false);
             outcome = ProgrammeOutcome.Skipped(programmeId, reason);
-        }
-        else if (outcome.Status == ProgrammeStatus.Written)
-        {
-            // Set before the hand-over, so playout's own phases come after it.
-            this._gate.Hold(programmeId, ProgrammePhase.WaitingToAir);
-            this._playout.Enqueue(programmeId);
         }
 
         if (this._logger.IsEnabled(LogLevel.Information))
@@ -308,105 +343,138 @@ internal sealed class PreparationRunner : IHostedService
         return outcome;
     }
 
-    /// <summary>The <c>missed_slot</c> rule: now + lead later than <c>hard_out_at</c> − <c>MinimumLength</c>.</summary>
-    private bool MissesSlot(ProgrammeDay day) =>
-        this._time.GetUtcNow() + this._settings.PreparationLead > day.HardOutAt - this._settings.MinimumLength;
-
     /// <summary>
-    /// One preparation under the programme gate, which the caller holds: an exception while the host and the caller go on ends the
+    /// One preparation of a programme that is not in preparation yet: an exception while the host and the caller go on ends the
     /// programme with <c>workflow_failed</c>. A programme that has its running order or its record needs no checkpoint any more; a host
-    /// stop keeps them for the next start. A written programme keeps the gate until playout ends it; any other end releases it, after the
-    /// record, so that a mute of the programme finds it ended.
+    /// stop keeps them for the next start. One that ends without anything to air frees what it chose.
     /// </summary>
     /// <exception cref="Exception">The record of the failure cannot be written either.</exception>
-    private async Task PrepareAsync(string programmeId, DateTimeOffset startAt, Func<Task<ProgrammeOutcome?>> prepare, CancellationToken cancellationToken)
+    private async Task PrepareAsync(Block block, string? feedId, CancellationToken cancellationToken)
     {
-        ProgrammeOutcome? outcome = null;
+        string programmeId = block.Id;
+        lock (this._lock)
+        {
+            if (!this._running.Add(programmeId))
+            {
+                this._logger.LogWarning("Preparation of {ProgrammeId} not started: it runs already.", programmeId);
+                return;
+            }
+        }
+
         try
         {
-            outcome = await prepare().ConfigureAwait(false);
+            ProgrammeOutcome? outcome = await this.PrepareBlockAsync(block, feedId, cancellationToken).ConfigureAwait(false);
             this.DeleteCheckpoints(programmeId);
+            if (outcome?.Status == ProgrammeStatus.Skipped)
+            {
+                await this._reservations.ReleaseAsync(programmeId).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested && !this._stopping.IsCancellationRequested)
         {
             this._logger.LogError(ex, "Preparation of {ProgrammeId} failed.", programmeId);
-
-            // The release gives its notice only for a gate with a holder, and the failure can come before the run took it.
-            this._gate.Hold(programmeId, ProgrammePhase.Preparing);
-            await this._asRun.RecordProgrammeSkipAsync(programmeId, startAt, AsRunReason.WorkflowFailed, cancellationToken).ConfigureAwait(false);
-            this.DeleteCheckpoints(programmeId);
+            try
+            {
+                await this._asRun.RecordProgrammeSkipAsync(programmeId, block.PlannedStart, AsRunReason.WorkflowFailed, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                // Also without the record: else what the block chose stays held until the next start of the host.
+                this.DeleteCheckpoints(programmeId);
+                await this._reservations.ReleaseAsync(programmeId).ConfigureAwait(false);
+            }
         }
         finally
         {
-            if (outcome?.Status != ProgrammeStatus.Written)
+            lock (this._lock)
             {
-                this._gate.Release();
+                this._running.Remove(programmeId);
             }
+
+            // Only now: playout leaves a block alone while its preparation runs.
+            this._control.Signal();
         }
     }
 
-    /// <summary>The checks of a scheduled day, in the order in which they decide, and its run.</summary>
+    /// <summary>The checks of a block, in the order in which they decide, and its run.</summary>
     /// <returns>The outcome; null when the programme had ended or had its running order before.</returns>
-    private async Task<ProgrammeOutcome?> PrepareDayAsync(ProgrammeDay day, CancellationToken cancellationToken)
+    private async Task<ProgrammeOutcome?> PrepareBlockAsync(Block block, string? feedId, CancellationToken cancellationToken)
     {
-        if (this._orders.ProgrammeIds().Contains(day.ProgrammeId))
+        if (this._orders.ProgrammeIds().Contains(block.Id))
         {
-            this.LogNotResumed(day.ProgrammeId, RunningOrderExists);
+            this.LogNotResumed(block.Id, RunningOrderExists);
             return null;
         }
 
-        if (this._index.TerminalProgrammes().ContainsKey(day.ProgrammeId))
+        if (this._index.TerminalProgrammes().ContainsKey(block.Id))
         {
-            this.LogNotResumed(day.ProgrammeId, ProgrammeEnded);
+            this.LogNotResumed(block.Id, ProgrammeEnded);
             return null;
         }
 
-        if (this.MissesSlot(day))
+        int starts = await this._counter.ReadAsync(block.Id, cancellationToken).ConfigureAwait(false);
+        bool isRun = ProgrammeIds.IsDevelopment(block.Id);
+
+        // The first start of a block of the timetable needs the whole lead before the latest moment at which its running order is of use. A
+        // later one has work behind it, and a development run is short, so those get the time that is left.
+        DateTimeOffset latest = isRun ? block.End : block.End - this._settings.MinimumLength;
+        TimeSpan left = latest - this._time.GetUtcNow();
+        if (isRun || starts > 0 ? left <= TimeSpan.Zero : left < this._settings.PreparationLead)
         {
-            return await this.RefuseAsync(day, AsRunReason.MissedSlot, cancellationToken).ConfigureAwait(false);
+            // The pause kept the block off the air when it held it at its end, or held back its preparation.
+            bool paused = !isRun && (this._control.WasPausedAt(block.End) || this._control.WasPausedAt(block.PlannedStart - this._settings.PreparationLead));
+            AsRunReason reason = paused ? AsRunReason.Paused : AsRunReason.MissedSlot;
+            return await this.RefuseAsync(block, reason, cancellationToken).ConfigureAwait(false);
         }
 
-        int starts = await this._counter.ReadAsync(day.ProgrammeId, cancellationToken).ConfigureAwait(false);
         if (starts >= PreparationCounter.MaxStarts)
         {
-            return await this.RefuseAsync(day, AsRunReason.PreparationFailed, cancellationToken).ConfigureAwait(false);
+            return await this.RefuseAsync(block, AsRunReason.PreparationFailed, cancellationToken).ConfigureAwait(false);
         }
 
         bool resumed = starts > 0;
-        StoredCheckpoint? checkpoint = resumed ? await this.ReadUsableCheckpointAsync(day.ProgrammeId, cancellationToken).ConfigureAwait(false) : null;
+        StoredCheckpoint? checkpoint = resumed ? await this.ReadUsableCheckpointAsync(block, cancellationToken).ConfigureAwait(false) : null;
         if (checkpoint is { Finished: true })
         {
             // The run ended without a running order or a record. A resume of it would wait for a message that never comes.
-            return await this.RefuseAsync(day, AsRunReason.WorkflowFailed, cancellationToken).ConfigureAwait(false);
+            return await this.RefuseAsync(block, AsRunReason.WorkflowFailed, cancellationToken).ConfigureAwait(false);
         }
 
         // Counted before the run opens, so that a kill at any later moment has used this start.
-        await this._counter.WriteAsync(day.ProgrammeId, starts + 1, cancellationToken).ConfigureAwait(false);
-        return await this.RunAsync(day.ProgrammeId, day.StartAt, day.HardOutAt, feedId: null, resumed, checkpoint, cancellationToken).ConfigureAwait(false);
+        await this._counter.WriteAsync(block.Id, starts + 1, cancellationToken).ConfigureAwait(false);
+        TimeSpan limit = isRun || left < this._settings.PreparationLead ? left : this._settings.PreparationLead;
+        return await this.RunAsync(block, feedId, limit, resumed, checkpoint, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Ends a scheduled day without a run: records the skip with its reason.</summary>
-    private async Task<ProgrammeOutcome> RefuseAsync(ProgrammeDay day, AsRunReason reason, CancellationToken cancellationToken)
+    /// <summary>Ends a block without a run: records the skip with its reason.</summary>
+    private async Task<ProgrammeOutcome> RefuseAsync(Block block, AsRunReason reason, CancellationToken cancellationToken)
     {
-        // The release gives its notice only for a gate with a holder, and that notice ends a mute of the programme.
-        this._gate.Hold(day.ProgrammeId, ProgrammePhase.Preparing);
-        this.LogNotResumed(day.ProgrammeId, RecordJson.NameOf(reason));
-        await this._asRun.RecordProgrammeSkipAsync(day.ProgrammeId, day.StartAt, reason, cancellationToken).ConfigureAwait(false);
-        return ProgrammeOutcome.Skipped(day.ProgrammeId, reason);
+        this.LogNotResumed(block.Id, RecordJson.NameOf(reason));
+        await this._asRun.RecordProgrammeSkipAsync(block.Id, block.PlannedStart, reason, cancellationToken).ConfigureAwait(false);
+        return ProgrammeOutcome.Skipped(block.Id, reason);
     }
 
-    /// <summary>Reads the newest checkpoint; null when there is none, when it cannot be read or when another build wrote it.</summary>
-    private async Task<StoredCheckpoint?> ReadUsableCheckpointAsync(string programmeId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads the newest checkpoint; null when there is none, when it cannot be read, when another build wrote it, when the choices of its
+    /// run are lost, because that run would air content that nothing keeps from the other programmes, or when the block has changed since.
+    /// </summary>
+    private async Task<StoredCheckpoint?> ReadUsableCheckpointAsync(Block block, CancellationToken cancellationToken)
     {
+        string programmeId = block.Id;
         try
         {
             StoredCheckpoint? newest = await this._checkpoints.ReadNewestAsync(programmeId, cancellationToken).ConfigureAwait(false);
-            if (newest?.Build == BuildStamp.Current)
+            string? reason = newest is null ? NoCheckpoint
+                : newest.Build != BuildStamp.Current ? OtherBuild
+                : !await this._reservations.HasChoicesAsync(programmeId, cancellationToken).ConfigureAwait(false) ? NoChoices
+                : await this.HasChangedAsync(block, cancellationToken).ConfigureAwait(false) ? BlockChanged
+                : null;
+            if (reason is null)
             {
                 return newest;
             }
 
-            this.LogNotResumed(programmeId, newest is null ? NoCheckpoint : OtherBuild);
+            this.LogNotResumed(programmeId, reason);
             return null;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -417,18 +485,38 @@ internal sealed class PreparationRunner : IHostedService
     }
 
     /// <summary>
+    /// Tells whether what an earlier process left of a block is of no use: the block has changed since, or another build wrote the newest
+    /// checkpoint. A damaged file tells neither: it stays for the preparation, which counts the downloads of the earlier run.
+    /// </summary>
+    private async Task<bool> IsOutdatedAsync(Block block, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await this.HasChangedAsync(block, cancellationToken).ConfigureAwait(false)
+                || await this._checkpoints.ReadNewestAsync(block.Id, cancellationToken).ConfigureAwait(false) is { } newest && newest.Build != BuildStamp.Current;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Tells whether the timetable gives a block another end, other parts, other shows or another repeat than when its preparation began.</summary>
+    private async Task<bool> HasChangedAsync(Block block, CancellationToken cancellationToken) =>
+        await AtomicFile.ReadJsonAsync<ChoiceFile>(this._paths.Choices(block.Id), cancellationToken).ConfigureAwait(false) is { Block: { } prepared }
+        && !(prepared.EndAt == block.End
+            && prepared.News == block.News
+            && prepared.Pairs == block.Pairs
+            && prepared.Shows.SequenceEqual(block.Shows)
+            && prepared.Repeats == block.Repeats);
+
+    /// <summary>
     /// Opens the run: from the checkpoint when there is one, with the start message that the checkpoint holds; else, and when the
     /// workflow package refuses the checkpoint, from the beginning with a new readiness check of the speech host.
     /// </summary>
-    private async Task<StreamingRun> OpenAsync(
-        string programmeId,
-        DateTimeOffset startAt,
-        DateTimeOffset hardOutAt,
-        string? feedId,
-        bool resumed,
-        StoredCheckpoint? checkpoint,
-        CancellationToken cancellationToken)
+    private async Task<StreamingRun> OpenAsync(Block block, string? feedId, bool resumed, StoredCheckpoint? checkpoint, CancellationToken cancellationToken)
     {
+        string programmeId = block.Id;
         if (checkpoint is not null)
         {
             try
@@ -448,8 +536,9 @@ internal sealed class PreparationRunner : IHostedService
             }
         }
 
-        // What an earlier run left is of no use to this one.
-        this.DeleteCheckpoints(programmeId);
+        // The checkpoints of an earlier run are of no use to this one; what that run chose and requested counts on.
+        this.DeleteCheckpoints(programmeId, keepChoices: true);
+        await this._reservations.StartAsync(block, cancellationToken).ConfigureAwait(false);
         bool ready = await this._readiness.IsReadyAsync(cancellationToken).ConfigureAwait(false);
         if (!ready)
         {
@@ -457,7 +546,7 @@ internal sealed class PreparationRunner : IHostedService
             this._newsroom.Fail(PersonaId.Voice);
         }
 
-        PrepareProgramme start = new(programmeId, startAt, hardOutAt, ready, feedId);
+        PrepareProgramme start = new(block, ready, feedId);
         return await InProcessExecution.RunStreamingAsync(this._buildWorkflow(resumed), start, this._checkpointManager, programmeId, cancellationToken).ConfigureAwait(false);
     }
 
@@ -478,17 +567,28 @@ internal sealed class PreparationRunner : IHostedService
     }
 
     /// <summary>
-    /// Deletes the checkpoints of a programme. A failure is logged and does not end the preparation: the next start of the host tries
-    /// again, and a run numbers its own checkpoints after those that stay.
+    /// Deletes the checkpoints of a programme: its folder, or all of it but the choice file. A failure is logged and does not end the
+    /// preparation: the next start of the host tries again, and a run numbers its own checkpoints after those that stay.
     /// </summary>
-    private void DeleteCheckpoints(string programmeId)
+    private void DeleteCheckpoints(string programmeId, bool keepChoices = false)
     {
         string folder = this._paths.ProgrammeCheckpoints(programmeId);
         try
         {
-            if (Directory.Exists(folder))
+            if (!Directory.Exists(folder))
+            {
+                return;
+            }
+
+            if (!keepChoices)
             {
                 Directory.Delete(folder, recursive: true);
+                return;
+            }
+
+            foreach (string file in Directory.GetFiles(folder).Where(file => file != this._paths.Choices(programmeId)))
+            {
+                File.Delete(file);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -497,29 +597,38 @@ internal sealed class PreparationRunner : IHostedService
         }
     }
 
-    /// <summary>The background part of a development run; every failure is contained and logged.</summary>
-    private async Task RunDevelopmentAsync(string programmeId, DateTimeOffset startAt, DateTimeOffset hardOutAt, string? feedId)
-    {
-        try
+    /// <summary>
+    /// The preparations of the development run that is on, in the order of its blocks; every failure is contained and logged. A block with a
+    /// running order stays on until playout ends it; any other one ends here. A block that the host stop cuts stays on for the next start. The
+    /// blocks are read before this returns, and the work is on the thread pool.
+    /// </summary>
+    private Task PrepareRunAsync(string? feedId) =>
+        Parallel.ForEachAsync(this._control.RunBlocks, new ParallelOptions { MaxDegreeOfParallelism = PreparationScheduler.Places }, async (block, _) =>
         {
-            await this.PrepareAsync(
-                programmeId,
-                startAt,
-                async () => await this.RunAsync(programmeId, startAt, hardOutAt, feedId, resumed: false, checkpoint: null, this._stopping).ConfigureAwait(false),
-                this._stopping).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (this._stopping.IsCancellationRequested)
-        {
-            if (this._logger.IsEnabled(LogLevel.Information))
+            try
             {
-                this._logger.LogInformation("Development run {ProgrammeId} cancelled by the host stop.", programmeId);
+                await this.PrepareAsync(block, feedId, this._stopping).ConfigureAwait(false);
+                if (this._orders.ProgrammeIds().Contains(block.Id) && !this._index.TerminalProgrammes().ContainsKey(block.Id))
+                {
+                    return;
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            this._logger.LogError(ex, "Development run {ProgrammeId} failed.", programmeId);
-        }
-    }
+            catch (OperationCanceledException) when (this._stopping.IsCancellationRequested)
+            {
+                if (this._logger.IsEnabled(LogLevel.Information))
+                {
+                    this._logger.LogInformation("Development run {ProgrammeId} cancelled by the host stop.", block.Id);
+                }
+
+                return;
+            }
+            catch (Exception ex)
+            {
+                this._logger.LogError(ex, "Development run {ProgrammeId} failed.", block.Id);
+            }
+
+            this._control.EndRunBlock(block.Id);
+        });
 
     private async Task CancelQuietlyAsync(StreamingRun run)
     {

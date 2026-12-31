@@ -91,8 +91,8 @@ Development blocks have a day of their own in this sum: the run.
 ## Episodes of a block (FR-003, FR-004)
 
 1. Shows of the block in turn: the oldest last airing first, never aired before all others, a tie in the order of the timetable. A held
-   episode, and one that this block has already taken, count as an airing now. A lasting show of which no run has played an episode is
-   left out, unless the run names it.
+   episode counts as an airing now. The shows of which this block has taken an episode come after all others, in the order in which it
+   took them. A lasting show of which no run has played an episode is left out, unless the run names it.
 2. Of the show in turn the newest episode that has not aired, fits, and is stored or was never requested (at most 2 requests in one
    preparation); if none, the stored one that aired longest ago and fits. Episodes that failed in two scheduled runs are out.
 3. If the show has none, the next show in turn. The step ends when no show has one, or when its time limit ends; what is ready airs.
@@ -106,7 +106,7 @@ its link when known, two gaps).
 
 | Order | Piece | First | Not when |
 |---|---|---|---|
-| 1 | stored episode of any lasting show, with its link | aired longest ago; one that has not aired only when no aired one fits | starts > 1 (above); held; failed in two scheduled runs; file missing or damaged |
+| 1 | stored episode of any lasting show, with its link | aired longest ago; one that has not aired only when no aired one fits | starts > 1 (above); held; failed in two scheduled runs; a show of which no run has played an episode; file missing or damaged |
 | 2 | story, with its link | aired longest ago, never aired first | two starts on the day; file missing or damaged |
 | 3 | pairs, 5 down to 1, with a link | fewest airings | held; clip missing |
 
@@ -116,6 +116,7 @@ its link when known, two gaps).
 | the ident of the block has not played | no link, no English sentence; one Japanese clip is a piece |
 | last block | the play limit of the sign-off is kept free |
 | a link has no recording | the piece airs without it |
+| an English sentence of the pairs has no recording | the piece has its Japanese clips alone; the preparation asks the speech host for it first, run-time fill does not |
 
 Fill counts as aired in a scheduled block. Its records have `fill` set. A feed id goes on episodes as before; a story has its id in `ref_ids`.
 

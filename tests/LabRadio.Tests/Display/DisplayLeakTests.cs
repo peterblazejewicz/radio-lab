@@ -106,31 +106,27 @@ public sealed class DisplayLeakTests
     }
 
     /// <summary>
-    /// The line of an unmute after the programme let go of the gate still has the programme that was muted in its scope; the line of a
-    /// touch with no programme has none.
+    /// The line of an unmute has the development run that was muted in its scope; the line of a touch with nothing to mute has no id.
     /// </summary>
     [Fact]
     public async Task Touch_NoProgrammeInProgress_LogsTheMutedProgrammeOnlyAsync()
     {
         // Arrange
-        const string ProgrammeId = "2026-12-13";
+        const string ProgrammeId = "2026-12-15.1";
         List<LogRecord> logs = [];
         using DirectorTestHost host = await StationRig.StartAsync(
             new FakeTimeProvider(PlayoutRig.StartAt - TimeSpan.FromHours(1)),
             root => StationRig.RecordsAsync(root, StationRig.EarlierDay()),
+            adjust: values => PlayoutRig.SetBlocks(values, onAirEnd: "22:00"),
             configure: builder => builder.Services.ConfigureOpenTelemetryLoggerProvider(logging => logging.AddInMemoryExporter(logs)));
-        ProgrammeGate gate = host.Services.GetRequiredService<ProgrammeGate>();
-        await Eventually.HoldsAsync(gate.TryTake);
-        gate.Hold(ProgrammeId, ProgrammePhase.Preparing);
+        BroadcastControl control = host.Services.GetRequiredService<BroadcastControl>();
+        await PlayoutRig.StartRunAsync(control, PlayoutRig.Run(ProgrammeId));
         await host.Services.GetRequiredService<MuteControl>().MuteAsync(TestContext.Current.CancellationToken);
-        gate.Release();
-        await host.Services.GetRequiredService<MuteControl>().WaitForGateWorkAsync();
 
         // Act
-        foreach (string route in new[] { UnmuteRoute, MuteRoute })
-        {
-            using HttpResponseMessage response = await host.PostAsync(route, HostTestConfig.ControlToken);
-        }
+        using HttpResponseMessage unmute = await host.PostAsync(UnmuteRoute, HostTestConfig.ControlToken);
+        control.EndRunBlock(ProgrammeId);
+        using HttpResponseMessage mute = await host.PostAsync(MuteRoute, HostTestConfig.ControlToken);
 
         await host.StopAsync();
 

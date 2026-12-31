@@ -90,6 +90,7 @@ internal static class DirectorApp
         AddSettings<ProgrammeSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<FeedSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<FeedListSettings>(services, (settings, configuration, time) => settings.Populate(configuration, time));
+        AddSettings<TimetableSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<PodcastSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<ArchiveSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<WriterClientSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
@@ -163,6 +164,7 @@ internal static class DirectorApp
 
         // One instance for the clients and the downloader below and the writer client, which are built for each use.
         services.AddSingleton<CallLocks>();
+        services.AddSingleton<SpeechFiles>();
 
         // The speech and download clients have no timeout of their own: each call takes its configured timeout on the time provider.
         services.AddHttpClient<SpeechClient>(SpeechClient.HttpClientName, (sp, http) =>
@@ -177,7 +179,7 @@ internal static class DirectorApp
             http.DefaultRequestHeaders.Authorization = Bearer(sp);
         }).ConfigureNoRedirect().AddTypedClient((http, sp) => new AudioDownloader(
             http,
-            sp.GetRequiredService<StateRootPaths>().Audio,
+            sp.GetRequiredService<SpeechFiles>(),
             sp.GetRequiredService<IOptions<DirectorSettings>>().Value.DownloadTimeout,
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<CallLocks>(),
@@ -207,6 +209,7 @@ internal static class DirectorApp
         services.AddSingleton<AsRunLog>();
         services.AddSingleton<MuteStore>();
         services.AddSingleton<MuteControl>();
+        services.AddSingleton<BlockPlayer>();
         services.AddSingleton<PlayoutService>();
         services.AddHostedService(sp => sp.GetRequiredService<PlayoutService>());
 
@@ -222,6 +225,9 @@ internal static class DirectorApp
         services.AddTransient<StationStatus>();
 
         AddPreparation(services);
+
+        // After the preparation runner, whose start deletes checkpoints too.
+        services.AddHostedService<StateCleanup>();
         return builder;
     }
 
@@ -241,6 +247,7 @@ internal static class DirectorApp
         // After the authorization, so a request without a valid credential takes no place.
         app.UseRateLimiter();
         app.MapDevelopmentTrigger();
+        app.MapControlRoutes();
         app.MapDisplay();
         app.MapLanPage();
         app.MapNewsroom();
@@ -311,7 +318,8 @@ internal static class DirectorApp
 
     /// <summary>
     /// Registers the writer clients, the gate result log, the stores, the episode archive, the enclosure download, the episode meter, the
-    /// builder of the programme workflow, its runner, the programme gate and clock, the daily scheduler and the stock of episodes.
+    /// builder of the programme workflow, its runner, the programme clock, the timetable, what may go on air, what the blocks hold, the
+    /// scheduler of the preparations and the stock of episodes.
     /// </summary>
     private static void AddPreparation(IServiceCollection services)
     {
@@ -332,18 +340,23 @@ internal static class DirectorApp
         services.AddSingleton<SegmentSummaryStore>();
         services.AddSingleton<PairPool>();
         services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(sp => resumed => ProgrammeWorkflow.Build(sp, resumed));
-        services.AddSingleton<ProgrammeGate>();
         services.AddSingleton<ProgrammeClock>();
+        services.AddSingleton<Timetable>();
+        services.AddSingleton<BroadcastControl>();
+        services.AddSingleton<Reservations>();
         services.AddSingleton<PreparationCounter>();
         services.AddSingleton<CheckpointStore>();
         services.AddSingleton<SpeechReadiness>();
         services.AddSingleton<PreparationRunner>();
 
+        // Whether the preparation of a block runs, for playout and the status.
+        services.AddSingleton<Func<string, bool>>(sp => id => sp.GetRequiredService<PreparationRunner>().IsPreparing(id));
+
         // After playout, so the host stops them first: the scheduler, then the runner's wait for a development run.
         services.AddHostedService(sp => sp.GetRequiredService<PreparationRunner>());
         services.AddHostedService<PreparationScheduler>();
 
-        // Last: its downloads begin after every other service has started.
+        // After the runner and the scheduler: its downloads begin once they and the services before them have started.
         services.AddHostedService<EpisodeStock>();
     }
 

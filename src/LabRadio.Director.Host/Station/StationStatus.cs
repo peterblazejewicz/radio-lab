@@ -19,7 +19,7 @@ namespace LabRadio.Director.Host.Station;
 /// episode archive and the shows. It changes nothing on disk.
 /// </summary>
 /// <param name="current">The current-programme resolver.</param>
-/// <param name="playout">The playout service.</param>
+/// <param name="player">The player of the blocks: what playout does with the sink.</param>
 /// <param name="mute">The mute control.</param>
 /// <param name="speech">The speech readiness check.</param>
 /// <param name="writer">The readiness check of the writer host and of the translator, which also gives the state of each model server.</param>
@@ -32,7 +32,7 @@ namespace LabRadio.Director.Host.Station;
 /// <param name="archiveSettings">The archive settings: the storage limit.</param>
 internal sealed class StationStatus(
     CurrentProgrammeResolver current,
-    PlayoutService playout,
+    BlockPlayer player,
     MuteControl mute,
     SpeechReadiness speech,
     WriterReadiness writer,
@@ -60,7 +60,7 @@ internal sealed class StationStatus(
         (WriterHealth? translator, ModelServerState? translatorModelServer) = await translatorHealth.ConfigureAwait(false);
         HealthReply health = new(await speechHealth.ConfigureAwait(false), writerHost, modelServer, translator, translatorModelServer, feedHealth, hosts);
         (ArchiveReply stored, IReadOnlyList<ShowReply> shows) = await this.ReadArchiveAsync(cancellationToken).ConfigureAwait(false);
-        return new StatusReply(StationTools.SchemaVersion, ProgrammeOf(programme), playout.State, mute.State, health, drops.Read(), stored, shows);
+        return new StatusReply(StationTools.SchemaVersion, ProgrammeOf(programme), player.State, mute.State, health, drops.Read(), stored, shows);
     }
 
     /// <summary>The programme of the reply; null before the first programme.</summary>

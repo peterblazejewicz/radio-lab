@@ -37,7 +37,8 @@ public sealed class NewsroomWireTests
           {"id":"japanese_headlines","name":"Monitor","state":"waiting","started_at":null,"count":0},
           {"id":"translation","name":"Translator","state":"waiting","started_at":null,"count":0},
           {"id":"translation_check","name":"Language Supervisor","state":"waiting","started_at":null,"count":0},
-          {"id":"podcast_choice","name":"News Talks Editor","state":"waiting","started_at":null,"count":0}
+          {"id":"podcast_choice","name":"News Talks Editor","state":"waiting","started_at":null,"count":0},
+          {"id":"timetable","name":"Programme Planner","state":"waiting","started_at":null,"count":0}
         ]}}
         """;
 

@@ -44,7 +44,7 @@ public sealed class SinkAccessScanTests
     [InlineData("src/LabRadio.Director.Host/Startup/StartupChecks.cs", "IProcessRunner runner", true)]
     [InlineData("src/LabRadio.Director.Host/Playback/PwPlayPlayer.cs", "IProcessRunner runner", true)]
     [InlineData("src/LabRadio.Director.Host/Podcast/EnclosureDownload.cs", "IAudioPlayer player", true)]
-    [InlineData("src/LabRadio.Director.Host/Playout/PlayoutService.cs", "IAudioPlayer player", false)]
+    [InlineData("src/LabRadio.Director.Host/Playout/BlockPlayer.cs", "IAudioPlayer player", false)]
     [InlineData("src/LabRadio.Director.Host/Playout/PwPlayPlayer.cs", "IProcessRunner runner", false)]
     [InlineData("src/LabRadio.Director.Host/DirectorApp.cs", "IAudioPlayer, IProcessRunner", false)]
     [InlineData("src/LabRadio.Director.Host/Startup/TimedatectlTimeSyncProbe.cs", "IProcessRunner runner", false)]

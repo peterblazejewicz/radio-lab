@@ -3,7 +3,6 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 
@@ -76,7 +75,6 @@ public sealed class MutePlayoutRulesTests
 
     private static async Task MuteBeforeAirAsync(PlayoutRig rig)
     {
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.WaitingToAir);
         MuteChange change = await rig.Mute.MuteAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         Assert.Equal("muted", change.Outcome);
     }

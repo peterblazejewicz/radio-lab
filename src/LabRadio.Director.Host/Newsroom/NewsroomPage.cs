@@ -24,6 +24,7 @@ internal static class NewsroomPage
         (RecordJson.NameOf(LimitMark.Period), "The limit is a rule of a newsroom of the 1940s. Its source follows, with the printed page."),
         (RecordJson.NameOf(LimitMark.Project), "The limit is a decision of this project."),
         ("S", "Singleton, London Calling the World (1943)."),
+        ("HB42", "BBC Handbook 1942."),
         ("YB45", "BBC Year Book 1945."),
         (RecordJson.NameOf(PersonaKind.Llm), "A language model does the work."),
         (RecordJson.NameOf(PersonaKind.Tool), "A tool with a model of its own does the work, not a language model."),

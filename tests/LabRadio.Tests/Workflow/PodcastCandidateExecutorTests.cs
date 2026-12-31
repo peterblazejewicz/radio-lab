@@ -1,10 +1,14 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using LabRadio.Contracts;
+using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
@@ -23,10 +27,14 @@ namespace LabRadio.Tests.Workflow;
 /// Tests for the podcast candidate executor: the ready path with a download from the fake enclosure server, the reuse of a stored
 /// file, the retention sweep and the aired check at the start, the triggers, and one result on every failure; only a cancelled run
 /// token ends it without a result. Over several shows: the walk over the episodes after a failed, refused or too long download, the
-/// two downloads of one preparation, the reason of an omitted podcast, and the log lines of the choice.
+/// two downloads of one preparation, the reason of an omitted podcast, and the log lines of the choice. For a block with time for several
+/// episodes: when the step ends, what it claims and frees, a restart, two preparations at once, and the repeat of an earlier block.
 /// </summary>
 public sealed class PodcastCandidateExecutorTests
 {
+    /// <summary>The size limit of an episode on the day with three blocks.</summary>
+    private const int MaxEpisodeBytes = 1048576;
+
     private const string PodcastExecutorId = "podcast";
     private const string EnclosurePath = "/episodes/1.mp3";
     private const string ResultLinePrefix = "Podcast segment ";
@@ -36,6 +44,9 @@ public sealed class PodcastCandidateExecutorTests
     private const string DatedFeedId = "radio-podcast-en";
     private const string EpisodeIdPrefix = "https://podcast.example/episodes/";
     private const string TooLongText = "too_long";
+    private const string FirstId = "2026-12-15T0600";
+    private const string SecondId = "2026-12-15T1000";
+    private const string RepeatId = "2026-12-15T1400";
 
     private static readonly DateTimeOffset s_requestedAt = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
     private static readonly TimeSpan s_poll = TimeSpan.FromMilliseconds(10);
@@ -47,8 +58,14 @@ public sealed class PodcastCandidateExecutorTests
     private static readonly FeedDefinition s_showB = Lasting("show-b");
     private static readonly FeedDefinition s_showC = Lasting("show-c");
 
-    /// <summary>A window of 10 min: with the fit allowance of 180 s it holds an episode of at most 420 s.</summary>
-    private static readonly PrepareProgramme s_shortWindow = ProgrammeRig.Window() with { HardOutAt = new DateTimeOffset(2026, 12, 15, 7, 10, 0, TimeSpan.Zero) };
+    /// <summary>The end of a block of 10 min: with the fit allowance of 180 s it holds an episode of at most 420 s.</summary>
+    private static readonly DateTimeOffset s_shortEnd = new(2026, 12, 15, 7, 10, 0, TimeSpan.Zero);
+
+    /// <summary>The end of a block of 30 min: with the fit allowance of 180 s it has 1620 s for episodes.</summary>
+    private static readonly DateTimeOffset s_halfHourEnd = new(2026, 12, 15, 7, 30, 0, TimeSpan.Zero);
+
+    /// <summary>A time at which the first block of the day is on air and the second one is prepared.</summary>
+    private static readonly DateTimeOffset s_beforeSecondBlock = new(2026, 12, 15, 9, 45, 0, TimeSpan.Zero);
 
     /// <summary>
     /// Ready path: a store with one fresh, unrequested episode gives one ready podcast result with one <c>episode</c> entry: the SHA-256
@@ -558,9 +575,9 @@ public sealed class PodcastCandidateExecutorTests
     }
 
     /// <summary>
-    /// Three lasting shows and a dated one, the lasting ones with hand-written feeds of old episodes, over seven programme days: the
-    /// lasting shows take turns, each with a new episode, and the dated show, which has a fresh episode, never plays; each entry names
-    /// its show and has the credit line of it.
+    /// Three lasting shows and a dated one, the lasting ones with hand-written feeds of old episodes, over seven programme days with time
+    /// for one episode each: the lasting shows take turns, each with a new episode, and the dated show, which has a fresh episode, never
+    /// plays; each entry names its show and has the credit line of it.
     /// </summary>
     [Fact]
     public async Task HandleAsync_ThreeShowsOverSevenDays_TakeTurnsAsync()
@@ -579,11 +596,12 @@ public sealed class PodcastCandidateExecutorTests
         // Act
         for (int day = 0; day < 7; day++)
         {
-            PrepareProgramme first = ProgrammeRig.Window(programmeId: "2026-12-" + (15 + day));
-            PrepareProgramme window = first with { StartAt = first.StartAt.AddDays(day), HardOutAt = first.HardOutAt.AddDays(day) };
+            PrepareProgramme first = rig.ShowsWindow(programmeId: "2026-12-" + (15 + day));
+            PrepareProgramme window = first with { Block = first.Block with { PlannedStart = first.StartAt.AddDays(day), End = first.StartAt.AddDays(day).AddMinutes(4) } };
             SegmentEntry entry = Assert.Single((await rig.CandidateAsync(window)).Entries);
             played.Add((entry.FeedId, entry.Credit, Assert.Single(entry.RefIds)));
             await EpisodeStoreSeed.AsRunShowAsync(rig.Host.StateRoot, window.ProgrammeId, window.StartAt, entry.FeedId, entry.RefIds[0]);
+            await rig.Services.GetRequiredService<Reservations>().ReleaseAsync(window.ProgrammeId);
         }
 
         // Assert
@@ -617,7 +635,7 @@ public sealed class PodcastCandidateExecutorTests
         await EpisodeStoreSeed.AsRunAsync(rig.Host.StateRoot, "2026-12-14", ProgrammeRig.Now.AddDays(-1), EpisodeStoreSeed.EpisodeId(1));
 
         // Act
-        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+        SegmentResult result = await rig.CandidateAsync(ProgrammeRig.Window(shows: [s_showA.Id, DatedFeedId]));
 
         // Assert
         Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.NoEpisode), (result.Status, result.Reason));
@@ -639,7 +657,7 @@ public sealed class PodcastCandidateExecutorTests
         rig.Meter.Script(PartName(tooLong.EnclosureUrl), 421);
 
         // Act
-        SegmentResult result = await rig.CandidateAsync(s_shortWindow);
+        SegmentResult result = await rig.CandidateAsync(rig.ShowsWindow(hardOutAt: s_shortEnd));
 
         // Assert
         AssertPlays(result, s_showA, 1);
@@ -787,7 +805,7 @@ public sealed class PodcastCandidateExecutorTests
         // Act
         SegmentResult second = await RunAsync(rig, s_newsOmitted);
         List<string> afterSecond = EnclosurePaths(rig);
-        SegmentResult development = await rig.CandidateAsync(ProgrammeRig.Window(programmeId: "2026-12-15.1"));
+        SegmentResult development = await rig.CandidateAsync(rig.ShowsWindow(programmeId: "2026-12-15.1"));
 
         // Assert
         Assert.Equal((SegmentReason?)SegmentReason.DownloadFailed, first.Reason);
@@ -797,28 +815,35 @@ public sealed class PodcastCandidateExecutorTests
     }
 
     /// <summary>
-    /// The downloads of a scheduled programme count from its start less the preparation lead of 15 min: two requests at that instant leave
-    /// none, two requests one second before it leave both.
+    /// The downloads of an earlier start of the preparation count from the choice file, whatever the records say: with none of them there
+    /// this start makes two, with one it makes one, and with two it makes none.
     /// </summary>
-    /// <param name="secondsBefore">The seconds of the earlier requests before that instant.</param>
+    /// <param name="earlier">The downloads in the choice file.</param>
     /// <param name="requests">The expected enclosure requests of this run.</param>
     [Theory]
-    [InlineData(0, 0)]
+    [InlineData(0, 2)]
     [InlineData(1, 1)]
-    public async Task HandleAsync_EarlierRequests_CountFromThePreparationStartAsync(int secondsBefore, int requests)
+    [InlineData(2, 0)]
+    public async Task HandleAsync_DownloadsOfAnEarlierStart_CountFromTheChoiceFileAsync(int earlier, int requests)
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync(s_showA, s_showB);
-        DateTimeOffset requestedAt = new DateTimeOffset(2026, 12, 15, 6, 45, 0, TimeSpan.Zero).AddSeconds(-secondsBefore);
-        await SeedAsync(rig, s_showA, rig.Episode(1, show: s_showA) with { RequestedAt = requestedAt });
-        await SeedAsync(rig, s_showB, rig.Episode(2, show: s_showB) with { RequestedAt = requestedAt }, rig.Episode(3, show: s_showB));
+        await SeedAsync(rig, s_showA, rig.Episode(1, show: s_showA) with { RequestedAt = s_requestedAt }, rig.Episode(2, show: s_showA) with { RequestedAt = s_requestedAt });
+        await SeedAsync(rig, s_showB, rig.Episode(3, show: s_showB), rig.Episode(4, show: s_showB), rig.Episode(5, show: s_showB));
+        PrepareProgramme window = rig.ShowsWindow();
+        await rig.Services.GetRequiredService<Reservations>().ChooseAsync(
+            window.Block,
+            (_, own) => Task.FromResult((own with { Downloads = earlier }, true)),
+            TestContext.Current.CancellationToken);
 
         // Act
-        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+        SegmentResult result = await rig.CandidateAsync(window);
 
         // Assert
         Assert.Equal(requests == 0 ? SegmentReason.NoEpisode : null, result.Reason);
+        Assert.Equal(requests, result.Entries.Count);
         Assert.Equal(requests, EnclosurePaths(rig).Count);
+        Assert.Equal(2, (await ChoicesAsync(rig, window.ProgrammeId)).Downloads);
     }
 
     /// <summary>
@@ -858,11 +883,11 @@ public sealed class PodcastCandidateExecutorTests
         await SeedAsync(rig, s_showA, tooLong, Older(rig.Episode(2, show: s_showA)));
         rig.Enclosures.Script("/episodes/3.mp3", ClipAnswer.Bytes(GeneratedMp3.Build(25, "too-long")));
         rig.Meter.Script(PartName(tooLong.EnclosureUrl), 421);
-        SegmentResult first = await rig.CandidateAsync(s_shortWindow);
+        SegmentResult first = await rig.CandidateAsync(rig.ShowsWindow(hardOutAt: s_shortEnd));
         int before = rig.Enclosures.Requests.Count;
 
         // Act
-        SegmentResult second = await rig.CandidateAsync(s_shortWindow);
+        SegmentResult second = await rig.CandidateAsync(rig.ShowsWindow(hardOutAt: s_shortEnd));
 
         // Assert
         AssertPlays(first, s_showA, 2);
@@ -996,7 +1021,7 @@ public sealed class PodcastCandidateExecutorTests
         }
 
         // Act
-        SegmentResult result = await rig.CandidateAsync(s_shortWindow);
+        SegmentResult result = await rig.CandidateAsync(rig.ShowsWindow(hardOutAt: s_shortEnd));
 
         // Assert
         Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)reason), (result.Status, result.Reason));
@@ -1049,7 +1074,8 @@ public sealed class PodcastCandidateExecutorTests
 
     /// <summary>
     /// A feed read that drops the episode from the store while its download waits for the crawl delay of the host: the episode gets no
-    /// request and is no download, so the shows after it still have two, one that fails and one that plays.
+    /// request and is no download, so the shows after it still have two, one that fails and one that plays. The episode that the read
+    /// brings is too long.
     /// </summary>
     [Fact]
     public async Task HandleAsync_EpisodeDroppedBeforeTheRequest_IsNoDownloadAsync()
@@ -1065,7 +1091,7 @@ public sealed class PodcastCandidateExecutorTests
         // Act
         Task<SegmentResult> run = RunAsync(rig, s_newsOmitted);
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
-        await MergeAsync(rig, s_showA, rig.Episode(4, show: s_showA) with { PublishedAt = ProgrammeRig.Now.AddMinutes(-1) });
+        await MergeAsync(rig, s_showA, rig.Episode(4, feedSeconds: 60 * 60 * 24, show: s_showA) with { PublishedAt = ProgrammeRig.Now.AddMinutes(-1) });
         rig.Time.Advance(TimeSpan.FromSeconds(8));
         SegmentResult result = await run.ConfigureAwait(true);
 
@@ -1110,7 +1136,7 @@ public sealed class PodcastCandidateExecutorTests
         rig.Enclosures.Script("/episodes/1.mp3", ClipAnswer.Status(404));
 
         // Act
-        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+        SegmentResult result = await rig.CandidateAsync(ProgrammeRig.Window(shows: [s_showA.Id, s_showB.Id, s_showC.Id, DatedFeedId]));
 
         // Assert
         AssertPlays(result, s_showC, 3);
@@ -1122,8 +1148,8 @@ public sealed class PodcastCandidateExecutorTests
     }
 
     /// <summary>
-    /// With no new episode the stored one that aired longest ago, of all lasting shows, plays with no request; its entry says that it is a
-    /// replay, and so does the log.
+    /// With no new episode the stored one that aired longest ago, of all lasting shows, plays first and the other one after it, with no
+    /// request; their entries say that they are replays, and so does the log.
     /// </summary>
     [Fact]
     public async Task HandleAsync_NoNewEpisode_ReplaysTheOneThatAiredLongestAgoAsync()
@@ -1139,18 +1165,24 @@ public sealed class PodcastCandidateExecutorTests
         SegmentResult result = await RunAsync(rig, s_newsOmitted);
 
         // Assert
-        AssertPlays(result, s_showB, 2);
-        Assert.True(result.Entries[0].Replay);
+        Assert.Equal((SegmentStatus.Ready, null), (result.Status, result.Reason));
+        Assert.Equal(["show-b/2", "show-a/1"], Names(result));
+        Assert.All(result.Entries, e => Assert.True(e.Replay));
         Assert.Empty(rig.Enclosures.Requests);
-        Assert.Equal(["Episode to air: feed show-b, episode https://podcast.example/episodes/2, replay, stored."], Lines(rig, ToAirPrefix));
+        Assert.Equal(
+            [
+                "Episode to air: feed show-b, episode https://podcast.example/episodes/2, replay, stored.",
+                "Episode to air: feed show-a, episode https://podcast.example/episodes/1, replay, stored.",
+            ],
+            Lines(rig, ToAirPrefix));
     }
 
     /// <summary>
-    /// After two failed downloads a replay plays before a dated episode that is not stored. The log names each show whose episode did not
-    /// play, the dated one included, and not the show of the replay, whose newer episode was one of the two.
+    /// After two failed downloads a replay plays. The log names the show whose episode did not play, and not the show of the replay, whose
+    /// newer episode was one of the two. The dated show has a new episode, but it is no show of the block, so nobody asks for it.
     /// </summary>
     [Fact]
-    public async Task HandleAsync_TwoFailedDownloads_ReplaysBeforeADatedEpisodeThatIsNotStoredAsync()
+    public async Task HandleAsync_TwoFailedDownloads_ReplaysAndLeavesOutTheDatedShowAsync()
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync(s_showA, s_showB);
@@ -1166,7 +1198,7 @@ public sealed class PodcastCandidateExecutorTests
         AssertPlays(result, s_showA, 3);
         Assert.True(result.Entries[0].Replay);
         Assert.Equal(["/episodes/2.mp3", "/episodes/1.mp3"], EnclosurePaths(rig));
-        Assert.Equal(["Show passed over: feed show-b, no_episode.", "Show passed over: feed radio-podcast-en, no_episode."], Lines(rig, PassedOverPrefix));
+        Assert.Equal(["Show passed over: feed show-b, no_episode."], Lines(rig, PassedOverPrefix));
     }
 
     /// <summary>A lasting show that no run has played is passed over, and the log says so, although another show plays.</summary>
@@ -1187,6 +1219,584 @@ public sealed class PodcastCandidateExecutorTests
         // Assert
         AssertPlays(result, s_showB, 2);
         Assert.Contains("Show passed over: feed show-a, not_played.", Lines(rig, PassedOverPrefix));
+    }
+
+    /// <summary>
+    /// A block takes episodes one after another until none fits, the shows in turn. Of the 1620 s of a block of 30 min two episodes of
+    /// 600 s take 1202 s with a gap of 0.5 s before and after each, and 4 s more when the link of the first show has a recording: a third
+    /// one that needs all of the rest is taken, and a longer one is not.
+    /// </summary>
+    /// <param name="hasLink">Whether the link of the first show has a recording.</param>
+    /// <param name="lastSeconds">The length of the third episode.</param>
+    /// <param name="isTaken">Whether the block takes it.</param>
+    [Theory]
+    [InlineData(false, 418, true)]
+    [InlineData(false, 418.5, false)]
+    [InlineData(true, 414, true)]
+    [InlineData(true, 414.5, false)]
+    public async Task HandleAsync_BlockWithTimeForSeveral_TakesEpisodesUntilNoneFitsAsync(bool hasLink, double lastSeconds, bool isTaken)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA, s_showB);
+        await SeedAsync(rig, s_showA, Stored(rig, 1, s_showA, 600), Older(Stored(rig, 3, s_showA, lastSeconds)));
+        await SeedAsync(rig, s_showB, Stored(rig, 2, s_showB, 600));
+        if (hasLink)
+        {
+            await RunningOrderExecutorTests.SeedPhraseAsync(rig, "And now, Title of show-a, from Publisher of show-a.", new string('a', 64), 4);
+        }
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(rig.ShowsWindow(hardOutAt: s_halfHourEnd));
+
+        // Assert
+        Assert.Equal((SegmentStatus.Ready, null), (result.Status, result.Reason));
+        Assert.Equal(isTaken ? ["show-a/1", "show-b/2", "show-a/3"] : ["show-a/1", "show-b/2"], Names(result));
+        Assert.Equal(result.Entries.Select(e => "Title of " + e.FeedId + ": Placeholder episode " + e.RefIds[0][EpisodeIdPrefix.Length..]), result.Entries.Select(e => e.DisplayText));
+        Assert.Equal(result.Entries.Select(e => "Credit line of " + e.FeedId), result.Entries.Select(e => e.Credit));
+        Assert.Empty(rig.Enclosures.Requests);
+    }
+
+    /// <summary>The logged fit of an episode counts the time of the episodes before it into the allowance.</summary>
+    [Fact]
+    public async Task HandleAsync_SecondEpisodeOfABlock_LogsTheFitAfterTheFirstAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA, s_showB);
+        await SeedAsync(rig, s_showA, Stored(rig, 1, s_showA, 600));
+        await SeedAsync(rig, s_showB, Stored(rig, 2, s_showB, 700));
+
+        // Act
+        await rig.CandidateAsync(rig.ShowsWindow(hardOutAt: s_halfHourEnd));
+
+        // Assert
+        Assert.Equal(
+            [
+                "Podcast fit: start 2026-12-15T07:00:00.0000000+00:00 + allowance 00:03:00 + 600 s (measured) against hard out 2026-12-15T07:30:00.0000000+00:00: fits.",
+                "Podcast fit: start 2026-12-15T07:00:00.0000000+00:00 + allowance 00:13:01 + 700 s (measured) against hard out 2026-12-15T07:30:00.0000000+00:00: fits.",
+            ],
+            Lines(rig, "Podcast fit: "));
+    }
+
+    /// <summary>
+    /// An episode that is too long is passed over with no request: the newest one is one second longer than the time of the whole block,
+    /// and the oldest one is one second longer than what the stored one leaves.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_EpisodeIsTooLongForWhatIsLeft_IsPassedOverWithNoRequestAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA);
+        await SeedAsync(
+            rig,
+            s_showA,
+            rig.Episode(3, feedSeconds: 1621, show: s_showA),
+            Older(Stored(rig, 2, s_showA, 600)),
+            Older(rig.Episode(1, feedSeconds: 1020, show: s_showA), days: 2));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(rig.ShowsWindow(hardOutAt: s_halfHourEnd));
+
+        // Assert
+        AssertPlays(result, s_showA, 2);
+        Assert.Empty(rig.Enclosures.Requests);
+    }
+
+    /// <summary>A block has time for four episodes that are not stored: it downloads two of them, the newest ones, and the step ends.</summary>
+    [Fact]
+    public async Task HandleAsync_NoEpisodeIsStored_DownloadsTwoAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA);
+        await SeedFourAsync(rig);
+
+        // Act
+        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+
+        // Assert
+        Assert.Equal(["show-a/4", "show-a/3"], Names(result));
+        Assert.Equal(2, result.Entries.Select(e => e.AudioKey).Distinct().Count());
+        Assert.Equal(["/episodes/4.mp3", "/episodes/3.mp3"], EnclosurePaths(rig));
+        (List<string> episodes, int downloads) = await ChoicesAsync(rig, "2026-12-15");
+        Assert.Equal(["show-a/4", "show-a/3"], episodes);
+        Assert.Equal(2, downloads);
+    }
+
+    /// <summary>
+    /// The choice file names an episode and counts its download when the request arrives, so a restart in the middle of the first download
+    /// makes one more, and one in the middle of the second makes none. A cancelled run keeps what it chose.
+    /// </summary>
+    /// <param name="killedIn">The download that the restart cuts, from 1.</param>
+    /// <param name="chosen">The episodes in the choice file at that moment.</param>
+    /// <param name="afterRestart">The episodes that the block has after the restart.</param>
+    [Theory]
+    [InlineData(1, new[] { "show-a/4" }, new[] { "show-a/3" })]
+    [InlineData(2, new[] { "show-a/4", "show-a/3" }, new[] { "show-a/4" })]
+    public async Task HandleAsync_RestartInADownload_MakesTwoDownloadsInAllAsync(int killedIn, string[] chosen, string[] afterRestart)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync(new DateTimeOffset(2026, 12, 15, 5, 45, 0, TimeSpan.Zero));
+        await SeedFourAsync(rig);
+        TaskCompletionSource never = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        string cutPath = killedIn == 1 ? "/episodes/4.mp3" : "/episodes/3.mp3";
+
+        // The answer of the host comes before the one of the path that the rig already has.
+        rig.Enclosures.Script("media.show-a.example" + cutPath, new ClipAnswer(Body: GeneratedMp3.Build(25), HoldBody: never.Task));
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        Task<SegmentResult> killed = Create(rig).HandleAsync(s_newsOmitted, new FakeWorkflowContext(BlockWindow(rig, FirstId)), stop.Token).AsTask();
+        await Eventually.HoldsAsync(() => rig.Enclosures.RequestsTo(cutPath).Count == 1);
+        (List<string> episodes, int downloads) = await ChoicesAsync(rig, FirstId);
+
+        // Act
+        using ProgrammeRig restarted = await rig.RestartOnCopyAsync();
+        SegmentResult result = await restarted.CandidateAsync(BlockWindow(restarted, FirstId));
+
+        // Assert
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => killed);
+        Assert.Equal(chosen, episodes);
+        Assert.Equal(killedIn, downloads);
+        Assert.Equal(afterRestart, Names(result));
+        Assert.Equal(["/episodes/4.mp3", "/episodes/3.mp3"], EnclosurePaths(rig));
+        Assert.Equal(chosen, (await ChoicesAsync(rig, FirstId)).Episodes);
+    }
+
+    /// <summary>
+    /// What an earlier start of the same preparation chose is free for the block itself, also in a block that has a repeat: a restart after
+    /// the choice takes the same episodes.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_EarlierStartHasChosen_TakesTheSameEpisodesAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync(new DateTimeOffset(2026, 12, 15, 5, 45, 0, TimeSpan.Zero));
+        await SeedAsync(rig, s_showA, Stored(rig, 1, s_showA, 600));
+        await SeedAsync(rig, s_showB, Stored(rig, 2, s_showB, 600));
+        PrepareProgramme window = BlockWindow(rig, FirstId);
+        SegmentResult first = await rig.CandidateAsync(window);
+
+        // Act
+        SegmentResult second = await rig.CandidateAsync(window);
+
+        // Assert
+        Assert.Equal(["show-a/1", "show-b/2"], Names(first));
+        Assert.Equal(["show-a/1", "show-b/2"], Names(second));
+    }
+
+    /// <summary>
+    /// An episode that the block cannot get is free again and, without a request, no download: robots.txt disallows the one of the first
+    /// show, so the choice file names that of the second one alone and counts nothing.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_EpisodeGetsNoRequest_IsFreeAndNoDownloadAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA, s_showB);
+        rig.Enclosures.Robots = "User-agent: *\nDisallow: /episodes/1.mp3\n";
+        await SeedAsync(rig, s_showA, rig.Episode(1, show: s_showA));
+        await SeedAsync(rig, s_showB, Stored(rig, 2, s_showB, 600));
+
+        // Act
+        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+
+        // Assert
+        AssertPlays(result, s_showB, 2);
+        (List<string> episodes, int downloads) = await ChoicesAsync(rig, "2026-12-15");
+        Assert.Equal(["show-b/2"], episodes);
+        Assert.Equal(0, downloads);
+    }
+
+    /// <summary>
+    /// What cuts the step after its first episode leaves that one ready: it airs, and the second one, which the block had chosen and did
+    /// not get, is free for the next block.
+    /// </summary>
+    /// <param name="isTimeLimit">Whether the time limit of the step ends; else there is an exception.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_CutAfterTheFirstEpisode_AirsItAndFreesTheSecondAsync(bool isTimeLimit)
+    {
+        // Arrange
+        ProgrammeRig? started = null;
+        bool isCut = false;
+        using ProgrammeRig rig = await StartDayAsync(
+            new DateTimeOffset(2026, 12, 15, 5, 45, 0, TimeSpan.Zero),
+            builder => builder.Services.AddSingleton<ILogger<PodcastCandidateExecutor>>(new LineLogger<PodcastCandidateExecutor>("Podcast episode tried: " + EpisodeIdPrefix + "2.", Cut)));
+        started = rig;
+        await SeedAsync(rig, s_showA, Stored(rig, 1, s_showA, 600));
+        await SeedAsync(rig, s_showB, rig.Episode(2, show: s_showB));
+
+        // Act
+        SegmentResult cut = await rig.CandidateAsync(BlockWindow(rig, FirstId));
+        SegmentResult next = await rig.CandidateAsync(BlockWindow(rig, SecondId));
+
+        // Assert
+        Assert.Equal((SegmentStatus.Ready, null), (cut.Status, cut.Reason));
+        Assert.Equal(["show-a/1"], Names(cut));
+        Assert.Equal(["show-a/1"], (await ChoicesAsync(rig, FirstId)).Episodes);
+        Assert.Equal(["show-b/2"], Names(next));
+
+        void Cut()
+        {
+            if (isCut)
+            {
+                return;
+            }
+
+            isCut = true;
+            if (!isTimeLimit)
+            {
+                throw new InvalidOperationException("after the first episode");
+            }
+
+            started!.Time.Advance(TimeSpan.FromMinutes(1));
+        }
+    }
+
+    /// <summary>A show whose only episode has a damaged file gave the block nothing, so the log names it; the show that plays is not named.</summary>
+    [Fact]
+    public async Task HandleAsync_OnlyEpisodeOfAShowIsDamaged_LogsTheShowAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(s_showA, s_showB);
+        EpisodeRecord damaged = Stored(rig, 1, s_showA, 600);
+        await SeedAsync(rig, s_showA, damaged);
+        await SeedAsync(rig, s_showB, Stored(rig, 2, s_showB, 600));
+        await File.WriteAllBytesAsync(new StateRootPaths(rig.Host.StateRoot).EpisodeFile(damaged.Sha256!), [1], TestContext.Current.CancellationToken);
+
+        // Act
+        SegmentResult result = await RunAsync(rig, s_newsOmitted);
+
+        // Assert
+        AssertPlays(result, s_showB, 2);
+        Assert.Equal(["Show passed over: feed show-a, no_episode."], Lines(rig, PassedOverPrefix));
+    }
+
+    /// <summary>An exception at a stored episode, the first one: the block has none, holds none and has counted no download.</summary>
+    [Fact]
+    public async Task HandleAsync_CutAtAStoredEpisode_HoldsNothingAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync(configure: builder => builder.Services.AddSingleton<ILogger<PodcastCandidateExecutor>>(
+            new LineLogger<PodcastCandidateExecutor>("Podcast episode tried: ", () => throw new InvalidOperationException("at the first episode"))));
+        await SeedAsync(rig, s_showA, Stored(rig, 1, s_showA, 600));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(BlockWindow(rig, SecondId));
+
+        // Assert
+        Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.ExecutorFailed), (result.Status, result.Reason));
+        (List<string> episodes, int downloads) = await ChoicesAsync(rig, SecondId);
+        Assert.Empty(episodes);
+        Assert.Equal(0, downloads);
+    }
+
+    /// <summary>When the cut step cannot write its choice file either, what is ready airs all the same, and the log says so.</summary>
+    [Fact]
+    public async Task HandleAsync_CutStepCannotWriteItsChoices_AirsWhatIsReadyAsync()
+    {
+        // Arrange
+        ProgrammeRig? started = null;
+        using ProgrammeRig rig = await StartDayAsync(
+            new DateTimeOffset(2026, 12, 15, 5, 45, 0, TimeSpan.Zero),
+            builder => builder.Services.AddSingleton<ILogger<EnclosureDownload>>(new LineLogger<EnclosureDownload>("Episode downloaded from ", Cut)));
+        started = rig;
+        await SeedAsync(rig, s_showA, Stored(rig, 1, s_showA, 600));
+        await SeedAsync(rig, s_showB, rig.Episode(2, show: s_showB));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(BlockWindow(rig, FirstId));
+
+        // Assert
+        AssertPlays(result, s_showA, 1);
+        Assert.Single(Lines(rig, "Episodes of " + FirstId + " that are not ready stay chosen ("));
+
+        // A folder in the place of the file, so that no write can replace it.
+        void Cut()
+        {
+            string file = new StateRootPaths(started!.Host.StateRoot).Choices(FirstId);
+            File.Delete(file);
+            Directory.CreateDirectory(file);
+            throw new InvalidOperationException("after the download");
+        }
+    }
+
+    /// <summary>
+    /// While a block is on air, the next one does not take its episode, and that episode counts as an airing now: the other show has the
+    /// turn.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_BlockOnAirHoldsAnEpisode_TheOtherShowHasTheTurnAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync(new DateTimeOffset(2026, 12, 15, 9, 45, 0, TimeSpan.Zero));
+        EpisodeRecord onAir = Stored(rig, 1, s_showA, 600);
+        await SeedAsync(rig, s_showA, onAir, Older(Stored(rig, 3, s_showA, 600)));
+        await SeedAsync(rig, s_showB, Stored(rig, 2, s_showB, 600));
+        await WriteFirstBlockAsync(rig, (s_showA, onAir, "on air"));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(BlockWindow(rig, SecondId));
+
+        // Assert
+        Assert.Equal(["show-b/2", "show-a/3"], Names(result));
+    }
+
+    /// <summary>
+    /// A second preparation chooses while the first one downloads or measures an episode: it does not wait, and the two share nothing.
+    /// </summary>
+    /// <param name="isMeasured">Whether the first one measures the downloaded file; else its download goes on.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_AnotherPreparationDownloads_ChoosesMeanwhileAsync(bool isMeasured)
+    {
+        // Arrange
+        TaskCompletionSource measuring = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ProgrammeRig rig = await StartDayAsync(s_beforeSecondBlock, HoldFirstMeasuring(measuring, isMeasured ? release.Task : Task.CompletedTask));
+        await SeedAsync(rig, s_showA, rig.Episode(1, show: s_showA), Older(Stored(rig, 3, s_showA, 600)));
+        await SeedAsync(rig, s_showB, Stored(rig, 2, s_showB, 600));
+        rig.Enclosures.Script(EnclosurePath, new ClipAnswer(Body: GeneratedMp3.Build(30), HoldBody: isMeasured ? Task.CompletedTask : release.Task));
+        Task<SegmentResult> first = rig.CandidateAsync(BlockWindow(rig, FirstId));
+        await (isMeasured ? measuring.Task.WaitAsync(TestContext.Current.CancellationToken) : rig.Enclosures.WaitForRequestsAsync(2)).ConfigureAwait(true);
+
+        // Act
+        SegmentResult second = await rig.CandidateAsync(BlockWindow(rig, SecondId));
+        bool isFirstDone = first.IsCompleted;
+        release.SetResult();
+
+        // Assert
+        Assert.False(isFirstDone);
+        Assert.Equal(["show-b/2", "show-a/3"], Names(second));
+        Assert.Equal(["show-a/1"], Names(await first.ConfigureAwait(true)));
+    }
+
+    /// <summary>
+    /// Two preparations download one after the other: the second one makes room and sends its request after the first one has stored its
+    /// file. The limit has room for two files, so the older aired file goes, and all files together stay within it.
+    /// </summary>
+    /// <param name="isMeasured">Whether the first one measures the downloaded file; else its download goes on.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_AnotherPreparationDownloads_SendsItsRequestAfterwardsAsync(bool isMeasured)
+    {
+        // Arrange
+        TaskCompletionSource measuring = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ProgrammeRig rig = await StartDayAsync(s_beforeSecondBlock, HoldFirstMeasuring(measuring, isMeasured ? release.Task : Task.CompletedTask));
+        await SeedAsync(rig, s_showA, rig.Episode(1, show: s_showA));
+        await SeedAsync(rig, s_showB, rig.Episode(2, show: s_showB));
+        await SeedAsync(rig, s_showC, rig.Episode(3, storedFrames: 1300, show: s_showC));
+        await AiredAsync(rig, s_showC, 3, daysAgo: 3);
+        rig.Enclosures.Script("/episodes/1.mp3", new ClipAnswer(Body: GeneratedMp3.RandomBytes(MaxEpisodeBytes), HoldBody: isMeasured ? Task.CompletedTask : release.Task));
+        byte[] otherBody = GeneratedMp3.RandomBytes(MaxEpisodeBytes);
+        otherBody[^1] ^= 1;
+        rig.Enclosures.Script("/episodes/2.mp3", ClipAnswer.Bytes(otherBody));
+        SemaphoreSlim turn = rig.Services.GetRequiredService<CallLocks>().Enclosures;
+        Task<SegmentResult> first = rig.CandidateAsync(BlockWindow(rig, FirstId));
+        await (isMeasured ? measuring.Task.WaitAsync(TestContext.Current.CancellationToken) : rig.Enclosures.WaitForRequestsAsync(2)).ConfigureAwait(true);
+        while (rig.Time.HasTimer(s_downloadLimit))
+        {
+            await rig.Time.WaitForTimerAsync(s_downloadLimit, TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        int freeTurns = turn.CurrentCount;
+        Task<SegmentResult> second = rig.CandidateAsync(BlockWindow(rig, SecondId));
+        await rig.Time.WaitForTimerAsync(s_downloadLimit, TestContext.Current.CancellationToken);
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        DateTimeOffset released = rig.Time.GetUtcNow();
+        release.SetResult();
+        SegmentResult[] results = await Task.WhenAll(first, second).ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal((0, 1), (freeTurns, turn.CurrentCount));
+        Assert.Equal(["show-a/1"], Names(results[0]));
+        Assert.Equal(["show-b/2"], Names(results[1]));
+        Assert.Equal(["/episodes/1.mp3", "/episodes/2.mp3"], EnclosurePaths(rig));
+        Assert.Equal(released, Assert.Single(rig.Enclosures.RequestsTo("/episodes/2.mp3")).Start);
+        Assert.Equal(1, rig.Enclosures.MaxInFlight);
+        Assert.Equal(2 * MaxEpisodeBytes, Directory.EnumerateFiles(new StateRootPaths(rig.Host.StateRoot).Episodes).Sum(f => new FileInfo(f).Length));
+    }
+
+    /// <summary>
+    /// A preparation that waits for the download of another one as long as a download may take sends no request any more and takes what is
+    /// stored, inside its own budget. The wait counts as no download, and the episode that it gave up is free for the other preparation.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_AnotherPreparationDownloadsTooLong_TakesAStoredEpisodeAsync()
+    {
+        // Arrange
+        TaskCompletionSource measuring = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ProgrammeRig rig = await StartDayAsync(s_beforeSecondBlock, HoldFirstMeasuring(measuring, release.Task));
+        await SeedAsync(rig, s_showA, rig.Episode(1, show: s_showA));
+        await SeedAsync(rig, s_showB, rig.Episode(2, show: s_showB), Older(rig.Episode(3, show: s_showB)), Older(Stored(rig, 4, s_showB, 600)));
+        Task<SegmentResult> first = rig.CandidateAsync(BlockWindow(rig, FirstId));
+        await measuring.Task.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        while (rig.Time.HasTimer(s_downloadLimit))
+        {
+            await rig.Time.WaitForTimerAsync(s_downloadLimit, TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        Task<SegmentResult> second = rig.CandidateAsync(BlockWindow(rig, SecondId));
+        await rig.Time.WaitForTimerAsync(s_downloadLimit, TestContext.Current.CancellationToken);
+        rig.Time.Advance(s_downloadLimit);
+        SegmentResult waited = await second.ConfigureAwait(true);
+        (List<string> chosen, int downloads) = await ChoicesAsync(rig, SecondId);
+        List<string> requests = EnclosurePaths(rig);
+        release.SetResult();
+
+        // Assert
+        Assert.Equal(["show-b/4"], Names(waited));
+        Assert.Equal(["show-b/4"], chosen);
+        Assert.Equal(0, downloads);
+        Assert.Equal(["/episodes/1.mp3"], requests);
+        Assert.Equal(["show-a/1", "show-b/2"], Names(await first.ConfigureAwait(true)));
+    }
+
+    /// <summary>
+    /// A repeat takes the episodes that the running order of the earlier block names, in that order and with no request, although the turn of
+    /// the shows gives another order and the shows have newer episodes. The fill of that block and an episode of a dated show stay out.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_Repeat_TakesTheEpisodesOfTheEarlierBlockInItsOrderAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync();
+        EpisodeRecord[] a = [Stored(rig, 1, s_showA, 600), Older(Stored(rig, 3, s_showA, 700)), rig.Episode(9, show: s_showA)];
+        EpisodeRecord[] b = [Stored(rig, 2, s_showB, 800), Older(Stored(rig, 8, s_showB, 600)), Older(Stored(rig, 7, s_showB, 600), days: 2)];
+        EpisodeRecord dated = rig.Episode(5, storedFrames: 25, tag: "dated");
+        await SeedAsync(rig, s_showA, a);
+        await SeedAsync(rig, s_showB, b);
+        await rig.SeedEpisodesAsync(dated);
+        await WriteFirstBlockAsync(rig, (DirectorTestHost.PodcastShow, dated, "played"), (s_showB, b[0], "played"), (s_showA, a[1], "played"), (s_showB, b[2], "fill"), (s_showA, a[0], "played"));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(BlockWindow(rig, RepeatId));
+
+        // Assert
+        Assert.Equal((SegmentStatus.Ready, null), (result.Status, result.Reason));
+        Assert.Equal(["show-b/2", "show-a/3", "show-a/1"], Names(result));
+        Assert.Equal([b[0].Sha256!, a[1].Sha256!, a[0].Sha256!], result.Entries.Select(e => e.AudioKey));
+        Assert.Equal([800, 700, 600], result.Entries.Select(e => e.Seconds));
+        Assert.All(result.Entries, e => Assert.True(e.Replay));
+        Assert.Empty(rig.Enclosures.Requests);
+    }
+
+    /// <summary>
+    /// A repeat has also an episode that was cut in the earlier block, by a crash or by a stop of the host, and one that was left out there
+    /// because of the end of the block. Such an episode is no replay, because it has not aired whole.
+    /// </summary>
+    /// <param name="end">What ended the episode.</param>
+    [Theory]
+    [InlineData("crash")]
+    [InlineData("stop")]
+    [InlineData("left out")]
+    public async Task HandleAsync_RepeatOfAnEpisodeThatWasCutOrLeftOut_HasItAsync(string end)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync();
+        EpisodeRecord cut = Stored(rig, 1, s_showA, 600);
+        EpisodeRecord played = Stored(rig, 2, s_showB, 600);
+        await SeedAsync(rig, s_showA, cut);
+        await SeedAsync(rig, s_showB, played);
+        await WriteFirstBlockAsync(rig, (s_showA, cut, end), (s_showB, played, "played"));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(BlockWindow(rig, RepeatId));
+
+        // Assert
+        Assert.Equal(["show-a/1", "show-b/2"], Names(result));
+        Assert.Equal([false, true], result.Entries.Select(e => e.Replay));
+    }
+
+    /// <summary>A repeat leaves out an episode that failed to play in the earlier block, and takes no other one in its place.</summary>
+    [Fact]
+    public async Task HandleAsync_RepeatOfAnEpisodeThatFailedToPlay_LeavesItOutAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync();
+        EpisodeRecord failed = Stored(rig, 1, s_showA, 600);
+        EpisodeRecord played = Stored(rig, 2, s_showB, 600);
+        await SeedAsync(rig, s_showA, failed, Older(Stored(rig, 3, s_showA, 600)));
+        await SeedAsync(rig, s_showB, played);
+        await WriteFirstBlockAsync(rig, (s_showA, failed, "failed"), (s_showB, played, "played"));
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(BlockWindow(rig, RepeatId));
+
+        // Assert
+        AssertPlays(result, s_showB, 2);
+    }
+
+    /// <summary>
+    /// The repeat of a block without a running order, and one of a block of which no episode can play, chooses from the shows of that block,
+    /// with a download, and from no other show. An episode that failed to play in that block does not come back this way.
+    /// </summary>
+    /// <param name="earlier">What is wrong with the earlier block or with its one episode.</param>
+    /// <param name="expected">The episodes of the repeat.</param>
+    [Theory]
+    [InlineData("no running order", new[] { "show-a/1", "show-b/2" })]
+    [InlineData("failed", new[] { "show-b/2" })]
+    [InlineData("file gone", new[] { "show-b/2" })]
+    [InlineData("file damaged", new[] { "show-b/2" })]
+    public async Task HandleAsync_RepeatWithNothingToRepeat_ChoosesFromTheShowsOfTheBlockAsync(string earlier, string[] expected)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync();
+        EpisodeRecord named = Stored(rig, 1, s_showA, 600);
+        await SeedAsync(rig, s_showA, named);
+        await SeedAsync(rig, s_showB, rig.Episode(2, show: s_showB));
+        await SeedAsync(rig, s_showC, Stored(rig, 3, s_showC, 600));
+        string file = new StateRootPaths(rig.Host.StateRoot).EpisodeFile(named.Sha256!);
+        switch (earlier)
+        {
+            case "no running order":
+                await rig.Services.GetRequiredService<AsRunLog>().RecordProgrammeSkipAsync(FirstId, s_requestedAt, AsRunReason.PreparationFailed, TestContext.Current.CancellationToken);
+                break;
+            case "failed":
+                await WriteFirstBlockAsync(rig, (s_showA, named, "failed"));
+                break;
+            case "file gone":
+                await WriteFirstBlockAsync(rig, (s_showA, named, "played"));
+                File.Delete(file);
+                break;
+            default:
+                await WriteFirstBlockAsync(rig, (s_showA, named, "played"));
+                await File.WriteAllBytesAsync(file, [1], TestContext.Current.CancellationToken);
+                break;
+        }
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(BlockWindow(rig, RepeatId));
+
+        // Assert
+        Assert.Equal(expected, Names(result));
+        Assert.Equal(["/episodes/2.mp3"], EnclosurePaths(rig));
+    }
+
+    /// <summary>
+    /// On a day on which the earlier block has no time, because the clocks change, its shows are not known: the repeat has no episode, and
+    /// nothing fails.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_EarlierBlockIsNotInTheDay_HasNoEpisodeAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartDayAsync();
+        await SeedAsync(rig, s_showA, Stored(rig, 1, s_showA, 600));
+        PrepareProgramme window = BlockWindow(rig, RepeatId);
+
+        // Act
+        SegmentResult result = await rig.CandidateAsync(window with { Block = window.Block with { Repeats = "2026-12-15T0230" } });
+
+        // Assert
+        Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.NoEpisode, 0), (result.Status, result.Reason, result.Entries.Count));
+        Assert.Empty(rig.Enclosures.Requests);
+        Assert.Equal(["Podcast segment Omitted (NoEpisode)."], ResultLines(rig));
     }
 
     private static FeedDefinition Lasting(string id) => DirectorTestHost.Show(id) with { Kind = ShowKind.Lasting, MaxItemAge = null };
@@ -1211,6 +1821,106 @@ public sealed class PodcastCandidateExecutorTests
             },
             meter: meter);
 
+    /// <summary>
+    /// Starts a rig whose day has three blocks: 06:00 and 10:00 with the first two shows, and 14:00, the repeat of the first one. The third
+    /// show is in the feed list only. An episode has at most 1 MiB, and the storage limit is that of two.
+    /// </summary>
+    private static Task<ProgrammeRig> StartDayAsync(DateTimeOffset? now = null, Action<WebApplicationBuilder>? configure = null) =>
+        ProgrammeRig.StartAsync(
+            values =>
+            {
+                DirectorTestHost.AddShow(values, 3, s_showA);
+                DirectorTestHost.AddShow(values, 4, s_showB);
+                DirectorTestHost.AddShow(values, 5, s_showC);
+                values[PodcastSettings.MaxEnclosureBytesKey] = MaxEpisodeBytes.ToString(CultureInfo.InvariantCulture);
+                values[ArchiveSettings.MaxBytesKey] = (2 * MaxEpisodeBytes).ToString(CultureInfo.InvariantCulture);
+                DirectorTestHost.AddRepeatDay(values, new TimeOnly(10, 0), [s_showA.Id, s_showB.Id], [s_showA.Id, s_showB.Id]);
+            },
+            configure,
+            now ?? new DateTimeOffset(2026, 12, 15, 13, 45, 0, TimeSpan.Zero));
+
+    /// <summary>Gives the host a meter that signals its first measuring and waits for a release.</summary>
+    private static Action<WebApplicationBuilder> HoldFirstMeasuring(TaskCompletionSource measuring, Task release) =>
+        builder =>
+        {
+            builder.Services.RemoveAll<IEpisodeMeter>();
+            builder.Services.AddSingleton<IEpisodeMeter>(new HeldMeter(measuring, release));
+        };
+
+    /// <summary>The start message of a block of the day.</summary>
+    private static PrepareProgramme BlockWindow(ProgrammeRig rig, string blockId) =>
+        new(rig.Services.GetRequiredService<Timetable>().BlocksOf(new DateOnly(2026, 12, 15)).Single(b => b.Id == blockId), SpeechReady: true);
+
+    /// <summary>Writes the running order of the first block of the day, with an ident and these episodes, and what the log has of each.</summary>
+    /// <param name="rig">The rig.</param>
+    /// <param name="episodes">The episodes, each with what happened to it.</param>
+    private static async Task WriteFirstBlockAsync(ProgrammeRig rig, params (FeedDefinition Show, EpisodeRecord Episode, string End)[] episodes)
+    {
+        RunningOrder order = new(
+            FirstId,
+            new DateTimeOffset(2026, 12, 15, 6, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero),
+            [
+                PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5),
+                .. episodes.Select((e, i) => PlayoutRig.Entry(i + 1, i + 1, EntryKind.Episode, 600, 0.5) with
+                {
+                    AudioKey = e.Episode.Sha256!,
+                    RefIds = [e.Episode.EpisodeId],
+                    FeedId = e.Show.Id,
+                    Fill = e.End == "fill",
+                }),
+            ]);
+        await new RunningOrderStore(new StateRootPaths(rig.Host.StateRoot)).WriteAsync(order, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        AsRunLog log = rig.Services.GetRequiredService<AsRunLog>();
+        foreach ((string end, int index) in episodes.Select((e, i) => (e.End, i + 1)))
+        {
+            if (end != "left out")
+            {
+                await log.RecordStartedAsync(order, order.Entries[index], TestContext.Current.CancellationToken).ConfigureAwait(false);
+            }
+
+            (AsRunOutcome Outcome, AsRunReason? Reason)? record = end switch
+            {
+                "on air" => null,
+                "crash" => (AsRunOutcome.Interrupted, null),
+                "stop" => (AsRunOutcome.Failed, AsRunReason.Shutdown),
+                "left out" => (AsRunOutcome.Skipped, AsRunReason.HardOut),
+                "failed" => (AsRunOutcome.Failed, AsRunReason.PlayerFailed),
+                _ => (AsRunOutcome.Played, null),
+            };
+            if (record is { } ended)
+            {
+                await log.RecordEntryAsync(order, order.Entries[index], ended.Outcome, ended.Reason, TestContext.Current.CancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>An episode of a show with a stored file of its own and a stated length.</summary>
+    private static EpisodeRecord Stored(ProgrammeRig rig, int number, FeedDefinition show, double seconds) =>
+        rig.Episode(number, storedFrames: 25, tag: "episode " + number, show: show) with { Seconds = seconds };
+
+    /// <summary>Gives the first show four episodes that were never requested, number 4 the newest, each with a body of its own.</summary>
+    private static async Task SeedFourAsync(ProgrammeRig rig)
+    {
+        await SeedAsync(rig, s_showA, [.. Enumerable.Range(1, 4).Select(n => Older(rig.Episode(n, show: s_showA), days: 4 - n))]).ConfigureAwait(false);
+        foreach (int number in Enumerable.Range(1, 4))
+        {
+            rig.Enclosures.Script("/episodes/" + number + ".mp3", ClipAnswer.Bytes(GeneratedMp3.Build(25, "body " + number)));
+        }
+    }
+
+    /// <summary>What the choice file of a block has: its episodes, each as its show and number, and the count of the downloads.</summary>
+    private static async Task<(List<string> Episodes, int Downloads)> ChoicesAsync(ProgrammeRig rig, string blockId)
+    {
+        using JsonDocument file = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(rig.Host.StateRoot, "checkpoints", blockId, "choices.json"), TestContext.Current.CancellationToken).ConfigureAwait(false));
+        return (
+            [.. file.RootElement.GetProperty("episodes").EnumerateArray().Select(e => e.GetProperty("feed_id").GetString() + "/" + e.GetProperty("episode_id").GetString()![EpisodeIdPrefix.Length..])],
+            file.RootElement.GetProperty("downloads").GetInt32());
+    }
+
+    /// <summary>The episodes of a result in the order of air, each as its show and number.</summary>
+    private static List<string> Names(SegmentResult result) => [.. result.Entries.Select(e => e.FeedId + "/" + Assert.Single(e.RefIds)[EpisodeIdPrefix.Length..])];
+
     private static Task SeedAsync(ProgrammeRig rig, FeedDefinition show, params EpisodeRecord[] episodes) =>
         EpisodeStoreSeed.WriteShowAsync(rig.Host.StateRoot, show.Id, episodes);
 
@@ -1218,7 +1928,7 @@ public sealed class PodcastCandidateExecutorTests
     private static Task AiredAsync(ProgrammeRig rig, FeedDefinition show, int number, int daysAgo)
     {
         DateTimeOffset at = ProgrammeRig.Now.AddDays(-daysAgo);
-        return EpisodeStoreSeed.AsRunShowAsync(rig.Host.StateRoot, ProgrammeIds.Scheduled(at), at, show.Id, EpisodeStoreSeed.EpisodeId(number));
+        return EpisodeStoreSeed.AsRunShowAsync(rig.Host.StateRoot, ProgrammeIds.Day(DateOnly.FromDateTime(at.UtcDateTime)), at, show.Id, EpisodeStoreSeed.EpisodeId(number));
     }
 
     /// <summary>Gives the first two shows one episode each, whose download answers 404.</summary>
@@ -1266,7 +1976,7 @@ public sealed class PodcastCandidateExecutorTests
         ActivatorUtilities.CreateInstance<PodcastCandidateExecutor>(rig.Services, PodcastExecutorId, rig.Services.GetRequiredService<EnclosureDownload>());
 
     private static Task<SegmentResult> RunAsync(ProgrammeRig rig, SegmentResult trigger) =>
-        Create(rig).HandleAsync(trigger, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken).AsTask();
+        Create(rig).HandleAsync(trigger, new FakeWorkflowContext(rig.ShowsWindow()), TestContext.Current.CancellationToken).AsTask();
 
     private static List<string> ResultLines(ProgrammeRig rig) => Lines(rig, ResultLinePrefix);
 
@@ -1291,7 +2001,7 @@ public sealed class PodcastCandidateExecutorTests
 
         public async Task<EpisodeMeasurement?> MeasureAsync(string path, CancellationToken cancellationToken)
         {
-            measuring.SetResult();
+            measuring.TrySetResult();
             await release.ConfigureAwait(false);
             return FakeEpisodeMeter.DefaultMeasurement;
         }

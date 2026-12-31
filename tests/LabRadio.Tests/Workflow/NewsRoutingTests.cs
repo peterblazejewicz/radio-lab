@@ -251,7 +251,7 @@ public sealed class NewsRoutingTests
     public async Task PrepareScheduledAsync_KilledInTheLoader_GivesEachConsumerOneFallbackResultAsync()
     {
         // Arrange
-        using ProgrammeRig first = await StartAsync();
+        using ProgrammeRig first = await StartAsync(adjust: DirectorTestHost.AddDayBlock);
         await SeedPairAndEpisodeAsync(first);
         await StateSeed.BulletinAsync(first.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
         using TimerHold kill = await first.KillAtAsync(s_loaderBudget);
@@ -264,7 +264,7 @@ public sealed class NewsRoutingTests
         second.AssertResumed(step: 1);
         Assert.Equal([LoaderId, "pairs", "podcast", "running-order", "running-order", "running-order"], executors.Order(StringComparer.Ordinal));
         Assert.DoesNotContain(second.Host.Logs.Messages, m => m.StartsWith("A second ", StringComparison.Ordinal));
-        await AssertDayAsync(second, FallbackOrder, FallbackSummary);
+        await AssertDayAsync(second, OfTheBlock(FallbackOrder), OfTheBlock(FallbackSummary), id: "2026-12-15T0700");
     }
 
     /// <summary>The run is cancelled while the loader works, also when its budget has ended too: no result and no result line.</summary>
@@ -329,9 +329,15 @@ public sealed class NewsRoutingTests
 
     /// <summary>Starts a rig with the loader budget of these tests.</summary>
     /// <param name="logger">The logger of the last-good-bulletin store; null for that of the host.</param>
-    private static Task<ProgrammeRig> StartAsync(StoreLogger? logger = null) =>
+    /// <param name="adjust">Adjusts the configuration values.</param>
+    private static Task<ProgrammeRig> StartAsync(StoreLogger? logger = null, Action<IDictionary<string, string?>>? adjust = null) =>
         ProgrammeRig.StartAsync(
-            values => values[ProgrammeSettings.LastGoodBudgetKey] = s_loaderBudget.ToString(),
+            values =>
+            {
+                values[ProgrammeSettings.LastGoodBudgetKey] = s_loaderBudget.ToString();
+                DirectorTestHost.MakePodcastShowLasting(values);
+                adjust?.Invoke(values);
+            },
             builder =>
             {
                 if (logger is not null)
@@ -371,12 +377,19 @@ public sealed class NewsRoutingTests
             || m.StartsWith(ResultLinePrefix, StringComparison.Ordinal));
 
     /// <summary>Asserts the text of the running-order file and of the segment-summary file; an expected text has line ends for reading only.</summary>
-    private static async Task AssertDayAsync(ProgrammeRig rig, string order, string summary)
+    private static async Task AssertDayAsync(ProgrammeRig rig, string order, string summary, string id = "2026-12-15")
     {
-        string segments = Path.Combine(rig.Host.StateRoot, "programmes", "2026-12-15.segments.json");
+        string segments = Path.Combine(rig.Host.StateRoot, "programmes", $"{id}.segments.json");
         Assert.Equal(order.ReplaceLineEndings(string.Empty), await rig.OrderTextAsync().ConfigureAwait(false));
         Assert.Equal(summary.ReplaceLineEndings(string.Empty), await File.ReadAllTextAsync(segments, TestContext.Current.CancellationToken).ConfigureAwait(false));
     }
+
+    /// <summary>The expected file of the day with the id of its block.</summary>
+    private static string OfTheBlock(string file) => file.Replace("""
+        "programme_id":"2026-12-15"
+        """, """
+        "programme_id":"2026-12-15T0700"
+        """, StringComparison.Ordinal);
 
     /// <summary>A logger of the last-good-bulletin store: it runs an action at each warning and drops every line.</summary>
     private sealed class StoreLogger : ILogger<LastGoodBulletinStore>

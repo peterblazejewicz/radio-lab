@@ -225,7 +225,7 @@ public sealed class StatusContractTests
     public async Task Status_NoEpisodesFolder_GivesAnEmptyArchiveAsync()
     {
         // Arrange
-        using DirectorTestHost host = await StationRig.StartAsync(new FakeTimeProvider(s_now));
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(StationRig.SpeechPlaceholder, new FakeAudioPlayer(), new FakeTimeProvider(s_now));
         using McpTestClient client = await McpTestClient.ConnectAsync(host);
 
         // Act
@@ -364,8 +364,10 @@ public sealed class StatusContractTests
             },
             adjust: values =>
             {
+                DirectorTestHost.AddShow(values, 2, DirectorTestHost.PodcastShow);
                 DirectorTestHost.AddShow(values, 3, s_showA);
                 DirectorTestHost.AddShow(values, 4, s_showB);
+                values[TimetableSettings.ShowKey(0, 0)] = s_showA.Id;
                 adjust?.Invoke(values);
             });
 

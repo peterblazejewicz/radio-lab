@@ -50,7 +50,7 @@ internal static class StateSeed
         StateRootPaths paths = new(stateRoot);
         string id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("stored:" + text)));
         await WavAsync(paths, id).ConfigureAwait(false);
-        await new PhraseIndex(paths, NullLogger<PhraseIndex>.Instance).UpdateAsync(text, id, 2.5, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await new PhraseIndex(paths, TestSettings.CreateSpeechFiles(stateRoot, TimeProvider.System), NullLogger<PhraseIndex>.Instance).UpdateAsync(text, id, 2.5, TestContext.Current.CancellationToken).ConfigureAwait(false);
         return id;
     }
 

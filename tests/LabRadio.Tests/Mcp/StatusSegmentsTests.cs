@@ -66,7 +66,7 @@ public sealed class StatusSegmentsTests
 
         // Assert
         JsonElement programme = reply.Structured!.Value.GetProperty("programme");
-        Assert.Equal("2026-12-15", programme.GetProperty("programme_id").GetString());
+        Assert.Equal("2026-12-15T0700", programme.GetProperty("programme_id").GetString());
         Assert.Equal(JsonValueKind.Null, programme.GetProperty("segments").ValueKind);
     }
 
@@ -78,19 +78,20 @@ public sealed class StatusSegmentsTests
     public async Task Status_EverySegmentOmitted_ShowsTheSkippedProgrammeWithEachOmittedSegmentAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.AddDayBlock);
         await rig.RunningOrderAsync(
             new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []),
             new SegmentResult(SegmentKind.Pairs, SegmentStatus.Omitted, SegmentReason.NoCandidates, []),
-            new SegmentResult(SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.NoEpisode, []));
-        await rig.Services.GetRequiredService<AsRunLog>().RecordProgrammeSkipAsync("2026-12-15", ProgrammeRig.Window().StartAt, AsRunReason.ContentOmitted, TestContext.Current.CancellationToken);
+            new SegmentResult(SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.NoEpisode, []),
+            new FakeWorkflowContext(ProgrammeRig.Window(programmeId: "2026-12-15T0700")));
+        await rig.Services.GetRequiredService<AsRunLog>().RecordProgrammeSkipAsync("2026-12-15T0700", ProgrammeRig.Window().StartAt, AsRunReason.ContentOmitted, TestContext.Current.CancellationToken);
         using McpTestClient client = await McpTestClient.ConnectAsync(rig.Host);
 
         // Act
         McpReply reply = await client.CallAsync("status");
 
         // Assert
-        Assert.False(File.Exists(new StateRootPaths(rig.Host.StateRoot).RunningOrder("2026-12-15")));
+        Assert.False(File.Exists(new StateRootPaths(rig.Host.StateRoot).RunningOrder("2026-12-15T0700")));
         JsonElement programme = reply.Structured!.Value.GetProperty("programme");
         Assert.Equal("skipped", programme.GetProperty("phase").GetString());
         Assert.Equal("content_omitted", programme.GetProperty("skip_reason").GetString());

@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
@@ -82,7 +83,18 @@ public sealed class RecordedSelectionTests : IDisposable
                 }
             },
             loggers.CreateLogger<SelectExecutor>());
-        PrepareProgramme message = new(recorded.ProgrammeId, recorded.Now.AddMinutes(15), recorded.Now.AddHours(12), SpeechReady: true);
+        PrepareProgramme message = new(
+            new Block(
+                recorded.ProgrammeId,
+                DateOnly.FromDateTime(recorded.Now.UtcDateTime),
+                recorded.Now.AddMinutes(15),
+                recorded.Now.AddHours(12),
+                News: true,
+                Pairs: true,
+                [],
+                Repeats: null,
+                Last: true),
+            SpeechReady: true);
 
         // Act
         SelectedItems selected = await select.HandleAsync(message, new FakeWorkflowContext(), TestContext.Current.CancellationToken);

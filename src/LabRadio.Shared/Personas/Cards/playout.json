@@ -2,7 +2,7 @@
   "id": "playout",
   "number": 10,
   "name": "Programme Engineer",
-  "responsibility": "Plays the programme at its time, entry by entry.",
+  "responsibility": "Plays each block at its time, entry by entry.",
   "kind": "mechanical",
   "hosts": [
     "director"
@@ -29,7 +29,7 @@
       "enforced": true
     },
     {
-      "text": "Starts no part that would run past the fixed end of the programme. The part is left out, not cut.",
+      "text": "Starts no part that would run past the fixed end of the block. The part is left out, not cut.",
       "mark": "project",
       "source": null,
       "enforced": true
@@ -41,7 +41,7 @@
       "enforced": true
     },
     {
-      "text": "In the same programme, does not play a story or an episode again after a crash cut it.",
+      "text": "In the same block, does not play a story or an episode again after a crash cut it.",
       "mark": "project",
       "source": null,
       "enforced": true

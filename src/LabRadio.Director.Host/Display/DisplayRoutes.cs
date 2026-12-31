@@ -49,7 +49,7 @@ internal static class DisplayRoutes
 
     /// <summary>
     /// Runs a mute change to its end, also when the caller leaves, and gives its outcome with the mute state after it: 500 when the sink
-    /// command failed, else 200. One log line per call, with the muted programme or else the one in progress in its scope.
+    /// command failed, else 200. One log line per call, with the id of the muted day or run, else of what a mute belongs to now, in its scope.
     /// </summary>
     private static async Task<IResult> ChangeMuteAsync(HttpContext context, MuteControl mute, string command, Func<CancellationToken, Task<MuteChange>> change, ILoggerFactory loggers)
     {
@@ -61,7 +61,7 @@ internal static class DisplayRoutes
         ILogger logger = loggers.CreateLogger(typeof(DisplayRoutes));
         try
         {
-            string? before = mute.State.ProgrammeId ?? mute.ProgrammeToMute?.ProgrammeId;
+            string? before = mute.State.ProgrammeId ?? mute.ProgrammeToMute;
             MuteChange result = await change(CancellationToken.None).ConfigureAwait(false);
             if (logger.IsEnabled(LogLevel.Information))
             {

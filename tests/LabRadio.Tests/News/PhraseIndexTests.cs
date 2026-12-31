@@ -8,6 +8,7 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.News;
 
@@ -37,7 +38,7 @@ public sealed class PhraseIndexTests : IDisposable
         this.WriteWav(TestClips.Build(1, StoredWav.SampleRate, 12_000));
         Directory.CreateDirectory(Path.GetDirectoryName(paths.PhraseIndex)!);
         await File.WriteAllTextAsync(paths.PhraseIndex, json, TestContext.Current.CancellationToken);
-        PhraseIndex index = new(paths, NullLogger<PhraseIndex>.Instance);
+        PhraseIndex index = new(paths, TestSettings.CreateSpeechFiles(this._stateRoot, TimeProvider.System), NullLogger<PhraseIndex>.Instance);
 
         // Act
         PhraseEntry? before = await index.LookupAsync(Text, TestContext.Current.CancellationToken);
@@ -56,10 +57,10 @@ public sealed class PhraseIndexTests : IDisposable
         // Arrange
         StateRootPaths paths = new(this._stateRoot);
         this.WriteWav(TestClips.Build(1, StoredWav.SampleRate, 12_000));
-        await new PhraseIndex(paths, NullLogger<PhraseIndex>.Instance).UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
+        await new PhraseIndex(paths, TestSettings.CreateSpeechFiles(this._stateRoot, TimeProvider.System), NullLogger<PhraseIndex>.Instance).UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
 
         // Act
-        PhraseEntry? entry = await new PhraseIndex(paths, NullLogger<PhraseIndex>.Instance).LookupAsync(Text, TestContext.Current.CancellationToken);
+        PhraseEntry? entry = await new PhraseIndex(paths, TestSettings.CreateSpeechFiles(this._stateRoot, TimeProvider.System), NullLogger<PhraseIndex>.Instance).LookupAsync(Text, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new PhraseEntry(Id, 3.5), entry);
@@ -74,7 +75,7 @@ public sealed class PhraseIndexTests : IDisposable
     public async Task LookupAsync_WavMissing_FindsNothingAsync()
     {
         // Arrange
-        PhraseIndex index = new(new StateRootPaths(this._stateRoot), NullLogger<PhraseIndex>.Instance);
+        PhraseIndex index = new(new StateRootPaths(this._stateRoot), TestSettings.CreateSpeechFiles(this._stateRoot, TimeProvider.System), NullLogger<PhraseIndex>.Instance);
         await index.UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
 
         // Act
@@ -89,7 +90,7 @@ public sealed class PhraseIndexTests : IDisposable
     public async Task LookupAsync_WavInvalid_FindsNothingAsync()
     {
         // Arrange
-        PhraseIndex index = new(new StateRootPaths(this._stateRoot), NullLogger<PhraseIndex>.Instance);
+        PhraseIndex index = new(new StateRootPaths(this._stateRoot), TestSettings.CreateSpeechFiles(this._stateRoot, TimeProvider.System), NullLogger<PhraseIndex>.Instance);
         byte[] wav = TestClips.Build(1, StoredWav.SampleRate, 12_000);
         this.WriteWav(wav[..^10]);
         await index.UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
@@ -106,7 +107,7 @@ public sealed class PhraseIndexTests : IDisposable
     public async Task UpdateAsync_SecondText_KeepsBothEntriesAsync()
     {
         // Arrange
-        PhraseIndex index = new(new StateRootPaths(this._stateRoot), NullLogger<PhraseIndex>.Instance);
+        PhraseIndex index = new(new StateRootPaths(this._stateRoot), TestSettings.CreateSpeechFiles(this._stateRoot, TimeProvider.System), NullLogger<PhraseIndex>.Instance);
         this.WriteWav(TestClips.Build(1, StoredWav.SampleRate, 12_000));
         await index.UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
 
@@ -135,7 +136,7 @@ public sealed class PhraseIndexTests : IDisposable
         Task? update = null;
         Task<PhraseEntry?>? lookup = null;
         PhraseIndex? index = null;
-        index = new PhraseIndex(paths, new LineLogger<PhraseIndex>(UnreadableLine, () =>
+        index = new PhraseIndex(paths, TestSettings.CreateSpeechFiles(this._stateRoot, TimeProvider.System), new LineLogger<PhraseIndex>(UnreadableLine, () =>
         {
             if (Interlocked.Increment(ref unreadable) == 1)
             {
@@ -173,7 +174,7 @@ public sealed class PhraseIndexTests : IDisposable
         Task? update = null;
         Task? lookup = null;
         PhraseIndex? index = null;
-        index = new PhraseIndex(paths, new LineLogger<PhraseIndex>(UnreadableLine, () =>
+        index = new PhraseIndex(paths, TestSettings.CreateSpeechFiles(this._stateRoot, TimeProvider.System), new LineLogger<PhraseIndex>(UnreadableLine, () =>
         {
             if (Interlocked.Increment(ref unreadable) == 1)
             {
@@ -206,6 +207,51 @@ public sealed class PhraseIndexTests : IDisposable
         Assert.IsType<IOException>(failedLookup);
         using JsonDocument file = JsonDocument.Parse(await File.ReadAllTextAsync(paths.PhraseIndex, TestContext.Current.CancellationToken));
         Assert.Equal(["first", "last"], file.RootElement.GetProperty("phrases").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>A lookup that finds the text is a use of its file, so it sets the write time; an update is none.</summary>
+    [Fact]
+    public async Task LookupAsync_Hit_SetsWriteTimeOfTheFileAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        this.WriteWav(TestClips.Build(1, StoredWav.SampleRate, 12_000));
+        DateTime before = new(2026, 11, 15, 22, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(paths.AudioFile(Id), before);
+        FakeTimeProvider time = new(new DateTimeOffset(2026, 12, 15, 22, 0, 0, TimeSpan.Zero));
+        PhraseIndex index = new(paths, TestSettings.CreateSpeechFiles(this._stateRoot, time), NullLogger<PhraseIndex>.Instance);
+
+        // Act
+        await index.UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
+        DateTime afterUpdate = File.GetLastWriteTimeUtc(paths.AudioFile(Id));
+        await index.LookupAsync(Text, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(before, afterUpdate);
+        Assert.Equal(new DateTime(2026, 12, 15, 22, 0, 0, DateTimeKind.Utc), File.GetLastWriteTimeUtc(paths.AudioFile(Id)));
+    }
+
+    /// <summary>The read of the audio ids waits for an update that is on its way, so it does not see the damaged index that the update replaces.</summary>
+    [Fact]
+    public async Task AudioIdsOfAsync_DuringAnUpdate_WaitsForItAsync()
+    {
+        // Arrange
+        StateRootPaths paths = new(this._stateRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.PhraseIndex)!);
+        await File.WriteAllTextAsync(paths.PhraseIndex, "{", TestContext.Current.CancellationToken);
+        Task<IReadOnlyList<string>>? read = null;
+        PhraseIndex? index = null;
+        index = new PhraseIndex(
+            paths,
+            TestSettings.CreateSpeechFiles(this._stateRoot, TimeProvider.System),
+            new LineLogger<PhraseIndex>(UnreadableLine, () => read = index!.AudioIdsOfAsync(["not in the index", Text], TestContext.Current.CancellationToken)));
+
+        // Act
+        await index.UpdateAsync(Text, Id, 3.5, TestContext.Current.CancellationToken);
+        IReadOnlyList<string> ids = await read!.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal([Id], ids);
     }
 
     private void WriteWav(byte[] bytes)

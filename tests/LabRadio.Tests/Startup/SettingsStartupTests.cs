@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Source;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Options;
@@ -10,7 +12,8 @@ namespace LabRadio.Tests.Startup;
 
 /// <summary>
 /// Start-up fails on each missing podcast, archive, programme, LAN page, read-only token and MCP setting, on a positive podcast gain, a
-/// broken budget sum, an interval on the podcast feed and an address of the translator that does not fit the feed list.
+/// broken budget sum, an interval on the podcast feed, an address of the translator that does not fit the feed list and a timetable that
+/// is missing or has a fault.
 /// </summary>
 public sealed class SettingsStartupTests : IDisposable
 {
@@ -25,6 +28,7 @@ public sealed class SettingsStartupTests : IDisposable
     private const string QuestionLifetimeKey = "LabRadio:Question:Lifetime";
     private const string QuestionSweepIntervalKey = "LabRadio:Question:SweepInterval";
     private const string TranslatorBaseUrlKey = "LabRadio:Translator:BaseUrl";
+    private const string TimetableKey = "LabRadio:Timetable";
     private const int ConfigExitCode = 78;
     private static readonly Uri s_speech = new("http://127.0.0.1:18081/");
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-settings-startup-").FullName;
@@ -329,6 +333,56 @@ public sealed class SettingsStartupTests : IDisposable
 
         // Assert
         Assert.Equal(new Uri("http://translator.example/"), settings.TranslatorBaseUrl);
+    }
+
+    /// <summary>
+    /// In the environment, a timetable that is set to an empty text starts the host, and one that is not set stops start-up with exit 78 and
+    /// one line that names the key.
+    /// </summary>
+    /// <param name="isSet">Whether the variable of the timetable is there, with an empty text.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Start_TimetableFromTheEnvironment_StartsWhenEmptyAndStopsWhenMissingAsync(bool isSet)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values.Remove(TimetableKey);
+        string prefix = $"TEST_{Guid.NewGuid():N}_";
+        Environment.SetEnvironmentVariable(prefix + "LabRadio__Timetable", isSet ? string.Empty : null);
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(
+            values,
+            builder => builder.Configuration.AddEnvironmentVariables(prefix));
+        Environment.SetEnvironmentVariable(prefix + "LabRadio__Timetable", null);
+
+        // Assert
+        Assert.Equal(isSet ? 0 : ConfigExitCode, exitCode);
+        Assert.Equal(isSet ? 0 : 1, errors.Count);
+        Assert.All(errors, line => Assert.Contains(TimetableKey, line, StringComparison.Ordinal));
+    }
+
+    /// <summary>A host with a timetable starts, and its blocks are those of the timetable.</summary>
+    [Fact]
+    public async Task Start_TimetableWithABlockAndItsRepeat_GivesTheBlocksOfADayAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v =>
+            {
+                DirectorTestHost.AddShow(v, 3, DirectorTestHost.Show("lasting-show") with { Kind = ShowKind.Lasting, MaxItemAge = null });
+                DirectorTestHost.AddBlock(v, 0, new TimetableEntry(new TimeOnly(6, 0), News: true, Pairs: true, ["lasting-show"], Repeats: null));
+                DirectorTestHost.AddBlock(v, 1, new TimetableEntry(new TimeOnly(14, 0), News: false, Pairs: true, [], Repeats: new TimeOnly(6, 0)));
+            }).ConfigureAwait(true);
+
+        // Act
+        IReadOnlyList<Block> blocks = host.Services.GetRequiredService<Timetable>().BlocksOf(new DateOnly(2026, 12, 15));
+
+        // Assert
+        Assert.Equal(["2026-12-15T0600", "2026-12-15T1400"], blocks.Select(b => b.Id));
     }
 
     private static void SetBudgets(IDictionary<string, string?> values, string pairsBudget, string preparationLead)

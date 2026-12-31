@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Storage;
@@ -14,7 +15,7 @@ namespace LabRadio.Tests.Support;
 /// <summary>
 /// A director host over a hand-written state root for the <c>status</c> and <c>history</c> tests: the state root is seeded before the
 /// host starts, so playout adopts a seeded running order at start-up. The programme of the phases is the standard running order of
-/// <see cref="PlayoutRig"/> (start 07:00 UTC, hard out one hour later); the slot of the test configuration is 07:00 to 22:00 UTC.
+/// <see cref="PlayoutRig"/> (start 07:00 UTC, hard out one hour later); the timetable has one block for each day, from 07:00 to 22:00 UTC.
 /// </summary>
 internal static class StationRig
 {
@@ -43,6 +44,7 @@ internal static class StationRig
     {
         string stateRoot = Directory.CreateTempSubdirectory("labradio-station-").FullName;
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(stateRoot, SpeechPlaceholder);
+        DirectorTestHost.AddDayBlock(values);
         adjust?.Invoke(values);
         if (seed is not null)
         {
@@ -54,8 +56,8 @@ internal static class StationRig
 
     /// <summary>
     /// Starts a host whose status shows the standard programme in one phase: <c>not_prepared</c> (06:00, an earlier day's record only),
-    /// <c>preparing</c> (the same, with the gate held for the programme's preparation), <c>waiting_to_air</c> (06:30, the running order
-    /// adopted and waiting for its start), <c>airing</c> (07:00, the ident on air), <c>ended</c> (07:30, every entry recorded) or
+    /// <c>preparing</c> (the same, with the preparation of the block reported as running), <c>waiting_to_air</c> (06:30, the running order
+    /// taken by playout, which waits for its start), <c>airing</c> (07:00, the ident on air), <c>ended</c> (07:30, every entry recorded) or
     /// <c>skipped</c> (08:30, a programme-level <c>hard_out</c> record).
     /// </summary>
     /// <param name="phase">The phase name.</param>
@@ -69,30 +71,26 @@ internal static class StationRig
         {
             case StatusPhase.NotPrepared:
             case StatusPhase.Preparing:
-                host = await StartAsync(new FakeTimeProvider(start - TimeSpan.FromHours(1)), root => RecordsAsync(root, EarlierDay())).ConfigureAwait(false);
-                if (wanted == StatusPhase.Preparing)
-                {
-                    ProgrammeGate gate = host.Services.GetRequiredService<ProgrammeGate>();
-                    await Eventually.HoldsAsync(gate.TryTake).ConfigureAwait(false);
-                    gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Preparing);
-                }
-
-                return host;
+                return await StartAsync(
+                    new FakeTimeProvider(start - TimeSpan.FromHours(1)),
+                    root => RecordsAsync(root, EarlierDay()),
+                    configure: b => b.Services.AddSingleton<Func<string, bool>>(id => wanted == StatusPhase.Preparing && id == PlayoutRig.ProgrammeId)).ConfigureAwait(false);
             case StatusPhase.WaitingToAir:
                 host = await StartAsync(new FakeTimeProvider(start - TimeSpan.FromMinutes(30)), root => StateSeed.RunningOrderAsync(root, Order)).ConfigureAwait(false);
-                await Eventually.HoldsAsync(() => host.Services.GetRequiredService<ProgrammeGate>().Current?.Phase == ProgrammePhase.WaitingToAir).ConfigureAwait(false);
+                await Eventually.HoldsAsync(() => host.Services.GetRequiredService<BlockPlayer>().Current is { HasStarted: false }).ConfigureAwait(false);
                 return host;
             case StatusPhase.Airing:
                 return await StartAiringAsync(new FakeAudioPlayer(), new FakeTimeProvider(start), entriesPlayed: 0).ConfigureAwait(false);
             case StatusPhase.Ended:
-                host = await StartAsync(new FakeTimeProvider(start + TimeSpan.FromMinutes(30)), async root =>
+                TrackingTimeProvider time = new(start + TimeSpan.FromMinutes(30));
+                host = await StartAsync(time, async root =>
                 {
                     await StateSeed.RunningOrderAsync(root, Order).ConfigureAwait(false);
                     await RecordsAsync(root, [.. Order.Entries.Select(e => Played(Order, e.Index, start + TimeSpan.FromSeconds(e.Index)))]).ConfigureAwait(false);
                 }).ConfigureAwait(false);
 
-                // Playout adopts the running order, finds every entry recorded and releases the gate.
-                await Eventually.HoldsAsync(host.Services.GetRequiredService<ProgrammeGate>().TryTake).ConfigureAwait(false);
+                // Playout finds every entry recorded, then waits for the end of the block at 22:00.
+                await time.WaitForTimerAsync(TimeSpan.FromHours(14.5)).ConfigureAwait(false);
                 return host;
             case StatusPhase.Skipped:
                 return await StartAsync(
@@ -136,17 +134,32 @@ internal static class StationRig
     }
 
     /// <summary>
-    /// Starts a host at 09:00, past the hard out of the standard running order, with an earlier day's record only, so playout adopts
+    /// Starts a host at 09:00, past the hard out of the standard running order, with an earlier day's record only, so playout finds
     /// nothing; then writes the standard running order with its first entry recorded played. No one holds that running order.
     /// </summary>
     /// <param name="runner">The fake process runner; null for one with no script.</param>
     /// <returns>The running host.</returns>
     public static async Task<DirectorTestHost> StartUnheldPastHardOutAsync(FakeAudioPlayer? runner = null)
     {
-        DirectorTestHost host = await StartAsync(new FakeTimeProvider(HardOutAt + TimeSpan.FromHours(1)), root => RecordsAsync(root, EarlierDay()), runner).ConfigureAwait(false);
+        DirectorTestHost host = await StartAsync(new TrackingTimeProvider(HardOutAt + TimeSpan.FromHours(1)), root => RecordsAsync(root, EarlierDay()), runner).ConfigureAwait(false);
+        await PlayoutIdleAsync(host).ConfigureAwait(false);
         await StateSeed.RunningOrderAsync(host.StateRoot, Order).ConfigureAwait(false);
         await RecordsAsync(host.StateRoot, Played(Order, 0, PlayoutRig.StartAt)).ConfigureAwait(false);
         return host;
+    }
+
+    /// <summary>
+    /// Waits until playout has looked, found nothing to do and waits for the end of the block of now. The host starts playout on a thread of
+    /// its own, so only after this playout leaves alone what a test writes to the state root.
+    /// </summary>
+    /// <param name="host">A running host with a <see cref="TrackingTimeProvider"/>.</param>
+    /// <returns>A task that completes when playout waits.</returns>
+    public static Task PlayoutIdleAsync(DirectorTestHost host)
+    {
+        TrackingTimeProvider time = (TrackingTimeProvider)host.Services.GetRequiredService<TimeProvider>();
+        DateTimeOffset now = time.GetUtcNow();
+        TimeSpan left = host.Services.GetRequiredService<Timetable>().BlocksFrom(now)[0].End - now;
+        return Eventually.HoldsAsync(() => time.HasTimer(left));
     }
 
     /// <summary>Appends as-run records to the state root's log, as playout would have written them.</summary>

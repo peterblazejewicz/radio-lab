@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.Playout;
 
@@ -592,6 +595,82 @@ public sealed class PlayoutRestartTests
             ],
             rig.Records().Skip(1).Select(r => (r.EntryIndex ?? -1, r.Outcome, r.Reason)));
         Assert.Empty(rig.Scripted.Plays);
+    }
+
+    /// <summary>
+    /// A restart in the middle of a block, with the next block still to come: the block of now goes on with what has not ended, a cut
+    /// phrase from its start and cut content not at all, nothing that has aired airs again, and the next block follows at its time.
+    /// </summary>
+    /// <param name="cut">The entry that the crash cut; those before it have played.</param>
+    /// <param name="open">The entries that play after the restart.</param>
+    [Theory]
+    [InlineData(1, 1, 2, 3, 4, 5, 6)]
+    [InlineData(3, 4, 5, 6)]
+    public async Task ExecuteAsync_RestartInsideABlock_GoesOnThenAirsTheNextOneAsync(int cut, params int[] open)
+    {
+        // Arrange
+        DateTimeOffset second = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+        using PlayoutRig rig = PlayoutRig.Create(s_restartAt, values => PlayoutRig.SetBlocks(values, "22:00", "07:00", "08:00"));
+        RunningOrder order = PlayoutRig.Order(second);
+        await rig.WriteAsync(order);
+        await rig.WriteAsync(PlayoutRig.TwoPairs(s_hardOut, "2026-12-15T0800") with { StartAt = second });
+        await RecordAsync(rig, order, AsRunOutcome.Played, null, [.. Enumerable.Range(0, cut)]);
+        await RecordStartedAsync(rig, order, cut);
+
+        // Act
+        await rig.RunUntilIdleAsync(s_hardOut);
+
+        // Assert
+        Assert.Equal(open.Select(i => rig.AudioOf(order.Entries[i])), rig.Scripted.Plays.Skip(1).Take(open.Length).Select(p => p.Path));
+        Assert.Equal(second, rig.Scripted.Plays[open.Length + 1].StartedAt);
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6], rig.Records().Select(r => r.EntryIndex ?? -1));
+        Assert.Equal(cut == 3 ? [3] : [], rig.Records().Where(r => r.Outcome != AsRunOutcome.Played).Select(r => r.EntryIndex ?? -1));
+        Assert.Equal(7, rig.Records("2026-12-15T0800").Count(r => r.Outcome == AsRunOutcome.Played));
+    }
+
+    /// <summary>
+    /// A host that was off during two whole blocks: the first one had begun, so each of its open entries gets a <c>hard_out</c>; the second
+    /// one had no running order and gets one <c>missed_slot</c>. Each record is written once, although playout and the preparations both
+    /// look at the passed blocks, and nothing plays.
+    /// </summary>
+    [Fact]
+    public async Task StartAsync_HostWasOffDuringTwoBlocks_GivesEachItsRecordsOnceAsync()
+    {
+        // Arrange
+        DateTimeOffset second = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+        RunningOrder order = PlayoutRig.Order(second);
+        using TrackingTimeProvider time = new(PlayoutRig.StartAt.AddMinutes(210));
+        FakeAudioPlayer runner = new();
+
+        // Act
+        using DirectorTestHost host = await StationRig.StartAsync(
+            time,
+            async root =>
+            {
+                await StateSeed.RunningOrderAsync(root, order).ConfigureAwait(false);
+                await StationRig.RecordsAsync(root, StationRig.Played(order, 0, PlayoutRig.StartAt), StationRig.Played(order, 1, PlayoutRig.StartAt)).ConfigureAwait(false);
+            },
+            runner,
+            values =>
+            {
+                DirectorTestHost.MakePodcastShowLasting(values);
+                PlayoutRig.SetBlocks(values, "10:00", "07:00", "08:00");
+            },
+            b => b.Services.AddPreparationScheduler());
+
+        // Playout waits for the end of the first block of the next day, and the preparations for the time of the first one.
+        await time.WaitForTimerAsync(TimeSpan.FromHours(21.5), TestContext.Current.CancellationToken);
+        await time.WaitForTimerAsync(TimeSpan.FromHours(20.25), TestContext.Current.CancellationToken);
+
+        // Assert
+        IReadOnlyList<AsRunEntry> records = JsonLines.Read<AsRunEntry>(new StateRootPaths(host.StateRoot).AsRun, NullLogger.Instance);
+        Assert.Equal(
+            [
+                .. Enumerable.Range(2, 5).Select(i => ("2026-12-15T0700", (int?)i, AsRunReason.HardOut, PlayoutRig.StartAt)),
+                ("2026-12-15T0800", null, AsRunReason.MissedSlot, second),
+            ],
+            records.Skip(2).Select(r => (r.ProgrammeId, r.EntryIndex, r.Reason!.Value, r.ScheduledAt)).OrderBy(r => r.ProgrammeId, StringComparer.Ordinal).ThenBy(r => r.EntryIndex));
+        Assert.Empty(runner.Starts);
     }
 
     /// <summary>The ident, one pair (Japanese 2 s, the 3 s pair pause, English 20 s), and the sign-off.</summary>

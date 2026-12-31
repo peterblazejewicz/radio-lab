@@ -12,8 +12,8 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.Display;
 
 /// <summary>
-/// The next start in the state of an idle display: the start of today's programme until the as-run log has a record of it, then the start
-/// of the next day. The slot is 07:00 in UTC unless a test sets another zone.
+/// The next start in the state of an idle display: the start of today's block until the as-run log has a record of it, then the start of
+/// the next day. The block is from 07:00 to 22:00 in UTC unless a test sets another zone. A mute is possible until its end.
 /// </summary>
 public sealed class NextStartTests
 {
@@ -83,22 +83,22 @@ public sealed class NextStartTests
     }
 
     /// <summary>
-    /// A development run before the slot does not count, and a <c>started</c> record of today's programme does. The day is the local one,
-    /// also when the programme has the UTC date before it. On the day of a clock change the start keeps its local time, and a start in the
+    /// A development run before the block does not count, and a <c>started</c> record of today's programme does. The day is the local one,
+    /// also when it is the UTC date before it. On the day of a clock change the start keeps its local time, and a start in the
     /// hour that does not exist moves forward by the hour.
     /// </summary>
-    /// <param name="zone">The time zone of the slot.</param>
-    /// <param name="slot">The local slot.</param>
+    /// <param name="zone">The time zone of the timetable.</param>
+    /// <param name="slot">The local start of the block.</param>
     /// <param name="now">The time of the request.</param>
     /// <param name="programmeId">The programme with a <c>started</c> record.</param>
-    /// <param name="next">The expected start in the time zone of the slot.</param>
+    /// <param name="next">The expected start in the time zone of the timetable.</param>
     [Theory]
     [InlineData("Etc/UTC", "07:00", "2026-12-15T06:30:00Z", "2026-12-15.1", "2026-12-15T07:00:00")]
-    [InlineData("Etc/UTC", "07:00", "2026-12-15T07:30:00Z", "2026-12-15", "2026-12-16T07:00:00")]
-    [InlineData("Asia/Tokyo", "07:00", "2026-12-15T23:00:00Z", "2026-12-15", "2026-12-17T07:00:00")]
-    [InlineData("America/New_York", "07:00", "2026-03-07T13:00:00Z", "2026-03-07", "2026-03-08T07:00:00")]
-    [InlineData("America/New_York", "07:00", "2026-10-31T13:00:00Z", "2026-10-31", "2026-11-01T07:00:00")]
-    [InlineData("America/New_York", "02:30", "2026-03-08T06:30:00Z", "2026-03-07", "2026-03-08T03:30:00")]
+    [InlineData("Etc/UTC", "07:00", "2026-12-15T07:30:00Z", "2026-12-15T0700", "2026-12-16T07:00:00")]
+    [InlineData("Asia/Tokyo", "07:00", "2026-12-15T23:00:00Z", "2026-12-16T0700", "2026-12-17T07:00:00")]
+    [InlineData("America/New_York", "07:00", "2026-03-07T13:00:00Z", "2026-03-07T0700", "2026-03-08T07:00:00")]
+    [InlineData("America/New_York", "07:00", "2026-10-31T13:00:00Z", "2026-10-31T0700", "2026-11-01T07:00:00")]
+    [InlineData("America/New_York", "02:30", "2026-03-08T06:30:00Z", "2026-03-07T0230", "2026-03-08T03:30:00")]
     public async Task GetDisplay_OneProgrammeStarted_GivesTheNextLocalSlotAsync(string zone, string slot, string now, string programmeId, string next)
     {
         // Arrange
@@ -109,8 +109,7 @@ public sealed class NextStartTests
             adjust: values =>
             {
                 values[ProgrammeSettings.TimeZoneKey] = zone;
-                values[ProgrammeSettings.OnAirStartKey] = "01:00";
-                values[ProgrammeSettings.SlotTimeKey] = slot;
+                PlayoutRig.SetBlocks(values, onAirEnd: "22:00", slot);
             });
 
         // Act
@@ -118,6 +117,22 @@ public sealed class NextStartTests
 
         // Assert
         Assert.Equal(Idle(next), body);
+    }
+
+    /// <summary>With an empty timetable there is no next start and nothing to mute.</summary>
+    [Fact]
+    public async Task GetDisplay_EmptyTimetable_GivesNoStartAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await StationRig.StartAsync(
+            new FakeTimeProvider(PlayoutRig.StartAt),
+            adjust: values => PlayoutRig.SetBlocks(values, onAirEnd: "22:00"));
+
+        // Act
+        string body = await DisplayStateTests.ReadAsync(host);
+
+        // Assert
+        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_local":null}""", body);
     }
 
     /// <summary>A record that comes after a request, and then a new day with no new record, each change the next reply.</summary>
@@ -142,8 +157,8 @@ public sealed class NextStartTests
     }
 
     /// <summary>
-    /// Three requests with no change of the log or the day read the log once: each read of a log with a line that does not parse writes one
-    /// line about it.
+    /// Three requests with no change of the log or the day read no line of the log again, whether they or playout read it first: each read
+    /// of a line that does not parse writes one line about it.
     /// </summary>
     [Fact]
     public async Task GetDisplay_NoChange_ReadsTheAsRunLogOnceAsync()
@@ -156,8 +171,6 @@ public sealed class NextStartTests
                 await StationRig.RecordsAsync(root, StationRig.EarlierDay()).ConfigureAwait(false);
                 await File.AppendAllTextAsync(new StateRootPaths(root).AsRun, "not json\n", TestContext.Current.CancellationToken).ConfigureAwait(false);
             });
-        int Reads() => host.Logs.Messages.Count(m => m.Contains("skipped 1 line(s) that do not parse", StringComparison.Ordinal));
-        int before = Reads();
 
         // Act
         await DisplayStateTests.ReadAsync(host);
@@ -165,12 +178,12 @@ public sealed class NextStartTests
         await DisplayStateTests.ReadAsync(host);
 
         // Assert
-        Assert.Equal(before + 1, Reads());
+        Assert.Single(host.Logs.Messages, m => m.Contains("skipped 1 line(s) that do not parse", StringComparison.Ordinal));
     }
 
     /// <summary>The body of an idle display with no programme in progress.</summary>
     private static string Idle(string next) =>
-        $$"""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_local":"{{next}}"}""";
+        $$"""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_local":"{{next}}"}""";
 
     /// <summary>The <c>started</c> record of the ident of a programme.</summary>
     private static AsRunEntry Started(string programmeId, DateTimeOffset at) =>

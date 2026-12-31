@@ -107,6 +107,7 @@ public sealed partial class CheckpointStoreTests : IDisposable
         this.WriteFile("999999-b2.json", "{}");
         this.WriteFile("000002-a1.json", "{}");
         this.WriteFile("notes-a.json", "{}");
+        this.WriteFile("choices.json", "{}");
         this.WriteFile("000009-.json", "{}");
         await this._store.CreateCheckpointAsync("2026-12-16", PackageCheckpoint(step: 0, queued: "{}"));
 
@@ -429,9 +430,9 @@ public sealed partial class CheckpointStoreTests : IDisposable
         Assert.Equal(ProgrammeOutcome.Written(ProgrammeId), await OutputOfAsync(run).ConfigureAwait(false));
     }
 
-    /// <summary>The checkpoint files of the rig's programme, oldest first.</summary>
+    /// <summary>The checkpoint files of the rig's programme, oldest first, without the choice file that lies beside them.</summary>
     private static string[] CheckpointFiles(ProgrammeRig rig) =>
-        [.. Directory.EnumerateFiles(Path.Combine(rig.Host.StateRoot, "checkpoints", ProgrammeId)).Order(StringComparer.Ordinal)];
+        [.. Directory.EnumerateFiles(Path.Combine(rig.Host.StateRoot, "checkpoints", ProgrammeId), "*-*.json").Order(StringComparer.Ordinal)];
 
     /// <summary>Watches a run to its end and gives its one output; an error event fails the test.</summary>
     private static async Task<object> OutputOfAsync(StreamingRun run)

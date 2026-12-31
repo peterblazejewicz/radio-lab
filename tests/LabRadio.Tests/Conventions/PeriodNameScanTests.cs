@@ -20,9 +20,6 @@ internal static class PeriodNameScanner
 
     private const string WordList = "src/LabRadio.Director.Host/Gate/Data/common-words.txt";
 
-    // The persona that has no card.
-    private const string WithoutCard = "Programme Planner";
-
     // Between two words of a name: nothing, spaces, line breaks, joining characters and the marks that continue a comment.
     private const string Gap = @"(?:[\s_-]|//+|\*)*";
 
@@ -57,7 +54,7 @@ internal static class PeriodNameScanner
 
     private static readonly IReadOnlyList<(string Name, Regex Pattern)> s_names =
     [
-        .. PersonaCards.Load().Cards.Select(card => card.Name).Append(WithoutCard).Select(name => (name, new Regex(
+        .. PersonaCards.Load().Cards.Select(card => card.Name).Select(name => (name, new Regex(
             WordStart + string.Join(Gap, name.Split(' ', '-').Select(word => $"(?i:{word})")) + WordEnd,
             RegexOptions.CultureInvariant))),
     ];

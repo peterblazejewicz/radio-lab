@@ -148,7 +148,7 @@ public sealed class PlayoutServiceTests
         await rig.WriteAsync(order);
 
         // Act
-        Task air = rig.Service.AirAsync(PlayoutRig.ProgrammeId, TestContext.Current.CancellationToken);
+        Task air = rig.PlayAsync();
         await rig.Time.WaitForTimerAsync(s_gap, TestContext.Current.CancellationToken);
         rig.Time.StepWallClock(TimeSpan.FromHours(1));
         rig.Time.Advance(s_gap);
@@ -169,7 +169,7 @@ public sealed class PlayoutServiceTests
         TimeSpan gapAtLimit = TimeSpan.FromSeconds(2);
 
         // Act
-        Task air = rig.Service.AirAsync(PlayoutRig.ProgrammeId, TestContext.Current.CancellationToken);
+        Task air = rig.PlayAsync();
         for (int i = 0; i < 3; i++)
         {
             await rig.Time.AdvanceTimerAsync(s_gap);
@@ -457,46 +457,29 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
-    /// Air holds the gate as <c>waiting_to_air</c> from its start until <c>start_at</c>, then as <c>airing</c>, which it keeps
-    /// to the end of the programme (playout's loop releases the gate after air).
+    /// The player tells which block it has: from the wait for the planned start, then as started, and none once playout has stopped.
     /// </summary>
     [Fact]
-    public async Task AirAsync_BeforeStartAt_HoldsWaitingToAirThenAiringAsync()
+    public async Task ExecuteAsync_RunningOrderBeforeItsStart_ShowsTheBlockWaitingThenStartedAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - TimeSpan.FromMinutes(15));
         await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
-        Task air = rig.Service.AirAsync(PlayoutRig.ProgrammeId, TestContext.Current.CancellationToken);
-
-        // Act
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
-        ProgrammeGateHolder? waiting = rig.Gate.Current;
-        rig.Time.Advance(TimeSpan.FromMinutes(15));
-        await rig.Time.AdvanceTimersUntilAsync(air);
-        ProgrammeGateHolder? airing = rig.Gate.Current;
-
-        // Assert
-        Assert.Equal(new ProgrammeGateHolder(PlayoutRig.ProgrammeId, ProgrammePhase.WaitingToAir), waiting);
-        Assert.Equal(new ProgrammeGateHolder(PlayoutRig.ProgrammeId, ProgrammePhase.Airing), airing);
-        Assert.Equal(PlayoutRig.StartAt, rig.Scripted.Plays[0].StartedAt);
-    }
-
-    /// <summary>A programme adopted at start-up holds the gate as <c>waiting_to_air</c> while playout waits for its <c>start_at</c>.</summary>
-    [Fact]
-    public async Task StartAsync_AdoptedRunningOrderBeforeStartAt_HoldsWaitingToAirAsync()
-    {
-        // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - TimeSpan.FromMinutes(15));
-        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
-
-        // Act
+        rig.Scripted.Script(ScriptedResult.Held);
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
         await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
-        ProgrammeGateHolder? holder = rig.Gate.Current;
+        PlayingBlock? waiting = rig.Player.Current;
+        rig.Time.Advance(TimeSpan.FromMinutes(15));
+        await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
+        PlayingBlock? started = rig.Player.Current;
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(new ProgrammeGateHolder(PlayoutRig.ProgrammeId, ProgrammePhase.WaitingToAir), holder);
+        Assert.Equal(new PlayingBlock("2026-12-15T0700", HasStarted: false), waiting);
+        Assert.Equal(new PlayingBlock("2026-12-15T0700", HasStarted: true), started);
+        Assert.Null(rig.Player.Current);
     }
 
     /// <summary>Air starts at the later of <c>start_at</c> and ready: a probe that fails at the start and passes 30 s later starts the ident at 30.7 s.</summary>
@@ -537,7 +520,7 @@ public sealed class PlayoutServiceTests
 
     /// <summary>
     /// A programme with an <c>ended</c> record for every entry, found before its start: nothing plays, no record is added, playout ends
-    /// without the wait for the start, and the programme never holds the gate.
+    /// without the wait for the start.
     /// </summary>
     [Fact]
     public async Task AirAsync_EveryEntryEnded_EndsWithNoWaitAndNoPlayAsync()
@@ -558,15 +541,14 @@ public sealed class PlayoutServiceTests
         Assert.Empty(waits);
         Assert.Empty(rig.Scripted.Plays);
         Assert.Equal(7, rig.Records().Count);
-        Assert.Null(rig.Gate.Current);
     }
 
     /// <summary>
-    /// The start-up scan finds a running order that parses but is incomplete (no <c>start_at</c>): it is unreadable, so nothing airs,
-    /// one programme-level <c>running_order_unreadable</c> record at the time of the read ends the programme, and the gate is free.
+    /// The start finds a running order that parses but is incomplete (no <c>start_at</c>): it is unreadable, so nothing airs, one
+    /// programme-level <c>running_order_unreadable</c> record at the time of the read ends the block, and playout goes on.
     /// </summary>
     [Fact]
-    public async Task StartAsync_IncompleteRunningOrder_RecordsProgrammeUnreadableAndFreesTheGateAsync()
+    public async Task ExecuteAsync_IncompleteRunningOrder_RecordsProgrammeUnreadableAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
@@ -577,9 +559,7 @@ public sealed class PlayoutServiceTests
         await File.WriteAllTextAsync(path, json.ToJsonString(), TestContext.Current.CancellationToken);
 
         // Act
-        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Gate.TakeAsync(TestContext.Current.CancellationToken);
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+        await rig.RunUntilIdleAsync(s_lateHardOut);
 
         // Assert
         Assert.Empty(rig.Scripted.Plays);
@@ -587,20 +567,18 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
-    /// The start-up scan finds a running-order file that is not JSON: nothing airs, one programme-level <c>running_order_unreadable</c>
-    /// record ends the programme, and the gate is free.
+    /// The start finds a running-order file that is not JSON: nothing airs, one programme-level <c>running_order_unreadable</c> record ends
+    /// the block, and playout goes on.
     /// </summary>
     [Fact]
-    public async Task StartAsync_RunningOrderNotJson_RecordsProgrammeUnreadableAndFreesTheGateAsync()
+    public async Task ExecuteAsync_RunningOrderNotJson_RecordsProgrammeUnreadableAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
         await rig.WriteUnreadableOrderAsync();
 
         // Act
-        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Gate.TakeAsync(TestContext.Current.CancellationToken);
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+        await rig.RunUntilIdleAsync(s_lateHardOut);
 
         // Assert
         Assert.Empty(rig.Scripted.Plays);
@@ -646,34 +624,457 @@ public sealed class PlayoutServiceTests
         AssertUnreadable(rig, PlayoutRig.StartAt);
     }
 
-    /// <summary>With no running order to adopt, the programme gate is free as soon as playout has started, with no wait.</summary>
+    /// <summary>
+    /// Two blocks one after the other: each starts at its planned time and gets its own records, with its planned start in each of them;
+    /// the second one is not begun before its time although its running order is there from the beginning.
+    /// </summary>
     [Fact]
-    public async Task StartAsync_NoRunningOrder_GateIsFreeWhenStartReturnsAsync()
+    public async Task ExecuteAsync_TwoBlocks_AirsEachAtItsPlannedStartWithItsOwnRecordsAsync()
     {
         // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - TimeSpan.FromMinutes(10), SetTwoBlocks);
+        DateTimeOffset second = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+        await rig.WriteAsync(PlayoutRig.Order(second));
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut) with { ProgrammeId = "2026-12-15T0800", StartAt = second });
 
         // Act
-        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        bool taken = rig.Gate.TryTake();
+        await rig.RunUntilIdleAsync(s_lateHardOut);
+
+        // Assert
+        Assert.Equal([PlayoutRig.StartAt, second], [rig.Scripted.Plays[0].StartedAt, rig.Scripted.Plays[8].StartedAt]);
+        Assert.Equal(16, rig.Scripted.Plays.Count);
+        foreach ((string id, DateTimeOffset startAt) in new[] { ("2026-12-15T0700", PlayoutRig.StartAt), ("2026-12-15T0800", second) })
+        {
+            IReadOnlyList<AsRunEntry> records = rig.AllRecords(id);
+            Assert.Equal([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6], records.Select(r => r.EntryIndex ?? -1));
+            Assert.All(records, r => Assert.Equal(startAt, r.ScheduledAt));
+            Assert.All(rig.Records(id), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+        }
+    }
+
+    /// <summary>
+    /// The timetable gives the order of air, not the order in which the running orders come: with that of the later block written first,
+    /// playout waits for the earlier one, airs it at its planned start and then the later one.
+    /// </summary>
+    /// <param name="playoutRuns">Whether playout runs when they are written, and looks after each; else it finds both at its start.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_RunningOrderOfTheLaterBlockComesFirst_AirsInTheOrderOfTheTimetableAsync(bool playoutRuns)
+    {
+        // Arrange
+        TimeSpan toTheEndOfTheFirst = TimeSpan.FromMinutes(70);
+        DateTimeOffset second = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - TimeSpan.FromMinutes(10), SetTwoBlocks);
+        if (playoutRuns)
+        {
+            await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+            await rig.Time.WaitForTimerAsync(toTheEndOfTheFirst, TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut) with { ProgrammeId = "2026-12-15T0800", StartAt = second });
+        if (playoutRuns)
+        {
+            rig.Control.Signal();
+            await rig.Time.WaitForTimerAsync(toTheEndOfTheFirst, TestContext.Current.CancellationToken);
+        }
+
+        await rig.WriteAsync(PlayoutRig.Order(second));
+        if (playoutRuns)
+        {
+            rig.Control.Signal();
+        }
+        else
+        {
+            await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        }
+
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.True(taken);
+        Assert.Equal([PlayoutRig.StartAt, second], [rig.Scripted.Plays[0].StartedAt, rig.Scripted.Plays[8].StartedAt]);
+        Assert.Equal(16, rig.Scripted.Plays.Count);
+        Assert.True(rig.Records()[^1].At < rig.AllRecords("2026-12-15T0800")[0].At);
+        Assert.Equal([7, 7], [rig.Records().Count, rig.Records("2026-12-15T0800").Count]);
     }
 
-    /// <summary>The start-up scan finds a running order after its hard out with no as-run record: one programme-level <c>hard_out</c>.</summary>
+    /// <summary>
+    /// With nothing to play playout waits until the block has passed, also at a time between two milliseconds: a timer that ends in the last
+    /// millisecond of the block would only be set again.
+    /// </summary>
     [Fact]
-    public async Task StartAsync_RunningOrderFoundAfterHardOut_RecordsProgrammeHardOutAsync()
+    public async Task ExecuteAsync_TimeBetweenTwoMilliseconds_WaitsUntilTheBlockHasPassedAsync()
     {
         // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromHours(2));
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMilliseconds(0.4), SetTwoBlocks);
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        TimeSpan first = await rig.Time.NextTimerAsync(Timeout.InfiniteTimeSpan, rig.Service.ExecuteTask!);
+        rig.Time.Advance(first);
+        TimeSpan second = await rig.Time.NextTimerAsync(Timeout.InfiniteTimeSpan, rig.Service.ExecuteTask!);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([TimeSpan.FromHours(1), TimeSpan.FromHours(14)], [first, second]);
+    }
+
+    /// <summary>
+    /// A block whose running order comes 20 minutes after its planned start airs then, whenever playout looks for it: before the first
+    /// look, with no signal, as a start finds it; in the middle of a look, after playout has found no running order and before it waits;
+    /// and while it waits.
+    /// </summary>
+    /// <param name="moment">When the running order is written.</param>
+    [Theory]
+    [InlineData("before the look")]
+    [InlineData("in the look")]
+    [InlineData("after the look")]
+    public async Task ExecuteAsync_RunningOrderComesLate_AirsTheBlockAsync(string moment)
+    {
+        // Arrange
+        DateTimeOffset now = PlayoutRig.StartAt + TimeSpan.FromMinutes(20);
+        TimeSpan toTheEnd = TimeSpan.FromMinutes(40);
+        RunningOrder order = PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(1));
+        using PlayoutRig rig = PlayoutRig.Create(now, SetTwoBlocks);
+        if (moment == "before the look")
+        {
+            await rig.WriteAsync(order);
+        }
+
+        using TimerHold? look = moment == "in the look" ? rig.Time.HoldNextTimer(toTheEnd) : null;
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        if (moment != "before the look")
+        {
+            await rig.Time.WaitForTimerAsync(toTheEnd, TestContext.Current.CancellationToken);
+            await rig.WriteAsync(order);
+            rig.Control.Signal();
+            look?.Dispose();
+        }
+
+        await rig.AdvanceUntilIdleAsync(PlayoutRig.StartAt + TimeSpan.FromHours(1));
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(now, rig.Scripted.Plays[0].StartedAt);
+        Assert.Equal(8, rig.Scripted.Plays.Count);
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6], rig.Records().Select(r => r.EntryIndex ?? -1));
+        Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+    }
+
+    /// <summary>
+    /// A running order that comes when the block has passed is closed at once: one <c>hard_out</c> for the block, and nothing plays.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_RunningOrderComesAfterTheEnd_RecordsHardOutAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(50), SetTwoBlocks);
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromMinutes(10));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromHours(14), TestContext.Current.CancellationToken);
+
+        // Act
         await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(1)));
+        rig.Control.Signal();
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Empty(rig.Scripted.Plays);
+        AsRunEntry record = Assert.Single(rig.Records());
+        Assert.Equal((EntryKind.Programme, AsRunReason.HardOut), (record.Kind, record.Reason));
+    }
+
+    /// <summary>
+    /// Playout leaves a block alone while its preparation runs, also when its running order is on disk already, and airs it when the
+    /// preparation has ended.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_PreparationStillRuns_WaitsForItsEndAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
+        rig.IsPreparing = id => id == PlayoutRig.ProgrammeId;
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromHours(15), TestContext.Current.CancellationToken);
+        int before = rig.Scripted.Plays.Count;
+
+        // Act
+        rig.IsPreparing = _ => false;
+        rig.Control.Signal();
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(0, before);
+        Assert.Equal(8, rig.Scripted.Plays.Count);
+    }
+
+    /// <summary>
+    /// The preparation ends while playout looks at the block and has just found it at work: the signal of that end is not lost, and the
+    /// block airs at once.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_PreparationEndsInTheLook_AirsTheBlockAtOnceAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt, SetTwoBlocks);
+        await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(1)));
+        rig.IsPreparing = _ =>
+        {
+            rig.IsPreparing = _ => false;
+            rig.Control.Signal();
+            return true;
+        };
 
         // Act
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await Eventually.HoldsAsync(() => rig.Records().Count > 0);
+        await rig.AdvanceUntilIdleAsync(PlayoutRig.StartAt + TimeSpan.FromHours(1));
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(PlayoutRig.StartAt, rig.Scripted.Plays[0].StartedAt);
+        Assert.Equal(8, rig.Scripted.Plays.Count);
+    }
+
+    /// <summary>
+    /// A block passes while playout looks at it: playout looks again and airs the next one, whose running order is there, and does not wait
+    /// for the end of that one.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_BlockPassesInTheLook_AirsTheNextOneAsync()
+    {
+        // Arrange
+        DateTimeOffset second = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+        using PlayoutRig rig = PlayoutRig.Create(second - TimeSpan.FromSeconds(1), SetTwoBlocks);
+        await rig.WriteAsync(PlayoutRig.Order(second));
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut) with { ProgrammeId = "2026-12-15T0800", StartAt = second });
+        rig.IsPreparing = _ =>
+        {
+            rig.IsPreparing = _ => false;
+            rig.Time.Advance(TimeSpan.FromSeconds(3));
+            return true;
+        };
+
+        // Act
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(AsRunReason.HardOut, Assert.Single(rig.Records()).Reason);
+        Assert.Equal(second + TimeSpan.FromSeconds(2), rig.Scripted.Plays[0].StartedAt);
+        Assert.Equal(7, rig.Records("2026-12-15T0800").Count(r => r.Outcome == AsRunOutcome.Played));
+    }
+
+    /// <summary>A failure of one block, here a record that cannot be written, ends that block only: the next one airs.</summary>
+    [Fact]
+    public async Task ExecuteAsync_BlockFails_AirsTheNextOneAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - TimeSpan.FromMinutes(10), SetTwoBlocks);
+        DateTimeOffset second = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+        await rig.WriteAsync(PlayoutRig.Order(second));
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken);
+        Directory.CreateDirectory(rig.Paths.AsRun);
+        rig.Time.Advance(TimeSpan.FromMinutes(10));
+        await rig.AdvanceUntilIdleAsync(second);
+        Directory.Delete(rig.Paths.AsRun);
+
+        // Act
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut) with { ProgrammeId = "2026-12-15T0800", StartAt = second });
+        rig.Control.Signal();
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Empty(rig.Records());
+        Assert.Equal(7, rig.Records("2026-12-15T0800").Count);
+    }
+
+    /// <summary>
+    /// The as-run log cannot be read when playout looks for the next block: one error line, and playout does not end. It looks again after the
+    /// probe interval, or at a change before that, and airs the next block; the block that has aired does not air again.
+    /// </summary>
+    /// <param name="changes">Whether a change comes before the interval is over.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_AsRunLogUnreadableInALook_LooksAgainAsync(bool changes)
+    {
+        // Arrange
+        DateTimeOffset second = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt, SetTwoBlocks);
+        await rig.WriteAsync(PlayoutRig.Order(second));
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.AdvanceUntilIdleAsync(second);
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut) with { ProgrammeId = "2026-12-15T0800", StartAt = second });
+
+        // Act
+        TimeSpan wait;
+        using (new FileStream(rig.Paths.AsRun, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            rig.Control.Signal();
+            wait = await rig.Time.NextTimerAsync(Timeout.InfiniteTimeSpan, rig.Service.ExecuteTask!);
+        }
+
+        if (changes)
+        {
+            rig.Control.Signal();
+        }
+        else
+        {
+            rig.Time.Advance(wait);
+        }
+
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(s_probeInterval, wait);
+        Assert.Equal("Look of playout failed (IOException).", Assert.Single(rig.Errors.Messages));
+        Assert.Equal(16, rig.Scripted.Plays.Count);
+        Assert.Equal([7, 7], new[] { PlayoutRig.ProgrammeId, "2026-12-15T0800" }.Select(id => rig.Records(id).Count(r => r.Outcome == AsRunOutcome.Played)));
+    }
+
+    /// <summary>
+    /// The host stops while playout waits after a look that failed: playout ends without another look. A cancellation that is not the stop of
+    /// the host is such a failure too.
+    /// </summary>
+    /// <param name="cancelled">Whether the look failed with a cancellation.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StopAsync_AfterALookThatFailed_EndsPlayoutAsync(bool cancelled)
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
+        int looks = 0;
+        rig.IsPreparing = _ =>
+        {
+            looks++;
+            throw cancelled ? new OperationCanceledException() : new NotSupportedException();
+        };
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        TimeSpan wait = await rig.Time.NextTimerAsync(Timeout.InfiniteTimeSpan, rig.Service.ExecuteTask!);
+
+        // Act
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((s_probeInterval, 1), (wait, looks));
+        Assert.True(rig.Service.ExecuteTask!.IsCompletedSuccessfully);
+        Assert.Equal(
+            cancelled ? "Look of playout failed (OperationCanceledException)." : "Look of playout failed (NotSupportedException).",
+            Assert.Single(rig.Errors.Messages));
+    }
+
+    /// <summary>
+    /// While a development run is on, playout airs nothing but its running order; the block of now airs after the resume, with what is left of
+    /// its time.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_DevelopmentRun_AirsItBeforeTheBlockOfNowAsync()
+    {
+        // Arrange
+        const string Run = "2026-12-15.1";
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut) with { ProgrammeId = Run });
+        await PlayoutRig.StartRunAsync(rig.Control, PlayoutRig.Run(Run));
+
+        // Act
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
+        int playsBeforeTheResume = rig.Scripted.Plays.Count;
+        await rig.Control.ResumeAsync(TestContext.Current.CancellationToken);
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((8, 16), (playsBeforeTheResume, rig.Scripted.Plays.Count));
+        Assert.Equal([7, 7], [rig.Records(Run).Count, rig.Records().Count]);
+        Assert.True(rig.Records(Run)[^1].At <= rig.AllRecords()[0].At);
+        Assert.Null(rig.Control.DevelopmentRun);
+    }
+
+    /// <summary>
+    /// A development run does not start while the broadcast is on, whether playout waits with a block for its start or has none. In a pause
+    /// playout lets the block go, and the run can start.
+    /// </summary>
+    /// <param name="written">Whether the running order of the block is written.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_BlockWaitsForItsStart_LeavesNoRoomForADevelopmentRunAsync(bool written)
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - TimeSpan.FromMinutes(10));
+        if (written)
+        {
+            await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
+        }
+
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(written ? 10 : (15 * 60) + 10), TestContext.Current.CancellationToken);
+
+        PlayingBlock? waiting = rig.Player.Current;
+
+        // Act
+        DevelopmentRun? onAir = await TryStartRunAsync(rig);
+        await rig.Control.PauseAsync(TestContext.Current.CancellationToken);
+        await Eventually.HoldsAsync(() => rig.Player.Current is null);
+        DevelopmentRun? paused = await TryStartRunAsync(rig);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(written ? new PlayingBlock(PlayoutRig.ProgrammeId, HasStarted: false) : null, waiting);
+        Assert.Null(onAir);
+        Assert.NotNull(paused);
+    }
+
+    /// <summary>
+    /// A block that its preparation has skipped is over: playout does not wait for its end but takes the next one, whose running order is
+    /// there, and waits with it for its planned start. A development run finds no room beside it.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_BlockOfNowWasSkipped_WaitsWithTheNextOneAsync()
+    {
+        // Arrange
+        DateTimeOffset second = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+        using PlayoutRig rig = PlayoutRig.Create(second - TimeSpan.FromMinutes(10), SetTwoBlocks);
+        await rig.Log.RecordProgrammeSkipAsync(PlayoutRig.ProgrammeId, PlayoutRig.StartAt, AsRunReason.PreparationFailed, TestContext.Current.CancellationToken);
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut) with { ProgrammeId = "2026-12-15T0800", StartAt = second });
+
+        // Act
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken);
+        PlayingBlock? current = rig.Player.Current;
+        DevelopmentRun? started = await TryStartRunAsync(rig);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new PlayingBlock("2026-12-15T0800", HasStarted: false), current);
+        Assert.Null(started);
+    }
+
+    /// <summary>The start finds the running order of a block that has passed, with no as-run record: one programme-level <c>hard_out</c>.</summary>
+    [Fact]
+    public async Task ExecuteAsync_BlockHasPassed_RecordsProgrammeHardOutAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromHours(2), SetTwoBlocks);
+        await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(1)));
+
+        // Act
+        await rig.RunUntilIdleAsync(s_lateHardOut);
 
         // Assert
         Assert.Empty(rig.Scripted.Plays);
@@ -736,14 +1137,14 @@ public sealed class PlayoutServiceTests
     }
 
     /// <summary>
-    /// The start-up scan finds a running order after its hard out with the ident and the date line played: the same records as on
-    /// the channel path, nothing plays, and the programme gate is free when the scan ends.
+    /// The start finds the running order of a block that has passed with the ident and the date line played: each open entry gets its
+    /// record, and nothing plays.
     /// </summary>
     [Fact]
-    public async Task StartAsync_RunningOrderWithRecordsFoundAfterHardOut_SkipsEachUnrecordedEntryAndFreesTheGateAsync()
+    public async Task ExecuteAsync_BlockWithRecordsHasPassed_SkipsEachUnrecordedEntryAsync()
     {
         // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromHours(2));
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromHours(2), SetTwoBlocks);
         RunningOrder order = PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(1));
         await rig.WriteAsync(order);
         await rig.Log.RecordEntryAsync(order, order.Entries[0], AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
@@ -751,9 +1152,7 @@ public sealed class PlayoutServiceTests
         string[] earlier = await File.ReadAllLinesAsync(rig.Paths.AsRun, TestContext.Current.CancellationToken);
 
         // Act
-        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Gate.TakeAsync(TestContext.Current.CancellationToken);
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+        await rig.RunUntilIdleAsync(s_lateHardOut);
 
         // Assert
         Assert.Empty(rig.Scripted.Plays);
@@ -810,7 +1209,7 @@ public sealed class PlayoutServiceTests
     public async Task AirAsync_OneProgramme_EmitsOneAirProgrammeActivityTaggedWithProgrammeIdAsync()
     {
         // Arrange
-        const string ProgrammeId = "2026-12-15.7";
+        const string ProgrammeId = "2026-12-15T0707";
         List<Activity> stopped = [];
         using ActivityListener listener = new()
         {
@@ -843,12 +1242,18 @@ public sealed class PlayoutServiceTests
         Assert.Equal(7, rig.Records(ProgrammeId).Count);
     }
 
+    /// <summary>A timetable with a block from 07:00 to 08:00 and one from then to 22:00.</summary>
+    private static void SetTwoBlocks(Dictionary<string, string?> values) => PlayoutRig.SetBlocks(values, "22:00", "07:00", "08:00");
+
     private static void AssertUnreadable(PlayoutRig rig, DateTimeOffset readAt)
     {
         AsRunEntry record = Assert.Single(rig.Records());
         Assert.Equal(
             (EntryKind.Programme, null, AsRunOutcome.Skipped, AsRunReason.RunningOrderUnreadable, readAt),
             (record.Kind, record.EntryIndex, record.Outcome, record.Reason, record.ScheduledAt));
-        Assert.Contains(PlayoutRig.ProgrammeId, rig.Reader.TerminalProgrammes().Keys);
+        Assert.Contains(PlayoutRig.ProgrammeId, rig.Index.TerminalProgrammes().Keys);
     }
+
+    private static Task<DevelopmentRun?> TryStartRunAsync(PlayoutRig rig) =>
+        rig.Control.TryStartRunAsync(() => Task.FromResult(PlayoutRig.Run("2026-12-15.1")), TestContext.Current.CancellationToken);
 }

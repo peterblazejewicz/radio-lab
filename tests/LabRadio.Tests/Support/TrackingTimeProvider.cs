@@ -92,6 +92,17 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
         }
     }
 
+    /// <summary>Whether a timer with this due time has been created that no wait has taken.</summary>
+    /// <param name="dueTime">The due time.</param>
+    /// <returns>True when there is one.</returns>
+    public bool HasTimer(TimeSpan dueTime)
+    {
+        lock (this._created)
+        {
+            return this._created.Contains(dueTime);
+        }
+    }
+
     /// <summary>Waits until <paramref name="count"/> more timers are created, whatever their due times, and takes them in creation order.</summary>
     /// <param name="count">The number of timers.</param>
     /// <param name="cancellationToken">The token that ends the wait.</param>
@@ -208,6 +219,30 @@ internal sealed class TrackingTimeProvider(DateTimeOffset start) : FakeTimeProvi
 
             // A poll, not a wait on the signal: a waiter left on the signal would take a release meant for the next timer wait.
             await Task.Delay(s_poll, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Advances the clock by each timer's due time, in the order the timers were created, until one that is due at <paramref name="end"/>:
+    /// that one is taken and not advanced. Playout that has nothing to play sets such a timer, for the end of the block of now, rounded up
+    /// to a millisecond.
+    /// </summary>
+    /// <param name="end">The instant.</param>
+    /// <param name="work">The task of the work under test, which fails the test when it ends before that timer.</param>
+    /// <returns>A task that completes when the timer exists.</returns>
+    public async Task AdvanceTimersToAsync(DateTimeOffset end, Task work)
+    {
+        while (true)
+        {
+            TimeSpan due = await this.NextTimerAsync(Timeout.InfiniteTimeSpan, work).ConfigureAwait(false);
+            DateTimeOffset at = this.GetUtcNow() + due;
+            if ((at - end).Duration() < TimeSpan.FromMilliseconds(1))
+            {
+                return;
+            }
+
+            Assert.True(at < end, $"A timer is due at {at:O}, after {end:O}.");
+            this.Advance(due);
         }
     }
 

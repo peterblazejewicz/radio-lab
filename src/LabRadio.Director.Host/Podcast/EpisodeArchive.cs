@@ -18,25 +18,30 @@ namespace LabRadio.Director.Host.Podcast;
 /// <summary>
 /// The archive of episode files: it keeps their total size, part files included, within the storage limit, and it alone decides which
 /// file goes. A removed file never comes back, because its enclosure is not requested again, so a file stays while a running order names
-/// it whose programme has not ended, and while one of its records is of an episode of a configured show that has neither aired nor failed
-/// in two scheduled programmes; a dated show gives up such an episode when it is over the age limit. A file that no record names stays
-/// while the store of any show cannot be read, because it can be its own. A running order that cannot be read, of a programme with no
-/// programme-level record, an as-run log that cannot be opened or a folder that cannot be listed stops every removal and every download.
-/// The caller holds the programme gate, so no download and no other removal runs meanwhile. A running order from two or more UTC days
-/// ago counts as ended and is not read.
+/// it whose programme has not ended, while a block holds its episode, while a repeat of a block that names its episode has not ended, and
+/// while one of its records is of an episode of a configured show that has neither aired nor failed in two scheduled programmes; a dated
+/// show gives up such an episode when it is over the age limit. A file that no record names stays while the store of any show cannot be
+/// read, and while an episode that a block holds was requested and has no file yet, because it can be its own. A running order that cannot
+/// be read, of a programme with no programme-level record, an as-run log that cannot be opened or a folder that cannot be listed stops
+/// every removal and every download. No block chooses an episode during a removal. A running order from two or more UTC days ago counts as
+/// ended and is not read.
 /// </summary>
 /// <param name="store">The episode store: the records and the files.</param>
 /// <param name="orders">The running orders, which name the files of programmes that have not ended.</param>
 /// <param name="asRun">The as-run log: the airings, the failed plays and the ends of the programmes.</param>
+/// <param name="reservations">The episodes that the blocks hold and those that a repeat takes.</param>
+/// <param name="clock">The programme clock, which gives the broadcast day.</param>
 /// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
 /// <param name="feeds">The feed list: the configured shows.</param>
 /// <param name="settings">The archive settings: the storage limit.</param>
-/// <param name="time">The clock of the episode age.</param>
+/// <param name="time">The clock of the episode age and of the end of a repeat.</param>
 /// <param name="logger">The logger of each removal and each refusal.</param>
 internal sealed class EpisodeArchive(
     EpisodeStore store,
     RunningOrderStore orders,
     AsRunIndex asRun,
+    Reservations reservations,
+    ProgrammeClock clock,
     NewsroomStatus newsroom,
     IOptions<FeedListSettings> feeds,
     IOptions<ArchiveSettings> settings,
@@ -78,16 +83,24 @@ internal sealed class EpisodeArchive(
     {
         try
         {
-            if (await this.ReadAsync(keptSha256: null, cancellationToken).ConfigureAwait(false) is not { } files)
-            {
-                return;
-            }
+            _ = await reservations.ReadAsync(
+                clock.LocalDay(time.GetUtcNow()),
+                async held =>
+                {
+                    if (await this.ReadAsync(held, keptSha256: null, cancellationToken).ConfigureAwait(false) is not { } files)
+                    {
+                        return false;
+                    }
 
-            long used = files.UsedBytes;
-            foreach (RemovableFile file in files.Removable.Where(f => f.Reason is RemovalReason.DatedTooOld or RemovalReason.DatedAired))
-            {
-                used = this.Remove(file, used);
-            }
+                    long used = files.UsedBytes;
+                    foreach (RemovableFile file in files.Removable.Where(f => f.Reason is RemovalReason.DatedTooOld or RemovalReason.DatedAired))
+                    {
+                        used = this.Remove(file, used);
+                    }
+
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -110,37 +123,10 @@ internal sealed class EpisodeArchive(
     {
         try
         {
-            if (await this.ReadAsync(keptSha256, cancellationToken).ConfigureAwait(false) is not { } files)
-            {
-                return false;
-            }
-
-            long max = settings.Value.MaxBytes;
-            long used = files.UsedBytes;
-            long removable = files.Removable.Sum(f => f.Bytes);
-            if (bytes > 0 && (used > max || used - removable + bytes > max))
-            {
-                logger.LogWarning("No room for a download: {UsedBytes} of {MaxBytes} bytes used, {RemovableBytes} can be removed, {Bytes} needed.", used, max, removable, bytes);
-                return false;
-            }
-
-            foreach (RemovableFile file in files.Removable)
-            {
-                if (used + bytes <= max)
-                {
-                    break;
-                }
-
-                used = this.Remove(file, used);
-            }
-
-            if (used + bytes <= max)
-            {
-                return true;
-            }
-
-            logger.LogWarning("Archive over its limit: {UsedBytes} of {MaxBytes} bytes used, and only protected files are left.", used, max);
-            return false;
+            return await reservations.ReadAsync(
+                clock.LocalDay(time.GetUtcNow()),
+                async held => await this.ReadAsync(held, keptSha256, cancellationToken).ConfigureAwait(false) is { } files && this.MakeRoom(files.UsedBytes, files.Removable, bytes),
+                cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -166,8 +152,40 @@ internal sealed class EpisodeArchive(
         }
     }
 
+    /// <summary>Removes files in their order until the bytes of a download fit into the storage limit.</summary>
+    /// <returns>True when they fit.</returns>
+    private bool MakeRoom(long usedBytes, IReadOnlyList<RemovableFile> removableFiles, long bytes)
+    {
+        long max = settings.Value.MaxBytes;
+        long used = usedBytes;
+        long removable = removableFiles.Sum(f => f.Bytes);
+        if (bytes > 0 && (used > max || used - removable + bytes > max))
+        {
+            logger.LogWarning("No room for a download: {UsedBytes} of {MaxBytes} bytes used, {RemovableBytes} can be removed, {Bytes} needed.", used, max, removable, bytes);
+            return false;
+        }
+
+        foreach (RemovableFile file in removableFiles)
+        {
+            if (used + bytes <= max)
+            {
+                break;
+            }
+
+            used = this.Remove(file, used);
+        }
+
+        if (used + bytes <= max)
+        {
+            return true;
+        }
+
+        logger.LogWarning("Archive over its limit: {UsedBytes} of {MaxBytes} bytes used, and only protected files are left.", used, max);
+        return false;
+    }
+
     /// <summary>Reads the used size and the files that may go, in the order in which they go; null when a running order cannot be read.</summary>
-    private async Task<(long UsedBytes, IReadOnlyList<RemovableFile> Removable)?> ReadAsync(string? keptSha256, CancellationToken cancellationToken)
+    private async Task<(long UsedBytes, IReadOnlyList<RemovableFile> Removable)?> ReadAsync(HeldChoices held, string? keptSha256, CancellationToken cancellationToken)
     {
         if (await this.ReadNamedFilesAsync(cancellationToken).ConfigureAwait(false) is not { } named)
         {
@@ -175,20 +193,30 @@ internal sealed class EpisodeArchive(
             return null;
         }
 
+        // A repeat that is on air can have chosen nothing yet, so its end counts and not what it holds.
+        HashSet<ChosenEpisode> needed =
+        [
+            .. held.Episodes.Select(h => h.Episode),
+            .. held.Day.Where(b => held.Day.Any(r => r.Block.Repeats == b.Block.Id && r.Block.End > time.GetUtcNow())).SelectMany(b => b.Planned),
+        ];
+
         // After the running orders, so that the last airing of a programme that ends in between counts.
         IReadOnlyList<EpisodeAiring> airings = asRun.EpisodeAirings(feeds.Value.UnnamedEpisodeFeedId);
         List<(string Sha256, (RemovalReason Reason, DateTimeOffset? AiredAt)? MayGo)> verdicts = [];
-        bool allStoresRead = true;
+        bool mayRemoveUnnamed = true;
         foreach (string feedId in store.FeedIds())
         {
             if (await store.TryReadAsync(feedId, cancellationToken).ConfigureAwait(false) is not { } episodes)
             {
-                allStoresRead = false;
+                mayRemoveUnnamed = false;
                 continue;
             }
 
+            // Between the end of a download and the write of its record the file has no record.
+            mayRemoveUnnamed &= !episodes.Any(e => e is { RequestedAt: not null, Sha256: null } && needed.Contains(new ChosenEpisode(feedId, e.EpisodeId)));
+
             FeedDefinition? show = feeds.Value.Feeds.FirstOrDefault(f => f.Role == FeedRole.Podcast && f.Id == feedId);
-            verdicts.AddRange(episodes.Where(e => e.Sha256 is not null).Select(e => (e.Sha256!, this.MayGo(show, e, airings))));
+            verdicts.AddRange(episodes.Where(e => e.Sha256 is not null).Select(e => (e.Sha256!, needed.Contains(new ChosenEpisode(feedId, e.EpisodeId)) ? null : this.MayGo(show, e, airings))));
         }
 
         ILookup<string, (RemovalReason Reason, DateTimeOffset? AiredAt)?> verdictsOf = verdicts.ToLookup(v => v.Sha256, v => v.MayGo, StringComparer.Ordinal);
@@ -204,7 +232,7 @@ internal sealed class EpisodeArchive(
 
             if (!verdictsOf.Contains(sha256))
             {
-                if (allStoresRead)
+                if (mayRemoveUnnamed)
                 {
                     removable.Add(new RemovableFile(sha256, file.Length, RemovalReason.NoRecord, null));
                 }

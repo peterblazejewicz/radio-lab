@@ -3,7 +3,6 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 
@@ -11,12 +10,13 @@ namespace LabRadio.Tests.Playout;
 
 /// <summary>
 /// Mute and playout on the scripted player: mute changes no player call and no record, so an entry played with mute on is
-/// <c>played</c>; the sink mute is applied again before each entry, and the end of mute's programme unmutes the sink.
+/// <c>played</c>; the sink mute is applied again before each entry. Mute lasts over a change of block, and the end of the broadcast day
+/// or of the development run that it belongs to unmutes the sink.
 /// </summary>
 public sealed class MuteTests
 {
-    private const string NextProgrammeId = "2026-12-16";
-    private const string OtherProgrammeId = "2026-12-14";
+    private const string RunId = "2026-12-15.1";
+    private const string NextDayId = "2026-12-16T0700";
     private static readonly DateTimeOffset s_lateHardOut = PlayoutRig.StartAt + TimeSpan.FromHours(15);
 
     /// <summary>
@@ -174,7 +174,6 @@ public sealed class MuteTests
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - TimeSpan.FromMinutes(15));
         await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Preparing);
         await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
         IReadOnlyList<AsRunEntry> recordsAtMute = rig.Records();
 
@@ -192,56 +191,184 @@ public sealed class MuteTests
     }
 
     /// <summary>
-    /// The end of mute's programme makes one sink unmute call and removes the file before the next programme, whose entries are
-    /// <c>played</c>.
+    /// Mute lasts over the change to the next block: the sink stays muted before each of its player calls, nothing unmutes it, and the
+    /// mute file stays.
     /// </summary>
     [Fact]
-    public async Task ExecuteAsync_MutedProgrammeEnds_UnmutesTheSinkAndRemovesTheFileAsync()
+    public async Task ExecuteAsync_MutedBlockEnds_StaysMutedInTheNextBlockAsync()
     {
         // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        DateTimeOffset second = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt, values => PlayoutRig.SetBlocks(values, "22:00", "07:00", "08:00"));
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut) with { ProgrammeId = "2026-12-15T0800", StartAt = second });
         await StartMutedDuringIdentAsync(rig);
 
         // Act
-        await rig.Time.AdvanceTimersUntilAsync(Eventually.HoldsAsync(() => Unmutes(rig).Count == 2));
-        await rig.Mute.WaitForGateWorkAsync();
-        bool fileAfterEnd = File.Exists(rig.Paths.Mute);
-        bool onAfterEnd = rig.Mute.State.On;
-        await AirNextProgrammeAsync(rig);
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
 
         // Assert
-        Assert.False(fileAfterEnd);
-        Assert.False(onAfterEnd);
-        Assert.Equal(2, Unmutes(rig).Count);
-        Assert.Equal(8, Unmutes(rig)[1].PlaysStarted);
-        Assert.All(rig.Records(NextProgrammeId), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+        Assert.Equal((true, "2026-12-15"), (rig.Mute.State.On, rig.Mute.State.ProgrammeId));
+        Assert.True(File.Exists(rig.Paths.Mute));
+        Assert.Equal([(false, 0)], Unmutes(rig).Select(c => (c.Muted, c.PlaysStarted)));
+        Assert.Equal(Enumerable.Range(8, 8), rig.Scripted.SinkCalls.Where(c => c.Muted && c.PlaysStarted >= 8).Select(c => c.PlaysStarted));
+        Assert.All(rig.Records("2026-12-15T0800"), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>
-    /// A sink unmute that fails at the programme's end gives one error line and is called again at the next entry boundary, the
-    /// next programme's readiness probe, where it succeeds.
+    /// Mute ends with the broadcast day, hours after the last play: one sink unmute call at 22:00, and the mute file goes. The first block
+    /// of the next day airs with the sound on.
     /// </summary>
     [Fact]
-    public async Task ExecuteAsync_UnmuteFailsAtTheProgrammesEnd_RetriesAtTheNextEntryBoundaryAsync()
+    public async Task ExecuteAsync_BroadcastDayEnds_UnmutesTheSinkAndRemovesTheFileAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
         await StartMutedDuringIdentAsync(rig);
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
+        bool onBeforeTheEnd = rig.Mute.State.On;
+
+        // Act
+        await EndDayAsync(rig);
+        (bool On, bool File, DateTimeOffset? At) atTheEnd = (rig.Mute.State.On, File.Exists(rig.Paths.Mute), rig.Mute.State.ChangedAt);
+        await AirNextDayAsync(rig);
+
+        // Assert
+        Assert.True(onBeforeTheEnd);
+        Assert.Equal((false, false, s_lateHardOut), atTheEnd);
+        Assert.Equal([0, 8], Unmutes(rig).Select(c => c.PlaysStarted));
+        Assert.DoesNotContain(rig.Scripted.SinkCalls, c => c.Muted && c.PlaysStarted >= 8);
+        Assert.All(rig.Records(NextDayId), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
+    }
+
+    /// <summary>
+    /// A sink unmute that fails at the end of the broadcast day gives one error line and is called again, with success, before the first
+    /// player call of the next day.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_UnmuteFailsAtTheEndOfTheDay_RetriesBeforeTheNextPlayAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await StartMutedDuringIdentAsync(rig);
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
         rig.Scripted.ScriptSinkUnmute(false);
 
         // Act
-        await rig.Time.AdvanceTimersUntilAsync(Eventually.HoldsAsync(() => Unmutes(rig).Count == 2));
-        await rig.Mute.WaitForGateWorkAsync();
-        int errorsAtEnd = rig.Errors.Messages.Count;
-        await AirNextProgrammeAsync(rig);
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+        await EndDayAsync(rig);
+        int errorsAtTheEnd = rig.Errors.Messages.Count;
+        await AirNextDayAsync(rig);
 
         // Assert
-        Assert.Equal(1, errorsAtEnd);
+        Assert.Equal(1, errorsAtTheEnd);
         Assert.Single(rig.Errors.Messages);
         Assert.Equal([(true, 0), (false, 8), (true, 8)], Unmutes(rig).Select(c => (c.Succeeded, c.PlaysStarted)));
         Assert.Equal(16, rig.Scripted.Plays.Count);
+    }
+
+    /// <summary>
+    /// A sink command that throws at the end of the broadcast day gives one error line and does not stop playout: it is called again before
+    /// the first player call of the next day.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_UnmuteThrowsAtTheEndOfTheDay_AirsTheNextDayAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await StartMutedDuringIdentAsync(rig);
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
+        rig.Scripted.SinkFault = new NotSupportedException();
+
+        // Act
+        await EndDayAsync(rig);
+        rig.Scripted.SinkFault = null;
+        await AirNextDayAsync(rig);
+
+        // Assert
+        Assert.Single(rig.Errors.Messages);
+        Assert.Equal([(true, 0), (true, 8)], Unmutes(rig).Select(c => (c.Succeeded, c.PlaysStarted)));
+        Assert.Equal(16, rig.Scripted.Plays.Count);
+    }
+
+    /// <summary>
+    /// A file removal that fails at the end of the broadcast day gives one error line and is tried again when playout looks for the next
+    /// block.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_FileRemovalFailsAtTheEndOfTheDay_RetriesItAsync()
+    {
+        // Arrange
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "An open handle blocks a file delete only on Windows.");
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await StartMutedDuringIdentAsync(rig);
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
+
+        // Act
+        using (new FileStream(rig.Paths.Mute, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            await EndDayAsync(rig);
+        }
+
+        bool fileAfterFailure = File.Exists(rig.Paths.Mute);
+        await AirNextDayAsync(rig);
+
+        // Assert
+        Assert.True(fileAfterFailure);
+        Assert.False(File.Exists(rig.Paths.Mute));
+        Assert.Single(rig.Errors.Messages);
+    }
+
+    /// <summary>
+    /// The mute of a development run belongs to that run: it ends with the run, and the block of now airs with the sound on after the resume.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_DevelopmentRunEnds_EndsItsMuteAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut) with { ProgrammeId = RunId });
+        await PlayoutRig.StartRunAsync(rig.Control, PlayoutRig.Run(RunId));
+        MuteChange change = await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
+
+        // Act: the start of playout applies the mute file.
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
+        await rig.Control.ResumeAsync(TestContext.Current.CancellationToken);
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(("muted", RunId), (change.Outcome, change.State.ProgrammeId));
+        Assert.Equal((false, 8), (Assert.Single(Unmutes(rig)).Muted, Unmutes(rig)[0].PlaysStarted));
+        Assert.Equal([RunId, PlayoutRig.ProgrammeId], new[] { RunId, PlayoutRig.ProgrammeId }.Where(id => rig.Records(id).Count == 7));
+        Assert.DoesNotContain(rig.Scripted.SinkCalls, c => c.Muted && c.PlaysStarted >= 8);
+        Assert.False(File.Exists(rig.Paths.Mute));
+    }
+
+    /// <summary>
+    /// Mute whose broadcast day is over, before playout has seen it, is ended by the next call: <c>mute</c> has nothing to mute then, and
+    /// <c>unmute</c> finds mute off. The sink is unmuted once and the file goes.
+    /// </summary>
+    /// <param name="mute">Whether the call is <c>mute</c>.</param>
+    /// <param name="outcome">Its outcome.</param>
+    [Theory]
+    [InlineData(true, "nothing_to_mute")]
+    [InlineData(false, "not_muted")]
+    public async Task MuteAsync_DayOfTheMuteIsOver_EndsItFirstAsync(bool mute, string outcome)
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await MuteBeforeAirAsync(rig);
+        rig.Time.Advance(TimeSpan.FromHours(15));
+
+        // Act
+        MuteChange change = mute ? await rig.Mute.MuteAsync(TestContext.Current.CancellationToken) : await rig.Mute.UnmuteAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((outcome, false), (change.Outcome, change.State.On));
+        Assert.Equal([true, false], rig.Scripted.SinkCalls.Select(c => c.Muted));
+        Assert.False(File.Exists(rig.Paths.Mute));
     }
 
     /// <summary><c>mute</c> during the readiness probe runs the sink mute and leaves the probe running to its end.</summary>
@@ -266,115 +393,35 @@ public sealed class MuteTests
         Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
     }
 
-    /// <summary>
-    /// A programme that the preparation runner ends turns mute off at its gate release and unmutes the sink before the next
-    /// programme's readiness probe.
-    /// </summary>
+    /// <summary>The mute of a development run that has ended does not reach a block: the sink is unmuted before the probe of the block.</summary>
     [Fact]
-    public async Task Release_MutedProgrammeEndedInPreparation_UnmutesBeforeTheNextProbeAsync()
+    public async Task AirAsync_MuteOfAnEndedRun_UnmutesBeforeTheProbeAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
         await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
-        rig.Gate.Hold(OtherProgrammeId, ProgrammePhase.Preparing);
+        await PlayoutRig.StartRunAsync(rig.Control, PlayoutRig.Run(RunId));
         await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
-        await rig.Log.RecordProgrammeSkipAsync(OtherProgrammeId, PlayoutRig.StartAt, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
+        rig.Control.EndRunBlock(RunId);
+        await rig.Control.ResumeAsync(TestContext.Current.CancellationToken);
 
         // Act
-        rig.Gate.Release();
-        await Eventually.HoldsAsync(() => !rig.Mute.State.On);
         await rig.AirAsync();
 
         // Assert
         Assert.Equal([(true, 0), (false, 0)], rig.Scripted.SinkCalls.Select(c => (c.Muted, c.PlaysStarted)));
         Assert.False(File.Exists(rig.Paths.Mute));
         Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
-    }
-
-    /// <summary>Another programme that holds the gate ends mute: the sink is unmuted before its probe and its entries are <c>played</c>.</summary>
-    [Fact]
-    public async Task AirAsync_AnotherProgrammeHoldsTheGate_EndsMuteAsync()
-    {
-        // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
-        rig.Gate.Hold(OtherProgrammeId, ProgrammePhase.Airing);
-        await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
-
-        // Act
-        await rig.AirAsync();
-
-        // Assert
-        Assert.False(rig.Mute.State.On);
-        Assert.Equal([(true, 0), (false, 0)], rig.Scripted.SinkCalls.Select(c => (c.Muted, c.PlaysStarted)));
-        Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
-    }
-
-    /// <summary>A file removal that fails at the programme's end gives one error line and is retried before the next programme airs.</summary>
-    [Fact]
-    public async Task Release_FileRemovalFailsAtTheProgrammesEnd_RetriesItAsync()
-    {
-        // Arrange
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "An open handle blocks a file delete only on Windows.");
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
-        rig.Gate.Hold(OtherProgrammeId, ProgrammePhase.Preparing);
-        await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
-        await rig.Log.RecordProgrammeSkipAsync(OtherProgrammeId, PlayoutRig.StartAt, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
-
-        // Act
-        using (new FileStream(rig.Paths.Mute, FileMode.Open, FileAccess.Read, FileShare.Read))
-        {
-            rig.Gate.Release();
-            await Eventually.HoldsAsync(() => rig.Errors.Messages.Count == 1);
-        }
-
-        bool fileAfterFailure = File.Exists(rig.Paths.Mute);
-        await rig.AirAsync();
-
-        // Assert
-        Assert.True(fileAfterFailure);
-        Assert.False(File.Exists(rig.Paths.Mute));
-        Assert.Single(rig.Errors.Messages);
-    }
-
-    /// <summary>
-    /// The preparation runner's release of a muted programme that has ended returns while the sink unmute still runs: the unmute is
-    /// queued work, and it ends mute once the command ends.
-    /// </summary>
-    [Fact]
-    public async Task Release_SinkCommandHeldAtTheProgrammesEnd_ReturnsBeforeTheCommandEndsAsync()
-    {
-        // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        rig.Gate.Hold(OtherProgrammeId, ProgrammePhase.Preparing);
-        await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
-        await rig.Log.RecordProgrammeSkipAsync(OtherProgrammeId, PlayoutRig.StartAt, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
-        rig.Scripted.HoldSinkCalls();
-
-        // Act
-        rig.Gate.Release();
-        await rig.Scripted.WaitForHeldSinkCallAsync(TestContext.Current.CancellationToken);
-        int unmutesWhileHeld = Unmutes(rig).Count;
-        rig.Scripted.ReleaseSinkCalls();
-        await rig.Mute.WaitForGateWorkAsync();
-
-        // Assert
-        Assert.Equal(0, unmutesWhileHeld);
-        Assert.Equal([(true, true), (false, true)], rig.Scripted.SinkCalls.Select(c => (c.Muted, c.Succeeded)));
-        Assert.False(rig.Mute.State.On);
-        Assert.False(File.Exists(rig.Paths.Mute));
     }
 
     private static async Task MuteBeforeAirAsync(PlayoutRig rig)
     {
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.WaitingToAir);
         MuteChange change = await rig.Mute.MuteAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         Assert.Equal("muted", change.Outcome);
     }
 
     /// <summary>
-    /// Starts the service with the standard running order adopted and mutes during its held ident, then releases the ident; the
+    /// Starts the service with the standard running order written and mutes during its held ident, then releases the ident; the
     /// probe and the ident are the first two plays, and start-up has made one sink unmute call.
     /// </summary>
     private static async Task StartMutedDuringIdentAsync(PlayoutRig rig)
@@ -387,12 +434,23 @@ public sealed class MuteTests
         rig.Scripted.ReleaseHeld();
     }
 
-    /// <summary>Hands a next programme with the standard shape to playout and waits until each of its entries has a record.</summary>
-    private static async Task AirNextProgrammeAsync(PlayoutRig rig)
+    /// <summary>
+    /// Advances idle playout to the end of the day, 22:00, and waits until it has looked for the next block: it then waits for the end of
+    /// the block of the next day.
+    /// </summary>
+    private static async Task EndDayAsync(PlayoutRig rig)
     {
-        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut) with { ProgrammeId = NextProgrammeId }).ConfigureAwait(false);
-        rig.Service.Enqueue(NextProgrammeId);
-        await rig.Time.AdvanceTimersUntilAsync(Eventually.HoldsAsync(() => rig.Records(NextProgrammeId).Count == 7)).ConfigureAwait(false);
+        rig.Time.Advance(s_lateHardOut - rig.Time.GetUtcNow());
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromDays(1), TestContext.Current.CancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Writes a running order with the standard shape for the block of the next day, airs it, and stops playout.</summary>
+    private static async Task AirNextDayAsync(PlayoutRig rig)
+    {
+        await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut.AddDays(1)) with { ProgrammeId = NextDayId, StartAt = PlayoutRig.StartAt.AddDays(1) }).ConfigureAwait(false);
+        rig.Control.Signal();
+        await rig.AdvanceUntilIdleAsync(s_lateHardOut.AddDays(1)).ConfigureAwait(false);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private static List<ScriptedSinkCall> Unmutes(PlayoutRig rig) => [.. rig.Scripted.SinkCalls.Where(c => !c.Muted)];

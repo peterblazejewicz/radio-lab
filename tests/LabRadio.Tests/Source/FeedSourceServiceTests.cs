@@ -384,8 +384,10 @@ public sealed class FeedSourceServiceTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(
             values =>
             {
+                values[ProgrammeSettings.OnAirStartKey] = "07:00";
                 values[FeedListSettings.Key(2, FeedListSettings.UrlField)] = "https://" + PodcastHost + FakeFeedServer.PodcastPath;
                 values[FeedListSettings.EnclosureHostKey(2, 1)] = DirectorTestHost.PodcastShow.EnclosureHosts[0];
+                DirectorTestHost.MakePodcastShowLasting(values);
                 AddShow(values, 3, SecondShowId, TimeSpan.FromMinutes(30));
             },
             builder =>
@@ -571,6 +573,7 @@ public sealed class FeedSourceServiceTests
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(stateRoot, s_speech);
         values[FeedListSettings.Key(1, FeedListSettings.UrlField)] = "https://news.example" + FakeFeedServer.NipponPath;
         values[FeedListSettings.Key(2, FeedListSettings.UrlField)] = "https://" + PodcastHost + FakeFeedServer.PodcastPath;
+        values[ProgrammeSettings.OnAirStartKey] = "07:00";
         adjust?.Invoke(values);
         DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, builder =>
         {

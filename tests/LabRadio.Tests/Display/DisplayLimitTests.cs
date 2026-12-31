@@ -60,7 +60,7 @@ public sealed class DisplayLimitTests
         run.Host.RemoteAddress = IPAddress.Loopback;
         run.EndEntry();
         await run.Time.AdvanceTimerAsync(s_pairPause);
-        await Eventually.HoldsAsync(() => run.Host.Services.GetRequiredService<PlayoutService>().Cue?.Entry.Index == English);
+        await Eventually.HoldsAsync(() => run.Host.Services.GetRequiredService<BlockPlayer>().Cue?.Entry.Index == English);
         bool allHeld = served.All(r => !r.IsCompleted);
         run.Reads.Release();
         (HttpStatusCode Status, string Body)[] states = await Task.WhenAll(served);

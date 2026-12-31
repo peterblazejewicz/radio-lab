@@ -503,10 +503,10 @@ public sealed class FeedReportTests
         // Arrange
         using NewsroomRig rig = await NewsroomRig.StartAsync();
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        await limit.CancelAsync();
+        SelectExecutor select = ActivatorUtilities.CreateInstance<SelectExecutor>(rig.Programme.Services, ProgrammeWorkflow.SelectId, new EndingClock(limit));
 
         // Act
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SelectAsync(rig.Programme, limit.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => select.HandleAsync(ProgrammeRig.Window(), new FakeWorkflowContext(), limit.Token).AsTask());
 
         // Assert
         Assert.Equal([PersonaId.StoryChoice], rig.Changes.Failed);
@@ -528,6 +528,7 @@ public sealed class FeedReportTests
     {
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(stateRoot, new Uri("http://127.0.0.1:18081/"));
         values[FeedListSettings.Key(FeedRig.Podcast, FeedListSettings.UrlField)] = "https://" + PodcastHost + FakeFeedServer.PodcastPath;
+        values[ProgrammeSettings.OnAirStartKey] = "07:00";
         return DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, builder =>
         {
             server.PinFeedClient(builder.Services);
@@ -547,8 +548,18 @@ public sealed class FeedReportTests
         }
     }
 
-    private static Task<SelectedItems> SelectAsync(ProgrammeRig rig, CancellationToken? cancellationToken = null) =>
-        rig.Create<SelectExecutor>(ProgrammeWorkflow.SelectId).HandleAsync(ProgrammeRig.Window(), new FakeWorkflowContext(), cancellationToken ?? TestContext.Current.CancellationToken).AsTask();
+    private static Task<SelectedItems> SelectAsync(ProgrammeRig rig) =>
+        rig.Create<SelectExecutor>(ProgrammeWorkflow.SelectId).HandleAsync(ProgrammeRig.Window(), new FakeWorkflowContext(), TestContext.Current.CancellationToken).AsTask();
+
+    /// <summary>A clock that ends the time limit when the choice of the stories begins: that is where the step reads it.</summary>
+    private sealed class EndingClock(CancellationTokenSource limit) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            limit.Cancel();
+            return ProgrammeRig.Now;
+        }
+    }
 
     /// <summary>Answers each request for the second news feed itself, with an error and a hold as long as the interval of the feed.</summary>
     private sealed class SecondFeedFails : DelegatingHandler

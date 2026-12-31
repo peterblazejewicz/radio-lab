@@ -21,9 +21,13 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
     private const string WavExtension = ".wav";
     private const int WavLength = 44 + 24000;
     private static readonly TimeSpan s_downloadTimeout = TimeSpan.FromSeconds(5);
-    private readonly string _audioDir = Directory.CreateTempSubdirectory("labradio-audio-").FullName;
+    private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-audio-").FullName;
+    private readonly string _audioDir;
     private readonly List<HttpClient> _clients = [];
     private FakeSpeechServer _server = null!;
+
+    /// <summary>Initializes a new instance of the <see cref="AudioDownloaderTests"/> class.</summary>
+    public AudioDownloaderTests() => this._audioDir = Directory.CreateDirectory(Path.Combine(this._stateRoot, "audio")).FullName;
 
     /// <inheritdoc/>
     public async ValueTask InitializeAsync() => this._server = await FakeSpeechServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -33,7 +37,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
     {
         this._clients.ForEach(c => c.Dispose());
         this._server.Dispose();
-        Directory.Delete(this._audioDir, recursive: true);
+        Directory.Delete(this._stateRoot, recursive: true);
         return ValueTask.CompletedTask;
     }
 
@@ -90,6 +94,31 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         // Assert
         Assert.Equal(final, path);
         Assert.Equal(0, this._server.AudioRequests);
+    }
+
+    /// <summary>A download is a use of the file, whether it finds the file or writes it, so it sets the write time.</summary>
+    /// <param name="stored">Whether the file was there before.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Download_StoredOrNewFile_SetsWriteTimeAsync(bool stored)
+    {
+        // Arrange
+        string id = this._server.Seed("used");
+        string final = Path.Combine(this._audioDir, id + WavExtension);
+        if (stored)
+        {
+            await File.WriteAllBytesAsync(final, TestClips.Build(1, StoredWav.SampleRate, 100), TestContext.Current.CancellationToken);
+        }
+
+        AudioDownloader downloader = this.CreateDownloader(this._server.BaseUrl, new FakeTimeProvider(new DateTimeOffset(2031, 1, 2, 3, 4, 5, TimeSpan.Zero)));
+
+        // Act
+        await downloader.DownloadAsync(id, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new DateTime(2031, 1, 2, 3, 4, 5, DateTimeKind.Utc), File.GetLastWriteTimeUtc(final));
+        Assert.Equal(stored ? 0 : 1, this._server.AudioRequests);
     }
 
     /// <summary>An existing final file that is not a valid WAV is deleted and downloaded again.</summary>
@@ -214,7 +243,7 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         using ListLoggerProvider logs = new();
         using LoggerFactory loggers = new([logs]);
         using HttpClient http = new(new FixedBodyHandler(new byte[43])) { BaseAddress = new Uri("http://speech.example") };
-        AudioDownloader downloader = new(http, this._audioDir, s_downloadTimeout, new FakeTimeProvider(), new CallLocks(), loggers.CreateLogger<AudioDownloader>());
+        AudioDownloader downloader = new(http, TestSettings.CreateSpeechFiles(this._stateRoot, new FakeTimeProvider()), s_downloadTimeout, new FakeTimeProvider(), new CallLocks(), loggers.CreateLogger<AudioDownloader>());
 
         // Act
         string? path = await downloader.DownloadAsync(new string('e', 64), TestContext.Current.CancellationToken);
@@ -421,7 +450,8 @@ public sealed class AudioDownloaderTests : IAsyncLifetime
         HttpClient http = new() { BaseAddress = baseUrl };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", HostTestConfig.ControlToken);
         this._clients.Add(http);
-        return new AudioDownloader(http, this._audioDir, s_downloadTimeout, time ?? new FakeTimeProvider(), new CallLocks(), NullLogger<AudioDownloader>.Instance);
+        time ??= new FakeTimeProvider();
+        return new AudioDownloader(http, TestSettings.CreateSpeechFiles(this._stateRoot, time), s_downloadTimeout, time, new CallLocks(), NullLogger<AudioDownloader>.Instance);
     }
 
     private sealed class FixedBodyHandler(byte[] body) : HttpMessageHandler

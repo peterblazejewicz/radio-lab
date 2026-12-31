@@ -111,4 +111,18 @@ public sealed class StateRootPathsTests
         // Assert
         Assert.Equal(("checkpoints", "checkpoints/2026-12-15"), relative);
     }
+
+    /// <summary>The choice file of a programme lies in the folder of its checkpoints.</summary>
+    [Fact]
+    public void Choices_ProgrammeId_IsAFileBesideTheCheckpoints()
+    {
+        // Arrange
+        StateRootPaths paths = new(Path.Combine(Path.GetTempPath(), "labradio-state-root"));
+
+        // Act
+        string relative = paths.Relative(paths.Choices("2026-12-15T0930"));
+
+        // Assert
+        Assert.Equal("checkpoints/2026-12-15T0930/choices.json", relative);
+    }
 }

@@ -56,6 +56,35 @@ public sealed class NewsExecutorTests
         BulletinInvariant.Holds(result.Entries, s_gap);
     }
 
+    /// <summary>
+    /// A block without news gives its one result at once: no budget starts, no host is asked, not even for its health, and no persona
+    /// works. That holds also when speech is not ready.
+    /// </summary>
+    /// <param name="speechReady">Whether the speech host was ready.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_BlockWithoutNews_IsNotPlannedAtOnceAsync(bool speechReady)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values => values[ProgrammeSettings.NewsBudgetKey] = "00:09:31");
+        PrepareProgramme window = ProgrammeRig.Window(speechReady);
+        window = window with { Block = window.Block with { News = false } };
+        SelectedItems items = new([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(items, new FakeWorkflowContext(window), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NotPlanned), (result.Kind, result.Status, result.Reason));
+        Assert.Empty(result.Entries);
+        Assert.Empty(rig.Model.HealthRequests);
+        Assert.Empty(rig.Model.Requests);
+        Assert.Empty(rig.Speech.Calls);
+        Assert.False(rig.Time.HasTimer(new TimeSpan(0, 9, 31)));
+        rig.Host.Newsroom.AssertOthersWaited();
+    }
+
     /// <summary>A gate drop is not retried and appends its gate result; a reasoning reply drops the item with no gate result.</summary>
     [Fact]
     public async Task HandleAsync_GateDropAndReasoningReply_DropBothWithOneGateRowAsync()

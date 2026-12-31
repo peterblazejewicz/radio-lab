@@ -172,7 +172,7 @@ public sealed class WriterFailureTests
     /// <summary>Starts a rig with two news items, the content of the other segments and a stored last good bulletin.</summary>
     private static async Task<ProgrammeRig> StartAsync(Action<IDictionary<string, string?>>? adjust = null, Action<WebApplicationBuilder>? configure = null)
     {
-        ProgrammeRig rig = await ProgrammeRig.StartAsync(adjust, configure).ConfigureAwait(false);
+        ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting + adjust, configure).ConfigureAwait(false);
         await rig.SeedEverySegmentAsync().ConfigureAwait(false);
         await rig.StoreAsync(ProgrammeRig.Item("b", "Dock opens")).ConfigureAwait(false);
         await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1)).ConfigureAwait(false);

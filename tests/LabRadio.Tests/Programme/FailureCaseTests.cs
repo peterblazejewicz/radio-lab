@@ -194,13 +194,15 @@ public sealed class FailureCaseTests
     /// <summary>
     /// Runs a case <see cref="Runs"/> times. Each time it watches one run on the workflow's event stream (one news result, no error
     /// event, outcome skipped <c>content_omitted</c>: no pair pool either), then runs it once more through the preparation runner
-    /// (one programme-level skip <c>content_omitted</c>, no running order).
+    /// (one programme-level skip <c>content_omitted</c>, no running order). After each run its items are freed, as the preparation around a
+    /// run does, so the next one meets the same case.
     /// </summary>
     /// <returns>The news result of each watched run.</returns>
     private static async Task<IReadOnlyList<SegmentResult>> RunCaseAsync(ProgrammeRig rig, Action arrange, Func<Task> drive, bool speechReady = true)
     {
         Microsoft.Agents.AI.Workflows.Workflow workflow = ProgrammeWorkflow.Build(rig.Services, resumed: false);
         AsRunIndex reader = rig.Services.GetRequiredService<AsRunIndex>();
+        Reservations reservations = rig.Services.GetRequiredService<Reservations>();
         List<SegmentResult> results = [];
         for (int run = 1; run <= Runs; run++)
         {
@@ -214,6 +216,7 @@ public sealed class FailureCaseTests
             Assert.Equal(SegmentStatus.Omitted, news.Status);
             Assert.Equal([ProgrammeOutcome.Skipped(watchedId, AsRunReason.ContentOmitted)], watched.Outcomes);
             results.Add(news);
+            await reservations.ReleaseAsync(watchedId).ConfigureAwait(false);
 
             string recordedId = ProgrammeIds.Development("2026-12-15", 2 * run);
             arrange();
@@ -224,6 +227,7 @@ public sealed class FailureCaseTests
             AsRunEntry record = Assert.Single(reader.RecordsOf(recordedId));
             Assert.Equal((EntryKind.Programme, AsRunReason.ContentOmitted), (record.Kind, record.Reason));
             Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, recordedId + ".json")));
+            await reservations.ReleaseAsync(recordedId).ConfigureAwait(false);
         }
 
         Assert.False(Directory.Exists(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder)));

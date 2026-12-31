@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Net;
-using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
@@ -14,8 +13,8 @@ namespace LabRadio.Tests.Display;
 
 /// <summary>
 /// The mute and unmute routes of the display, with the PipeWire player over a fake process runner. The tests share two director hosts:
-/// one that airs the ident of the standard running order, and one with no programme, whose programme gate a test holds by hand. Every
-/// test starts with mute off.
+/// one that airs the ident of the standard running order, and one with an empty timetable, on which a test starts and ends a
+/// development run. Every test starts with mute off.
 /// </summary>
 public sealed class DisplayMuteTests : IClassFixture<DisplayMuteTests.AiringHost>, IClassFixture<DisplayMuteTests.IdleHost>, IAsyncLifetime
 {
@@ -43,7 +42,7 @@ public sealed class DisplayMuteTests : IClassFixture<DisplayMuteTests.AiringHost
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
-        this._idle.Gate.Release();
+        this._idle.EndRun();
         foreach (TouchedHost used in new[] { this._airing, this._idle })
         {
             used.Runner.DefaultSinkName = DirectorTestHost.SinkName;
@@ -302,20 +301,18 @@ public sealed class DisplayMuteTests : IClassFixture<DisplayMuteTests.AiringHost
         Assert.Equal(["Display unmute ended: unmuted"], this._airing.Lines.Skip(linesBefore));
     }
 
-    /// <summary>The programme ends while mute is on: the state has mute off and no mute possible, and the sink is unmuted.</summary>
+    /// <summary>The development run ends while mute is on: the state has mute off and no mute possible, and the sink is unmuted.</summary>
     [Fact]
     public async Task GetDisplay_ProgrammeEndsWithMuteOn_GivesMuteOffAsync()
     {
         // Arrange
-        const string ProgrammeId = "2026-12-11";
-        await this._idle.HoldAsync(ProgrammeId, ProgrammePhase.Airing);
+        await this._idle.StartRunAsync("2026-12-15.1");
         await this._idle.PostAsync(MuteRoute);
         await this._idle.AssertStateAsync(muted: true, canMute: true);
 
         // Act
-        await this._idle.Host.Services.GetRequiredService<AsRunLog>().RecordProgrammeSkipAsync(ProgrammeId, PlayoutRig.StartAt, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
-        this._idle.Gate.Release();
-        await this._idle.Mute.WaitForGateWorkAsync();
+        this._idle.EndRun();
+        await Eventually.HoldsAsync(() => this._idle.Runner.SinkStarts[^1].Arguments[^1] == "0");
 
         // Assert
         await this._idle.AssertStateAsync(muted: false, canMute: false);
@@ -345,7 +342,7 @@ public sealed class DisplayMuteTests : IClassFixture<DisplayMuteTests.AiringHost
     public async Task PostMute_PreparationInProgress_MutesAsync()
     {
         // Arrange
-        await this._idle.HoldAsync("2026-12-12", ProgrammePhase.Preparing);
+        await this._idle.StartRunAsync("2026-12-15.2");
 
         // Act
         (HttpStatusCode status, string body) = await this._idle.PostAsync(MuteRoute);
@@ -356,22 +353,21 @@ public sealed class DisplayMuteTests : IClassFixture<DisplayMuteTests.AiringHost
         await this._idle.AssertStateAsync(muted: true, canMute: true);
     }
 
-    /// <summary>Mute is still on after its programme let go of the gate without an end: the state says so, and an unmute works.</summary>
+    /// <summary>The development run of a mute has ended, which ends the mute: an unmute after it finds the sink unmuted and changes nothing.</summary>
     [Fact]
-    public async Task PostUnmute_MuteStillOnWithNoProgramme_UnmutesAsync()
+    public async Task PostUnmute_RunOfTheMuteHasEnded_GivesNotMutedAsync()
     {
         // Arrange
-        await this._idle.HoldAsync("2026-12-13", ProgrammePhase.Preparing);
+        await this._idle.StartRunAsync("2026-12-15.3");
         await this._idle.PostAsync(MuteRoute);
-        this._idle.Gate.Release();
-        await this._idle.Mute.WaitForGateWorkAsync();
-        await this._idle.AssertStateAsync(muted: true, canMute: false);
+        await this._idle.AssertStateAsync(muted: true, canMute: true);
+        this._idle.EndRun();
 
         // Act
         (HttpStatusCode status, string body) = await this._idle.PostAsync(UnmuteRoute);
 
         // Assert
-        Assert.Equal((HttpStatusCode.OK, """{"outcome":"unmuted","muted":false}"""), (status, body));
+        Assert.Equal((HttpStatusCode.OK, """{"outcome":"not_muted","muted":false}"""), (status, body));
         Assert.Equal(["set-mute", "47", "0"], this._idle.Runner.SinkStarts[^1].Arguments);
         await this._idle.AssertStateAsync(muted: false, canMute: false);
     }
@@ -386,8 +382,6 @@ public sealed class DisplayMuteTests : IClassFixture<DisplayMuteTests.AiringHost
         internal FakeAudioPlayer Runner { get; } = new();
 
         internal MuteControl Mute => this.Host.Services.GetRequiredService<MuteControl>();
-
-        internal ProgrammeGate Gate => this.Host.Services.GetRequiredService<ProgrammeGate>();
 
         /// <summary>Gets the log lines of the display routes, of the mute and of the check of the default sink.</summary>
         internal IReadOnlyList<string> Lines =>
@@ -422,11 +416,15 @@ public sealed class DisplayMuteTests : IClassFixture<DisplayMuteTests.AiringHost
             Assert.Equal(muted, this.Mute.State.On);
         }
 
-        /// <summary>Holds the free programme gate for a programme.</summary>
-        internal async Task HoldAsync(string programmeId, ProgrammePhase phase)
+        /// <summary>Begins a development run that has no running order yet.</summary>
+        internal Task StartRunAsync(string id) =>
+            PlayoutRig.StartRunAsync(this.Host.Services.GetRequiredService<BroadcastControl>(), PlayoutRig.Run(id));
+
+        /// <summary>Ends the development run that is on, if one is.</summary>
+        internal void EndRun()
         {
-            await Eventually.HoldsAsync(this.Gate.TryTake).ConfigureAwait(false);
-            this.Gate.Hold(programmeId, phase);
+            BroadcastControl control = this.Host.Services.GetRequiredService<BroadcastControl>();
+            control.EndRunBlock(control.DevelopmentRun?.Blocks[0].Id ?? string.Empty);
         }
 
         /// <summary>Checks the mute state that the state route gives.</summary>
@@ -444,21 +442,14 @@ public sealed class DisplayMuteTests : IClassFixture<DisplayMuteTests.AiringHost
             StationRig.StartAiringAsync(this.Runner, new FakeTimeProvider(PlayoutRig.StartAt), entriesPlayed: 0);
     }
 
-    /// <summary>The host with no programme, one hour before the start of the day's programme.</summary>
+    /// <summary>The host with an empty timetable, so with no programme but a development run of a test.</summary>
     public sealed class IdleHost : TouchedHost
     {
-        internal override async Task<DirectorTestHost> StartAsync()
-        {
-            DirectorTestHost host = await StationRig.StartAsync(
-                new FakeTimeProvider(PlayoutRig.StartAt - TimeSpan.FromHours(1)),
+        internal override Task<DirectorTestHost> StartAsync() =>
+            StationRig.StartAsync(
+                new FakeTimeProvider(PlayoutRig.StartAt),
                 root => StationRig.RecordsAsync(root, StationRig.EarlierDay()),
-                this.Runner).ConfigureAwait(false);
-
-            // The start-up of playout has set the sink when it lets go of the gate.
-            ProgrammeGate gate = host.Services.GetRequiredService<ProgrammeGate>();
-            await Eventually.HoldsAsync(gate.TryTake).ConfigureAwait(false);
-            gate.Release();
-            return host;
-        }
+                this.Runner,
+                adjust: values => PlayoutRig.SetBlocks(values, onAirEnd: "22:00"));
     }
 }

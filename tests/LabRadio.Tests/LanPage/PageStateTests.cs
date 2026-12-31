@@ -5,8 +5,8 @@ using System.Globalization;
 using System.Xml.Linq;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Station;
+using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Time.Testing;
 
@@ -40,7 +40,7 @@ public sealed class PageStateTests
         // Arrange
         using DirectorTestHost host = await StationRig.StartAsync(
             new FakeTimeProvider(s_slot + TimeSpan.FromHours(2)),
-            root => StationRig.RecordsAsync(root, StationRig.ProgrammeSkip("2026-12-15", s_slot, AsRunReason.MissedSlot, s_slot)));
+            root => StationRig.RecordsAsync(root, StationRig.ProgrammeSkip("2026-12-15T0700", s_slot, AsRunReason.MissedSlot, s_slot)));
 
         // Act
         XDocument page = await LanPageRig.PageAsync(host);
@@ -60,7 +60,7 @@ public sealed class PageStateTests
             async root =>
             {
                 await StateSeed.RunningOrderAsync(root, LanPageRig.Programme()).ConfigureAwait(false);
-                await StationRig.RecordsAsync(root, StationRig.ProgrammeSkip("2026-12-15", s_slot, AsRunReason.HardOut, s_slot + TimeSpan.FromHours(1))).ConfigureAwait(false);
+                await StationRig.RecordsAsync(root, StationRig.ProgrammeSkip("2026-12-15T0700", s_slot, AsRunReason.HardOut, s_slot + TimeSpan.FromHours(1))).ConfigureAwait(false);
             });
 
         // Act
@@ -87,15 +87,12 @@ public sealed class PageStateTests
         Assert.Equal("2026-12-15 07:00", Assert.Single(LanPageRig.With(page, "data-slot")).Value);
     }
 
-    /// <summary>While the day's preparation holds the gate: in preparation with its slot time.</summary>
+    /// <summary>While the preparation of the block runs: in preparation with its start time.</summary>
     [Fact]
     public async Task Page_PreparationRuns_IsInPreparationWithItsSlotAsync()
     {
         // Arrange
-        using DirectorTestHost host = await LanPageRig.StartAsync();
-        ProgrammeGate gate = host.Services.GetRequiredService<ProgrammeGate>();
-        await Eventually.HoldsAsync(gate.TryTake);
-        gate.Hold(LanPageRig.ProgrammeId, ProgrammePhase.Preparing);
+        using DirectorTestHost host = await StationRig.StartInPhaseAsync("preparing");
 
         // Act
         XDocument page = await LanPageRig.PageAsync(host);
@@ -151,7 +148,7 @@ public sealed class PageStateTests
     public async Task Page_LastEntryOnlyStarted_IsTheCurrentProgrammeAsync()
     {
         // Arrange
-        using DirectorTestHost host = await LanPageRig.StartAsync(new FakeTimeProvider(s_slot + TimeSpan.FromMinutes(30)));
+        using DirectorTestHost host = await LanPageRig.StartAsync(new TrackingTimeProvider(s_slot + TimeSpan.FromMinutes(30)));
         RunningOrder order = LanPageRig.Programme();
         await LanPageRig.WriteAsync(host, order);
         AsRunEntry[] played = [.. order.Entries.Select(e => StationRig.Played(order, e.Index, s_slot))];
@@ -163,7 +160,7 @@ public sealed class PageStateTests
 
         // Assert
         Assert.Equal("current", LanPageRig.State(page));
-        Assert.Equal("2026-12-15", Assert.Single(LanPageRig.With(page, "data-programme-id")).Attribute("data-programme-id")!.Value);
+        Assert.Equal("2026-12-15T0700", Assert.Single(LanPageRig.With(page, "data-programme-id")).Attribute("data-programme-id")!.Value);
         Assert.Equal(StatusPhase.WaitingToAir, current.Phase);
     }
 
@@ -172,11 +169,14 @@ public sealed class PageStateTests
     public async Task Page_OnAirAfterMidnight_IsTheCurrentProgrammeAsync()
     {
         // Arrange
-        using DirectorTestHost host = await LanPageRig.StartAsync(new FakeTimeProvider(new DateTimeOffset(2026, 12, 16, 0, 30, 0, TimeSpan.Zero)));
-        await LanPageRig.WriteAsync(host, LanPageRig.Programme(startAt: new DateTimeOffset(2026, 12, 15, 23, 50, 0, TimeSpan.Zero)));
-        ProgrammeGate gate = host.Services.GetRequiredService<ProgrammeGate>();
-        await Eventually.HoldsAsync(gate.TryTake);
-        gate.Hold(LanPageRig.ProgrammeId, ProgrammePhase.Airing);
+        FakeAudioPlayer runner = new();
+        runner.Hang();
+        using DirectorTestHost host = await StationRig.StartAsync(
+            new FakeTimeProvider(new DateTimeOffset(2026, 12, 16, 0, 30, 0, TimeSpan.Zero)),
+            root => StateSeed.RunningOrderAsync(root, LanPageRig.Programme(startAt: new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero))),
+            runner,
+            values => values[ProgrammeSettings.TimeZoneKey] = "America/New_York");
+        await runner.WaitForHangAsync(TestContext.Current.CancellationToken);
 
         // Act
         XDocument page = await LanPageRig.PageAsync(host);

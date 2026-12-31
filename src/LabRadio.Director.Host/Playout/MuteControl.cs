@@ -2,10 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
-using System.Text.Json;
-using LabRadio.Contracts;
 using LabRadio.Director.Host.Programme;
-using LabRadio.Director.Host.Workflow;
 
 namespace LabRadio.Director.Host.Playout;
 
@@ -16,11 +13,11 @@ namespace LabRadio.Director.Host.Playout;
 internal sealed record MuteChange(string Outcome, MuteState State, bool Saved);
 
 /// <summary>
-/// The mute control of the room-speaker output: it mutes and unmutes the default audio sink and never changes playout. Mute belongs
-/// to the programme that holds the programme gate at the <c>mute</c> call and ends at <c>unmute</c>, when that programme has ended at
-/// a release of the gate, or when another programme holds the gate. One lock guards the state and serialises every sink command.
-/// The mute file exists only while mute is on. A failed sink unmute or file removal is tried again at each entry boundary and after
-/// each change of the gate's holder, with one error log line per failure.
+/// The mute control of the room-speaker output: it mutes and unmutes the default audio sink and never changes playout. Mute belongs to
+/// the broadcast day, or to the development run that is on at the <c>mute</c> call; it lasts over a change of block and a restart, and ends
+/// at <c>unmute</c> or with that day or run. One lock guards the state and serialises every sink command. The mute file exists only while
+/// mute is on. A failed sink unmute or file removal is tried again at each entry boundary and at each look of playout, with one error log
+/// line per failure.
 /// </summary>
 [SuppressMessage("Reliability", "CA1001:Types that own disposable fields should be disposable", Justification = "The lock never creates its wait handle, so it holds nothing to release; disposing it would let queued work throw at shutdown.")]
 internal sealed class MuteControl
@@ -31,7 +28,7 @@ internal sealed class MuteControl
     /// <summary>The outcome of a <c>mute</c> while mute is on.</summary>
     public const string AlreadyMuted = "already_muted";
 
-    /// <summary>The outcome of a <c>mute</c> with no programme in progress.</summary>
+    /// <summary>The outcome of a <c>mute</c> outside the broadcast day with no development run on.</summary>
     public const string NothingToMute = "nothing_to_mute";
 
     /// <summary>The outcome of an <c>unmute</c> that turned mute off.</summary>
@@ -44,68 +41,65 @@ internal sealed class MuteControl
     public const string SinkControlFailed = "sink_control_failed";
 
     private readonly SemaphoreSlim _lock = new(1, 1);
-    private readonly Lock _queue = new();
-    private readonly ProgrammeGate _gate;
+    private readonly BroadcastControl _control;
+    private readonly Timetable _timetable;
+    private readonly ProgrammeClock _clock;
     private readonly IAudioPlayer _player;
     private readonly MuteStore _store;
-    private readonly AsRunIndex _index;
-    private readonly RunningOrderStore _orders;
     private readonly TimeProvider _time;
     private readonly ILogger<MuteControl> _logger;
     private MuteState _state = new(On: false, ProgrammeId: null, ChangedAt: null);
     private bool _pendingUnmute;
     private bool _pendingRemoval;
-    private Task _gateWork = Task.CompletedTask;
 
-    /// <summary>Initializes a new instance of the <see cref="MuteControl"/> class and registers its notice on the programme gate.</summary>
-    /// <param name="gate">The programme gate: its holder is the programme in progress.</param>
+    /// <summary>Initializes a new instance of the <see cref="MuteControl"/> class.</summary>
+    /// <param name="control">What may go on air: the development run that is on.</param>
+    /// <param name="timetable">The blocks of a day: the end of the broadcast day.</param>
+    /// <param name="clock">The programme clock.</param>
     /// <param name="player">The audio player, which runs the sink command.</param>
     /// <param name="store">The mute file.</param>
-    /// <param name="index">The index of the as-run log, for the end of a programme.</param>
-    /// <param name="orders">The running-order store, for the end of a programme.</param>
-    /// <param name="time">The clock of the change time.</param>
+    /// <param name="time">The clock.</param>
     /// <param name="logger">The logger.</param>
-    public MuteControl(ProgrammeGate gate, IAudioPlayer player, MuteStore store, AsRunIndex index, RunningOrderStore orders, TimeProvider time, ILogger<MuteControl> logger)
+    public MuteControl(BroadcastControl control, Timetable timetable, ProgrammeClock clock, IAudioPlayer player, MuteStore store, TimeProvider time, ILogger<MuteControl> logger)
     {
-        this._gate = gate;
+        this._control = control;
+        this._timetable = timetable;
+        this._clock = clock;
         this._player = player;
         this._store = store;
-        this._index = index;
-        this._orders = orders;
         this._time = time;
         this._logger = logger;
-        gate.OnHolderChanged(this.HolderChanged);
     }
 
     /// <summary>Gets the mute state.</summary>
     public MuteState State => Volatile.Read(ref this._state);
 
     /// <summary>
-    /// Gets the programme that a <c>mute</c> would belong to: the holder of the programme gate, from the start of a preparation to the end
-    /// of the programme; null when there is nothing to mute.
+    /// Gets the id of what a <c>mute</c> would belong to: the development run that is on, else the broadcast day until the end of its last
+    /// block; null when there is nothing to mute.
     /// </summary>
-    public ProgrammeGateHolder? ProgrammeToMute => this._gate.Current;
+    public string? ProgrammeToMute => this._control.DevelopmentRun?.Blocks[0].Id ?? this.BroadcastDay();
 
     /// <summary>
-    /// Turns mute on for the programme that holds the gate, after the work of the last gate change: the sink mute, then the file.
-    /// Mute already on, or no programme in progress, changes nothing and runs no command; a failed command changes nothing. Once
-    /// started, the command runs to its end or its timeout, so the state always matches the sink.
+    /// Turns mute on for the development run that is on, else for the broadcast day: the sink mute, then the file. Mute already on, or
+    /// nothing to mute, changes nothing and runs no command; a failed command changes nothing. Once started, the command runs to its end or
+    /// its timeout, so the state always matches the sink. A mute whose day or run is over ends first.
     /// </summary>
     /// <param name="cancellationToken">A cancellation token; it ends only the wait before the command.</param>
     /// <returns>The change.</returns>
     public async Task<MuteChange> MuteAsync(CancellationToken cancellationToken)
     {
-        await this.WaitForGateWorkAsync().ConfigureAwait(false);
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            await this.EndOverMuteAsync().ConfigureAwait(false);
             MuteState state = this._state;
             if (state.On)
             {
                 return new MuteChange(AlreadyMuted, state, Saved: true);
             }
 
-            if (this.ProgrammeToMute is not { } holder)
+            if (this.ProgrammeToMute is not { } programmeId)
             {
                 return new MuteChange(NothingToMute, state, Saved: true);
             }
@@ -115,7 +109,7 @@ internal sealed class MuteControl
                 return new MuteChange(SinkControlFailed, state, Saved: true);
             }
 
-            MuteState on = new(On: true, holder.ProgrammeId, this._time.GetUtcNow());
+            MuteState on = new(On: true, programmeId, this._time.GetUtcNow());
             Volatile.Write(ref this._state, on);
             this._pendingUnmute = false;
             bool saved = await this.TryWriteAsync(on).ConfigureAwait(false);
@@ -129,18 +123,18 @@ internal sealed class MuteControl
     }
 
     /// <summary>
-    /// Turns mute off, after the work of the last gate change: the sink unmute, then the removal of the file; a failed removal is
-    /// tried again later. Mute already off changes nothing and runs no command; a failed command changes nothing. Once started, the
-    /// command runs to its end or its timeout, so the state always matches the sink.
+    /// Turns mute off: the sink unmute, then the removal of the file; a failed removal is tried again later. Mute already off changes
+    /// nothing and runs no command; a failed command changes nothing. Once started, the command runs to its end or its timeout, so the
+    /// state always matches the sink. A mute whose day or run is over ends first, so the call finds it off.
     /// </summary>
     /// <param name="cancellationToken">A cancellation token; it ends only the wait before the command.</param>
     /// <returns>The change.</returns>
     public async Task<MuteChange> UnmuteAsync(CancellationToken cancellationToken)
     {
-        await this.WaitForGateWorkAsync().ConfigureAwait(false);
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            await this.EndOverMuteAsync().ConfigureAwait(false);
             MuteState state = this._state;
             if (!state.On)
             {
@@ -164,17 +158,17 @@ internal sealed class MuteControl
     }
 
     /// <summary>
-    /// Runs before each entry and each readiness probe, after the work of the last gate change: while mute is on it mutes the sink
-    /// again (a failure gives one error line and the entry plays), and it tries a pending unmute or file removal again.
+    /// Runs before each entry and each readiness probe: it ends a mute whose day or run is over, mutes the sink again while mute is on (a
+    /// failure gives one error line and the entry plays), and tries a pending unmute or file removal again.
     /// </summary>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A task that completes when the sink commands have run.</returns>
     public async Task BeforeEntryAsync(CancellationToken cancellationToken)
     {
-        await this.WaitForGateWorkAsync().ConfigureAwait(false);
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            this.EndWhenOver();
             if (this._state.On)
             {
                 await this.SetSinkAsync(muted: true, cancellationToken).ConfigureAwait(false);
@@ -189,8 +183,8 @@ internal sealed class MuteControl
     }
 
     /// <summary>
-    /// Applies the mute file at start-up, before playout goes on: on for a programme that has not ended keeps mute on and mutes the
-    /// sink; otherwise mute is off, a file is removed and the sink is unmuted. A failed command gives one error line and is tried again
+    /// Applies the mute file at start-up, before playout goes on: on for the broadcast day of now keeps mute on and mutes the sink;
+    /// otherwise mute is off, a file is removed and the sink is unmuted. A failed command gives one error line and is tried again
     /// at the next entry boundary.
     /// </summary>
     /// <param name="cancellationToken">A cancellation token.</param>
@@ -201,7 +195,7 @@ internal sealed class MuteControl
         try
         {
             MuteState? saved = await this._store.ReadAsync(cancellationToken).ConfigureAwait(false);
-            if (saved is { On: true, ProgrammeId: { } programmeId } && !await this.HasEndedAsync(programmeId, cancellationToken).ConfigureAwait(false))
+            if (saved is { On: true, ProgrammeId: { } programmeId } && !this.IsOver(programmeId))
             {
                 Volatile.Write(ref this._state, saved);
                 await this.SetSinkAsync(muted: true, cancellationToken).ConfigureAwait(false);
@@ -217,49 +211,23 @@ internal sealed class MuteControl
         }
     }
 
-    /// <summary>Waits for the mute work queued by the last change of the gate's holder.</summary>
-    /// <returns>A task that completes when that work has run; it never fails.</returns>
-    public Task WaitForGateWorkAsync()
-    {
-        lock (this._queue)
-        {
-            return this._gateWork;
-        }
-    }
-
     /// <summary>
-    /// The notice of the gate: queues the work under the mute lock, so the caller of the gate never waits for a sink command. A release
-    /// ends mute only when its programme has ended (a release at a host stop leaves it on); another holder ends it at once.
+    /// Ends a mute whose broadcast day or development run is over, and tries a pending unmute or file removal again. A failure is logged
+    /// and never leaves this call.
     /// </summary>
-    private void HolderChanged(string? holder)
+    /// <param name="cancellationToken">A cancellation token; it ends only the wait before the commands.</param>
+    /// <returns>A task that completes when the sink commands have run.</returns>
+    public async Task EndWhenOverAsync(CancellationToken cancellationToken)
     {
-        lock (this._queue)
-        {
-            Task previous = this._gateWork;
-            this._gateWork = Task.Run(() => this.AfterGateChangeAsync(previous, holder));
-        }
-    }
-
-    private async Task AfterGateChangeAsync(Task previous, string? holder)
-    {
-        await previous.ConfigureAwait(false);
-        await this._lock.WaitAsync().ConfigureAwait(false);
+        await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            MuteState state = this._state;
-            if (state is { On: true, ProgrammeId: { } programmeId }
-                && (holder is null ? await this.HasEndedAsync(programmeId, CancellationToken.None).ConfigureAwait(false) : holder != programmeId))
-            {
-                Volatile.Write(ref this._state, new MuteState(On: false, ProgrammeId: null, this._time.GetUtcNow()));
-                this._pendingUnmute = true;
-                this._pendingRemoval = true;
-            }
-
+            this.EndWhenOver();
             await this.RunPendingAsync(CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            this._logger.LogError("The mute work after a change of the programme gate failed ({Failure}).", ex.GetType().Name);
+            this._logger.LogError("The end of mute failed ({Failure}).", ex.GetType().Name);
         }
         finally
         {
@@ -267,20 +235,39 @@ internal sealed class MuteControl
         }
     }
 
-    /// <summary>Whether a programme has ended, by its as-run records and its running order.</summary>
-    private async Task<bool> HasEndedAsync(string programmeId, CancellationToken cancellationToken)
+    /// <summary>The id of the broadcast day of now: today until the end of its last block; null after that, and on a day without blocks.</summary>
+    private string? BroadcastDay()
     {
-        RunningOrder? order = null;
-        try
+        DateTimeOffset now = this._time.GetUtcNow();
+        DateOnly today = this._clock.LocalDay(now);
+        return this._timetable.BlocksOf(today) is [.., Block last] && now < last.End ? ProgrammeIds.Day(today) : null;
+    }
+
+    /// <summary>Whether what a mute belongs to is over: it is neither the development run that is on nor the broadcast day of now.</summary>
+    private bool IsOver(string programmeId) => programmeId != this._control.DevelopmentRun?.Blocks[0].Id && programmeId != this.BroadcastDay();
+
+    /// <summary>Turns off a mute whose day or run is over and leaves its commands pending; the caller holds the lock.</summary>
+    /// <returns>True when it has turned mute off.</returns>
+    private bool EndWhenOver()
+    {
+        if (this._state is not { On: true, ProgrammeId: { } programmeId } || !this.IsOver(programmeId))
         {
-            order = await this._orders.ReadAsync(programmeId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (JsonException)
-        {
-            // Playout gives an unreadable running order a programme-level record; until then the programme has not ended.
+            return false;
         }
 
-        return this._index.HasEnded(programmeId, order);
+        Volatile.Write(ref this._state, new MuteState(On: false, ProgrammeId: null, this._time.GetUtcNow()));
+        this._pendingUnmute = true;
+        this._pendingRemoval = true;
+        return true;
+    }
+
+    /// <summary>Ends a mute whose day or run is over, with its commands; the caller holds the lock.</summary>
+    private async Task EndOverMuteAsync()
+    {
+        if (this.EndWhenOver())
+        {
+            await this.RunPendingAsync(CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Tries the pending sink unmute and file removal again; the caller holds the lock.</summary>

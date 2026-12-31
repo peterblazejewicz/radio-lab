@@ -3,36 +3,35 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 
 namespace LabRadio.Tests.Playout;
 
 /// <summary>
-/// Mute across a restart of the director host: start-up applies the mute file to the sink before playout goes on, and the M1 restart
-/// rules apply unchanged to entries played with mute on.
+/// Mute across a restart of the director host: start-up applies the mute file to the sink before playout goes on, and the restart rules
+/// of playout apply unchanged to entries played with mute on.
 /// </summary>
 public sealed class MuteRestartTests
 {
-    private const string EarlierProgrammeId = "2026-12-14";
-    private const string MutedProgrammeFile = """{"on":true,"programme_id":"2026-12-15","changed_at":"2026-12-15T07:00:00+00:00"}""";
+    private const string EarlierProgrammeId = "2026-12-14T0700";
+    private const string MutedDayFile = """{"on":true,"programme_id":"2026-12-15","changed_at":"2026-12-15T07:00:00+00:00"}""";
     private static readonly DateTimeOffset s_lateHardOut = PlayoutRig.StartAt + TimeSpan.FromHours(15);
 
     /// <summary>
-    /// Mute on and a host stop while the programme holds the gate: the file stays, and after the restart mute is on for the same
-    /// programme with its file, the first sink call is a mute before any player call, the only unmute comes after the last entry, and no
-    /// entry with a record plays again. An earlier programme that has nothing left to air changes none of this and gets no record.
+    /// Mute on and a host stop while a block plays: the file stays, and after the restart mute is on for the same day with its file, the
+    /// first sink call is a mute before any player call, the only unmute comes at the end of the day, and no entry with a record plays
+    /// again. A block of the day before that has nothing left to air changes none of this and gets no record.
     /// </summary>
     /// <param name="earlier">
-    /// The earlier programme in the state root: <c>none</c>, <c>every_entry</c> (each entry ended) or <c>order_not_json</c> (with the
+    /// The earlier block in the state root: <c>none</c>, <c>every_entry</c> (each entry ended) or <c>order_not_json</c> (with the
     /// <c>started</c> record of one entry).
     /// </param>
     [Theory]
     [InlineData("none")]
     [InlineData("every_entry")]
     [InlineData("order_not_json")]
-    public async Task StartAsync_MuteOnAcrossARestart_StaysOnForTheSameProgrammeAsync(string earlier)
+    public async Task StartAsync_MuteOnAcrossARestart_StaysOnUntilTheEndOfTheDayAsync(string earlier)
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
@@ -70,176 +69,114 @@ public sealed class MuteRestartTests
         MuteState stateAfterRestart = after.Mute.State;
         bool fileAfterRestart = File.Exists(after.Paths.Mute);
         after.Scripted.ReleaseHeld();
-        await after.Time.AdvanceTimersUntilAsync(Eventually.HoldsAsync(() => after.Records().Count == 7));
+        await after.AdvanceUntilIdleAsync(s_lateHardOut);
+        bool onWhenIdle = after.Mute.State.On;
+        after.Time.Advance(s_lateHardOut - after.Time.GetUtcNow());
+        await after.Time.WaitForTimerAsync(TimeSpan.FromDays(1), TestContext.Current.CancellationToken);
         await after.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(fileAfterStop);
-        Assert.Equal((true, PlayoutRig.ProgrammeId), (stateAfterRestart.On, stateAfterRestart.ProgrammeId));
+        Assert.Equal((true, "2026-12-15"), (stateAfterRestart.On, stateAfterRestart.ProgrammeId));
         Assert.True(fileAfterRestart);
+        Assert.True(onWhenIdle);
 
-        // Muted at start-up, before the probe and before each of the two entries left; unmuted after the last one.
+        // Muted at start-up, before the probe and before each of the two entries left; unmuted at the end of the day.
         Assert.Equal([(true, 0), (true, 0), (true, 1), (true, 2), (false, 3)], after.Scripted.SinkCalls.Select(c => (c.Muted, c.PlaysStarted)));
         Assert.Equal([after.AudioOf(order.Entries[5]), after.AudioOf(order.Entries[6])], after.Scripted.Plays.Skip(1).Select(p => p.Path));
         Assert.Equal([(5, AsRunOutcome.Played), (6, AsRunOutcome.Played)], after.Records().Skip(5).Select(r => (r.EntryIndex, r.Outcome)));
         Assert.Equal(earlierRecords, after.AllRecords(EarlierProgrammeId).Count);
     }
 
-    /// <summary>
-    /// Start-up with no mute file, or with the file of a programme that has a programme-level record, also beside a running order that
-    /// is not JSON, or a record for every entry, makes one sink unmute call and leaves mute off with no file; the programme gate can be
-    /// taken.
-    /// </summary>
-    /// <param name="seed">What the earlier run left: <c>none</c>, <c>programme_level</c>, <c>programme_level_order_not_json</c> or <c>every_entry</c>.</param>
-    [Theory]
-    [InlineData("none")]
-    [InlineData("programme_level")]
-    [InlineData("programme_level_order_not_json")]
-    [InlineData("every_entry")]
-    public async Task StartAsync_NoFileOrEndedProgramme_UnmutesTheSinkAndStaysOffAsync(string seed)
+    /// <summary>A mute of a development run stays on over a restart, for the run goes on: the one sink call is a mute.</summary>
+    [Fact]
+    public async Task StartAsync_MuteOfADevelopmentRun_StaysOnAfterARestartAsync()
     {
         // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(5));
-        RunningOrder order = PlayoutRig.Order(s_lateHardOut);
-        if (seed is "programme_level" or "programme_level_order_not_json")
-        {
-            await rig.Log.RecordProgrammeSkipAsync(PlayoutRig.ProgrammeId, PlayoutRig.StartAt, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
-            if (seed == "programme_level_order_not_json")
-            {
-                await rig.WriteUnreadableOrderAsync();
-            }
-        }
-        else if (seed == "every_entry")
-        {
-            await WritePlayedAsync(rig, order, order.Entries.Count);
-        }
+        const string RunId = "2026-12-15.1";
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
+        await PlayoutRig.StartRunAsync(rig.Control, PlayoutRig.Run(RunId));
+        await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
+        using PlayoutRig after = rig.Restart(rig.Time.GetUtcNow());
 
-        if (seed != "none")
+        // Act
+        await after.RunUntilIdleAsync(s_lateHardOut);
+
+        // Assert
+        Assert.Equal((true, RunId), (after.Mute.State.On, after.Mute.State.ProgrammeId));
+        Assert.True(Assert.Single(after.Scripted.SinkCalls).Muted);
+        Assert.True(File.Exists(after.Paths.Mute));
+    }
+
+    /// <summary>
+    /// Start-up with no mute file, with that of another day, of a block or of a development run, or with that of the present day after its
+    /// last block, makes one sink unmute call and leaves mute off with no file.
+    /// </summary>
+    /// <param name="owner">What the mute of the file belongs to; null without a file.</param>
+    /// <param name="hours">The hours from 07:00 to the start.</param>
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData("2026-12-14", 0)]
+    [InlineData("2026-12-15T0700", 0)]
+    [InlineData("2026-12-15.1", 0)]
+    [InlineData("2026-12-15", 15)]
+    public async Task StartAsync_NoFileOrMuteIsOver_UnmutesTheSinkAndStaysOffAsync(string? owner, int hours)
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt.AddHours(hours));
+        if (owner is not null)
         {
-            await WriteMuteFileAsync(rig, MutedProgrammeFile);
+            await WriteMuteFileAsync(rig, MutedDayFile.Replace("\"2026-12-15\"", $"\"{owner}\"", StringComparison.Ordinal));
         }
 
         // Act
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Gate.TakeAsync(TestContext.Current.CancellationToken);
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal([false], rig.Scripted.SinkCalls.Select(c => c.Muted));
         Assert.False(rig.Mute.State.On);
         Assert.False(File.Exists(rig.Paths.Mute));
-        Assert.Empty(rig.Scripted.Plays);
     }
 
     /// <summary>
-    /// A muted programme that has not ended when the host starts, and that start-up ends without a play: its mute is on at first and
-    /// ends with the programme, so the sink is unmuted and the file is removed.
+    /// The mute of a day stays on when the block that it began in has ended, or ends at the start: with a record of the block, with each
+    /// entry played, after its end, or with a running order that cannot be read. Nothing plays.
     /// </summary>
-    /// <param name="seed">
-    /// What the earlier run left: <c>last_entry_cut</c> (the last entry is content with only its <c>started</c> record),
-    /// <c>hard_out_no_record</c>, <c>hard_out_some_records</c> or <c>order_not_json</c> (with no record).
-    /// </param>
+    /// <param name="seed">What the earlier run left.</param>
     [Theory]
-    [InlineData("last_entry_cut")]
-    [InlineData("hard_out_no_record")]
-    [InlineData("hard_out_some_records")]
+    [InlineData("programme_level")]
+    [InlineData("every_entry")]
+    [InlineData("hard_out")]
     [InlineData("order_not_json")]
-    public async Task StartAsync_StartUpEndsTheMutedProgramme_EndsItsMuteAsync(string seed)
+    public async Task StartAsync_MutedBlockHasEnded_KeepsMuteOnAsync(string seed)
     {
         // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromHours(2));
-        RunningOrder pastHardOut = PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(1));
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt.AddHours(2), values => PlayoutRig.SetBlocks(values, "22:00", "07:00", seed == "hard_out" ? "08:00" : "10:00"));
+        RunningOrder order = PlayoutRig.Order(PlayoutRig.StartAt.AddHours(3));
         switch (seed)
         {
-            case "last_entry_cut":
-                RunningOrder order = PlayoutRig.Order(s_lateHardOut);
-                RunningOrder endsWithAnItem = order with { Entries = [.. order.Entries.SkipLast(1)] };
-                await WritePlayedAsync(rig, endsWithAnItem, played: 5);
-                await rig.Log.RecordStartedAsync(endsWithAnItem, endsWithAnItem.Entries[5], TestContext.Current.CancellationToken);
+            case "programme_level":
+                await rig.Log.RecordProgrammeSkipAsync(PlayoutRig.ProgrammeId, PlayoutRig.StartAt, AsRunReason.PreparationTimeout, TestContext.Current.CancellationToken);
                 break;
-            case "hard_out_no_record":
-                await WritePlayedAsync(rig, pastHardOut, played: 0);
-                break;
-            case "hard_out_some_records":
-                await WritePlayedAsync(rig, pastHardOut, played: 2);
+            case "order_not_json":
+                await rig.WriteUnreadableOrderAsync();
                 break;
             default:
-                await rig.WriteUnreadableOrderAsync();
+                await WritePlayedAsync(rig, order, seed == "every_entry" ? order.Entries.Count : 2);
                 break;
         }
 
-        await WriteMuteFileAsync(rig, MutedProgrammeFile);
+        await WriteMuteFileAsync(rig, MutedDayFile);
 
         // Act
-        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Gate.TakeAsync(TestContext.Current.CancellationToken);
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+        await rig.RunUntilIdleAsync(seed == "hard_out" ? s_lateHardOut : PlayoutRig.StartAt.AddHours(3));
 
         // Assert
-        Assert.False(rig.Mute.State.On);
-        Assert.False(File.Exists(rig.Paths.Mute));
-        Assert.Equal([true, false], rig.Scripted.SinkCalls.Select(c => c.Muted));
-        Assert.Empty(rig.Scripted.Plays);
-    }
-
-    /// <summary>
-    /// A muted programme with a running order that is not JSON and the <c>started</c> record of one entry: start-up plays nothing and
-    /// adds no record, so the programme has not ended and its mute stays on with its file.
-    /// </summary>
-    [Fact]
-    public async Task StartAsync_RunningOrderNotJsonWithARecord_AddsNoRecordAndKeepsMuteOnAsync()
-    {
-        // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(5));
-        RunningOrder order = PlayoutRig.Order(s_lateHardOut);
-        await rig.WriteUnreadableOrderAsync();
-        await rig.Log.RecordStartedAsync(order, order.Entries[0], TestContext.Current.CancellationToken);
-        await WriteMuteFileAsync(rig, MutedProgrammeFile);
-
-        // Act
-        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Gate.TakeAsync(TestContext.Current.CancellationToken);
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
-
-        // Assert
-        Assert.Equal(AsRunEvent.Started, Assert.Single(rig.AllRecords()).Event);
-        Assert.Empty(rig.Scripted.Plays);
-        Assert.Equal((true, PlayoutRig.ProgrammeId), (rig.Mute.State.On, rig.Mute.State.ProgrammeId));
+        Assert.Equal((true, "2026-12-15"), (rig.Mute.State.On, rig.Mute.State.ProgrammeId));
         Assert.True(File.Exists(rig.Paths.Mute));
         Assert.Equal([true], rig.Scripted.SinkCalls.Select(c => c.Muted));
-    }
-
-    /// <summary>
-    /// Mute on and a crash in the last entry, the sign-off: the programme has not ended, so start-up keeps mute on; playout then plays the
-    /// sign-off again, muted, and the gate release after it ends mute.
-    /// </summary>
-    [Fact]
-    public async Task StartUpAsync_LastEntryOnlyStarted_KeepsMuteOnUntilTheGateReleaseAsync()
-    {
-        // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(5));
-        RunningOrder order = PlayoutRig.Order(s_lateHardOut);
-        await WritePlayedAsync(rig, order, order.Entries.Count - 1);
-        await rig.Log.RecordStartedAsync(order, order.Entries[^1], TestContext.Current.CancellationToken);
-        await WriteMuteFileAsync(rig, MutedProgrammeFile);
-
-        // Act
-        await rig.Mute.StartUpAsync(TestContext.Current.CancellationToken);
-        MuteState afterStartUp = rig.Mute.State;
-        await rig.AirAsync();
-        bool onBeforeTheRelease = rig.Mute.State.On;
-        rig.Gate.Release();
-        await rig.Mute.WaitForGateWorkAsync();
-
-        // Assert
-        Assert.Equal((true, PlayoutRig.ProgrammeId), (afterStartUp.On, afterStartUp.ProgrammeId));
-        Assert.True(onBeforeTheRelease);
-        Assert.False(rig.Mute.State.On);
-        Assert.False(File.Exists(rig.Paths.Mute));
-
-        // Muted at start-up, before the probe and before the repeated sign-off; unmuted after it.
-        Assert.Equal([(true, 0), (true, 0), (true, 1), (false, 2)], rig.Scripted.SinkCalls.Select(c => (c.Muted, c.PlaysStarted)));
-        Assert.Equal(rig.AudioOf(order.Entries[^1]), rig.Scripted.Plays[1].Path);
+        Assert.Empty(rig.Scripted.Plays);
     }
 
     /// <summary>
@@ -298,27 +235,6 @@ public sealed class MuteRestartTests
         Assert.Equal([false], rig.Scripted.SinkCalls.Select(c => c.Muted));
     }
 
-    /// <summary>
-    /// A mute file whose programme has a running order that is not JSON: the programme has not ended, so start-up keeps mute on with its
-    /// file and mutes the sink.
-    /// </summary>
-    [Fact]
-    public async Task StartUpAsync_RunningOrderNotJson_KeepsMuteOnAsync()
-    {
-        // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        await rig.WriteUnreadableOrderAsync();
-        await WriteMuteFileAsync(rig, MutedProgrammeFile);
-
-        // Act
-        await rig.Mute.StartUpAsync(TestContext.Current.CancellationToken);
-
-        // Assert
-        Assert.Equal((true, PlayoutRig.ProgrammeId), (rig.Mute.State.On, rig.Mute.State.ProgrammeId));
-        Assert.True(File.Exists(rig.Paths.Mute));
-        Assert.Equal([true], rig.Scripted.SinkCalls.Select(c => c.Muted));
-    }
-
     /// <summary>A sink mute that fails at start-up gives one error line, and the re-apply before the next player call mutes the sink.</summary>
     [Fact]
     public async Task StartAsync_SinkMuteFails_LogsOneErrorAndTheNextEntryMutesAsync()
@@ -326,13 +242,11 @@ public sealed class MuteRestartTests
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
         await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
-        await WriteMuteFileAsync(rig, MutedProgrammeFile);
+        await WriteMuteFileAsync(rig, MutedDayFile);
         rig.Scripted.ScriptSinkMute(false);
 
         // Act
-        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Time.AdvanceTimersUntilAsync(Eventually.HoldsAsync(() => rig.Records().Count == 7));
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
+        await rig.RunUntilIdleAsync(PlayoutRig.StartAt.AddHours(15));
 
         // Assert
         Assert.Single(rig.Errors.Messages);
@@ -370,17 +284,15 @@ public sealed class MuteRestartTests
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
         await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
 
-        // The start-up unmute fails, and so does its retry after the gate is held.
-        rig.Scripted.ScriptSinkUnmute(false, false);
+        rig.Scripted.ScriptSinkUnmute(false);
         await rig.Mute.StartUpAsync(TestContext.Current.CancellationToken);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.WaitingToAir);
         await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
 
         // Act
         await rig.AirAsync();
 
         // Assert
-        Assert.Equal([false, false], rig.Scripted.SinkCalls.Where(c => !c.Muted).Select(c => c.Succeeded));
+        Assert.Equal([false], rig.Scripted.SinkCalls.Where(c => !c.Muted).Select(c => c.Succeeded));
         Assert.All(rig.Records(), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
     }
 
@@ -396,12 +308,9 @@ public sealed class MuteRestartTests
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
         await WriteMuteFileAsync(rig, "not json");
 
-        // The removal at start-up and its retry after the gate is held both fail.
         using (new FileStream(rig.Paths.Mute, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             await rig.Mute.StartUpAsync(TestContext.Current.CancellationToken);
-            rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Airing);
-            await rig.Mute.WaitForGateWorkAsync();
         }
 
         await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
@@ -412,7 +321,7 @@ public sealed class MuteRestartTests
         // Assert
         Assert.True(File.Exists(rig.Paths.Mute));
         Assert.True(rig.Mute.State.On);
-        Assert.Equal(3, rig.Errors.Messages.Count);
+        Assert.Equal(2, rig.Errors.Messages.Count);
     }
 
     /// <summary>
@@ -425,7 +334,7 @@ public sealed class MuteRestartTests
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
         await rig.WriteAsync(PlayoutRig.Order(s_lateHardOut));
-        await WriteMuteFileAsync(rig, MutedProgrammeFile);
+        await WriteMuteFileAsync(rig, MutedDayFile);
         rig.Scripted.Script(ScriptedResult.Held);
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
         await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);

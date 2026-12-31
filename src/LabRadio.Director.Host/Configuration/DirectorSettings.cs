@@ -49,7 +49,7 @@ internal sealed class DirectorSettings
     private static readonly TimeSpan s_minLeadIn = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan s_maxLeadIn = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan s_minMargin = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan s_maxMargin = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_maxMargin = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan s_minSinkControlTimeout = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan s_maxSinkControlTimeout = TimeSpan.FromSeconds(30);
 
@@ -76,7 +76,7 @@ internal sealed class DirectorSettings
     /// <summary>Gets the silent lead-in (0.1 to 3 s; the readiness probe plays it alone, so it is never empty).</summary>
     public TimeSpan LeadIn { get; private set; }
 
-    /// <summary>Gets the time a play may take beyond the lead-in and the audio (1 to 30 s): player start-up and sink latency.</summary>
+    /// <summary>Gets the time a play may take beyond the lead-in and the audio (1 to 10 s): player start-up and sink latency.</summary>
     public TimeSpan Margin { get; private set; }
 
     /// <summary>Gets the output device name of the configured player; for the PipeWire player, the sink node name.</summary>

@@ -44,7 +44,7 @@ public sealed class MuteToolTests
         Assert.Equal(5, structured.GetProperty("schema_version").GetInt32());
         Assert.Equal("muted", structured.GetProperty("outcome").GetString());
         Assert.True(structured.GetProperty("mute").GetProperty("on").GetBoolean());
-        Assert.Equal(PlayoutRig.ProgrammeId, structured.GetProperty("mute").GetProperty("programme_id").GetString());
+        Assert.Equal("2026-12-15", structured.GetProperty("mute").GetProperty("programme_id").GetString());
         Assert.Equal(["set-mute", "47", "1"], runner.SinkStarts[^1].Arguments);
         Assert.Equal(2, runner.SinkStarts.Count);
         Assert.False(runner.Starts[^1].Token.IsCancellationRequested);
@@ -148,11 +148,11 @@ public sealed class MuteToolTests
     }
 
     /// <summary>
-    /// While <c>status</c> shows a running order that no one holds as waiting to air, <c>mute</c> replies <c>nothing_to_mute</c> and
-    /// runs no command.
+    /// While <c>status</c> shows a running order that no one holds as waiting to air, <c>mute</c> mutes the sink for the rest of the
+    /// broadcast day: a mute belongs to the day, not to a block on air.
     /// </summary>
     [Fact]
-    public async Task Mute_UnheldRunningOrderWaitingToAir_RepliesNothingToMuteAsync()
+    public async Task Mute_UnheldRunningOrderWaitingToAir_MutesForTheDayAsync()
     {
         // Arrange
         FakeAudioPlayer runner = new();
@@ -167,8 +167,8 @@ public sealed class MuteToolTests
 
         // Assert
         Assert.False(reply.IsError);
-        Assert.Equal("""{"schema_version":5,"outcome":"nothing_to_mute","mute":{"on":false,"programme_id":null,"changed_at":null}}""", reply.Text);
-        Assert.Equal(sinkStartsBefore, runner.SinkStarts.Count);
+        Assert.Equal("""{"schema_version":5,"outcome":"muted","mute":{"on":true,"programme_id":"2026-12-15","changed_at":"2026-12-15T09:00:00+00:00"}}""", reply.Text);
+        Assert.Equal(sinkStartsBefore + 1, runner.SinkStarts.Count);
     }
 
     /// <summary>A sink mute that exits 1 gives the error <c>sink_control_failed</c>; mute stays off and no file is written.</summary>
@@ -240,7 +240,7 @@ public sealed class MuteToolTests
         Assert.Equal(["set-mute", "47", "1"], runner.SinkStarts[^1].Arguments);
     }
 
-    /// <summary>The development trigger while muted is refused as busy: the muted programme holds the gate.</summary>
+    /// <summary>The development trigger while muted is refused as busy: the block that is muted is on air.</summary>
     [Fact]
     public async Task DevelopmentTrigger_WhileMuted_RepliesBusyAsync()
     {
@@ -267,6 +267,7 @@ public sealed class MuteToolTests
     {
         string stateRoot = Directory.CreateTempSubdirectory("labradio-mute-tool-").FullName;
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(stateRoot, s_speech);
+        DirectorTestHost.AddDayBlock(values);
         await StateSeed.RunningOrderAsync(stateRoot, PlayoutRig.Order(s_hardOut)).ConfigureAwait(false);
         runner.ExitWith(0);
         runner.ExitWith(0);

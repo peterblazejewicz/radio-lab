@@ -5,6 +5,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Newsroom;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Shared.Personas;
@@ -15,8 +16,9 @@ namespace LabRadio.Director.Host.Workflow;
 
 /// <summary>
 /// <c>RunningOrderExecutor</c>: it keeps the news, pairs and podcast results in workflow state as they arrive, and when all three
-/// are there it builds the ident, the news units, the pairs unit, the podcast unit and the sign-off into the running order, under
-/// <c>Programme:RunningOrderBudget</c>. A segment summary that cannot be written is logged and the build goes on; every other
+/// are there it builds the ident, the news units, the pairs unit, one unit for each episode and, in the last block of the day, the
+/// sign-off into the running order, under <c>Programme:RunningOrderBudget</c>. Once the order is written, what it names takes the
+/// place of what the block had claimed. A segment summary that cannot be written is logged and the build goes on; every other
 /// failure of the build ends as a skipped <see cref="ProgrammeOutcome"/>. Once the run token is cancelled, a failure propagates
 /// and no outcome is yielded.
 /// </summary>
@@ -26,12 +28,13 @@ namespace LabRadio.Director.Host.Workflow;
 /// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
 /// <param name="phrases">The phrase index.</param>
 /// <param name="store">The running-order store.</param>
+/// <param name="reservations">What the blocks hold.</param>
 /// <param name="summaries">The segment summary store.</param>
 /// <param name="bulletins">The last good bulletin store: the build time of a news fallback.</param>
 /// <param name="director">The director settings: the segment limit of a phrase-index entry.</param>
 /// <param name="programme">The programme settings.</param>
 /// <param name="playout">The playout settings.</param>
-/// <param name="feeds">The feed list: the shows, whose title, publisher, credit, publisher link and gain the podcast unit gets.</param>
+/// <param name="feeds">The feed list: the shows, whose title, publisher, credit, publisher link and gain the unit of an episode gets.</param>
 /// <param name="time">The clock of the budget.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class RunningOrderExecutor(
@@ -41,6 +44,7 @@ internal sealed class RunningOrderExecutor(
     NewsroomStatus newsroom,
     PhraseIndex phrases,
     RunningOrderStore store,
+    Reservations reservations,
     SegmentSummaryStore summaries,
     LastGoodBulletinStore bulletins,
     IOptions<DirectorSettings> director,
@@ -141,18 +145,26 @@ internal sealed class RunningOrderExecutor(
             IReadOnlyList<SegmentEntry> pairsUnit = pairCount > 0
                 ? await this.WithLinkAsync(PairsLink(pairCount), pairs.Entries, window.SpeechReady, linked.Token).ConfigureAwait(false)
                 : pairs.Entries;
-            FeedDefinition? show = podcast.Entries.Count > 0 ? this.ShowOf(podcast.Entries[0]) : null;
-            IReadOnlyList<SegmentEntry> podcastUnit = show is not null
-                ? await this.WithLinkAsync(PodcastLink(show.ShowTitle!, show.Publisher!), [.. podcast.Entries.Select(e => e with { Credit = show.Credit, PublisherLink = show.PublisherLink!.OriginalString })], window.SpeechReady, linked.Token).ConfigureAwait(false)
-                : podcast.Entries;
-            PhraseEntry? signOff = await this.ContinuityAsync(SignOff, window.SpeechReady, linked.Token).ConfigureAwait(false);
-            if (signOff is null)
+            // After the news, each a unit of its own: the pairs, then every episode in its order of air, with the gain of its show.
+            List<(IReadOnlyList<SegmentEntry> Entries, double ShowGainDb)> units = [(pairsUnit, 0)];
+            foreach (SegmentEntry episode in podcast.Entries)
             {
-                logger.LogWarning("No sign-off: it is left out of the running order.");
+                units.Add(await this.EpisodeUnitAsync(episode, window.SpeechReady, linked.Token).ConfigureAwait(false));
             }
 
-            RunningOrder order = new(window.ProgrammeId, window.StartAt, window.HardOutAt, this.Entries(ident, news.Entries, pairsUnit, podcastUnit, signOff, this._playout.PodcastGainDb + (show?.Gain ?? 0)));
+            PhraseEntry? signOff = null;
+            if (window.Block.Last)
+            {
+                signOff = await this.ContinuityAsync(SignOff, window.SpeechReady, linked.Token).ConfigureAwait(false);
+                if (signOff is null)
+                {
+                    logger.LogWarning("No sign-off: it is left out of the running order.");
+                }
+            }
+
+            RunningOrder order = new(window.ProgrammeId, window.StartAt, window.HardOutAt, this.Entries(ident, news.Entries, units, signOff));
             await store.WriteAsync(order, linked.Token).ConfigureAwait(false);
+            await reservations.OrderWrittenAsync(order).ConfigureAwait(false);
 
             // The date line and the attributions came with the news.
             continuity.Add(order.Entries.Count(e => e.Kind is EntryKind.Ident or EntryKind.Link or EntryKind.SignOff));
@@ -213,6 +225,21 @@ internal sealed class RunningOrderExecutor(
         return show;
     }
 
+    /// <summary>
+    /// The unit of one episode: its link, then the episode with the credit and the publisher link of its show; with it, the gain of the
+    /// show.
+    /// </summary>
+    private async Task<(IReadOnlyList<SegmentEntry> Entries, double ShowGainDb)> EpisodeUnitAsync(SegmentEntry episode, bool speechReady, CancellationToken cancellationToken)
+    {
+        if (this.ShowOf(episode) is not { } show)
+        {
+            return ([episode], 0);
+        }
+
+        SegmentEntry credited = episode with { Credit = show.Credit, PublisherLink = show.PublisherLink!.OriginalString };
+        return (await this.WithLinkAsync(PodcastLink(show.ShowTitle!, show.Publisher!), [credited], speechReady, cancellationToken).ConfigureAwait(false), show.Gain ?? 0);
+    }
+
     /// <summary>The wording of the podcast link.</summary>
     internal static string PodcastLink(string showTitle, string publisher) => $"And now, {showTitle}, from {publisher}.";
 
@@ -271,12 +298,12 @@ internal sealed class RunningOrderExecutor(
         }
     }
 
-    private List<RunningOrderEntry> Entries(PhraseEntry ident, IReadOnlyList<SegmentEntry> news, IReadOnlyList<SegmentEntry> pairs, IReadOnlyList<SegmentEntry> podcast, PhraseEntry? signOff, double episodeGainDb)
+    private List<RunningOrderEntry> Entries(PhraseEntry ident, IReadOnlyList<SegmentEntry> news, IReadOnlyList<(IReadOnlyList<SegmentEntry> Entries, double ShowGainDb)> units, PhraseEntry? signOff)
     {
         // Unit 0 the ident; then the date line, the attribution and the first item; one unit per further item; one unit for the
-        // attribution of the items from Japanese and all of them; one unit for all pairs; one unit for the podcast; the sign-off last.
-        List<(int Unit, EntryKind Kind, string AudioKey, double Seconds, string Text, string? Credit, IReadOnlyList<string> RefIds, string? PublisherLink, string? FeedId, bool Replay)> rows =
-            [(0, EntryKind.Ident, ident.Id, ident.Seconds, Ident, null, [], null, null, false)];
+        // attribution of the items from Japanese and all of them; one unit for all pairs; one unit for each episode; the sign-off last.
+        List<(int Unit, EntryKind Kind, string AudioKey, double Seconds, string Text, string? Credit, IReadOnlyList<string> RefIds, string? PublisherLink, string? FeedId, bool Replay, double ShowGainDb)> rows =
+            [(0, EntryKind.Ident, ident.Id, ident.Seconds, Ident, null, [], null, null, false, 0)];
         int unit = 0;
         bool sawItem = false;
         bool fromJapanese = false;
@@ -291,18 +318,18 @@ internal sealed class RunningOrderExecutor(
 
             fromJapanese |= secondAttribution;
             sawItem |= entry.Kind == EntryKind.NewsItem;
-            rows.Add((unit, entry.Kind, entry.AudioKey, entry.Seconds, entry.DisplayText, entry.Credit, entry.RefIds, entry.PublisherLink, entry.FeedId, entry.Replay));
+            rows.Add((unit, entry.Kind, entry.AudioKey, entry.Seconds, entry.DisplayText, entry.Credit, entry.RefIds, entry.PublisherLink, entry.FeedId, entry.Replay, 0));
         }
 
-        foreach (IReadOnlyList<SegmentEntry> segment in new[] { pairs, podcast }.Where(s => s.Count > 0))
+        foreach ((IReadOnlyList<SegmentEntry> segment, double showGainDb) in units.Where(u => u.Entries.Count > 0))
         {
             unit++;
-            rows.AddRange(segment.Select(e => (unit, e.Kind, e.AudioKey, e.Seconds, e.DisplayText, e.Credit, e.RefIds, e.PublisherLink, e.FeedId, e.Replay)));
+            rows.AddRange(segment.Select(e => (unit, e.Kind, e.AudioKey, e.Seconds, e.DisplayText, e.Credit, e.RefIds, e.PublisherLink, e.FeedId, e.Replay, showGainDb)));
         }
 
         if (signOff is not null)
         {
-            rows.Add((unit + 1, EntryKind.SignOff, signOff.Id, signOff.Seconds, SignOff, null, [], null, null, false));
+            rows.Add((unit + 1, EntryKind.SignOff, signOff.Id, signOff.Seconds, SignOff, null, [], null, null, false, 0));
         }
 
         // The pair pause between a Japanese sentence and its English one, the entry gap after any other entry, none after the last.
@@ -321,7 +348,7 @@ internal sealed class RunningOrderExecutor(
                 r.Kind switch
                 {
                     EntryKind.PairJapanese => this._playout.TatoebaGainDb,
-                    EntryKind.Episode => episodeGainDb,
+                    EntryKind.Episode => this._playout.PodcastGainDb + r.ShowGainDb,
                     _ => this._playout.SpeechGainDb,
                 },
                 r.Text,

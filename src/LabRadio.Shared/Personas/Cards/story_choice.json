@@ -23,7 +23,7 @@
   ],
   "limits": [
     {
-      "text": "Goes by time, not by importance: in the daily programme, the newest story of a source comes first.",
+      "text": "Goes by time, not by importance: in a scheduled block, the newest story of a source comes first.",
       "mark": "project",
       "source": null,
       "enforced": true

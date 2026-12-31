@@ -4,7 +4,7 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Newsroom;
-using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Personas;
@@ -25,6 +25,7 @@ public sealed class PlayoutReportTests
     private const string Waits = "waiting - 0";
     private const string ProgrammeId = "2026-12-15";
     private static readonly DateTimeOffset s_hardOut = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+    private static readonly DateTimeOffset s_dayEnd = PlayoutRig.StartAt + TimeSpan.FromHours(15);
 
     private static SegmentResult News { get; } = new(
         SegmentKind.News,
@@ -256,7 +257,7 @@ public sealed class PlayoutReportTests
         rig.Time.Advance(TimeSpan.FromMinutes(1));
 
         // Act
-        bool written = await rig.Log.RecordProgrammeSkipAsync(ProgrammeId, order.StartAt, AsRunReason.HardOut, TestContext.Current.CancellationToken);
+        bool written = await rig.Log.RecordProgrammeSkipAsync(PlayoutRig.ProgrammeId, order.StartAt, AsRunReason.HardOut, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(written);
@@ -315,36 +316,38 @@ public sealed class PlayoutReportTests
         {
             "started" => rig.Log.RecordStartedAsync(order, order.Entries[0], TestContext.Current.CancellationToken),
             "ended" => rig.Log.RecordEntryAsync(order, order.Entries[0], AsRunOutcome.Played, null, TestContext.Current.CancellationToken),
-            _ => rig.Log.RecordProgrammeSkipAsync(ProgrammeId, order.StartAt, AsRunReason.HardOut, TestContext.Current.CancellationToken),
+            _ => rig.Log.RecordProgrammeSkipAsync(PlayoutRig.ProgrammeId, order.StartAt, AsRunReason.HardOut, TestContext.Current.CancellationToken),
         };
     }
 
     /// <summary>
-    /// A programme is one piece from its start time, not from the moment at which playout begins to wait for it, and it has ended when the
-    /// programme gate is free. Each entry played counts, in a run that is started by hand and with mute on too.
+    /// A programme is one piece from its start time, not from the moment at which playout begins to wait for it, and it has ended when
+    /// playout waits for the end of the day. Each entry played counts, in a run that is started by hand and with mute on too.
     /// </summary>
     /// <param name="programmeId">The programme id.</param>
     /// <param name="muted">Whether mute is on.</param>
     [Theory]
-    [InlineData("2026-12-15", false)]
+    [InlineData("2026-12-15T0700", false)]
     [InlineData("2026-12-15.1", false)]
-    [InlineData("2026-12-15", true)]
+    [InlineData("2026-12-15T0700", true)]
     public async Task Playout_EveryEntryPlays_CountsEachFromTheStartTimeAsync(string programmeId, bool muted)
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(ProgrammeRig.Now);
         await rig.WriteAsync(Marked(PlayoutRig.Order(s_hardOut)) with { ProgrammeId = programmeId });
+        if (programmeId == "2026-12-15.1")
+        {
+            await PlayoutRig.StartRunAsync(rig.Control, PlayoutRig.Run(programmeId));
+        }
+
         if (muted)
         {
-            rig.Gate.Hold(programmeId, ProgrammePhase.WaitingToAir);
             await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
         }
 
         // Act
-        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Time.AdvanceTimersUntilAsync(rig.Gate.TakeAsync(TestContext.Current.CancellationToken));
+        await rig.RunUntilIdleAsync(s_dayEnd);
         string playout = rig.Newsroom.Way(PersonaId.Playout);
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(muted, rig.Scripted.SinkCalls.Any(call => call.Muted));
@@ -507,7 +510,7 @@ public sealed class PlayoutReportTests
         using PlayoutRig rig = earlier.Restart(PlayoutRig.StartAt + TimeSpan.FromMinutes(5));
 
         // Act
-        await ScanAsync(rig);
+        await rig.RunUntilIdleAsync(s_dayEnd);
 
         // Assert
         Assert.Equal(playout, rig.Newsroom.Way(PersonaId.Playout));
@@ -530,7 +533,7 @@ public sealed class PlayoutReportTests
         Script(rig, "xx");
 
         // Act
-        await ScanAsync(rig);
+        await rig.RunUntilIdleAsync(s_dayEnd);
 
         // Assert
         Assert.Equal("waiting - 0, working 07:00 0, failed 07:00 0", rig.Newsroom.Way(PersonaId.Playout));
@@ -546,10 +549,10 @@ public sealed class PlayoutReportTests
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(5));
         await rig.WriteAsync(Marked(PlayoutRig.Order(s_hardOut)));
-        using FileStream locked = new(rig.Paths.RunningOrder(ProgrammeId), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream locked = new(rig.Paths.RunningOrder(PlayoutRig.ProgrammeId), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
         // Act
-        await ScanAsync(rig);
+        await rig.RunUntilIdleAsync(s_dayEnd);
 
         // Assert
         Assert.Equal("waiting - 0, failed 07:05 0", rig.Newsroom.Way(PersonaId.Playout));
@@ -578,10 +581,10 @@ public sealed class PlayoutReportTests
             await earlier.Log.RecordStartedAsync(order, order.Entries[1], TestContext.Current.CancellationToken);
         }
 
-        using PlayoutRig rig = earlier.Restart(s_hardOut + TimeSpan.FromMinutes(1));
+        using PlayoutRig rig = earlier.Restart(s_hardOut + TimeSpan.FromMinutes(1), values => PlayoutRig.SetBlocks(values, onAirEnd: "08:00", "07:00"));
 
         // Act
-        await ScanAsync(rig);
+        await rig.RunUntilIdleAsync(s_hardOut + TimeSpan.FromDays(1));
 
         // Assert
         Assert.Equal(Waits, rig.Newsroom.Way(PersonaId.Playout));
@@ -606,7 +609,7 @@ public sealed class PlayoutReportTests
         using PlayoutRig rig = earlier.Restart(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
 
         // Act
-        await ScanAsync(rig);
+        await rig.RunUntilIdleAsync(s_dayEnd);
 
         // Assert
         Assert.Equal("waiting - 0, working 07:01 0, working 07:01 1, working 07:01 2, done 07:01 2", rig.Newsroom.Way(PersonaId.Playout));
@@ -680,8 +683,8 @@ public sealed class PlayoutReportTests
             time.Advance(lead);
         }
 
-        ProgrammeGate gate = rig.Programme.Services.GetRequiredService<ProgrammeGate>();
-        await Eventually.HoldsAsync(() => gate.Current is null);
+        BlockPlayer player = rig.Programme.Services.GetRequiredService<BlockPlayer>();
+        await Eventually.HoldsAsync(() => player.Current is null);
 
         // Assert
         Assert.Equal(playout, rig.Changes.Way(PersonaId.Playout));
@@ -704,12 +707,4 @@ public sealed class PlayoutReportTests
     /// <summary>Queues the results of the player: <c>x</c> fails, every other sign plays.</summary>
     private static void Script(PlayoutRig rig, string plays) =>
         rig.Scripted.Script([.. plays.Select(play => play == 'x' ? ScriptedResult.Failed : ScriptedResult.Played)]);
-
-    /// <summary>Starts playout, waits until it has ended the programmes that it finds, and stops it.</summary>
-    private static async Task ScanAsync(PlayoutRig rig)
-    {
-        await rig.Service.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-        await rig.Time.AdvanceTimersUntilAsync(rig.Gate.TakeAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false);
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-    }
 }

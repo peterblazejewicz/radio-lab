@@ -4,7 +4,7 @@
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
@@ -12,7 +12,7 @@ using LabRadio.Tests.Fakes;
 namespace LabRadio.Tests.Support;
 
 /// <summary>
-/// A director with recorded answers on a fake clock, in which each of the 15 personas has work: a <see cref="ProgrammeRig"/> whose three
+/// A director with recorded answers on a fake clock, in which each of the 16 personas has work: a <see cref="ProgrammeRig"/> whose three
 /// news feeds come from a fake feed server, with a pool of pairs, an episode to download, and answers of both writer hosts. Every title,
 /// lead, headline, sentence, name of a show, credit and link of the run holds <see cref="NewsroomChanges.Marker"/>.
 /// <para>
@@ -38,6 +38,8 @@ internal sealed class NewsroomRig : IDisposable
 
     private static readonly FeedDefinition s_show = DirectorTestHost.PodcastShow with
     {
+        Kind = ShowKind.Lasting,
+        MaxItemAge = null,
         SourceName = Marked("Example Radio"),
         EnclosureHosts = [ProgrammeRig.EnclosureHost],
         ShowTitle = Marked("Example Show"),
@@ -83,6 +85,7 @@ internal sealed class NewsroomRig : IDisposable
         ProgrammeRig programme = await ProgrammeRig.StartAsync(
             values =>
             {
+                DirectorTestHost.AddDayBlock(values);
                 DirectorTestHost.AddShow(values, FeedRig.Podcast, s_show);
                 foreach (int feed in new[] { FeedRig.Mainichi, FeedRig.Nippon, FeedRig.Podcast + 1 })
                 {
@@ -145,7 +148,7 @@ internal sealed class NewsroomRig : IDisposable
     public async Task<RunningOrder> RunProgrammeAsync(Func<int, Task>? between = null)
     {
         await this.PrepareAsync().ConfigureAwait(false);
-        RunningOrder order = await this.Programme.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken).ConfigureAwait(false)
+        RunningOrder order = await this.Programme.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15T0700", TestContext.Current.CancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The preparation wrote no running order.");
 
         // The time limit of the preparation is as long as the wait for the start and is set first, so the second such timer is that of playout.
@@ -159,9 +162,9 @@ internal sealed class NewsroomRig : IDisposable
             this.Programme.Time.Advance(pause);
         }
 
-        // Playout gives the gate back after the last record and the end of its own work.
-        ProgrammeGate gate = this.Programme.Services.GetRequiredService<ProgrammeGate>();
-        await Eventually.HoldsAsync(() => gate.Current is null).ConfigureAwait(false);
+        // Playout has no block any more after the last record and the end of its own work.
+        BlockPlayer player = this.Programme.Services.GetRequiredService<BlockPlayer>();
+        await Eventually.HoldsAsync(() => player.Current is null).ConfigureAwait(false);
         return order;
     }
 

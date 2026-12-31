@@ -69,7 +69,9 @@ public sealed class FirstBulletinEndToEndTests
 
         // Assert
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        Assert.Equal("""{"outcome":"started","programme_id":"2026-12-15.1"}""", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(
+            """{"outcome":"started","programme_id":"2026-12-15.1","blocks":[{"id":"2026-12-15.1","start_at":"2026-12-15T06:45:00+00:00","end_at":"2026-12-15T07:45:00+00:00"}]}""",
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.True(File.Exists(Path.Combine(host.StateRoot, "running-orders", "2026-12-15.1.json")));
         RunningOrder order = (await orders.ReadAsync("2026-12-15.1", TestContext.Current.CancellationToken))!;
         Assert.Equal(EntryKind.Ident, order.Entries[0].Kind);

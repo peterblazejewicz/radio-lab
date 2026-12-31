@@ -1,7 +1,6 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
 using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
@@ -12,7 +11,7 @@ namespace LabRadio.Director.Host.Configuration;
 /// </summary>
 internal sealed class ProgrammeSettings
 {
-    /// <summary>Configuration key of the IANA time zone of the on-air hours and the slot.</summary>
+    /// <summary>Configuration key of the IANA time zone of the on-air hours and the timetable.</summary>
     public const string TimeZoneKey = "LabRadio:Programme:TimeZone";
 
     /// <summary>Configuration key of the local start of the on-air hours.</summary>
@@ -21,10 +20,7 @@ internal sealed class ProgrammeSettings
     /// <summary>Configuration key of the local end of the on-air hours (the hard out).</summary>
     public const string OnAirEndKey = "LabRadio:Programme:OnAirEnd";
 
-    /// <summary>Configuration key of the local start time of the daily programme.</summary>
-    public const string SlotTimeKey = "LabRadio:Programme:SlotTime";
-
-    /// <summary>Configuration key of the time between the start of a preparation and the slot.</summary>
+    /// <summary>Configuration key of the time between the start of a preparation and the planned start of its block.</summary>
     public const string PreparationLeadKey = "LabRadio:Programme:PreparationLead";
 
     /// <summary>Configuration key of the budget of the news executor.</summary>
@@ -57,7 +53,8 @@ internal sealed class ProgrammeSettings
     /// <summary>Configuration key of the interval between clock-sync probes.</summary>
     public const string SyncPollIntervalKey = "LabRadio:Clock:SyncPollInterval";
 
-    private const string LocalTimeFormat = "HH:mm";
+    /// <summary>Configuration key of the start of the one programme that a day had before the timetable. A start with it is refused.</summary>
+    private const string SlotTimeKey = "LabRadio:Programme:SlotTime";
 
     private static readonly TimeSpan s_minPreparationLead = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan s_maxPreparationLead = TimeSpan.FromHours(2);
@@ -82,7 +79,7 @@ internal sealed class ProgrammeSettings
     private static readonly TimeSpan s_minSyncPollInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan s_maxSyncPollInterval = TimeSpan.FromMinutes(1);
 
-    /// <summary>Gets the time zone of the on-air hours and the slot (an IANA id); set only from configuration.</summary>
+    /// <summary>Gets the time zone of the on-air hours and the timetable (an IANA id); set only from configuration.</summary>
     public TimeZoneInfo TimeZone { get; private set; } = null!;
 
     /// <summary>Gets the local start of the on-air hours.</summary>
@@ -90,9 +87,6 @@ internal sealed class ProgrammeSettings
 
     /// <summary>Gets the local end of the on-air hours, later than <see cref="OnAirStart"/> on the same local day.</summary>
     public TimeOnly OnAirEnd { get; private set; }
-
-    /// <summary>Gets the local start time of the daily programme.</summary>
-    public TimeOnly SlotTime { get; private set; }
 
     /// <summary>
     /// Gets the preparation lead (1 min to 2 h; greater than <see cref="NewsBudget"/> + <see cref="LastGoodBudget"/> + the larger of
@@ -119,7 +113,7 @@ internal sealed class ProgrammeSettings
     /// <summary>Gets the pause between the Japanese clip of a pair and its English sentence (0 to 10 s).</summary>
     public TimeSpan PairPause { get; private set; }
 
-    /// <summary>Gets the shortest programme that may start (10 s to 30 min).</summary>
+    /// <summary>Gets the shortest programme that may start (10 s to 30 min; at most half of <see cref="PreparationLead"/>).</summary>
     public TimeSpan MinimumLength { get; private set; }
 
     /// <summary>Gets the gap after each entry (0 to 5 s).</summary>
@@ -148,9 +142,8 @@ internal sealed class ProgrammeSettings
             failures.Add($"{TimeZoneKey} is missing or not an IANA time zone id.");
         }
 
-        TimeOnly? start = ReadLocalTime(configuration, OnAirStartKey, failures);
-        TimeOnly? end = ReadLocalTime(configuration, OnAirEndKey, failures);
-        TimeOnly? slot = ReadLocalTime(configuration, SlotTimeKey, failures);
+        TimeOnly? start = SettingParser.ReadLocalTime(configuration, OnAirStartKey, failures);
+        TimeOnly? end = SettingParser.ReadLocalTime(configuration, OnAirEndKey, failures);
         TimeSpan? lead = SettingParser.ReadDuration(configuration, PreparationLeadKey, s_minPreparationLead, s_maxPreparationLead, failures);
         TimeSpan? news = SettingParser.ReadDuration(configuration, NewsBudgetKey, s_minNewsBudget, s_maxNewsBudget, failures);
         TimeSpan? lastGood = SettingParser.ReadDuration(configuration, LastGoodBudgetKey, s_minLastGoodBudget, s_maxLastGoodBudget, failures);
@@ -168,14 +161,20 @@ internal sealed class ProgrammeSettings
             failures.Add($"{OnAirEndKey} must be later than {OnAirStartKey} on the same local day.");
         }
 
-        if (slot is { } t && ((start is { } s2 && t < s2) || (end is { } e2 && minimum is { } m && t.ToTimeSpan() + m > e2.ToTimeSpan())))
+        if (configuration[SlotTimeKey] is not null)
         {
-            failures.Add($"{SlotTimeKey} must be at or after {OnAirStartKey}, and {SlotTimeKey} + {MinimumLengthKey} at or before {OnAirEndKey}.");
+            failures.Add($"{SlotTimeKey} must not be set: {TimetableSettings.TimetableKey} gives the start of each block.");
         }
 
         if (lead is { } l && news is { } n && lastGood is { } g && pairs is { } pb && podcast is { } pc && runningOrder is { } r && l <= n + g + (pb > pc ? pb : pc) + r)
         {
             failures.Add($"{PreparationLeadKey} must be greater than {NewsBudgetKey} + {LastGoodBudgetKey} + the larger of {PairsBudgetKey} and {PodcastBudgetKey} + {RunningOrderBudgetKey}.");
+        }
+
+        // A block may be as short as half of the lead; with a longer minimum length its preparation would always come too late.
+        if (minimum is { } shortest && lead is { } whole && shortest > whole / 2)
+        {
+            failures.Add($"{MinimumLengthKey} must be at most half of {PreparationLeadKey}.");
         }
 
         // The cross-checks read the other settings only when they are valid; their own validators report them otherwise.
@@ -210,7 +209,6 @@ internal sealed class ProgrammeSettings
 
         this.OnAirStart = start ?? default;
         this.OnAirEnd = end ?? default;
-        this.SlotTime = slot ?? default;
         this.PreparationLead = lead ?? default;
         this.NewsBudget = news ?? default;
         this.LastGoodBudget = lastGood ?? default;
@@ -221,16 +219,5 @@ internal sealed class ProgrammeSettings
         this.SyncWait = syncWait ?? default;
         this.SyncPollInterval = syncPoll ?? default;
         return failures;
-    }
-
-    private static TimeOnly? ReadLocalTime(IConfiguration configuration, string key, List<string> failures)
-    {
-        if (TimeOnly.TryParseExact(configuration[key], LocalTimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly value))
-        {
-            return value;
-        }
-
-        failures.Add($"{key} is missing or not a local time ({LocalTimeFormat}).");
-        return null;
     }
 }

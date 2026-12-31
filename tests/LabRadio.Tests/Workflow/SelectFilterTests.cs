@@ -21,7 +21,7 @@ public sealed class SelectFilterTests : IDisposable
     private const string ItemsFile = "items.json";
     private const string FeedId = "mainichi-en";
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
-    private static readonly PrepareProgramme s_start = new("2026-12-15", new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 15, 22, 0, 0, TimeSpan.Zero), SpeechReady: true);
+    private static readonly PrepareProgramme s_start = ProgrammeRig.Window();
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-select-filter-").FullName;
 
     /// <inheritdoc/>
@@ -236,7 +236,7 @@ public sealed class SelectFilterTests : IDisposable
         await JsonLines.AppendAsync(asRun, Record("2026-12-14.1", "https://news.example/development", AsRunOutcome.Played, null), TestContext.Current.CancellationToken);
 
         // Act
-        SelectedItems selected = await this.SelectAsync(s_start with { ProgrammeId = "2026-12-15.1" });
+        SelectedItems selected = await this.SelectAsync(ProgrammeRig.Window(programmeId: "2026-12-15.1"));
 
         // Assert
         Assert.Equal(["Never aired, newer", "Never aired, older", "Aired on schedule", "Aired in development"], selected.Items.Select(i => i.Title));
@@ -257,7 +257,7 @@ public sealed class SelectFilterTests : IDisposable
         }
 
         // Act
-        SelectedItems selected = await this.SelectAsync(s_start with { ProgrammeId = "2026-12-15.1" });
+        SelectedItems selected = await this.SelectAsync(ProgrammeRig.Window(programmeId: "2026-12-15.1"));
 
         // Assert
         Assert.Equal(["New 1", "New 2", "New 3", "New 4", "New 5", "New 6", "New 7", "Aired 1"], selected.Items.Select(i => i.Title));

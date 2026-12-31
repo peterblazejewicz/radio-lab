@@ -49,8 +49,8 @@ public sealed class WallClockDeadlineScanTests
     /// </summary>
     private static readonly Dictionary<string, int> s_allowed = new(StringComparer.Ordinal)
     {
-        // The slot fit compares the wall clock plus the preparation lead with the scheduled hard out.
-        ["src/LabRadio.Director.Host/Programme/PreparationRunner.cs"] = 1,
+        // The ages at which files go are compared with the ends of blocks and the write times of files, wall-clock instants kept across restarts.
+        ["src/LabRadio.Director.Host/Programme/StateCleanup.cs"] = 2,
 
         // The window of the gate drop rates starts on the scale of the row times kept in the gate result log.
         ["src/LabRadio.Director.Host/Gate/GateResultIndex.cs"] = 1,
@@ -66,6 +66,9 @@ public sealed class WallClockDeadlineScanTests
 
         // The next request, the backoff end and the robots.txt read time are instants kept in the clip fetch state across runs.
         ["src/LabRadio.Pairs.Import/Fetch/ClipFetchPolicy.cs"] = 6,
+
+        // The clean-up cut-off is compared with the write times of stored files, which are wall-clock instants kept across restarts.
+        ["src/LabRadio.Speech.Host/Storage/AudioStore.cs"] = 1,
     };
 
     /// <summary>A deadline built from a wall-clock read, and an elapsed time measured from a wall-clock start, are reported.</summary>

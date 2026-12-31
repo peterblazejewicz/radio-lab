@@ -1,134 +1,168 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LabRadio.Tests.Programme;
 
 /// <summary>
-/// A kill in each step of a scheduled preparation, or two kills in one preparation, and the next start on the state root as it was on
-/// disk at the kill. The killed host stays blocked in its step on its own root until the test has ended. The programme has two news
-/// items unless a test adds more, written by a writer host that runs through every kill unless a test restarts it, five pairs and an
-/// episode that is not stored yet; a second, older episode is the next eligible one.
+/// A kill of the director while one block is on air and the next one, or the next two, are in preparation, and the next start on the
+/// state root as it was on disk at the kill. The scheduler starts each preparation when the clock reaches it. The block on air plays a
+/// long episode at every kill and has one more episode after it. The next blocks find news items of their own, sentence pairs for all,
+/// and more episodes that are not stored yet than they may download. The killed host stays blocked, in its step and in the play of the
+/// episode, on its own root and with its own clock until the test has ended. After the last start every block airs, and the day ends.
 /// </summary>
 public sealed class KillAndResumeTests
 {
-    private const string ProgrammeId = "2026-12-15";
+    private const string OnAirId = "2026-12-15T0700";
+
+    /// <summary>The block after the one on air, when one preparation runs.</summary>
+    private const string NextId = "2026-12-15T0730";
+
+    /// <summary>The two blocks after the one on air, when two preparations run.</summary>
+    private const string EarlierId = "2026-12-15T0720";
+    private const string LaterId = "2026-12-15T0728";
+
+    private const string OpeningBrief = "The library opens.";
     private const string FirstBrief = "The hall opens.";
     private const string SecondBrief = "The bridge gets lights.";
-    private const string NewestEpisodePath = "/episodes/1.mp3";
-    private const string NextEpisodePath = "/episodes/2.mp3";
+    private const string ThirdBrief = "The docks are open.";
+    private const string FourthBrief = "The parks are open.";
+
+    /// <summary>The episode that is on air at the kill, and the one after it in the same block.</summary>
+    private const int LongEpisode = 1;
+    private const int RestOfTheBlockEpisode = 2;
+
+    /// <summary>The first of the episodes that are not stored, the newest one first.</summary>
+    private const int NewestEpisode = 3;
+    private const int LastEpisode = 8;
 
     /// <summary>The calls of the news step: the date line, the attribution and the two items.</summary>
     private const int NewsSpeakCalls = 4;
 
+    private static readonly string[] s_oneNext = ["07:00", "07:30"];
+    private static readonly string[] s_twoNext = ["07:00", "07:20", "07:28"];
+
+    /// <summary>The planned start of each preparation, a quarter of an hour before that of its block.</summary>
+    private static readonly DateTimeOffset s_nextDue = At(7, 15);
+    private static readonly DateTimeOffset s_earlierDue = At(7, 5);
+    private static readonly DateTimeOffset s_laterDue = At(7, 13);
+
     /// <summary>Budgets that no other timer of the director has as its due time.</summary>
+    private static readonly TimeSpan s_newsBudget = TimeSpan.FromSeconds(590);
     private static readonly TimeSpan s_pairsBudget = TimeSpan.FromSeconds(70);
+    private static readonly TimeSpan s_podcastBudget = TimeSpan.FromSeconds(81);
     private static readonly TimeSpan s_runningOrderBudget = TimeSpan.FromSeconds(170);
+
+    /// <summary>The title of each news item by the last segment of its id: that of the block on air, then those of the next blocks.</summary>
+    private static readonly Dictionary<char, string> s_titles = new()
+    {
+        ['o'] = "Library opens",
+        ['a'] = "Hall opens",
+        ['b'] = "Bridge gets lights",
+        ['c'] = "Docks open",
+        ['d'] = "Parks open",
+    };
 
     /// <summary>
     /// Killed in the select step, at the line on its choice, after which it has no more work: no checkpoint has its result, so the next
     /// start runs every step, the select step too.
     /// </summary>
     [Fact]
-    public async Task PrepareScheduledAsync_KilledInTheSelectStep_RunsEveryStepAsync()
+    public async Task Restart_KilledInTheSelectStep_RunsEveryStepAsync()
     {
         // Arrange
         HeldSelectLogger select = new(TestContext.Current.CancellationToken);
-        using ProgrammeRig first = await StartAsync(b => b.Services.AddSingleton<ILogger<SelectExecutor>>(select), ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief));
+        using BroadcastDay day = await BroadcastDay.StartAsync(s_oneNext, "ab", b => b.Services.AddSingleton<ILogger<SelectExecutor>>(select), ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief));
         using IDisposable release = select;
-        Task killed = first.PrepareScheduledAsync();
-        await select.Reached.ConfigureAwait(true);
-        using ProgrammeRig second = await first.RestartOnCopyAsync();
+        select.HoldNext();
+        day.MoveTo(s_nextDue);
+        await day.ReachAsync(NextId, () => select.IsHeld);
 
         // Act
-        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(second.PrepareScheduledAsync);
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(NextId));
+        await day.AirToTheEndAsync();
 
         // Assert
-        Assert.Single(second.Host.Logs.Messages, m => m == "Preparation of 2026-12-15 not resumed: no_checkpoint.");
-        await AssertOneProgrammeAsync(second, executors, ["news", "pairs", "podcast", "running-order", "running-order", "running-order", "select"]);
-        Assert.Equal(await UninterruptedOrderAsync(), await second.OrderTextAsync());
-        Assert.Equal(2, first.WriterHost.Model.Requests.Count);
-        Assert.False(killed.IsCompleted);
-        await first.Host.StopAsync();
-        select.Dispose();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => killed);
+        AssertOneRunOfEachBlock(day, "ab");
+        Assert.Equal(["Preparation of 2026-12-15T0730 not resumed: no_checkpoint."], day.ResumeLinesOf(NextId));
+        Assert.Equal(["news", "pairs", "podcast", "running-order", "running-order", "running-order", "select"], executors.Order(StringComparer.Ordinal));
+        Assert.Equal(await UninterruptedOrderAsync(), day.OrderTextOf(NextId));
+        Assert.Equal(3, day.Model.Requests.Count);
     }
 
     /// <summary>
-    /// Killed while the writer waits for its second item: the news step runs again, with the first item answered from the corpus, and
-    /// the select step does not.
+    /// Killed while the writer waits for the second item of the block: the news step runs again, with the first item answered from the
+    /// corpus, and the select step does not.
     /// </summary>
     [Fact]
-    public async Task PrepareScheduledAsync_KilledInTheNewsStep_ResumesAfterTheSelectStepAsync()
+    public async Task Restart_KilledInTheNewsStep_ResumesAfterTheSelectStepAsync()
     {
         // Arrange
-        using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Reply(SecondBrief));
-        Task killed = first.PrepareScheduledAsync();
-        await first.WriterHost.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
-        using ProgrammeRig second = await first.RestartOnCopyAsync();
+        using BroadcastDay day = await BroadcastDay.StartAsync(s_oneNext, "ab", null, ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Reply(SecondBrief));
+        day.MoveTo(s_nextDue);
+        await day.ReachAsync(NextId, () => day.Model.Requests.Count == 3);
 
         // Act
-        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(second.PrepareScheduledAsync);
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(NextId));
+        await day.AirToTheEndAsync();
 
         // Assert
-        await AssertResumedRunAsync(second, step: 0, executors, ["news", "pairs", "podcast", "running-order", "running-order", "running-order"]);
-        Assert.Equal(await UninterruptedOrderAsync(), await second.OrderTextAsync());
-        Assert.Equal(3, first.WriterHost.Model.Requests.Count);
-        Assert.False(killed.IsCompleted);
+        AssertOneRunOfEachBlock(day, "ab");
+        Assert.Equal(["Preparation of 2026-12-15T0730 resumed after step 0."], day.ResumeLinesOf(NextId));
+        Assert.Equal(["news", "pairs", "podcast", "running-order", "running-order", "running-order"], executors.Order(StringComparer.Ordinal));
+        Assert.Equal(await UninterruptedOrderAsync(), day.OrderTextOf(NextId));
+        Assert.Equal(4, day.Model.Requests.Count);
     }
 
     /// <summary>
-    /// Killed while the writer waits for its fourth item, and the writer host restarts before the resume, with a last line of its corpus
-    /// that a power loss cut: the records of its state root still answer the first three items, the cut line is skipped and counted, and
-    /// the next record gets a line of its own.
+    /// Killed while the writer waits for the fourth item of the block, and the writer host restarts before the resume, with a last line of
+    /// its corpus that a power loss cut: the records of its state root still answer the first three items, the cut line is skipped and
+    /// counted, and the next record gets a line of its own.
     /// </summary>
     [Fact]
-    public async Task PrepareScheduledAsync_WriterHostRestartedWithACutLastLine_SendsNoRecordedRequestAgainAsync()
+    public async Task Restart_WriterHostRestartedWithACutLastLine_SendsNoRecordedRequestAgainAsync()
     {
         // Arrange
         const string CutLine = "{\"key\":\"0f";
-        const string FourthBrief = "The parks are open.";
-        ModelStep[] recorded = [ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief), ModelStep.Reply("The docks are open.")];
-        using ProgrammeRig uninterrupted = await StartWithFourItemsAsync([.. recorded, ModelStep.Reply(FourthBrief)]);
-        await uninterrupted.PrepareScheduledAsync();
-        using ProgrammeRig first = await StartWithFourItemsAsync([.. recorded, ModelStep.Hang, ModelStep.Reply(FourthBrief)]);
-        Task killed = first.PrepareScheduledAsync();
-        await first.WriterHost.Model.WaitForRequestsAsync(4, TestContext.Current.CancellationToken);
-        string[] records = await File.ReadAllLinesAsync(first.WriterHost.CorpusPath, TestContext.Current.CancellationToken);
-        await File.AppendAllTextAsync(first.WriterHost.CorpusPath, CutLine, TestContext.Current.CancellationToken);
-        await first.WriterHost.RestartAsync();
-        using ProgrammeRig second = await first.RestartOnCopyAsync();
+        ModelStep[] recorded = [ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief), ModelStep.Reply(ThirdBrief)];
+        using BroadcastDay day = await BroadcastDay.StartAsync(s_oneNext, "abcd", null, [.. recorded, ModelStep.Hang, ModelStep.Reply(FourthBrief)]);
+        day.MoveTo(s_nextDue);
+        await day.ReachAsync(NextId, () => day.Model.Requests.Count == 5);
+        WriterHostRig writer = day.Host.WriterHost;
+        string[] records = await File.ReadAllLinesAsync(writer.CorpusPath, TestContext.Current.CancellationToken);
+        await File.AppendAllTextAsync(writer.CorpusPath, CutLine, TestContext.Current.CancellationToken);
+        await writer.RestartAsync();
 
         // Act
-        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(second.PrepareScheduledAsync);
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(NextId));
+        await day.AirToTheEndAsync();
 
         // Assert
-        await AssertResumedRunAsync(second, step: 0, executors, ["news", "pairs", "podcast", "running-order", "running-order", "running-order"], itemKeys: "abcd");
-        Assert.Equal(await uninterrupted.OrderTextAsync(), await second.OrderTextAsync());
-        Assert.Equal(["Hall opens", "Bridge gets lights", "Docks open", "Parks open", "Parks open"], first.WriterHost.Model.Requests.Select(TitleOf));
-        Assert.Equal(3, records.Length);
-        string[] corpus = await File.ReadAllLinesAsync(first.WriterHost.CorpusPath, TestContext.Current.CancellationToken);
+        AssertOneRunOfEachBlock(day, "abcd");
+        Assert.Equal(["Preparation of 2026-12-15T0730 resumed after step 0."], day.ResumeLinesOf(NextId));
+        Assert.Equal(["news", "pairs", "podcast", "running-order", "running-order", "running-order"], executors.Order(StringComparer.Ordinal));
+        Assert.Equal(await UninterruptedOrderAsync("abcd", [.. recorded, ModelStep.Reply(FourthBrief)]), day.OrderTextOf(NextId));
+        Assert.Equal(["Library opens", "Hall opens", "Bridge gets lights", "Docks open", "Parks open", "Parks open"], day.Model.Requests.Select(TitleOf));
+        Assert.Equal(4, records.Length);
+        string[] corpus = await File.ReadAllLinesAsync(writer.CorpusPath, TestContext.Current.CancellationToken);
         Assert.Equal([.. records, CutLine], corpus[..^1]);
         Assert.Equal(FourthBrief, JsonElement.Parse(corpus[^1]).GetProperty("response").GetString());
-        Assert.Contains("writer.jsonl: skipped 1 line(s) that do not parse.", first.WriterHost.Logs.Messages);
-        Assert.False(killed.IsCompleted);
-
-        static async Task<ProgrammeRig> StartWithFourItemsAsync(ModelStep[] replies)
-        {
-            ProgrammeRig rig = await StartAsync(replies).ConfigureAwait(false);
-            await rig.StoreAsync(ProgrammeRig.Item("c", "Docks open"), ProgrammeRig.Item("d", "Parks open")).ConfigureAwait(false);
-            return rig;
-        }
+        Assert.Contains("writer.jsonl: skipped 1 line(s) that do not parse.", writer.Logs.Messages);
 
         static string? TitleOf(ModelRequest request) =>
             JsonElement.Parse(request.Body).GetProperty("messages")[1].GetProperty("content").GetString()?.Replace("Title: ", string.Empty, StringComparison.Ordinal);
@@ -136,282 +170,972 @@ public sealed class KillAndResumeTests
 
     /// <summary>Killed after the checkpoint of the news step, before a branch has done any work: both branches run and the news does not.</summary>
     [Fact]
-    public async Task PrepareScheduledAsync_KilledAfterTheNewsCheckpoint_ResumesWithTheBranchesAsync()
+    public async Task Restart_KilledAfterTheNewsCheckpoint_ResumesWithTheBranchesAsync()
     {
         // Arrange
-        using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief));
-        using TimerHold kill = await first.KillAtAsync(s_pairsBudget);
-        int speakCalls = first.Speech.Calls.Count;
-        int enclosureRequests = first.Enclosures.Requests.Count;
-        using ProgrammeRig second = await first.RestartOnCopyAsync();
+        using BroadcastDay day = await BroadcastDay.StartAsync(s_oneNext, "ab", null, ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief));
+        int callsBefore = day.Speech.Calls.Count;
+        TimerHold pairs = day.HoldAt(s_pairsBudget);
+        day.MoveTo(s_nextDue);
+        await day.ReachAsync(NextId, pairs);
+        (int SpeakCalls, int EnclosureRequests) work = (day.Speech.Calls.Count - callsBefore, day.RequestedEpisodes.Count);
 
         // Act
-        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(second.PrepareScheduledAsync);
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(NextId));
+        await day.AirToTheEndAsync();
 
         // Assert
-        Assert.Equal((NewsSpeakCalls, 0), (speakCalls, enclosureRequests));
-        await AssertResumedRunAsync(second, step: 1, executors, ["pairs", "podcast", "running-order", "running-order", "running-order"]);
-        Assert.Equal(await UninterruptedOrderAsync(), await second.OrderTextAsync());
-        Assert.Equal(2, first.WriterHost.Model.Requests.Count);
+        Assert.Equal((NewsSpeakCalls, 0), work);
+        AssertOneRunOfEachBlock(day, "ab");
+        Assert.Equal(["Preparation of 2026-12-15T0730 resumed after step 1."], day.ResumeLinesOf(NextId));
+        Assert.Equal(["pairs", "podcast", "running-order", "running-order", "running-order"], executors.Order(StringComparer.Ordinal));
+        Assert.Equal(await UninterruptedOrderAsync(), day.OrderTextOf(NextId));
+        Assert.Equal(3, day.Model.Requests.Count);
     }
 
     /// <summary>
-    /// Killed while the pairs step waits for its first English line, with the episode of the other branch stored: both branches run
-    /// again, and the episode is not requested again.
+    /// Killed while the pairs step waits for its first English line, with the two episodes of the other branch stored: both branches run
+    /// again, and no episode is requested again.
     /// </summary>
     [Fact]
-    public async Task PrepareScheduledAsync_KilledInThePairsStep_ResumesWithTheBranchesAsync()
+    public async Task Restart_KilledInThePairsStep_ResumesWithTheBranchesAsync()
     {
         // Arrange
-        using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief));
-        first.Speech.Script([.. Enumerable.Repeat(SpeechStep.Success, NewsSpeakCalls), SpeechStep.Hang]);
-        Task killed = first.PrepareScheduledAsync();
-        await first.Speech.WaitForCallsAsync(NewsSpeakCalls + 1, TestContext.Current.CancellationToken);
-        await Eventually.HoldsAsync(() => first.Host.Logs.Messages.Contains("Podcast segment Ready (none)."));
-        using ProgrammeRig second = await first.RestartOnCopyAsync();
+        using BroadcastDay day = await BroadcastDay.StartAsync(s_oneNext, "ab", null, ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief));
+        int callsBefore = day.Speech.Calls.Count;
+        day.Speech.Script([.. Enumerable.Repeat(SpeechStep.Success, NewsSpeakCalls), SpeechStep.Hang]);
+        day.MoveTo(s_nextDue);
+        await day.ReachAsync(NextId, () => day.Speech.Calls.Count == callsBefore + NewsSpeakCalls + 1 && day.LinesOf("Podcast segment Ready (none).") == 2);
+        string[] requestedBefore = [.. day.RequestedEpisodes];
 
         // Act
-        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(second.PrepareScheduledAsync);
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(NextId));
+        await day.AirToTheEndAsync();
 
         // Assert
-        await AssertResumedRunAsync(second, step: 1, executors, ["pairs", "podcast", "running-order", "running-order", "running-order"]);
-        Assert.Equal(await UninterruptedOrderAsync(), await second.OrderTextAsync());
-        Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
-        Assert.False(killed.IsCompleted);
+        AssertOneRunOfEachBlock(day, "ab");
+        Assert.Equal(["Preparation of 2026-12-15T0730 resumed after step 1."], day.ResumeLinesOf(NextId));
+        Assert.Equal(["pairs", "podcast", "running-order", "running-order", "running-order"], executors.Order(StringComparer.Ordinal));
+        Assert.Equal(await UninterruptedOrderAsync(), day.OrderTextOf(NextId));
+        Assert.Equal(EpisodeIds(NewestEpisode, NewestEpisode + 1), requestedBefore);
+        Assert.Equal(requestedBefore, day.RequestedEpisodes);
     }
 
     /// <summary>
-    /// Killed while the body of the episode arrives: its URL counts as requested and is not asked again, so the podcast unit holds the
-    /// next eligible episode; every other entry is that of an uninterrupted run.
+    /// Killed in the choice of the episodes, while the body of the first one arrives: its URL counts as requested and is not asked again,
+    /// and it counts for the limit of the preparation, so the block has the next eligible episode alone; every entry before the episodes is
+    /// that of an uninterrupted run.
     /// </summary>
     [Fact]
-    public async Task PrepareScheduledAsync_KilledInThePodcastDownload_ResumesWithTheNextEpisodeAsync()
+    public async Task Restart_KilledInThePodcastDownload_ResumesWithTheNextEpisodeAsync()
     {
         // Arrange
-        using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief));
-        first.Enclosures.Script(NewestEpisodePath, new ClipAnswer(Body: GeneratedMp3.Build(40), HoldBody: new TaskCompletionSource().Task, BodyBeforeHold: 100));
-        Task killed = first.PrepareScheduledAsync();
-        await Eventually.HoldsAsync(() => first.Enclosures.RequestsTo(NewestEpisodePath).Count == 1 && first.Host.Logs.Messages.Contains("Pairs segment Ready (none)."));
-        using ProgrammeRig second = await first.RestartOnCopyAsync();
+        using BroadcastDay day = await BroadcastDay.StartAsync(s_oneNext, "ab", null, ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief));
+        day.HoldTheBodyOf(NewestEpisode);
+        day.MoveTo(s_nextDue);
+        await day.ReachAsync(NextId, () => day.RequestedEpisodes.Count == 1 && day.LinesOf("Pairs segment Ready (none).") == 2);
 
         // Act
-        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(second.PrepareScheduledAsync);
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(NextId));
+        await day.AirToTheEndAsync();
 
         // Assert
-        await AssertResumedRunAsync(second, step: 1, executors, ["pairs", "podcast", "running-order", "running-order", "running-order"]);
+        AssertOneRunOfEachBlock(day, "ab");
+        Assert.Equal(["Preparation of 2026-12-15T0730 resumed after step 1."], day.ResumeLinesOf(NextId));
+        Assert.Equal(["pairs", "podcast", "running-order", "running-order", "running-order"], executors.Order(StringComparer.Ordinal));
         RunningOrder uninterrupted = Parse(await UninterruptedOrderAsync());
-        RunningOrder resumed = Parse(await second.OrderTextAsync());
-        Assert.Equal(["https://podcast.example/episodes/1"], EpisodesOf(uninterrupted));
-        Assert.Equal(["https://podcast.example/episodes/2"], EpisodesOf(resumed));
-        Assert.Equal(WithoutThePodcastUnit(uninterrupted), WithoutThePodcastUnit(resumed));
-        Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
-        Assert.Single(first.Enclosures.RequestsTo(NextEpisodePath));
-        Assert.False(killed.IsCompleted);
-        await first.StopInTheDownloadAsync(killed);
+        RunningOrder resumed = Parse(day.OrderTextOf(NextId));
+        Assert.Equal(EpisodeIds(NewestEpisode, NewestEpisode + 1), EpisodesOf(uninterrupted));
+        Assert.Equal(EpisodeIds(NewestEpisode + 1), EpisodesOf(resumed));
+        Assert.Equal(BeforeTheEpisodes(uninterrupted), BeforeTheEpisodes(resumed));
+        Assert.Equal(EpisodeIds(NewestEpisode, NewestEpisode + 1), day.RequestedEpisodes);
     }
 
     /// <summary>Killed at the start of the running-order build, after the checkpoint of the branches: only the build runs.</summary>
     [Fact]
-    public async Task PrepareScheduledAsync_KilledInTheRunningOrderBuild_ResumesWithTheBuildAsync()
+    public async Task Restart_KilledInTheRunningOrderBuild_ResumesWithTheBuildAsync()
     {
         // Arrange
-        using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief));
-        using TimerHold kill = await first.KillAtAsync(s_runningOrderBudget);
-        using ProgrammeRig second = await first.RestartOnCopyAsync();
+        using BroadcastDay day = await BroadcastDay.StartAsync(s_oneNext, "ab", null, ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief));
+        TimerHold build = day.HoldAt(s_runningOrderBudget);
+        day.MoveTo(s_nextDue);
+        await day.ReachAsync(NextId, build);
 
         // Act
-        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(second.PrepareScheduledAsync);
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(NextId));
+        await day.AirToTheEndAsync();
 
         // Assert
-        await AssertResumedRunAsync(second, step: 2, executors, ["running-order", "running-order"]);
-        Assert.Equal(await UninterruptedOrderAsync(), await second.OrderTextAsync());
-        Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
+        AssertOneRunOfEachBlock(day, "ab");
+        Assert.Equal(["Preparation of 2026-12-15T0730 resumed after step 2."], day.ResumeLinesOf(NextId));
+        Assert.Equal(["running-order", "running-order"], executors.Order(StringComparer.Ordinal));
+        Assert.Equal(await UninterruptedOrderAsync(), day.OrderTextOf(NextId));
+        Assert.Equal(EpisodeIds(NewestEpisode, NewestEpisode + 1), day.RequestedEpisodes);
     }
 
     /// <summary>
-    /// Killed twice while the writer waits for its second item: each start goes on with the news step, asks the model server for the
-    /// second item only, and the third one ends the programme.
+    /// Killed in the news step, started again so late that the preparation still runs when its block should start, and killed after that
+    /// planned start: the third start resumes it, and the late block airs whole from then on.
     /// </summary>
     [Fact]
-    public async Task PrepareScheduledAsync_KilledTwiceInTheNewsStep_ResumesTwiceAsync()
+    public async Task Restart_KilledAfterThePlannedStartOfTheLateBlock_AirsItLateAsync()
     {
         // Arrange
-        using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Hang, ModelStep.Reply(SecondBrief));
-        Task killed = first.PrepareScheduledAsync();
-        await first.WriterHost.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
-        using ProgrammeRig second = await first.RestartOnCopyAsync();
-        Task killedAgain = Task.CompletedTask;
-        IReadOnlyList<string> executorsOfTheSecond = await ProgrammeRig.ExecutorsOfAsync(() =>
-        {
-            killedAgain = second.PrepareScheduledAsync();
-            return first.WriterHost.Model.WaitForRequestsAsync(3, TestContext.Current.CancellationToken);
-        });
-        using ProgrammeRig third = await second.RestartOnCopyAsync();
+        using BroadcastDay day = await BroadcastDay.StartAsync(s_oneNext, "ab", null, ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Reply(SecondBrief));
+        day.MoveTo(s_nextDue);
+        await day.ReachAsync(NextId, () => day.Model.Requests.Count == 3);
+        TimerHold? pairs = null;
+        await day.RestartAsync(() => day.ReachAsync(NextId, pairs!), now: At(7, 20), configure: b => pairs ??= day.HoldAt(s_pairsBudget, ClockOf(b)));
+        day.Player.Release();
+        await day.AiredAsync(OnAirId);
+        day.MoveTo(At(7, 31));
 
         // Act
-        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(third.PrepareScheduledAsync);
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(NextId));
+
+        // A minute later a playout that looks for the late running order from time to time has looked again.
+        day.MoveTo(At(7, 32));
+        await day.AirToTheEndAsync();
 
         // Assert
-        second.AssertResumed(step: 0);
+        AssertOneRunOfEachBlock(day, "ab");
+        Assert.Equal(["Preparation of 2026-12-15T0730 resumed after step 1."], day.ResumeLinesOf(NextId));
+        Assert.Equal(["pairs", "podcast", "running-order", "running-order", "running-order"], executors.Order(StringComparer.Ordinal));
+        Assert.Equal(await UninterruptedOrderAsync(), day.OrderTextOf(NextId));
+        AsRunEntry ident = day.RecordsOf(NextId)[0];
+        Assert.Equal((EntryKind.Ident, AsRunEvent.Started, At(7, 30)), (ident.Kind, ident.Event, ident.ScheduledAt));
+        Assert.InRange(ident.At, At(7, 31), At(7, 33));
+        Assert.Equal(3, await day.StartsOfAsync(NextId));
+    }
+
+    /// <summary>
+    /// Killed twice while the writer waits for the second item: each start goes on with the news step, asks the model server for the
+    /// second item only, and the third one ends the preparation. The block on air goes on after the second kill.
+    /// </summary>
+    [Fact]
+    public async Task Restart_KilledTwiceInTheNewsStep_ResumesTwiceAsync()
+    {
+        // Arrange
+        using BroadcastDay day = await BroadcastDay.StartAsync(s_oneNext, "ab", null, ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Hang, ModelStep.Reply(SecondBrief));
+        day.MoveTo(s_nextDue);
+        await day.ReachAsync(NextId, () => day.Model.Requests.Count == 3);
+        IReadOnlyList<string> executorsOfTheSecond = await day.RestartAsync(() => day.ReachAsync(NextId, () => day.Model.Requests.Count == 4));
+        string[] linesOfTheSecond = [.. day.ResumeLinesOf(NextId)];
+
+        // Act
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(NextId));
+        await day.AirToTheEndAsync();
+
+        // Assert
+        AssertOneRunOfEachBlock(day, "ab");
+        Assert.Equal(["Preparation of 2026-12-15T0730 resumed after step 0."], linesOfTheSecond);
         Assert.Empty(executorsOfTheSecond);
-        await AssertResumedRunAsync(third, step: 0, executors, ["news", "pairs", "podcast", "running-order", "running-order", "running-order"]);
-        Assert.Equal(await UninterruptedOrderAsync(), await third.OrderTextAsync());
-        Assert.Equal(3, await third.Services.GetRequiredService<PreparationCounter>().ReadAsync(ProgrammeId, TestContext.Current.CancellationToken));
-        Assert.Equal(4, first.WriterHost.Model.Requests.Count);
-        AssertAudioRequestedOnce(first);
-        Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
-        Assert.False(killed.IsCompleted || killedAgain.IsCompleted);
+        Assert.Equal(linesOfTheSecond, day.ResumeLinesOf(NextId));
+        Assert.Equal(["news", "pairs", "podcast", "running-order", "running-order", "running-order"], executors.Order(StringComparer.Ordinal));
+        Assert.Equal(await UninterruptedOrderAsync(), day.OrderTextOf(NextId));
+        Assert.Equal(3, await day.StartsOfAsync(NextId));
+        Assert.Equal(5, day.Model.Requests.Count);
     }
 
     /// <summary>
-    /// Killed in the news step and, after the resume, in the download of the episode: the second start runs the news step and not the
-    /// select step, the third one the branches and not the news step. The podcast unit holds the next eligible episode; every other
-    /// entry is that of an uninterrupted run.
+    /// Killed in the news step and, after the resume, in the download of the first episode: the second start runs the news step and not the
+    /// select step, the third one the branches and not the news step. The block has the next eligible episode alone; every entry before the
+    /// episodes is that of an uninterrupted run.
     /// </summary>
     [Fact]
-    public async Task PrepareScheduledAsync_KilledInTheNewsStepAndInTheDownload_ResumesTwiceAsync()
+    public async Task Restart_KilledInTheNewsStepAndInTheDownload_ResumesTwiceAsync()
     {
         // Arrange
-        using ProgrammeRig first = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Reply(SecondBrief));
-        first.Enclosures.Script(NewestEpisodePath, new ClipAnswer(Body: GeneratedMp3.Build(40), HoldBody: new TaskCompletionSource().Task, BodyBeforeHold: 100));
-        Task killed = first.PrepareScheduledAsync();
-        await first.WriterHost.Model.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
-        using ProgrammeRig second = await first.RestartOnCopyAsync();
-        Task killedAgain = Task.CompletedTask;
-        IReadOnlyList<string> executorsOfTheSecond = await ProgrammeRig.ExecutorsOfAsync(() =>
-        {
-            killedAgain = second.PrepareScheduledAsync();
-            return Eventually.HoldsAsync(() => first.Enclosures.RequestsTo(NewestEpisodePath).Count == 1 && second.Host.Logs.Messages.Contains("Pairs segment Ready (none)."));
-        });
-        using ProgrammeRig third = await second.RestartOnCopyAsync();
+        using BroadcastDay day = await BroadcastDay.StartAsync(s_oneNext, "ab", null, ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Reply(SecondBrief));
+        day.HoldTheBodyOf(NewestEpisode);
+        day.MoveTo(s_nextDue);
+        await day.ReachAsync(NextId, () => day.Model.Requests.Count == 3);
+        IReadOnlyList<string> executorsOfTheSecond = await day.RestartAsync(
+            () => day.ReachAsync(NextId, () => day.RequestedEpisodes.Count == 1 && day.LinesOf("Pairs segment Ready (none).") == 1));
+        string[] linesOfTheSecond = [.. day.ResumeLinesOf(NextId)];
 
         // Act
-        IReadOnlyList<string> executors = await ProgrammeRig.ExecutorsOfAsync(third.PrepareScheduledAsync);
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(NextId));
+        await day.AirToTheEndAsync();
 
         // Assert
-        second.AssertResumed(step: 0);
+        AssertOneRunOfEachBlock(day, "ab");
+        Assert.Equal(["Preparation of 2026-12-15T0730 resumed after step 0."], linesOfTheSecond);
         Assert.Equal(["news"], executorsOfTheSecond.Where(e => e is "select" or "news"));
-        await AssertResumedRunAsync(third, step: 1, executors, ["pairs", "podcast", "running-order", "running-order", "running-order"]);
-        RunningOrder resumed = Parse(await third.OrderTextAsync());
-        Assert.Equal(["https://podcast.example/episodes/2"], EpisodesOf(resumed));
-        Assert.Equal(WithoutThePodcastUnit(Parse(await UninterruptedOrderAsync())), WithoutThePodcastUnit(resumed));
-        Assert.Equal(3, await third.Services.GetRequiredService<PreparationCounter>().ReadAsync(ProgrammeId, TestContext.Current.CancellationToken));
-        Assert.Equal(3, first.WriterHost.Model.Requests.Count);
-        Assert.Single(first.Enclosures.RequestsTo(NewestEpisodePath));
-        Assert.Single(first.Enclosures.RequestsTo(NextEpisodePath));
-        AssertAudioRequestedOnce(first);
-        Assert.False(killed.IsCompleted || killedAgain.IsCompleted);
-        await second.StopInTheDownloadAsync(killedAgain);
-    }
-
-    /// <summary>Starts both hosts with the content of the programme and the answers of the model server.</summary>
-    private static Task<ProgrammeRig> StartAsync(params ModelStep[] replies) => StartAsync(configure: null, replies);
-
-    /// <summary>Starts both hosts as above, with more changes to the builder of the director. Its player plays each entry on the fake clock.</summary>
-    private static async Task<ProgrammeRig> StartAsync(Action<WebApplicationBuilder>? configure, params ModelStep[] replies)
-    {
-        ProgrammeRig rig = await ProgrammeRig.StartAsync(
-            adjust: values =>
-            {
-                values[ProgrammeSettings.PairsBudgetKey] = s_pairsBudget.ToString();
-                values[ProgrammeSettings.RunningOrderBudgetKey] = s_runningOrderBudget.ToString();
-            },
-            configure: builder =>
-            {
-                builder.Services.AddSingleton<IAudioPlayer>(sp => new ScriptedAudioPlayer(
-                    (TrackingTimeProvider)sp.GetRequiredService<TimeProvider>(),
-                    sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Margin));
-                configure?.Invoke(builder);
-            },
-            writerHost: await WriterHostRig.StartAsync().ConfigureAwait(false)).ConfigureAwait(false);
-        await rig.SeedEverySegmentAsync().ConfigureAwait(false);
-        await rig.StoreAsync(ProgrammeRig.Item("b", "Bridge gets lights")).ConfigureAwait(false);
-        EpisodeRecord older = rig.Episode(2);
-        await rig.SeedEpisodesAsync(rig.Episode(1), older with { PublishedAt = older.PublishedAt?.AddMinutes(-30) }).ConfigureAwait(false);
-        rig.Enclosures.Script(NextEpisodePath, ClipAnswer.Bytes(GeneratedMp3.Build(25, "next")));
-        rig.WriterHost.Model.Script(replies);
-        return rig;
-    }
-
-    /// <summary>The running order of a preparation that nothing interrupts, on a state root of its own.</summary>
-    private static async Task<string> UninterruptedOrderAsync()
-    {
-        using ProgrammeRig rig = await StartAsync(ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief)).ConfigureAwait(false);
-        await rig.PrepareScheduledAsync().ConfigureAwait(false);
-        return await rig.OrderTextAsync().ConfigureAwait(false);
-    }
-
-    /// <summary>What holds after a kill that left a checkpoint: the run went on after the last one, and <see cref="AssertOneProgrammeAsync"/>.</summary>
-    /// <param name="rig">The rig of the last start.</param>
-    /// <param name="step">The superstep of the checkpoint.</param>
-    /// <param name="executors">The executors that handled a message.</param>
-    /// <param name="expected">The expected ones, in ordinal order.</param>
-    /// <param name="itemKeys">The keys of the news items, one character each.</param>
-    private static async Task AssertResumedRunAsync(ProgrammeRig rig, int step, IReadOnlyList<string> executors, string[] expected, string itemKeys = "ab")
-    {
-        rig.AssertResumed(step);
-        await AssertOneProgrammeAsync(rig, executors, expected, itemKeys).ConfigureAwait(false);
+        Assert.Equal(["Preparation of 2026-12-15T0730 resumed after step 1."], day.ResumeLinesOf(NextId));
+        Assert.Equal(["pairs", "podcast", "running-order", "running-order", "running-order"], executors.Order(StringComparer.Ordinal));
+        RunningOrder resumed = Parse(day.OrderTextOf(NextId));
+        Assert.Equal(EpisodeIds(NewestEpisode + 1), EpisodesOf(resumed));
+        Assert.Equal(BeforeTheEpisodes(Parse(await UninterruptedOrderAsync())), BeforeTheEpisodes(resumed));
+        Assert.Equal(3, await day.StartsOfAsync(NextId));
+        Assert.Equal(4, day.Model.Requests.Count);
+        Assert.Equal(EpisodeIds(NewestEpisode, NewestEpisode + 1), day.RequestedEpisodes);
     }
 
     /// <summary>
-    /// What holds after every kill: only the expected steps ran, by the messages that the executors handled; one result per segment and one
-    /// gate result per item; the programme has its running order and no record of its own; and then it airs to its end, with one record of
-    /// the start and one of the end for each entry, and no news item, sentence or episode twice.
+    /// Two preparations at once, killed while the writer waits for the second item of the earlier block and in the select step of the later
+    /// one: the later one starts anew and leaves the two items to the earlier one, which goes on with its news step.
     /// </summary>
-    /// <param name="rig">The rig of the last start.</param>
-    /// <param name="executors">The executors that handled a message.</param>
-    /// <param name="expected">The expected ones, in ordinal order.</param>
-    /// <param name="itemKeys">The keys of the news items, one character each.</param>
-    private static async Task AssertOneProgrammeAsync(ProgrammeRig rig, IReadOnlyList<string> executors, string[] expected, string itemKeys = "ab")
+    [Fact]
+    public async Task Restart_KilledInTheNewsStepAndInTheSelectStepOfTheNextBlock_ResumesBothAsync()
     {
-        Assert.Equal(expected, executors.Order(StringComparer.Ordinal));
-        SegmentSummary? summary = await rig.Services.GetRequiredService<SegmentSummaryStore>().ReadAsync(ProgrammeId, TestContext.Current.CancellationToken).ConfigureAwait(false);
-        Assert.Equal(
-            [(SegmentKind.News, SegmentStatus.Ready), (SegmentKind.Pairs, SegmentStatus.Ready), (SegmentKind.Podcast, SegmentStatus.Ready)],
-            summary!.Segments.Select(s => (s.Kind, s.Status)));
-        Assert.DoesNotContain(rig.Host.Logs.Messages, m => m.StartsWith("A second ", StringComparison.Ordinal));
-        Assert.Equal(
-            itemKeys.Select(key => ("https://feed.example/" + key, GateVerdict.Pass)),
-            rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows.Select(r => (r.ItemId, r.Verdict)));
-        Assert.Equal([ProgrammeId], rig.Services.GetRequiredService<RunningOrderStore>().ProgrammeIds());
-        AsRunIndex asRun = rig.Services.GetRequiredService<AsRunIndex>();
-        Assert.Empty(asRun.RecordsOf(ProgrammeId));
+        // Arrange
+        HeldSelectLogger select = new(TestContext.Current.CancellationToken);
+        using BroadcastDay day = await BroadcastDay.StartAsync(
+            s_twoNext,
+            "ab",
+            b => b.Services.AddSingleton<ILogger<SelectExecutor>>(select),
+            ModelStep.Reply(FirstBrief), ModelStep.Hang, ModelStep.Reply(SecondBrief), ModelStep.Reply(ThirdBrief), ModelStep.Reply(FourthBrief));
+        using IDisposable release = select;
+        TimerHold earlier = await HoldTheEarlierPreparationAsync(day);
+        select.HoldNext();
+        day.MoveTo(s_laterDue);
+        await day.ReachAsync(LaterId, () => select.IsHeld);
+        earlier.Dispose();
+        await day.ReachAsync(EarlierId, () => day.Model.Requests.Count == 3);
 
-        // Playout releases the gate when it has ended the programme.
-        await rig.Time.AdvanceTimersUntilAsync(rig.Services.GetRequiredService<ProgrammeGate>().TakeAsync(TestContext.Current.CancellationToken), maxTimers: 1000, ignore: Timeout.InfiniteTimeSpan).ConfigureAwait(false);
-        RunningOrder order = Parse(await rig.OrderTextAsync().ConfigureAwait(false));
+        // Act
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(EarlierId, LaterId));
+        await day.AirToTheEndAsync();
+
+        // Assert
+        AssertOneRunOfEachBlock(day, "abcd");
+        Assert.Equal(["Preparation of 2026-12-15T0720 resumed after step 0."], day.ResumeLinesOf(EarlierId));
+        Assert.Equal(["Preparation of 2026-12-15T0728 not resumed: no_checkpoint."], day.ResumeLinesOf(LaterId));
         Assert.Equal(
-            order.Entries.SelectMany(e => new[] { (e.Index, AsRunEvent.Started, (AsRunOutcome?)null), (e.Index, AsRunEvent.Ended, AsRunOutcome.Played) }),
-            asRun.RecordsOf(ProgrammeId).Select(r => (r.EntryIndex ?? -1, r.Event, r.Outcome)));
-        Assert.Distinct(order.Entries.SelectMany(e => e.RefIds, (e, id) => (e.Kind, id)));
+            ["news", "news", "pairs", "pairs", "podcast", "podcast", "running-order", "running-order", "running-order", "running-order", "running-order", "running-order", "select"],
+            executors.Order(StringComparer.Ordinal));
+        AssertItemsOf(day, EarlierId, "ab");
+        AssertItemsOf(day, LaterId, "cd");
+        Assert.Equal(6, day.Model.Requests.Count);
     }
 
-    /// <summary>Checks that every start together requested the audio of each spoken text once.</summary>
-    private static void AssertAudioRequestedOnce(ProgrammeRig rig) =>
-        Assert.Equal(rig.Speech.Calls.Select(c => c.Text).Distinct(StringComparer.Ordinal).Count(), rig.Speech.AudioRequests);
+    /// <summary>
+    /// Two preparations at once, killed while the first episode of the earlier block arrives and while the later one waits for its first
+    /// English line and, with an episode chosen, for its turn to download: both go on with their branches, the earlier one with an episode
+    /// that no block has chosen, the later one with the one that it had chosen.
+    /// </summary>
+    [Fact]
+    public async Task Restart_KilledInTheDownloadAndInThePairsStepOfTheNextBlock_ResumesBothAsync()
+    {
+        // Arrange
+        using BroadcastDay day = await BroadcastDay.StartAsync(
+            s_twoNext, "ab", null, ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief), ModelStep.Reply(ThirdBrief), ModelStep.Reply(FourthBrief));
+        day.HoldTheBodyOf(NewestEpisode);
+        TimerHold earlier = await HoldTheEarlierPreparationAsync(day);
+        TimerHold later = day.HoldAt(s_newsBudget);
+        day.MoveTo(s_laterDue);
+        await day.ReachAsync(LaterId, later);
+        earlier.Dispose();
+        await day.ReachAsync(EarlierId, () => day.RequestedEpisodes.Count == 1 && day.LinesOf("Pairs segment Ready (none).") == 2);
+        int callsBefore = day.Speech.Calls.Count;
+        day.Speech.Script([.. Enumerable.Repeat(SpeechStep.Success, NewsSpeakCalls), SpeechStep.Hang]);
+        TimerHold turn = day.HoldAt(day.Host.Services.GetRequiredService<EnclosureDownload>().TimeLimit);
+        later.Dispose();
+        await day.ReachAsync(LaterId, turn);
+        await day.ReachAsync(LaterId, () => day.Speech.Calls.Count == callsBefore + NewsSpeakCalls + 1);
+
+        // Act
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(EarlierId, LaterId));
+        await day.AirToTheEndAsync();
+
+        // Assert
+        AssertOneRunOfEachBlock(day, "abcd");
+        Assert.Equal(["Preparation of 2026-12-15T0720 resumed after step 1."], day.ResumeLinesOf(EarlierId));
+        Assert.Equal(["Preparation of 2026-12-15T0728 resumed after step 1."], day.ResumeLinesOf(LaterId));
+        Assert.Equal(
+            ["pairs", "pairs", "podcast", "podcast", "running-order", "running-order", "running-order", "running-order", "running-order", "running-order"],
+            executors.Order(StringComparer.Ordinal));
+        AssertItemsOf(day, EarlierId, "ab");
+        AssertItemsOf(day, LaterId, "cd");
+        Assert.Equal(EpisodeIds(NewestEpisode + 2), EpisodesOf(Parse(day.OrderTextOf(EarlierId))));
+        Assert.Equal(EpisodeIds(NewestEpisode + 1), EpisodesOf(Parse(day.OrderTextOf(LaterId))));
+    }
+
+    /// <summary>
+    /// Two preparations at once, killed in the running-order build of the earlier block, with all its content chosen, and while the writer
+    /// waits for the second item of the later one: only the build of the earlier one runs, and the later one takes other pairs and episodes.
+    /// </summary>
+    [Fact]
+    public async Task Restart_KilledInTheBuildAndInTheNewsStepOfTheNextBlock_ResumesBothAsync()
+    {
+        // Arrange
+        using BroadcastDay day = await BroadcastDay.StartAsync(
+            s_twoNext,
+            "ab",
+            null,
+            ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief), ModelStep.Reply(ThirdBrief), ModelStep.Hang, ModelStep.Reply(FourthBrief));
+        TimerHold earlier = await HoldTheEarlierPreparationAsync(day);
+        TimerHold later = day.HoldAt(s_newsBudget);
+        TimerHold build = day.HoldAt(s_runningOrderBudget);
+        day.MoveTo(s_laterDue);
+        await day.ReachAsync(LaterId, later);
+        earlier.Dispose();
+        await day.ReachAsync(EarlierId, build);
+        later.Dispose();
+        await day.ReachAsync(LaterId, () => day.Model.Requests.Count == 5);
+
+        // Act
+        IReadOnlyList<string> executors = await day.RestartAsync(() => day.SettleAsync(EarlierId, LaterId));
+        await day.AirToTheEndAsync();
+
+        // Assert
+        AssertOneRunOfEachBlock(day, "abcd");
+        Assert.Equal(["Preparation of 2026-12-15T0720 resumed after step 2."], day.ResumeLinesOf(EarlierId));
+        Assert.Equal(["Preparation of 2026-12-15T0728 resumed after step 0."], day.ResumeLinesOf(LaterId));
+        Assert.Equal(
+            ["news", "pairs", "podcast", "running-order", "running-order", "running-order", "running-order", "running-order"],
+            executors.Order(StringComparer.Ordinal));
+        AssertItemsOf(day, EarlierId, "ab");
+        AssertItemsOf(day, LaterId, "cd");
+        Assert.Equal(EpisodeIds(NewestEpisode, NewestEpisode + 1), EpisodesOf(Parse(day.OrderTextOf(EarlierId))));
+        Assert.Equal(EpisodeIds(NewestEpisode + 2, NewestEpisode + 3), EpisodesOf(Parse(day.OrderTextOf(LaterId))));
+        Assert.Equal(6, day.Model.Requests.Count);
+    }
+
+    /// <summary>
+    /// The checks of a day find each wrong state that a restart could leave, in a day of two blocks that is right but for it, and find
+    /// nothing in the day that is right.
+    /// </summary>
+    /// <param name="wrong">What is wrong.</param>
+    /// <param name="faults">The faults that the checks report.</param>
+    [Theory]
+    [InlineData("nothing")]
+    [InlineData("a second running order", "2026-12-15T0730 has a second running order.")]
+    [InlineData("a missing running order", "2026-12-15T0730 has no running order.", "The running order of 2026-12-15T0730 is not the one that was written first.", "https://podcast.example/episodes/4 was requested for no block.")]
+    [InlineData("a running order written again", "The running order of 2026-12-15T0730 is not the one that was written first.")]
+    [InlineData("a running order of no block", "2026-12-15T0731 is no block and has a running order.")]
+    [InlineData("a repeated start", "2026-12-15T0730 has 2 records Started of entry 0.")]
+    [InlineData("a repeated end", "2026-12-15T0730 has 2 records Ended of entry 0.")]
+    [InlineData("a record of the block beside those of its entries", "2026-12-15T0730 has a record of its own beside those of its entries.")]
+    [InlineData("a record of another entry", "2026-12-15T0730 has a record of entry 1 that is not that of its running order.")]
+    [InlineData("a record that cannot be read", "The as-run log has 1 line(s) that cannot be read.")]
+    [InlineData("content started again in the next block", "https://podcast.example/episodes/1 is in 2026-12-15T0700 and 2026-12-15T0730.", "https://podcast.example/episodes/1 started 2 times.", "https://podcast.example/episodes/1 played 2 times.")]
+    [InlineData("content played again without a record", "https://podcast.example/episodes/1 played 2 times.")]
+    [InlineData("a lost claim of an item", "https://feed.example/o is in 2026-12-15T0700 and 2026-12-15T0730.")]
+    [InlineData("a lost claim of a pair", "9000001 is in 2026-12-15T0700 and 2026-12-15T0730.")]
+    [InlineData("a lost claim of an episode", "https://podcast.example/episodes/1 is in 2026-12-15T0700 and 2026-12-15T0730.")]
+    [InlineData("a lost count of the downloads", "The preparation of 2026-12-15T0730 sent 3 enclosure requests.")]
+    [InlineData("an episode requested again", "https://podcast.example/episodes/3 was requested 2 times.")]
+    [InlineData("a request for no block", "https://podcast.example/episodes/8 was requested for no block.")]
+    public void FaultsOf_OneWrongState_NamesIt(string wrong, params string[] faults)
+    {
+        // Arrange
+        RunningOrder first = Order(OnAirId, At(7, 0), At(7, 30), 'o', pairId: 9000001, LongEpisode);
+        RunningOrder second = Order(NextId, At(7, 30), At(8, 10), 'a', pairId: 9000002, NewestEpisode + 1);
+        DayLeft right = new(
+            [OnAirId, NextId],
+            [TextOf(first), TextOf(second)],
+            [TextOf(first), TextOf(second)],
+            [.. RecordsOf(first), .. RecordsOf(second)],
+            UnreadableRecords: 0,
+            [(NextId, EpisodeStoreSeed.EpisodeId(NewestEpisode))],
+            [.. EpisodeIds(NewestEpisode, NewestEpisode + 1)],
+            [.. first.Entries.Concat(second.Entries).Select(e => e.AudioKey)]);
+        DayLeft left = wrong switch
+        {
+            "nothing" => right,
+            "a second running order" => right with { Orders = [.. right.Orders, TextOf(second with { StartAt = At(7, 31) })] },
+            "a missing running order" => right with { Orders = [TextOf(first)] },
+            "a running order written again" => right with { Orders = [TextOf(first), TextOf(second with { StartAt = At(7, 31) })] },
+            "a running order of no block" => right with { Orders = [.. right.Orders, TextOf(second with { ProgrammeId = "2026-12-15T0731" })] },
+            "a repeated start" => right with { Records = [.. right.Records, Record(second, 0, AsRunEvent.Started)] },
+            "a repeated end" => right with { Records = [.. right.Records, Record(second, 0, AsRunEvent.Ended)] },
+            "a record of the block beside those of its entries" => right with
+            {
+                Records = [.. right.Records, Record(second, 0, AsRunEvent.Ended) with { EntryIndex = null, Kind = EntryKind.Programme, Reason = AsRunReason.MissedSlot }],
+            },
+            "a record of another entry" => right with
+            {
+                Records = [.. right.Records.Select(r => r is { ProgrammeId: NextId, EntryIndex: 1, Event: AsRunEvent.Ended } ? r with { RefIds = ["https://feed.example/b"] } : r)],
+            },
+            "a record that cannot be read" => right with { UnreadableRecords = 1 },
+            "content started again in the next block" => WithSecond(With(second, 4, first.Entries[4]), hasAired: true),
+            "content played again without a record" => right with { Played = [.. right.Played, first.Entries[4].AudioKey] },
+            "a lost claim of an item" => WithSecond(With(second, 1, first.Entries[1]), hasAired: false),
+            "a lost claim of a pair" => WithSecond(With(With(second, 2, first.Entries[2]), 3, first.Entries[3]), hasAired: false),
+            "a lost claim of an episode" => WithSecond(With(second, 4, first.Entries[4]), hasAired: false),
+            "a lost count of the downloads" => right with
+            {
+                Chosen = [.. right.Chosen, (NextId, EpisodeStoreSeed.EpisodeId(LastEpisode))],
+                Requested = [.. right.Requested, EpisodeStoreSeed.EpisodeId(LastEpisode)],
+            },
+            "an episode requested again" => right with { Requested = [.. EpisodeIds(NewestEpisode, NewestEpisode)] },
+            "a request for no block" => right with { Requested = [.. right.Requested, EpisodeStoreSeed.EpisodeId(LastEpisode)] },
+            _ => throw new ArgumentOutOfRangeException(nameof(wrong), wrong, "No such state."),
+        };
+
+        // Act
+        List<string> found = FaultsOf(left);
+
+        // Assert
+        Assert.Equal(faults, found);
+
+        // The day with another running order of the second block, on disk as it was written first.
+        DayLeft WithSecond(RunningOrder order, bool hasAired) => right with
+        {
+            Orders = [TextOf(first), TextOf(order)],
+            Written = [TextOf(first), TextOf(order)],
+            Records = [.. RecordsOf(first), .. hasAired ? RecordsOf(order) : []],
+            Chosen = [.. right.Chosen, (NextId, EpisodeStoreSeed.EpisodeId(NewestEpisode + 1))],
+            Played = [.. first.Entries.Concat(hasAired ? order.Entries : []).Select(e => e.AudioKey)],
+        };
+
+        static RunningOrder With(RunningOrder order, int index, RunningOrderEntry entry) =>
+            order with { Entries = [.. order.Entries.Select(e => e.Index == index ? entry : e)] };
+
+        static string TextOf(RunningOrder order) => JsonSerializer.Serialize(order, RecordJson.Options);
+
+        static IEnumerable<AsRunEntry> RecordsOf(RunningOrder order) =>
+            order.Entries.SelectMany(e => new[] { Record(order, e.Index, AsRunEvent.Started), Record(order, e.Index, AsRunEvent.Ended) });
+
+        static AsRunEntry Record(RunningOrder order, int index, AsRunEvent recordEvent)
+        {
+            RunningOrderEntry entry = order.Entries[index];
+            return new AsRunEntry(order.ProgrammeId, index, recordEvent, entry.Kind, entry.RefIds, order.StartAt, order.StartAt, recordEvent == AsRunEvent.Ended ? AsRunOutcome.Played : null, null, entry.FeedId);
+        }
+
+        static RunningOrder Order(string id, DateTimeOffset startAt, DateTimeOffset hardOutAt, char item, long pairId, int episode)
+        {
+            string pair = pairId.ToString(CultureInfo.InvariantCulture);
+            return new RunningOrder(
+                id,
+                startAt,
+                hardOutAt,
+                [
+                    Entry(0, 0, EntryKind.Ident, "ident", []),
+                    Entry(1, 1, EntryKind.NewsItem, "item " + item, [ItemId(item)]),
+                    Entry(2, 2, EntryKind.PairJapanese, "Japanese " + pair, [pair]),
+                    Entry(3, 2, EntryKind.PairEnglish, "English " + pair, [pair]),
+                    Entry(4, 3, EntryKind.Episode, "episode " + episode, [EpisodeStoreSeed.EpisodeId(episode)]),
+                ]);
+
+            static RunningOrderEntry Entry(int index, int unit, EntryKind kind, string audioKey, string[] refIds) =>
+                new(index, unit, kind, audioKey, Seconds: 1, GapAfter: 0, GainDb: 0, "Entry " + index + ".", Credit: null, refIds);
+        }
+    }
+
+    private static DateTimeOffset At(int hour, int minute) => new(2026, 12, 15, hour, minute, 0, TimeSpan.Zero);
+
+    private static string ItemId(char key) => "https://feed.example/" + key;
+
+    private static IEnumerable<string> EpisodeIds(params int[] numbers) => numbers.Select(EpisodeStoreSeed.EpisodeId);
 
     private static RunningOrder Parse(string text) => JsonSerializer.Deserialize<RunningOrder>(text, RecordJson.Options)!;
 
     private static IEnumerable<string> EpisodesOf(RunningOrder order) => order.Entries.Where(e => e.Kind == EntryKind.Episode).SelectMany(e => e.RefIds);
 
-    /// <summary>The entries of every unit but that of the episode, as JSON.</summary>
-    private static IEnumerable<string> WithoutThePodcastUnit(RunningOrder order)
+    /// <summary>The entries before the unit of the first episode, as JSON.</summary>
+    private static IEnumerable<string> BeforeTheEpisodes(RunningOrder order)
     {
-        int unit = order.Entries.Single(e => e.Kind == EntryKind.Episode).Unit;
-        return order.Entries.Where(e => e.Unit != unit).Select(e => JsonSerializer.Serialize(e, RecordJson.Options));
+        int unit = order.Entries.First(e => e.Kind == EntryKind.Episode).Unit;
+        return order.Entries.Where(e => e.Unit < unit).Select(e => JsonSerializer.Serialize(e, RecordJson.Options));
+    }
+
+    private static bool IsContent(EntryKind kind) => kind is EntryKind.NewsItem or EntryKind.PairJapanese or EntryKind.PairEnglish or EntryKind.Episode;
+
+    /// <summary>The clock that a host gets from its builder.</summary>
+    private static TrackingTimeProvider ClockOf(WebApplicationBuilder builder) =>
+        (TrackingTimeProvider)builder.Services.Last(s => s.ServiceType == typeof(TimeProvider)).ImplementationInstance!;
+
+    /// <summary>The running order of the next block when nothing interrupts its preparation, on a day of its own.</summary>
+    private static async Task<string> UninterruptedOrderAsync(string itemKeys = "ab", params ModelStep[] replies)
+    {
+        using BroadcastDay day = await BroadcastDay.StartAsync(
+            s_oneNext, itemKeys, null, replies.Length == 0 ? [ModelStep.Reply(FirstBrief), ModelStep.Reply(SecondBrief)] : replies).ConfigureAwait(false);
+        day.MoveTo(s_nextDue);
+        await day.SettleAsync(NextId).ConfigureAwait(false);
+        return day.OrderTextOf(NextId);
     }
 
     /// <summary>
-    /// A logger of the select step whose first line on a choice blocks the step until the end of this logger; the lines of a later start pass.
+    /// Starts the preparation of the earlier of the two next blocks and holds it at the start of its news step, with its two items chosen;
+    /// then two more items come, for the later block. The hold outlasts the clock's move to the start of the later preparation.
     /// </summary>
-    /// <param name="ending">The test's token, which also ends the block and the wait.</param>
+    private static async Task<TimerHold> HoldTheEarlierPreparationAsync(BroadcastDay day)
+    {
+        TimerHold news = day.HoldAt(s_newsBudget);
+        day.MoveTo(s_earlierDue);
+        await day.ReachAsync(EarlierId, news).ConfigureAwait(false);
+        await day.StoreItemsAsync("cd").ConfigureAwait(false);
+        return news;
+    }
+
+    private static void AssertItemsOf(BroadcastDay day, string blockId, string itemKeys) =>
+        Assert.Equal(itemKeys.Select(ItemId), Parse(day.OrderTextOf(blockId)).Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds).Order(StringComparer.Ordinal));
+
+    /// <summary>
+    /// What holds at the end of the day after every kill: the checks of <see cref="FaultsOf"/> find nothing; no file of a killed host has
+    /// changed since its kill; each entry has one record of its start and one of its end, and all have played but the episode that the
+    /// first kill cut; each segment of the next blocks is ready; each item has one gate result; and the audio of each spoken text was
+    /// requested once.
+    /// </summary>
+    /// <param name="day">The day, after its last block.</param>
+    /// <param name="itemKeys">The keys of the news items of the next blocks, one character each.</param>
+    private static void AssertOneRunOfEachBlock(BroadcastDay day, string itemKeys)
+    {
+        Assert.Empty(FaultsOf(day.Left()));
+        Assert.All(day.Kills, kill => Assert.Equal(kill.Files, BroadcastDay.FilesOf(kill.StateRoot)));
+        Assert.All(day.BlockIds, id => Assert.Equal(
+            Parse(day.OrderTextOf(id)).Entries.SelectMany(e => new[]
+            {
+                (e.Index, AsRunEvent.Started, (AsRunOutcome?)null),
+                (e.Index, AsRunEvent.Ended, e.RefIds.Contains(EpisodeStoreSeed.EpisodeId(LongEpisode)) ? AsRunOutcome.Interrupted : AsRunOutcome.Played),
+            }),
+            day.RecordsOf(id).Select(r => (r.EntryIndex ?? -1, r.Event, r.Outcome))));
+        Assert.All(day.BlockIds.Skip(1), id => Assert.Equal(
+            [(SegmentKind.News, SegmentStatus.Ready), (SegmentKind.Pairs, SegmentStatus.Ready), (SegmentKind.Podcast, SegmentStatus.Ready)],
+            day.SegmentsOf(id)));
+        Assert.Equal(0, day.LinesOf("A second "));
+        Assert.Equal(
+            ("o" + itemKeys).Select(key => (ItemId(key), GateVerdict.Pass)).Order(),
+            day.Host.Services.GetRequiredService<GateResultIndex>().Recent().Rows.Select(r => (r.ItemId, r.Verdict)).Order());
+        Assert.Equal(day.Speech.Calls.Select(c => c.Text).Distinct(StringComparer.Ordinal).Count(), day.Speech.AudioRequests);
+    }
+
+    /// <summary>
+    /// The checks of a day with restarts: one running order for each block, the one that was written first; no record twice, none beside a
+    /// record of the whole block and none that is not of the running order; no content entry started or played twice; no item, pair or
+    /// episode in two places; at most two enclosure requests for each preparation, over all its starts, and none for an episode again.
+    /// </summary>
+    /// <param name="day">What the day left behind.</param>
+    /// <returns>One line for each fault.</returns>
+    private static List<string> FaultsOf(DayLeft day)
+    {
+        List<string> faults = [];
+        Dictionary<string, RunningOrder> orders = [];
+        foreach (RunningOrder order in day.Orders.Select(Parse))
+        {
+            if (!day.BlockIds.Contains(order.ProgrammeId))
+            {
+                faults.Add($"{order.ProgrammeId} is no block and has a running order.");
+            }
+            else if (!orders.TryAdd(order.ProgrammeId, order))
+            {
+                faults.Add($"{order.ProgrammeId} has a second running order.");
+            }
+        }
+
+        faults.AddRange(day.BlockIds.Except(orders.Keys).Select(id => $"{id} has no running order."));
+        faults.AddRange(day.Written.Except(day.Orders).Select(text => $"The running order of {Parse(text).ProgrammeId} is not the one that was written first."));
+
+        AsRunEntry[] records = [.. day.Records.Where(r => day.BlockIds.Contains(r.ProgrammeId))];
+        faults.AddRange(records.GroupBy(r => (r.ProgrammeId, r.EntryIndex, r.Event)).Where(g => g.Count() > 1)
+            .Select(g => $"{g.Key.ProgrammeId} has {g.Count()} records {g.Key.Event} of {(g.Key.EntryIndex is { } index ? "entry " + index : "the block")}."));
+        faults.AddRange(records.GroupBy(r => r.ProgrammeId).Where(g => g.Any(r => r.IsProgrammeLevel) && !g.All(r => r.IsProgrammeLevel))
+            .Select(g => $"{g.Key} has a record of its own beside those of its entries."));
+        faults.AddRange(records.Where(r => !r.IsProgrammeLevel && orders.TryGetValue(r.ProgrammeId, out RunningOrder? order)
+                && !order.Entries.Any(e => e.Index == r.EntryIndex && e.Kind == r.Kind && e.RefIds.SequenceEqual(r.RefIds)))
+            .Select(r => $"{r.ProgrammeId} has a record of entry {r.EntryIndex} that is not that of its running order."));
+        if (day.UnreadableRecords > 0)
+        {
+            faults.Add($"The as-run log has {day.UnreadableRecords} line(s) that cannot be read.");
+        }
+
+        // Both sentences of a pair name the pair, so the Japanese one stands for it.
+        (string BlockId, RunningOrderEntry Entry)[] content = [.. orders.Values.SelectMany(o => o.Entries, (o, e) => (o.ProgrammeId, e)).Where(c => IsContent(c.e.Kind))];
+        faults.AddRange(content.Where(c => c.Entry.Kind != EntryKind.PairEnglish).SelectMany(c => c.Entry.RefIds, (c, refId) => (c.BlockId, RefId: refId))
+            .GroupBy(c => c.RefId).Where(g => g.Count() > 1).Select(g => $"{g.Key} is in {string.Join(" and ", g.Select(c => c.BlockId))}."));
+        faults.AddRange(records.Where(r => r.Event == AsRunEvent.Started && IsContent(r.Kind)).SelectMany(r => r.RefIds, (r, refId) => (r.Kind, RefId: refId))
+            .GroupBy(r => r).Where(g => g.Count() > 1).Select(g => $"{g.Key.RefId} started {g.Count()} times."));
+        faults.AddRange(content.DistinctBy(c => c.Entry.AudioKey).Select(c => (c.Entry, Plays: day.Played.Count(p => p == c.Entry.AudioKey))).Where(c => c.Plays > 1)
+            .Select(c => $"{string.Join(", ", c.Entry.RefIds)} played {c.Plays} times."));
+
+        // A request belongs to the preparation that had chosen its episode at a kill, which may have cut the download, else to the block
+        // whose running order names the episode.
+        (string EpisodeId, string? BlockId)[] requests =
+        [
+            .. day.Requested.Select(r => (r, day.Chosen.Where(c => c.EpisodeId == r).Select(c => c.BlockId).FirstOrDefault()
+                ?? orders.Values.FirstOrDefault(o => EpisodesOf(o).Contains(r))?.ProgrammeId)),
+        ];
+        faults.AddRange(requests.GroupBy(r => r.BlockId).Where(g => g.Key is not null && g.Count() > 2).Select(g => $"The preparation of {g.Key} sent {g.Count()} enclosure requests."));
+        faults.AddRange(requests.GroupBy(r => r.EpisodeId).Where(g => g.Count() > 1).Select(g => $"{g.Key} was requested {g.Count()} times."));
+        faults.AddRange(requests.Where(r => r.BlockId is null).Select(r => $"{r.EpisodeId} was requested for no block."));
+        return faults;
+    }
+
+    /// <summary>What a day with restarts left behind, for the checks of <see cref="FaultsOf"/>.</summary>
+    /// <param name="BlockIds">The blocks of the day.</param>
+    /// <param name="Orders">The text of every running order in the last state root.</param>
+    /// <param name="Written">The text of each running order as it was when its preparation had ended.</param>
+    /// <param name="Records">The as-run records.</param>
+    /// <param name="UnreadableRecords">The lines of the as-run log that cannot be read.</param>
+    /// <param name="Chosen">The episodes that each preparation had chosen at a kill.</param>
+    /// <param name="Requested">The episode of each enclosure request that reached the server, from every host.</param>
+    /// <param name="Played">The audio key of each play that began, in every host.</param>
+    private sealed record DayLeft(
+        IReadOnlyList<string> BlockIds,
+        IReadOnlyList<string> Orders,
+        IReadOnlyList<string> Written,
+        IReadOnlyList<AsRunEntry> Records,
+        int UnreadableRecords,
+        IReadOnlyList<(string BlockId, string EpisodeId)> Chosen,
+        IReadOnlyList<string> Requested,
+        IReadOnlyList<string> Played);
+
+    /// <summary>
+    /// A broadcast day of the blocks of a timetable, over every start of the director. There is no pause between two entries, and a play
+    /// moves the clock by its length, so playout waits on the clock only for the start of a block.
+    /// </summary>
+    private sealed class BroadcastDay : IDisposable
+    {
+        private readonly Stack<ProgrammeRig> _hosts = new();
+        private readonly List<TimerHold> _holds = [];
+        private readonly List<HoldingPlayer> _players = [];
+        private readonly List<string> _written = [];
+        private readonly List<(string BlockId, string EpisodeId)> _chosen = [];
+        private readonly List<(string StateRoot, IReadOnlyList<(string Path, string Content)> Files)> _kills = [];
+        private readonly IReadOnlyList<Block> _blocks;
+
+        private BroadcastDay(ProgrammeRig host, HoldingPlayer player)
+        {
+            this._hosts.Push(host);
+            this._players.Add(player);
+            this._blocks = host.Services.GetRequiredService<Timetable>().BlocksOf(new DateOnly(2026, 12, 15));
+        }
+
+        /// <summary>Gets the host of the last start.</summary>
+        public ProgrammeRig Host => this._hosts.Peek();
+
+        /// <summary>Gets the player of the last start.</summary>
+        public HoldingPlayer Player => this._players[^1];
+
+        public FakeModelServer Model => this.Host.WriterHost.Model;
+
+        public FakeSpeechServer Speech => this.Host.Speech;
+
+        public IEnumerable<string> BlockIds => this._blocks.Select(b => b.Id);
+
+        /// <summary>Gets the state root of each killed host, with its files as they were at the kill.</summary>
+        public IReadOnlyList<(string StateRoot, IReadOnlyList<(string Path, string Content)> Files)> Kills => this._kills;
+
+        /// <summary>Gets the episode of each enclosure request that has reached the server.</summary>
+        public IReadOnlyList<string> RequestedEpisodes =>
+            [.. this.Host.Enclosures.Requests.Where(r => r.Path.StartsWith(ProgrammeRig.EnclosurePathPrefix, StringComparison.Ordinal)).Select(r => EpisodeStoreSeed.EpisodeIdOrigin + Path.GetFileNameWithoutExtension(r.Path))];
+
+        /// <summary>
+        /// Starts the first host, lets it prepare the first block, stores the news items of the next one and goes on to the long episode,
+        /// which then stays on air until the kill.
+        /// </summary>
+        /// <param name="starts">The start of each block.</param>
+        /// <param name="itemKeys">The keys of the news items that the block after the first one finds.</param>
+        /// <param name="configure">More changes to the builder of every host.</param>
+        /// <param name="replies">The answers of the model server after that for the item of the first block.</param>
+        /// <returns>The day.</returns>
+        public static async Task<BroadcastDay> StartAsync(string[] starts, string itemKeys, Action<WebApplicationBuilder>? configure, params ModelStep[] replies)
+        {
+            HoldingPlayer? player = null;
+            ProgrammeRig rig = await ProgrammeRig.StartAsync(
+                adjust: values =>
+                {
+                    values[ProgrammeSettings.OnAirStartKey] = starts[0];
+                    values[ProgrammeSettings.OnAirEndKey] = "08:10";
+                    values[ProgrammeSettings.NewsBudgetKey] = s_newsBudget.ToString();
+                    values[ProgrammeSettings.PairsBudgetKey] = s_pairsBudget.ToString();
+                    values[ProgrammeSettings.PodcastBudgetKey] = s_podcastBudget.ToString();
+                    values[ProgrammeSettings.RunningOrderBudgetKey] = s_runningOrderBudget.ToString();
+                    values[ProgrammeSettings.EntryGapKey] = "00:00:00";
+                    values[ProgrammeSettings.PairPauseKey] = "00:00:00";
+                    DirectorTestHost.MakePodcastShowLasting(values);
+                    for (int index = 0; index < starts.Length; index++)
+                    {
+                        DirectorTestHost.AddBlock(values, index, new TimetableEntry(TimeOnly.Parse(starts[index], CultureInfo.InvariantCulture), News: true, Pairs: true, [EpisodeStoreSeed.FeedId], Repeats: null));
+                    }
+                },
+                configure: builder =>
+                {
+                    player = new HoldingPlayer(ClockOf(builder));
+                    builder.Services.AddSingleton<IAudioPlayer>(player);
+                    builder.Services.AddPreparationScheduler();
+                    configure?.Invoke(builder);
+                },
+                now: At(6, 44),
+                writerHost: await WriterHostRig.StartAsync().ConfigureAwait(false)).ConfigureAwait(false);
+            BroadcastDay day = new(rig, player!);
+            await day.StoreItemsAsync("o").ConfigureAwait(false);
+            await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [.. Enumerable.Range(1, 15).Select(n => (9000000L + n, n))]).ConfigureAwait(false);
+            string longEpisode = await day.SeedEpisodesAsync().ConfigureAwait(false);
+            rig.WriterHost.Model.Script([ModelStep.Reply(OpeningBrief), .. replies]);
+
+            day.MoveTo(At(6, 45));
+            await day.SettleAsync(OnAirId).ConfigureAwait(false);
+            await day.StoreItemsAsync(itemKeys).ConfigureAwait(false);
+            player!.HoldAt(longEpisode);
+            day.MoveTo(At(7, 0));
+            await Eventually.HoldsAsync(() => player.IsHeld || day.HasAired(OnAirId)).ConfigureAwait(false);
+            Assert.True(player.IsHeld, "The first block ended before its long episode.");
+            return day;
+        }
+
+        /// <summary>Stores news items of the first feed, for the next choice.</summary>
+        public Task StoreItemsAsync(string itemKeys) =>
+            this.Host.StoreAsync([.. itemKeys.Select(key => ProgrammeRig.Item(key.ToString(), s_titles[key]))]);
+
+        /// <summary>
+        /// Lets the enclosure server answer the next request for an episode with the start of the file alone. The server takes an answer for
+        /// the host and the path before one for the path alone, which every episode has.
+        /// </summary>
+        public void HoldTheBodyOf(int episode) =>
+            this.Host.Enclosures.Script(ProgrammeRig.EnclosureHost + EnclosurePath(episode), new ClipAnswer(Body: GeneratedMp3.Build(40), HoldBody: new TaskCompletionSource().Task, BodyBeforeHold: 100));
+
+        /// <summary>Holds the code of a host at its next timer with a due time that no other timer has, until the end of the day.</summary>
+        public TimerHold HoldAt(TimeSpan dueTime, TrackingTimeProvider? clock = null)
+        {
+            TimerHold hold = (clock ?? this.Host.Time).HoldNextTimer(dueTime);
+            this._holds.Add(hold);
+            return hold;
+        }
+
+        /// <summary>Moves the clock of the last start on to a time; a time that has passed changes nothing.</summary>
+        public void MoveTo(DateTimeOffset time)
+        {
+            TimeSpan left = time - this.Host.Time.GetUtcNow();
+            if (left > TimeSpan.Zero)
+            {
+                this.Host.Time.Advance(left);
+            }
+        }
+
+        /// <summary>Waits until the preparation of a block is blocked at a timer.</summary>
+        public Task ReachAsync(string blockId, TimerHold hold)
+        {
+            Task blocked = hold.WaitForTimerAsync();
+            return this.ReachAsync(blockId, () => blocked.IsCompleted);
+        }
+
+        /// <summary>Waits until the preparation of a block is where the test kills it; one that ends before that fails the test.</summary>
+        public async Task ReachAsync(string blockId, Func<bool> isReached)
+        {
+            await Eventually.HoldsAsync(() => isReached() || this.HasSettled(blockId)).ConfigureAwait(false);
+            Assert.True(isReached(), $"The preparation of {blockId} ended before the step of the kill.");
+        }
+
+        /// <summary>Waits until the preparations of blocks have ended, whatever their result, and keeps the running orders that they wrote.</summary>
+        public async Task SettleAsync(params string[] blockIds)
+        {
+            await Eventually.HoldsAsync(() => blockIds.All(this.HasSettled)).ConfigureAwait(false);
+            this._written.AddRange(blockIds.Where(id => File.Exists(this.OrderPathOf(id))).Select(this.OrderTextOf));
+        }
+
+        /// <summary>
+        /// Kills the director where it is, blocked in its step and in its play, and starts the next one on a copy of its state root. The new
+        /// one plays nothing until its player is released.
+        /// </summary>
+        /// <param name="until">Waits for the new host to be where the test needs it.</param>
+        /// <param name="now">The time of the start; null for that of the kill.</param>
+        /// <param name="configure">Changes to the builder of this start.</param>
+        /// <returns>The executors that handled a message in the new host during that wait.</returns>
+        public Task<IReadOnlyList<string>> RestartAsync(Func<Task> until, DateTimeOffset? now = null, Action<WebApplicationBuilder>? configure = null)
+        {
+            ProgrammeRig killed = this.Host;
+            this._kills.Add((killed.Host.StateRoot, FilesOf(killed.Host.StateRoot)));
+            foreach (string id in this.BlockIds.Where(id => File.Exists(ChoicesOf(id))))
+            {
+                JsonElement choices = JsonElement.Parse(File.ReadAllText(ChoicesOf(id)));
+                this._chosen.AddRange(choices.GetProperty("episodes").EnumerateArray().Select(e => (id, e.GetProperty("episode_id").GetString()!)));
+            }
+
+            return ProgrammeRig.ExecutorsOfAsync(async () =>
+            {
+                this._hosts.Push(await killed.RestartOnCopyAsync(now, StartHeld).ConfigureAwait(false));
+                await until().ConfigureAwait(false);
+            });
+
+            string ChoicesOf(string blockId) => Path.Combine(killed.Host.StateRoot, "checkpoints", blockId, "choices.json");
+
+            void StartHeld(WebApplicationBuilder builder)
+            {
+                HoldingPlayer player = new(ClockOf(builder));
+                player.HoldAt(file: null);
+                this._players.Add(player);
+                builder.Services.AddSingleton<IAudioPlayer>(player);
+                configure?.Invoke(builder);
+            }
+        }
+
+        /// <summary>Waits until a block has ended on air.</summary>
+        public Task AiredAsync(string blockId) => Eventually.HoldsAsync(() => this.HasAired(blockId));
+
+        /// <summary>Releases the player, goes on with the clock from block to block and to the end of the day, and stops the host.</summary>
+        public async Task AirToTheEndAsync()
+        {
+            this.Player.Release();
+            foreach (Block block in this._blocks)
+            {
+                // A wait for an instant counts whole milliseconds, rounded up, so it can end up to one after it.
+                this.MoveTo(block.PlannedStart + TimeSpan.FromMilliseconds(1));
+                await this.AiredAsync(block.Id).ConfigureAwait(false);
+            }
+
+            this.MoveTo(this._blocks[^1].End);
+            await this.Host.Host.StopAsync().ConfigureAwait(false);
+        }
+
+        public DayLeft Left()
+        {
+            (IReadOnlyList<AsRunEntry> records, int unreadable) = JsonLines.ReadCounted<AsRunEntry>(Path.Combine(this.Host.Host.StateRoot, "as-run", "as-run.jsonl"), NullLogger.Instance);
+            return new DayLeft(
+                [.. this.BlockIds],
+                [.. Directory.GetFiles(Path.Combine(this.Host.Host.StateRoot, "running-orders")).Select(File.ReadAllText)],
+                this._written,
+                records,
+                unreadable,
+                this._chosen,
+                this.RequestedEpisodes,
+                [.. this._players.SelectMany(p => p.Started)]);
+        }
+
+        public string OrderTextOf(string blockId) => File.ReadAllText(this.OrderPathOf(blockId));
+
+        public IReadOnlyList<AsRunEntry> RecordsOf(string blockId) => this.Host.Services.GetRequiredService<AsRunIndex>().RecordsOf(blockId);
+
+        public Task<int> StartsOfAsync(string blockId) =>
+            this.Host.Services.GetRequiredService<PreparationCounter>().ReadAsync(blockId, TestContext.Current.CancellationToken);
+
+        public IEnumerable<(SegmentKind Kind, SegmentStatus Status)> SegmentsOf(string blockId) =>
+            JsonElement.Parse(File.ReadAllText(Path.Combine(this.Host.Host.StateRoot, "programmes", blockId + ".segments.json")))
+                .Deserialize<SegmentSummary>(RecordJson.Options)!.Segments.Select(s => (s.Kind, s.Status));
+
+        /// <summary>Counts the log lines of the last start that begin with a text.</summary>
+        public int LinesOf(string start) => this.Host.Host.Logs.Messages.Count(m => m.StartsWith(start, StringComparison.Ordinal));
+
+        /// <summary>The log lines of the last start on whether it resumed the preparation of a block.</summary>
+        public IEnumerable<string> ResumeLinesOf(string blockId) =>
+            this.Host.Host.Logs.Messages.Where(m => m.StartsWith($"Preparation of {blockId} ", StringComparison.Ordinal) && m.Contains("resumed", StringComparison.Ordinal));
+
+        /// <summary>
+        /// The files of a state root, each with the SHA-256 of its content; of the file of a download, which its host keeps open for itself,
+        /// the length.
+        /// </summary>
+        public static IReadOnlyList<(string Path, string Content)> FilesOf(string stateRoot) =>
+        [
+            .. Directory.EnumerateFiles(stateRoot, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(path => (
+                path,
+                path.EndsWith(".part.mp3", StringComparison.Ordinal)
+                    ? new FileInfo(path).Length.ToString(CultureInfo.InvariantCulture)
+                    : Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path))))),
+        ];
+
+        /// <inheritdoc/>
+        public void Dispose()
+        {
+            // A blocked step goes on when it is released; the end of its host then waits for its preparation.
+            this._holds.ForEach(hold => hold.Dispose());
+            while (this._hosts.TryPop(out ProgrammeRig? host))
+            {
+                host.Dispose();
+            }
+        }
+
+        private static string EnclosurePath(int episode) => ProgrammeRig.EnclosurePathPrefix + episode + ".mp3";
+
+        private string OrderPathOf(string blockId) => Path.Combine(this.Host.Host.StateRoot, "running-orders", blockId + ".json");
+
+        /// <summary>
+        /// Stores the episodes, the newest one first: the long one and a short one, which leave the first block no time for a third, then
+        /// those that have to be downloaded, two minutes each by the feed.
+        /// </summary>
+        /// <returns>The file name of the long one.</returns>
+        private async Task<string> SeedEpisodesAsync()
+        {
+            ProgrammeRig rig = this.Host;
+            Block first = this._blocks[0];
+            double longSeconds = (first.End - first.PlannedStart - TimeSpan.FromMinutes(6)).TotalSeconds;
+            EpisodeRecord onAir = rig.Episode(LongEpisode, storedFrames: 25, tag: "long") with { Seconds = longSeconds };
+            EpisodeRecord[] episodes =
+            [
+                onAir,
+                rig.Episode(RestOfTheBlockEpisode, storedFrames: 25, tag: "short") with { Seconds = 120 },
+                .. Enumerable.Range(NewestEpisode, LastEpisode - NewestEpisode + 1).Select(n => rig.Episode(n, feedSeconds: 120)),
+            ];
+            await rig.SeedEpisodesAsync([.. episodes.Select((e, index) => e with { PublishedAt = e.PublishedAt?.AddMinutes(-index) })]).ConfigureAwait(false);
+            for (int number = NewestEpisode; number <= LastEpisode; number++)
+            {
+                rig.Enclosures.Script(EnclosurePath(number), ClipAnswer.Bytes(GeneratedMp3.Build(25, "episode " + number)));
+            }
+
+            return onAir.Sha256 + ".mp3";
+        }
+
+        /// <summary>
+        /// Whether the preparation of a block has ended: it has a running order or a record of its own, and its checkpoints are gone, which is
+        /// the last thing that a preparation does on disk; or the scheduler has reported its failure.
+        /// </summary>
+        private bool HasSettled(string blockId) =>
+            (!Directory.Exists(Path.Combine(this.Host.Host.StateRoot, "checkpoints", blockId))
+                && (File.Exists(this.OrderPathOf(blockId)) || this.RecordsOf(blockId).Any(r => r.IsProgrammeLevel)))
+            || this.LinesOf($"Scheduled preparation of {blockId} failed.") > 0;
+
+        /// <summary>
+        /// Whether a block has ended on air by its records. A playout that has failed or stopped counts too, so the wait for it ends and the
+        /// checks tell what is missing.
+        /// </summary>
+        private bool HasAired(string blockId) =>
+            this.Host.Services.GetRequiredService<AsRunIndex>().HasEnded(blockId, File.Exists(this.OrderPathOf(blockId)) ? Parse(this.OrderTextOf(blockId)) : null)
+            || this.LinesOf($"Playout of programme {blockId} failed.") > 0
+            || this.Host.Services.GetRequiredService<PlayoutService>().ExecuteTask is { IsCompleted: true };
+    }
+
+    /// <summary>
+    /// A player on the fake clock that notes the start of each play. A play moves the clock by its lead-in and its length and succeeds; the
+    /// one that is to be held waits for the release first, and a stop of the host ends it.
+    /// </summary>
+    /// <param name="time">The clock.</param>
+    private sealed class HoldingPlayer(TrackingTimeProvider time) : IAudioPlayer
+    {
+        private readonly ConcurrentQueue<string> _started = new();
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private volatile Func<string, bool> _isHeld = _ => false;
+        private volatile bool _held;
+
+        /// <summary>Gets the audio key of each play that has begun.</summary>
+        public IReadOnlyCollection<string> Started => this._started;
+
+        /// <summary>Gets a value indicating whether a play waits for the release.</summary>
+        public bool IsHeld => this._held;
+
+        /// <summary>Holds the play of a file.</summary>
+        /// <param name="file">The file name; null for the next play, whatever it is.</param>
+        public void HoldAt(string? file) => this._isHeld = file is null ? _ => true : name => name == file;
+
+        /// <summary>Lets every play go on from now on.</summary>
+        public void Release() => this._released.TrySetResult();
+
+        /// <inheritdoc/>
+        public async Task<bool> PlayAsync(string audioPath, double seconds, double volume, TimeSpan leadIn, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            this._started.Enqueue(Path.GetFileNameWithoutExtension(audioPath));
+            if (this._isHeld(Path.GetFileName(audioPath)))
+            {
+                this._held = true;
+                await this._released.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            time.Advance(leadIn + TimeSpan.FromSeconds(seconds));
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public Task<bool> SetSinkMuteAsync(bool muted, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    /// <summary>
+    /// A logger of the select step whose next line on a choice, once asked for, blocks the step until the end of this logger; every other
+    /// line passes, also in a later start.
+    /// </summary>
+    /// <param name="ending">The test's token, which also ends the block.</param>
     private sealed class HeldSelectLogger(CancellationToken ending) : ILogger<SelectExecutor>, IDisposable
     {
-        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _released = new();
+        private int _holdsNext;
+        private volatile bool _held;
 
-        /// <summary>Gets a task that completes when the step is blocked.</summary>
-        public Task Reached => this._reached.Task.WaitAsync(ending);
+        /// <summary>Gets a value indicating whether the step is blocked, or was.</summary>
+        public bool IsHeld => this._held;
+
+        /// <summary>Blocks the next choice.</summary>
+        public void HoldNext() => Volatile.Write(ref this._holdsNext, 1);
 
         /// <inheritdoc/>
         public void Dispose() => this._released.TrySetResult();
@@ -426,8 +1150,9 @@ public sealed class KillAndResumeTests
         /// <inheritdoc/>
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (formatter(state, exception).StartsWith("Select chose ", StringComparison.Ordinal) && this._reached.TrySetResult())
+            if (formatter(state, exception).StartsWith("Select chose ", StringComparison.Ordinal) && Interlocked.Exchange(ref this._holdsNext, 0) == 1)
             {
+                this._held = true;
                 this._released.Task.Wait(ending);
             }
         }

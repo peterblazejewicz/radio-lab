@@ -84,7 +84,7 @@ public sealed class DirectorStartTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(
-            [typeof(StartupChecks), typeof(TempFileCleanup), typeof(FeedSourceService), typeof(PlayoutService), typeof(PairPoolWarmUp), typeof(PreparationRunner), typeof(PreparationScheduler), typeof(EpisodeStock)],
+            [typeof(StartupChecks), typeof(TempFileCleanup), typeof(FeedSourceService), typeof(PlayoutService), typeof(PairPoolWarmUp), typeof(PreparationRunner), typeof(PreparationScheduler), typeof(EpisodeStock), typeof(StateCleanup)],
             order);
     }
 }

@@ -25,9 +25,14 @@ internal sealed class StateRootPaths(string root)
     private const string ProgrammesFolder = "programmes";
     private const string PlayoutFolder = "playout";
     private const string MuteFile = "mute.json";
+    private const string PauseFile = "pause.json";
+    private const string DevelopmentRunFile = "development-run.json";
     private const string SegmentsExtension = ".segments.json";
+    private const string FillOrderExtension = ".fill.json";
+    private const string PreparationExtension = ".preparation.json";
     private const string KeysFolder = "keys";
     private const string CheckpointsFolder = "checkpoints";
+    private const string ChoicesFile = "choices.json";
 
     /// <summary>Gets the state root.</summary>
     public string Root { get; } = root;
@@ -114,10 +119,15 @@ internal sealed class StateRootPaths(string root)
     /// <returns>The path.</returns>
     public string RunningOrder(string programmeId) => Path.Combine(this.RunningOrders, programmeId + JsonExtension);
 
+    /// <summary>Gets the fill order of one programme.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The path.</returns>
+    public string FillOrder(string programmeId) => Path.Combine(this.RunningOrders, programmeId + FillOrderExtension);
+
     /// <summary>Gets the preparation counter of one programme.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>The path.</returns>
-    public string Preparation(string programmeId) => Path.Combine(this.Root, ProgrammesFolder, programmeId + ".preparation.json");
+    public string Preparation(string programmeId) => Path.Combine(this.Root, ProgrammesFolder, programmeId + PreparationExtension);
 
     /// <summary>Gets the folder of the workflow checkpoints, one folder per programme.</summary>
     public string Checkpoints => Path.Combine(this.Root, CheckpointsFolder);
@@ -127,8 +137,19 @@ internal sealed class StateRootPaths(string root)
     /// <returns>The path.</returns>
     public string ProgrammeCheckpoints(string programmeId) => Path.Combine(this.Checkpoints, programmeId);
 
+    /// <summary>Gets the choice file of one programme in preparation, which lies beside its checkpoints.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The path.</returns>
+    public string Choices(string programmeId) => Path.Combine(this.ProgrammeCheckpoints(programmeId), ChoicesFile);
+
     /// <summary>Gets the mute state of playout.</summary>
     public string Mute => Path.Combine(this.Root, PlayoutFolder, MuteFile);
+
+    /// <summary>Gets the pause file, which exists while the broadcast is paused.</summary>
+    public string Pause => Path.Combine(this.Root, PlayoutFolder, PauseFile);
+
+    /// <summary>Gets the file of the development run, which exists while one is on.</summary>
+    public string DevelopmentRun => Path.Combine(this.Root, PlayoutFolder, DevelopmentRunFile);
 
     /// <summary>Gets the segment summary of one programme.</summary>
     /// <param name="programmeId">The programme id.</param>

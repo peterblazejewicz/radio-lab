@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Shared.Personas;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 
@@ -83,7 +84,7 @@ public sealed class PlayoutCueTests
         await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
 
         // Act
-        PlayoutCue? item = rig.Service.Cue;
+        PlayoutCue? item = rig.Player.Cue;
         rig.Scripted.ReleaseHeld();
         await air.ConfigureAwait(true);
 
@@ -92,7 +93,7 @@ public sealed class PlayoutCueTests
         Assert.Equal(
             [(4, AsRunReason.HardOut), (5, AsRunReason.HardOut), (6, AsRunReason.HardOut)],
             rig.Records().Skip(4).Select(r => (r.EntryIndex ?? -1, r.Reason)));
-        Assert.Null(rig.Service.Cue);
+        Assert.Null(rig.Player.Cue);
     }
 
     /// <summary>
@@ -148,16 +149,16 @@ public sealed class PlayoutCueTests
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
         await rig.WriteAsync(PlayoutRig.Order(s_hardOut));
         rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.Held);
-        Task air = rig.Service.AirAsync(PlayoutRig.ProgrammeId, TestContext.Current.CancellationToken);
+        Task air = rig.PlayAsync();
         await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
 
         // Act
-        PlayoutCue? leadIn = rig.Service.Cue;
+        PlayoutCue? leadIn = rig.Player.Cue;
         DateTimeOffset readAt = rig.Time.GetUtcNow();
         rig.Scripted.ReleaseHeld();
         await rig.Time.WaitForTimerAsync(s_gap, TestContext.Current.CancellationToken);
-        PlayoutCue? gap = rig.Service.Cue;
-        PlayoutState gapState = rig.Service.State;
+        PlayoutCue? gap = rig.Player.Cue;
+        PlayoutState gapState = rig.Player.State;
         rig.Time.Advance(s_gap);
         await rig.Time.AdvanceTimersUntilAsync(air);
 
@@ -184,7 +185,7 @@ public sealed class PlayoutCueTests
 
         // Assert
         Assert.Equal(EntryKind.SignOff, cues[^1]?.Entry.Kind);
-        Assert.Null(rig.Service.Cue);
+        Assert.Null(rig.Player.Cue);
     }
 
     /// <summary>The sink never gets ready and the whole programme is skipped: no cue between the probes and none after them.</summary>
@@ -195,19 +196,19 @@ public sealed class PlayoutCueTests
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
         await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromSeconds(75)));
         rig.Scripted.Script(ScriptedResult.Failed, ScriptedResult.Failed);
-        Task air = rig.Service.AirAsync(PlayoutRig.ProgrammeId, TestContext.Current.CancellationToken);
+        Task air = rig.PlayAsync();
         List<PlayoutCue?> cues = [];
 
         // Act
         for (int probe = 0; probe < 2; probe++)
         {
             await rig.Time.WaitForTimerAsync(s_probeInterval, TestContext.Current.CancellationToken);
-            cues.Add(rig.Service.Cue);
+            cues.Add(rig.Player.Cue);
             rig.Time.Advance(s_probeInterval);
         }
 
         await air.ConfigureAwait(true);
-        cues.Add(rig.Service.Cue);
+        cues.Add(rig.Player.Cue);
 
         // Assert
         Assert.Equal([null, null, null], cues);
@@ -230,11 +231,11 @@ public sealed class PlayoutCueTests
         await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
 
         // Act
-        PlayoutState probeState = rig.Service.State;
-        PlayoutCue? probe = rig.Service.Cue;
+        PlayoutState probeState = rig.Player.State;
+        PlayoutCue? probe = rig.Player.Cue;
         rig.Scripted.ReleaseHeld();
         await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
-        PlayoutCue? link = rig.Service.Cue;
+        PlayoutCue? link = rig.Player.Cue;
         rig.Scripted.ReleaseHeld();
         await air.ConfigureAwait(true);
 
@@ -260,12 +261,12 @@ public sealed class PlayoutCueTests
         await rig.Time.AdvanceTimersUntilAsync(rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken));
 
         // Act
-        PlayoutCue? onAir = rig.Service.Cue;
+        PlayoutCue? onAir = rig.Player.Cue;
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(index, onAir?.Entry.Index);
-        Assert.Null(rig.Service.Cue);
+        Assert.Null(rig.Player.Cue);
     }
 
     /// <summary>The air of the programme fails, here because a folder is at the path of the as-run log when the ident ends: no cue is left.</summary>
@@ -278,18 +279,18 @@ public sealed class PlayoutCueTests
         rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.Held);
         Task air = rig.AirAsync();
         await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
-        PlayoutCue? onAir = rig.Service.Cue;
+        PlayoutCue? onAir = rig.Player.Cue;
         File.Delete(rig.Paths.AsRun);
         Directory.CreateDirectory(rig.Paths.AsRun);
 
         // Act
         rig.Scripted.ReleaseHeld();
-        Exception? failure = await Record.ExceptionAsync(() => air);
+        await air.ConfigureAwait(true);
 
         // Assert
-        Assert.NotNull(failure);
+        Assert.Contains(PersonaId.Playout, rig.Newsroom.Failed);
         Assert.Equal(0, onAir?.Entry.Index);
-        Assert.Null(rig.Service.Cue);
+        Assert.Null(rig.Player.Cue);
     }
 
     /// <summary>Airs the programme and reads the cue in the one sink probe, then in each entry, while the player holds.</summary>
@@ -301,7 +302,7 @@ public sealed class PlayoutCueTests
         for (int play = 0; play < 1 + entries; play++)
         {
             await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-            cues.Add(rig.Service.Cue);
+            cues.Add(rig.Player.Cue);
             rig.Scripted.ReleaseHeld();
         }
 

@@ -36,6 +36,11 @@ internal sealed class LastGoodBulletinExecutor(
     /// <inheritdoc/>
     public override async ValueTask<SegmentResult> HandleAsync(SegmentResult message, IWorkflowContext context, CancellationToken cancellationToken = default)
     {
+        if (message.Reason == SegmentReason.NotPlanned)
+        {
+            return message;
+        }
+
         using PersonaWork choice = newsroom.Begin(PersonaId.StoryChoice);
         using CancellationTokenSource budget = new(this._programme.LastGoodBudget, time);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);

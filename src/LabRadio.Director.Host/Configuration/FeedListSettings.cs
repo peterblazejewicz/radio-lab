@@ -131,25 +131,17 @@ internal sealed class FeedListSettings
     public static string EnclosureHostKey(int index, int host) => string.Create(CultureInfo.InvariantCulture, $"{Key(index, EnclosureHostsField)}:{host}");
 
     /// <summary>Reads the feed list from configuration and returns the keys that are missing or invalid.</summary>
-    /// <param name="configuration">The configuration; the fetch-lead check also reads the request timeout.</param>
+    /// <param name="configuration">The configuration; the checks also read the request timeout and the blocks with news.</param>
     /// <param name="time">The clock of the terms date check.</param>
     /// <returns>The failure messages; empty when the list is valid.</returns>
     internal List<string> Populate(IConfiguration configuration, TimeProvider time)
     {
         List<string> failures = [];
-        SortedSet<int> indices = ReadIndices(configuration, failures);
+        SortedSet<int> indices = SettingParser.ReadListIndices(configuration, FeedsKey, failures);
         if (indices.Count == 0)
         {
             failures.Add($"{EntryKey(0)} is missing; the feed list starts at entry 0.");
             return failures;
-        }
-
-        for (int index = 0; index < indices.Max; index++)
-        {
-            if (!indices.Contains(index))
-            {
-                failures.Add($"{EntryKey(index)} is missing; the feed list is numbered from 0 with no gap.");
-            }
         }
 
         FeedSettings shared = new();
@@ -159,6 +151,7 @@ internal sealed class FeedListSettings
         HashSet<Uri> urls = [];
         Dictionary<string, int> requestsOfHost = new(StringComparer.Ordinal);
         List<FeedDefinition> feeds = [];
+        int newsBlocks = TimetableSettings.CountNewsBlocks(configuration);
         int newsFeeds = 0;
         Uri? firstNewsUrl = null;
         (int Index, Uri? Url)? japanese = null;
@@ -217,7 +210,7 @@ internal sealed class FeedListSettings
                 feeds.Add(feed with { Id = id!, Url = url!, SourceName = sourceName! });
 
                 // robots.txt is one request of the day for the host.
-                int requests = requestsOfHost.GetValueOrDefault(url!.Host, 1) + RequestsOfADay(feed);
+                int requests = requestsOfHost.GetValueOrDefault(url!.Host, 1) + RequestsOfADay(feed, newsBlocks);
                 requestsOfHost[url.Host] = requests;
                 if (requests > FetchEtiquette.DailyRequestCap)
                 {
@@ -241,33 +234,13 @@ internal sealed class FeedListSettings
     }
 
     /// <summary>
-    /// The most scheduled requests of a day for a feed: one for a podcast feed; for a news feed the fetches that fit when the jitter makes
-    /// each interval as short as it can.
+    /// The most scheduled requests of a day for a feed: one before each block with news for a dated show, one for a lasting show; for a news
+    /// feed the fetches that fit when the jitter makes each interval as short as it can.
     /// </summary>
-    private static int RequestsOfADay(FeedDefinition feed) =>
-        feed.Interval is { } interval ? (int)Math.Ceiling(TimeSpan.FromDays(1) / (interval * (1 - FetchEtiquette.Jitter))) : 1;
-
-    /// <summary>Reads the entry indices; a child key that is not a whole number in canonical form is a failure.</summary>
-    private static SortedSet<int> ReadIndices(IConfiguration configuration, List<string> failures)
-    {
-        SortedSet<int> indices = [];
-        foreach (IConfigurationSection entry in configuration.GetSection(FeedsKey).GetChildren())
-        {
-            if (SettingParser.TryListIndex(entry.Key, out int index))
-            {
-                indices.Add(index);
-            }
-            else
-            {
-                AddNotAnIndex(FeedsKey, entry.Key, failures);
-            }
-        }
-
-        return indices;
-    }
-
-    private static void AddNotAnIndex(string listKey, string entryKey, List<string> failures) =>
-        failures.Add($"{listKey}:{entryKey} is not an entry index (0, 1, 2, ...).");
+    private static int RequestsOfADay(FeedDefinition feed, int newsBlocks) =>
+        feed.Interval is { } interval ? (int)Math.Ceiling(TimeSpan.FromDays(1) / (interval * (1 - FetchEtiquette.Jitter)))
+            : feed.Kind == ShowKind.Dated ? newsBlocks
+            : 1;
 
     private static FeedDefinition ReadNews(IConfiguration configuration, int index, bool takesEnabled, List<string> failures)
     {
@@ -275,7 +248,7 @@ internal sealed class FeedListSettings
         RejectSet(configuration, Key(index, GainField), ShowFieldReason, failures);
         TimeSpan? maxItemAge = SettingParser.ReadDuration(configuration, Key(index, MaxItemAgeField), s_minItemAge, s_maxItemAge, failures);
         TimeSpan? interval = SettingParser.ReadDuration(configuration, Key(index, IntervalField), s_minInterval, s_maxInterval, failures);
-        bool? wireDrop = ReadBool(configuration, Key(index, WireDropField), failures);
+        bool? wireDrop = SettingParser.ReadBool(configuration, Key(index, WireDropField), failures);
         string? ownCredit = configuration[Key(index, OwnCreditField)];
         if (wireDrop == true && string.IsNullOrWhiteSpace(ownCredit))
         {
@@ -285,7 +258,7 @@ internal sealed class FeedListSettings
         bool? enabled = null;
         if (takesEnabled)
         {
-            enabled = ReadBool(configuration, Key(index, EnabledField), failures);
+            enabled = SettingParser.ReadBool(configuration, Key(index, EnabledField), failures);
         }
         else
         {
@@ -361,7 +334,7 @@ internal sealed class FeedListSettings
         {
             if (!SettingParser.TryListIndex(host.Key, out int hostIndex))
             {
-                AddNotAnIndex(hostsKey, host.Key, failures);
+                failures.Add(SettingParser.NotAnIndex(hostsKey, host.Key));
             }
             else if (EnclosureHostRule.IsValid(host.Value))
             {
@@ -441,17 +414,6 @@ internal sealed class FeedListSettings
         }
 
         return text;
-    }
-
-    private static bool? ReadBool(IConfiguration configuration, string key, List<string> failures)
-    {
-        if (bool.TryParse(configuration[key], out bool value))
-        {
-            return value;
-        }
-
-        failures.Add($"{key} is missing or not a boolean.");
-        return null;
     }
 
     private static bool IsFeedId([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? text) =>

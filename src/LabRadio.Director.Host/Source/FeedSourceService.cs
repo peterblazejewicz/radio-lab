@@ -103,7 +103,7 @@ internal sealed class FeedSourceService(
         TimeSpan preparationLead = programme.Value.PreparationLead;
         while (true)
         {
-            DateTimeOffset preparationStart = clock.Day(day).StartAt - preparationLead;
+            DateTimeOffset preparationStart = clock.Day(day).OnAirStartAt - preparationLead;
 
             // A day whose preparation start has passed gets no attempt: its write would move the next fetch past the next day's window.
             if (time.GetUtcNow() >= preparationStart)
@@ -116,7 +116,7 @@ internal sealed class FeedSourceService(
             try
             {
                 // The next programme day by the programme clock, so a daylight-saving change moves its preparation start.
-                DateTimeOffset nextPreparationStart = clock.Day(day.AddDays(1)).StartAt - preparationLead;
+                DateTimeOffset nextPreparationStart = clock.Day(day.AddDays(1)).OnAirStartAt - preparationLead;
                 FetchState? state = await states.ReadAsync(feed.Url.Host, stoppingToken).ConfigureAwait(false);
                 FeedFetchState? schedule = state?.Feed(feed.Url.AbsoluteUri);
                 DateTimeOffset fetchAt = schedule is not null && FetchEtiquette.IsInWindow(feed, nextPreparationStart, schedule.NextFetchAt) ? preparationStart

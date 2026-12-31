@@ -4,6 +4,7 @@
 using System.Text.Json;
 using System.Xml.Linq;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Display;
@@ -19,6 +20,7 @@ namespace LabRadio.Tests.Programme;
 /// </summary>
 public sealed class ShowSurfacesTests
 {
+    private const string BlockId = "2026-12-15T0700";
     private const string ShowA = "show-a";
     private const string ShowB = "show-b";
     private const string OldCredit = "Old credit line";
@@ -208,6 +210,8 @@ public sealed class ShowSurfacesTests
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
         {
+            DirectorTestHost.AddDayBlock(values);
+            values[TimetableSettings.ShowKey(0, 0)] = ShowA;
             DirectorTestHost.AddShow(values, 2, Lasting(ShowA));
             DirectorTestHost.AddShow(values, 3, DirectorTestHost.Show(ShowB) with { Gain = -6.5 });
         });
@@ -254,7 +258,7 @@ public sealed class ShowSurfacesTests
 
         // Act
         SegmentResult podcast = await rig.CandidateAsync(ProgrammeRig.Window());
-        await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, podcast);
+        await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, podcast, new FakeWorkflowContext(ProgrammeRig.Window(programmeId: BlockId)));
 
         // Assert
         RunningOrderEntry episode = Episode(await ReadAsync(rig));
@@ -265,6 +269,7 @@ public sealed class ShowSurfacesTests
     private static Task<ProgrammeRig> StartAsync(string podcastGain = "-9", double gainOfA = -3) =>
         ProgrammeRig.StartAsync(values =>
         {
+            DirectorTestHost.AddDayBlock(values);
             values["LabRadio:Playback:Gain:Podcast"] = podcastGain;
             DirectorTestHost.AddShow(values, 3, Lasting(ShowA) with { Gain = gainOfA });
             DirectorTestHost.AddShow(values, 4, DirectorTestHost.Show(ShowB) with { Gain = -6.5 });
@@ -276,12 +281,12 @@ public sealed class ShowSurfacesTests
     private static async Task<RunningOrder> OrderAsync(ProgrammeRig rig, string? feedId, bool replay = false)
     {
         SegmentEntry episode = new(EntryKind.Episode, s_episodeKey, 659.5, "Title of " + feedId + ": Placeholder episode 1", OldCredit, [EpisodeId], OldPublisherLink, feedId, replay);
-        await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, new SegmentResult(SegmentKind.Podcast, SegmentStatus.Ready, null, [episode])).ConfigureAwait(false);
+        await rig.RunningOrderAsync(NewsOmitted, PairsOmitted, new SegmentResult(SegmentKind.Podcast, SegmentStatus.Ready, null, [episode]), new FakeWorkflowContext(ProgrammeRig.Window(programmeId: BlockId))).ConfigureAwait(false);
         return await ReadAsync(rig).ConfigureAwait(false);
     }
 
     private static RunningOrderEntry Episode(RunningOrder order) => Assert.Single(order.Entries, e => e.Kind == EntryKind.Episode);
 
     private static async Task<RunningOrder> ReadAsync(ProgrammeRig rig) =>
-        (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken).ConfigureAwait(false))!;
+        (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync(BlockId, TestContext.Current.CancellationToken).ConfigureAwait(false))!;
 }

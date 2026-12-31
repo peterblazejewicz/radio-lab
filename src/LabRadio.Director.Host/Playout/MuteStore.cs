@@ -7,9 +7,9 @@ using LabRadio.Shared.Storage;
 
 namespace LabRadio.Director.Host.Playout;
 
-/// <summary>The mute state: on for one programme, or off.</summary>
+/// <summary>The mute state: on for a broadcast day or a development run, or off.</summary>
 /// <param name="On">Whether mute is on.</param>
-/// <param name="ProgrammeId">The programme that mute belongs to; null when off.</param>
+/// <param name="ProgrammeId">The id of the broadcast day or the development run that mute belongs to; null when off.</param>
 /// <param name="ChangedAt">The time of the last change; null when it has not changed since start-up and no mute file exists.</param>
 internal sealed record MuteState(bool On, string? ProgrammeId, DateTimeOffset? ChangedAt);
 

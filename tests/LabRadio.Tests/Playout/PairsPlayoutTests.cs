@@ -306,7 +306,7 @@ public sealed class PairsPlayoutTests
         // Assert
         AssertEndsByHardOut(rig, order);
         Assert.All(PairRecords(rig), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
-        Assert.Equal([("9000001", 1), ("9000002", 1)], rig.Reader.PairAirings(scheduledOnly: true).OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => (a.Key, a.Value)));
+        Assert.Equal([("9000001", 1), ("9000002", 1)], rig.Index.PairAirings(scheduledOnly: true).OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => (a.Key, a.Value)));
     }
 
     /// <summary>

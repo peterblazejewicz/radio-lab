@@ -90,7 +90,7 @@ public sealed class PersonaStatesTests(PersonaStatesTests.RecordedRun recorded) 
     public async Task Preparation_ResumedAndEveryPersonaHasWorked_ResetsAllButFeedIntakeAsync()
     {
         // Arrange
-        using ProgrammeRig first = await ProgrammeRig.StartAsync();
+        using ProgrammeRig first = await ProgrammeRig.StartAsync(DirectorTestHost.AddDayBlock);
         await first.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         first.Model.Script(WriterStep.Reply("The hall opens."));
         using TimerHold kill = await first.KillAtAsync(TimeSpan.FromMinutes(3));
@@ -137,7 +137,7 @@ public sealed class PersonaStatesTests(PersonaStatesTests.RecordedRun recorded) 
 
         // Assert
         ImmutableArray<PersonaState> states = Assert.Single(restarted.Host.Newsroom.Kept);
-        Assert.Equal(Enumerable.Repeat("waiting - 0", 15), states.Select(Text));
+        Assert.Equal(Enumerable.Repeat("waiting - 0", 16), states.Select(Text));
         restarted.Host.Newsroom.AssertNoFetchedText();
     }
 
@@ -154,17 +154,17 @@ public sealed class PersonaStatesTests(PersonaStatesTests.RecordedRun recorded) 
         }
 
         IReadOnlyList<ImmutableArray<PersonaState>> kept = rig.Host.Newsroom.Kept;
-        Assert.Equal(Enumerable.Repeat("done 06:45 1", 15), kept[^1].Select(Text));
+        Assert.Equal(Enumerable.Repeat("done 06:45 1", 16), kept[^1].Select(Text));
         return kept.Count;
     }
 
     /// <summary>
-    /// Checks that the first 14 changes after a number of them make 14 personas wait, one by one, and leave the one that reads the feeds, and
+    /// Checks that the first 15 changes after a number of them make 15 personas wait, one by one, and leave the one that reads the feeds, and
     /// that no state holds a text.
     /// </summary>
     private static void AssertReset(ProgrammeRig rig, int before)
     {
-        Assert.Equal(["done 06:45 1", .. Enumerable.Repeat("waiting - 0", 14)], rig.Host.Newsroom.Kept[before + 13].Select(Text));
+        Assert.Equal(["done 06:45 1", .. Enumerable.Repeat("waiting - 0", 15)], rig.Host.Newsroom.Kept[before + 14].Select(Text));
         rig.Host.Newsroom.AssertNoFetchedText();
     }
 

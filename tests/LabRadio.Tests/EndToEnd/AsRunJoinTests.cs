@@ -17,11 +17,10 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Tests.EndToEnd;
 
 /// <summary>
-/// Seven scheduled programme days on one director host with fakes for the writer, speech, feeds and enclosure and a scripted player
-/// on one fake clock: each day the source's items enter the item store through its merge, then the scheduled preparation runs and
+/// Seven days with one block each on one director host with fakes for the writer, speech, feeds and enclosure and a scripted player
+/// on one fake clock: each day the source's items enter the item store through its merge, then the preparation of the block runs and
 /// playout airs the running order. The fourth day's preparation starts at 21:44, past the missed-slot limit; the sixth day has items
-/// of the fallback news feed only. Test configuration: zone <c>Etc/UTC</c>, slot 07:00, lead 15 min, hard out 22:00, join window
-/// 14 days.
+/// of the fallback news feed only. Test configuration: zone <c>Etc/UTC</c>, block 07:00–22:00, lead 15 min, join window 14 days.
 /// </summary>
 public sealed class AsRunJoinTests
 {
@@ -30,9 +29,6 @@ public sealed class AsRunJoinTests
     private const int FallbackFeedDay = 5;
     private const int ItemsPerDay = 2;
     private const int SampledItems = 10;
-
-    /// <summary>The most timers that playout and the preparation before it may create on one day before the test fails.</summary>
-    private const int MaxTimersPerDay = 1000;
 
     private static readonly DateOnly s_firstDay = new(2026, 12, 15);
     private static readonly TimeOnly s_preparedAt = new(6, 46);
@@ -66,33 +62,28 @@ public sealed class AsRunJoinTests
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(
+            DirectorTestHost.AddDayBlock,
             now: At(s_firstDay, s_preparedAt),
             configure: builder => builder.Services.AddSingleton<IAudioPlayer>(sp => new ScriptedAudioPlayer(
                 (TrackingTimeProvider)sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Margin)));
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_pool);
-        PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
-        ProgrammeGate gate = rig.Services.GetRequiredService<ProgrammeGate>();
         ItemStore store = rig.Services.GetRequiredService<ItemStore>();
         RunningOrderStore orders = rig.Services.GetRequiredService<RunningOrderStore>();
         AsRunIndex reader = rig.Services.GetRequiredService<AsRunIndex>();
-        ProgrammeClock clock = rig.Services.GetRequiredService<ProgrammeClock>();
         CancellationToken ct = TestContext.Current.CancellationToken;
         int itemNumber = 0;
 
         // Act
-        // The gate is held as the scheduler holds it; the runner releases it after a skip and playout when it has ended the programme.
-        await gate.TakeAsync(ct);
         for (int day = 0; day < Days; day++)
         {
             DateOnly localDay = s_firstDay.AddDays(day);
-            string programmeId = clock.Day(localDay).ProgrammeId;
+            Block block = BlockOf(rig, localDay);
             if (day == MissedSlotDay)
             {
                 // The host was down until late in the day: no fetch, and the preparation starts past the missed-slot limit.
                 rig.Time.SetUtcNow(At(localDay, s_lateStart));
-                await runner.PrepareScheduledAsync(localDay, ct);
-                await gate.TakeAsync(ct);
+                await rig.PrepareAndAirAsync(block);
                 continue;
             }
 
@@ -108,12 +99,9 @@ public sealed class AsRunJoinTests
 
             await store.MergeAsync(feedId, items, ct);
             await rig.SeedEpisodesAsync(rig.Episode(day + 1));
-            rig.Enclosures.Script(ProgrammeRig.EnclosurePathPrefix + (day + 1) + ".mp3", ClipAnswer.Bytes(GeneratedMp3.Build(25, programmeId)));
+            rig.Enclosures.Script(ProgrammeRig.EnclosurePathPrefix + (day + 1) + ".mp3", ClipAnswer.Bytes(GeneratedMp3.Build(25, block.Id)));
 
-            await runner.PrepareScheduledAsync(localDay, ct);
-
-            // Every timer of playout is advanced until the programme has ended, whatever its records.
-            await rig.Time.AdvanceTimersUntilAsync(gate.TakeAsync(ct), MaxTimersPerDay, ignore: Timeout.InfiniteTimeSpan);
+            await rig.PrepareAndAirAsync(block);
         }
 
         // Assert
@@ -122,7 +110,7 @@ public sealed class AsRunJoinTests
         List<AsRunEntry> newsItems = [];
         for (int day = 0; day < Days; day++)
         {
-            string programmeId = clock.Day(s_firstDay.AddDays(day)).ProgrammeId;
+            string programmeId = BlockOf(rig, s_firstDay.AddDays(day)).Id;
             IReadOnlyList<AsRunEntry> records = reader.RecordsOf(programmeId);
             RunningOrder? order = await orders.ReadAsync(programmeId, ct);
             AsRunEntry[] ended = [.. records.Where(r => r.Event == AsRunEvent.Ended)];
@@ -162,34 +150,29 @@ public sealed class AsRunJoinTests
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(
+            DirectorTestHost.AddDayBlock,
             now: At(s_firstDay, s_preparedAt),
             configure: builder => builder.Services.AddSingleton<IAudioPlayer>(sp => new ScriptedAudioPlayer(
                 (TrackingTimeProvider)sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<IOptions<DirectorSettings>>().Value.Margin)));
         await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_pool);
-        PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
-        ProgrammeGate gate = rig.Services.GetRequiredService<ProgrammeGate>();
         ItemStore store = rig.Services.GetRequiredService<ItemStore>();
-        ProgrammeClock clock = rig.Services.GetRequiredService<ProgrammeClock>();
         CancellationToken ct = TestContext.Current.CancellationToken;
         DateOnly reAirDay = s_firstDay.AddDays(2);
         DateTimeOffset now = rig.Time.GetUtcNow();
         await store.MergeAsync(DirectorTestHost.MainichiFeedId, [Item(DirectorTestHost.MainichiFeedId, 0, now.AddHours(-1), now.AddMinutes(-30))], ct);
         rig.Model.Script(ModelStep.Reply(s_items[0].Brief));
-        await gate.TakeAsync(ct);
-        await runner.PrepareScheduledAsync(s_firstDay, ct);
-        await rig.Time.AdvanceTimersUntilAsync(gate.TakeAsync(ct), MaxTimersPerDay, ignore: Timeout.InfiniteTimeSpan);
+        await rig.PrepareAndAirAsync(BlockOf(rig, s_firstDay));
 
         // Act
         rig.Time.SetUtcNow(At(reAirDay, s_preparedAt));
-        await runner.PrepareScheduledAsync(reAirDay, ct);
-        await rig.Time.AdvanceTimersUntilAsync(gate.TakeAsync(ct), MaxTimersPerDay, ignore: Timeout.InfiniteTimeSpan);
+        await rig.PrepareAndAirAsync(BlockOf(rig, reAirDay));
         rig.Time.SetUtcNow(At(reAirDay.AddDays(14), s_preparedAt));
         await store.MergeAsync(DirectorTestHost.MainichiFeedId, [], ct);
 
         // Assert: the records are from the file, because the director does not keep those of 14 days ago.
         IReadOnlyList<AsRunEntry> records = JsonLines.Read<AsRunEntry>(new StateRootPaths(rig.Host.StateRoot).AsRun, NullLogger.Instance);
-        AsRunEntry reAired = Assert.Single(records, r => r.ProgrammeId == clock.Day(reAirDay).ProgrammeId && r is { Kind: EntryKind.NewsItem, Event: AsRunEvent.Ended });
+        AsRunEntry reAired = Assert.Single(records, r => r.ProgrammeId == BlockOf(rig, reAirDay).Id && r is { Kind: EntryKind.NewsItem, Event: AsRunEvent.Ended });
         Assert.Equal(["https://feed.example/k6-0"], reAired.RefIds);
         foreach (string itemId in reAired.RefIds)
         {
@@ -197,6 +180,9 @@ public sealed class AsRunJoinTests
             Assert.Equal(itemId, item?.ItemId);
         }
     }
+
+    /// <summary>The one block of a day.</summary>
+    private static Block BlockOf(ProgrammeRig rig, DateOnly localDay) => Assert.Single(rig.Services.GetRequiredService<Timetable>().BlocksOf(localDay));
 
     private static DateTimeOffset At(DateOnly day, TimeOnly time) => new(day.ToDateTime(time), TimeSpan.Zero);
 

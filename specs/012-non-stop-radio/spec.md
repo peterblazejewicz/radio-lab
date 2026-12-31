@@ -70,6 +70,11 @@ the bug extension.
   restart. A running order that is written airs up to the new end of its block; an unfinished preparation of a block that
   changed starts again.
 
+### Session 2026-12-31
+
+- Q: Is a preparation that a restart cut too late when less than a lead is left of its block? → A: No. It goes on until the end
+  of the block minus the minimum programme length. With two preparations at once the first one could never be resumed otherwise.
+
 ## User Scenarios & Testing *(mandatory)*
 
 Roles: the **listener persona** (JLPT N5–N4 learner, at the room speaker, the LAN page and the touch display), the **operator**
@@ -275,7 +280,8 @@ Runs, records and recovery (User Story 1):
   that is due MUST wait. Their calls to the speech host stay one at a time (lab-radio §3.5 "Service lifecycle"), and so do
   those to the writer host and to the translator, for each host by itself; the time limits of a call start with its turn. The
   start limit, the time limit and the rule on a start that comes too late (`missed_slot`) of lab-radio §3.5 "Clocks" MUST hold
-  for each block. A preparation that fails MUST NOT touch the block on air or the other preparation.
+  for each block. After a start that was counted, a later one is too late only when no more than the minimum programme length is left
+  of its block. A preparation that fails MUST NOT touch the block on air or the other preparation.
 - **FR-011**: News items, pairs and episodes that a running preparation has chosen, or that the running order of a block that
   has not ended names, MUST be reserved: no other block chooses them, and for the turn of the shows and the rotation of the
   pairs they count as aired. Two preparations that run at once MUST NOT get the same one. The planned repeat of FR-004 is the

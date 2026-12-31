@@ -232,6 +232,26 @@ public sealed class LastGoodBulletinTests : IDisposable
     }
 
     /// <summary>
+    /// The loader passes on the result of a block without news at once, although a bulletin is stored: no budget starts and no persona works.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_NewsNotPlanned_IsPassedOnAtOnceAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values => values[ProgrammeSettings.LastGoodBudgetKey] = "00:00:31");
+        await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
+        SegmentResult news = new(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NotPlanned, []);
+
+        // Act
+        SegmentResult result = await rig.Create<LastGoodBulletinExecutor>(LoaderId).HandleAsync(news, new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(news, result);
+        Assert.False(rig.Time.HasTimer(TimeSpan.FromSeconds(31)));
+        rig.Host.Newsroom.AssertOthersWaited();
+    }
+
+    /// <summary>
     /// A ready scheduled nippon.com bulletin is stored with its source, and in a later run whose fresh news fails the loader airs it with its own
     /// date line and the attribution "From nippon.com.", although that run was given the first feed's items.
     /// </summary>

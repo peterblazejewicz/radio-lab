@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
@@ -934,6 +935,141 @@ public sealed class RunningOrderExecutorTests
         string line = Assert.Single(errors.Lines);
         Assert.StartsWith("Segment summary not written (", line, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Several episodes follow the news and the pairs, each as a unit of its own with its own link before it, in the order of the podcast
+    /// result. Each episode takes the credit, the publisher link and the gain of its own show and keeps its own replay mark; one of a show
+    /// that is not configured has no link and keeps its credit.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_SeveralEpisodes_WritesOneUnitForEachWithItsOwnShowAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values =>
+        {
+            values["LabRadio:Playback:Gain:Podcast"] = "-12";
+            DirectorTestHost.AddShow(values, 3, DirectorTestHost.Show("show-a") with { Gain = -2 });
+            DirectorTestHost.AddShow(values, 4, DirectorTestHost.Show("show-b") with { Gain = -5 });
+        });
+        SegmentResult podcast = new(SegmentKind.Podcast, SegmentStatus.Ready, null, [EpisodeOf("show-b", 1), EpisodeOf("show-x", 2), EpisodeOf("show-a", 3, replay: true), EpisodeOf("show-b", 4)]);
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, Pairs(SegmentStatus.Ready, 2), podcast);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        Assert.Equal(
+            [EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.Link, EntryKind.Episode, EntryKind.Episode, EntryKind.Link, EntryKind.Episode, EntryKind.Link, EntryKind.Episode, EntryKind.SignOff],
+            order.Entries.Select(e => e.Kind));
+        Assert.Equal([0, 1, 1, 1, 2, 3, 3, 3, 3, 3, 4, 4, 5, 6, 6, 7, 7, 8], order.Entries.Select(e => e.Unit));
+        const string LinkA = "And now, Title of show-a, from Publisher of show-a.";
+        const string LinkB = "And now, Title of show-b, from Publisher of show-b.";
+        Assert.Equal(["Now, two sentences in Japanese.", LinkB, LinkA, LinkB], order.Entries.Where(e => e.Kind == EntryKind.Link).Select(e => e.DisplayText));
+        Assert.Equal([IdentText, "Now, two sentences in Japanese.", LinkB, LinkA, LinkB, SignOffText], rig.Speech.Calls.Select(c => c.Text));
+        RunningOrderEntry[] episodes = [.. order.Entries.Where(e => e.Kind == EntryKind.Episode)];
+        Assert.Equal(["Placeholder episode 1", "Placeholder episode 2", "Placeholder episode 3", "Placeholder episode 4"], episodes.Select(e => e.DisplayText));
+        Assert.Equal(["Credit line of show-b", "Example credit line", "Credit line of show-a", "Credit line of show-b"], episodes.Select(e => e.Credit));
+        Assert.Equal(
+            ["https://publisher.show-b.example/show", "https://publisher.example/show", "https://publisher.show-a.example/show", "https://publisher.show-b.example/show"],
+            episodes.Select(e => e.PublisherLink));
+        Assert.Equal([-17.0, -12.0, -14.0, -17.0], episodes.Select(e => e.GainDb));
+        Assert.Equal(["show-b", "show-x", "show-a", "show-b"], episodes.Select(e => e.FeedId));
+        Assert.Equal([false, false, true, false], episodes.Select(e => e.Replay));
+        Assert.All(order.Entries.Where(e => e.Kind != EntryKind.Episode), e => Assert.False(e.Replay));
+    }
+
+    /// <summary>
+    /// The sign-off ends the last block of the day only: any other block ends with its last unit and renders no sign-off. A part that the
+    /// block does not have has no unit and no link, and the order is written.
+    /// </summary>
+    /// <param name="last">Whether the block is the last one of its day.</param>
+    /// <param name="planned">Whether the block has news and pairs.</param>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task HandleAsync_Block_SignsOffOnlyWhenItIsTheLastAsync(bool last, bool planned)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        PrepareProgramme window = ProgrammeRig.Window();
+        FakeWorkflowContext context = new(window with { Block = window.Block with { Last = last, News = planned, Pairs = planned } });
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(
+            planned ? Ready : NewsOmitted with { Reason = SegmentReason.NotPlanned },
+            planned ? Pairs(SegmentStatus.Ready, 1) : PairsOmitted with { Reason = SegmentReason.NotPlanned },
+            Podcast(),
+            context);
+
+        // Assert
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), outcome);
+        RunningOrder order = (await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken))!;
+        EntryKind[] body = planned
+            ? [EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.NewsItem, EntryKind.Link, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.Link, EntryKind.Episode]
+            : [EntryKind.Ident, EntryKind.Link, EntryKind.Episode];
+        Assert.Equal(last ? [.. body, EntryKind.SignOff] : body, order.Entries.Select(e => e.Kind));
+        Assert.Equal(0, order.Entries[^1].GapAfter);
+        Assert.Equal(last, rig.Speech.Calls.Any(c => c.Text == SignOffText));
+    }
+
+    /// <summary>Once the running order is written, the block holds what its entries name; what it chose beyond that is free.</summary>
+    [Fact]
+    public async Task HandleAsync_Written_TheEntriesTakeThePlaceOfTheClaimsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await ClaimAsync(rig);
+        SegmentResult podcast = new(SegmentKind.Podcast, SegmentStatus.Ready, null, [EpisodeOf("show-a", 1), EpisodeOf("show-b", 2)]);
+
+        // Act
+        await rig.RunningOrderAsync(Ready, Pairs(SegmentStatus.Ready, 2), podcast);
+
+        // Assert
+        HeldChoices held = await HeldByOthersAsync(rig);
+        Assert.Equal(["https://feed.example/a", "https://feed.example/b"], held.Items.Order(StringComparer.Ordinal));
+        Assert.Equal(["9000001", "9000002"], held.Pairs.Order(StringComparer.Ordinal));
+        Assert.Equal(
+            [new ChosenEpisode("show-a", "https://podcast.example/episodes/1"), new ChosenEpisode("show-b", "https://podcast.example/episodes/2")],
+            held.Episodes.Select(e => e.Episode));
+    }
+
+    /// <summary>A running order that cannot be written leaves the claims of the block as they were.</summary>
+    [Fact]
+    public async Task HandleAsync_WriteFails_KeepsTheClaimsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await ClaimAsync(rig);
+        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, RunningOrdersFolder, RunningOrderFile));
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(Ready, PairsOmitted, PodcastOmitted);
+
+        // Assert
+        Assert.Equal(ProgrammeStatus.Skipped, outcome.Status);
+        Assert.Equal(["claimed-item"], (await HeldByOthersAsync(rig)).Items);
+    }
+
+    /// <summary>Claims one news item for the block of the test window.</summary>
+    private static Task<bool> ClaimAsync(ProgrammeRig rig) =>
+        rig.Services.GetRequiredService<Reservations>().ChooseAsync(
+            ProgrammeRig.Window().Block,
+            (_, own) => Task.FromResult((own with { Items = ["claimed-item"] }, true)),
+            TestContext.Current.CancellationToken);
+
+    /// <summary>What another block sees as held.</summary>
+    private static Task<HeldChoices> HeldByOthersAsync(ProgrammeRig rig) =>
+        rig.Services.GetRequiredService<Reservations>().ChooseAsync(
+            ProgrammeRig.Window(programmeId: "2026-12-16").Block,
+            (held, own) => Task.FromResult((own, held)),
+            TestContext.Current.CancellationToken);
+
+    /// <summary>A hand-made episode of a show, with the credit and publisher link that a show of the feed list replaces.</summary>
+    private static SegmentEntry EpisodeOf(string feedId, int number, bool replay = false) =>
+        new(EntryKind.Episode, s_episodeKey, 100 * number, "Placeholder episode " + number, "Example credit line", ["https://podcast.example/episodes/" + number], "https://publisher.example/show", feedId, replay);
 
     /// <summary>A hand-made ready podcast result of one episode of 659.5 s.</summary>
     internal static SegmentResult Podcast() =>

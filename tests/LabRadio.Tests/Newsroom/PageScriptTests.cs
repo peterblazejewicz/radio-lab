@@ -363,7 +363,7 @@ public sealed class PageScriptTests
     }
 
     /// <summary>
-    /// A loss is said in words, and each of the 15 states is marked as old; what the page showed stays. New states take the marks away and
+    /// A loss is said in words, and each of the 16 states is marked as old; what the page showed stays. New states take the marks away and
     /// say that the page is connected.
     /// </summary>
     [Fact]
@@ -385,8 +385,8 @@ public sealed class PageScriptTests
 
         // Assert
         Assert.Equal("Connection lost. The states are old. The page connects again by itself.", lost.Connection);
-        Assert.Equal(Enumerable.Repeat("State: done (old). Started: 2026-12-29 05:20. Count: 3.", 15), lost.States);
-        Assert.Equal(Enumerable.Repeat("State: done. Started: 2026-12-29 05:20. Count: 3.", 15), before);
+        Assert.Equal(Enumerable.Repeat("State: done (old). Started: 2026-12-29 05:20. Count: 3.", 16), lost.States);
+        Assert.Equal(Enumerable.Repeat("State: done. Started: 2026-12-29 05:20. Count: 3.", 16), before);
         Assert.Equal(before, ShownStates(page));
         Assert.Equal("Connected.", Connection(page).Value);
     }
@@ -459,7 +459,7 @@ public sealed class PageScriptTests
         // Assert
         Assert.Equal("Connected.", Connection(page).Value);
         Assert.Equal("State: working. Started: 2026-12-15 06:00. Count: 12.", Shown(page, "playout"));
-        Assert.Equal(14, ShownStates(page).Count(s => s == "State: waiting. Started: not yet. Count: 0."));
+        Assert.Equal(15, ShownStates(page).Count(s => s == "State: waiting. Started: not yet. Count: 0."));
     }
 
     private static string Event(string json) => $"data: {json}\n\n";

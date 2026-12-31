@@ -79,7 +79,7 @@ public enum AsRunOutcome
 /// <summary>The closed list of as-run reasons. On the wire each is its snake_case name.</summary>
 public enum AsRunReason
 {
-    /// <summary>Programme level: the slot passed before preparation.</summary>
+    /// <summary>Programme level: too little of the block was left for its preparation, or it had passed.</summary>
     MissedSlot,
 
     /// <summary>Programme level: preparation did not end in time.</summary>

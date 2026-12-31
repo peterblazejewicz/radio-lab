@@ -117,7 +117,7 @@ public sealed class RunningOrderSlotsTests
         // Act
         for (int run = 0; run < orders.Length; run++)
         {
-            string programmeId = "2026-12-15." + run;
+            string programmeId = "2026-12-15." + (run + 1);
             FakeWorkflowContext context = new(ProgrammeRig.Window(programmeId: programmeId));
             RunningOrderExecutor executor = rig.Create<RunningOrderExecutor>(RunningOrderId);
             foreach (SegmentResult result in orders[run])

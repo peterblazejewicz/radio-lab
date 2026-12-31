@@ -83,7 +83,9 @@ fact from a package source or documentation that no run showed, **inferred** a c
   one of two places (`SemaphoreSlim(2, 2)`) and starts the run without waiting for its end. One loop takes the places, so a third
   block that is due waits and the order stays. Playout does not depend on it: each side reads the running order store.
 - **Rules for a block**, as for a programme today: at most `PreparationCounter.MaxStarts` (5) starts; the preparation lead as time
-  limit; `missed_slot` when now + lead is after end − `MinimumLength`. So that a block of the least length can be prepared at all,
+  limit; `missed_slot` when now + lead is after end − `MinimumLength`. A start after a counted one gets `missed_slot` only from end −
+  `MinimumLength` on, and that moment ends it when it comes before the lead: with two preparations at once less than a lead is left of the
+  first block, so the rule for a first start would refuse every resume of it (decided 2026-12-31). So that a block of the least length can be prepared at all,
   `MinimumLength` must be at most half the lead; start-up checks it.
 - **One call at a time to each host**: a lock in `SpeechClient`, and in `WriterClient` one for the writer host and one for the translator,
   held for one text with its retry. The budgets of a call start when it has the lock. The writer program serves one call at a time too, but
@@ -97,7 +99,8 @@ fact from a package source or documentation that no run showed, **inferred** a c
   deployment cut starts again.
 - **Changed timetable** (it is read at start-up only): the choice file has the definition of its block, written when the preparation starts,
   because the checkpoint is package JSON (R4). When the timetable has another end, other parts or other shows for that start, the folder is
-  deleted and the block is prepared again. A written running order stays and airs up to the end that the timetable gives now; one of a block
+  deleted and the block is prepared again; its count of starts stays, because a crash that always comes in one step can come after the change
+  too. A written running order stays and airs up to the end that the timetable gives now; one of a block
   that is gone gets the records of a block that passed (R10).
 - **Alternatives**: a queue with worker tasks (two places in a loop do the same); a limit for each kind of step (nothing needs it).
 

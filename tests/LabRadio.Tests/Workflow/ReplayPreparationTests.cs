@@ -4,6 +4,7 @@
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Gate;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -18,7 +19,10 @@ namespace LabRadio.Tests.Workflow;
 /// </summary>
 public sealed class ReplayPreparationTests
 {
-    /// <summary>2 of 2 replay preparations equal the live preparation that recorded the corpus.</summary>
+    /// <summary>
+    /// 2 of 2 replay preparations equal the live preparation that recorded the corpus. One between them, while the first still holds its
+    /// items, gets none of them and has nothing to air.
+    /// </summary>
     [Fact]
     public async Task RunAsync_SameItemsAndCorpusTwice_GiveTheSameResultsAsync()
     {
@@ -47,15 +51,19 @@ public sealed class ReplayPreparationTests
 
         // Act
         ProgrammeOutcome first = await replay.RunAsync("2026-12-15.1");
-        ProgrammeOutcome second = await replay.RunAsync("2026-12-15.2");
+        ProgrammeOutcome between = await replay.RunAsync("2026-12-15.2");
+        await replay.Services.GetRequiredService<Reservations>().ReleaseAsync("2026-12-15.1");
+        await replay.Services.GetRequiredService<Reservations>().ReleaseAsync("2026-12-15.2");
+        ProgrammeOutcome second = await replay.RunAsync("2026-12-15.3");
 
         // Assert
         Assert.Equal(ProgrammeOutcome.Written("2026-12-15.1"), first);
-        Assert.Equal(ProgrammeOutcome.Written("2026-12-15.2"), second);
+        Assert.Equal(ProgrammeOutcome.Skipped("2026-12-15.2", AsRunReason.ContentOmitted), between);
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15.3"), second);
         Prepared recorded = await ReadAsync(live, "2026-12-15.1");
         Assert.Equal(["The hall opens.", "The parks are open."], recorded.Briefs);
         Assert.Equal([GateVerdict.Pass, GateVerdict.Drop, GateVerdict.Pass], recorded.Gate.Select(g => g.Verdict));
-        foreach (string programmeId in new[] { "2026-12-15.1", "2026-12-15.2" })
+        foreach (string programmeId in new[] { "2026-12-15.1", "2026-12-15.3" })
         {
             Prepared replayed = await ReadAsync(replay, programmeId);
             Assert.Equal(recorded.Briefs, replayed.Briefs);

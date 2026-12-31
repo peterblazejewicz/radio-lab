@@ -12,16 +12,18 @@ namespace LabRadio.Director.Host.Display;
 /// Builds the state that the display shows: the entry on air with its content, or the next start, and the mute state. It reads the pool
 /// once per cue. Its lock is taken by display requests only, so a slow read of the pool holds up no other part of the host.
 /// </summary>
-/// <param name="playout">The playout service: the cue.</param>
+/// <param name="player">The player of the blocks: the cue.</param>
 /// <param name="findPair">Reads a pair of the pool by its id; null when the pool does not give it.</param>
 /// <param name="mute">The mute control.</param>
-/// <param name="clock">The programme clock, for the slots.</param>
+/// <param name="timetable">The blocks of a day.</param>
+/// <param name="clock">The programme clock, for the local time.</param>
 /// <param name="index">The index of the as-run log.</param>
 /// <param name="time">The clock.</param>
 internal sealed class DisplayStateBuilder(
-    PlayoutService playout,
+    BlockPlayer player,
     Func<string, PairRecord?> findPair,
     MuteControl mute,
+    Timetable timetable,
     ProgrammeClock clock,
     AsRunIndex index,
     TimeProvider time)
@@ -40,9 +42,9 @@ internal sealed class DisplayStateBuilder(
         lock (this._lock)
         {
             // Read inside the lock: a request that waited for the read of an earlier one takes the cue of now.
-            if (playout.Cue is not { } cue)
+            if (player.Cue is not { } cue)
             {
-                DateTime nextStart = this.NextStart();
+                DateTime? nextStart = this.NextStart();
                 return new DisplayState(DisplayPhase.Idle, Cue: null, Entry: null, mute.State.On, mute.ProgrammeToMute is not null, nextStart);
             }
 
@@ -88,14 +90,9 @@ internal sealed class DisplayStateBuilder(
     }
 
     /// <summary>
-    /// The next scheduled start in local time: that of the local day of now until its scheduled programme has an as-run record, then that of the next
-    /// day.
+    /// The next scheduled start in local time: that of the first block that has not passed and has no as-run record; null when nothing is
+    /// scheduled.
     /// </summary>
-    private DateTime NextStart()
-    {
-        DateOnly day = clock.LocalDay(time.GetUtcNow());
-        ProgrammeDay today = clock.Day(day);
-        ProgrammeDay next = index.HasRecord(today.ProgrammeId) ? clock.Day(day.AddDays(1)) : today;
-        return clock.LocalTime(next.StartAt);
-    }
+    private DateTime? NextStart() =>
+        timetable.BlocksFrom(time.GetUtcNow()).FirstOrDefault(b => !index.HasRecord(b.Id)) is { } next ? clock.LocalTime(next.PlannedStart) : null;
 }

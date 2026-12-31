@@ -13,17 +13,16 @@ namespace LabRadio.Director.Host.Programme;
 internal sealed record PreparationCounterFile(string ProgrammeId, int Starts);
 
 /// <summary>
-/// The restart rule of a scheduled preparation: a counter of its started runs, written atomically before each start, limits them. A
-/// development run has no counter.
+/// The restart rule of a preparation: a counter of its started runs, written atomically before each start, limits them.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
 /// <param name="logger">The logger of an unreadable counter.</param>
 internal sealed class PreparationCounter(StateRootPaths paths, ILogger<PreparationCounter> logger)
 {
-    /// <summary>The most scheduled runs of one programme: the first start and four resumes (policy value).</summary>
+    /// <summary>The most runs of one programme: the first start and four resumes (policy value).</summary>
     public const int MaxStarts = 5;
 
-    /// <summary>Reads how many scheduled runs of a programme started.</summary>
+    /// <summary>Reads how many runs of a programme started.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>

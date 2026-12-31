@@ -23,7 +23,6 @@ public sealed class PreparationCounterTests
     private const string ProgrammeId = "2026-12-15";
     private const string CounterOne = """{"programme_id":"2026-12-15","starts":1}""";
     private const string CounterFive = """{"programme_id":"2026-12-15","starts":5}""";
-    private static readonly DateOnly s_day = new(2026, 12, 15);
 
     /// <summary>The first start writes <c>starts</c> 1 before the run begins: the run reads the counter file already written.</summary>
     [Fact]
@@ -65,8 +64,7 @@ public sealed class PreparationCounterTests
     }
 
     /// <summary>
-    /// A running order or a programme-level record for the programme: no run, the counter is unchanged, no record is added and the
-    /// programme gate is free again.
+    /// A running order or a programme-level record for the programme: no run, the counter is unchanged and no record is added.
     /// </summary>
     /// <param name="runningOrder">Whether a running order exists; otherwise a programme-level record does.</param>
     [Theory]
@@ -80,7 +78,7 @@ public sealed class PreparationCounterTests
         await WriteCounterAsync(rig, CounterOne);
         if (runningOrder)
         {
-            await rig.Services.GetRequiredService<RunningOrderStore>().WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(15)), TestContext.Current.CancellationToken);
+            await rig.Services.GetRequiredService<RunningOrderStore>().WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(15)) with { ProgrammeId = ProgrammeId }, TestContext.Current.CancellationToken);
         }
         else
         {
@@ -94,7 +92,6 @@ public sealed class PreparationCounterTests
         Assert.Empty(seen);
         Assert.Equal(CounterOne, await ReadCounterAsync(rig));
         Assert.Equal(runningOrder ? 0 : 1, rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(ProgrammeId).Count);
-        Assert.True(rig.Services.GetRequiredService<ProgrammeGate>().TryTake());
     }
 
     /// <summary>
@@ -117,6 +114,27 @@ public sealed class PreparationCounterTests
         AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(ProgrammeId));
         Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.PreparationFailed), (record.Kind, record.Outcome, record.Reason));
         Assert.Equal(CounterFive, await ReadCounterAsync(rig));
+    }
+
+    /// <summary>The starts are counted for each block: a block whose earlier one has no start left gets its own first start.</summary>
+    [Fact]
+    public async Task PrepareAsync_TwoBlocks_EachHasItsOwnStartsAsync()
+    {
+        // Arrange
+        ConcurrentQueue<string> seen = new();
+        using ProgrammeRig rig = await StartAsync(seen);
+        PreparationRunner runner = rig.Services.GetRequiredService<PreparationRunner>();
+        PreparationCounter counter = rig.Services.GetRequiredService<PreparationCounter>();
+        await counter.WriteAsync("2026-12-15T0700", 5, TestContext.Current.CancellationToken);
+
+        // Act
+        await runner.PrepareAsync(rig.Scheduled with { Id = "2026-12-15T0700" }, TestContext.Current.CancellationToken);
+        await runner.PrepareAsync(rig.Scheduled with { Id = "2026-12-15T0730" }, TestContext.Current.CancellationToken);
+
+        // Assert
+        AsRunEntry record = Assert.Single(rig.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15T0700"));
+        Assert.Equal(AsRunReason.PreparationFailed, record.Reason);
+        Assert.Equal(["""{"programme_id":"2026-12-15T0730","starts":1}"""], seen);
     }
 
     /// <summary>
@@ -197,12 +215,8 @@ public sealed class PreparationCounterTests
             return new WorkflowBuilder(probe).WithOutputFrom(probe).Build();
         }));
 
-    /// <summary>Takes the programme gate, as the scheduler does (once playout has released it after its start-up scan), and runs the scheduled preparation of the day.</summary>
-    private static async Task PrepareAsync(ProgrammeRig rig)
-    {
-        await rig.Services.GetRequiredService<ProgrammeGate>().TakeAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-        await rig.Services.GetRequiredService<PreparationRunner>().PrepareScheduledAsync(s_day, TestContext.Current.CancellationToken).WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-    }
+    private static Task PrepareAsync(ProgrammeRig rig) =>
+        rig.Services.GetRequiredService<PreparationRunner>().PrepareAsync(rig.Scheduled, TestContext.Current.CancellationToken);
 
     private static Task<string> ReadCounterAsync(ProgrammeRig rig) => File.ReadAllTextAsync(rig.CounterPath, TestContext.Current.CancellationToken);
 
@@ -213,15 +227,14 @@ public sealed class PreparationCounterTests
     }
 
     /// <summary>
-    /// Reads the counter file of its programme when the run begins, writes a running order and ends written. Playout takes a written
-    /// programme at once: with its running order it waits for the slot, with none it would record a skip while the test reads the log.
+    /// Reads the counter file of its programme when the run begins, writes a running order and ends written.
     /// </summary>
     private sealed class CounterProbe(string id, StateRootPaths paths, RunningOrderStore orders, ConcurrentQueue<string> seen) : Executor<PrepareProgramme, ProgrammeOutcome>(id)
     {
         public override async ValueTask<ProgrammeOutcome> HandleAsync(PrepareProgramme message, IWorkflowContext context, CancellationToken cancellationToken = default)
         {
             seen.Enqueue(await File.ReadAllTextAsync(paths.Preparation(message.ProgrammeId), cancellationToken).ConfigureAwait(false));
-            await orders.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(15)), cancellationToken).ConfigureAwait(false);
+            await orders.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(15)) with { ProgrammeId = message.ProgrammeId }, cancellationToken).ConfigureAwait(false);
             return ProgrammeOutcome.Written(message.ProgrammeId);
         }
     }

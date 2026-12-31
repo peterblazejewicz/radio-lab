@@ -72,11 +72,11 @@ public sealed class StartedRecordTests
 
         // Assert
         Assert.Equal([AsRunOutcome.Interrupted, AsRunOutcome.Interrupted, AsRunOutcome.Interrupted], rig.Records().Skip(2).Select(r => r.Outcome));
-        Assert.Equal(["https://news.example/1"], rig.Reader.AiredItemIds());
-        Assert.Equal(["https://news.example/1"], rig.Reader.PlayedItemIds());
-        Assert.Empty(rig.Reader.PairAirings(scheduledOnly: true));
-        Assert.Empty(rig.Reader.PairAirings(scheduledOnly: false));
-        Assert.Empty(rig.Reader.EpisodeAirings("show-a"));
+        Assert.Equal(["https://news.example/1"], rig.Index.AiredItemIds());
+        Assert.Equal(["https://news.example/1"], rig.Index.PlayedItemIds());
+        Assert.Empty(rig.Index.PairAirings(scheduledOnly: true));
+        Assert.Empty(rig.Index.PairAirings(scheduledOnly: false));
+        Assert.Empty(rig.Index.EpisodeAirings("show-a"));
     }
 
     /// <summary>
@@ -94,8 +94,8 @@ public sealed class StartedRecordTests
 
         // Act
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await Eventually.HoldsAsync(rig.Gate.TryTake);
-        PlayoutState state = rig.Service.State;
+        await rig.AdvanceUntilIdleAsync(PlayoutRig.StartAt.AddHours(15));
+        PlayoutState state = rig.Player.State;
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
         Directory.Delete(rig.Paths.AsRun);
         using PlayoutRig next = rig.Restart(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));

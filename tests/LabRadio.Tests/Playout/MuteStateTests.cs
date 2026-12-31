@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Director.Host.Playout;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -70,22 +69,53 @@ public sealed class MuteStateTests
         Assert.Equal([false], rig.Scripted.SinkCalls.Select(c => c.Muted));
     }
 
-    /// <summary><c>mute</c> with a programme in progress mutes the sink and writes the file with that programme and the time.</summary>
+    /// <summary><c>mute</c> on a broadcast day mutes the sink and writes the file with that day and the time, with no block on air.</summary>
     [Fact]
-    public async Task MuteAsync_ProgrammeHoldsGate_MutesTheSinkAndWritesTheFileAsync()
+    public async Task MuteAsync_BroadcastDayIsNotOver_MutesTheSinkAndWritesTheFileAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Airing);
 
         // Act
         MuteChange change = await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(("muted", true), (change.Outcome, change.Saved));
-        Assert.Equal(new MuteState(true, PlayoutRig.ProgrammeId, PlayoutRig.StartAt), change.State);
+        Assert.Equal(new MuteState(true, "2026-12-15", PlayoutRig.StartAt), change.State);
         Assert.Equal([true], rig.Scripted.SinkCalls.Select(c => c.Muted));
         Assert.Equal(MutedProgrammeFile, await File.ReadAllTextAsync(rig.Paths.Mute, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// What a <c>mute</c> belongs to: the present day from midnight to the end of its last block, a development run at any time while it is
+    /// on, and after the last block nothing, which then runs no sink command.
+    /// </summary>
+    /// <param name="hours">The hours from the midnight that starts the day.</param>
+    /// <param name="run">Whether a development run is on.</param>
+    /// <param name="outcome">The outcome.</param>
+    /// <param name="owner">What the mute belongs to.</param>
+    [Theory]
+    [InlineData(0, false, "muted", "2026-12-15")]
+    [InlineData(21.75, false, "muted", "2026-12-15")]
+    [InlineData(22, false, "nothing_to_mute", null)]
+    [InlineData(21.75, true, "muted", "2026-12-15.1")]
+    [InlineData(22, true, "muted", "2026-12-15.1")]
+    public async Task MuteAsync_TimeOfTheDay_DecidesWhatIsMutedAsync(double hours, bool run, string outcome, string? owner)
+    {
+        // Arrange
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt.AddHours(hours - 7));
+        if (run)
+        {
+            await PlayoutRig.StartRunAsync(rig.Control, PlayoutRig.Run("2026-12-15.1"));
+        }
+
+        // Act
+        MuteChange change = await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((outcome, owner), (change.Outcome, change.State.ProgrammeId));
+        Assert.Equal(owner is null ? 0 : 1, rig.Scripted.SinkCalls.Count);
+        Assert.Equal(owner is not null, File.Exists(rig.Paths.Mute));
     }
 
     /// <summary><c>unmute</c> while on unmutes the sink, turns mute off and removes the file.</summary>
@@ -94,7 +124,6 @@ public sealed class MuteStateTests
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Airing);
         await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
 
         // Act
@@ -113,7 +142,6 @@ public sealed class MuteStateTests
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Airing);
 
         // A folder where the file should be: the rename into place fails.
         Directory.CreateDirectory(rig.Paths.Mute);
@@ -137,7 +165,6 @@ public sealed class MuteStateTests
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Airing);
         rig.Scripted.HoldSinkCalls();
         using CancellationTokenSource request = new();
         Task<MuteChange> mute = rig.Mute.MuteAsync(request.Token);
@@ -164,7 +191,6 @@ public sealed class MuteStateTests
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        rig.Gate.Hold(PlayoutRig.ProgrammeId, ProgrammePhase.Airing);
         await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
         rig.Scripted.HoldSinkCalls();
         using CancellationTokenSource request = new();

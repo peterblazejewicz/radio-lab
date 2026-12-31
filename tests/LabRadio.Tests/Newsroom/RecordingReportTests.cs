@@ -164,6 +164,70 @@ public sealed class RecordingReportTests
     }
 
     /// <summary>
+    /// Each episode of a block is one more recording and one more choice: the check of its file and its use are two pieces, and the choice is
+    /// one piece that stays open until the last episode.
+    /// </summary>
+    [Fact]
+    public async Task Candidate_SeveralStoredEpisodes_CountsEachAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync();
+        await SeedAsync(rig, s_showA, rig.Episode(1, storedFrames: 25, tag: "1", show: s_showA));
+        await SeedAsync(rig, s_showB, rig.Episode(2, storedFrames: 25, tag: "2", show: s_showB));
+
+        // Act
+        SegmentResult result = await PodcastAsync(rig);
+
+        // Assert
+        NewsroomChanges changes = rig.Host.Newsroom;
+        Assert.Equal(2, result.Entries.Count);
+        Assert.Equal(
+            [
+                "waiting - 0",
+                "working 06:45 0", "done 06:45 0", "working 06:45 0", "working 06:45 1", "done 06:45 1",
+                "working 06:45 1", "done 06:45 1", "working 06:45 1", "working 06:45 2", "done 06:45 2",
+            ],
+            changes.Of(PersonaId.Recordings));
+        Assert.Equal(["waiting - 0", "working 06:45 0", "working 06:45 1", "working 06:45 2", "done 06:45 2"], changes.Of(PersonaId.PodcastChoice));
+        changes.AssertOthersWaited(PersonaId.Recordings, PersonaId.PodcastChoice);
+    }
+
+    /// <summary>
+    /// A time limit that cuts the second episode of a block fails the choice and the download that it cuts; both keep the count of the first
+    /// episode, which airs.
+    /// </summary>
+    [Fact]
+    public async Task Candidate_CutAfterAnEpisode_BothFailWithItsCountAsync()
+    {
+        // Arrange
+        ProgrammeRig? started = null;
+        using ProgrammeRig rig = await StartAsync(builder => builder.Services.AddSingleton<ILogger<PodcastCandidateExecutor>>(
+
+            // The download begins after 45 s of the minute, so the time limit of the podcast ends before that of the download.
+            new LineLogger<PodcastCandidateExecutor>(TriedLine + EpisodeStoreSeed.EpisodeId(2), () => started!.Time.Advance(TimeSpan.FromSeconds(45)))));
+        started = rig;
+        TaskCompletionSource never = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await SeedAsync(rig, s_showA, rig.Episode(1, storedFrames: 25, show: s_showA));
+        await SeedAsync(rig, s_showB, rig.Episode(2, show: s_showB));
+        rig.Enclosures.Script("/episodes/2.mp3", new ClipAnswer(Body: GeneratedMp3.Build(30), HoldBody: never.Task));
+
+        // Act
+        Task<SegmentResult> run = PodcastAsync(rig);
+        await rig.Enclosures.WaitForRequestsAsync(2);
+        rig.Time.Advance(TimeSpan.FromSeconds(15));
+        SegmentResult result = await run.ConfigureAwait(true);
+
+        // Assert
+        NewsroomChanges changes = rig.Host.Newsroom;
+        Assert.Equal(s_showA.Id, Assert.Single(result.Entries).FeedId);
+        Assert.Equal(
+            ["waiting - 0", "working 06:45 0", "done 06:45 0", "working 06:45 0", "working 06:45 1", "done 06:45 1", "working 06:45 1", "failed 06:45 1"],
+            changes.Of(PersonaId.Recordings));
+        Assert.Equal(["waiting - 0", "working 06:45 0", "working 06:45 1", "failed 06:45 1"], changes.Of(PersonaId.PodcastChoice));
+        changes.AssertOthersWaited(PersonaId.Recordings, PersonaId.PodcastChoice);
+    }
+
+    /// <summary>
     /// A download that gives no episode is the failure of the recordings alone: the choice goes on to the next show, whose stored episode it
     /// takes, and is done. The recordings stay failed after that. Without the library that measures an episode no download starts, which is
     /// the same failure.
@@ -252,7 +316,7 @@ public sealed class RecordingReportTests
 
     /// <summary>
     /// A feed read that changes the address of the episode, or drops it, before the request makes the download as if it had never begun. With
-    /// a new address the choice goes on with that one.
+    /// a new address the choice goes on with that one. The episode that takes the place of a dropped one is too long.
     /// </summary>
     /// <param name="isDropped">Whether the episode is dropped.</param>
     /// <param name="recordings">The recordings after the first download.</param>
@@ -268,7 +332,7 @@ public sealed class RecordingReportTests
         EpisodeRecord episode = rig.Episode(1, show: s_showA);
         await SeedAsync(rig, s_showA, episode);
         EpisodeRecord read = isDropped
-            ? rig.Episode(3, show: s_showA) with { PublishedAt = ProgrammeRig.Now.AddMinutes(-1) }
+            ? rig.Episode(3, feedSeconds: 60 * 60 * 24, show: s_showA) with { PublishedAt = ProgrammeRig.Now.AddMinutes(-1) }
             : episode with { EnclosureUrl = ProgrammeRig.EnclosureUrl(s_showA.EnclosureHosts[0], "moved.mp3").ToString() };
 
         // Act
@@ -286,14 +350,17 @@ public sealed class RecordingReportTests
         changes.AssertOthersWaited(PersonaId.Recordings, PersonaId.PodcastChoice);
     }
 
-    /// <summary>A download that finds no room in the archive does not start and is no work: the check and the use of the stored episode are the only pieces.</summary>
+    /// <summary>
+    /// A download that finds no room in the archive does not start and is no work: the check and the use of the stored episode that fits are
+    /// the only pieces.
+    /// </summary>
     [Fact]
     public async Task Candidate_NoRoomForADownload_IsNoPieceAsync()
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync(adjust: Small);
         await SeedAsync(rig, s_showA, rig.Episode(1, show: s_showA));
-        await SeedAsync(rig, s_showB, await LargeAsync(rig, 7), await LargeAsync(rig, 8));
+        await SeedAsync(rig, s_showB, await LargeAsync(rig, 7), await LargeAsync(rig, 8) with { Seconds = 60 * 60 * 24 });
 
         // Act
         SegmentResult result = await PodcastAsync(rig);
@@ -719,7 +786,10 @@ public sealed class RecordingReportTests
 
     private static FeedDefinition Lasting(string id) => DirectorTestHost.Show(id) with { Kind = ShowKind.Lasting, MaxItemAge = null };
 
-    /// <summary>Starts a director with two lasting shows after the dated one.</summary>
+    /// <summary>
+    /// Starts a director with two lasting shows after the dated one; for a test of the stock, which gives the time, also with one block for
+    /// each day, from 07:00, that takes its episodes from them.
+    /// </summary>
     private static Task<ProgrammeRig> StartAsync(
         Action<WebApplicationBuilder>? configure = null,
         Action<IDictionary<string, string?>>? adjust = null,
@@ -730,6 +800,12 @@ public sealed class RecordingReportTests
             {
                 DirectorTestHost.AddShow(values, 3, s_showA);
                 DirectorTestHost.AddShow(values, 4, s_showB);
+                if (now is not null)
+                {
+                    values[ProgrammeSettings.OnAirStartKey] = "07:00";
+                    DirectorTestHost.AddBlock(values, 0, new TimetableEntry(new TimeOnly(7, 0), News: true, Pairs: true, [s_showA.Id, s_showB.Id], Repeats: null));
+                }
+
                 adjust?.Invoke(values);
             },
             configure,
@@ -749,7 +825,7 @@ public sealed class RecordingReportTests
         .AsTask();
 
     private static Task<SegmentResult> PodcastAsync(ProgrammeRig rig, CancellationToken? cancellationToken = null) => rig.Create<PodcastCandidateExecutor>(ProgrammeWorkflow.PodcastId)
-        .HandleAsync(s_newsOmitted, new FakeWorkflowContext(ProgrammeRig.Window()), cancellationToken ?? TestContext.Current.CancellationToken)
+        .HandleAsync(s_newsOmitted, new FakeWorkflowContext(rig.ShowsWindow()), cancellationToken ?? TestContext.Current.CancellationToken)
         .AsTask();
 
     private static EpisodeStock Stock(ProgrammeRig rig) => ActivatorUtilities.CreateInstance<EpisodeStock>(rig.Services);

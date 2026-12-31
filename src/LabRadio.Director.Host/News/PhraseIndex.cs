@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
 
@@ -18,8 +19,9 @@ internal sealed record PhraseEntry(string Id, double Seconds);
 /// lock covers an update from its read to its write, so no entry is lost, and each lookup, because an open reader can make the write fail.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
+/// <param name="speech">The speech files; a lookup that finds a text uses its file.</param>
 /// <param name="logger">The logger of an unreadable index.</param>
-internal sealed class PhraseIndex(StateRootPaths paths, ILogger<PhraseIndex> logger) : IDisposable
+internal sealed class PhraseIndex(StateRootPaths paths, SpeechFiles speech, ILogger<PhraseIndex> logger) : IDisposable
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
 
@@ -43,9 +45,28 @@ internal sealed class PhraseIndex(StateRootPaths paths, ILogger<PhraseIndex> log
             this._lock.Release();
         }
 
-        return index is not null && index.Phrases.TryGetValue(text, out PhraseEntry? entry) && paths.ValidAudioFile(entry.Id) is not null
+        return index is not null && index.Phrases.TryGetValue(text, out PhraseEntry? entry) && speech.Use(entry.Id) is not null
             ? entry
             : null;
+    }
+
+    /// <summary>Gets the audio ids that the index has for some texts, with no look at the files.</summary>
+    /// <param name="texts">The continuity texts.</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>The audio ids; none for a text that is not in the index.</returns>
+    /// <exception cref="JsonException">The index is there and cannot be read.</exception>
+    public async Task<IReadOnlyList<string>> AudioIdsOfAsync(IReadOnlyList<string> texts, CancellationToken cancellationToken)
+    {
+        await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            IndexFile? index = await AtomicFile.ReadJsonAsync<IndexFile>(paths.PhraseIndex, cancellationToken).ConfigureAwait(false);
+            return [.. texts.Select(text => index?.Phrases.GetValueOrDefault(text)?.Id).OfType<string>()];
+        }
+        finally
+        {
+            this._lock.Release();
+        }
     }
 
     /// <summary>Stores the rendering of a text, atomically.</summary>

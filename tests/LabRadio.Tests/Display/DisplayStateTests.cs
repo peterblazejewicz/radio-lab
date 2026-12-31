@@ -9,7 +9,6 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
 using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.Tests.Fakes;
@@ -208,17 +207,12 @@ public sealed class DisplayStateTests
 
         // Act
         string before = await ReadAsync(host);
-        MuteControl mute = host.Services.GetRequiredService<MuteControl>();
-        await mute.MuteAsync(TestContext.Current.CancellationToken);
+        await host.Services.GetRequiredService<MuteControl>().MuteAsync(TestContext.Current.CancellationToken);
         string muted = await ReadAsync(host);
-        host.Services.GetRequiredService<ProgrammeGate>().Release();
-        string released = await ReadAsync(host);
-        await mute.WaitForGateWorkAsync();
 
         // Assert
         Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_local":"2026-12-15T07:00:00"}""", before);
         Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":true,"can_mute":true,"next_start_local":"2026-12-15T07:00:00"}""", muted);
-        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":true,"can_mute":false,"next_start_local":"2026-12-15T07:00:00"}""", released);
     }
 
     /// <summary>A missing or wrong control token gives 401 with no body, and the pool is not read.</summary>
@@ -290,7 +284,7 @@ public sealed class DisplayStateTests
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.Empty(await failed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("Display state failed (IOException)", Assert.Single(errors.Messages));
-        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_local":"2026-12-15T07:00:00"}""", next);
+        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_local":"2026-12-15T07:00:00"}""", next);
     }
 
     /// <summary>
@@ -328,7 +322,7 @@ public sealed class DisplayStateTests
         // Arrange
         const string SecondReadings = """[{"text":"青い"},{"text":"犬","reading":"いぬ"},{"text":"が砂を読んだ。"}]""";
         RunningOrder first = Order(PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5), Pair(1, EntryKind.PairJapanese, Sentence, 0));
-        RunningOrder second = Order(PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5), Pair(1, EntryKind.PairJapanese, OtherSentence, 0) with { RefIds = ["900002"] }) with { ProgrammeId = "2026-12-16" };
+        RunningOrder second = Order(PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5), Pair(1, EntryKind.PairJapanese, OtherSentence, 0) with { RefIds = ["900002"] }) with { ProgrammeId = "2026-12-15T0800" };
         TaskCompletionSource end = new(TaskCreationOptions.RunContinuationsAsynchronously);
         FakeAudioPlayer runner = new();
         foreach (Task? firstEnds in new[] { end.Task, null })
@@ -359,15 +353,15 @@ public sealed class DisplayStateTests
                     },
                     RecordJson.Options))).ConfigureAwait(false);
             },
-            runner);
-        PlayoutService playout = host.Services.GetRequiredService<PlayoutService>();
+            runner,
+            adjust: values => PlayoutRig.SetBlocks(values, onAirEnd: "10:00", "07:00", "08:00"));
+        BlockPlayer playout = host.Services.GetRequiredService<BlockPlayer>();
         await Eventually.HoldsAsync(() => playout.Cue?.Order.ProgrammeId == first.ProgrammeId);
 
         // Act
         string firstState = await ReadAsync(host);
         await StateSeed.RunningOrderAsync(host.StateRoot, second);
         end.SetResult();
-        playout.Enqueue(second.ProgrammeId);
         await Eventually.HoldsAsync(() => playout.Cue?.Order.ProgrammeId == second.ProgrammeId);
         string secondState = await ReadAsync(host);
 
@@ -486,7 +480,7 @@ public sealed class DisplayStateTests
 
     /// <summary>The body on air for an entry that started at the start of the programme.</summary>
     private static string OnAir(int index, string entry) =>
-        $$$"""{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":{{{index}}},"started_at":"2026-12-15T07:00:00+00:00"},"entry":{{{entry}}},"muted":false,"can_mute":true,"next_start_local":null}""";
+        $$$"""{"phase":"on_air","cue":{"programme_id":"2026-12-15T0700","entry_index":{{{index}}},"started_at":"2026-12-15T07:00:00+00:00"},"entry":{{{entry}}},"muted":false,"can_mute":true,"next_start_local":null}""";
 
     /// <summary>The ident, a news item, a link and one pair, a link and an episode, the sign-off.</summary>
     private static RunningOrder Mixed(string japanese = Sentence) => Order(
@@ -543,7 +537,7 @@ public sealed class DisplayStateTests
 
         public TrackingTimeProvider Time { get; } = new(PlayoutRig.StartAt);
 
-        public PlayoutService Playout => this.Host.Services.GetRequiredService<PlayoutService>();
+        public BlockPlayer Playout => this.Host.Services.GetRequiredService<BlockPlayer>();
 
         /// <summary>Starts the host with every entry before <paramref name="index"/> recorded played, and waits until that entry is on air.</summary>
         public static async Task<Air> StartAsync(RunningOrder order, int index, Func<string, Task>? seed = null, PoolReads? reads = null)

@@ -20,7 +20,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// The news executor: writer, gate, then <c>speak</c> and download per item, under
 /// <c>Programme:NewsBudget</c>. After the English items come those from Japanese, each from two translations and their gate, while the
 /// bulletin has room; none of them airs without an English item. It ends with exactly one <see cref="SegmentResult"/>, ready or omitted
-/// with the reason of the failure; only a cancelled run token propagates.
+/// with the reason of the failure, or at once with <c>not_planned</c> for a block without news; only a cancelled run token propagates.
 /// </summary>
 /// <param name="id">The executor id.</param>
 /// <param name="resumed">Whether the run continues or replaces an interrupted one: the writer host may then answer an item from its record.</param>
@@ -66,16 +66,21 @@ internal sealed class NewsExecutor(
     /// <inheritdoc/>
     public override async ValueTask<SegmentResult> HandleAsync(SelectedItems message, IWorkflowContext context, CancellationToken cancellationToken = default)
     {
-        using CancellationTokenSource budget = new(this._programme.NewsBudget, time);
-        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         using Bulletin bulletin = new();
         try
         {
+            bulletin.Window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("No programme window in workflow state.");
+            if (!bulletin.Window.Block.News)
+            {
+                return Omitted(SegmentReason.NotPlanned);
+            }
+
+            using CancellationTokenSource budget = new(this._programme.NewsBudget, time);
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
             SegmentReason? reason;
             try
             {
-                bulletin.Window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
-                    ?? throw new InvalidOperationException("No programme window in workflow state.");
                 reason = await this.BuildAsync(message, bulletin, linked.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (budget.IsCancellationRequested)
