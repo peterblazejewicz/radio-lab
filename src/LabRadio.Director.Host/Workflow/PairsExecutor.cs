@@ -65,7 +65,8 @@ internal sealed class PairsExecutor(
                 return Omitted(SegmentReason.NotPlanned);
             }
 
-            using PersonaWork choice = newsroom.Begin(PersonaId.Recordings);
+            NewsroomReports reports = newsroom.For(window.ProgrammeId);
+            using PersonaWork choice = reports.Begin(PersonaId.Recordings);
             PoolRead read = pool.Read();
             if (read.Status != PoolStatus.Readable)
             {
@@ -98,7 +99,7 @@ internal sealed class PairsExecutor(
                 }
 
                 result = chosen.Count == 0 ? Omitted(SegmentReason.NoCandidates)
-                    : window.SpeechReady ? await this.RenderAsync(chosen, linked.Token).ConfigureAwait(false)
+                    : window.SpeechReady ? await this.RenderAsync(chosen, reports, linked.Token).ConfigureAwait(false)
                     : JapaneseOnly(chosen, SegmentReason.SpeechUnavailable);
             }
         }
@@ -152,12 +153,12 @@ internal sealed class PairsExecutor(
             cancellationToken);
 
     /// <summary>Renders the English sentence of each pair in air order; one failure makes the whole segment Japanese only.</summary>
-    private async Task<SegmentResult> RenderAsync(IReadOnlyList<PairRecord> chosen, CancellationToken cancellationToken)
+    private async Task<SegmentResult> RenderAsync(IReadOnlyList<PairRecord> chosen, NewsroomReports reports, CancellationToken cancellationToken)
     {
         List<SegmentEntry> entries = [];
         foreach (PairRecord pair in chosen)
         {
-            PhraseEntry? english = await SpeechRendering.RenderAsync(speech, downloader, newsroom, pair.En, cancellationToken).ConfigureAwait(false);
+            PhraseEntry? english = await SpeechRendering.RenderAsync(speech, downloader, reports, pair.En, cancellationToken).ConfigureAwait(false);
             if (english is null)
             {
                 logger.LogWarning("Pair {PairId}: English speak or download failed.", pair.PairId);

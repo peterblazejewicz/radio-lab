@@ -434,7 +434,9 @@ public sealed class ControlRoutesTests
         Assert.Equal(paused, File.Exists(FileOf(rig)));
     }
 
-    /// <summary>From an address that is not loopback, and without one, both routes give 403 with the control token and change nothing.</summary>
+    /// <summary>
+    /// From an address that is not loopback, and without one, both routes give 403 with the control token, change nothing and write one line.
+    /// </summary>
     /// <param name="route">The route.</param>
     /// <param name="address">The remote address; null for none.</param>
     [Theory]
@@ -461,6 +463,7 @@ public sealed class ControlRoutesTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Empty(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal(paused, File.Exists(FileOf(rig)));
+        Assert.Equal($"Route {route}: not from this machine; request refused.", Assert.Single(rig.Host.Logs.Messages, m => m.Contains("refused", StringComparison.Ordinal)));
     }
 
     /// <summary>Each accepted call and each refused one gives one log line, and no line has the token.</summary>

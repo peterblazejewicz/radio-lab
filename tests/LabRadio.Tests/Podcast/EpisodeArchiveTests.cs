@@ -103,7 +103,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         foreach ((EpisodeRecord goes, int number) in new[] { (b[0], 11), (a[0], 12), (b[1], 13) })
         {
             // Act
-            bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+            bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
             // Assert
             Assert.True(made);
@@ -135,7 +135,7 @@ public sealed class EpisodeArchiveTests : IDisposable
 
         // Act
         EpisodeArchive archive = this.Archive();
-        bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(made);
@@ -158,7 +158,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.PlayedAsync(s_showB.Id, a[2], daysAgo: 1);
 
         // Act
-        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(made);
@@ -179,7 +179,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.PlayedAsync(s_showA.Id, a[0], daysAgo: 1);
 
         // Act
-        bool made = await this.Archive().MakeRoomAsync(EpisodeBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive().MakeRoomAsync(EpisodeBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(made);
@@ -211,7 +211,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         bool ended = end is "entries" or "programme";
 
         // Act
-        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(made);
@@ -242,10 +242,10 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
         List<string> before = this.EpisodeFiles();
         await this.EndAsync(ProgrammeId, "programme");
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(Names([older, newer]), before);
@@ -303,7 +303,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         this._time.SetUtcNow(new DateTimeOffset(2026, 12, 15, hour, 0, 0, TimeSpan.Zero));
 
         // Act
-        bool made = await this.Archive().MakeRoomAsync(2 * FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive().MakeRoomAsync(2 * FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(made);
@@ -328,12 +328,12 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
-        bool madeBefore = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool madeBefore = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         List<string> before = this.EpisodeFiles();
         await this._reservations.ReleaseAsync(RepeatId);
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
-        bool madeAfter = await archive.MakeRoomAsync(2 * FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool madeAfter = await archive.MakeRoomAsync(2 * FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((false, true), (madeBefore, madeAfter));
@@ -361,7 +361,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.ChooseAsync(new ChosenEpisode(s_showA.Id, a[chosen - 1].EpisodeId));
 
         // Act
-        bool result = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool result = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(made, result);
@@ -391,7 +391,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await choosing.Task.WaitAsync(TestContext.Current.CancellationToken);
 
         // Act
-        Task<bool> removal = this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        Task<bool> removal = this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         decided.SetResult();
         await choice.ConfigureAwait(true);
         bool made = await removal.ConfigureAwait(true);
@@ -412,7 +412,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.PlayedAsync(s_showA.Id, a[1], daysAgo: 2);
 
         // Act
-        bool made = await this.Archive().MakeRoomAsync(FileBytes, a[0].Sha256, TestContext.Current.CancellationToken);
+        bool made = await this.Archive().MakeRoomAsync(FileBytes, a[0].Sha256, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(made);
@@ -445,7 +445,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         // Act
         for (int files = 4; files <= 7; files++)
         {
-            Assert.True(await archive.MakeRoomAsync(files * FileBytes, keptSha256: null, TestContext.Current.CancellationToken));
+            Assert.True(await archive.MakeRoomAsync(files * FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken));
             totals.Add(this.TotalBytes());
         }
 
@@ -480,12 +480,12 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive(LoweredMaxBytes);
 
         // Act
-        bool before = await archive.MakeRoomAsync(EpisodeBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool before = await archive.MakeRoomAsync(EpisodeBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         List<string> filesBefore = this.EpisodeFiles();
-        bool trimmed = await archive.MakeRoomAsync(0, keptSha256: null, TestContext.Current.CancellationToken);
+        bool trimmed = await archive.MakeRoomAsync(0, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         List<string> filesTrimmed = this.EpisodeFiles();
         long total = this.TotalBytes();
-        bool after = await archive.MakeRoomAsync(EpisodeBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool after = await archive.MakeRoomAsync(EpisodeBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((false, true, true), (before, trimmed, after));
@@ -505,7 +505,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.PlayedAsync(s_showA.Id, a[0], daysAgo: 2);
 
         // Act
-        bool made = await this.Archive(LoweredMaxBytes).MakeRoomAsync(0, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive(LoweredMaxBytes).MakeRoomAsync(0, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(made);
@@ -542,10 +542,10 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        bool one = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool one = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         List<string> afterOne = this.EpisodeFiles();
         long totalAfterOne = this.TotalBytes();
-        bool two = await archive.MakeRoomAsync(2 * FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool two = await archive.MakeRoomAsync(2 * FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((true, files == 2), (one, two));
@@ -579,7 +579,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.PlayedAsync(GoneFeedId, gone, daysAgo: 3);
 
         // Act
-        await this.Archive().RemoveDatedAsync(TestContext.Current.CancellationToken);
+        await this.Archive().RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(Names([atTheLimit, lastingAired, lastingOld, gone, unnamed]), this.EpisodeFiles());
@@ -608,7 +608,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.PlayedAsync(s_showA.Id, dated[2], daysAgo: 1);
 
         // Act
-        await this.Archive().RemoveDatedAsync(TestContext.Current.CancellationToken);
+        await this.Archive().RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(Names(dated), this.EpisodeFiles());
@@ -637,14 +637,14 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
-        bool withRoom = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
-        bool withoutRoom = await archive.MakeRoomAsync(7 * FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool withRoom = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool withoutRoom = await archive.MakeRoomAsync(7 * FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         List<string> before = this.EpisodeFiles();
         List<string> lines = [.. this._logs.Messages];
         await this.EndAsync(ProgrammeId, "programme");
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
-        bool afterTheRecord = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool afterTheRecord = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((false, false, true), (withRoom, withoutRoom, afterTheRecord));
@@ -686,7 +686,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         }
 
         // Act
-        bool result = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool result = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(made, result);
@@ -706,7 +706,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await EpisodeStoreSeed.AsRunShowAsync(this._stateRoot, "2026-12-14", s_now.AddDays(-1), feedId: null, a[0].EpisodeId);
 
         // Act
-        bool made = await this.Archive(lastShow: Lasting("show-c")).MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive(lastShow: Lasting("show-c")).MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(made);
@@ -742,8 +742,8 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        bool one = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
-        bool two = await archive.MakeRoomAsync(2 * FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool one = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool two = await archive.MakeRoomAsync(2 * FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((true, false), (one, two));
@@ -771,7 +771,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         Assert.SkipWhen(UnlistedFolder.CanList(folder), "This account lists the folder despite the removed permission (root, or the backup privilege of an elevated Git Bash).");
 
         // Act
-        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(made);
@@ -799,8 +799,8 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
-        bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(made);
@@ -817,8 +817,8 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
-        bool made = await archive.MakeRoomAsync(EpisodeBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool made = await archive.MakeRoomAsync(EpisodeBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(made);
@@ -1101,7 +1101,6 @@ public sealed class EpisodeArchiveTests : IDisposable
             new AsRunIndex(this._paths, this._time, NullLogger<AsRunIndex>.Instance),
             this._reservations,
             new ProgrammeClock(TestSettings.Programme(configuration)),
-            TestSettings.CreateNewsroomStatus(this._time),
             TestSettings.FeedList(configuration, this._time),
             Options.Create(settings),
             this._time,

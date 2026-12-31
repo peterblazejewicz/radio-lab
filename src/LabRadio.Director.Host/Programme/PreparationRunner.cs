@@ -81,7 +81,7 @@ internal sealed class PreparationRunner : IHostedService
     /// <param name="clock">The programme clock.</param>
     /// <param name="timetable">The blocks of a day, for which a start of the host keeps the checkpoints.</param>
     /// <param name="readiness">The speech readiness check.</param>
-    /// <param name="newsroom">The status of the newsroom, which a run resets when no other one is active.</param>
+    /// <param name="newsroom">The status of the newsroom; each start of a run resets the personas that do not work then.</param>
     /// <param name="settings">The programme settings.</param>
     /// <param name="time">The clock of the backstop.</param>
     /// <param name="lifetime">The host lifetime; its stopping token cancels every run.</param>
@@ -275,14 +275,7 @@ internal sealed class PreparationRunner : IHostedService
         using Activity? activity = DirectorApp.Source.StartActivity(ActivityName);
         activity?.SetTag(ProgrammeIdKey, programmeId);
         using IDisposable? scope = this._logger.BeginScope(new Dictionary<string, object> { [ProgrammeIdKey] = programmeId });
-        lock (this._lock)
-        {
-            // The states show the work of every active run, so a reset beside another one would wipe what that one has done.
-            if (this._running.Count <= 1)
-            {
-                this._newsroom.Reset();
-            }
-        }
+        this._newsroom.ResetForPreparation();
 
         // The backstop is set on every start; the stop token joins the caller's token and the host stop.
         using CancellationTokenSource backstop = new(limit, this._time);
@@ -571,7 +564,7 @@ internal sealed class PreparationRunner : IHostedService
         if (!ready)
         {
             // The whole run makes no call then, so no call reports the failure.
-            this._newsroom.Fail(PersonaId.Voice);
+            this._newsroom.For(programmeId).Fail(PersonaId.Voice);
         }
 
         PrepareProgramme start = new(block, ready, feedId);

@@ -66,6 +66,9 @@ internal sealed class SpeechHostFactory : WebApplicationFactory<Program>
 
     public string StateRoot { get; }
 
+    /// <summary>Gets the configuration values of the host.</summary>
+    public IReadOnlyDictionary<string, string?> Settings => this._settings;
+
     /// <summary>Gets the model folder.</summary>
     public string ModelDir { get; }
 

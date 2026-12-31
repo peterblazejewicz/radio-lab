@@ -31,7 +31,6 @@ namespace LabRadio.Director.Host.Podcast;
 /// <param name="asRun">The as-run log: the airings, the failed plays and the ends of the programmes.</param>
 /// <param name="reservations">The episodes that the blocks hold and those that a repeat takes.</param>
 /// <param name="clock">The programme clock, which gives the broadcast day.</param>
-/// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
 /// <param name="feeds">The feed list: the configured shows.</param>
 /// <param name="settings">The archive settings: the storage limit.</param>
 /// <param name="time">The clock of the episode age and of the end of a repeat.</param>
@@ -42,7 +41,6 @@ internal sealed class EpisodeArchive(
     AsRunIndex asRun,
     Reservations reservations,
     ProgrammeClock clock,
-    NewsroomStatus newsroom,
     IOptions<FeedListSettings> feeds,
     IOptions<ArchiveSettings> settings,
     TimeProvider time,
@@ -77,9 +75,10 @@ internal sealed class EpisodeArchive(
     /// Removes the files of dated shows whose episodes have aired or are over the age limit, whether or not room is needed. A file stays
     /// that a record of another kind of show also names.
     /// </summary>
+    /// <param name="newsroom">The reports of the work for the block whose preparation asks, or for the stock.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the files are removed.</returns>
-    public async Task RemoveDatedAsync(CancellationToken cancellationToken)
+    public async Task RemoveDatedAsync(NewsroomReports newsroom, CancellationToken cancellationToken)
     {
         try
         {
@@ -87,7 +86,7 @@ internal sealed class EpisodeArchive(
                 clock.LocalDay(time.GetUtcNow()),
                 async held =>
                 {
-                    if (await this.ReadAsync(held, keptSha256: null, cancellationToken).ConfigureAwait(false) is not { } files)
+                    if (await this.ReadAsync(held, keptSha256: null, newsroom, cancellationToken).ConfigureAwait(false) is not { } files)
                     {
                         return false;
                     }
@@ -95,7 +94,7 @@ internal sealed class EpisodeArchive(
                     long used = files.UsedBytes;
                     foreach (RemovableFile file in files.Removable.Where(f => f.Reason is RemovalReason.DatedTooOld or RemovalReason.DatedAired))
                     {
-                        used = this.Remove(file, used);
+                        used = this.Remove(file, used, newsroom);
                     }
 
                     return true;
@@ -117,15 +116,16 @@ internal sealed class EpisodeArchive(
     /// </summary>
     /// <param name="bytes">The largest size of the download; 0 for a trim.</param>
     /// <param name="keptSha256">The SHA-256 of the stored file that the present preparation plays when the download fails; null for none. It stays.</param>
+    /// <param name="newsroom">The reports of the work for the block whose preparation asks, or for the stock.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>True when a download of these bytes keeps the limit; false when none may start.</returns>
-    public async Task<bool> MakeRoomAsync(long bytes, string? keptSha256, CancellationToken cancellationToken)
+    public async Task<bool> MakeRoomAsync(long bytes, string? keptSha256, NewsroomReports newsroom, CancellationToken cancellationToken)
     {
         try
         {
             return await reservations.ReadAsync(
                 clock.LocalDay(time.GetUtcNow()),
-                async held => await this.ReadAsync(held, keptSha256, cancellationToken).ConfigureAwait(false) is { } files && this.MakeRoom(files.UsedBytes, files.Removable, bytes),
+                async held => await this.ReadAsync(held, keptSha256, newsroom, cancellationToken).ConfigureAwait(false) is { } files && this.MakeRoom(files.UsedBytes, files.Removable, bytes, newsroom),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -154,7 +154,7 @@ internal sealed class EpisodeArchive(
 
     /// <summary>Removes files in their order until the bytes of a download fit into the storage limit.</summary>
     /// <returns>True when they fit.</returns>
-    private bool MakeRoom(long usedBytes, IReadOnlyList<RemovableFile> removableFiles, long bytes)
+    private bool MakeRoom(long usedBytes, IReadOnlyList<RemovableFile> removableFiles, long bytes, NewsroomReports newsroom)
     {
         long max = settings.Value.MaxBytes;
         long used = usedBytes;
@@ -172,7 +172,7 @@ internal sealed class EpisodeArchive(
                 break;
             }
 
-            used = this.Remove(file, used);
+            used = this.Remove(file, used, newsroom);
         }
 
         if (used + bytes <= max)
@@ -185,7 +185,7 @@ internal sealed class EpisodeArchive(
     }
 
     /// <summary>Reads the used size and the files that may go, in the order in which they go; null when a running order cannot be read.</summary>
-    private async Task<(long UsedBytes, IReadOnlyList<RemovableFile> Removable)?> ReadAsync(HeldChoices held, string? keptSha256, CancellationToken cancellationToken)
+    private async Task<(long UsedBytes, IReadOnlyList<RemovableFile> Removable)?> ReadAsync(HeldChoices held, string? keptSha256, NewsroomReports newsroom, CancellationToken cancellationToken)
     {
         if (await this.ReadNamedFilesAsync(cancellationToken).ConfigureAwait(false) is not { } named)
         {
@@ -320,7 +320,7 @@ internal sealed class EpisodeArchive(
 
     /// <summary>Removes a file and logs it.</summary>
     /// <returns>The used size after the removal.</returns>
-    private long Remove(RemovableFile file, long usedBytes)
+    private long Remove(RemovableFile file, long usedBytes, NewsroomReports newsroom)
     {
         using PersonaWork removal = newsroom.Begin(PersonaId.Recordings);
         store.DeleteEpisodeFile(file.Sha256);

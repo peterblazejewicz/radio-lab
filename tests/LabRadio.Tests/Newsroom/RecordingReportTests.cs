@@ -4,6 +4,7 @@
 using System.Text;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Continuity;
 using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
@@ -15,6 +16,7 @@ using LabRadio.Shared.Personas;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using static LabRadio.Tests.Support.NewsroomChanges;
 
 namespace LabRadio.Tests.Newsroom;
@@ -535,11 +537,12 @@ public sealed class RecordingReportTests
 
         using FileStream? locked = isLocked ? Lock(paths.AsRun) : null;
         EpisodeArchive archive = rig.Services.GetRequiredService<EpisodeArchive>();
+        NewsroomStatus status = rig.Services.GetRequiredService<NewsroomStatus>();
 
         // Act
         await (isRemoval
-            ? archive.RemoveDatedAsync(TestContext.Current.CancellationToken)
-            : archive.MakeRoomAsync(1, keptSha256: null, TestContext.Current.CancellationToken)).ConfigureAwait(true);
+            ? archive.RemoveDatedAsync(status.NoBlock, TestContext.Current.CancellationToken)
+            : archive.MakeRoomAsync(1, keptSha256: null, status.NoBlock, TestContext.Current.CancellationToken)).ConfigureAwait(true);
 
         // Assert
         Assert.Equal(["waiting - 0", "failed 06:45 0"], rig.Host.Newsroom.Of(PersonaId.Recordings));
@@ -574,6 +577,64 @@ public sealed class RecordingReportTests
             changes.Of(PersonaId.Recordings));
         Assert.Equal("done 06:45 1", changes.Of(PersonaId.PodcastChoice)[^1]);
         changes.AssertOthersWaited(PersonaId.Recordings, PersonaId.PodcastChoice);
+    }
+
+    /// <summary>
+    /// The planned fill of a running order counts as the pairs and the episodes of a block do, piece after piece. A damaged file of an episode
+    /// makes the recordings fail, and the next episode is taken. The build of the running order is done in both cases.
+    /// </summary>
+    /// <param name="isDamaged">Whether the file of the first of the two episodes is damaged.</param>
+    /// <param name="end">The last states of the recordings.</param>
+    [Theory]
+    [InlineData(false, "done 06:45 4")]
+    [InlineData(true, "failed 06:45 3")]
+    public async Task Fill_PlannedPieces_CountAsRecordingsAsync(bool isDamaged, string end)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
+        EpisodeRecord[] episodes = [rig.Episode(1, storedFrames: 25, tag: "1"), rig.Episode(2, storedFrames: 25, tag: "2")];
+        await rig.SeedEpisodesAsync(episodes);
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, [(9000001, 4), (9000002, 2)]);
+        if (isDamaged)
+        {
+            await DamageAsync(rig, episodes[1]);
+        }
+
+        // Act
+        ProgrammeOutcome outcome = await rig.RunningOrderAsync(
+            s_newsOmitted,
+            new SegmentResult(SegmentKind.Pairs, SegmentStatus.Omitted, SegmentReason.NoCandidates, []),
+            new SegmentResult(SegmentKind.Podcast, SegmentStatus.Omitted, SegmentReason.NoEpisode, []));
+
+        // Assert
+        NewsroomChanges changes = rig.Host.Newsroom;
+        Assert.Equal(ProgrammeStatus.Written, outcome.Status);
+        Assert.Equal(end, changes.Of(PersonaId.Recordings)[^1]);
+        changes.AssertBlock(ProgrammeId);
+        Assert.StartsWith("done", changes.Of(PersonaId.Continuity)[^1], StringComparison.Ordinal);
+        Assert.Equal(isDamaged ? [PersonaId.Recordings] : [], changes.Failed);
+    }
+
+    /// <summary>A piece of fill counts for each of its pairs, by the Japanese half, and for its episode, not for a link or a phrase.</summary>
+    /// <param name="kind">The kind of the entry after the link.</param>
+    /// <param name="count">What the recordings passed on.</param>
+    [Theory]
+    [InlineData(EntryKind.PairJapanese, 1)]
+    [InlineData(EntryKind.PairEnglish, 0)]
+    [InlineData(EntryKind.Episode, 1)]
+    [InlineData(EntryKind.Ident, 0)]
+    public void Fill_PieceIsTaken_CountsItsRecordings(EntryKind kind, int count)
+    {
+        // Arrange
+        NewsroomStatus status = TestSettings.CreateNewsroomStatus(new FakeTimeProvider(s_stockTime));
+        EntryKind[] kinds = [EntryKind.Link, kind];
+
+        // Act
+        FillChoice.ReportSupply([.. kinds.Select((k, i) => new RunningOrderEntry(i, 0, k, new string('a', 64), 1, 0, 0, "An invented text.", null, []))], status.For("2026-12-15T0700"));
+
+        // Assert
+        PersonaState recordings = Present(status).Single(s => s.Id == PersonaId.Recordings);
+        Assert.Equal((WorkState.Done, count, "2026-12-15T0700"), (recordings.State, recordings.Count, recordings.Block));
     }
 
     /// <summary>A damaged episode store counts as empty: the choice is done without an episode, and no persona fails.</summary>
@@ -653,6 +714,7 @@ public sealed class RecordingReportTests
             ["waiting - 0", "working 05:00 0", "done 05:00 0", "working 05:00 0", "working 05:00 1", "done 05:00 1"],
             changes.Of(PersonaId.Recordings));
         Assert.Equal(afterTheDownload, changes.Kept.Count);
+        changes.AssertBlock("");
         changes.AssertOthersWaited(PersonaId.Recordings);
     }
 
@@ -721,6 +783,32 @@ public sealed class RecordingReportTests
         // Assert
         Assert.Equal(2, Directory.GetFiles(new StateRootPaths(rig.Host.StateRoot).Episodes).Length);
         Assert.Equal(["waiting - 0", "working 05:00 0", "done 05:00 0", "working 05:00 0", "done 05:00 0"], rig.Host.Newsroom.Of(PersonaId.Recordings));
+        rig.Host.Newsroom.AssertBlock("");
+        rig.Host.Newsroom.AssertOthersWaited(PersonaId.Recordings);
+    }
+
+    /// <summary>A file that the stock removes to have room for a download is a piece before it, and like the download it belongs to no block.</summary>
+    [Fact]
+    public async Task Stock_DownloadNeedsRoom_RemovalIsAPieceBeforeItAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(adjust: Small, now: s_stockTime);
+        EpisodeRecord[] stored = [await LargeAsync(rig, 6), await LargeAsync(rig, 7)];
+        await SeedAsync(rig, s_showA, [rig.Episode(1, show: s_showA), .. stored]);
+        foreach (EpisodeRecord episode in stored)
+        {
+            await EpisodeStoreSeed.AsRunShowAsync(rig.Host.StateRoot, "2026-12-13", s_stockTime.AddDays(-2), s_showA.Id, episode.EpisodeId);
+        }
+
+        // Act
+        await Stock(rig).LookAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Single(rig.Enclosures.RequestsTo(EnclosurePath1));
+        Assert.Equal(
+            ["waiting - 0", "working 05:00 0", "done 05:00 0", "working 05:00 0", "done 05:00 0", "working 05:00 0", "working 05:00 1", "done 05:00 1"],
+            rig.Host.Newsroom.Of(PersonaId.Recordings));
+        rig.Host.Newsroom.AssertBlock("");
         rig.Host.Newsroom.AssertOthersWaited(PersonaId.Recordings);
     }
 
@@ -772,7 +860,7 @@ public sealed class RecordingReportTests
         // Act
         Task look = stock.LookAsync(TestContext.Current.CancellationToken);
         await Eventually.HoldsAsync(() => rig.Enclosures.RequestsTo("/episodes/2.mp3").Count == 1);
-        rig.Services.GetRequiredService<NewsroomStatus>().Reset();
+        rig.Services.GetRequiredService<NewsroomStatus>().ResetForPreparation();
         await PairsAsync(rig);
         body.SetResult();
         await look.ConfigureAwait(true);

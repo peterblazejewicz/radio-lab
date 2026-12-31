@@ -916,7 +916,7 @@ public sealed class HostFetchEnclosureTests
         EpisodeRecord episode = rig.Episode(1) with { EnclosureUrl = url };
         await rig.SeedEpisodesAsync(episode).ConfigureAwait(false);
         FeedDefinition family = DirectorTestHost.PodcastShow with { EnclosureHosts = ["*.cdn.example"] };
-        return await rig.Services.GetRequiredService<EnclosureDownload>().DownloadAsync(family, episode, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return await rig.Services.GetRequiredService<EnclosureDownload>().DownloadAsync(family, episode, TestSettings.NoBlock, TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private static List<(string Host, string Path)> RequestsOf(ProgrammeRig rig) => [.. rig.Enclosures.Requests.Select(r => (r.Header("host")!, r.Path))];

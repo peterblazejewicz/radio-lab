@@ -10,7 +10,6 @@ using LabRadio.Director.Host.Continuity;
 using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.LanPage;
-using LabRadio.Director.Host.Mcp;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Pairs;
@@ -31,10 +30,8 @@ using LabRadio.Shared.Personas;
 using LabRadio.Shared.Processes;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-using ModelContextProtocol.AspNetCore;
 
 namespace LabRadio.Director.Host;
 
@@ -62,7 +59,7 @@ internal static class DirectorApp
     /// </summary>
     private const string HttpCategory = "Microsoft.AspNetCore.Http";
 
-    /// <summary>The most display requests served at once: a state request, a touch, and as many again of a display that was just restarted.</summary>
+    /// <summary>The most state requests of the display served at once: more than the one of a display and the one that it left when it was restarted.</summary>
     private const int MaxDisplayRequests = 4;
 
     /// <summary>The most newsroom streams open at once.</summary>
@@ -98,12 +95,9 @@ internal static class DirectorApp
         AddSettings<PlayoutSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<LanPageSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<ReadOnlyTokenSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
-        AddSettings<McpSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
 
         // Loopback is bound by the shared host settings; the director also listens on each listed address, on the same port.
-        services.AddOptions<KestrelServerOptions>()
-            .Configure<IOptions<DirectorSettings>, IOptions<HostSettings>>((kestrel, director, host) =>
-                BindAddressList.Listen(kestrel, director.Value.BindAddresses, host.Value.Port));
+        services.AddListenAddresses(HostSettings.PortKey, configuration => BindAddressList.Read(configuration, DirectorSettings.BindAddressesKey, []));
         services.AddControlTokenAuthentication();
         services.AddLanPageAuthentication();
         services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, ReadOnlyTokenAuthentication>(ReadOnlyTokenAuthentication.SchemeName, _ => { });
@@ -113,7 +107,7 @@ internal static class DirectorApp
             return new SignInLimiter(settings.SignInAttempts, settings.SignInWindow, sp.GetRequiredService<TimeProvider>());
         });
 
-        // One bound for the display routes together and one for the newsroom streams; no other route takes these policies.
+        // One bound for the display route and one for the newsroom streams; no other route takes these policies.
         services.AddRateLimiter(limiter =>
         {
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -129,11 +123,6 @@ internal static class DirectorApp
             });
         });
 
-        // Stateless Streamable HTTP: no session is kept between requests; the transport's own timer runs on the injected clock.
-        services.AddMcpServer()
-            .WithHttpTransport(transport => transport.SessionMode = HttpServerSessionMode.Stateless)
-            .WithTools<StationTools>(RecordJson.Options);
-        services.AddOptions<HttpServerTransportOptions>().Configure<TimeProvider>((transport, time) => transport.TimeProvider = time);
         services.AddAGUIServer();
 
         // In the development environment a refused body would else be an exception with the text of the client, in the log and in the reply.
@@ -196,7 +185,6 @@ internal static class DirectorApp
                     sp.GetRequiredService<StateRootPaths>().Audio,
                     settings.Sink,
                     margin: settings.Margin,
-                    settings.SinkControlTimeout,
                     sp.GetRequiredService<TimeProvider>(),
                     sp.GetRequiredService<ILogger<PwPlayPlayer>>());
             });
@@ -208,8 +196,6 @@ internal static class DirectorApp
 
         services.AddSingleton<AsRunIndex>();
         services.AddSingleton<AsRunLog>();
-        services.AddSingleton<MuteStore>();
-        services.AddSingleton<MuteControl>();
         services.AddSingleton<GapFiller>();
         services.AddSingleton<SilenceRecorder>();
         services.AddSingleton<BlockPlayer>();
@@ -222,7 +208,7 @@ internal static class DirectorApp
         services.AddHostedService<PairPoolWarmUp>();
 
         // The writer readiness check of the status is a typed HTTP client, which is built per use, so the status is too.
-        services.AddSingleton<CurrentProgrammeResolver>();
+        services.AddSingleton<StationDay>();
         services.AddSingleton<FetchHealth>();
         services.AddSingleton<GateDropRates>();
         services.AddTransient<StationStatus>();
@@ -231,10 +217,11 @@ internal static class DirectorApp
 
         // After the preparation runner, whose start deletes checkpoints too.
         services.AddHostedService<StateCleanup>();
+        services.AddHostedService<DayLayout>();
         return builder;
     }
 
-    /// <summary>Adds the page headers, the routing, authentication, the bounds of the display routes and the newsroom streams, the control and MCP routes under the control token, the LAN page routes and the newsroom stream.</summary>
+    /// <summary>Adds the page headers, the routing, authentication, the bounds of the display route and the newsroom streams, the control routes under the control token, the LAN page routes and the newsroom stream.</summary>
     /// <param name="app">The application.</param>
     /// <returns>The application.</returns>
     public static WebApplication MapDirector(this WebApplication app)
@@ -254,9 +241,6 @@ internal static class DirectorApp
         app.MapDisplay();
         app.MapLanPage();
         app.MapNewsroom();
-
-        // The default policy names the control-token scheme only, so no other sign-in authenticates an MCP request.
-        app.MapMcp(StationTools.Route).RequireAuthorization();
         return app;
     }
 

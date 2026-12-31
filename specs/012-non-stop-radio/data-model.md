@@ -172,6 +172,9 @@ A line with a missing or empty field, a repeated id, or a missing or damaged fil
 | start of a broadcast day | 16 `timetable` |
 | never at these | 1 `feed_intake`: its rule of M10 |
 
+A persona that works for a block keeps its state and its count at a reset. One that works only for no block, as for a download of the stock,
+works on with the count 0: every count starts again with a preparation (M10 FR-020), and no block loses one.
+
 Work and counts change as in the table of FR-036. `recordings` also works while it supplies fill; `continuity` works for each gap that it
 fills on air; `playout` works from the first entry of a block to its end. `timetable` works while the blocks of a day are laid out and
 counts them. A gap with no block, and work for the stock or a feed, has an empty `block`.
@@ -193,7 +196,7 @@ State file of the agent (`audio-output.json`, own folder): `muted_at` (none when
 | the set time passes | with the device: unmute and clear `muted_at`; without it: when it comes back |
 | the sink has another mute or level than the file, with no return of the device | nothing: somebody else changed it; `state` shows what the sink says |
 
-The next set time after `muted_at` is the first occurrence of the local time after it, under the DST rule of `ProgrammeClock`.
+The next set time after `muted_at` is the first occurrence of the local time after it, under the DST rule of `ProgrammeClock`. A `muted_at` later than now stays as it is and the mute holds: after a restart the clock can be behind until its first sync.
 
 ## Dry run report (text)
 

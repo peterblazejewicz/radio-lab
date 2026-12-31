@@ -519,27 +519,6 @@ public sealed partial class PreparationRunnerTests
         AssertThrew(rig, "2026-12-15.1", scheduledAt: ProgrammeRig.Now, records);
     }
 
-    /// <summary>The mute of a development run ends with the run, here because a step of its preparation throws.</summary>
-    [Fact]
-    public async Task StartDevelopmentAsync_FailsWithMuteOn_EndsMuteAsync()
-    {
-        // Arrange
-        HeldRuns runs = new();
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => runs.Register(b.Services));
-        MuteControl mute = rig.Services.GetRequiredService<MuteControl>();
-        DevelopmentRun? run = await Runner(rig).StartDevelopmentAsync(ProgrammeRig.Now, 1, TimeSpan.FromHours(1), feedId: null, TestContext.Current.CancellationToken);
-        await Eventually.HoldsAsync(() => runs.Started.Count == 1);
-        MuteChange change = await mute.MuteAsync(TestContext.Current.CancellationToken);
-
-        // Act
-        runs.Fail("2026-12-15.1");
-        await Eventually.HoldsAsync(() => !mute.State.On);
-
-        // Assert
-        Assert.Equal("2026-12-15.1", run?.Blocks[0].Id);
-        Assert.Equal(("muted", "2026-12-15.1"), (change.Outcome, change.State.ProgrammeId));
-    }
-
     /// <summary>
     /// One of two runs at once fails in a step or is cancelled by its time limit: it gets its own record, and the other one, which is in its
     /// news step then, ends with the running order, the checkpoints and the choices that it has when it runs alone over the same input.
@@ -720,11 +699,11 @@ public sealed partial class PreparationRunnerTests
     }
 
     /// <summary>
-    /// A run that starts while another one goes on leaves the states of the personas, which show the work of both; the next run with no other
-    /// one beside it resets them.
+    /// The start of a run resets a persona that does not work then, also while another run goes on, and the next run with no other one beside it
+    /// does the same.
     /// </summary>
     [Fact]
-    public async Task PrepareAsync_AnotherRunIsActive_KeepsTheStatesOfThePersonasAsync()
+    public async Task PrepareAsync_AnotherRunIsActive_ResetsThePersonaThatDoesNotWorkAsync()
     {
         // Arrange
         HeldRuns runs = new();
@@ -732,7 +711,7 @@ public sealed partial class PreparationRunnerTests
         NewsroomStatus status = rig.Services.GetRequiredService<NewsroomStatus>();
         Task early = Runner(rig).PrepareAsync(rig.Scheduled with { Id = EarlyId }, TestContext.Current.CancellationToken);
         await Eventually.HoldsAsync(() => runs.Started.Count == 1);
-        using (PersonaWork work = status.Begin(PersonaId.Voice))
+        using (PersonaWork work = status.NoBlock.Begin(PersonaId.Voice))
         {
             work.Add(3);
             work.Done();
@@ -752,7 +731,7 @@ public sealed partial class PreparationRunnerTests
         await alone.ConfigureAwait(true);
 
         // Assert
-        Assert.Equal((WorkState.Done, 3), (besideTheOther.State, besideTheOther.Count));
+        Assert.Equal((WorkState.Waiting, 0), (besideTheOther.State, besideTheOther.Count));
         Assert.Equal((WorkState.Waiting, 0), (besideNone.State, besideNone.Count));
 
         static PersonaState VoiceOf(NewsroomStatus status) => Assert.Single(NewsroomChanges.Present(status), s => s.Id == PersonaId.Voice);

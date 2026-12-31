@@ -74,12 +74,11 @@ internal sealed record EnclosureOutcome
 /// <param name="store">The episode store: the part file and the request time.</param>
 /// <param name="providers">The etiquette providers of the hosts.</param>
 /// <param name="meter">The meter of a downloaded file.</param>
-/// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
 /// <param name="settings">The podcast settings: the redirect limit and the size cap.</param>
 /// <param name="programme">The programme settings: the podcast budget.</param>
 /// <param name="time">The clock of the request time.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegistry providers, IEpisodeMeter meter, NewsroomStatus newsroom, IOptions<PodcastSettings> settings, IOptions<ProgrammeSettings> programme, TimeProvider time, ILogger<EnclosureDownload> logger)
+internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegistry providers, IEpisodeMeter meter, IOptions<PodcastSettings> settings, IOptions<ProgrammeSettings> programme, TimeProvider time, ILogger<EnclosureDownload> logger)
 {
     private const string ShortBodyFailure = "short_body";
 
@@ -101,9 +100,10 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
     /// <summary>Downloads the enclosure of an episode into its part file.</summary>
     /// <param name="feed">The podcast feed: its id and enclosure hosts.</param>
     /// <param name="episode">The episode.</param>
+    /// <param name="newsroom">The reports of the work for the block that needs the episode, or for the stock.</param>
     /// <param name="cancellationToken">The caller's token; its cancellation is raised and holds no host.</param>
     /// <returns>The complete part file, or the reason the podcast is omitted.</returns>
-    public async Task<EnclosureOutcome> DownloadAsync(FeedDefinition feed, EpisodeRecord episode, CancellationToken cancellationToken)
+    public async Task<EnclosureOutcome> DownloadAsync(FeedDefinition feed, EpisodeRecord episode, NewsroomReports newsroom, CancellationToken cancellationToken)
     {
         using PersonaWork work = newsroom.Begin(PersonaId.Recordings);
         PodcastSettings podcast = settings.Value;
@@ -213,9 +213,10 @@ internal sealed class EnclosureDownload(EpisodeStore store, FetchEtiquetteRegist
     /// <param name="feedId">The feed id.</param>
     /// <param name="episode">The episode.</param>
     /// <param name="part">The complete part file of its download.</param>
+    /// <param name="newsroom">The reports of the work for the block that needs the episode, or for the stock.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The measured seconds; null when the file cannot be read.</returns>
-    public async Task<double?> StoreAsync(string feedId, EpisodeRecord episode, (string Sha256, string PartPath) part, CancellationToken cancellationToken)
+    public async Task<double?> StoreAsync(string feedId, EpisodeRecord episode, (string Sha256, string PartPath) part, NewsroomReports newsroom, CancellationToken cancellationToken)
     {
         using PersonaWork work = newsroom.Begin(PersonaId.Recordings);
         bool committed = false;

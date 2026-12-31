@@ -16,7 +16,7 @@
     },
     {
       "name": "dry_run",
-      "description": "Reports the next 7 broadcast days: the episodes that each block would play, the time that nothing fills and the requests that this needs.",
+      "description": "Reports the next 7 broadcast days: the episodes chosen for each block, the time that fill takes, the time that nothing fills and the requests that this needs.",
       "component": "DryRun",
       "callable": false
     }

@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Station;
 
 namespace LabRadio.Director.Host.Programme;
 
 /// <summary>
-/// The routes <c>POST /control/pause</c> and <c>POST /control/resume</c>: behind the control token and from a loopback remote address only,
-/// they pause the broadcast and end the pause. A caller that goes away while its call waits changes nothing, and that is no error.
+/// The routes <c>POST /control/pause</c>, <c>POST /control/resume</c> and <c>GET /control/status</c>: behind the control token and from a
+/// loopback remote address only, they pause the broadcast, end the pause and give the status of the station. A caller that goes away while its
+/// call waits changes nothing, and that is no error.
 /// </summary>
 internal static class ControlRoutes
 {
@@ -17,22 +19,26 @@ internal static class ControlRoutes
     /// <summary>The route that ends the pause.</summary>
     public const string ResumeRoute = "/control/resume";
 
-    /// <summary>Maps both routes; they need the control token through the authorization policy.</summary>
+    /// <summary>The route of the status.</summary>
+    public const string StatusRoute = "/control/status";
+
+    /// <summary>Maps the routes; they need the control token through the authorization policy.</summary>
     /// <param name="app">The application.</param>
     public static void MapControlRoutes(this WebApplication app)
     {
         app.MapPost(PauseRoute, PauseAsync).RequireAuthorization();
         app.MapPost(ResumeRoute, ResumeAsync).RequireAuthorization();
+        app.MapGet(StatusRoute, GetStatusAsync).RequireAuthorization();
     }
 
     private static async Task<IResult> PauseAsync(HttpContext context, BroadcastControl control, ILoggerFactory loggers)
     {
+        ILogger logger = loggers.CreateLogger(typeof(ControlRoutes));
         if (!DevelopmentTrigger.IsFromLoopback(context))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return DevelopmentTrigger.RefuseRemote(PauseRoute, logger);
         }
 
-        ILogger logger = loggers.CreateLogger(typeof(ControlRoutes));
         try
         {
             PausedBroadcast paused = await control.PauseAsync(context.RequestAborted).ConfigureAwait(false);
@@ -53,12 +59,12 @@ internal static class ControlRoutes
 
     private static async Task<IResult> ResumeAsync(HttpContext context, BroadcastControl control, ILoggerFactory loggers)
     {
+        ILogger logger = loggers.CreateLogger(typeof(ControlRoutes));
         if (!DevelopmentTrigger.IsFromLoopback(context))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return DevelopmentTrigger.RefuseRemote(ResumeRoute, logger);
         }
 
-        ILogger logger = loggers.CreateLogger(typeof(ControlRoutes));
         try
         {
             BroadcastState? resumed = await control.ResumeAsync(context.RequestAborted).ConfigureAwait(false);
@@ -74,6 +80,26 @@ internal static class ControlRoutes
         catch (Exception ex) when (ex is not OperationCanceledException || !context.RequestAborted.IsCancellationRequested)
         {
             logger.LogError(ex, "Broadcast resume failed.");
+            return Results.StatusCode(StatusCodes.Status500InternalServerError);
+        }
+    }
+
+    /// <summary>Gives the status. The message of a failure can hold a path or a host name, so the log has only its type.</summary>
+    private static async Task<IResult> GetStatusAsync(HttpContext context, StationStatus status, ILoggerFactory loggers)
+    {
+        ILogger logger = loggers.CreateLogger(typeof(ControlRoutes));
+        if (!DevelopmentTrigger.IsFromLoopback(context))
+        {
+            return DevelopmentTrigger.RefuseRemote(StatusRoute, logger);
+        }
+
+        try
+        {
+            return Results.Json(await status.ReadAsync(context.RequestAborted).ConfigureAwait(false), RecordJson.Options);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !context.RequestAborted.IsCancellationRequested)
+        {
+            logger.LogError("Broadcast status failed ({Failure}).", ex.GetType().Name);
             return Results.StatusCode(StatusCodes.Status500InternalServerError);
         }
     }

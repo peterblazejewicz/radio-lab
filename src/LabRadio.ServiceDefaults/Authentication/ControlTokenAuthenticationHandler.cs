@@ -30,9 +30,6 @@ public sealed class ControlTokenAuthenticationHandler(
     /// <summary>The <c>Authorization</c> scheme under which a caller presents the control token.</summary>
     public const string BearerScheme = ControlTokenSetting.BearerScheme;
 
-    /// <summary>The start of the value of an <c>Authorization</c> header that presents a token under <see cref="BearerScheme"/>.</summary>
-    public const string BearerPrefix = BearerScheme + " ";
-
     private const string CredentialName = "ControlToken";
 
     /// <inheritdoc/>
@@ -40,23 +37,17 @@ public sealed class ControlTokenAuthenticationHandler(
     {
         if (string.IsNullOrEmpty(this.Options.ExpectedToken))
         {
-            this.Logger.LogError("Credential {Credential} is not configured on the server; request refused.", CredentialName);
             return Task.FromResult(AuthenticateResult.Fail("The server token is not configured."));
         }
 
-        string? header = this.Request.Headers.Authorization;
-        string presented = header?.StartsWith(BearerPrefix, StringComparison.OrdinalIgnoreCase) == true
-            ? header![BearerPrefix.Length..].Trim()
-            : string.Empty;
+        string presented = PresentedCredential.BearerToken(this.Request);
         if (presented.Length == 0)
         {
-            this.Logger.LogWarning("Credential {Credential} missing; request refused.", CredentialName);
             return Task.FromResult(AuthenticateResult.Fail("The token is missing."));
         }
 
         if (!SecretCompare.FixedTimeEquals(presented, this.Options.ExpectedToken))
         {
-            this.Logger.LogWarning("Credential {Credential} present but not accepted; request refused.", CredentialName);
             return Task.FromResult(AuthenticateResult.Fail("The token is not accepted."));
         }
 
@@ -67,5 +58,25 @@ public sealed class ControlTokenAuthenticationHandler(
 
         ClaimsPrincipal principal = new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "lab-service")], SchemeName));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName)));
+    }
+
+    /// <summary>
+    /// Writes why the request is refused, then answers 401. The line is written here and not at the check of the token: the scheme is the
+    /// default one, so it also checks requests that another credential opens, and only a refused request reaches the challenge.
+    /// </summary>
+    /// <param name="properties">The properties of the challenge.</param>
+    /// <returns>A task that completes when the answer is set.</returns>
+    protected override Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        if (string.IsNullOrEmpty(this.Options.ExpectedToken))
+        {
+            this.Logger.LogError("Credential {Credential} is not configured on the server; request refused.", CredentialName);
+        }
+        else
+        {
+            PresentedCredential.LogRefused(this.Logger, CredentialName, PresentedCredential.BearerToken(this.Request).Length > 0);
+        }
+
+        return base.HandleChallengeAsync(properties);
     }
 }

@@ -4,29 +4,26 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Workflow;
 
 namespace LabRadio.Director.Host.Display;
 
 /// <summary>
-/// Builds the state that the display shows: the entry on air with its content, or the next start, and the mute state. It reads the pool
-/// once per cue. Its lock is taken by display requests only, so a slow read of the pool holds up no other part of the host.
+/// Builds the state that the display shows: the entry on air with its content, or the next start or the pause. It reads the pool once per
+/// cue. Its lock is taken by display requests only, so a slow read of the pool holds up no other part of the host.
 /// </summary>
 /// <param name="player">The player of the blocks: the cue.</param>
 /// <param name="findPair">Reads a pair of the pool by its id; null when the pool does not give it.</param>
-/// <param name="mute">The mute control.</param>
-/// <param name="timetable">The blocks of a day.</param>
+/// <param name="day">What the station does today.</param>
 /// <param name="clock">The programme clock, for the local time.</param>
 /// <param name="index">The index of the as-run log.</param>
-/// <param name="time">The clock.</param>
 internal sealed class DisplayStateBuilder(
     BlockPlayer player,
     Func<string, PairRecord?> findPair,
-    MuteControl mute,
-    Timetable timetable,
+    StationDay day,
     ProgrammeClock clock,
-    AsRunIndex index,
-    TimeProvider time)
+    AsRunIndex index)
 {
     /// <summary>What the credit line of a pair gets when its readings are given: the change to the licensed text.</summary>
     private const string ReadingsAdded = "; readings added";
@@ -36,24 +33,25 @@ internal sealed class DisplayStateBuilder(
     private PairRecord? _pair;
 
     /// <summary>Builds the present state. The cue is read once, so the content is that of the cue.</summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The state.</returns>
-    public DisplayState Build()
+    public async Task<DisplayState> BuildAsync(CancellationToken cancellationToken)
     {
         lock (this._lock)
         {
             // Read inside the lock: a request that waited for the read of an earlier one takes the cue of now.
-            if (player.Cue is not { } cue)
+            if (player.Cue is { } cue)
             {
-                DateTime? nextStart = this.NextStart();
-                return new DisplayState(DisplayPhase.Idle, Cue: null, Entry: null, mute.State.On, mute.ProgrammeToMute is not null, nextStart);
+                DisplayEntry entry = RunningOrderUnits.IsPair(cue.Entry.Kind)
+                    ? this.PairEntry(cue)
+                    : new DisplayEntry(cue.Entry.Kind, (cue.Entry.Replay ? RunningOrderExecutor.RepeatMark : string.Empty) + cue.Entry.DisplayText, Japanese: null, English: null, cue.Entry.Credit);
+                CueEvent cueEvent = new(cue.Order.ProgrammeId, cue.Entry.Index, cue.StartedAt);
+                return new DisplayState(DisplayPhase.OnAir, cueEvent, entry, NextStartLocal: null);
             }
-
-            DisplayEntry entry = RunningOrderUnits.IsPair(cue.Entry.Kind)
-                ? this.PairEntry(cue)
-                : new DisplayEntry(cue.Entry.Kind, (cue.Entry.Replay ? RunningOrderExecutor.RepeatMark : string.Empty) + cue.Entry.DisplayText, Japanese: null, English: null, cue.Entry.Credit);
-            CueEvent cueEvent = new(cue.Order.ProgrammeId, cue.Entry.Index, cue.StartedAt);
-            return new DisplayState(DisplayPhase.OnAir, cueEvent, entry, mute.State.On, mute.ProgrammeToMute is not null, NextStartLocal: null);
         }
+
+        DayState today = await day.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return new DisplayState(DisplayPhase.Idle, Cue: null, Entry: null, this.NextStartOf(today), today.IsPaused);
     }
 
     /// <summary>
@@ -90,9 +88,14 @@ internal sealed class DisplayStateBuilder(
     }
 
     /// <summary>
-    /// The next scheduled start in local time: that of the first block that has not passed and has no as-run record but those of silences, which
-    /// can come before the block begins; null when nothing is scheduled.
+    /// The next start in local time: that of the block of now while it has no as-run record but those of silences, which can come before the
+    /// block begins; else that of the block after it. Null in a pause and when nothing is planned.
     /// </summary>
-    private DateTime? NextStart() =>
-        timetable.BlocksFrom(time.GetUtcNow()).FirstOrDefault(b => !index.HasRecord(b.Id)) is { } next ? clock.LocalTime(next.PlannedStart) : null;
+    private DateTime? NextStartOf(DayState today)
+    {
+        DateTimeOffset? next = today.IsPaused ? null
+            : today.OfNow is { } ofNow && !index.HasRecord(ofNow.Block.Id) ? ofNow.Block.PlannedStart
+            : today.NextStart;
+        return next is { } start ? clock.LocalTime(start) : null;
+    }
 }

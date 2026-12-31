@@ -68,16 +68,8 @@ internal sealed class PlayoutRig : IDisposable
         this.Scripted = new ScriptedAudioPlayer(time, director.Margin);
         IAudioPlayer player = runner is null
             ? this.Scripted
-            : new PwPlayPlayer(runner, this.Paths.Audio, director.Sink, director.Margin, director.SinkControlTimeout, time, this._loggers.CreateLogger<PwPlayPlayer>());
+            : new PwPlayPlayer(runner, this.Paths.Audio, director.Sink, director.Margin, time, this._loggers.CreateLogger<PwPlayPlayer>());
         this.Control = new BroadcastControl(this.Timetable, TestSettings.FeedList(configuration, time), this.Paths, time, this._loggers.CreateLogger<BroadcastControl>());
-        this.Mute = new MuteControl(
-            this.Control,
-            this.Timetable,
-            this.Clock,
-            player,
-            new MuteStore(this.Paths, this._loggers.CreateLogger<MuteStore>()),
-            time,
-            this._loggers.CreateLogger<MuteControl>());
         RunningOrderStore orders = new(this.Paths);
         this.Reservations = new Reservations(this.Paths, orders, this.Index, this.Timetable, this.Control, time, this._loggers.CreateLogger<Reservations>());
         IOptions<FeedListSettings> feeds = TestSettings.FeedList(configuration, time);
@@ -96,8 +88,9 @@ internal sealed class PlayoutRig : IDisposable
             feeds,
             Options.Create(director),
             TestSettings.Programme(configuration),
-            Options.Create(playout));
-        SilenceRecorder silences = new(this.Index, this.Log, this.Timetable, this.Clock, this.Control, this.Paths, time, this._loggers.CreateLogger<SilenceRecorder>());
+            Options.Create(playout),
+            newsroom);
+        this.Silences = new SilenceRecorder(this.Index, this.Log, this.Timetable, this.Clock, this.Control, this.Paths, time, this._loggers.CreateLogger<SilenceRecorder>());
         this.Player = new BlockPlayer(
             player,
             orders,
@@ -108,11 +101,10 @@ internal sealed class PlayoutRig : IDisposable
             Options.Create(playout),
             time,
             this.Control,
-            this.Mute,
             newsroom,
             this.Reservations,
             this.Filler,
-            silences,
+            this.Silences,
             id => this.IsPreparing(id),
             new LoggerFactory([this._playoutErrors]).CreateLogger<BlockPlayer>());
         this.Service = new PlayoutService(
@@ -121,8 +113,7 @@ internal sealed class PlayoutRig : IDisposable
             this.Index,
             this.Timetable,
             this.Control,
-            this.Mute,
-            silences,
+            this.Silences,
             Options.Create(playout),
             time,
             this._loggers.CreateLogger<PlayoutService>());
@@ -140,19 +131,16 @@ internal sealed class PlayoutRig : IDisposable
     /// <summary>Gets or sets whether the preparation of a block runs, by its id, which playout asks for a written running order; by default none does.</summary>
     public Func<string, bool> IsPreparing { get; set; } = _ => false;
 
-    /// <summary>Gets the mute control of the service.</summary>
-    public MuteControl Mute { get; }
-
     /// <summary>Gets every change of the states of the personas, those of records that a test writes through <see cref="Log"/> included.</summary>
     public NewsroomChanges Newsroom { get; }
 
-    /// <summary>Gets the error lines of the playout loop, of the mute control and of its file, and of the recorder of silences.</summary>
+    /// <summary>Gets the error lines of the playout loop and of the recorder of silences.</summary>
     public ListLoggerProvider Errors { get; } = new(LogLevel.Error);
 
     /// <summary>Gets the error lines of the player of the blocks, among them those of the filler.</summary>
     public IReadOnlyList<string> PlayoutErrors => [.. this._playoutErrors.Messages];
 
-    /// <summary>Gets the warning and error lines of the playout loop, of the mute control, of its file, of the as-run index, of the recorder of silences and of the PipeWire player.</summary>
+    /// <summary>Gets the warning and error lines of the playout loop, of the as-run index, of the recorder of silences and of the PipeWire player.</summary>
     public ListLoggerProvider Warnings { get; } = new(LogLevel.Warning);
 
     /// <summary>Gets the state root folder (deleted on dispose by the rig that owns it).</summary>
@@ -178,6 +166,9 @@ internal sealed class PlayoutRig : IDisposable
 
     /// <summary>Gets the filler of the gaps. A new state root has no fill: a test that wants some seeds episodes, pairs and phrases.</summary>
     public GapFiller Filler { get; }
+
+    /// <summary>Gets the recorder of silences.</summary>
+    public SilenceRecorder Silences { get; }
 
     /// <summary>Gets the player of one block.</summary>
     public BlockPlayer Player { get; }

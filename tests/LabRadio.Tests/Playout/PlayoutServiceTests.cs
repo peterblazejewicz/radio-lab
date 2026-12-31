@@ -44,7 +44,7 @@ public sealed class PlayoutServiceTests
     /// the sign-off follows at once.
     /// </summary>
     [Fact]
-    [Skill("play_programme", typeof(PlayoutService))]
+    [Skill("play_programme", typeof(BlockPlayer))]
     public async Task AirAsync_ReadySink_PlaysLeadInThenEachUnitWholeWithGainAsync()
     {
         // Arrange

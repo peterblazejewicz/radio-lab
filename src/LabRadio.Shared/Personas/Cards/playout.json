@@ -11,7 +11,7 @@
     {
       "name": "play_programme",
       "description": "Plays the entries of the running order and of the fill order one by one, each at its set volume.",
-      "component": "PlayoutService",
+      "component": "BlockPlayer",
       "callable": false
     },
     {
@@ -53,7 +53,7 @@
       "enforced": true
     },
     {
-      "text": "Starts a block that follows the one before it without a new check of the room speaker, unless an entry or a check failed. A lead-in plays only before the first entry after a start of the radio and after the set idle time.",
+      "text": "Starts a block that follows the one before it without a new check of the room speaker, unless an entry or a check failed or the radio has just started. A lead-in plays only before the first entry after a start of the radio and after the set idle time.",
       "mark": "project",
       "source": null,
       "enforced": true

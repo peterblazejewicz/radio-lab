@@ -23,6 +23,7 @@ SPDX-License-Identifier: Apache-2.0
     <PackageReference Include="A2A.AspNetCore" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\LabRadio.AudioOutput.Host\LabRadio.AudioOutput.Host.csproj" />
     <ProjectReference Include="..\..\src\LabRadio.Contracts\LabRadio.Contracts.csproj" />
     <ProjectReference Include="..\..\src\LabRadio.ServiceDefaults\LabRadio.ServiceDefaults.csproj" />
     <ProjectReference Include="..\..\src\LabRadio.Director.Host\LabRadio.Director.Host.csproj" />
@@ -32,6 +33,7 @@ SPDX-License-Identifier: Apache-2.0
     <ProjectReference Include="..\..\src\LabRadio.Writer.Host\LabRadio.Writer.Host.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Shared/HostProgram.cs" Link="Support/HostProgram.cs" />
     <Compile Include="../Shared/SkillTests.cs" Link="Personas/SkillTests.cs" />
   </ItemGroup>
   <ItemGroup>

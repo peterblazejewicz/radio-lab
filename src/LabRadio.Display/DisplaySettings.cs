@@ -13,6 +13,12 @@ internal sealed class DisplaySettings
     /// <summary>Configuration key of the base URL of the director.</summary>
     public const string DirectorBaseUrlKey = "LabRadio:Display:DirectorBaseUrl";
 
+    /// <summary>Configuration key of the base URL of the audio output agent.</summary>
+    public const string AudioOutputUrlKey = "LabRadio:Display:AudioOutputUrl";
+
+    /// <summary>Configuration key of the token of the audio output agent.</summary>
+    public const string AudioOutputTokenKey = "LabRadio:Display:AudioOutputToken";
+
     /// <summary>Configuration key of the kernel driver name of the output's card.</summary>
     public const string OutputKey = "LabRadio:Display:Output";
 
@@ -22,7 +28,7 @@ internal sealed class DisplaySettings
     /// <summary>Configuration key of the text size.</summary>
     public const string PixelsPerMillimetreKey = "LabRadio:Display:PixelsPerMillimetre";
 
-    /// <summary>Configuration key of the timeout of a request to the director.</summary>
+    /// <summary>Configuration key of the timeout of a request to the director or to the audio output agent.</summary>
     public const string RequestTimeoutKey = "LabRadio:Display:RequestTimeout";
 
     private const string TouchLinkFolder = "/dev/input/by-id/";
@@ -38,6 +44,12 @@ internal sealed class DisplaySettings
     /// <summary>Gets the control token of the director (secret).</summary>
     public string ControlToken { get; private set; } = string.Empty;
 
+    /// <summary>Gets the base URL of the audio output agent: a loopback host, no path, query, fragment or user information.</summary>
+    public Uri AudioOutputUrl { get; private set; } = null!;
+
+    /// <summary>Gets the token of the audio output agent, which is not the control token (secret).</summary>
+    public string AudioOutputToken { get; private set; } = string.Empty;
+
     /// <summary>Gets the kernel driver name of the output's card.</summary>
     public string Output { get; private set; } = string.Empty;
 
@@ -47,7 +59,7 @@ internal sealed class DisplaySettings
     /// <summary>Gets the pixels of the output per millimetre of the screen (2 to 40).</summary>
     public double PixelsPerMillimetre { get; private set; }
 
-    /// <summary>Gets the timeout of a request to the director (1 to 10 s).</summary>
+    /// <summary>Gets the timeout of a request to the director or to the audio output agent (1 to 10 s).</summary>
     public TimeSpan RequestTimeout { get; private set; }
 
     /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>
@@ -56,16 +68,17 @@ internal sealed class DisplaySettings
     public List<string> Populate(IConfiguration configuration)
     {
         List<string> failures = [];
-        if (SettingParser.TryLoopbackBaseUrl(configuration[DirectorBaseUrlKey], out Uri? director))
-        {
-            this.DirectorBaseUrl = director;
-        }
-        else
-        {
-            failures.Add($"{DirectorBaseUrlKey} is missing or not an http or https URL of a loopback host without path, query, fragment or user information.");
-        }
-
+        this.DirectorBaseUrl = ReadLoopbackBaseUrl(configuration, DirectorBaseUrlKey, failures)!;
         this.ControlToken = ControlTokenSetting.Read(configuration, failures) ?? string.Empty;
+        this.AudioOutputUrl = ReadLoopbackBaseUrl(configuration, AudioOutputUrlKey, failures)!;
+        if (SettingParser.ReadToken(configuration, AudioOutputTokenKey, failures) is { } audioOutputToken)
+        {
+            this.AudioOutputToken = audioOutputToken;
+            if (audioOutputToken == this.ControlToken)
+            {
+                failures.Add($"{AudioOutputTokenKey} must differ from {ControlTokenSetting.Key}.");
+            }
+        }
 
         if (configuration[OutputKey] is { Length: >= 1 and <= MaxOutputLength } output && output.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
         {
@@ -98,6 +111,16 @@ internal sealed class DisplaySettings
         this.RequestTimeout = SettingParser.ReadDuration(configuration, RequestTimeoutKey, s_minRequestTimeout, s_maxRequestTimeout, failures) ?? default;
 
         return failures;
+    }
+
+    private static Uri? ReadLoopbackBaseUrl(IConfiguration configuration, string key, List<string> failures)
+    {
+        if (!SettingParser.TryLoopbackBaseUrl(configuration[key], out Uri? url))
+        {
+            failures.Add($"{key} is missing or not an http or https URL of a loopback host without path, query, fragment or user information.");
+        }
+
+        return url;
     }
 
     private static bool IsFileName(string name) => !string.IsNullOrWhiteSpace(name) && !name.Contains('/') && name is not ("." or "..");

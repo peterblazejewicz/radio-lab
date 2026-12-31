@@ -56,4 +56,34 @@ public sealed class PlayoutShutdownTests
         // Assert
         Assert.Equal([(0, AsRunEvent.Started)], rig.AllRecords().Select(r => (r.EntryIndex ?? -1, r.Event)));
     }
+
+    /// <summary>
+    /// A stop that comes while the probe before the ident ends well: the ident does not begin and has no <c>started</c> record, so it does not
+    /// count as cut at the next start.
+    /// </summary>
+    [Fact]
+    public async Task StopAsync_AsTheProbeEnds_LeavesNoStartedRecordAsync()
+    {
+        // Arrange
+        TimeSpan toTheStart = TimeSpan.FromMinutes(1);
+        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt - toTheStart);
+        await rig.WriteAsync(PlayoutRig.Order(PlayoutRig.StartAt + TimeSpan.FromHours(15)));
+        List<Task> stops = [];
+        rig.Scripted.Unscripted = _ =>
+        {
+            stops.Add(rig.Service.StopAsync(TestContext.Current.CancellationToken));
+            return ScriptedResult.Played;
+        };
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(toTheStart, TestContext.Current.CancellationToken);
+
+        // Act
+        rig.Time.Advance(toTheStart);
+        await rig.Service.ExecuteTask!.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        await Assert.Single(stops);
+        Assert.Single(rig.Scripted.Plays);
+        Assert.Empty(rig.AllRecords());
+    }
 }

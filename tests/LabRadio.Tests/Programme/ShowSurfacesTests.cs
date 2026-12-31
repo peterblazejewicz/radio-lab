@@ -116,7 +116,7 @@ public sealed class ShowSurfacesTests
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync();
-        await OrderAsync(rig, feedId);
+        await StationRig.RecordsAsync(rig.Host.StateRoot, StationRig.Started(await OrderAsync(rig, feedId)));
 
         // Act
         XDocument page = await LanPageRig.PageAsync(rig.Host);

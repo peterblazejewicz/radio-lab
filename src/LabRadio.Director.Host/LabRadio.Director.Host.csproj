@@ -13,7 +13,6 @@ SPDX-License-Identifier: Apache-2.0
     <PackageReference Include="Microsoft.Agents.AI.A2A" />
     <PackageReference Include="Microsoft.Agents.AI.Hosting.AGUI.AspNetCore" />
     <PackageReference Include="A2A" />
-    <PackageReference Include="ModelContextProtocol.AspNetCore" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\LabRadio.Contracts\LabRadio.Contracts.csproj" />

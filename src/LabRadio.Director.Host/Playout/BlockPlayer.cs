@@ -25,11 +25,9 @@ internal sealed record PlayingBlock(string Id, bool HasStarted);
 /// running order that still fit, then what <see cref="GapFiller"/> finds, up to its end. While its preparation runs it has fill alone, and the
 /// running order follows the piece on air when it comes. The last block of the day signs off in its last minute. Every unit plays whole or
 /// is skipped, never past the end of the block, and every record goes through <see cref="AsRunLog"/>. The sink is probed before the first
-/// block of a day and after a failed entry, not between two blocks. Mute changes no player call and no record: before each entry and each
-/// readiness probe the mute control mutes the sink again while mute is on, and each entry is recorded as without mute. After a crash or a stop
-/// of the host the next start goes on with the entries that have not ended: a cut phrase plays again, cut content does not. Before each entry
-/// and each probe of a block of the timetable it asks <see cref="BroadcastControl"/>: in a pause it gives the block back between two entries,
-/// and the next call goes on in the same way.
+/// block of a day and after a failed entry, not between two blocks. After a crash or a stop of the host the next start goes on with the
+/// entries that have not ended: a cut phrase plays again, cut content does not. Before each entry and each probe of a block of the timetable it
+/// asks <see cref="BroadcastControl"/>: in a pause it gives the block back between two entries, and the next call goes on in the same way.
 /// </summary>
 internal sealed class BlockPlayer
 {
@@ -53,7 +51,6 @@ internal sealed class BlockPlayer
     private readonly PlayoutSettings _playout;
     private readonly TimeProvider _time;
     private readonly BroadcastControl _control;
-    private readonly MuteControl _mute;
     private readonly NewsroomStatus _newsroom;
     private readonly Reservations _reservations;
     private readonly GapFiller _filler;
@@ -66,6 +63,9 @@ internal sealed class BlockPlayer
     private bool _needProbe = true;
     private long? _lastEnded;
     private Block? _lastBlock;
+
+    // The block whose count the two personas of the air have begun; a new try after a failure goes on with it.
+    private string? _countedBlockId;
 
     // When the caller could look again after the last failure of a block that had not reached its end; a monotonic time too.
     private long? _lastFailed;
@@ -84,7 +84,6 @@ internal sealed class BlockPlayer
     /// <param name="playout">The playout settings: probe interval and idle-gap limit.</param>
     /// <param name="time">The clock.</param>
     /// <param name="control">What may go on air: it counts each entry and each probe of the broadcast.</param>
-    /// <param name="mute">The mute control of the room-speaker output.</param>
     /// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
     /// <param name="reservations">What the blocks hold; the end of a block frees what it held.</param>
     /// <param name="filler">The filler of the gaps.</param>
@@ -101,7 +100,6 @@ internal sealed class BlockPlayer
         IOptions<PlayoutSettings> playout,
         TimeProvider time,
         BroadcastControl control,
-        MuteControl mute,
         NewsroomStatus newsroom,
         Reservations reservations,
         GapFiller filler,
@@ -118,7 +116,6 @@ internal sealed class BlockPlayer
         this._playout = playout.Value;
         this._time = time;
         this._control = control;
-        this._mute = mute;
         this._newsroom = newsroom;
         this._reservations = reservations;
         this._filler = filler;
@@ -225,7 +222,7 @@ internal sealed class BlockPlayer
             this._logger.LogError(ex, "Playout of programme {ProgrammeId} failed.", blockId);
             if (!this._hasBegun)
             {
-                this._newsroom.Fail(PersonaId.Playout);
+                this._newsroom.For(blockId).Fail(PersonaId.Playout);
             }
         }
         finally
@@ -262,6 +259,13 @@ internal sealed class BlockPlayer
     /// </summary>
     private async Task<bool> AirAsync(Block block, DateTimeOffset startAt, CancellationToken stoppingToken)
     {
+        // While the block waits for its start, the two personas of the air keep what they did for the one before it.
+        bool waits = this._time.GetUtcNow() < startAt;
+        if (!waits)
+        {
+            this.ResetFor(block);
+        }
+
         BlockOrders orders = new(this, block.Id);
         await orders.StartAsync(stoppingToken).ConfigureAwait(false);
         if (orders.HasSignedOff && orders.IsKnown)
@@ -271,7 +275,7 @@ internal sealed class BlockPlayer
         }
 
         bool isRun = ProgrammeIds.IsDevelopment(block.Id);
-        if (this._time.GetUtcNow() < startAt)
+        if (waits)
         {
             this.Current = new PlayingBlock(block.Id, HasStarted: false);
             do
@@ -285,6 +289,7 @@ internal sealed class BlockPlayer
                 await this._control.WaitAsync(changed, startAt, stoppingToken).ConfigureAwait(false);
             }
             while (this._time.GetUtcNow() < startAt);
+            this.ResetFor(block);
         }
 
         if (this._lastBlock is not { } last || (last.Id != block.Id && last.End != block.PlannedStart))
@@ -293,11 +298,21 @@ internal sealed class BlockPlayer
         }
 
         this._lastBlock = block;
-        using PersonaWork work = this._newsroom.Begin(PersonaId.Playout);
+        using PersonaWork work = this._newsroom.For(block.Id).Begin(PersonaId.Playout);
         this._hasBegun = true;
         bool ended = await new BlockAir(this, block, isRun, orders, work).RunAsync(stoppingToken).ConfigureAwait(false);
         work.Done();
         return ended;
+    }
+
+    /// <summary>Begins the count of the block on air, unless the block goes on after a pause or a failure.</summary>
+    private void ResetFor(Block block)
+    {
+        if (this._countedBlockId != block.Id)
+        {
+            this._countedBlockId = block.Id;
+            this._newsroom.ResetForBlock();
+        }
     }
 
     /// <summary>Publishes what playout does with the sink: one value replaced at each change.</summary>
@@ -464,7 +479,7 @@ internal sealed class BlockPlayer
                 this.IsGivenUp = true;
                 if (await player._asRun.RecordProgrammeSkipAsync(blockId, player._time.GetUtcNow(), AsRunReason.RunningOrderUnreadable, CancellationToken.None).ConfigureAwait(false))
                 {
-                    player._newsroom.Fail(PersonaId.Playout);
+                    player._newsroom.For(blockId).Fail(PersonaId.Playout);
                 }
             }
 
@@ -827,6 +842,7 @@ internal sealed class BlockPlayer
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 player._logger.LogError(ex, "The filler failed.");
+                player._newsroom.For(block.Id).Fail(PersonaId.Continuity);
                 this._fillFailed = true;
                 return null;
             }
@@ -907,7 +923,6 @@ internal sealed class BlockPlayer
             try
             {
                 string silence = SilenceWav.Ensure(player._paths.Audio, player._director.LeadIn);
-                await player._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
                 player.Publish(PlayoutState.Probing);
                 passed = await player._player.PlayAsync(silence, player._director.LeadIn.TotalSeconds, ProbeVolume, TimeSpan.Zero, stoppingToken).ConfigureAwait(false);
             }
@@ -1001,7 +1016,9 @@ internal sealed class BlockPlayer
         private async Task<bool> PlayEntryAsync(RunningOrder order, RunningOrderEntry entry, CancellationToken stoppingToken)
         {
             string path = entry.Kind == EntryKind.Episode ? player._paths.EpisodeFile(entry.AudioKey) : player._paths.AudioFile(entry.AudioKey);
-            await player._mute.BeforeEntryAsync(stoppingToken).ConfigureAwait(false);
+
+            // An entry that a stop comes before has no record, so that the next start does not take it for a cut one.
+            stoppingToken.ThrowIfCancellationRequested();
             TimeSpan leadIn = this.LeadInDue() ? player._director.LeadIn : TimeSpan.Zero;
             DateTimeOffset startedAt = await player._asRun.RecordStartedAsync(order, entry, CancellationToken.None).ConfigureAwait(false);
             PlayoutCue cue = new(order, entry, startedAt, Ended: false);

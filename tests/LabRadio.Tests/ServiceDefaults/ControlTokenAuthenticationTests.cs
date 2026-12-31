@@ -15,6 +15,7 @@ public sealed class ControlTokenAuthenticationTests
 {
     private const string ProtectedPath = "/protected";
     private const string OpenPath = "/open";
+    private const string AnonymousPath = "/anonymous";
     private const string ValidToken = "unit-test-control-token-0123456789-abcdef";
 
     /// <summary>Missing or wrong token gives 401 before the endpoint runs.</summary>
@@ -107,6 +108,64 @@ public sealed class ControlTokenAuthenticationTests
         Assert.DoesNotContain(Wrong, log, StringComparison.Ordinal);
     }
 
+    /// <summary>A refused request writes one line, a warning, with the name of the credential and whether a token was there.</summary>
+    /// <param name="authorization">The header of the request, or null for none.</param>
+    /// <param name="line">The line.</param>
+    [Theory]
+    [InlineData(null, "Credential ControlToken missing; request refused.")]
+    [InlineData("Bearer ", "Credential ControlToken missing; request refused.")]
+    [InlineData("Basic dXNlcjpwYXNz", "Credential ControlToken missing; request refused.")]
+    [InlineData("Bearer unit-test-wrong-token-0123456789-abcdefgh", "Credential ControlToken present but not accepted; request refused.")]
+    public async Task Log_RefusedRequest_WritesOneRefusedLineAsync(string? authorization, string line)
+    {
+        // Arrange
+        using Harness harness = await Harness.StartAsync().ConfigureAwait(true);
+
+        // Act
+        (await harness.SendAsync(ProtectedPath, authorization)).Dispose();
+
+        // Assert
+        Assert.Equal([line], harness.Refusals);
+        Assert.Equal([line], harness.Warnings.Messages);
+    }
+
+    /// <summary>A server without a token says so in the one line of a refused request.</summary>
+    [Fact]
+    public async Task Log_ServerWithoutConfiguredToken_WritesOneRefusedLineAsync()
+    {
+        // Arrange
+        using Harness harness = await Harness.StartAsync(configuredToken: null).ConfigureAwait(true);
+
+        // Act
+        (await harness.SendAsync(ProtectedPath, "Bearer anything")).Dispose();
+
+        // Assert
+        Assert.Equal(["Credential ControlToken is not configured on the server; request refused."], harness.Refusals);
+    }
+
+    /// <summary>
+    /// The scheme is the default one, so it also sees requests that it does not decide on. An accepted one writes no line that says refused,
+    /// with a control token or without.
+    /// </summary>
+    /// <param name="configuredToken">The token of the server, or null for none.</param>
+    /// <param name="authorization">The header of the request, or null for none.</param>
+    [Theory]
+    [InlineData(ValidToken, null)]
+    [InlineData(ValidToken, "Bearer unit-test-wrong-token-0123456789-abcdefgh")]
+    [InlineData(null, null)]
+    public async Task Log_AcceptedWithoutTheControlToken_WritesNoRefusedLineAsync(string? configuredToken, string? authorization)
+    {
+        // Arrange
+        using Harness harness = await Harness.StartAsync(configuredToken).ConfigureAwait(true);
+
+        // Act
+        using HttpResponseMessage response = await harness.SendAsync(AnonymousPath, authorization);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Empty(harness.Refusals);
+    }
+
     /// <summary>The scheme brings no data protection, whose start-up would write a key file into the home folder of the account.</summary>
     [Fact]
     public async Task Services_ControlTokenOnly_HoldNoDataProtectionProviderAsync()
@@ -134,6 +193,10 @@ public sealed class ControlTokenAuthenticationTests
 
         public ListLoggerProvider Logs { get; }
 
+        public ListLoggerProvider Warnings { get; } = new(LogLevel.Warning);
+
+        public string[] Refusals => [.. this.Logs.Messages.Where(message => message.Contains("refused", StringComparison.Ordinal))];
+
         public IServiceProvider Services => this._app.Services;
 
         public int EndpointRuns => Volatile.Read(ref this._endpointRuns);
@@ -157,8 +220,10 @@ public sealed class ControlTokenAuthenticationTests
 
             WebApplication app = builder.Build();
             Harness harness = new(app, logs);
+            app.Services.GetRequiredService<ILoggerFactory>().AddProvider(harness.Warnings);
             app.MapGet(ProtectedPath, () => { Interlocked.Increment(ref harness._endpointRuns); return "ok"; }).RequireAuthorization();
             app.MapGet(OpenPath, () => { Interlocked.Increment(ref harness._endpointRuns); return "ok"; });
+            app.MapGet(AnonymousPath, () => "ok").AllowAnonymous();
             await app.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
             return harness;
         }

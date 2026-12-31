@@ -47,14 +47,17 @@ internal sealed class LastGoodBulletinExecutor(
             return message;
         }
 
-        using PersonaWork choice = newsroom.Begin(PersonaId.StoryChoice);
         using CancellationTokenSource budget = new(this._programme.LastGoodBudget, time);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         SegmentResult result;
         try
         {
-            result = await lastGood.ResolveAsync(message.Reason!.Value, time.GetUtcNow(), linked.Token).ConfigureAwait(false);
-            if (result.Status == SegmentStatus.Fallback && !await this.HoldAsync(result, context, linked.Token).ConfigureAwait(false))
+            PrepareProgramme window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("No programme window in workflow state.");
+            NewsroomReports reports = newsroom.For(window.ProgrammeId);
+            using PersonaWork choice = reports.Begin(PersonaId.StoryChoice);
+            result = await lastGood.ResolveAsync(message.Reason!.Value, time.GetUtcNow(), reports, linked.Token).ConfigureAwait(false);
+            if (result.Status == SegmentStatus.Fallback && !await this.HoldAsync(result, window, linked.Token).ConfigureAwait(false))
             {
                 logger.LogInformation("The last good bulletin does not air: one of its items has aired or is held by another block.");
                 result = message;
@@ -94,10 +97,8 @@ internal sealed class LastGoodBulletinExecutor(
     /// development run leaves out no aired item, here as in its choice of the stories.
     /// </summary>
     /// <returns>Whether the block holds them, so that the bulletin may air.</returns>
-    private async Task<bool> HoldAsync(SegmentResult bulletin, IWorkflowContext context, CancellationToken cancellationToken)
+    private async Task<bool> HoldAsync(SegmentResult bulletin, PrepareProgramme window, CancellationToken cancellationToken)
     {
-        PrepareProgramme window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("No programme window in workflow state.");
         string[] items = [.. bulletin.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds)];
         return await reservations.ChooseAsync(
             window.Block,

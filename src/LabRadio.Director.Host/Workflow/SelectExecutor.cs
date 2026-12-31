@@ -104,9 +104,10 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
         DateTimeOffset now = this._time.GetUtcNow();
         List<string> outcomes = [];
         SelectedItems selected = new([], null);
+        NewsroomReports newsroom = this._newsroom.For(message.ProgrammeId);
         foreach (FeedDefinition feed in this._newsFeeds)
         {
-            using PersonaWork checking = this._newsroom.Begin(PersonaId.StoryChoice);
+            using PersonaWork checking = newsroom.Begin(PersonaId.StoryChoice);
             string? skipReason = await this._choice.SkipReasonAsync(feed, development, cancellationToken).ConfigureAwait(false);
             checking.Done();
             if (skipReason is not null)
@@ -115,12 +116,12 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
                 continue;
             }
 
-            using PersonaWork filtering = this._newsroom.Begin(PersonaId.ItemFilter);
+            using PersonaWork filtering = newsroom.Begin(PersonaId.ItemFilter);
             (int stored, IReadOnlyList<FeedItem> kept) = await this._filter.ReadNewsAsync(feed, held, development, now, cancellationToken).ConfigureAwait(false);
             filtering.Add(kept.Count);
             filtering.Done();
 
-            using PersonaWork choosing = this._newsroom.Begin(PersonaId.StoryChoice);
+            using PersonaWork choosing = newsroom.Begin(PersonaId.StoryChoice);
             (selected, int usable) = this._choice.Choose(feed, kept, development);
             choosing.Add(selected.Items.Count);
             choosing.Done();
@@ -133,7 +134,7 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
 
         if (this._japaneseFeed is { } japanese && selected.FeedId == this._newsFeeds[0].Id)
         {
-            (selected, int stored, int usable) = await this.AddHeadlinesAsync(japanese, selected, held, development, now, cancellationToken).ConfigureAwait(false);
+            (selected, int stored, int usable) = await this.AddHeadlinesAsync(japanese, selected, held, development, now, newsroom, cancellationToken).ConfigureAwait(false);
             outcomes.Add(Outcome(japanese, stored, usable));
         }
 
@@ -147,21 +148,21 @@ internal sealed class SelectExecutor : Executor<PrepareProgramme, SelectedItems>
     }
 
     /// <summary>Adds the headlines of the Japanese feed. A failure adds none, so it never costs the English stories.</summary>
-    private async Task<(SelectedItems Selected, int Stored, int Usable)> AddHeadlinesAsync(FeedDefinition japanese, SelectedItems selected, IReadOnlySet<string> held, bool development, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<(SelectedItems Selected, int Stored, int Usable)> AddHeadlinesAsync(FeedDefinition japanese, SelectedItems selected, IReadOnlySet<string> held, bool development, DateTimeOffset now, NewsroomReports newsroom, CancellationToken cancellationToken)
     {
         try
         {
-            using PersonaWork reading = this._newsroom.Begin(PersonaId.JapaneseHeadlines);
+            using PersonaWork reading = newsroom.Begin(PersonaId.JapaneseHeadlines);
             (int stored, IReadOnlyList<FeedItem> headlines) = await this._headlines.ReadAsync(japanese.Id, cancellationToken).ConfigureAwait(false);
             reading.Add(headlines.Count);
             reading.Done();
 
-            using PersonaWork filtering = this._newsroom.Begin(PersonaId.ItemFilter);
+            using PersonaWork filtering = newsroom.Begin(PersonaId.ItemFilter);
             IReadOnlyList<FeedItem> kept = this._filter.KeepUsable(japanese, headlines, held, development, now);
             filtering.Add(kept.Count);
             filtering.Done();
 
-            using PersonaWork choosing = this._newsroom.Begin(PersonaId.StoryChoice);
+            using PersonaWork choosing = newsroom.Begin(PersonaId.StoryChoice);
             (SelectedItems filled, int usable) = await this._choice.FillUpAsync(selected, kept, development, now, cancellationToken).ConfigureAwait(false);
             choosing.Add(filled.FromJapanese.Count);
             choosing.Done();

@@ -42,7 +42,7 @@ public sealed class LastGoodBulletinTests : IDisposable
         LastGoodBulletin bulletin = await this.StoreAsync(s_now - TimeSpan.FromHours(hours));
 
         // Act
-        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestContext.Current.CancellationToken);
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentKind.News, result.Kind);
@@ -60,7 +60,7 @@ public sealed class LastGoodBulletinTests : IDisposable
         await this.StoreAsync(s_now - TimeSpan.FromHours(49));
 
         // Act
-        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.NoItems, s_now, TestContext.Current.CancellationToken);
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.NoItems, s_now, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NoItems, []), result with { Entries = [] });
@@ -88,7 +88,7 @@ public sealed class LastGoodBulletinTests : IDisposable
         }
 
         // Act
-        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.SpeechUnavailable, s_now, TestContext.Current.CancellationToken);
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.SpeechUnavailable, s_now, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Omitted, result.Status);
@@ -109,7 +109,7 @@ public sealed class LastGoodBulletinTests : IDisposable
         await this.Store().WriteAsync(bulletin, TestContext.Current.CancellationToken);
 
         // Act
-        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestContext.Current.CancellationToken);
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Omitted, result.Status);
@@ -132,7 +132,7 @@ public sealed class LastGoodBulletinTests : IDisposable
         byte[] before = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
 
         // Act
-        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestContext.Current.CancellationToken);
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.WriterUnavailable, []), result with { Entries = [] });
@@ -148,7 +148,7 @@ public sealed class LastGoodBulletinTests : IDisposable
         LastGoodBulletin bulletin = await this.StoreItemSecondsAsync(60);
 
         // Act
-        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestContext.Current.CancellationToken);
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Fallback, result.Status);
@@ -173,7 +173,7 @@ public sealed class LastGoodBulletinTests : IDisposable
         await File.WriteAllTextAsync(path, json, TestContext.Current.CancellationToken);
 
         // Act
-        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestContext.Current.CancellationToken);
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.WriterUnavailable, s_now, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new SegmentResult(SegmentKind.News, SegmentStatus.Omitted, SegmentReason.WriterUnavailable, []), result with { Entries = [] });
@@ -196,7 +196,7 @@ public sealed class LastGoodBulletinTests : IDisposable
         }
 
         // Act
-        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.AllItemsDropped, s_now, TestContext.Current.CancellationToken);
+        SegmentResult result = await this.Store().ResolveAsync(SegmentReason.AllItemsDropped, s_now, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(SegmentStatus.Omitted, result.Status);
@@ -471,6 +471,5 @@ public sealed class LastGoodBulletinTests : IDisposable
     private LastGoodBulletinStore Store() => new(
         new StateRootPaths(this._stateRoot),
         TestSettings.Director(TestSettings.Configuration(this._stateRoot, change: values => values[DirectorSettings.SegmentLimitKey] = "00:01:00")),
-        TestSettings.CreateNewsroomStatus(TimeProvider.System),
         NullLogger<LastGoodBulletinStore>.Instance);
 }

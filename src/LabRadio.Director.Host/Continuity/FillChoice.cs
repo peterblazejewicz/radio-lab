@@ -4,12 +4,14 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Personas;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Continuity;
@@ -80,6 +82,16 @@ internal sealed class FillChoice(
     Func<string, CancellationToken, Task<bool>> isIntact,
     Func<string, CancellationToken, Task<PhraseEntry?>> findRecording)
 {
+    /// <summary>Reports the pairs and the episodes of a piece that is taken, as work of the persona that supplies them.</summary>
+    /// <param name="piece">The entries of the piece.</param>
+    /// <param name="reports">The reports of the work for the block.</param>
+    public static void ReportSupply(IReadOnlyList<RunningOrderEntry> piece, NewsroomReports reports)
+    {
+        using PersonaWork recordings = reports.Begin(PersonaId.Recordings);
+        recordings.Add(piece.Count(e => e.Kind is EntryKind.PairJapanese or EntryKind.Episode));
+        recordings.Done();
+    }
+
     /// <summary>Chooses the next piece.</summary>
     /// <param name="gap">The time to fill.</param>
     /// <param name="material">What there is to choose from.</param>

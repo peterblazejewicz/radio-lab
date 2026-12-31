@@ -69,7 +69,7 @@ public sealed class DirectorStartTests : IAsyncLifetime
 
     /// <summary>
     /// The production registration starts the hosted services in this order: the start-up checks, then the clean-up of <c>*.tmp</c> and
-    /// <c>*.part</c> files, then every service that writes the state root, so no writer races the clean-up; the stock of episodes is last.
+    /// <c>*.part</c> files, then every service that writes the state root, so no writer races the clean-up; the layout of the day is last.
     /// </summary>
     [Fact]
     public async Task AddDirector_ProductionRegistration_StartsCleanUpBeforeEveryStateWriterAsync()
@@ -85,7 +85,7 @@ public sealed class DirectorStartTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(
-            [typeof(StartupChecks), typeof(TempFileCleanup), typeof(FeedSourceService), typeof(PlayoutService), typeof(PairPoolWarmUp), typeof(PreparationRunner), typeof(PreparationScheduler), typeof(StationPhrases), typeof(EpisodeStock), typeof(StateCleanup)],
+            [typeof(StartupChecks), typeof(TempFileCleanup), typeof(FeedSourceService), typeof(PlayoutService), typeof(PairPoolWarmUp), typeof(PreparationRunner), typeof(PreparationScheduler), typeof(StationPhrases), typeof(EpisodeStock), typeof(StateCleanup), typeof(DayLayout)],
             order);
     }
 }

@@ -189,7 +189,7 @@ internal sealed class FeedSourceService(
     {
         if (fetch?.Document is not null)
         {
-            newsroom.Fail(PersonaId.FeedIntake);
+            newsroom.NoBlock.Fail(PersonaId.FeedIntake);
         }
     }
 

@@ -416,6 +416,25 @@ public sealed class StateCleanupTests : IDisposable
             this._allLogs.Messages.Where(m => m.StartsWith("Old files", StringComparison.Ordinal)));
     }
 
+    /// <summary>The mute that the director of an earlier build kept goes; another file beside it stays.</summary>
+    [Fact]
+    public async Task CleanUpAsync_MuteFileOfAnEarlierBuild_IsRemovedAsync()
+    {
+        // Arrange
+        await PairPoolSeed.WriteAsync(this._stateRoot, [(9000001, 5)]);
+        string mute = this.Put("playout/mute.json", s_now, """{"on":true,"programme_id":"2026-12-15","changed_at":"2026-12-15T06:40:00+00:00"}""");
+        string other = this.Put("playout/other.json", s_now);
+        using StateCleanup cleanup = this.Create();
+
+        // Act
+        await cleanup.CleanUpAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.False(File.Exists(mute));
+        Assert.True(File.Exists(other));
+        Assert.Empty(this._logs.Messages);
+    }
+
     /// <summary>A block whose checkpoints cannot be removed is not said to be removed.</summary>
     [Fact]
     public async Task CleanUpAsync_CheckpointsCannotBeRemoved_DoesNotSayRemovedAsync()
@@ -823,7 +842,7 @@ public sealed class StateCleanupTests : IDisposable
         return new StateCleanup(
             this._paths,
             new AsRunIndex(this._paths, time, NullLogger<AsRunIndex>.Instance),
-            new LastGoodBulletinStore(this._paths, TestSettings.Director(configuration), TestSettings.CreateNewsroomStatus(time), NullLogger<LastGoodBulletinStore>.Instance),
+            new LastGoodBulletinStore(this._paths, TestSettings.Director(configuration), NullLogger<LastGoodBulletinStore>.Instance),
             new PhraseIndex(this._paths, speech, NullLogger<PhraseIndex>.Instance),
             TestSettings.FeedList(configuration, this._time),
             new PairPool(this._paths, NullLogger<PairPool>.Instance),

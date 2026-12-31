@@ -24,7 +24,7 @@ of its fill order included.
 |---|---|
 | `phase`, `cue`, `entry` | unchanged; `cue.programme_id` is the block id |
 | `paused` | new, true or absent: the broadcast is paused, also with an empty timetable, and nothing plays |
-| `next_start_local` | when idle: planned start of the next block; null when nothing is planned or `paused` |
+| `next_start_local` | when idle: planned start of the next block, or of the block of now while it is late and nothing of it has a record; null when nothing is planned or `paused` |
 | `muted`, `can_mute` | until Story 4; then gone |
 
 | Idle | Text |

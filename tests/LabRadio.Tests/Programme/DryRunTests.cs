@@ -799,7 +799,6 @@ public sealed class DryRunTests : IDisposable
     [InlineData(PlayoutSettings.IdleGapLimitKey)]
     [InlineData(LanPageSettings.TokenKey)]
     [InlineData(ReadOnlyTokenSettings.TokenKey)]
-    [InlineData(McpSettings.HistoryMaxPageSizeKey)]
     public async Task RunAsync_MissingSetting_NamesTheKeyAsync(string key)
     {
         // Arrange & Act

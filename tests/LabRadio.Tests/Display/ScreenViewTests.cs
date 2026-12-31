@@ -38,7 +38,15 @@ public sealed class ScreenViewTests
     private const string English = "Today the student went to the library.";
     private const string Credit = "Invented credit line; readings added";
     private const string Message = "That did not work";
-    private const string IdleState = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_local":"2026-12-16T07:00:00"}""";
+    private const string Muted = "Muted";
+    private const string FirstState = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":1,"started_at":"2026-12-15T07:00:00+00:00"},"entry":{"kind":"news_item","text":"First invented text.","japanese":null,"english":null,"credit":null},"next_start_local":null}""";
+    private const string SecondState = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":2,"started_at":"2026-12-15T07:01:00+00:00"},"entry":{"kind":"news_item","text":"Second invented text.","japanese":null,"english":null,"credit":null},"muted":true,"can_mute":true,"next_start_local":null}""";
+
+    /// <summary>The intervals of the two clients, and the time after which an answer counts as missing.</summary>
+    private static readonly TimeSpan s_directorInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan s_speakerInterval = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan s_requestTimeout = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan s_messageTime = TimeSpan.FromSeconds(5);
     private static readonly ReadingPart[] s_sentence =
         [new("今日", "きょう"), new("は"), new("大学生", "だいがくせい"), new("が「"), new("図書館", "としょかん"), new("」へ"), new("行", "い"), new("きました。")];
 
@@ -56,29 +64,34 @@ public sealed class ScreenViewTests
         { "news", ["The ferry adds a late run.", "Invented Source"] },
         { "phrase", ["Next, a sentence."] },
         { "idle", ["Lab Radio", "Next programme: 2026-12-16 07:00"] },
+        { "paused", ["Lab Radio", "The broadcast is paused"] },
+        { "nothing_planned", ["Lab Radio"] },
         { "lost", ["No connection to the radio"] },
         { "pair_with_mute", ["今日は大学生が「図書館」へ行きました。", Credit, "Mute"] },
-        { "idle_with_unmute", ["Lab Radio", "Next programme: 2026-12-16 07:00", "Unmute"] },
+        { "idle_with_unmute", ["Lab Radio", "Next programme: 2026-12-16 07:00", Muted, "Unmute"] },
+        { "lost_with_unmute", ["No connection to the radio", Muted, "Unmute"] },
     };
 
-    /// <summary>Each screen holds its texts whole, each one inside its own area, and no area leaves the screen or covers another.</summary>
+    /// <summary>
+    /// Each screen holds its texts whole, each one inside its own area, and no area leaves the screen or covers another: they stand one under
+    /// the other, only the mark of the mute stands at the left of the button.
+    /// </summary>
     /// <param name="screen">The screen.</param>
     /// <param name="texts">Its texts.</param>
     [Theory]
     [MemberData(nameof(Screens))]
     public async Task Show_EachScreen_DrawsItsTextsWholeAsync(string screen, string[] texts)
     {
-        // Arrange
-        Screen shown = ScreenOf(screen);
-
-        // Act
-        IReadOnlyList<DrawnText> drawn = await HeadlessScreen.RunAsync(Coarse, window => window.Show(shown));
+        // Arrange & Act
+        IReadOnlyList<DrawnText> drawn = await HeadlessScreen.RunAsync(Coarse, window => Show(window, screen));
 
         // Assert
         Assert.Equal(texts, drawn.Select(text => text.Text));
         Assert.All(drawn, text => text.AssertInside());
         Assert.All(drawn, text => Assert.True(new Rect(0, 0, 176, 125).Contains(text.Area), $"{text.Area}"));
-        Assert.All(drawn.Zip(drawn.Skip(1)), pair => Assert.True(pair.First.Area.Bottom <= pair.Second.Area.Top, $"{pair.First.Area} {pair.Second.Area}"));
+        Assert.All(drawn.Zip(drawn.Skip(1)), pair => Assert.True(
+            pair.First.Text == Muted ? pair.First.Area.Right <= pair.Second.Area.Left : pair.First.Area.Bottom <= pair.Second.Area.Top,
+            $"{pair.First.Area} {pair.Second.Area}"));
     }
 
     /// <summary>After another screen nothing of the one before is left, the button included.</summary>
@@ -86,16 +99,38 @@ public sealed class ScreenViewTests
     public async Task Show_ScreenAfterScreen_LeavesNothingOfTheFirstAsync()
     {
         // Arrange
-        string[] order = ["pair_with_english", "news", "phrase", "idle_with_unmute", "idle", "pair_with_mute", "pair", "lost", "empty"];
+        string[] order = ["pair_with_english", "news", "phrase", "idle_with_unmute", "idle", "pair_with_mute", "pair", "lost_with_unmute", "lost", "empty"];
 
         // Act
         List<(string[] Texts, bool HasButton)> drawn = await HeadlessScreen.RunAsync(
             Coarse,
-            window => order.Select(name => (window.Show(ScreenOf(name)).Select(text => text.Text).ToArray(), window.Button is not null)).ToList());
+            window => order.Select(name => (Show(window, name).Select(text => text.Text).ToArray(), window.Button is not null)).ToList());
 
         // Assert
         Assert.Equal(order.Select(name => Screens.Single(row => row.Data.Item1 == name).Data.Item2), drawn.Select(screen => screen.Texts));
-        Assert.Equal([false, false, false, true, false, true, false, false, false], drawn.Select(screen => screen.HasButton));
+        Assert.Equal([false, false, false, true, false, true, false, true, false, false], drawn.Select(screen => screen.HasButton));
+    }
+
+    /// <summary>
+    /// The button names the change from the reported mute state, and while the speaker is muted the mark stands beside it. The message of a
+    /// failed touch takes the place of the mark, and it shows without a button too. The entry stays as it is all the time.
+    /// </summary>
+    [Fact]
+    public async Task ShowButton_StateAfterState_ShowsButtonMarkAndMessageAsync()
+    {
+        // Arrange
+        (bool? Muted, bool FailedTouch)[] states = [(false, false), (false, true), (false, false), (true, false), (true, true), (true, false), (null, true), (null, false)];
+
+        // Act
+        (IReadOnlyList<DrawnText> entry, List<(IReadOnlyList<DrawnText> Texts, bool HasButton)> drawn) = await HeadlessScreen.RunAsync(
+            Coarse,
+            window => (window.Show(ScreenOf("pair")), states.Select(state => (window.ShowButton(state.Muted, state.FailedTouch), window.Button is not null)).ToList()));
+
+        // Assert
+        string[][] expected = [["Mute"], [Message, "Mute"], ["Mute"], [Muted, "Unmute"], [Message, "Unmute"], [Muted, "Unmute"], [Message], []];
+        Assert.Equal(expected, drawn.Select(state => state.Texts.Skip(entry.Count).Select(text => text.Text)));
+        Assert.Equal([true, true, true, true, true, true, false, false], drawn.Select(state => state.HasButton));
+        Assert.All(drawn, state => Assert.Equal(entry.Select(text => (text.Text, text.Area)), state.Texts.Take(entry.Count).Select(text => (text.Text, text.Area))));
     }
 
     /// <summary>Each reading stands above its own part, with the same middle, also when it is the wider one, and a part without a reading has none.</summary>
@@ -194,10 +229,10 @@ public sealed class ScreenViewTests
     public async Task Show_AnyScreen_KeepsOtherTextAtItsLeastSizeAsync(double scale)
     {
         // Arrange
-        Screen[] screens = [.. Screens.Select(row => ScreenOf(row.Data.Item1)), LongPair()];
+        string[] screens = [.. Screens.Select(row => row.Data.Item1)];
 
         // Act
-        List<double> sizes = await HeadlessScreen.RunAsync(scale, window => screens.SelectMany(window.Show).SelectMany(text => text.FontSizes(readings: false)).ToList());
+        List<double> sizes = await HeadlessScreen.RunAsync(scale, window => screens.SelectMany(name => Show(window, name)).Concat(window.Show(LongPair())).SelectMany(text => text.FontSizes(readings: false)).ToList());
 
         // Assert
         Assert.NotEmpty(sizes);
@@ -283,20 +318,22 @@ public sealed class ScreenViewTests
         });
     }
 
-    /// <summary>An equal screen, although it has a list of its own, draws no frame; another one does.</summary>
+    /// <summary>An equal screen, although it has a list of its own, and an equal state of the button draw no frame; another one does.</summary>
     [Fact]
     public async Task Show_EqualScreen_DrawsNoFrameAsync()
     {
         // Arrange
-        Screen first = Entry(Pair([.. s_sentence])) with { Muted = false, Message = Message };
-        Screen equal = Entry(Pair([.. s_sentence])) with { Muted = false, Message = Message };
+        Screen first = Entry(Pair([.. s_sentence]));
+        Screen equal = Entry(Pair([.. s_sentence]));
 
         // Act
         (int before, int afterEqual, int afterOther) = await HeadlessScreen.RunAsync(Coarse, window =>
         {
             window.Show(first);
+            window.ShowButton(muted: true, failedTouch: true);
             int shown = window.Frames;
             window.Show(equal);
+            window.ShowButton(muted: true, failedTouch: true);
             int again = window.Frames;
             window.Show(ScreenOf("news"));
             return (shown, again, window.Frames);
@@ -331,9 +368,11 @@ public sealed class ScreenViewTests
                 window.Draw();
                 window.OnFrame = null;
                 time.Advance(TimeSpan.FromSeconds(5));
-                foreach (Screen screen in new[] { ScreenOf("pair_with_english"), ScreenOf("pair_with_mute") with { Muted = true, Message = Message }, ScreenOf("lost"), ScreenOf("pair"), next, nextDay })
+                foreach (Screen screen in new[] { ScreenOf("pair_with_english"), ScreenOf("lost"), ScreenOf("pair"), next, nextDay })
                 {
                     window.Show(screen);
+                    window.ShowButton(muted: true, failedTouch: true);
+                    window.ShowButton(muted: false);
                 }
 
                 return lines;
@@ -360,12 +399,12 @@ public sealed class ScreenViewTests
     public async Task Show_Button_HasItsLeastSizeAsync(double scale)
     {
         // Arrange
-        Screen[] screens = [ScreenOf("pair_with_mute"), ScreenOf("idle_with_unmute")];
+        string[] screens = ["pair_with_mute", "idle_with_unmute"];
 
         // Act
         (Rect Button, DrawnText Label)[] drawn = await HeadlessScreen.RunAsync(scale, window => screens.Select(screen =>
         {
-            DrawnText label = window.Show(screen)[^1];
+            DrawnText label = Show(window, screen)[^1];
             return (window.Button!.Value, label);
         }).ToArray());
 
@@ -380,25 +419,26 @@ public sealed class ScreenViewTests
         Assert.Equal(drawn[0].Button, drawn[1].Button);
     }
 
-    /// <summary>The message and the button share the bottom row, the message at the left, and leave every other text where it is without them.</summary>
+    /// <summary>The message, or the mark of the mute, and the button share the bottom row, the button at the right, and leave every other text where it is without them.</summary>
     /// <param name="screen">The screen without them.</param>
+    /// <param name="muted">The mute state.</param>
+    /// <param name="failedTouch">Whether the message shows.</param>
+    /// <param name="left">The text at the left.</param>
     [Theory]
-    [InlineData("pair_with_english")]
-    [InlineData("idle")]
-    public async Task Show_ButtonAndMessage_StandInTheBottomRowAsync(string screen)
+    [InlineData("pair_with_english", false, true, Message)]
+    [InlineData("idle", true, true, Message)]
+    [InlineData("pair_with_english", true, false, Muted)]
+    [InlineData("lost", true, false, Muted)]
+    public async Task ShowButton_TextAndButton_StandInTheBottomRowAsync(string screen, bool muted, bool failedTouch, string left)
     {
-        // Arrange
-        Screen without = ScreenOf(screen);
-        Screen with = without with { Muted = false, Message = Message };
-
-        // Act
+        // Arrange & Act
         (IReadOnlyList<DrawnText> before, IReadOnlyList<DrawnText> after, Rect button) = await HeadlessScreen.RunAsync(
             Coarse,
-            window => (window.Show(without), window.Show(with), window.Button!.Value));
+            window => (window.Show(ScreenOf(screen)), window.ShowButton(muted, failedTouch), window.Button!.Value));
 
         // Assert
         Assert.Equal(before.Select(text => (text.Text, text.Area)), after.SkipLast(2).Select(text => (text.Text, text.Area)));
-        DrawnText message = Assert.Single(after, text => text.Text == Message);
+        DrawnText message = Assert.Single(after, text => text.Text == left);
         message.AssertInside();
         Assert.All(message.FontSizes(readings: false), size => Assert.InRange(size, LeastTextSize - Tolerance, double.MaxValue));
         Assert.Equal(4, message.Area.Left);
@@ -409,20 +449,23 @@ public sealed class ScreenViewTests
         Assert.Equal(new Point(176 - 4, 125 - 4), button.BottomRight);
     }
 
-    /// <summary>The text of the button, its edge and the message have the least contrast with what is behind them, in the pixels of the screen.</summary>
+    /// <summary>The text of the button, its edge and the text at its left have the least contrast with what is behind them, in the pixels of the screen.</summary>
     /// <param name="scale">The scale.</param>
+    /// <param name="muted">The mute state.</param>
+    /// <param name="failedTouch">Whether the message shows.</param>
+    /// <param name="parts">The words and the edges.</param>
     [Theory]
-    [InlineData(Coarse)]
-    [InlineData(Fine)]
-    public async Task Show_ButtonAndMessage_HaveTheLeastContrastAsync(double scale)
+    [InlineData(Coarse, false, true, new[] { "That ", "did ", "not ", "work", "Mute", "left edge", "top edge" })]
+    [InlineData(Fine, false, true, new[] { "That ", "did ", "not ", "work", "Mute", "left edge", "top edge" })]
+    [InlineData(Coarse, true, false, new[] { "Muted", "Unmute", "left edge", "top edge" })]
+    [InlineData(Fine, true, false, new[] { "Muted", "Unmute", "left edge", "top edge" })]
+    public async Task ShowButton_TextAndButton_HaveTheLeastContrastAsync(double scale, bool muted, bool failedTouch, string[] parts)
     {
-        // Arrange
-        Screen screen = ScreenOf("idle") with { Muted = false, Message = Message };
-
-        // Act
+        // Arrange & Act
         (string Part, double Contrast)[] contrasts = await HeadlessScreen.RunAsync(scale, window =>
         {
-            DrawnText[] texts = [.. window.Show(screen).TakeLast(2)];
+            window.Show(ScreenOf("idle"));
+            DrawnText[] texts = [.. window.ShowButton(muted, failedTouch).TakeLast(2)];
             Picture picture = window.Draw();
             Rect button = window.Button!.Value;
             return texts.SelectMany(text => text.Placed.Select(piece => (piece.Text, picture.ContrastIn(piece.Bounds.Translate(text.Area.Position)))))
@@ -432,7 +475,7 @@ public sealed class ScreenViewTests
         });
 
         // Assert
-        Assert.Equal(["That ", "did ", "not ", "work", "Mute", "left edge", "top edge"], contrasts.Select(part => part.Part));
+        Assert.Equal(parts, contrasts.Select(part => part.Part));
         Assert.All(contrasts, part => Assert.InRange(part.Contrast, LeastContrast, 21));
     }
 
@@ -467,10 +510,10 @@ public sealed class ScreenViewTests
         int whilePressed = await HeadlessScreen.RunAsync(Coarse, window =>
         {
             ((ScreenView)window.Content).Touched += touches.Add;
-            window.Show(ScreenOf("pair_with_mute"));
+            window.ShowButton(muted: false);
             Rect button = window.Button!.Value;
             Point Place(double x, double y) => button.Center + new Point(x * button.Width / 2, y * button.Height / 2);
-            window.Show(ScreenOf("pair") with { Muted = muted });
+            window.ShowButton(muted);
             using IHeadlessTouchPointer finger = window.Press(Place(fromX, fromY));
             int count = touches.Count;
             window.Lift(finger, Place(toX, toY));
@@ -493,10 +536,10 @@ public sealed class ScreenViewTests
         await HeadlessScreen.RunAsync(Coarse, window =>
         {
             ((ScreenView)window.Content).Touched += touches.Add;
-            window.Show(ScreenOf("pair_with_mute"));
+            window.ShowButton(muted: false);
             Point middle = window.Button!.Value.Center;
             IHeadlessTouchPointer finger = window.Press(middle);
-            window.Show(ScreenOf("pair_with_mute") with { Muted = true });
+            window.ShowButton(muted: true);
             window.Lift(finger, middle);
             return 0;
         });
@@ -516,7 +559,7 @@ public sealed class ScreenViewTests
         await HeadlessScreen.RunAsync(Coarse, window =>
         {
             ((ScreenView)window.Content).Touched += touches.Add;
-            window.Show(ScreenOf("pair_with_mute"));
+            window.ShowButton(muted: false);
             window.Press(new Point(20, 20));
             Point middle = window.Button!.Value.Center;
             window.Lift(window.Press(middle), middle);
@@ -541,7 +584,7 @@ public sealed class ScreenViewTests
         int afterCancel = await HeadlessScreen.RunAsync(Coarse, window =>
         {
             ((ScreenView)window.Content).Touched += touches.Add;
-            window.Show(ScreenOf("pair_with_mute"));
+            window.ShowButton(muted: false);
             Point middle = window.Button!.Value.Center;
             window.Press(middle).Dispose();
             int count = touches.Count;
@@ -560,56 +603,138 @@ public sealed class ScreenViewTests
         Assert.Equal([true], touches);
     }
 
-    /// <summary>In the program each touch goes to the director, and the button then names the other change.</summary>
+    /// <summary>In the program each touch goes to the audio output agent and none to the director, and the button then names the other change.</summary>
     [Fact]
-    public async Task Connect_TouchesOfTheButton_GoToTheDirectorAsync()
+    public async Task Connect_TouchesOfTheButton_GoToTheAudioOutputAgentAsync()
     {
         // Arrange
-        using DirectorClientRig rig = new() { Answer = DirectorClientRig.Reply(IdleState), TouchAnswer = DirectorClientRig.Reply("""{"outcome":"muted","muted":true}""") };
+        using DirectorClientRig director = new() { Answer = DirectorClientRig.Reply(FirstState) };
+        using SpeakerClientRig speaker = new();
+        await speaker.StartAgentAsync();
 
         // Act
-        string[] labels = await HeadlessScreen.RunAsync(Coarse, window =>
+        string[][] texts = await HeadlessScreen.RunAsync(Coarse, async window =>
         {
-            DisplayProgram.Connect((ScreenView)window.Content, rig.Client, _ => { });
-            window.Draw();
-            string before = window.Texts[^1].Text;
-            Point middle = window.Button!.Value.Center;
-            window.Lift(window.Press(middle), middle);
-            string between = window.Texts[^1].Text;
-            rig.TouchAnswer = DirectorClientRig.Reply("""{"outcome":"unmuted","muted":false}""");
-            window.Lift(window.Press(middle), middle);
-            return new[] { before, between, window.Texts[^1].Text };
+            List<string[]> drawn = [await ConnectAsync(window, director, speaker).ConfigureAwait(true)];
+            for (int touches = 0; touches < 2; touches++)
+            {
+                window.TouchButton();
+                await speaker.Time.WaitForTimerAsync(s_speakerInterval).ConfigureAwait(true);
+                drawn.Add(TextsOf(window));
+            }
+
+            return drawn.ToArray();
         });
 
         // Assert
-        Assert.Equal(["Mute", "Unmute", "Mute"], labels);
-        Assert.Equal(["/control/display/mute", "/control/display/unmute"], rig.Touches);
+        Assert.Equal([["First invented text.", "Mute"], ["First invented text.", Muted, "Unmute"], ["First invented text.", "Mute"]], texts);
+        Assert.Equal(["mute", "unmute"], speaker.Calls.Select(call => call.Name).Where(name => name.EndsWith("mute", StringComparison.Ordinal)));
+        Assert.All(director.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
     }
 
-    /// <summary>An unexpected error of a touch leaves the loop of the application, which ends the program.</summary>
+    /// <summary>In the program an error of a touch, whatever it is, shows the message in the place of the mark, and the display goes on.</summary>
     [Fact]
-    public async Task Connect_TouchFailsUnexpectedly_LeavesTheLoopAsync()
+    public async Task Connect_TouchFails_ShowsTheMessageAsync()
     {
         // Arrange
-        using DirectorClientRig rig = new()
+        using DirectorClientRig director = new() { Answer = DirectorClientRig.Reply(FirstState) };
+        using SpeakerClientRig speaker = new() { Script = call => call.Name == "unmute" ? _ => throw new InvalidOperationException("Invented error.") : null };
+        speaker.Sink.Muted = true;
+        await speaker.StartAgentAsync();
+
+        // Act
+        (string[] before, string[] after) = await HeadlessScreen.RunAsync(Coarse, async window =>
         {
-            Answer = DirectorClientRig.Reply(IdleState),
-            TouchAnswer = _ => Task.FromException<HttpResponseMessage>(new InvalidOperationException("Invented error.")),
-        };
+            string[] muted = await ConnectAsync(window, director, speaker).ConfigureAwait(true);
+            window.TouchButton();
+            await speaker.Time.WaitForTimerAsync(s_messageTime).ConfigureAwait(true);
+            return (muted, TextsOf(window));
+        });
+
+        // Assert
+        Assert.Equal(["First invented text.", Muted, "Unmute"], before);
+        Assert.Equal(["First invented text.", Message, "Unmute"], after);
+    }
+
+    /// <summary>The audio output agent is lost: the button goes, the entry on air stays, and the next entry shows as before.</summary>
+    [Fact]
+    public async Task Connect_AudioOutputAgentLost_KeepsTheEntryOnAirAsync()
+    {
+        // Arrange
+        using DirectorClientRig director = new() { Answer = DirectorClientRig.Reply(FirstState) };
+        using SpeakerClientRig speaker = new();
+        await speaker.StartAgentAsync();
+
+        // Act
+        string[][] texts = await HeadlessScreen.RunAsync(Coarse, async window =>
+        {
+            string[] connected = await ConnectAsync(window, director, speaker).ConfigureAwait(true);
+            speaker.StopAgent();
+            speaker.Time.Advance(s_speakerInterval);
+            await speaker.Time.WaitForTimerAsync(s_speakerInterval).ConfigureAwait(true);
+            string[] lost = TextsOf(window);
+            director.Answer = DirectorClientRig.Reply(SecondState);
+            director.Time.Advance(s_directorInterval);
+            await director.Time.WaitForTimerAsync(s_directorInterval).ConfigureAwait(true);
+            return new[] { connected, lost, TextsOf(window) };
+        });
+
+        // Assert
+        Assert.Equal([["First invented text.", "Mute"], ["First invented text."], ["Second invented text."]], texts);
+    }
+
+    /// <summary>The director is lost: the entry goes, the button stays, and a touch of it works as before.</summary>
+    [Fact]
+    public async Task Connect_DirectorLost_KeepsTheButtonAsync()
+    {
+        // Arrange
+        using DirectorClientRig director = new() { Answer = DirectorClientRig.Reply(FirstState) };
+        using SpeakerClientRig speaker = new();
+        await speaker.StartAgentAsync();
+
+        // Act
+        string[][] texts = await HeadlessScreen.RunAsync(Coarse, async window =>
+        {
+            string[] connected = await ConnectAsync(window, director, speaker).ConfigureAwait(true);
+
+            // The limit of the first request, which had its answer; the next such timer is that of the request without one.
+            await director.Time.WaitForTimerAsync(s_requestTimeout).ConfigureAwait(true);
+            director.Answer = DirectorClientRig.HangAsync;
+            director.Time.Advance(s_directorInterval);
+            await director.Time.WaitForTimerAsync(s_requestTimeout).ConfigureAwait(true);
+            director.Time.Advance(s_requestTimeout);
+
+            // The next request leaves at once after one that took so long.
+            await director.Time.WaitForTimerAsync(s_requestTimeout).ConfigureAwait(true);
+            string[] lost = TextsOf(window);
+            window.TouchButton();
+            await speaker.Time.WaitForTimerAsync(s_speakerInterval).ConfigureAwait(true);
+            return new[] { connected, lost, TextsOf(window) };
+        });
+
+        // Assert
+        Assert.Equal([["First invented text.", "Mute"], ["No connection to the radio", "Mute"], ["No connection to the radio", Muted, "Unmute"]], texts);
+    }
+
+    /// <summary>An unexpected error of the client of the director leaves the loop of the application, which ends the program.</summary>
+    [Fact]
+    public async Task Connect_DirectorClientFailsUnexpectedly_LeavesTheLoopAsync()
+    {
+        // Arrange
+        using DirectorClientRig director = new() { Answer = _ => Task.FromException<HttpResponseMessage>(new InvalidOperationException("Invented error.")) };
+        using SpeakerClientRig speaker = new();
 
         // Act
         InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => HeadlessScreen.RunAsync(Coarse, window =>
         {
-            DisplayProgram.Connect((ScreenView)window.Content, rig.Client, _ => { });
+            DisplayProgram.Connect((ScreenView)window.Content, director.Client, speaker.Client, _ => { });
             window.Draw();
-            Point middle = window.Button!.Value.Center;
-            window.Lift(window.Press(middle), middle);
             return true;
         }));
 
         // Assert
         Assert.Equal("Invented error.", error.Message);
-        Assert.Single(rig.Touches);
+        Assert.Single(director.Requests);
     }
 
     /// <summary>A machine whose fonts have no Japanese ends the start-up with 78 and one line, without a view.</summary>
@@ -676,11 +801,37 @@ public sealed class ScreenViewTests
         "news" => Entry(new DisplayEntry(EntryKind.NewsItem, "The ferry adds a late run.", Japanese: null, English: null, "Invented Source")),
         "phrase" => Entry(new DisplayEntry(EntryKind.Link, "Next, a sentence.", Japanese: null, English: null, Credit: null)),
         "idle" => Screen.Empty with { Heading = "Lab Radio", Line = "Next programme: 2026-12-16 07:00" },
+        "paused" => Screen.Empty with { Heading = "Lab Radio", Line = "The broadcast is paused" },
+        "nothing_planned" => Screen.Empty with { Heading = "Lab Radio" },
         "lost" => Screen.Empty with { Line = "No connection to the radio" },
-        "pair_with_mute" => ScreenOf("pair") with { Muted = false },
-        "idle_with_unmute" => ScreenOf("idle") with { Muted = true },
+        "pair_with_mute" => ScreenOf("pair"),
+        "idle_with_unmute" => ScreenOf("idle"),
+        "lost_with_unmute" => ScreenOf("lost"),
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
+
+    /// <summary>Shows a screen with the button that its name tells, or without one.</summary>
+    private static IReadOnlyList<DrawnText> Show(DisplayWindow window, string name)
+    {
+        window.ShowButton(name.EndsWith("_with_mute", StringComparison.Ordinal) ? false : name.EndsWith("_with_unmute", StringComparison.Ordinal) ? true : null);
+        return window.Show(ScreenOf(name));
+    }
+
+    /// <summary>Starts the clients as the program does and waits for the first answer to each; gives the texts on the screen.</summary>
+    private static async Task<string[]> ConnectAsync(DisplayWindow window, DirectorClientRig director, SpeakerClientRig speaker)
+    {
+        DisplayProgram.Connect((ScreenView)window.Content, director.Client, speaker.Client, _ => { });
+        await director.Time.WaitForTimerAsync(s_directorInterval).ConfigureAwait(true);
+        await speaker.Time.WaitForTimerAsync(s_speakerInterval).ConfigureAwait(true);
+        return TextsOf(window);
+    }
+
+    /// <summary>Draws what the clients gave to the view and reads the texts.</summary>
+    private static string[] TextsOf(DisplayWindow window)
+    {
+        window.Draw();
+        return [.. window.Texts.Select(text => text.Text)];
+    }
 
     private static Screen Entry(DisplayEntry entry) => Screen.Empty with { Cue = new CueEvent("2026-12-15", 8, s_start), Entry = entry };
 

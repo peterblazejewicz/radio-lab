@@ -262,7 +262,10 @@ public sealed class NewsroomPageTests
         Assert.Equal(ids.Distinct(), ids);
     }
 
-    /// <summary>The notes of the page explain both marks, the three kinds and the short name of every source that a card cites.</summary>
+    /// <summary>
+    /// The notes of the page explain both marks, the three kinds and the short name of every source that a card cites, and what the count and the
+    /// block of a persona are.
+    /// </summary>
     [Fact]
     public async Task Page_Notes_ExplainEveryMarkKindAndSourceAsync()
     {
@@ -281,6 +284,11 @@ public sealed class NewsroomPageTests
         Assert.StartsWith("Singleton, London Calling the World (1943)", explained["S"], StringComparison.Ordinal);
         Assert.StartsWith("BBC Year Book 1945", explained["YB45"], StringComparison.Ordinal);
         Assert.StartsWith("BBC Handbook 1942", explained["HB42"], StringComparison.Ordinal);
+        Assert.Equal("The planned start of the block that the persona works for, or last worked for. Work for no block shows none.", explained["Block"]);
+        Assert.StartsWith(
+            "What the persona has passed on since the last preparation began. The two personas of the broadcast count from the start of the block on air, and the one that lays out the day from the start of the broadcast day.",
+            explained["Count"],
+            StringComparison.Ordinal);
         Assert.EndsWith("The persona that reads the feeds keeps its count until it reads them again.", explained["Count"], StringComparison.Ordinal);
         Assert.Contains(page.Descendants("a"), a => a.Attribute("href")!.Value == "#notes");
     }

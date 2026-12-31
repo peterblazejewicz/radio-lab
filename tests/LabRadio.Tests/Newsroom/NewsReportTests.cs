@@ -306,6 +306,7 @@ public sealed class NewsReportTests
         // Assert
         NewsroomChanges changes = rig.Host.Newsroom;
         Assert.Equal(writing, changes.Way(PersonaId.NewsWriting));
+        changes.AssertBlock("2026-12-15");
         changes.AssertOthersWaited(PersonaId.NewsWriting);
     }
 
@@ -546,6 +547,7 @@ public sealed class NewsReportTests
         Assert.Equal(items, NewsItems(result));
         Assert.Equal(choice, changes.Way(PersonaId.StoryChoice));
         Assert.Equal(choice == FailedWithNothing ? [PersonaId.StoryChoice] : [], changes.Failed);
+        changes.AssertBlock("2026-12-15");
         changes.AssertNoFetchedText();
     }
 

@@ -291,7 +291,7 @@ public sealed class DevelopmentTriggerTests
         Assert.False(File.Exists(Path.Combine(rig.Host.StateRoot, "news", "last-good-bulletin.json")));
     }
 
-    /// <summary>A non-loopback and a missing remote address each give 403 with no body.</summary>
+    /// <summary>A non-loopback and a missing remote address each give 403 with no body, and one warning.</summary>
     /// <param name="address">The remote address, or null for none.</param>
     [Theory]
     [InlineData("192.0.2.10")]
@@ -300,7 +300,8 @@ public sealed class DevelopmentTriggerTests
     public async Task PostPrepare_RemoteAddressNotLoopback_Gives403Async(string? address)
     {
         // Arrange
-        using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now);
+        using ListLoggerProvider warnings = new(LogLevel.Warning);
+        using ProgrammeRig rig = await StartAsync(ProgrammeRig.Now, configure: b => b.Logging.AddProvider(warnings));
         rig.Host.RemoteAddress = address is null ? null : IPAddress.Parse(address);
 
         // Act
@@ -310,6 +311,7 @@ public sealed class DevelopmentTriggerTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Empty(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Empty(rig.Model.Requests);
+        Assert.Equal("Route /control/prepare: not from this machine; request refused.", Assert.Single(warnings.Messages, m => m.Contains("refused", StringComparison.Ordinal)));
     }
 
     /// <summary>A missing or wrong control token gives 401.</summary>

@@ -65,6 +65,16 @@ internal static class DevelopmentTrigger
     public static bool IsFromLoopback(HttpContext context) =>
         context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote);
 
+    /// <summary>Refuses a request that does not come from this machine, with one log line that names the route and not the address.</summary>
+    /// <param name="route">The route.</param>
+    /// <param name="logger">The logger of the route.</param>
+    /// <returns>The reply 403.</returns>
+    public static IResult RefuseRemote(string route, ILogger logger)
+    {
+        logger.LogWarning("Route {Route}: not from this machine; request refused.", route);
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    }
+
     private static async Task<IResult> HandleAsync(
         HttpContext context,
         PreparationRunner runner,
@@ -73,12 +83,12 @@ internal static class DevelopmentTrigger
         TimeProvider time,
         ILoggerFactory loggers)
     {
+        ILogger logger = loggers.CreateLogger(typeof(DevelopmentTrigger));
         if (!IsFromLoopback(context))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return RefuseRemote(Route, logger);
         }
 
-        ILogger logger = loggers.CreateLogger(typeof(DevelopmentTrigger));
         IQueryCollection query = context.Request.Query;
         if (!TryRead(query[BlocksParameter], 1, MaxBlocks, unnamed: 1, out int blocks)
             || !TryRead(query[MinutesParameter], MinMinutes, MaxMinutes, unnamed: MaxMinutes, out int minutes)

@@ -1122,9 +1122,6 @@ public sealed class KillAndResumeTests
             time.Advance(leadIn + TimeSpan.FromSeconds(seconds));
             return true;
         }
-
-        /// <inheritdoc/>
-        public Task<bool> SetSinkMuteAsync(bool muted, CancellationToken cancellationToken) => Task.FromResult(true);
     }
 
     /// <summary>

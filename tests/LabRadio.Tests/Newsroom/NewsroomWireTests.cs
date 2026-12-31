@@ -23,28 +23,28 @@ public sealed class NewsroomWireTests
 
     private const string AllWaiting = """
         {"type":"STATE_SNAPSHOT","snapshot":{"personas":[
-          {"id":"feed_intake","name":"Tape machines and messengers","state":"waiting","started_at":null,"count":0},
-          {"id":"item_filter","name":"Copytaster","state":"waiting","started_at":null,"count":0},
-          {"id":"news_writing","name":"Sub-Editor","state":"waiting","started_at":null,"count":0},
-          {"id":"bulletin","name":"Chief Sub-Editor","state":"waiting","started_at":null,"count":0},
-          {"id":"story_choice","name":"Duty Editor","state":"waiting","started_at":null,"count":0},
-          {"id":"continuity","name":"Programme announcer","state":"waiting","started_at":null,"count":0},
-          {"id":"pronunciation","name":"Pronunciation Unit","state":"waiting","started_at":null,"count":0},
-          {"id":"recordings","name":"Recorded Programmes and Gramophone Library","state":"waiting","started_at":null,"count":0},
-          {"id":"voice","name":"Newsreader","state":"waiting","started_at":null,"count":0},
-          {"id":"playout","name":"Programme Engineer","state":"waiting","started_at":null,"count":0},
-          {"id":"as_run_record","name":"Programme as Broadcast record","state":"waiting","started_at":null,"count":0},
-          {"id":"japanese_headlines","name":"Monitor","state":"waiting","started_at":null,"count":0},
-          {"id":"translation","name":"Translator","state":"waiting","started_at":null,"count":0},
-          {"id":"translation_check","name":"Language Supervisor","state":"waiting","started_at":null,"count":0},
-          {"id":"podcast_choice","name":"News Talks Editor","state":"waiting","started_at":null,"count":0},
-          {"id":"timetable","name":"Programme Planner","state":"waiting","started_at":null,"count":0}
+          {"id":"feed_intake","name":"Tape machines and messengers","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"item_filter","name":"Copytaster","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"news_writing","name":"Sub-Editor","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"bulletin","name":"Chief Sub-Editor","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"story_choice","name":"Duty Editor","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"continuity","name":"Programme announcer","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"pronunciation","name":"Pronunciation Unit","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"recordings","name":"Recorded Programmes and Gramophone Library","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"voice","name":"Newsreader","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"playout","name":"Programme Engineer","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"as_run_record","name":"Programme as Broadcast record","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"japanese_headlines","name":"Monitor","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"translation","name":"Translator","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"translation_check","name":"Language Supervisor","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"podcast_choice","name":"News Talks Editor","state":"waiting","started_at":null,"count":0,"block":""},
+          {"id":"timetable","name":"Programme Planner","state":"waiting","started_at":null,"count":0,"block":""}
         ]}}
         """;
 
     /// <summary>
     /// The first two events are the start of the run and the full states, and no other event is between them: the personas in the order of
-    /// their numbers, each with its five fields.
+    /// their numbers, each with its six fields.
     /// </summary>
     [Fact]
     public async Task Stream_ClientIsSignedIn_StartsTheRunAndGivesTheStatesOfAllPersonasAsync()
@@ -65,7 +65,7 @@ public sealed class NewsroomWireTests
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(AllWaiting), second), second.ToJsonString());
     }
 
-    /// <summary>After a change the full states come again, each persona with its five fields; only what has changed differs from the first ones.</summary>
+    /// <summary>After a change the full states come again, each persona with its six fields; only what has changed differs from the first ones.</summary>
     [Fact]
     public async Task Stream_PersonaChanges_GivesTheStatesOfAllPersonasAgainAsync()
     {
@@ -76,15 +76,15 @@ public sealed class NewsroomWireTests
         await stream.NextAsync();
 
         // Act
-        using PersonaWork work = host.Services.GetRequiredService<NewsroomStatus>().Begin(PersonaId.FeedIntake);
+        using PersonaWork work = host.Services.GetRequiredService<NewsroomStatus>().NoBlock.Begin(PersonaId.FeedIntake);
         JsonNode begun = await stream.NextAsync();
         work.Add(42);
         JsonNode counted = await stream.NextAsync();
 
         // Assert
-        const string Waits = """{"id":"feed_intake","name":"Tape machines and messengers","state":"waiting","started_at":null,"count":0}""";
-        const string Works = """{"id":"feed_intake","name":"Tape machines and messengers","state":"working","started_at":"2026-12-15T05:20:00+00:00","count":0}""";
-        const string HasRead = """{"id":"feed_intake","name":"Tape machines and messengers","state":"working","started_at":"2026-12-15T05:20:00+00:00","count":42}""";
+        const string Waits = """{"id":"feed_intake","name":"Tape machines and messengers","state":"waiting","started_at":null,"count":0,"block":""}""";
+        const string Works = """{"id":"feed_intake","name":"Tape machines and messengers","state":"working","started_at":"2026-12-15T05:20:00+00:00","count":0,"block":""}""";
+        const string HasRead = """{"id":"feed_intake","name":"Tape machines and messengers","state":"working","started_at":"2026-12-15T05:20:00+00:00","count":42,"block":""}""";
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(AllWaiting.Replace(Waits, Works, StringComparison.Ordinal)), begun), begun.ToJsonString());
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(AllWaiting.Replace(Waits, HasRead, StringComparison.Ordinal)), counted), counted.ToJsonString());
     }

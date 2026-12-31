@@ -265,7 +265,7 @@ public sealed class NewsroomIsolationTests(NewsroomIsolationTests.Runs runs) : I
 
         // Act
         time.Fails = true;
-        host.Services.GetRequiredService<NewsroomStatus>().Fail(PersonaId.Playout);
+        host.Services.GetRequiredService<NewsroomStatus>().NoBlock.Fail(PersonaId.Playout);
         JsonNode last = (await stream.RestAsync())[^1];
         string[] lines = [.. StreamLines(host)];
         time.Fails = false;
@@ -339,7 +339,7 @@ public sealed class NewsroomIsolationTests(NewsroomIsolationTests.Runs runs) : I
     {
         for (int change = 0; change < count; change += 2)
         {
-            using PersonaWork work = status.Begin(PersonaId.Voice);
+            using PersonaWork work = status.NoBlock.Begin(PersonaId.Voice);
             work.Undo();
         }
     }

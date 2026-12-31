@@ -35,7 +35,7 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunIndex index, NewsroomS
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            using PersonaWork work = newsroom.Begin(PersonaId.AsRunRecord);
+            using PersonaWork work = newsroom.For(order.ProgrammeId).Begin(PersonaId.AsRunRecord);
             return await this.AppendAsync(work, order.ProgrammeId, entry, AsRunEvent.Started, order.StartAt, null, null, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -56,7 +56,7 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunIndex index, NewsroomS
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            using PersonaWork work = newsroom.Begin(PersonaId.AsRunRecord);
+            using PersonaWork work = newsroom.For(order.ProgrammeId).Begin(PersonaId.AsRunRecord);
             await this.AppendAsync(work, order.ProgrammeId, entry, AsRunEvent.Ended, order.StartAt, outcome, reason, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -76,7 +76,7 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunIndex index, NewsroomS
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            using PersonaWork work = newsroom.Begin(PersonaId.AsRunRecord);
+            using PersonaWork work = newsroom.For(programmeId).Begin(PersonaId.AsRunRecord);
             if (index.HasPlannedRecord(programmeId))
             {
                 work.Undo();
@@ -104,7 +104,7 @@ internal sealed class AsRunLog(StateRootPaths paths, AsRunIndex index, NewsroomS
         await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            using PersonaWork work = newsroom.Begin(PersonaId.AsRunRecord);
+            using PersonaWork work = newsroom.For(block.Id).Begin(PersonaId.AsRunRecord);
             await this.AppendAsync(
                 work,
                 new AsRunEntry(block.Id, null, AsRunEvent.Silence, EntryKind.Programme, [], block.PlannedStart, start, null, reason, Seconds: length.TotalSeconds),

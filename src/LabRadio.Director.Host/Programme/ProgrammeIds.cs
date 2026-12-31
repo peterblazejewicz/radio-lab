@@ -28,6 +28,11 @@ internal static class ProgrammeIds
     public static string Block(DateOnly day, TimeOnly start) =>
         Day(day) + start.ToString(BlockStartFormat, CultureInfo.InvariantCulture);
 
+    /// <summary>Gets the start that the id of a block names, in local time.</summary>
+    /// <param name="blockId">The id of a block of the timetable.</param>
+    /// <returns>The start.</returns>
+    public static TimeOnly StartOf(string blockId) => TimeOnly.ParseExact(blockId.AsSpan(DayFormat.Length), BlockStartFormat, CultureInfo.InvariantCulture);
+
     /// <summary>The id of a development run: the day's id, a dot and the sequence number.</summary>
     /// <param name="dayId">The id of the broadcast day.</param>
     /// <param name="sequence">The sequence number, from 1.</param>

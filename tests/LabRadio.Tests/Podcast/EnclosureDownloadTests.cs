@@ -585,7 +585,7 @@ public sealed class EnclosureDownloadTests
     private static Task<EnclosureOutcome> DownloadCancellableAsync(ProgrammeRig rig, EpisodeRecord episode, CancellationToken cancellationToken)
     {
         FeedDefinition feed = rig.Services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds.Single(f => f.Role == FeedRole.Podcast);
-        return rig.Services.GetRequiredService<EnclosureDownload>().DownloadAsync(feed, episode, cancellationToken);
+        return rig.Services.GetRequiredService<EnclosureDownload>().DownloadAsync(feed, episode, TestSettings.NoBlock, cancellationToken);
     }
 
     /// <summary>A fresh fetch state of the enclosure host on the rig's day.</summary>

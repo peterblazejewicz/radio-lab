@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using LabRadio.Shared.Configuration;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LabRadio.ServiceDefaults.Configuration;
 
@@ -20,19 +21,27 @@ public static class BindAddressList
     /// <summary>The first octet of the last /8 of the IPv4 multicast range.</summary>
     private const byte LastMulticastOctet = 239;
 
-    /// <summary>Makes Kestrel listen on each address of a list too, on the same port as loopback, which the shared host settings bind.</summary>
-    /// <param name="kestrel">The Kestrel options.</param>
-    /// <param name="addresses">The addresses.</param>
-    /// <param name="port">The port of the host.</param>
-    public static void Listen(KestrelServerOptions kestrel, IReadOnlyList<IPAddress> addresses, int port)
+    /// <summary>
+    /// Makes the server listen on addresses of the configuration. The address and the port are read here without their check: the server
+    /// asks for its options when the host is built, before the start-up check can end the program with its exit code. Nothing is bound
+    /// before that check, which every host makes of the same keys.
+    /// </summary>
+    /// <param name="services">The services of the host.</param>
+    /// <param name="portKey">The configuration key of the port.</param>
+    /// <param name="readAddresses">Reads the addresses, without those that are not valid.</param>
+    public static void AddListenAddresses(this IServiceCollection services, string portKey, Func<IConfiguration, IEnumerable<IPAddress>> readAddresses)
     {
-        ArgumentNullException.ThrowIfNull(kestrel);
-        ArgumentNullException.ThrowIfNull(addresses);
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(readAddresses);
 
-        foreach (IPAddress address in addresses)
+        services.AddOptions<KestrelServerOptions>().Configure<IConfiguration>((kestrel, configuration) =>
         {
-            kestrel.Listen(address, port);
-        }
+            int port = HostSettings.ReadPort(configuration, portKey, []) ?? default;
+            foreach (IPAddress address in readAddresses(configuration))
+            {
+                kestrel.Listen(address, port);
+            }
+        });
     }
 
     /// <summary>The IPv4 form of an IPv4 address mapped to IPv6; any other address unchanged.</summary>

@@ -42,15 +42,16 @@ public sealed class NewsroomTrustTests
     /// cookie past its lifetime, and the read-only token in the URL or under another scheme than a bearer token.
     /// </summary>
     /// <param name="credential">The credential that the request carries.</param>
+    /// <param name="presence">What the one log line of the refusal says of the read-only token.</param>
     [Theory]
-    [InlineData("none")]
-    [InlineData("wrong_token")]
-    [InlineData("control_token")]
-    [InlineData("page_token")]
-    [InlineData("expired_cookie")]
-    [InlineData("read_only_token_in_the_url")]
-    [InlineData("read_only_token_under_another_scheme")]
-    public async Task Stream_NoValidCredential_Gives401AndNoRedirectAsync(string credential)
+    [InlineData("none", "missing")]
+    [InlineData("wrong_token", "present but not accepted")]
+    [InlineData("control_token", "present but not accepted")]
+    [InlineData("page_token", "present but not accepted")]
+    [InlineData("expired_cookie", "missing")]
+    [InlineData("read_only_token_in_the_url", "missing")]
+    [InlineData("read_only_token_under_another_scheme", "missing")]
+    public async Task Stream_NoValidCredential_Gives401AndNoRedirectAsync(string credential, string presence)
     {
         // Arrange
         FakeTimeProvider time = new(PlayoutRig.StartAt - TimeSpan.FromHours(1));
@@ -82,6 +83,43 @@ public sealed class NewsroomTrustTests
         // Assert
         Assert.Equal((HttpStatusCode.Unauthorized, string.Empty), await stream.RefusalAsync());
         Assert.False(stream.Response.Headers.Contains("Location"));
+        Assert.Equal([$"Credential ReadOnlyToken {presence}; request refused."], Refusals(host));
+    }
+
+    /// <summary>
+    /// The control-token scheme is the default one and sees every request. What another credential opens writes no line that says refused:
+    /// the sign-in, the LAN page, the page of the newsroom with its files, and the stream with the cookie or the read-only token.
+    /// </summary>
+    [Fact]
+    public async Task Log_AcceptedRequestsOfPagesAndStream_HaveNoRefusedLineAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await LanPageRig.StartAsync();
+
+        // Act
+        string cookie = await LanPageRig.CookieAsync(host);
+        List<HttpStatusCode> statuses = [];
+        using (HttpResponseMessage form = await LanPageRig.SendAsync(host, LanPageRig.SignInRoute, null))
+        {
+            statuses.Add(form.StatusCode);
+        }
+
+        foreach (string route in (string[])[LanPageRig.PageRoute, LanPageRig.SignInRoute, "/page/newsroom", "/page/newsroom/page.js", "/page/newsroom/source.js", "/page/newsroom/page.css"])
+        {
+            using HttpResponseMessage response = await LanPageRig.SendAsync(host, route, cookie);
+            statuses.Add(response.StatusCode);
+        }
+
+        using NewsroomStream withCookie = await NewsroomStream.OpenAsync(host, cookie, "{}");
+        using NewsroomStream withToken = await NewsroomStream.OpenAsync(host);
+        statuses.Add(withCookie.Response.StatusCode);
+        statuses.Add(withToken.Response.StatusCode);
+        await withCookie.NextAsync();
+        await withToken.NextAsync();
+
+        // Assert
+        Assert.All(statuses, status => Assert.Equal(HttpStatusCode.OK, status));
+        Assert.Empty(Refusals(host));
     }
 
     /// <summary>The sign-in form refuses the read-only token as any wrong one: 401 and no cookie.</summary>
@@ -136,4 +174,46 @@ public sealed class NewsroomTrustTests
         Assert.All(first, e => Assert.Equal("RUN_STARTED", (string?)e["type"]));
         Assert.Equal(HttpStatusCode.OK, afterOneLeft);
     }
+
+    /// <summary>
+    /// A request that the cookie does not open writes one line, whether it is led to the sign-in form or gets 401: the LAN page, its audio,
+    /// the page of the newsroom and a file of it. The line says whether a cookie came, and never holds it.
+    /// </summary>
+    /// <param name="route">The route.</param>
+    /// <param name="credential">The cookie of the request.</param>
+    /// <param name="status">The status of the reply.</param>
+    /// <param name="presence">What the line says of the cookie.</param>
+    [Theory]
+    [InlineData("/page", "none", HttpStatusCode.Found, "missing")]
+    [InlineData("/page", "expired", HttpStatusCode.Found, "present but not accepted")]
+    [InlineData("/page", "damaged", HttpStatusCode.Found, "present but not accepted")]
+    [InlineData("/page/audio/unknown", "none", HttpStatusCode.Unauthorized, "missing")]
+    [InlineData("/page/audio/unknown", "damaged", HttpStatusCode.Unauthorized, "present but not accepted")]
+    [InlineData("/page/newsroom", "none", HttpStatusCode.Found, "missing")]
+    [InlineData("/page/newsroom/page.js", "none", HttpStatusCode.Unauthorized, "missing")]
+    [InlineData("/page/newsroom/source.js", "expired", HttpStatusCode.Unauthorized, "present but not accepted")]
+    public async Task Log_RefusedRequestOfAPage_WritesOneRefusedLineAsync(string route, string credential, HttpStatusCode status, string presence)
+    {
+        // Arrange
+        FakeTimeProvider time = new(PlayoutRig.StartAt - TimeSpan.FromHours(1));
+        using DirectorTestHost host = await LanPageRig.StartAsync(time);
+        string? cookie = credential == "none" ? null : await LanPageRig.CookieAsync(host);
+        if (credential == "damaged")
+        {
+            cookie = LanPageRig.Forged(cookie!);
+        }
+        else if (credential == "expired")
+        {
+            time.Advance(TimeSpan.FromDays(90) + TimeSpan.FromSeconds(1));
+        }
+
+        // Act
+        using HttpResponseMessage response = await LanPageRig.SendAsync(host, route, cookie);
+
+        // Assert
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal([$"Credential LanPage {presence}; request refused."], Refusals(host));
+    }
+
+    private static string[] Refusals(DirectorTestHost host) => [.. host.Logs.Messages.Where(message => message.Contains("refused", StringComparison.Ordinal))];
 }

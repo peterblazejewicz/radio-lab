@@ -251,7 +251,7 @@ public sealed class NewsroomRequestTests : IDisposable
             s => s.TraceId != otherTrace && s.Recorded && $"{SpanRecorder.Describe(s)} {s.TraceStateString} {s.ParentId}".Contains(Mark, StringComparison.OrdinalIgnoreCase));
         Assert.Contains(spans.Ended, s => s.TraceId == otherTrace && s.Recorded && s.TraceStateString == "vendor=" + Mark);
         string[] lines = [.. host.Logs.Messages, .. logs.Select(DisplayLeakTests.Describe)];
-        Assert.Contains("Credential ReadOnlyToken present but not accepted.", lines);
+        Assert.Contains("Credential ReadOnlyToken present but not accepted; request refused.", lines);
         Assert.Contains(lines, line => line.Contains("RequestPath=" + StreamRoute, StringComparison.Ordinal));
         Assert.Contains(lines, line => line.StartsWith("Request matched endpoint", StringComparison.Ordinal));
         string[] files = [.. Directory.EnumerateFiles(host.StateRoot, "*", SearchOption.AllDirectories).Select(File.ReadAllText)];
@@ -266,48 +266,6 @@ public sealed class NewsroomRequestTests : IDisposable
             logs.Where(line => LogScopes.AttributesOf(line).Contains(new KeyValuePair<string, object?>("RequestPath", StreamRoute))),
             line => Assert.True(line.TraceId != default && !line.TraceFlags.HasFlag(ActivityTraceFlags.Recorded)));
         Assert.DoesNotContain(lines.Concat(files), text => marked.Any(mark => text.Contains(mark, StringComparison.OrdinalIgnoreCase)));
-    }
-
-    /// <summary>A text that a client sends as the continuation of the history over MCP is in no log line, no attribute, no scope and no span.</summary>
-    [Fact]
-    public async Task History_TextAsContinuation_IsInNoLineAndNoSpanAsync()
-    {
-        // Arrange
-        ActivityTraceId trace = ActivityTraceId.CreateRandom();
-        List<LogRecord> logs = [];
-        SpanRecorder spans = new();
-        using DirectorTestHost host = await StationRig.StartAsync(new FakeTimeProvider(PlayoutRig.StartAt), configure: builder =>
-        {
-            builder.Logging.AddFilter("LabRadio", LogLevel.Trace);
-            builder.Services.ConfigureOpenTelemetryLoggerProvider(logging => logging.AddInMemoryExporter(logs));
-            builder.Services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(spans));
-        });
-        using HttpRequestMessage request = new(HttpMethod.Post, "/mcp")
-        {
-            Content = new StringContent(
-                """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"history","arguments":{"continuation":"marked-client-text"}}}""",
-                Encoding.UTF8,
-                "application/json"),
-        };
-        request.Headers.Accept.ParseAdd("application/json");
-        request.Headers.Accept.ParseAdd("text/event-stream");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", HostTestConfig.ControlToken);
-        request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
-
-        // Act
-        using HttpResponseMessage response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
-        string reply = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        await Eventually.HoldsAsync(() => RequestSpans(spans, trace).Length == 1);
-        await host.StopAsync();
-
-        // Assert
-        Assert.Contains("\"error\":\"invalid_continuation\"", reply, StringComparison.Ordinal);
-        string[] lines = [.. host.Logs.Messages, .. logs.Select(DisplayLeakTests.Describe)];
-        string[] traced = [.. spans.Ended.Where(s => s.TraceId == trace).Select(SpanRecorder.Describe)];
-        Assert.Contains("MCP tool history ended: invalid_continuation", lines);
-        Assert.Contains(lines, line => line.Contains("Outcome=invalid_continuation", StringComparison.Ordinal));
-        Assert.Contains(traced, span => span.StartsWith("Microsoft.AspNetCore.Hosting.HttpRequestIn", StringComparison.Ordinal));
-        Assert.DoesNotContain(lines.Concat(traced), text => text.Contains(Mark, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>A host that listens on a free port when it starts. The framework takes the environment only when the builder is made.</summary>

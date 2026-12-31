@@ -12,7 +12,7 @@ namespace LabRadio.Director.Host.Playout;
 /// the first planned start of a day to the end of its last block, or from the first entry of a development run to its end. A silence starts
 /// at the end of the last sound, also when that was before a start of the director, and ends at the next sound or with the time of the
 /// broadcast. Its record belongs to the block in whose time it starts. A silence ends and starts nothing, and no failure here reaches
-/// playout, which is the one caller.
+/// playout, which is the one caller of everything but <see cref="UnrecordedOf"/>.
 /// </summary>
 /// <param name="index">The index of the as-run log.</param>
 /// <param name="asRun">The as-run log, which takes the records.</param>
@@ -37,6 +37,12 @@ internal sealed class SilenceRecorder(
 
     /// <summary>The time between two touches of the file of the entry on air: after a crash the end of its sound is known this exactly.</summary>
     private static readonly TimeSpan s_touchInterval = TimeSpan.FromSeconds(10);
+
+    /// <summary>Held over a change of what <see cref="UnrecordedOf"/> reads: the end of the last sound, the moment of the two clocks and the start of the entry on air.</summary>
+    private readonly Lock _lock = new();
+
+    /// <summary>The start of the entry on air, on the monotonic clock; null when there is none.</summary>
+    private long? _airingSince;
 
     /// <summary>Whether the end of the last sound is known; false until the log was read.</summary>
     private bool _isKnown;
@@ -64,29 +70,72 @@ internal sealed class SilenceRecorder(
     public async Task<bool> AirAsync(Func<Task<bool>> play)
     {
         long start = time.GetTimestamp();
-        Task<bool> playing = play();
-        bool hasSounded = false;
-        while (true)
+        this.SetAiring(start);
+        try
         {
-            await ((Task)playing).WaitAsync(s_touchInterval, time).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            if (playing.IsCompleted)
+            Task<bool> playing = play();
+            bool hasSounded = false;
+            while (true)
             {
-                break;
+                await ((Task)playing).WaitAsync(s_touchInterval, time).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                if (playing.IsCompleted)
+                {
+                    break;
+                }
+
+                await this.EndSilenceAsync(start).ConfigureAwait(false);
+                this.Touch();
+                hasSounded = true;
             }
 
-            await this.EndSilenceAsync(start).ConfigureAwait(false);
-            this.Touch();
-            hasSounded = true;
-        }
+            bool played = await playing.ConfigureAwait(false);
+            if (played || hasSounded)
+            {
+                await this.EndSilenceAsync(start).ConfigureAwait(false);
+            }
 
-        bool played = await playing.ConfigureAwait(false);
-        if (played || hasSounded)
+            return played;
+        }
+        finally
         {
-            await this.EndSilenceAsync(start).ConfigureAwait(false);
+            this.SetAiring(null);
         }
-
-        return played;
     }
+
+    /// <summary>
+    /// How long the silence of now has lasted in the time of a day, which has no record while it can still end: from the end of the last sound,
+    /// or the first planned start when that is later, to the start of the entry on air, to now without one, at most to the end of the last block.
+    /// None while the end of the last sound is not known, and none of the day when it is a silence of a development run. Any caller may ask.
+    /// </summary>
+    /// <param name="day">The blocks of the day, at least one.</param>
+    /// <returns>The time; zero without a silence.</returns>
+    public TimeSpan UnrecordedOf(IReadOnlyList<Block> day)
+    {
+        lock (this._lock)
+        {
+            if (!this._isKnown || this.RunOpens(control.RunBlocks, this._silentFrom) is not null)
+            {
+                return TimeSpan.Zero;
+            }
+
+            DateTimeOffset until = this.At(this._airingSince ?? time.GetTimestamp());
+            DateTimeOffset closes = day[^1].End;
+            DateTimeOffset opens = day[0].PlannedStart;
+            TimeSpan length = (until < closes ? until : closes) - (this._silentFrom > opens ? this._silentFrom : opens);
+            return length > s_longestGap ? length : TimeSpan.Zero;
+        }
+    }
+
+    private void SetAiring(long? since)
+    {
+        lock (this._lock)
+        {
+            this._airingSince = since;
+        }
+    }
+
+    /// <summary>A moment of the monotonic clock on the wall clock.</summary>
+    private DateTimeOffset At(long moment) => this._seenAt + time.GetElapsedTime(this._seen, moment);
 
     /// <summary>Says why nothing plays. The first reason after the last sound is that of the silence, whatever comes later.</summary>
     /// <param name="reason">The reason.</param>
@@ -106,10 +155,14 @@ internal sealed class SilenceRecorder(
     private async Task EndSilenceAsync(long start)
     {
         await this.RecordAsync(start, canStillEnd: false).ConfigureAwait(false);
-        this._seenAt = time.GetUtcNow();
-        this._seen = time.GetTimestamp();
-        this._silentFrom = this._seenAt;
-        this._isKnown = true;
+        lock (this._lock)
+        {
+            this._seenAt = time.GetUtcNow();
+            this._seen = time.GetTimestamp();
+            this._silentFrom = this._seenAt;
+            this._isKnown = true;
+        }
+
         this._reason = null;
     }
 
@@ -125,7 +178,7 @@ internal sealed class SilenceRecorder(
                 this.ReadLastSound();
             }
 
-            DateTimeOffset until = this._seenAt + time.GetElapsedTime(this._seen, moment);
+            DateTimeOffset until = this.At(moment);
             IReadOnlyList<Block> run = control.RunBlocks;
             if (!ReferenceEquals(run, this._run) && this.RunOpens(this._run, this._silentFrom) is { } runOpened)
             {
@@ -165,7 +218,11 @@ internal sealed class SilenceRecorder(
 
         if (hasPassed)
         {
-            this._silentFrom = closes;
+            lock (this._lock)
+            {
+                this._silentFrom = closes;
+            }
+
             this._reason = null;
         }
     }
@@ -236,13 +293,17 @@ internal sealed class SilenceRecorder(
             earliest = clock.ToUtc(day.AddDays(1), TimeOnly.MinValue);
         }
 
-        this._silentFrom = records
+        DateTimeOffset silentFrom = records
             .Where(r => r.Outcome == AsRunOutcome.Played || r.Event == AsRunEvent.Silence)
             .Select(r => r.At.AddSeconds(r.Seconds ?? 0))
             .Append(File.GetLastWriteTimeUtc(paths.OnAir))
             .Append(earliest)
             .Max();
-        this._isKnown = true;
+        lock (this._lock)
+        {
+            this._silentFrom = silentFrom;
+            this._isKnown = true;
+        }
     }
 
     /// <summary>Sets the write time of the file of the entry on air to now.</summary>

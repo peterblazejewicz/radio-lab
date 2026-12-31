@@ -24,7 +24,7 @@ public sealed class LastGoodBulletinStoreTests : IDisposable
     public async Task WriteAsync_Bulletin_ReadsBackWithEveryFieldAsync()
     {
         // Arrange
-        LastGoodBulletinStore store = new(new StateRootPaths(this._stateRoot), TestSettings.Director(TestSettings.Configuration(this._stateRoot)), TestSettings.CreateNewsroomStatus(TimeProvider.System), NullLogger<LastGoodBulletinStore>.Instance);
+        LastGoodBulletinStore store = new(new StateRootPaths(this._stateRoot), TestSettings.Director(TestSettings.Configuration(this._stateRoot)), NullLogger<LastGoodBulletinStore>.Instance);
         LastGoodBulletin bulletin = new(
             new DateTimeOffset(2026, 12, 15, 6, 50, 0, TimeSpan.Zero),
             "2026-12-15",
@@ -65,7 +65,7 @@ public sealed class LastGoodBulletinStoreTests : IDisposable
     public async Task ReadAsync_NoFile_GivesNullAsync()
     {
         // Arrange
-        LastGoodBulletinStore store = new(new StateRootPaths(this._stateRoot), TestSettings.Director(TestSettings.Configuration(this._stateRoot)), TestSettings.CreateNewsroomStatus(TimeProvider.System), NullLogger<LastGoodBulletinStore>.Instance);
+        LastGoodBulletinStore store = new(new StateRootPaths(this._stateRoot), TestSettings.Director(TestSettings.Configuration(this._stateRoot)), NullLogger<LastGoodBulletinStore>.Instance);
 
         // Act
         LastGoodBulletin? read = await store.ReadAsync(TestContext.Current.CancellationToken);
@@ -154,7 +154,6 @@ public sealed class LastGoodBulletinStoreTests : IDisposable
     private LastGoodBulletinStore CreateStore() => new(
         new StateRootPaths(this._stateRoot),
         TestSettings.Director(TestSettings.Configuration(this._stateRoot)),
-        TestSettings.CreateNewsroomStatus(TimeProvider.System),
         NullLogger<LastGoodBulletinStore>.Instance);
 
     /// <summary>A list that runs an action when the store writes it, which is in the middle of the file.</summary>

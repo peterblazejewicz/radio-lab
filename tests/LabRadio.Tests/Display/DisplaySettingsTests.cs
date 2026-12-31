@@ -12,11 +12,14 @@ public sealed class DisplaySettingsTests
 {
     private const string DirectorBaseUrlKey = "LabRadio:Display:DirectorBaseUrl";
     private const string ControlTokenKey = "LabRadio:ControlToken";
+    private const string AudioOutputUrlKey = "LabRadio:Display:AudioOutputUrl";
+    private const string AudioOutputTokenKey = "LabRadio:Display:AudioOutputToken";
     private const string OutputKey = "LabRadio:Display:Output";
     private const string TouchDeviceKey = "LabRadio:Display:TouchDevice";
     private const string PixelsPerMillimetreKey = "LabRadio:Display:PixelsPerMillimetre";
     private const string RequestTimeoutKey = "LabRadio:Display:RequestTimeout";
     private const int ConfigExitCode = 78;
+    private const string ControlToken = "placeholder-control-token-of-the-tests";
 
     private const string SixteenCharacters = "0123456789abcdef";
     private const string LongestDriver = SixteenCharacters + SixteenCharacters + SixteenCharacters + SixteenCharacters;
@@ -27,6 +30,8 @@ public sealed class DisplaySettingsTests
     [Theory]
     [InlineData(DirectorBaseUrlKey)]
     [InlineData(ControlTokenKey)]
+    [InlineData(AudioOutputUrlKey)]
+    [InlineData(AudioOutputTokenKey)]
     [InlineData(OutputKey)]
     [InlineData(TouchDeviceKey)]
     [InlineData(PixelsPerMillimetreKey)]
@@ -52,6 +57,9 @@ public sealed class DisplaySettingsTests
     [Theory]
     [InlineData(DirectorBaseUrlKey, "http://director.example:1234")]
     [InlineData(ControlTokenKey, "placeholder-of-thirty-one-chars")]
+    [InlineData(AudioOutputUrlKey, "http://speaker.example:4321")]
+    [InlineData(AudioOutputTokenKey, "placeholder-of-thirty-one-chars")]
+    [InlineData(AudioOutputTokenKey, ControlToken)]
     [InlineData(OutputKey, "sample drm")]
     [InlineData(TouchDeviceKey, "/dev/input/event3")]
     [InlineData(PixelsPerMillimetreKey, "1.99")]
@@ -78,6 +86,8 @@ public sealed class DisplaySettingsTests
     /// <param name="value">The invalid value.</param>
     [Theory]
     [InlineData(DirectorBaseUrlKey, "http://localhost:1234/radio")]
+    [InlineData(AudioOutputUrlKey, "http://localhost:4321/mcp")]
+    [InlineData(AudioOutputUrlKey, "localhost:4321")]
     [InlineData(OutputKey, LongestDriver + "0")]
     [InlineData(OutputKey, "../sample")]
     [InlineData(OutputKey, "sample\n")]
@@ -111,6 +121,7 @@ public sealed class DisplaySettingsTests
     /// <param name="value">The value at an end of the range.</param>
     [Theory]
     [InlineData(ControlTokenKey, ShortestToken)]
+    [InlineData(AudioOutputTokenKey, ShortestToken)]
     [InlineData(OutputKey, "a")]
     [InlineData(OutputKey, LongestDriver)]
     [InlineData(PixelsPerMillimetreKey, "2")]
@@ -143,19 +154,23 @@ public sealed class DisplaySettingsTests
         // Assert
         Assert.Empty(failures);
         Assert.Equal(new Uri("http://localhost:1234/"), settings.DirectorBaseUrl);
-        Assert.Equal("placeholder-control-token-of-the-tests", settings.ControlToken);
+        Assert.Equal(ControlToken, settings.ControlToken);
+        Assert.Equal(new Uri("http://localhost:4321/"), settings.AudioOutputUrl);
+        Assert.Equal("placeholder-speaker-token-of-the-tests", settings.AudioOutputToken);
         Assert.Equal("sample_drm-1", settings.Output);
         Assert.Equal("/dev/input/by-id/sample-panel", settings.TouchDevice);
         Assert.Equal(5.5, settings.PixelsPerMillimetre);
         Assert.Equal(TimeSpan.FromSeconds(6), settings.RequestTimeout);
     }
 
-    /// <summary>A valid value for each of the six keys.</summary>
+    /// <summary>A valid value for each of the eight keys.</summary>
     /// <returns>The values by key.</returns>
     internal static Dictionary<string, string?> ValidValues() => new()
     {
         [DirectorBaseUrlKey] = "http://localhost:1234",
-        [ControlTokenKey] = "placeholder-control-token-of-the-tests",
+        [ControlTokenKey] = ControlToken,
+        [AudioOutputUrlKey] = "http://localhost:4321",
+        [AudioOutputTokenKey] = "placeholder-speaker-token-of-the-tests",
         [OutputKey] = "sample_drm-1",
         [TouchDeviceKey] = "/dev/input/by-id/sample-panel",
         [PixelsPerMillimetreKey] = "5.5",

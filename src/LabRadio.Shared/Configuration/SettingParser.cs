@@ -14,6 +14,8 @@ public static class SettingParser
     public const string DurationForm = "[d.]hh:mm:ss[.fff]";
 
     private const string LocalTimeFormat = "HH:mm";
+    private const int MinTokenLength = 32;
+    private const int MaxNodeNameLength = 256;
 
     /// <summary>The accepted forms of a duration. The standard format <c>c</c> would also read a bare number as days and <c>hh:mm</c> as hours and minutes.</summary>
     private static readonly string[] s_durationForms = [@"hh\:mm\:ss", @"d\.hh\:mm\:ss", @"hh\:mm\:ss\.FFFFFFF", @"d\.hh\:mm\:ss\.FFFFFFF"];
@@ -65,6 +67,66 @@ public static class SettingParser
         }
 
         failures.Add($"{key} is missing or not a local time ({LocalTimeFormat}).");
+        return null;
+    }
+
+    /// <summary>Reads an IANA time zone, or adds a failure that names the key.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="key">The key.</param>
+    /// <param name="failures">The failure messages.</param>
+    /// <returns>The time zone, or null when it is missing or invalid.</returns>
+    public static TimeZoneInfo? ReadTimeZone(IConfiguration configuration, string key, List<string> failures)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(failures);
+
+        // A Windows id resolves on Windows and, through ICU, elsewhere too; only an IANA id is valid.
+        if (TimeZoneInfo.TryFindSystemTimeZoneById(configuration[key] ?? string.Empty, out TimeZoneInfo? zone) && zone.HasIanaId)
+        {
+            return zone;
+        }
+
+        failures.Add($"{key} is missing or not an IANA time zone id.");
+        return null;
+    }
+
+    /// <summary>Reads the node name of an audio sink, or adds a failure that names the key.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="key">The key.</param>
+    /// <param name="failures">The failure messages.</param>
+    /// <returns>The node name, or null when it is missing or invalid.</returns>
+    public static string? ReadNodeName(IConfiguration configuration, string key, List<string> failures)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(failures);
+
+        if (configuration[key] is { Length: > 0 and <= MaxNodeNameLength } name
+            && name[0] != '-'
+            && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or ':'))
+        {
+            return name;
+        }
+
+        failures.Add($"{key} is missing or not a node name (1 to {MaxNodeNameLength} letters, digits, '.', '_', '-' or ':', not starting with '-').");
+        return null;
+    }
+
+    /// <summary>Reads a token of at least 32 characters, or adds a failure that names the key.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="key">The key.</param>
+    /// <param name="failures">The failure messages.</param>
+    /// <returns>The token, or null when it is missing or too short.</returns>
+    public static string? ReadToken(IConfiguration configuration, string key, List<string> failures)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(failures);
+
+        if (configuration[key] is { Length: >= MinTokenLength } token)
+        {
+            return token;
+        }
+
+        failures.Add($"{key} is missing or shorter than {MinTokenLength} characters.");
         return null;
     }
 

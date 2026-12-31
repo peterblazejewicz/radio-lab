@@ -14,7 +14,6 @@ using LabRadio.Writer.Host.Configuration;
 using LabRadio.Writer.Host.Model;
 using LabRadio.Writer.Host.Replay;
 using Microsoft.Agents.AI;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
@@ -46,9 +45,7 @@ internal static class WriterApp
         IServiceCollection services = builder.Services;
 
         // Loopback is bound by the shared host settings; the host also listens on each listed address, on the same port.
-        services.AddOptions<KestrelServerOptions>()
-            .Configure<IOptions<WriterHostSettings>, IOptions<HostSettings>>((kestrel, writer, host) =>
-                BindAddressList.Listen(kestrel, writer.Value.BindAddresses, host.Value.Port));
+        services.AddListenAddresses(HostSettings.PortKey, configuration => BindAddressList.Read(configuration, WriterHostSettings.BindAddressesKey, []));
         services.AddControlTokenAuthentication();
         services.TryAddSingleton(TimeProvider.System);
 

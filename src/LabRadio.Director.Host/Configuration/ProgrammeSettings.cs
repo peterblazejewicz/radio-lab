@@ -139,17 +139,7 @@ internal sealed class ProgrammeSettings
     internal List<string> Populate(IConfiguration configuration)
     {
         List<string> failures = [];
-
-        // A Windows id resolves on Windows and, through ICU, elsewhere too; only an IANA id is valid.
-        if (TimeZoneInfo.TryFindSystemTimeZoneById(configuration[TimeZoneKey] ?? string.Empty, out TimeZoneInfo? zone) && zone.HasIanaId)
-        {
-            this.TimeZone = zone;
-        }
-        else
-        {
-            failures.Add($"{TimeZoneKey} is missing or not an IANA time zone id.");
-        }
-
+        this.TimeZone = SettingParser.ReadTimeZone(configuration, TimeZoneKey, failures)!;
         TimeOnly? start = SettingParser.ReadLocalTime(configuration, OnAirStartKey, failures);
         TimeOnly? end = SettingParser.ReadLocalTime(configuration, OnAirEndKey, failures);
         TimeSpan? lead = SettingParser.ReadDuration(configuration, PreparationLeadKey, s_minPreparationLead, s_maxPreparationLead, failures);

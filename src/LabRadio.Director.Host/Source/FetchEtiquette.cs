@@ -285,7 +285,7 @@ internal sealed class FetchEtiquette : IDisposable
         }
 
         // The work begins here and not before: neither a feed that waits nor one that is stopped is read.
-        using PersonaWork work = this._newsroom.Begin(PersonaId.FeedIntake);
+        using PersonaWork work = this._newsroom.NoBlock.Begin(PersonaId.FeedIntake);
         DateTimeOffset? nextBlock = nextPreparationStart is { } start ? this.FetchAt(feed, start) : null;
         FeedFetch fetch = await this.ReadDueAsync(state.ForDay(today).WithFeed(key, schedule), feed, blockId, now, floor, nextBlock, endBy, isAfterRobotsHold, cancellationToken).ConfigureAwait(false);
         switch (fetch.Kind)

@@ -128,11 +128,16 @@ internal sealed class RunningOrderExecutor(
         using CancellationTokenSource budget = new(this._programme.RunningOrderBudget, time);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         PrepareProgramme? window = null;
-        using PersonaWork continuity = newsroom.Begin(PersonaId.Continuity);
         try
         {
-            window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("No programme window in workflow state.");
+            window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false);
+            NewsroomReports reports = window is null ? newsroom.NoBlock : newsroom.For(window.ProgrammeId);
+            using PersonaWork continuity = reports.Begin(PersonaId.Continuity);
+            if (window is null)
+            {
+                throw new InvalidOperationException("No programme window in workflow state.");
+            }
+
             // The summary only reports the build, so its fault does not cost the programme; an older one must not stand in for it.
             try
             {
@@ -153,7 +158,7 @@ internal sealed class RunningOrderExecutor(
                 return ProgrammeOutcome.Skipped(window.ProgrammeId, AsRunReason.ContentOmitted);
             }
 
-            PhraseEntry? ident = await this.ContinuityAsync(Ident, window.SpeechReady, linked.Token).ConfigureAwait(false);
+            PhraseEntry? ident = await this.ContinuityAsync(Ident, window.SpeechReady, reports, linked.Token).ConfigureAwait(false);
             if (ident is null)
             {
                 logger.LogWarning("No ident: it is left out of the running order.");
@@ -162,7 +167,7 @@ internal sealed class RunningOrderExecutor(
             // A segment without entries has no unit, so its link is not rendered.
             int pairCount = pairs.Entries.Count(e => e.Kind == EntryKind.PairJapanese);
             IReadOnlyList<SegmentEntry> pairsUnit = pairCount > 0
-                ? await this.WithLinkAsync(PairsLink(pairCount), pairs.Entries, window.SpeechReady, linked.Token).ConfigureAwait(false)
+                ? await this.WithLinkAsync(PairsLink(pairCount), pairs.Entries, window.SpeechReady, reports, linked.Token).ConfigureAwait(false)
                 : pairs.Entries;
             // After the news, each a unit of its own: the episodes of dated shows, the pairs, then every other episode, with the gain of its show.
             List<(IReadOnlyList<SegmentEntry> Entries, double ShowGainDb)> bulletins = [];
@@ -170,13 +175,13 @@ internal sealed class RunningOrderExecutor(
             foreach (SegmentEntry episode in podcast.Entries)
             {
                 FeedDefinition? show = this.ShowOf(episode);
-                (show is { Kind: ShowKind.Dated } ? bulletins : episodeUnits).Add(await this.EpisodeUnitAsync(episode, show, window.SpeechReady, linked.Token).ConfigureAwait(false));
+                (show is { Kind: ShowKind.Dated } ? bulletins : episodeUnits).Add(await this.EpisodeUnitAsync(episode, show, window.SpeechReady, reports, linked.Token).ConfigureAwait(false));
             }
 
             PhraseEntry? signOff = null;
             if (window.Block.Last)
             {
-                signOff = await this.ContinuityAsync(SignOff, window.SpeechReady, linked.Token).ConfigureAwait(false);
+                signOff = await this.ContinuityAsync(SignOff, window.SpeechReady, reports, linked.Token).ConfigureAwait(false);
                 if (signOff is null)
                 {
                     logger.LogWarning("No sign-off: it is left out of the running order.");
@@ -188,7 +193,7 @@ internal sealed class RunningOrderExecutor(
             {
                 try
                 {
-                    await this.AddFillAsync(entries, window, material, signOff, startedAt, linked.Token).ConfigureAwait(false);
+                    await this.AddFillAsync(entries, window, material, signOff, startedAt, reports, linked.Token).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
@@ -278,7 +283,7 @@ internal sealed class RunningOrderExecutor(
     /// The unit of one episode: its link, then the episode with the credit and the publisher link of its show; with it, the gain of the
     /// show. Without a configured show it is the episode alone.
     /// </summary>
-    private async Task<(IReadOnlyList<SegmentEntry> Entries, double ShowGainDb)> EpisodeUnitAsync(SegmentEntry episode, FeedDefinition? show, bool speechReady, CancellationToken cancellationToken)
+    private async Task<(IReadOnlyList<SegmentEntry> Entries, double ShowGainDb)> EpisodeUnitAsync(SegmentEntry episode, FeedDefinition? show, bool speechReady, NewsroomReports reports, CancellationToken cancellationToken)
     {
         if (show is null)
         {
@@ -286,16 +291,16 @@ internal sealed class RunningOrderExecutor(
         }
 
         SegmentEntry credited = episode with { Credit = show.Credit, PublisherLink = show.PublisherLink!.OriginalString };
-        return (await this.WithLinkAsync(PodcastLink(show.ShowTitle!, show.Publisher!), [credited], speechReady, cancellationToken).ConfigureAwait(false), show.Gain ?? 0);
+        return (await this.WithLinkAsync(PodcastLink(show.ShowTitle!, show.Publisher!), [credited], speechReady, reports, cancellationToken).ConfigureAwait(false), show.Gain ?? 0);
     }
 
     /// <summary>The wording of the podcast link.</summary>
     internal static string PodcastLink(string showTitle, string publisher) => $"And now, {showTitle}, from {publisher}.";
 
     /// <summary>The unit's entries with the link first; a link neither rendered nor in the phrase index is left out.</summary>
-    private async Task<IReadOnlyList<SegmentEntry>> WithLinkAsync(string text, IReadOnlyList<SegmentEntry> entries, bool speechReady, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<SegmentEntry>> WithLinkAsync(string text, IReadOnlyList<SegmentEntry> entries, bool speechReady, NewsroomReports reports, CancellationToken cancellationToken)
     {
-        if (await this.ContinuityAsync(text, speechReady, cancellationToken).ConfigureAwait(false) is not { } link)
+        if (await this.ContinuityAsync(text, speechReady, reports, cancellationToken).ConfigureAwait(false) is not { } link)
         {
             logger.LogWarning("No link \"{Link}\": its unit starts with its content.", text);
             return entries;
@@ -304,9 +309,9 @@ internal sealed class RunningOrderExecutor(
         return [new SegmentEntry(EntryKind.Link, link.Id, link.Seconds, text, null, []), .. entries];
     }
 
-    private async Task<PhraseEntry?> ContinuityAsync(string text, bool speechReady, CancellationToken cancellationToken)
+    private async Task<PhraseEntry?> ContinuityAsync(string text, bool speechReady, NewsroomReports reports, CancellationToken cancellationToken)
     {
-        if (speechReady && await this.TryRenderAsync(text, cancellationToken).ConfigureAwait(false) is { } rendered)
+        if (speechReady && await this.TryRenderAsync(text, reports, cancellationToken).ConfigureAwait(false) is { } rendered)
         {
             // The WAV is valid; the index is only the fallback store, so a failed update keeps the rendered entry.
             try
@@ -334,11 +339,11 @@ internal sealed class RunningOrderExecutor(
     }
 
     /// <summary>Renders a text; a fault of the call or of the download, director-local I/O included, counts as not rendered.</summary>
-    private async Task<PhraseEntry?> TryRenderAsync(string text, CancellationToken cancellationToken)
+    private async Task<PhraseEntry?> TryRenderAsync(string text, NewsroomReports reports, CancellationToken cancellationToken)
     {
         try
         {
-            return await SpeechRendering.RenderAsync(speech, downloader, newsroom, text, cancellationToken).ConfigureAwait(false);
+            return await SpeechRendering.RenderAsync(speech, downloader, reports, text, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
@@ -372,8 +377,9 @@ internal sealed class RunningOrderExecutor(
     /// <param name="material">What fill is chosen from.</param>
     /// <param name="signOff">The recording of the sign-off; null for none.</param>
     /// <param name="startedAt">The timestamp of the start of the step.</param>
+    /// <param name="reports">The reports of the work for the block.</param>
     /// <param name="cancellationToken">The token of the step.</param>
-    private async Task AddFillAsync(List<RunningOrderEntry> entries, PrepareProgramme window, FillMaterial material, PhraseEntry? signOff, long startedAt, CancellationToken cancellationToken)
+    private async Task AddFillAsync(List<RunningOrderEntry> entries, PrepareProgramme window, FillMaterial material, PhraseEntry? signOff, long startedAt, NewsroomReports reports, CancellationToken cancellationToken)
     {
         // What was looked for: null when there is none. The sign-off is known also when the phrase index could not take it.
         Dictionary<string, PhraseEntry?> recordings = new(StringComparer.Ordinal) { [SignOff] = signOff };
@@ -405,6 +411,7 @@ internal sealed class RunningOrderExecutor(
                 int index = entries.Count;
                 int unit = index == 0 ? 1 : entries[^1].Unit + 1;
                 entries.AddRange(piece.Select(e => e with { Index = index + e.Index, Unit = unit }));
+                FillChoice.ReportSupply(piece, reports);
                 Pass(piece);
                 texts = 0;
             }
@@ -426,7 +433,7 @@ internal sealed class RunningOrderExecutor(
             if (!recordings.TryGetValue(text, out PhraseEntry? recording) && texts < MaxTextsPerPiece)
             {
                 texts++;
-                recording = recordings[text] = await this.ContinuityAsync(text, speechReady: false, token).ConfigureAwait(false);
+                recording = recordings[text] = await this.ContinuityAsync(text, speechReady: false, reports, token).ConfigureAwait(false);
                 if (recording is null && window.SpeechReady)
                 {
                     missing.Add(text);
@@ -442,7 +449,7 @@ internal sealed class RunningOrderExecutor(
             bool changed = false;
             if (piece.FirstOrDefault(e => e.Kind == EntryKind.Episode)?.AudioKey is { } sha256 && !files.ContainsKey(sha256))
             {
-                files[sha256] = await episodes.IsIntactAsync(sha256, cancellationToken).ConfigureAwait(false);
+                files[sha256] = await episodes.IsIntactAsync(sha256, reports, cancellationToken).ConfigureAwait(false);
                 if (!files[sha256])
                 {
                     logger.LogWarning("Episode file {Sha256} is missing or damaged; it is no fill.", sha256);
@@ -452,7 +459,7 @@ internal sealed class RunningOrderExecutor(
 
             foreach (string text in missing)
             {
-                recordings[text] = await this.RenderFillAsync(text, startedAt, cancellationToken).ConfigureAwait(false);
+                recordings[text] = await this.RenderFillAsync(text, startedAt, reports, cancellationToken).ConfigureAwait(false);
                 changed |= recordings[text] is not null;
             }
 
@@ -464,7 +471,7 @@ internal sealed class RunningOrderExecutor(
     /// Renders a text of the fill. The speech host has the first half of the budget of the step for that; a call that is open or waits for
     /// its turn at the half is given up, so that the rest of the budget is left for fill made of recordings.
     /// </summary>
-    private async Task<PhraseEntry?> RenderFillAsync(string text, long startedAt, CancellationToken cancellationToken)
+    private async Task<PhraseEntry?> RenderFillAsync(string text, long startedAt, NewsroomReports reports, CancellationToken cancellationToken)
     {
         TimeSpan left = (this._programme.RunningOrderBudget / 2) - time.GetElapsedTime(startedAt);
         if (left <= TimeSpan.Zero)
@@ -476,7 +483,7 @@ internal sealed class RunningOrderExecutor(
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
-            return await this.ContinuityAsync(text, speechReady: true, linked.Token).ConfigureAwait(false);
+            return await this.ContinuityAsync(text, speechReady: true, reports, linked.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {

@@ -182,35 +182,6 @@ public sealed class BroadcastControlTests
         Assert.All(rig.AllRecords().Where(r => r.Event != AsRunEvent.Silence).Skip(2 * playsBefore), r => Assert.True(r.At >= PlayoutRig.StartAt.AddMinutes(30)));
     }
 
-    /// <summary>
-    /// An entry begins before the sink command of the mute that comes before it: a pause during that command names the entry, which still
-    /// plays, and nothing follows it.
-    /// </summary>
-    [Fact]
-    public async Task Pause_WhileTheMuteBeforeAPlayIsHeld_NamesTheEntryAsync()
-    {
-        // Arrange
-        using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        await rig.WriteAsync(PlayoutRig.Order(s_end));
-        rig.Scripted.Script(ScriptedResult.Held);
-        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
-        await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
-        rig.Scripted.HoldSinkCalls();
-        rig.Scripted.ReleaseHeld();
-        await rig.Scripted.WaitForHeldSinkCallAsync(TestContext.Current.CancellationToken);
-
-        // Act
-        PausedBroadcast during = await rig.Control.PauseAsync(TestContext.Current.CancellationToken);
-        rig.Scripted.ReleaseSinkCalls();
-        await rig.AdvanceUntilIdleAsync(s_end);
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
-
-        // Assert
-        Assert.Equal([BroadcastWork.Entry], during.Running);
-        Assert.Equal([(0, AsRunOutcome.Played)], rig.Records().Select(r => (r.EntryIndex!.Value, r.Outcome!.Value)));
-    }
-
     /// <summary>In the gap after an entry nothing of the broadcast runs, so a pause there is complete at once and no entry follows the gap.</summary>
     [Fact]
     public async Task Pause_InTheGapAfterAnEntry_IsCompleteAtOnceAsync()

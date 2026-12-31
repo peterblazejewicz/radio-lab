@@ -267,54 +267,54 @@ One commit at the end. The old mute goes only in Step 7, so no state of the bran
 
 ### Step 1: one source for the three surfaces
 
-- [ ] T095 [US4] New `Tests/Station/StationDayTests.cs`: each row of data-model.md "State of a block" with its reason; before the first and after the last block; an empty timetable; a pause, also with an empty timetable; a development run; time filled and time silent, a silence that still lasts included; when playout has no block, a block of now that was skipped or is late stands before a block of the day that has aired or is ready (FR-033, FR-037)
-- [ ] T096 [US4] New `Director/Station/StationDay.cs` in the place of `CurrentProgramme.cs`: data-model.md "State of a block", `Block.state`. T095 passes (FR-033)
+- [X] T095 [US4] New `Tests/Station/StationDayTests.cs`: each row of data-model.md "State of a block" with its reason; before the first and after the last block; an empty timetable; a pause, also with an empty timetable; a development run; time filled and time silent, a silence that still lasts included; when playout has no block, a block of now that was skipped or is late stands before a block of the day that has aired or is ready (FR-033, FR-037)
+- [X] T096 [US4] New `Director/Station/StationDay.cs` in the place of `CurrentProgramme.cs`: data-model.md "State of a block", `Block.state`. T095 passes (FR-033)
 
 ### Step 2: page and display
 
-- [ ] T097 [P] [US4] SC-015 (1) to (6), and (9) and (10) for the page, in `Tests/LanPage/PageStateTests.cs` and `AudioRouteTests.cs`: contracts/station-surfaces.md "LAN page"; the audio route serves the entries of the block on air only, fill included (FR-033)
-- [ ] T098 [P] [US4] SC-015 (7) and (8), and (9) and (10) for the display, in `Tests/Display/DisplayStateTests.cs`, `NextStartTests.cs` and `ScreenTests.cs`; the field `paused` as literal JSON in `Tests/Contracts/DisplayRecordTests.cs` (FR-034)
-- [ ] T099 [P] [US4] `Director/LanPage/PageRenderer.cs` and `LanPageRoutes.cs`. T097 passes (FR-033)
-- [ ] T100 [US4] `Contracts/DisplayState.cs`, `Director/Display/DisplayStateBuilder.cs` and `src/LabRadio.Display/Screen.cs`. T098 passes (FR-034)
+- [X] T097 [P] [US4] SC-015 (1) to (6), and (9) and (10) for the page, in `Tests/LanPage/PageStateTests.cs` and `AudioRouteTests.cs`: contracts/station-surfaces.md "LAN page"; the audio route serves the entries of the block on air only, fill included (FR-033)
+- [X] T098 [P] [US4] SC-015 (7) and (8), and (9) and (10) for the display, in `Tests/Display/DisplayStateTests.cs`, `NextStartTests.cs` and `ScreenTests.cs`; the field `paused` as literal JSON in `Tests/Contracts/DisplayRecordTests.cs` (FR-034)
+- [X] T099 [P] [US4] `Director/LanPage/PageRenderer.cs` and `LanPageRoutes.cs`. T097 passes (FR-033)
+- [X] T100 [US4] `Contracts/DisplayState.cs`, `Director/Display/DisplayStateBuilder.cs` and `src/LabRadio.Display/Screen.cs`. T098 passes (FR-034)
 
 ### Step 3: newsroom
 
-- [ ] T101 [P] [US4] SC-016 in `Tests/Newsroom/PersonaStatesTests.cs`, `PlayoutReportTests.cs` and `NewsroomStreamTests.cs`: 16 of 16 personas in a recorded day, the block of every persona at 5 of 5 moments, the start of a preparation leaves the Programme Engineer unchanged 1 of 1, two clients 1 of 1, 0 fetched texts. The six fields in `NewsroomWireTests.cs` and in `Tests/Support/NewsroomChanges.cs`, with the classes that read it; the resets of data-model.md "Persona state (M10, extended)" in `NewsroomStatusTests.cs` (FR-035, FR-036)
-- [ ] T102 [P] [US4] SC-017: accepted requests of the LAN page, the newsroom page and the stream write 0 "refused" lines, and a refused one writes one, in `Tests/ServiceDefaults/ControlTokenAuthenticationTests.cs` and `Tests/Newsroom/NewsroomTrustTests.cs`; the ninth client reads that all places are taken, 1 of 1, in `PageScriptTests.cs`; the block of a persona on the page (FR-043)
-- [ ] T103 [US4] `Director/Newsroom/NewsroomStatus.cs` and `PersonaWork.cs`: data-model.md `Persona state.block`, a handle with the block id that the steps pass on (research.md R16), resets and counts of FR-036; the reports in `Director/Workflow/`, `Podcast/`, `Playout/`, `Speech/SpeechClient.cs` and `Programme/Timetable.cs` or its caller. T101 passes (FR-035, FR-036)
-- [ ] T104 [P] [US4] `src/LabRadio.ServiceDefaults/Authentication/ControlTokenAuthenticationHandler.cs` (the line moves to the challenge); `Director/Newsroom/Page/source.js`, `page.js` and `NewsroomPage.cs`. T102 passes (FR-035, FR-043)
+- [X] T101 [P] [US4] SC-016 in `Tests/Newsroom/PersonaStatesTests.cs`, `PlayoutReportTests.cs` and `NewsroomStreamTests.cs`: 16 of 16 personas in a recorded day, the block of every persona at 5 of 5 moments, the start of a preparation leaves the Programme Engineer unchanged 1 of 1, two clients 1 of 1, 0 fetched texts. The six fields in `NewsroomWireTests.cs` and in `Tests/Support/NewsroomChanges.cs`, with the classes that read it; the resets of data-model.md "Persona state (M10, extended)" in `NewsroomStatusTests.cs` (FR-035, FR-036)
+- [X] T102 [P] [US4] SC-017: accepted requests of the LAN page, the newsroom page and the stream write 0 "refused" lines, and a refused one writes one, in `Tests/ServiceDefaults/ControlTokenAuthenticationTests.cs` and `Tests/Newsroom/NewsroomTrustTests.cs`; the ninth client reads that all places are taken, 1 of 1, in `PageScriptTests.cs`; the block of a persona on the page (FR-043)
+- [X] T103 [US4] `Director/Newsroom/NewsroomStatus.cs` and `PersonaWork.cs`: data-model.md `Persona state.block`, a handle with the block id that the steps pass on (research.md R16), resets and counts of FR-036; the reports in `Director/Workflow/`, `Podcast/`, `Playout/`, `Speech/SpeechClient.cs` and `Programme/Timetable.cs` or its caller. T101 passes (FR-035, FR-036)
+- [X] T104 [P] [US4] `src/LabRadio.ServiceDefaults/Authentication/ControlTokenAuthenticationHandler.cs` (the line moves to the challenge); `Director/Newsroom/Page/source.js`, `page.js` and `NewsroomPage.cs`. T102 passes (FR-035, FR-043)
 
 ### Step 4: status route
 
-- [ ] T105 [US4] The reply of contracts/control-routes.md "`GET /control/status`" as literal JSON, schema version 6, in `StatusContractTests.cs`, `StatusHealthTests.cs`, `StatusPlayoutTests.cs`, `StatusProgrammeTests.cs`, `StatusSegmentsTests.cs` and `ToolReplyLeakTests.cs`, which move from `Tests/Mcp/` to `Tests/Station/`. SC-017, the status route: 4 of 4 refusals (FR-037)
-- [ ] T106 [US4] `Director/Station/StationStatus.cs` with `StatusReply` from `Director/Mcp/`, the route in `Director/Programme/ControlRoutes.cs`; the path of the moved file in `Tests/Conventions/PeriodNameScanTests.cs`. T105 passes (FR-037)
+- [X] T105 [US4] The reply of contracts/control-routes.md "`GET /control/status`" as literal JSON, schema version 6, in `StatusContractTests.cs`, `StatusHealthTests.cs`, `StatusPlayoutTests.cs`, `StatusProgrammeTests.cs`, `StatusSegmentsTests.cs` and `ToolReplyLeakTests.cs`, which move from `Tests/Mcp/` to `Tests/Station/`. SC-017, the status route: 4 of 4 refusals (FR-037)
+- [X] T106 [US4] `Director/Station/StationStatus.cs` with `StatusReply` from `Director/Mcp/`, the route in `Director/Programme/ControlRoutes.cs`; the path of the moved file in `Tests/Conventions/PeriodNameScanTests.cs`. T105 passes (FR-037)
 
 ### Step 5: audio output agent
 
-- [ ] T107 [US4] New project `AudioOutput/LabRadio.AudioOutput.Host.csproj` in `LabRadio.slnx` and in `Tests/LabRadio.Tests.csproj`; `ModelContextProtocol.Core` and the label in `Directory.Packages.props`; the licences are read in the packages, and `THIRD-PARTY-NOTICES.md` gets the rows of plan.md "New packages" (FR-038, FR-052)
-- [ ] T108 [P] [US4] Contract test on the wire in a new `Tests/AudioOutput/SpeakerToolsTests.cs`: SC-019 (2), (3) and (8), and the three error codes of contracts/audio-output-agent.md; the text `"50"` as a level; two calls at once; `state` while the sink command hangs; what the log says. `Tests/Conventions/SinkAccessScanTests.cs` names the classes of the agent (FR-038, FR-039)
-- [ ] T109 [P] [US4] SC-017 in a new `Tests/AudioOutput/AudioOutputTrustTests.cs`: the agent refuses 6 of 6 credentials; its token is refused on every route that needs a credential, 0 exceptions, in `Tests/Newsroom/RouteSweepTests.cs`, `Tests/WriterHost/WriterRoutesTests.cs` and `SpeechTests/Hosting/RouteSweepTests.cs`; 0 secrets in logs. New `AudioOutputSettingsTests.cs`: every key missing and invalid, a token that is missing or too short 2 of the 4 of SC-017, loopback when no address is given, `Kestrel:Endpoints` absent (FR-041, FR-050)
-- [ ] T110 [P] [US4] SC-019 (4) to (7) in a new `Tests/AudioOutput/SpeakerStateTests.cs`, a fake clock and a scripted sink: every row of the event table of data-model.md "Speaker state"; another default sink; the set time on both days of a clock change; a mute set at that very minute; a state file that cannot be read (FR-039, FR-040)
-- [ ] T111 [US4] What director and agent both need moves to `Shared/Configuration/` and stays declared once: the DST rule of `Director/Programme/ProgrammeClock.cs`, the reading of a time zone, the check of a node name of `DirectorSettings.cs`, the least length of a token. The tests of the director stay green (FR-040, FR-041)
-- [ ] T112 [US4] `AudioOutput/`: settings, token scheme, program and the four tools over stateless HTTP (research.md R17, R18). T109 passes for the agent; T108 waits for the sink commands of T113 (FR-038, FR-041, FR-050)
-- [ ] T113 [US4] `AudioOutput/`: sink commands with one limit for a whole call, the look every 2 s, the state file and the set time: data-model.md "Speaker state": `Speaker state.level`, `Speaker state.muted`, `Speaker state.connected`, `State file.muted_at`, `State file.level`; new `Contracts/SpeakerState.cs`. T108 and T110 pass (FR-038 to FR-040)
-- [ ] T157 [US4] A missing or invalid setting ends director, writer and speech host with exit code 78 and one line that names the key, as contracts/configuration.md says; today the web server reads the checked settings while the host is built, and each of the three ends with an unhandled exception. Tests with the real server, one for each host; `src/LabRadio.ServiceDefaults/Configuration/HostSettingsExtensions.cs` and `Director/DirectorApp.cs` (found while T112 was built)
+- [X] T107 [US4] New project `AudioOutput/LabRadio.AudioOutput.Host.csproj` in `LabRadio.slnx` and in `Tests/LabRadio.Tests.csproj`; `ModelContextProtocol.Core` and the label in `Directory.Packages.props`; the licences are read in the packages, and `THIRD-PARTY-NOTICES.md` gets the rows of plan.md "New packages" (FR-038, FR-052)
+- [X] T108 [P] [US4] Contract test on the wire in a new `Tests/AudioOutput/SpeakerToolsTests.cs`: SC-019 (2), (3) and (8), and the three error codes of contracts/audio-output-agent.md; the text `"50"` as a level; two calls at once; `state` while the sink command hangs; what the log says. `Tests/Conventions/SinkAccessScanTests.cs` names the classes of the agent (FR-038, FR-039)
+- [X] T109 [P] [US4] SC-017 in a new `Tests/AudioOutput/AudioOutputTrustTests.cs`: the agent refuses 6 of 6 credentials; its token is refused on every route that needs a credential, 0 exceptions, in `Tests/Newsroom/RouteSweepTests.cs`, `Tests/WriterHost/WriterRoutesTests.cs` and `SpeechTests/Hosting/RouteSweepTests.cs`; 0 secrets in logs. New `AudioOutputSettingsTests.cs`: every key missing and invalid, a token that is missing or too short 2 of the 4 of SC-017, loopback when no address is given, `Kestrel:Endpoints` absent (FR-041, FR-050)
+- [X] T110 [P] [US4] SC-019 (4) to (7) in a new `Tests/AudioOutput/SpeakerStateTests.cs`, a fake clock and a scripted sink: every row of the event table of data-model.md "Speaker state"; another default sink; the set time on both days of a clock change; a mute set at that very minute; a state file that cannot be read (FR-039, FR-040)
+- [X] T111 [US4] What director and agent both need moves to `Shared/Configuration/` and stays declared once: the DST rule of `Director/Programme/ProgrammeClock.cs`, the reading of a time zone, the check of a node name of `DirectorSettings.cs`, the least length of a token. The tests of the director stay green (FR-040, FR-041)
+- [X] T112 [US4] `AudioOutput/`: settings, token scheme, program and the four tools over stateless HTTP (research.md R17, R18). T109 passes for the agent; T108 waits for the sink commands of T113 (FR-038, FR-041, FR-050)
+- [X] T113 [US4] `AudioOutput/`: sink commands with one limit for a whole call, the look every 2 s, the state file and the set time: data-model.md "Speaker state": `Speaker state.level`, `Speaker state.muted`, `Speaker state.connected`, `State file.muted_at`, `State file.level`; new `Contracts/SpeakerState.cs`. T108 and T110 pass (FR-038 to FR-040)
+- [X] T157 [US4] A missing or invalid setting ends director, writer and speech host with exit code 78 and one line that names the key, as contracts/configuration.md says; today the web server reads the checked settings while the host is built, and each of the three ends with an unhandled exception. Tests with the real server, one for each host; `src/LabRadio.ServiceDefaults/Configuration/HostSettingsExtensions.cs` and `Director/DirectorApp.cs` (found while T112 was built)
 
 ### Step 6: display as its client
 
-- [ ] T114 [P] [US4] SC-019 (9) and the display without a button, 1 of 1, in a new `Tests/Display/SpeakerClientTests.cs`: the table of contracts/station-surfaces.md "Mute button"; the first connection fails; a call that hangs; the agent restarts; the director is lost and the button stays. In `DisplaySettingsTests.cs`: the address, and the token missing or equal to the control token, the other 2 of the 4 of SC-017 (FR-041, FR-042, FR-050)
-- [ ] T115 [US4] New `src/LabRadio.Display/SpeakerClient.cs`; `DisplaySettings.cs`, `Screen.cs`, `ScreenView.cs`, `Program.cs`; the touch leaves `DirectorClient.cs`. T114 passes (FR-042)
+- [X] T114 [P] [US4] SC-019 (9) and the display without a button, 1 of 1, in a new `Tests/Display/SpeakerClientTests.cs`: the table of contracts/station-surfaces.md "Mute button"; the first connection fails; a call that hangs; the agent restarts; the director is lost and the button stays. In `DisplaySettingsTests.cs`: the address, and the token missing or equal to the control token, the other 2 of the 4 of SC-017 (FR-041, FR-042, FR-050)
+- [X] T115 [US4] New `src/LabRadio.Display/SpeakerClient.cs`; `DisplaySettings.cs`, `Screen.cs`, `ScreenView.cs`, `Program.cs`; the touch leaves `DirectorClient.cs`. T114 passes (FR-042)
 
 ### Step 7: the old ways go
 
-- [ ] T116 [US4] SC-017, 3 of 3: `/mcp` and both mute routes of the director give 404, in `Tests/Newsroom/RouteSweepTests.cs`; the start with the two old keys set, in `Tests/Startup/SettingsStartupTests.cs`; a search finds no class of the director that changes a mute or a level (FR-037, FR-042)
-- [ ] T117 [US4] One change: `Director/Mcp/`, `Configuration/McpSettings.cs`, `Playout/MuteControl.cs`, `MuteStore.cs`, the sink commands of `PwPlayPlayer.cs` and `IAudioPlayer.cs`, the mute routes of `Display/DisplayRoutes.cs`, `SinkControlTimeout`, the mute fields of `Contracts/DisplayState.cs` and `DisplayMuteReply.cs`, the MCP package of the director; an old `playout/mute.json` is deleted. Tests: the rows FR-037 and FR-042 of plan.md; the rules for the sink move to T108 and T110. T116 passes (FR-037, FR-042, FR-053)
-- [ ] T118 [US4] SC-019, 3 of 3, in a new `Tests/EndToEnd/AudioOutputIsolationTests.cs`: running orders and as-run records of a window are the same with the agent, without it, with one that stops and with one that hangs; the director makes 0 changes of mute or level (FR-042)
-- [ ] T119 [P] [US4] New `deploy/systemd/labradio-audio-output.service` and `Tests/Deploy/AudioOutputUnitTests.cs`; the keys of agent and display in `deploy/labradio.env.example`, with the rule between the two time limits, and without the removed keys (FR-038, FR-050, FR-052)
-- [ ] T120 [US4] Cards against the code: `Cards/playout.json`, `as_run_record.json`, `timetable.json`; every card that names mute, `status` or a programme (FR-047)
-- [ ] T121 [US4] Delivery gate of User Story 4 with `scripts/verify.sh` (as T012)
-- [ ] T122 [US4] Review gate of User Story 4, findings in `specs/012-non-stop-radio/tasks.md` (as T013)
-- [ ] T123 [US4] Commit of User Story 4 with a complete `THIRD-PARTY-NOTICES.md` (as T014)
+- [X] T116 [US4] SC-017, 3 of 3: `/mcp` and both mute routes of the director give 404, in `Tests/Newsroom/RouteSweepTests.cs`; the start with the two old keys set, in `Tests/Startup/SettingsStartupTests.cs`; a search finds no class of the director that changes a mute or a level (FR-037, FR-042)
+- [X] T117 [US4] One change: `Director/Mcp/`, `Configuration/McpSettings.cs`, `Playout/MuteControl.cs`, `MuteStore.cs`, the sink commands of `PwPlayPlayer.cs` and `IAudioPlayer.cs`, the mute routes of `Display/DisplayRoutes.cs`, `SinkControlTimeout`, the mute fields of `Contracts/DisplayState.cs` and `DisplayMuteReply.cs`, the MCP package of the director; an old `playout/mute.json` is deleted. Tests: the rows FR-037 and FR-042 of plan.md; the rules for the sink move to T108 and T110. T116 passes (FR-037, FR-042, FR-053)
+- [X] T118 [US4] SC-019, 3 of 3, in a new `Tests/EndToEnd/AudioOutputIsolationTests.cs`: running orders and as-run records of a window are the same with the agent, without it, with one that stops and with one that hangs; the director makes 0 changes of mute or level (FR-042)
+- [X] T119 [P] [US4] New `deploy/systemd/labradio-audio-output.service` and `Tests/Deploy/AudioOutputUnitTests.cs`; the keys of agent and display in `deploy/labradio.env.example`, with the rule between the two time limits, and without the removed keys (FR-038, FR-050, FR-052)
+- [X] T120 [US4] Cards against the code: `Cards/playout.json`, `as_run_record.json`, `timetable.json`; every card that names mute, `status` or a programme (FR-047)
+- [X] T121 [US4] Delivery gate of User Story 4 with `scripts/verify.sh` (as T012)
+- [X] T122 [US4] Review gate of User Story 4, findings in `specs/012-non-stop-radio/tasks.md` (as T013)
+- [X] T123 [US4] Commit of User Story 4 with a complete `THIRD-PARTY-NOTICES.md` (as T014)
 
 **Checkpoint**: a useful stop.
 
@@ -372,6 +372,8 @@ reaches.
 - [ ] T158 The archive is nearly full and the fill of the block on air plays the aired episode that the archive would remove first: its file is protected until that block ends, so the next preparation finds no room and gives up its downloads (`Programme/Reservations.cs`, `Podcast/EpisodeArchive.cs`, `Workflow/PodcastCandidateExecutor.cs`, `Continuity/FillChoice.cs`). A red test first, then the smallest change; the listener hears a stored episode in place of a new one, no silence (FR-013, FR-020; found while the unstable tests of Phase 3 were repaired)
 - [ ] T159 One copy of the rules for the choice of an episode: the stock moves to the overload of `Podcast/EpisodeChoice.cs` that takes a block, and the overloads of `Choose` and `Fits` that take a `PrepareProgramme` go with their tests; no behaviour changes (review of Phase 3)
 - [ ] T160 `Playout/BlockPlayer.cs` in three files: `BlockAir` and `BlockOrders` get files of their own and only what each one uses, after the merges of Stories 3 to 5; no behaviour changes (review of Phase 3)
+- [ ] T161 The display asks the audio output agent for `state` twice a second: with an OTLP endpoint set, each answered question exports a server span. An answered `state` exports none, as the regular request of the display to the director already does (`Display/DisplayRoutes.cs`); a refused or failed one still does. `src/LabRadio.AudioOutput.Host/`, a test first (review of Story 4)
+- [ ] T162 [P] One helper of the tests in the place of `Support/DeniedFileCreation.cs`, `DeniedRead.cs` and `UnlistedFolder.cs`, with the denied right as an argument; no expectation changes (review of Story 4)
 - [ ] T143 SC-022 by quickstart.md §10, step 1: a reviewer with fresh context compares the 16 cards with the grounding and the code, 0 false limits; `Tests/Conventions/PeriodNameScanTests.cs` finds 0 period names outside the card files (FR-047, FR-048)
 - [ ] T144 [P] `docs/ideas/lab-radio.md`: the sections of plan.md that T002 left; version and changelog. 1 of 9 (FR-052)
 - [ ] T145 [P] `docs/grounding/radio-lab-role-mapping.md` (with the held items at the Copytaster) and `docs/grounding/1940s-radio-newsroom.md` §6. 3 of 9 (FR-048, FR-052)
@@ -452,10 +454,14 @@ Searched in `src/` on 2026-12-30. A value that a task needs and that is not here
 | `PlayoutServiceTests` (a block that fails), `PlayoutReportTests` and `StartedRecordTests` (a record that cannot be written), `DevelopmentTriggerTests` (starts of three blocks) | T060, T065 |
 | `PlayoutServiceTests`, `FirstBulletinEndToEndTests`, `EpisodeStockTests` (a development run) | T042, T044 |
 | `HistoryTests`, `HistoryErrorTests`, `McpToolListTests`, `McpTrustTests` | T117; for the agent: T108, T109 |
-| The five `Status…Tests`, `ToolReplyLeakTests`; `ShowSurfacesTests` | T036 (names of the blocks), T105; T036, T097, T105 |
-| `CurrentProgrammeTests`; `PageStateTests`, `AudioRouteTests`; `DisplayStateTests`, `NextStartTests`, `ScreenTests`, `DisplayRecordTests`; `DirectorClientTests`, `DisplayIsolationTests` | T036, T095; T097; T098, T117; T114, T117 |
+| The five `Status…Tests`, `ToolReplyLeakTests`; `ShowSurfacesTests` | T036 (names of the blocks), T105, T117 (mute); T036, T097, T105 |
+| `CurrentProgrammeTests`; `PageStateTests`, `AudioRouteTests`; `DisplayStateTests`, `NextStartTests`, `ScreenTests`, `DisplayRecordTests`; `DirectorClientTests`, `DisplayIsolationTests` | T036, T095; T097; T098, T117; T098, T114, T117 |
 | `PersonaCardsTests`; `PersonaStatesTests`, `PlayoutReportTests`, `NewsroomRequestTests` | T017; T017 (count), T101 |
 | `FeedReportTests`, `NewsReportTests`, `RecordingReportTests`, `SpeechReportTests`, `NewsroomLeakTests`, `NewsroomStreamTests`, `NewsroomIsolationTests`, `NewsroomTrustTests` | T101 |
+| `PreparationRunnerTests` (another run); `PersonaStatesTests` (start of a preparation, restart) | T103; T101 |
+| `NewsroomRequestTests` (a refused token; `history`) | T102; T117 |
+| `BroadcastControlTests`, `PreparationRunnerTests`, `ResumeTests`, `PlayoutReportTests` (mute) | T117 |
+| `DryRunTests` (`HistoryMaxPageSize`) | T117 |
 | `RecordingReportTests`; `NewsReportTests` | T023; T084 |
 | `RouteSweepTests` | T116 |
 | `SinkAccessScanTests` | T038, T064, T108, T117: with each class that joins or leaves |
@@ -594,7 +600,7 @@ Searched in `src/` on 2026-12-30. A value that a task needs and that is not here
 - Phase 7 after T123 and T079: T124 → T125, T126 and T127.
 - Phase 8: T128, T129 and T130 at any time after T014. The rest after T076 and T128, one after the other with Phases 5 and 6. T141 after T140 and
   T124.
-- Phase 9 after the last story: T142 and T143, then T144 to T148 side by side; T149 after T123, in a session of its own; T150 → T151 → T152.
+- Phase 9 after the last story: T142, T143 and T158 to T162, then T144 to T148 side by side; T149 after T123, in a session of its own; T150 → T151 → T152.
 - Phase 10 after T152, T127 and T141: T153 → T154 → T155 → T156.
 - All tests of `Tests/` are one assembly: a test compiles when the types of the others exist. Workers side by side join before the red run
   is logged; a setting key in `Support/` or `Fakes/` is always the constant (a scan test checks it).

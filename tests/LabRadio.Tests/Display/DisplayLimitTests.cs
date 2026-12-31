@@ -17,14 +17,12 @@ using OpenTelemetry.Trace;
 namespace LabRadio.Tests.Display;
 
 /// <summary>
-/// Tests for what the requests of the display cost the director: at most four are served at once, over the three routes together, and an
-/// answered state request leaves no log line and no exported span.
+/// Tests for what the state requests of the display cost the director: at most four are served at once, and an answered one leaves no log
+/// line and no exported span.
 /// </summary>
 public sealed class DisplayLimitTests
 {
     private const string StateRoute = "/control/display";
-    private const string MuteRoute = "/control/display/mute";
-    private const string UnmuteRoute = "/control/display/unmute";
     private const string PrepareRoute = "/control/prepare";
     private const string EndpointCategory = "Microsoft.AspNetCore.Routing.EndpointMiddleware";
     private const int Limit = 4;
@@ -38,9 +36,8 @@ public sealed class DisplayLimitTests
     private static readonly TimeSpan s_pairPause = TimeSpan.FromSeconds(3);
 
     /// <summary>
-    /// Four state requests are held in the read of the pool: one more on any route gives 429 with no body and changes nothing, also from
-    /// another machine, and one without the token gives 401. The programme goes on to its next entry meanwhile. The four get their
-    /// state, and their places are free again.
+    /// Four state requests are held in the read of the pool: one more gives 429 with no body, also from another machine, and one without the
+    /// token gives 401. The programme goes on to its next entry meanwhile. The four get their state, and their places are free again.
     /// </summary>
     [Fact]
     public async Task Request_FourStateRequestsAreServed_Gives429AndTheProgrammeAirsOnAsync()
@@ -52,11 +49,11 @@ public sealed class DisplayLimitTests
         await Eventually.HoldsAsync(() => run.Served == Limit);
 
         // Act
-        Task<(HttpStatusCode Status, string Body)>[] more = [run.SendAsync(HttpMethod.Post, MuteRoute), run.SendAsync(HttpMethod.Post, UnmuteRoute), run.SendAsync(HttpMethod.Get, StateRoute)];
-        await Eventually.HoldsAsync(() => more.All(r => r.IsCompleted) || run.Served > Limit);
+        Task<(HttpStatusCode Status, string Body)> more = run.SendAsync(HttpMethod.Get, StateRoute);
+        await Eventually.HoldsAsync(() => more.IsCompleted || run.Served > Limit);
         (HttpStatusCode Status, string Body) noToken = await run.SendAsync(HttpMethod.Get, StateRoute, credential: null);
         run.Host.RemoteAddress = IPAddress.Parse("192.0.2.10");
-        (HttpStatusCode Status, string Body) otherMachine = await run.SendAsync(HttpMethod.Post, MuteRoute);
+        (HttpStatusCode Status, string Body) otherMachine = await run.SendAsync(HttpMethod.Get, StateRoute);
         run.Host.RemoteAddress = IPAddress.Loopback;
         run.EndEntry();
         await run.Time.AdvanceTimerAsync(s_pairPause);
@@ -64,66 +61,50 @@ public sealed class DisplayLimitTests
         bool allHeld = served.All(r => !r.IsCompleted);
         run.Reads.Release();
         (HttpStatusCode Status, string Body)[] states = await Task.WhenAll(served);
-        (HttpStatusCode Status, string Body)[] refused = await Task.WhenAll(more);
-        await run.EndedAsync(Limit + 5);
+        (HttpStatusCode Status, string Body) refused = await more.WaitAsync(TestContext.Current.CancellationToken);
+        await run.EndedAsync(Limit + 3);
         (HttpStatusCode Status, string Body) next = await run.SendAsync(HttpMethod.Get, StateRoute);
 
         // Assert
-        Assert.All(refused, r => Assert.Equal((HttpStatusCode.TooManyRequests, string.Empty), r));
+        Assert.Equal((HttpStatusCode.TooManyRequests, string.Empty), refused);
         Assert.Equal((HttpStatusCode.Unauthorized, HttpStatusCode.TooManyRequests), (noToken.Status, otherMachine.Status));
         Assert.True(allHeld);
         Assert.Equal(
             [(Japanese, AsRunEvent.Started), (Japanese, AsRunEvent.Ended), (English, AsRunEvent.Started)],
             run.Host.Services.GetRequiredService<AsRunIndex>().RecordsOf(PlayoutRig.ProgrammeId).Skip(1).Select(r => (r.EntryIndex!.Value, r.Event)));
-        Assert.False(run.Host.Services.GetRequiredService<MuteControl>().State.On);
         Assert.All(states, s => Assert.Equal(HttpStatusCode.OK, s.Status));
         Assert.Equal(HttpStatusCode.OK, next.Status);
     }
 
-    /// <summary>
-    /// Two state requests, a mute and an unmute are served: the three routes have no more place, and each request above the bound has a span
-    /// and no log line.
-    /// </summary>
+    /// <summary>A state request above the bound has a span and no log line.</summary>
     [Fact]
-    public async Task Request_EachRouteIsServed_Gives429WithASpanAndNoLineAsync()
+    public async Task GetDisplay_FourStateRequestsAreServed_LeavesASpanAndNoLineAsync()
     {
         // Arrange
         using Run run = await Run.StartAsync();
         run.Reads.HeldId = PairId;
-        TaskCompletionSource sink = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        run.Runner.Inspect(async token =>
-        {
-            await sink.Task.WaitAsync(token).ConfigureAwait(false);
-            return (0, FakeAudioPlayer.InspectOutput(DirectorTestHost.SinkName));
-        });
-        int inspected = run.Runner.InspectStarts.Count;
-        Task<(HttpStatusCode Status, string Body)> mute = run.SendAsync(HttpMethod.Post, MuteRoute);
-        await Eventually.HoldsAsync(() => run.Runner.InspectStarts.Count > inspected);
-        Task<(HttpStatusCode Status, string Body)>[] served = [mute, run.SendAsync(HttpMethod.Post, UnmuteRoute), run.SendAsync(HttpMethod.Get, StateRoute), run.SendAsync(HttpMethod.Get, StateRoute)];
+        Task<(HttpStatusCode Status, string Body)>[] served = [.. Enumerable.Range(0, Limit).Select(_ => run.SendAsync(HttpMethod.Get, StateRoute))];
         await Eventually.HoldsAsync(() => run.Served == Limit);
+
         int linesBefore = run.Host.Logs.Messages.Count;
 
         // Act
-        Task<(HttpStatusCode Status, string Body)>[] more = [run.SendAsync(HttpMethod.Get, StateRoute), run.SendAsync(HttpMethod.Post, MuteRoute), run.SendAsync(HttpMethod.Post, UnmuteRoute)];
-        await Eventually.HoldsAsync(() => run.Ended == more.Length || run.Served > Limit);
+        Task<(HttpStatusCode Status, string Body)> more = run.SendAsync(HttpMethod.Get, StateRoute);
+        await Eventually.HoldsAsync(() => run.Ended == 1 || run.Served > Limit);
         string[] lines = [.. run.Host.Logs.Messages.Skip(linesBefore)];
         int spans = run.Exported;
-        sink.SetResult();
         run.Reads.Release();
-        (HttpStatusCode Status, string Body)[] replies = await Task.WhenAll(served);
-        (HttpStatusCode Status, string Body)[] refused = await Task.WhenAll(more);
+        await Task.WhenAll(served);
+        (HttpStatusCode Status, string Body) refused = await more.WaitAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.All(refused, r => Assert.Equal((HttpStatusCode.TooManyRequests, string.Empty), r));
+        Assert.Equal(HttpStatusCode.TooManyRequests, refused.Status);
         Assert.Empty(lines);
-        Assert.Equal(3, spans);
-        Assert.All(replies, r => Assert.Equal(HttpStatusCode.OK, r.Status));
-        Assert.Equal("""{"outcome":"muted","muted":true}""", replies[0].Body);
-        Assert.Equal("""{"outcome":"unmuted","muted":false}""", replies[1].Body);
+        Assert.Equal(1, spans);
     }
 
     /// <summary>
-    /// The bound of the display routes is theirs alone: while four display requests are served another control route is answered. The
+    /// The bound is that of the display route only: while four display requests are served another control route is answered. The
     /// unknown show in the query makes it answer without a run.
     /// </summary>
     [Fact]
@@ -145,8 +126,8 @@ public sealed class DisplayLimitTests
     }
 
     /// <summary>
-    /// Six state requests that are answered write no line and export no span. One that fails, one without the token, one from another
-    /// machine and a touch each export their span; the failure, the missing token and the touch keep their line.
+    /// Six state requests that are answered write no line and export no span. One that fails, one without the token and one from another
+    /// machine each export their span; the failure and the missing token keep their line.
     /// </summary>
     [Fact]
     public async Task GetDisplay_SixAnsweredRequests_LeaveNoLineAndNoSpanAsync()
@@ -168,7 +149,6 @@ public sealed class DisplayLimitTests
         run.Host.RemoteAddress = IPAddress.Parse("192.0.2.10");
         (HttpStatusCode Status, int Spans, string[] Lines) otherMachine = await run.TraceAsync(HttpMethod.Get, StateRoute);
         run.Host.RemoteAddress = IPAddress.Loopback;
-        (HttpStatusCode Status, int Spans, string[] Lines) touch = await run.TraceAsync(HttpMethod.Post, MuteRoute);
 
         // Assert
         Assert.All(answered, a =>
@@ -181,8 +161,6 @@ public sealed class DisplayLimitTests
         Assert.Equal((HttpStatusCode.Unauthorized, 1), (noToken.Status, noToken.Spans));
         Assert.Single(noToken.Lines, "Credential ControlToken missing; request refused.");
         Assert.Equal((HttpStatusCode.Forbidden, 1), (otherMachine.Status, otherMachine.Spans));
-        Assert.Equal((HttpStatusCode.OK, 1), (touch.Status, touch.Spans));
-        Assert.Equal(["Display mute ended: muted"], touch.Lines);
     }
 
     /// <summary>

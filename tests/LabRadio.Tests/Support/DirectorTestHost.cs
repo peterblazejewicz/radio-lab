@@ -111,13 +111,6 @@ internal sealed class DirectorTestHost : IDisposable
         TermsCheckedOn = EpisodeStoreSeed.TermsCheckedOn,
     };
 
-    /// <summary>
-    /// The sink-control timeout of the test configuration: a due time that no other timer
-    /// of the host has, so a test of timers takes the timeout timer of the start-up sink
-    /// command by it.
-    /// </summary>
-    public static readonly TimeSpan SinkControlTimeout = TimeSpan.FromSeconds(7);
-
     /// <summary>A complete, valid configuration of the director host.</summary>
     /// <param name="stateRoot">The state root folder.</param>
     /// <param name="speechBaseUrl">The speech base URL.</param>
@@ -133,7 +126,6 @@ internal sealed class DirectorTestHost : IDisposable
         values[DirectorSettings.LeadInKey] = "00:00:00.7";
         values[DirectorSettings.MarginKey] = "00:00:05";
         values[DirectorSettings.SinkKey] = SinkName;
-        values[DirectorSettings.SinkControlTimeoutKey] = SinkControlTimeout.ToString("c", CultureInfo.InvariantCulture);
         values[ProgrammeSettings.TimeZoneKey] = "Etc/UTC";
         values[ProgrammeSettings.OnAirStartKey] = "06:00";
         values[ProgrammeSettings.OnAirEndKey] = "22:00";
@@ -177,7 +169,6 @@ internal sealed class DirectorTestHost : IDisposable
         values[LanPageSettings.CookieLifetimeKey] = "90.00:00:00";
         values[LanPageSettings.SignInAttemptsKey] = "5";
         values[LanPageSettings.SignInWindowKey] = "00:15:00";
-        values[McpSettings.HistoryMaxPageSizeKey] = "100";
         return values;
     }
 

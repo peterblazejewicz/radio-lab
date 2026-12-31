@@ -22,9 +22,6 @@ internal sealed class LanPageSettings
     /// <summary>Configuration key of the window of the sign-in attempts.</summary>
     public const string SignInWindowKey = "LabRadio:LanPage:SignInWindow";
 
-    /// <summary>The fewest characters of a token.</summary>
-    internal const int MinTokenLength = 32;
-
     private const int MinSignInAttempts = 1;
     private const int MaxSignInAttempts = 100;
 
@@ -52,18 +49,14 @@ internal sealed class LanPageSettings
     {
         List<string> failures = [];
 
-        string? token = configuration[TokenKey];
-        if (token is not { Length: >= MinTokenLength })
-        {
-            failures.Add($"{TokenKey} is missing or shorter than {MinTokenLength} characters.");
-        }
-        else if (SameSecret(token, configuration[HostSettings.ControlTokenKey]))
+        string? signInToken = SettingParser.ReadToken(configuration, TokenKey, failures);
+        if (signInToken is not null && SameSecret(signInToken, configuration[HostSettings.ControlTokenKey]))
         {
             failures.Add($"{TokenKey} must differ from {HostSettings.ControlTokenKey}.");
         }
         else
         {
-            this.Token = token;
+            this.Token = signInToken!;
         }
 
         this.CookieLifetime = SettingParser.ReadDuration(configuration, CookieLifetimeKey, s_minCookieLifetime, s_maxCookieLifetime, failures) ?? default;

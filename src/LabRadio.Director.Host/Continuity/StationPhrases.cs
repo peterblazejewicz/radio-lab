@@ -152,7 +152,7 @@ internal sealed class StationPhrases(
         if (await SpeechRendering.RenderAsync(
             services.GetRequiredService<SpeechClient>(),
             services.GetRequiredService<AudioDownloader>(),
-            newsroom,
+            newsroom.NoBlock,
             text,
             cancellationToken).ConfigureAwait(false) is not { } recording)
         {

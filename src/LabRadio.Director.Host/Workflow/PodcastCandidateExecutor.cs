@@ -95,7 +95,7 @@ internal sealed class PodcastCandidateExecutor(
             // Read before any awaited call: executors of one superstep share a state store without a lock.
             PrepareProgramme window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("No programme window in workflow state.");
-            progress = new Progress(window) { NeedsBulletin = window.Block.News && message.Status == SegmentStatus.Omitted };
+            progress = new Progress(window, newsroom.For(window.ProgrammeId)) { NeedsBulletin = window.Block.News && message.Status == SegmentStatus.Omitted };
             await this.PrepareAsync(progress, linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -136,8 +136,8 @@ internal sealed class PodcastCandidateExecutor(
     {
         // Open from the tidying of the archive until the last episode, so that whatever ends the segment in between shows as a failure. The
         // removals and the downloads are not the work of the choice, and one that fails does not make the choice fail.
-        using PersonaWork choice = newsroom.Begin(PersonaId.PodcastChoice);
-        await archive.RemoveDatedAsync(cancellationToken).ConfigureAwait(false);
+        using PersonaWork choice = progress.Newsroom.Begin(PersonaId.PodcastChoice);
+        await archive.RemoveDatedAsync(progress.Newsroom, cancellationToken).ConfigureAwait(false);
         while (true)
         {
             TimeSpan timeLeft = EpisodeChoice.TimeLeft(progress.Window.Block, podcast.Value.FitAllowance, this._programme.EntryGap, progress.TakenSeconds);
@@ -270,7 +270,7 @@ internal sealed class PodcastCandidateExecutor(
             double seconds = episode.Seconds!.Value;
             _ = this.Fits(progress.Window, timeLeft, seconds, MeasuredSecondsSource);
             this.LogToAir(show.Id, episode, isReplay, "stored");
-            using PersonaWork taken = newsroom.Begin(PersonaId.Recordings);
+            using PersonaWork taken = progress.Newsroom.Begin(PersonaId.Recordings);
             taken.Add(1);
             taken.Done();
             await this.AddReadyAsync(progress, show, episode, episode.Sha256!, seconds, isReplay, cancellationToken).ConfigureAwait(false);
@@ -280,7 +280,7 @@ internal sealed class PodcastCandidateExecutor(
         if (!meter.IsAvailable)
         {
             // No download starts then, so no download reports the failure. One report is enough for all episodes of the run.
-            newsroom.Fail(PersonaId.Recordings);
+            progress.Newsroom.Fail(PersonaId.Recordings);
             progress.MayDownload = false;
             progress.Reason = SegmentReason.EpisodeUnreadable;
             return false;
@@ -327,7 +327,7 @@ internal sealed class PodcastCandidateExecutor(
         (FeedDefinition show, EpisodeRecord episode, _, bool isReplay) = chosen;
 
         // When the download fails, the first intact stored episode has its turn, so its file must outlive the room made here.
-        progress.MayDownload = await archive.MakeRoomAsync(podcast.Value.MaxEnclosureBytes, intactSha256, cancellationToken).ConfigureAwait(false);
+        progress.MayDownload = await archive.MakeRoomAsync(podcast.Value.MaxEnclosureBytes, intactSha256, progress.Newsroom, cancellationToken).ConfigureAwait(false);
         if (!progress.MayDownload)
         {
             return false;
@@ -339,7 +339,7 @@ internal sealed class PodcastCandidateExecutor(
             _ = this.Fits(progress.Window, timeLeft, feedSeconds, FeedSecondsSource);
         }
 
-        EnclosureOutcome downloaded = await download.DownloadAsync(show, episode, cancellationToken).ConfigureAwait(false);
+        EnclosureOutcome downloaded = await download.DownloadAsync(show, episode, progress.Newsroom, cancellationToken).ConfigureAwait(false);
         EpisodeRecord? now = null;
         while (!downloaded.IsComplete
             && (now = await this.ReadEpisodeAsync(show.Id, episode.EpisodeId, cancellationToken).ConfigureAwait(false)) is { RequestedAt: null }
@@ -347,7 +347,7 @@ internal sealed class PodcastCandidateExecutor(
         {
             // A feed read changed the URL before the request, so nothing was sent.
             episode = now;
-            downloaded = await download.DownloadAsync(show, episode, cancellationToken).ConfigureAwait(false);
+            downloaded = await download.DownloadAsync(show, episode, progress.Newsroom, cancellationToken).ConfigureAwait(false);
         }
 
         if (!downloaded.IsComplete)
@@ -366,7 +366,7 @@ internal sealed class PodcastCandidateExecutor(
         }
 
         progress.Downloads++;
-        if (await download.StoreAsync(show.Id, episode, downloaded.Part.Value, cancellationToken).ConfigureAwait(false) is not { } measured)
+        if (await download.StoreAsync(show.Id, episode, downloaded.Part.Value, progress.Newsroom, cancellationToken).ConfigureAwait(false) is not { } measured)
         {
             progress.Reason = SegmentReason.EpisodeUnreadable;
             return false;
@@ -399,7 +399,7 @@ internal sealed class PodcastCandidateExecutor(
                 string sha256 = episode.Sha256!;
                 if (!progress.IntactFiles.TryGetValue(sha256, out bool isIntact))
                 {
-                    check ??= newsroom.Begin(PersonaId.Recordings);
+                    check ??= progress.Newsroom.Begin(PersonaId.Recordings);
                     isIntact = await store.IsIntactAsync(sha256, cancellationToken).ConfigureAwait(false);
                     progress.IntactFiles.Add(sha256, isIntact);
                     if (!isIntact)
@@ -503,10 +503,14 @@ internal sealed class PodcastCandidateExecutor(
 
     /// <summary>The state of one run of the step, which keeps what is ready when the run is cut.</summary>
     /// <param name="window">The programme window.</param>
-    private sealed class Progress(PrepareProgramme window)
+    /// <param name="newsroom">The reports of the work for the block.</param>
+    private sealed class Progress(PrepareProgramme window, NewsroomReports newsroom)
     {
         /// <summary>Gets the programme window.</summary>
         public PrepareProgramme Window => window;
+
+        /// <summary>Gets the reports of the work for the block.</summary>
+        public NewsroomReports Newsroom => newsroom;
 
         /// <summary>Gets the entries of the episodes that are ready, in the order of air.</summary>
         public List<SegmentEntry> Ready { get; } = [];

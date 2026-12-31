@@ -1,10 +1,11 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Net;
+using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
-using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Shared.Storage;
 using LabRadio.Tests.Fakes;
@@ -13,14 +14,17 @@ using Microsoft.Extensions.Time.Testing;
 namespace LabRadio.Tests.Support;
 
 /// <summary>
-/// A director host over a hand-written state root for the <c>status</c> and <c>history</c> tests: the state root is seeded before the
-/// host starts, so playout adopts a seeded running order at start-up. The programme of the phases is the standard running order of
-/// <see cref="PlayoutRig"/> (start 07:00 UTC, hard out one hour later); the timetable has one block for each day, from 07:00 to 22:00 UTC.
+/// A director host over a hand-written state root for the status tests: the state root is seeded before the host starts, so playout adopts
+/// a seeded running order at start-up. The programme of the phases is the standard running order of <see cref="PlayoutRig"/> (start 07:00
+/// UTC, hard out one hour later); the timetable has one block for each day, from 07:00 to 22:00 UTC.
 /// </summary>
 internal static class StationRig
 {
     /// <summary>The speech base URL of a host whose test does not use the speech host: a closed loopback port.</summary>
     public static readonly Uri SpeechPlaceholder = new("http://127.0.0.1:18081/");
+
+    /// <summary>The route of the status.</summary>
+    public const string StatusRoute = "/control/status";
 
     /// <summary>The hard out of the standard running order.</summary>
     public static readonly DateTimeOffset HardOutAt = PlayoutRig.StartAt + TimeSpan.FromHours(1);
@@ -55,7 +59,7 @@ internal static class StationRig
     }
 
     /// <summary>
-    /// Starts a host whose status shows the standard programme in one phase: <c>not_prepared</c> (06:00, an earlier day's record only),
+    /// Starts a host with the standard programme in one phase: <c>not_prepared</c> (06:00, an earlier day's record only),
     /// <c>preparing</c> (the same, with the preparation of the block reported as running), <c>waiting_to_air</c> (06:30, the running order
     /// taken by playout, which waits for its start), <c>airing</c> (07:00, the ident on air), <c>ended</c> (07:30, every entry recorded) or
     /// <c>skipped</c> (08:30, a programme-level <c>hard_out</c> record).
@@ -66,22 +70,21 @@ internal static class StationRig
     {
         DateTimeOffset start = PlayoutRig.StartAt;
         DirectorTestHost host;
-        StatusPhase? wanted = Enum.GetValues<StatusPhase>().Cast<StatusPhase?>().FirstOrDefault(p => RecordJson.NameOf(p!.Value) == phase);
-        switch (wanted)
+        switch (phase)
         {
-            case StatusPhase.NotPrepared:
-            case StatusPhase.Preparing:
+            case "not_prepared":
+            case "preparing":
                 return await StartAsync(
                     new FakeTimeProvider(start - TimeSpan.FromHours(1)),
                     root => RecordsAsync(root, EarlierDay()),
-                    configure: b => b.Services.AddSingleton<Func<string, bool>>(id => wanted == StatusPhase.Preparing && id == PlayoutRig.ProgrammeId)).ConfigureAwait(false);
-            case StatusPhase.WaitingToAir:
+                    configure: b => b.Services.AddSingleton<Func<string, bool>>(id => phase == "preparing" && id == PlayoutRig.ProgrammeId)).ConfigureAwait(false);
+            case "waiting_to_air":
                 host = await StartAsync(new FakeTimeProvider(start - TimeSpan.FromMinutes(30)), root => StateSeed.RunningOrderAsync(root, Order)).ConfigureAwait(false);
                 await Eventually.HoldsAsync(() => host.Services.GetRequiredService<BlockPlayer>().Current is { HasStarted: false }).ConfigureAwait(false);
                 return host;
-            case StatusPhase.Airing:
+            case "airing":
                 return await StartAiringAsync(new FakeAudioPlayer(), new FakeTimeProvider(start), entriesPlayed: 0).ConfigureAwait(false);
-            case StatusPhase.Ended:
+            case "ended":
                 TrackingTimeProvider time = new(start + TimeSpan.FromMinutes(30));
                 host = await StartAsync(time, async root =>
                 {
@@ -92,12 +95,12 @@ internal static class StationRig
                 // Playout finds every entry recorded, then waits for the end of the block at 22:00.
                 await time.WaitForTimerAsync(TimeSpan.FromHours(14.5)).ConfigureAwait(false);
                 return host;
-            case StatusPhase.Skipped:
+            case "skipped":
                 return await StartAsync(
                     new FakeTimeProvider(HardOutAt + TimeSpan.FromMinutes(30)),
                     root => RecordsAsync(root, ProgrammeSkip(PlayoutRig.ProgrammeId, start, AsRunReason.HardOut, HardOutAt))).ConfigureAwait(false);
             default:
-                throw new ArgumentOutOfRangeException(nameof(phase), phase, "Not a phase of the station status.");
+                throw new ArgumentOutOfRangeException(nameof(phase), phase, "Not a phase of the standard programme.");
         }
     }
 
@@ -133,19 +136,18 @@ internal static class StationRig
         return host;
     }
 
-    /// <summary>
-    /// Starts a host at 09:00, past the hard out of the standard running order, with an earlier day's record only, so playout finds
-    /// nothing; then writes the standard running order with its first entry recorded played. No one holds that running order.
-    /// </summary>
-    /// <param name="runner">The fake process runner; null for one with no script.</param>
-    /// <returns>The running host.</returns>
-    public static async Task<DirectorTestHost> StartUnheldPastHardOutAsync(FakeAudioPlayer? runner = null)
+    /// <summary>Reads the status, whose body passes the leak check.</summary>
+    /// <param name="host">The host.</param>
+    /// <param name="credential">The bearer credential.</param>
+    /// <returns>The status; its raw text is that of the body.</returns>
+    public static async Task<JsonElement> StatusAsync(DirectorTestHost host, string credential = HostTestConfig.ControlToken)
     {
-        DirectorTestHost host = await StartAsync(new TrackingTimeProvider(HardOutAt + TimeSpan.FromHours(1)), root => RecordsAsync(root, EarlierDay()), runner).ConfigureAwait(false);
-        await PlayoutIdleAsync(host).ConfigureAwait(false);
-        await StateSeed.RunningOrderAsync(host.StateRoot, Order).ConfigureAwait(false);
-        await RecordsAsync(host.StateRoot, Played(Order, 0, PlayoutRig.StartAt)).ConfigureAwait(false);
-        return host;
+        using HttpResponseMessage response = await LanPageRig.SendAsync(host, StatusRoute, cookie: null, credential).ConfigureAwait(false);
+        string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        Assert.Equal((HttpStatusCode.OK, "application/json"), (response.StatusCode, response.Content.Headers.ContentType?.MediaType));
+        McpTestClient.AssertNoLeak(host, body);
+        using JsonDocument status = JsonDocument.Parse(body);
+        return status.RootElement.Clone();
     }
 
     /// <summary>
@@ -187,6 +189,13 @@ internal static class StationRig
         RunningOrderEntry entry = order.Entries[index];
         return new AsRunEntry(order.ProgrammeId, entry.Index, AsRunEvent.Ended, entry.Kind, entry.RefIds, order.StartAt, at, AsRunOutcome.Played, null);
     }
+
+    /// <summary>The <c>started</c> record of one entry of a running order: with the one of the first entry the block has begun.</summary>
+    /// <param name="order">The running order.</param>
+    /// <param name="index">The entry index.</param>
+    /// <returns>The record, at the start of the running order.</returns>
+    public static AsRunEntry Started(RunningOrder order, int index = 0) =>
+        Played(order, index, order.StartAt) with { Event = AsRunEvent.Started, Outcome = null };
 
     /// <summary>A programme-level <c>skipped</c> record.</summary>
     /// <param name="programmeId">The programme.</param>

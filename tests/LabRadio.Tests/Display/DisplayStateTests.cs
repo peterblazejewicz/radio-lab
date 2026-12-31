@@ -9,7 +9,9 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
 using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -154,6 +156,48 @@ public sealed class DisplayStateTests
         Assert.Equal(OnAir(Episode, """{"kind":"episode","text":"Repeat: An invented episode title","japanese":null,"english":null,"credit":"Invented episode credit"}"""), body);
     }
 
+    /// <summary>An entry of the fill order is on air as any other one, with its own index and the mark of a repeat.</summary>
+    [Fact]
+    public async Task GetDisplay_FillEntry_IsOnAirWithTheMarkOfARepeatAsync()
+    {
+        // Arrange
+        RunningOrder order = Mixed();
+        RunningOrderEntry link = order.Entries[5] with { Fill = true };
+        RunningOrderEntry episode = order.Entries[Episode] with { Fill = true, Replay = true };
+        using Air air = await Air.StartAsync(order, Episode + 1, async root =>
+        {
+            Block block = new(PlayoutRig.ProgrammeId, new DateOnly(2026, 12, 15), PlayoutRig.StartAt, PlayoutRig.StartAt.AddHours(15), News: true, Pairs: true, [], Repeats: null, Last: true);
+            RunningOrder fill = await new RunningOrderStore(new StateRootPaths(root)).AddFillAsync(block, [[link, episode]], TestContext.Current.CancellationToken).ConfigureAwait(false);
+            await StationRig.RecordsAsync(root, StationRig.Played(fill, 0, PlayoutRig.StartAt) with { Fill = true }).ConfigureAwait(false);
+        });
+
+        // Act
+        string body = await ReadAsync(air.Host);
+
+        // Assert
+        Assert.Equal(OnAir(100001, """{"kind":"episode","text":"Repeat: An invented episode title","japanese":null,"english":null,"credit":"Invented episode credit"}"""), body);
+    }
+
+    /// <summary>A pause leaves the entry on air: while it plays the state gives it and no word of the pause, after its gap the pause and no entry.</summary>
+    [Fact]
+    public async Task GetDisplay_PauseDuringAnEntry_SaysSoWhenNothingPlaysAsync()
+    {
+        // Arrange
+        using Air air = await Air.StartAsync(Mixed(), Link);
+        await air.Host.Services.GetRequiredService<BroadcastControl>().PauseAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        string playing = await ReadAsync(air.Host);
+        await air.EndEntryAsync();
+        await air.Time.AdvanceTimerAsync(TimeSpan.FromMilliseconds(500));
+        await Eventually.HoldsAsync(() => air.Playout.Cue is null);
+        string paused = await ReadAsync(air.Host);
+
+        // Assert
+        Assert.Equal(OnAir(Link, """{"kind":"link","text":"Entry 2.","japanese":null,"english":null,"credit":null}"""), playing);
+        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"next_start_local":null,"paused":true}""", paused);
+    }
+
     /// <summary>
     /// While a Japanese sentence plays its English is not in the reply. After its end the English of the pool is, only when the running
     /// order has no English entry for the pair and the pool has the same Japanese.
@@ -198,23 +242,6 @@ public sealed class DisplayStateTests
         Assert.Equal(OnAir(NewsItem, """{"kind":"news_item","text":"The ferry adds a late run.","japanese":null,"english":null,"credit":"Invented Source"}"""), body);
     }
 
-    /// <summary>A mute is possible from the start of a preparation, and the reply gives the mute state after it.</summary>
-    [Fact]
-    public async Task GetDisplay_ProgrammeInPreparation_GivesTheMuteStateAsync()
-    {
-        // Arrange
-        using DirectorTestHost host = await StationRig.StartInPhaseAsync("preparing");
-
-        // Act
-        string before = await ReadAsync(host);
-        await host.Services.GetRequiredService<MuteControl>().MuteAsync(TestContext.Current.CancellationToken);
-        string muted = await ReadAsync(host);
-
-        // Assert
-        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_local":"2026-12-15T07:00:00"}""", before);
-        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":true,"can_mute":true,"next_start_local":"2026-12-15T07:00:00"}""", muted);
-    }
-
     /// <summary>A missing or wrong control token gives 401 with no body, and the pool is not read.</summary>
     /// <param name="credential">The bearer credential, or null for no header.</param>
     [Theory]
@@ -236,8 +263,8 @@ public sealed class DisplayStateTests
     }
 
     /// <summary>
-    /// With the control token, a remote address that is not loopback, and then a missing one, gives 403 with no body, and the pool is not
-    /// read. The token comes first: without it the same address gets 401.
+    /// With the control token, a remote address that is not loopback, and then a missing one, gives 403 with no body and one line each, and the
+    /// pool is not read. The token comes first: without it the same address gets 401.
     /// </summary>
     [Fact]
     public async Task GetDisplay_RemoteAddressNotLoopback_Gives403AndReadsNothingAsync()
@@ -258,6 +285,7 @@ public sealed class DisplayStateTests
         Assert.Empty(await other.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Empty(await missing.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal(0, reads.CountOf(PairId));
+        Assert.Equal(2, air.Host.Logs.Messages.Count(m => m == "Route /control/display: not from this machine; request refused."));
     }
 
     /// <summary>
@@ -287,7 +315,42 @@ public sealed class DisplayStateTests
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.Empty(await failed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("Display state failed (IOException)", Assert.Single(errors.Messages));
-        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":true,"next_start_local":"2026-12-15T07:00:00"}""", next);
+        Assert.Equal("""{"phase":"idle","cue":null,"entry":null,"next_start_local":"2026-12-15T07:00:00"}""", next);
+    }
+
+    /// <summary>A display that goes away while the day is read ends its request there and without an error line.</summary>
+    [Fact]
+    public async Task GetDisplay_CallerGoesAway_IsNoErrorAsync()
+    {
+        // Arrange
+        using CancellationTokenSource caller = new();
+        bool isAsked = false;
+        int blocksRead = 0;
+        using DirectorTestHost host = await StationRig.StartAsync(
+            new TrackingTimeProvider(PlayoutRig.StartAt - TimeSpan.FromHours(1)),
+            root => StationRig.RecordsAsync(root, StationRig.EarlierDay()),
+            adjust: values => PlayoutRig.SetBlocks(values, "22:00", "07:00", "08:00"),
+            configure: b => b.Services.AddSingleton<Func<string, bool>>(_ =>
+            {
+                if (isAsked)
+                {
+                    blocksRead++;
+                    caller.Cancel();
+                }
+
+                return false;
+            }));
+        using HttpRequestMessage request = new(HttpMethod.Get, DisplayState.Route);
+        request.Headers.Authorization = new AuthenticationHeaderValue(ControlTokenAuthenticationHandler.BearerScheme, HostTestConfig.ControlToken);
+        isAsked = true;
+
+        // Act: the test server ends the call only when its request pipeline has ended, also after the caller has gone.
+        Task call = host.Client.SendAsync(request, caller.Token);
+        await call.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+
+        // Assert
+        Assert.Equal(1, blocksRead);
+        Assert.DoesNotContain(host.Logs.Messages, m => m.StartsWith("Display state", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -392,11 +455,11 @@ public sealed class DisplayStateTests
             () =>
             {
                 Volatile.Write(ref threads[index], Thread.CurrentThread);
-                return builder.Build();
+                return builder.BuildAsync(TestContext.Current.CancellationToken);
             },
             TestContext.Current.CancellationToken,
             TaskCreationOptions.LongRunning,
-            TaskScheduler.Default);
+            TaskScheduler.Default).Unwrap();
 
         // Act
         Task<DisplayState> first = Request(0);
@@ -486,7 +549,7 @@ public sealed class DisplayStateTests
 
     /// <summary>The body on air for an entry that started at the start of the programme.</summary>
     private static string OnAir(int index, string entry) =>
-        $$$"""{"phase":"on_air","cue":{"programme_id":"2026-12-15T0700","entry_index":{{{index}}},"started_at":"2026-12-15T07:00:00+00:00"},"entry":{{{entry}}},"muted":false,"can_mute":true,"next_start_local":null}""";
+        $$$"""{"phase":"on_air","cue":{"programme_id":"2026-12-15T0700","entry_index":{{{index}}},"started_at":"2026-12-15T07:00:00+00:00"},"entry":{{{entry}}},"next_start_local":null}""";
 
     /// <summary>The ident, a news item, a link and one pair, a link and an episode, the sign-off.</summary>
     private static RunningOrder Mixed(string japanese = Sentence) => Order(
@@ -587,6 +650,9 @@ public sealed class DisplayStateTests
     /// <summary>The reads of the pool by the host, counted; a read can be held until the test releases it, or fail.</summary>
     internal sealed class PoolReads
     {
+        /// <summary>The text of the exception of a read that fails.</summary>
+        public const string FailureText = "marked-failure-text-4b29";
+
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> _ids = new();
         private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _release = new();
@@ -613,7 +679,7 @@ public sealed class DisplayStateTests
                 this._ids.Enqueue(pairId);
                 if (this.Fails)
                 {
-                    throw new InvalidOperationException("no read");
+                    throw new InvalidOperationException(FailureText);
                 }
 
                 if (this.HoldAll || pairId == this.HeldId)

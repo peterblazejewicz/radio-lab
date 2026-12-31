@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace LabRadio.Tests.Startup;
 
 /// <summary>
-/// Start-up fails on each missing podcast, archive, programme, LAN page, read-only token and MCP setting, on a positive podcast gain, a
+/// Start-up fails on each missing podcast, archive, programme, LAN page and read-only token setting, on a positive podcast gain, a
 /// broken budget sum, an interval on the podcast feed, an address of the translator that does not fit the feed list and a timetable that
 /// is missing or has a fault.
 /// </summary>
@@ -27,6 +27,8 @@ public sealed class SettingsStartupTests : IDisposable
     private const string PodcastIntervalKey = "LabRadio:Feeds:2:Interval";
     private const string QuestionLifetimeKey = "LabRadio:Question:Lifetime";
     private const string QuestionSweepIntervalKey = "LabRadio:Question:SweepInterval";
+    private const string HistoryMaxPageSizeKey = "LabRadio:Mcp:HistoryMaxPageSize";
+    private const string SinkControlTimeoutKey = "LabRadio:Playback:SinkControlTimeout";
     private const string TranslatorBaseUrlKey = "LabRadio:Translator:BaseUrl";
     private const string TimetableKey = "LabRadio:Timetable";
     private const int ConfigExitCode = 78;
@@ -79,10 +81,7 @@ public sealed class SettingsStartupTests : IDisposable
         Assert.Contains(namedKey, Assert.Single(errors), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Each required key of the LAN page, the read-only token, the MCP tools and the sink control missing stops start-up with exit 78 and
-    /// one line that names it.
-    /// </summary>
+    /// <summary>Each required key of the LAN page and the read-only token missing stops start-up with exit 78 and one line that names it.</summary>
     /// <param name="removed">The key removed.</param>
     [Theory]
     [InlineData("LabRadio:LanPage:Token")]
@@ -90,9 +89,7 @@ public sealed class SettingsStartupTests : IDisposable
     [InlineData("LabRadio:LanPage:SignInAttempts")]
     [InlineData("LabRadio:LanPage:SignInWindow")]
     [InlineData("LabRadio:ReadOnlyToken")]
-    [InlineData("LabRadio:Mcp:HistoryMaxPageSize")]
-    [InlineData("LabRadio:Playback:SinkControlTimeout")]
-    public async Task Start_EachLanPageMcpOrSinkControlSettingMissing_Exits78AndNamesKeyAsync(string removed)
+    public async Task Start_EachLanPageOrReadOnlyTokenSettingMissing_Exits78AndNamesKeyAsync(string removed)
     {
         // Arrange
         Dictionary<string, string?> values = this.Valid();
@@ -225,9 +222,9 @@ public sealed class SettingsStartupTests : IDisposable
         Assert.Contains(PodcastIntervalKey, Assert.Single(errors), StringComparison.Ordinal);
     }
 
-    /// <summary>The two settings of the removed question stub are not needed: without them the host starts.</summary>
+    /// <summary>The settings of the old question, MCP server and mute are not needed: without them the host starts.</summary>
     [Fact]
-    public async Task Start_WithoutOldQuestionSettings_StartsAsync()
+    public async Task Start_WithoutOldSettings_StartsAsync()
     {
         // Arrange & Act
         Exception? failure = await Record.ExceptionAsync(async () =>
@@ -239,6 +236,8 @@ public sealed class SettingsStartupTests : IDisposable
                 {
                     v.Remove(QuestionLifetimeKey);
                     v.Remove(QuestionSweepIntervalKey);
+                    v.Remove(HistoryMaxPageSizeKey);
+                    v.Remove(SinkControlTimeoutKey);
                 }).ConfigureAwait(true);
         });
 
@@ -246,7 +245,7 @@ public sealed class SettingsStartupTests : IDisposable
         Assert.Null(failure);
     }
 
-    /// <summary>A value that is left in the environment for an old question setting has no effect, valid or not.</summary>
+    /// <summary>A value that is left in the environment for an old setting has no effect, valid or not.</summary>
     /// <param name="key">The old key.</param>
     /// <param name="value">The value.</param>
     [Theory]
@@ -254,7 +253,11 @@ public sealed class SettingsStartupTests : IDisposable
     [InlineData(QuestionLifetimeKey, "not-a-duration")]
     [InlineData(QuestionSweepIntervalKey, "00:00:05")]
     [InlineData(QuestionSweepIntervalKey, "00:01:00.001")]
-    public async Task Start_OldQuestionSettingLeftOver_StartsAsync(string key, string value)
+    [InlineData(HistoryMaxPageSizeKey, "100")]
+    [InlineData(HistoryMaxPageSizeKey, "0")]
+    [InlineData(SinkControlTimeoutKey, "00:00:05")]
+    [InlineData(SinkControlTimeoutKey, "not-a-duration")]
+    public async Task Start_OldSettingLeftOver_StartsAsync(string key, string value)
     {
         // Arrange & Act
         Exception? failure = await Record.ExceptionAsync(async () =>

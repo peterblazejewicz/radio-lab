@@ -23,11 +23,12 @@ watchNewsroom(
             document.getElementById(`${persona.id}-state`).textContent = persona.state;
             document.getElementById(`${persona.id}-started`).textContent = persona.started_at === null ? "not yet" : format(persona.started_at);
             document.getElementById(`${persona.id}-count`).textContent = persona.count;
+            document.getElementById(`${persona.id}-block`).textContent = persona.block === "" ? "" : ` Block: ${nameOf(persona.block)}.`;
         }
 
         showConnection("Connected.", false);
     },
-    () => showConnection("Connection lost. The states are old. The page connects again by itself.", true));
+    (allPlacesTaken) => showConnection(allPlacesTaken ? "All places are taken." : "Connection lost. The states are old. The page connects again by itself.", true));
 
 function showConnection(text, old) {
     // A screen reader reads the line out each time it is written, so it is written only when it changes.
@@ -43,4 +44,10 @@ function showConnection(text, old) {
 function format(instant) {
     const parts = Object.fromEntries(localTime.formatToParts(new Date(instant)).map((part) => [part.type, part.value]));
     return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+}
+
+/** What names a block: its planned start, which the id has as local time, in the same form; the id of a development run has no start. */
+function nameOf(block) {
+    const [day, start] = block.split("T");
+    return start === undefined ? "development run" : `${day} ${start.slice(0, 2)}:${start.slice(2)}`;
 }

@@ -77,33 +77,11 @@ public sealed class HostSettings
 
         this.ControlToken = ControlTokenSetting.Read(configuration, failures) ?? string.Empty;
 
-        if (SettingParser.TryWholeNumber(configuration[PortKey], out int port) && port is >= MinPort and <= MaxPort)
-        {
-            this.Port = port;
-        }
-        else
-        {
-            failures.Add($"{PortKey} is missing or not a port from {MinPort} to {MaxPort}.");
-        }
+        this.Port = ReadPort(configuration, PortKey, failures) ?? default;
 
-        string? bind = configuration[BindAddressKey];
-        if (string.IsNullOrWhiteSpace(bind))
-        {
-            this.BindAddress = IPAddress.Loopback;
-        }
-        else if (IPAddress.TryParse(bind, out IPAddress? address) && IPAddress.IsLoopback(address))
-        {
-            this.BindAddress = address;
-        }
-        else
-        {
-            failures.Add($"{BindAddressKey} is not a loopback IP address.");
-        }
+        this.BindAddress = ReadBindAddress(configuration, failures);
 
-        if (configuration.GetSection(KestrelEndpointsKey).GetChildren().Any())
-        {
-            failures.Add($"{KestrelEndpointsKey} is set; the hosts listen only on {BindAddressKey} and {PortKey}.");
-        }
+        CheckKestrelEndpoints(configuration, BindAddressKey, PortKey, failures);
 
         string? stateRoot = configuration[StateRootKey];
         if (isReadOnly ? SettingParser.IsExistingFolder(stateRoot) : SettingParser.IsWritableFolder(stateRoot))
@@ -115,11 +93,76 @@ public sealed class HostSettings
             failures.Add($"{StateRootKey} is missing or not an existing, writable, absolute folder.");
         }
 
-        if (SettingParser.TryHttpOrHttpsUrl(configuration[OtlpEndpointKey], out Uri? endpoint))
+        (this.OtlpEndpoint, this.OtlpHeaders) = ReadOtlp(configuration, failures);
+        return failures;
+    }
+
+    /// <summary>Reads the loopback bind address, or adds a failure that names the key.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="failures">The failure messages.</param>
+    /// <returns>The address; loopback IPv4 when the key is unset or not a loopback address.</returns>
+    internal static IPAddress ReadBindAddress(IConfiguration configuration, List<string> failures)
+    {
+        string? bind = configuration[BindAddressKey];
+        if (string.IsNullOrWhiteSpace(bind))
         {
-            this.OtlpEndpoint = endpoint;
+            return IPAddress.Loopback;
         }
-        else
+
+        if (IPAddress.TryParse(bind, out IPAddress? address) && IPAddress.IsLoopback(address))
+        {
+            return address;
+        }
+
+        failures.Add($"{BindAddressKey} is not a loopback IP address.");
+        return IPAddress.Loopback;
+    }
+
+    /// <summary>Reads a listen port (1024-65535), or adds a failure that names the key.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="key">The key.</param>
+    /// <param name="failures">The failure messages.</param>
+    /// <returns>The port, or null when it is missing or invalid.</returns>
+    public static int? ReadPort(IConfiguration configuration, string key, List<string> failures)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(failures);
+
+        if (SettingParser.TryWholeNumber(configuration[key], out int port) && port is >= MinPort and <= MaxPort)
+        {
+            return port;
+        }
+
+        failures.Add($"{key} is missing or not a port from {MinPort} to {MaxPort}.");
+        return null;
+    }
+
+    /// <summary>Adds a failure when the configuration sets Kestrel endpoints, which could bind an address other than the configured one.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="addressKey">The key of the address that the host listens on.</param>
+    /// <param name="portKey">The key of the port that the host listens on.</param>
+    /// <param name="failures">The failure messages.</param>
+    public static void CheckKestrelEndpoints(IConfiguration configuration, string addressKey, string portKey, List<string> failures)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(failures);
+
+        if (configuration.GetSection(KestrelEndpointsKey).GetChildren().Any())
+        {
+            failures.Add($"{KestrelEndpointsKey} is set; the hosts listen only on {addressKey} and {portKey}.");
+        }
+    }
+
+    /// <summary>Reads the OTLP endpoint and headers, or adds a failure for each that names the key.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="failures">The failure messages.</param>
+    /// <returns>The endpoint, null when it is missing or invalid, and the headers, empty when they are.</returns>
+    public static (Uri? Endpoint, string Headers) ReadOtlp(IConfiguration configuration, List<string> failures)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(failures);
+
+        if (!SettingParser.TryHttpOrHttpsUrl(configuration[OtlpEndpointKey], out Uri? endpoint))
         {
             failures.Add($"{OtlpEndpointKey} is missing or not an http or https URL.");
         }
@@ -127,14 +170,11 @@ public sealed class HostSettings
         string? headers = configuration[OtlpHeadersKey];
         if (!string.IsNullOrWhiteSpace(headers) && HasApiKey(headers))
         {
-            this.OtlpHeaders = headers;
-        }
-        else
-        {
-            failures.Add($"{OtlpHeadersKey} is missing or has no non-empty {OtlpApiKeyHeader} header.");
+            return (endpoint, headers);
         }
 
-        return failures;
+        failures.Add($"{OtlpHeadersKey} is missing or has no non-empty {OtlpApiKeyHeader} header.");
+        return (endpoint, string.Empty);
     }
 
     /// <summary>True when the comma-separated <c>name=value</c> list holds the API key header with a non-empty value.</summary>

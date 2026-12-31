@@ -34,7 +34,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Reply(Text));
 
         // Act
-        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(s_written, result);
@@ -52,7 +52,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Reply(string.Empty));
 
         // Act
-        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new WriterCallResult(string.Empty, null), result);
@@ -66,8 +66,8 @@ public sealed class WriterClientTests
         using WriterClientRig rig = await WriterClientRig.StartAsync();
 
         // Act
-        await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
-        await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(2, rig.Server.Requests.Select(r => r.IdempotencyKey).Distinct().Count());
@@ -81,7 +81,7 @@ public sealed class WriterClientTests
         using WriterClientRig rig = await WriterClientRig.StartAsync();
 
         // Act
-        await rig.Client.WriteAsync(ItemId, Title, resumed: true, TestContext.Current.CancellationToken);
+        await rig.Client.WriteAsync(ItemId, Title, resumed: true, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(Assert.Single(rig.Server.Requests).AllowRecorded);
@@ -103,7 +103,7 @@ public sealed class WriterClientTests
         rig.Server.Script(code is { } typed ? WriterStep.TypedError(typed) : WriterStep.Abort, WriterStep.Reply(Text));
 
         // Act
-        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
         WriterCallResult result = await write.ConfigureAwait(true);
 
@@ -123,7 +123,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Cut, WriterStep.Reply(Text));
 
         // Act
-        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
         WriterCallResult result = await write.ConfigureAwait(true);
 
@@ -145,7 +145,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Hang, WriterStep.Reply(Text));
 
         // Act
-        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         await rig.Server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(8));
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
@@ -167,7 +167,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Abort, WriterStep.TypedError(WriteErrorCode.ModelTimeout), WriterStep.Reply("Too late."));
 
         // Act
-        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
         WriterCallResult result = await write.ConfigureAwait(true);
 
@@ -192,7 +192,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.TypedError(code), WriterStep.Reply("Too late."));
 
         // Act
-        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new WriterCallResult(null, failure), result);
@@ -213,7 +213,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Answer(status, body), WriterStep.Reply("Too late."));
 
         // Act
-        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new WriterCallResult(null, failure), result);
@@ -229,7 +229,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.OtherKey, WriterStep.Reply("Too late."));
 
         // Act
-        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new WriterCallResult(null, "invalid_reply"), result);
@@ -244,7 +244,7 @@ public sealed class WriterClientTests
         using WriterClientRig rig = await WriterClientRig.StartAsync(values => values[HostSettings.ControlTokenKey] = "a-wrong-token-of-sufficient-length-0123456789");
 
         // Act
-        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new WriterCallResult(null, "a2a_InternalError"), result);
@@ -262,7 +262,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Answer(307, location: new Uri(other.BaseUrl, "v1/chat/completions")));
 
         // Act
-        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new WriterCallResult(null, "a2a_InternalError"), result);
@@ -279,7 +279,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Hang, WriterStep.Hang, WriterStep.Reply("Too late."));
 
         // Act
-        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         await rig.Server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(15));
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
@@ -306,7 +306,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Hang, WriterStep.Reply("Too late."));
 
         // Act
-        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         await rig.Server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(19));
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
@@ -328,7 +328,7 @@ public sealed class WriterClientTests
         using CancellationTokenSource caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         // Act
-        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, caller.Token);
+        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, caller.Token);
         await rig.Server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
         await caller.CancelAsync();
 
@@ -377,10 +377,10 @@ public sealed class WriterClientTests
         {
             if (!translator)
             {
-                return await rig.Client.WriteAsync(ItemId, title, resumed: false, TestContext.Current.CancellationToken).ConfigureAwait(false);
+                return await rig.Client.WriteAsync(ItemId, title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken).ConfigureAwait(false);
             }
 
-            TranslationCallResult translated = await rig.Client.TranslateAsync(ItemId, title, resumed: false, TestContext.Current.CancellationToken).ConfigureAwait(false);
+            TranslationCallResult translated = await rig.Client.TranslateAsync(ItemId, title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken).ConfigureAwait(false);
             return new WriterCallResult(translated.First, translated.Failure);
         }
     }
@@ -399,10 +399,10 @@ public sealed class WriterClientTests
         using CancellationTokenSource secondCaller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         // Act
-        Task<WriterCallResult> first = rig.Client.WriteAsync(ItemId, "The first title", resumed: false, firstCaller.Token);
+        Task<WriterCallResult> first = rig.Client.WriteAsync(ItemId, "The first title", resumed: false, TestSettings.NoBlock, firstCaller.Token);
         await rig.Server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
-        Task<WriterCallResult> second = rig.Client.WriteAsync(ItemId, "The second title", resumed: false, secondCaller.Token);
-        Task<WriterCallResult> third = rig.Client.WriteAsync(ItemId, "The third title", resumed: false, TestContext.Current.CancellationToken);
+        Task<WriterCallResult> second = rig.Client.WriteAsync(ItemId, "The second title", resumed: false, TestSettings.NoBlock, secondCaller.Token);
+        Task<WriterCallResult> third = rig.Client.WriteAsync(ItemId, "The third title", resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         await secondCaller.CancelAsync();
         Exception? cancelledWait = await Record.ExceptionAsync(() => second);
         await firstCaller.CancelAsync();
@@ -427,9 +427,9 @@ public sealed class WriterClientTests
         using CancellationTokenSource caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         // Act
-        Task<TranslationCallResult> translate = rig.Client.TranslateAsync(ItemId, Headline, resumed: false, caller.Token);
+        Task<TranslationCallResult> translate = rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestSettings.NoBlock, caller.Token);
         await rig.Translator.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
-        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         bool stillHeld = !translate.IsCompleted;
         await caller.CancelAsync();
         Exception? cancelled = await Record.ExceptionAsync(() => translate);
@@ -453,9 +453,9 @@ public sealed class WriterClientTests
         using CancellationTokenSource caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         // Act
-        Task<TranslationCallResult> first = rig.Client.TranslateAsync(ItemId, "The first headline", resumed: false, caller.Token);
+        Task<TranslationCallResult> first = rig.Client.TranslateAsync(ItemId, "The first headline", resumed: false, TestSettings.NoBlock, caller.Token);
         await rig.Server.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
-        Task<TranslationCallResult> second = rig.Client.TranslateAsync(ItemId, "The second headline", resumed: false, TestContext.Current.CancellationToken);
+        Task<TranslationCallResult> second = rig.Client.TranslateAsync(ItemId, "The second headline", resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         await rig.Translator.WaitForRequestsAsync(2, TestContext.Current.CancellationToken);
         bool stillHeld = !first.IsCompleted;
         await caller.CancelAsync();
@@ -484,7 +484,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Reply(Text, source, recorded));
 
         // Act
-        await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(
@@ -502,7 +502,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Abort, WriterStep.Reply(Text));
 
         // Act
-        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        Task<WriterCallResult> write = rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
         await write.ConfigureAwait(true);
 
@@ -523,7 +523,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Answer(500, """{"error":{"code":500,"message":"message-of-the-other-side"}}"""));
 
         // Act
-        await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Contains("Writer call attempt 1 for item item-1 failed (a2a_InternalError).", rig.Logs.Messages);
@@ -539,7 +539,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Reply(Text) with { OtherOp = true }, WriterStep.Reply("Too late."));
 
         // Act
-        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestContext.Current.CancellationToken);
+        WriterCallResult result = await rig.Client.WriteAsync(ItemId, Title, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new WriterCallResult(null, "invalid_reply"), result);
@@ -562,7 +562,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Reply(Second));
 
         // Act
-        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed, TestContext.Current.CancellationToken);
+        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(s_translated, result);
@@ -589,7 +589,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.TypedError(WriteErrorCode.ModelTimeout), WriterStep.Reply(Second));
 
         // Act
-        Task<TranslationCallResult> translate = rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+        Task<TranslationCallResult> translate = rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         await rig.Translator.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(8));
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
@@ -621,7 +621,7 @@ public sealed class WriterClientTests
         rig.Translator.Script(WriterStep.Reply(text));
 
         // Act
-        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new TranslationCallResult(text, string.Empty, null), result);
@@ -638,7 +638,7 @@ public sealed class WriterClientTests
         rig.Translator.Script(WriterStep.Hang, WriterStep.Hang);
 
         // Act
-        Task<TranslationCallResult> translate = rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+        Task<TranslationCallResult> translate = rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         await rig.Translator.WaitForRequestsAsync(1, TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(8));
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
@@ -662,7 +662,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Abort, WriterStep.Abort);
 
         // Act
-        Task<TranslationCallResult> translate = rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+        Task<TranslationCallResult> translate = rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(1));
         TranslationCallResult result = await translate.ConfigureAwait(true);
 
@@ -683,7 +683,7 @@ public sealed class WriterClientTests
         (translator ? rig.Translator : rig.Server).Ops = [WriteEnvelope.WriteOp];
 
         // Act
-        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new TranslationCallResult(null, null, "unsupported_op"), result);
@@ -703,7 +703,7 @@ public sealed class WriterClientTests
         rig.Translator.Script((error ? WriterStep.TypedError(WriteErrorCode.ModelError) : WriterStep.Reply(First)) with { OtherOp = true });
 
         // Act
-        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new TranslationCallResult(null, null, "invalid_reply"), result);
@@ -721,7 +721,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Reply(Second));
 
         // Act
-        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+        TranslationCallResult result = await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(new TranslationCallResult(null, null, "same_model_file"), result);
@@ -737,7 +737,7 @@ public sealed class WriterClientTests
         rig.Server.Script(WriterStep.Reply(Second));
 
         // Act
-        await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestContext.Current.CancellationToken);
+        await rig.Client.TranslateAsync(ItemId, Headline, resumed: false, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(

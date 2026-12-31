@@ -28,15 +28,14 @@ internal sealed class ReadOnlyTokenAuthentication(
     /// <inheritdoc/>
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        string? header = this.Request.Headers.Authorization;
-        if (header?.StartsWith(ControlTokenAuthenticationHandler.BearerPrefix, StringComparison.OrdinalIgnoreCase) != true)
+        string presented = PresentedCredential.BearerToken(this.Request);
+        if (presented.Length == 0)
         {
             return Task.FromResult(AuthenticateResult.NoResult());
         }
 
-        if (!SecretCompare.FixedTimeEquals(header[ControlTokenAuthenticationHandler.BearerPrefix.Length..].Trim(), settings.Value.Token))
+        if (!SecretCompare.FixedTimeEquals(presented, settings.Value.Token))
         {
-            this.Logger.LogWarning("Credential {Credential} present but not accepted.", SchemeName);
             return Task.FromResult(AuthenticateResult.Fail("The token is not accepted."));
         }
 
@@ -44,11 +43,15 @@ internal sealed class ReadOnlyTokenAuthentication(
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName)));
     }
 
-    /// <summary>Answers 401 without the address of the sign-in form, which the cookie scheme of the same policy has put there before.</summary>
+    /// <summary>
+    /// Writes the one line of a refused request for the stream, then answers 401 without the address of the sign-in form, which the cookie
+    /// scheme of the same policy has put there before. A wrong token beside a valid cookie reaches no challenge, so it writes no line.
+    /// </summary>
     /// <param name="properties">The properties of the challenge.</param>
     /// <returns>The completed task.</returns>
     protected override Task HandleChallengeAsync(AuthenticationProperties properties)
     {
+        PresentedCredential.LogRefused(this.Logger, SchemeName, PresentedCredential.BearerToken(this.Request).Length > 0);
         this.Response.Headers.Remove(HeaderNames.Location);
         return base.HandleChallengeAsync(properties);
     }

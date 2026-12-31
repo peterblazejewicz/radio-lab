@@ -10,7 +10,7 @@
   "skills": [
     {
       "name": "record_as_run",
-      "description": "Writes a record when an entry starts and when it ends, with the outcome.",
+      "description": "Writes a record when an entry starts, and when it ends or is left out, with the outcome. Writes one record for a whole block when no planned entry of it has a record, and one for each silence.",
       "component": "AsRunLog",
       "callable": false
     }
@@ -29,7 +29,7 @@
       "enforced": true
     },
     {
-      "text": "Records what aired and how it ended, not the text.",
+      "text": "Records what aired and what was left out, but not the text.",
       "mark": "project",
       "source": null,
       "enforced": true

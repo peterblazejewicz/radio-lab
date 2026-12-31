@@ -110,7 +110,6 @@ internal sealed class DryRun(
         _ = Read<WriterClientSettings>(s => s.Populate(configuration));
         _ = Read<LanPageSettings>(s => s.Populate(configuration));
         _ = Read<ReadOnlyTokenSettings>(s => s.Populate(configuration));
-        _ = Read<McpSettings>(s => s.Populate(configuration));
         foreach (string failure in failures)
         {
             await errors.WriteLineAsync(failure).ConfigureAwait(false);

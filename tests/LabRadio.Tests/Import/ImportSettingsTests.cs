@@ -1,8 +1,6 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Security.AccessControl;
-using System.Security.Principal;
 using LabRadio.Pairs.Import.Configuration;
 using LabRadio.Tests.Support;
 
@@ -111,7 +109,7 @@ public sealed class ImportSettingsTests
         // Arrange
         using ImportRig rig = await ImportRig.StartAsync();
         using IDisposable denied = DeniedFileCreation.In(rig.StateRoot);
-        Assert.SkipWhen(CanCreateFileIn(rig.StateRoot), "This account writes despite the removed permission (root).");
+        Assert.SkipWhen(DeniedFileCreation.CanCreateFileIn(rig.StateRoot), "This account writes despite the removed permission (root).");
 
         // Act
         ImportResult result = await rig.RunAsync();
@@ -167,58 +165,5 @@ public sealed class ImportSettingsTests
 
         // Assert
         Assert.Empty(failures);
-    }
-
-    private static bool CanCreateFileIn(string folder)
-    {
-        try
-        {
-            using FileStream probe = new(Path.Combine(folder, "probe"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
-            return true;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>Takes away the permission to create files in a folder until disposed.</summary>
-    private sealed class DeniedFileCreation : IDisposable
-    {
-        private readonly Action _restore;
-
-        private DeniedFileCreation(Action restore) => this._restore = restore;
-
-        public static DeniedFileCreation In(string folder)
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                DirectoryInfo directory = new(folder);
-                FileSystemAccessRule deny = new(WindowsIdentity.GetCurrent().User!, FileSystemRights.CreateFiles, AccessControlType.Deny);
-                DirectorySecurity security = directory.GetAccessControl();
-                security.AddAccessRule(deny);
-                directory.SetAccessControl(security);
-                return new DeniedFileCreation(() =>
-                {
-                    if (OperatingSystem.IsWindows())
-                    {
-                        security.RemoveAccessRule(deny);
-                        directory.SetAccessControl(security);
-                    }
-                });
-            }
-
-            UnixFileMode mode = File.GetUnixFileMode(folder);
-            File.SetUnixFileMode(folder, mode & ~(UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite));
-            return new DeniedFileCreation(() =>
-            {
-                if (!OperatingSystem.IsWindows())
-                {
-                    File.SetUnixFileMode(folder, mode);
-                }
-            });
-        }
-
-        public void Dispose() => this._restore();
     }
 }

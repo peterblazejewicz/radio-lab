@@ -242,11 +242,15 @@ Each phase leaves a build that runs. Between US1 and US2 a gap is silent and log
 | `PlayoutServiceTests`: the case of a block that fails; `PlayoutReportTests`: a `started` record that cannot be written, a fault before the start; `StartedRecordTests`: a record that cannot be written | Story 2: a failure gives the block back, so a second try comes at once and later ones after the probe interval | FR-019, FR-022 |
 | `DevelopmentTriggerTests`: the starts of three blocks | Story 2: a block of a development run follows the one before it up to 60 s early too | FR-017 |
 | `PlayoutServiceTests`, `FirstBulletinEndToEndTests`: the cases of a development run; `EpisodeStockTests`: the set-up of a development run | Story 1: a development run has blocks, its reply names them, and with a timetable it needs a pause | FR-016, FR-054 |
-| `HistoryTests`, `HistoryErrorTests`, `McpToolListTests`, `McpTrustTests` | Story 4: removed; the list of tools and the trust cases come again for the agent | FR-037 |
-| `StatusContractTests`, `StatusHealthTests`, `StatusPlayoutTests`, `StatusProgrammeTests`, `StatusSegmentsTests`, `ToolReplyLeakTests`, `ShowSurfacesTests` | the route in the place of the tool; blocks | FR-037 |
-| `CurrentProgrammeTests`, `PageStateTests`, `AudioRouteTests`, `DisplayStateTests`, `NextStartTests`, `ScreenTests`, `DirectorClientTests`, `DisplayRecordTests`, `DisplayIsolationTests` | block on air, next block, paused; no mute from the director | FR-033, FR-034, FR-042 |
+| `HistoryTests`, `HistoryErrorTests`, `McpToolListTests`, `McpTrustTests` | Story 4: removed; the list of tools and the trust cases come again for the agent; the search for the old question moves to `QuestionStubScanTests`, the search for secrets in the log of the pages to `SignInTests` | FR-037 |
+| `StatusContractTests`, `StatusHealthTests`, `StatusPlayoutTests`, `StatusProgrammeTests`, `StatusSegmentsTests`, `ToolReplyLeakTests`, `ShowSurfacesTests` | the route in the place of the tool; blocks; from Story 4 a failure gives 500 without a body, and the cases of `history` and of a mute are gone | FR-037, FR-042 |
+| `CurrentProgrammeTests`, `PageStateTests`, `AudioRouteTests`, `DisplayStateTests`, `NextStartTests`, `ScreenTests`, `DirectorClientTests`, `DisplayRecordTests`, `DisplayIsolationTests` | block on air, next block, paused; no mute from the director; from Story 4 `StationDayTests` in the place of `CurrentProgrammeTests`, a state without a next start is valid, and the cases of a touch are in `SpeakerClientTests` | FR-033, FR-034, FR-042 |
 | `PersonaCardsTests`, `PersonaStatesTests`, `PlayoutReportTests`, `NewsroomRequestTests` | 16 personas; field `block`; new resets | FR-035, FR-036, FR-047 |
 | `FeedReportTests`, `NewsReportTests`, `RecordingReportTests`, `SpeechReportTests`, `NewsroomLeakTests`, `NewsroomStreamTests`, `NewsroomIsolationTests`, `NewsroomTrustTests`, through `Support/NewsroomChanges.cs` | six fields of a persona; persona 16 can work at start-up | FR-035, FR-036 |
+| `PreparationRunnerTests`: the case with another run; `PersonaStatesTests`: the cases of the start of a preparation and of a restart | Story 4: a preparation resets the personas 2 to 9 and 12 to 15 that do not work, also beside another run; after a restart persona 16 works | FR-036 |
+| `NewsroomRequestTests`: the line of a refused token, the case of a text in `history` | Story 4: the line ends with "request refused."; the case is removed with the tool | FR-037, FR-043 |
+| `BroadcastControlTests`, `PreparationRunnerTests`, `ResumeTests`: the cases with a mute; `PlayoutReportTests`: the row with a mute | Story 4: removed, because the director has no mute | FR-042 |
+| `DryRunTests`: the row of `HistoryMaxPageSize` | Story 4: removed with the setting | FR-037 |
 | `RecordingReportTests`: the counts with several stored episodes; `NewsReportTests`: the attribution that is not indexed | several episodes in a block; the spoken line airs | FR-003, FR-032 |
 | `RouteSweepTests` (director) | Story 4: `/mcp` is gone | FR-037 |
 | `SinkAccessScanTests` | the classes that may name the sink | FR-042 |
@@ -259,12 +263,15 @@ Each phase leaves a build that runs. Between US1 and US2 a gap is silent and log
 | `ProgrammeEndTests`, `AsRunLogTests`: the cases of a programme-level record | it stands beside records of fill; a silence record ends nothing | FR-021, FR-022 |
 
 Set-up only, with the same expectations: `DirectorTestHost`, `PlayoutRig`, `ProgrammeRig`, `StationRig`, `NewsroomRig`, `DirectorStartTests`
-(service order), `DirectorTestServices` (the new background services), `CheckpointStoreTests` (the choice file in the folder),
-`PeriodNameScanTests` (the constant of the name without a card, the paths of the exempt files) and the places that build the changed classes
-by hand or call a reader that an index replaces. In every class two changes are set-up: the literal id of a scheduled programme,
-`yyyy-MM-dd`, becomes the id of a block, and a test that airs an episode beside news gets a lasting show, because the default one is dated.
-The first task of each story lists the single cases of these classes that it changes. A test that fails and is in no row is a finding, not
-an expectation to change.
+(service order; from Story 4 `DayLayout` is the last one), `DirectorTestServices` (the new background services), `CheckpointStoreTests` (the
+choice file in the folder), `PeriodNameScanTests` (the constant of the name without a card, the paths of the exempt files) and the places
+that build the changed classes by hand or call a reader that an index replaces. From Story 4 also `FeedSourceServiceTests`,
+`SpeechClientTests` and `KillAndResumeTests` (no sink command of the director), `DeviceLossTests` (two clients of the display),
+`WriterClientTests`, `EpisodeArchiveTests`, `EnclosureDownloadTests`, `HostFetchEnclosureTests` and `LastGoodBulletinTests` (calls that take the
+reports of a block), `DirectorSettingsTests` (`BindAddressList` reads the bind addresses), `ImportSettingsTests` and `WriterStartupTests` (helpers that move to
+`Support/`). In every class two changes are set-up: the literal id of a scheduled programme, `yyyy-MM-dd`, becomes the id of a block, and a
+test that airs an episode beside news gets a lasting show, because the default one is dated. The first task of each story lists the single
+cases of these classes that it changes. A test that fails and is in no row is a finding, not an expectation to change.
 
 ## Exit checks of M11
 

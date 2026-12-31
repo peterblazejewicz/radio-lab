@@ -19,11 +19,11 @@ internal static class SpeechRendering
     /// </summary>
     /// <param name="speech">The speech client.</param>
     /// <param name="downloader">The audio downloader.</param>
-    /// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
+    /// <param name="newsroom">The reports of the work for the block, or of a phrase that belongs to none.</param>
     /// <param name="text">The text.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The audio id and length, or null when <c>speak</c> or the download failed.</returns>
-    public static async Task<PhraseEntry?> RenderAsync(SpeechClient speech, AudioDownloader downloader, NewsroomStatus newsroom, string text, CancellationToken cancellationToken)
+    public static async Task<PhraseEntry?> RenderAsync(SpeechClient speech, AudioDownloader downloader, NewsroomReports newsroom, string text, CancellationToken cancellationToken)
     {
         using PersonaWork voice = newsroom.Begin(PersonaId.Voice);
         using PersonaWork pronunciation = newsroom.BeginTentative(PersonaId.Pronunciation);

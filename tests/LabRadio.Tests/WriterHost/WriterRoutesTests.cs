@@ -33,7 +33,7 @@ public sealed class WriterRoutesTests : IDisposable
 
     /// <summary>
     /// Every route that the host maps, with each of its methods, refuses the request with 401 and no body, and the model server gets nothing.
-    /// The read-only token of the director is a wrong token here.
+    /// The read-only token of the director and the token of the audio output agent are wrong tokens here.
     /// </summary>
     /// <param name="translator">Whether the host has the role <c>translator</c>.</param>
     /// <param name="body">The body of a request that sends a message.</param>
@@ -42,12 +42,15 @@ public sealed class WriterRoutesTests : IDisposable
     [InlineData(false, SendBody, null)]
     [InlineData(false, SendBody, WrongToken)]
     [InlineData(false, SendBody, DirectorTestHost.ReadOnlyToken)]
+    [InlineData(false, SendBody, AudioOutputTestHost.AgentToken)]
     [InlineData(false, TranslateBody, null)]
     [InlineData(false, TranslateBody, WrongToken)]
     [InlineData(false, TranslateBody, DirectorTestHost.ReadOnlyToken)]
+    [InlineData(false, TranslateBody, AudioOutputTestHost.AgentToken)]
     [InlineData(true, TranslateBody, null)]
     [InlineData(true, TranslateBody, WrongToken)]
     [InlineData(true, TranslateBody, DirectorTestHost.ReadOnlyToken)]
+    [InlineData(true, TranslateBody, AudioOutputTestHost.AgentToken)]
     public async Task EveryRoute_MissingOrWrongToken_Gives401AndAsksNoModelAsync(bool translator, string body, string? token)
     {
         // Arrange
@@ -81,6 +84,7 @@ public sealed class WriterRoutesTests : IDisposable
         Assert.All(answers, a => Assert.Equal((a.Method, a.Path, HttpStatusCode.Unauthorized, string.Empty), a));
         Assert.Empty(server.Requests);
         Assert.Empty(server.HealthRequests);
+        Assert.DoesNotContain(host.Logs.Messages, line => token is not null && line.Contains(token, StringComparison.Ordinal));
     }
 
     /// <summary>A request in the wire form of the operation gives one agent message with one text part, the result envelope.</summary>

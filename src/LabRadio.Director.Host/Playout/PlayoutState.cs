@@ -18,7 +18,7 @@ internal enum PlayoutActivity
     Airing,
 }
 
-/// <summary>The playout state: one immutable value, replaced at each change. Mute does not change it.</summary>
+/// <summary>The playout state: one immutable value, replaced at each change.</summary>
 /// <param name="State">What playout does.</param>
 /// <param name="EntryIndex">The index of the entry on air; null unless airing.</param>
 /// <param name="Kind">The kind of the entry on air; null unless airing.</param>

@@ -18,10 +18,10 @@ internal static class DirectorTestServices
     /// <summary>
     /// Registers a clock-sync probe that reports synchronised, so start-up does not wait on the real clock, and an available
     /// <see cref="FakeEpisodeMeter"/>, so no host test loads the system audio library. Leaves the feed source service, the
-    /// preparation scheduler, the fixed phrases, the stock of episodes and the clean-up of the state root out, so no host test fetches,
-    /// prepares, speaks, fills or removes by itself, or waits for the end of the day, unless it opts in with
+    /// preparation scheduler, the fixed phrases, the stock of episodes, the layout of the day and the clean-up of the state root out, so no
+    /// host test fetches, prepares, speaks, fills or removes by itself, or waits for the start or the end of the day, unless it opts in with
     /// <see cref="AddFeedSourceService"/> or <see cref="AddPreparationScheduler"/>, or registers <see cref="StationPhrases"/>,
-    /// <see cref="EpisodeStock"/> or <see cref="StateCleanup"/>.
+    /// <see cref="EpisodeStock"/>, <see cref="DayLayout"/> or <see cref="StateCleanup"/>.
     /// </summary>
     /// <param name="services">The services of the director host.</param>
     /// <returns>The services.</returns>
@@ -30,7 +30,8 @@ internal static class DirectorTestServices
         foreach (ServiceDescriptor hosted in services.Where(d => d.ServiceType == typeof(IHostedService)
             && (d.ImplementationType == typeof(FeedSourceService) || d.ImplementationType == typeof(PreparationScheduler)
                 || d.ImplementationFactory is Func<IServiceProvider, StationPhrases>
-                || d.ImplementationType == typeof(EpisodeStock) || d.ImplementationType == typeof(StateCleanup))).ToList())
+                || d.ImplementationType == typeof(EpisodeStock) || d.ImplementationType == typeof(DayLayout)
+                || d.ImplementationType == typeof(StateCleanup))).ToList())
         {
             services.Remove(hosted);
         }

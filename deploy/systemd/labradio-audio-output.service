@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: The radio-lab contributors
+# SPDX-License-Identifier: Apache-2.0
+# User unit of the audio output agent. Install in the user unit folder of the PipeWire session user (linger on).
+# Replace <install-root> and <audio-output-env-file> (untracked, outside the repository, not the file of the director).
+[Unit]
+Description=radio-lab audio output agent
+# No tie to a unit of the radio: the radio plays on without the agent.
+After=pipewire.service wireplumber.service
+
+[Service]
+ExecStart=<install-root>/audio-output/LabRadio.AudioOutput.Host
+WorkingDirectory=<install-root>/audio-output
+EnvironmentFile=<audio-output-env-file>
+Restart=on-failure
+# The default start limit is 5 starts in 10 s; this delay keeps an agent that crashes again and again below it.
+RestartSec=5
+# Exit code 78 (EX_CONFIG): a start-up check failed; a restart cannot fix it.
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=default.target

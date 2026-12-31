@@ -131,6 +131,18 @@ internal sealed class BroadcastControl(
         }
     }
 
+    /// <summary>Gets a value indicating whether the broadcast is paused, also while a development run is on.</summary>
+    public bool IsPaused
+    {
+        get
+        {
+            lock (this._lock)
+            {
+                return this._since is not null;
+            }
+        }
+    }
+
     /// <summary>Gets a value indicating whether no work of the broadcast may begin: it is paused, or a development run is on.</summary>
     public bool IsHeld
     {
@@ -224,6 +236,18 @@ internal sealed class BroadcastControl(
         }
     }
 
+    /// <summary>Reads what the broadcast does: its state, and in a pause the start of it with each kind of work that still runs, once.</summary>
+    /// <returns>The state; without a pause no start and no work.</returns>
+    public (BroadcastState State, DateTimeOffset? Since, IReadOnlyList<BroadcastWork> Running) Read()
+    {
+        lock (this._lock)
+        {
+            return this._since is null
+                ? (timetable.IsEmpty ? BroadcastState.None : BroadcastState.OnAir, null, [])
+                : (this._work.Count == 0 ? BroadcastState.Paused : BroadcastState.Pausing, this._since, [.. this._work.Distinct().Order()]);
+        }
+    }
+
     /// <summary>Pauses the broadcast; one that is paused already stays so from the same time on. No work that has begun is ended.</summary>
     /// <param name="cancellationToken">The request token; it ends only the wait before the write.</param>
     /// <returns>The state, with what still runs.</returns>
@@ -246,10 +270,8 @@ internal sealed class BroadcastControl(
                 this.Signal();
             }
 
-            lock (this._lock)
-            {
-                return new PausedBroadcast(this._work.Count == 0 ? BroadcastState.Paused : BroadcastState.Pausing, this._since.Value, [.. this._work.Distinct().Order()]);
-            }
+            (BroadcastState state, _, IReadOnlyList<BroadcastWork> running) = this.Read();
+            return new PausedBroadcast(state, this._since.Value, running);
         }
         finally
         {
@@ -284,7 +306,7 @@ internal sealed class BroadcastControl(
                 this.Signal();
             }
 
-            return timetable.IsEmpty ? BroadcastState.None : BroadcastState.OnAir;
+            return this.Read().State;
         }
         finally
         {

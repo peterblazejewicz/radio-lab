@@ -143,7 +143,7 @@ internal sealed class StateRootPaths(string root)
     /// <returns>The path.</returns>
     public string Choices(string programmeId) => Path.Combine(this.ProgrammeCheckpoints(programmeId), ChoicesFile);
 
-    /// <summary>Gets the mute state of playout.</summary>
+    /// <summary>Gets the mute state that the director of an earlier build kept; this one only removes the file.</summary>
     public string Mute => Path.Combine(this.Root, PlayoutFolder, MuteFile);
 
     /// <summary>Gets the pause file, which exists while the broadcast is paused.</summary>

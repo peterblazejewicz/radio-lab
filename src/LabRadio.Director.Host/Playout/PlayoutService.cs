@@ -22,7 +22,6 @@ namespace LabRadio.Director.Host.Playout;
 /// <param name="index">The index of the as-run log.</param>
 /// <param name="timetable">The blocks of a day.</param>
 /// <param name="control">What may go on air.</param>
-/// <param name="mute">The mute control of the room-speaker output.</param>
 /// <param name="silences">The recorder of silences.</param>
 /// <param name="playout">The playout settings; the interval between two probes is also the longest wait after a look that failed.</param>
 /// <param name="time">The clock.</param>
@@ -33,7 +32,6 @@ internal sealed class PlayoutService(
     AsRunIndex index,
     Timetable timetable,
     BroadcastControl control,
-    MuteControl mute,
     SilenceRecorder silences,
     IOptions<PlayoutSettings> playout,
     TimeProvider time,
@@ -43,15 +41,14 @@ internal sealed class PlayoutService(
     private readonly HashSet<string> _over = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Reads the saved pause and development run, then applies the saved mute state, which can be that of the run, to the sink and reads which
-    /// of the blocks that have passed need no more records, before the background air starts.
+    /// Reads the saved pause and development run, then which of the blocks that have passed need no more records, before the background air
+    /// starts.
     /// </summary>
     /// <param name="cancellationToken">The host's start token.</param>
     /// <returns>A task that completes when the background air has started.</returns>
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         await control.StartAsync(cancellationToken).ConfigureAwait(false);
-        await mute.StartUpAsync(cancellationToken).ConfigureAwait(false);
         HashSet<string> open = [.. orders.FillIds(), .. timetable.BlocksFrom(time.GetUtcNow()).Select(b => b.Id)];
         this._over.UnionWith(orders.ProgrammeIds().Where(id => ProgrammeIds.IsBlock(id) && index.HasEnded(id, order: null) && !open.Contains(id)));
         await base.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -70,7 +67,6 @@ internal sealed class PlayoutService(
                 try
                 {
                     await silences.RecordPassedAsync().ConfigureAwait(false);
-                    await mute.EndWhenOverAsync(stoppingToken).ConfigureAwait(false);
                     await this.ClosePassedAsync(now, stoppingToken).ConfigureAwait(false);
                     Block? next = this.NextOf(control.MayAir(now));
                     if (next is not null && this.CanStart(next, now))
@@ -144,8 +140,7 @@ internal sealed class PlayoutService(
     }
 
     /// <summary>
-    /// Waits for a change, at most until the planned start of the next block, or the end of the block of now, where a block passes and a
-    /// broadcast day can end.
+    /// Waits for a change, at most until the planned start of the next block, or the end of the block of now, where a block passes.
     /// </summary>
     private Task WaitAsync(Task changed, Block? next, DateTimeOffset now, CancellationToken stoppingToken)
     {

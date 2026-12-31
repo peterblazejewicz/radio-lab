@@ -37,6 +37,9 @@ internal static class TestSettings
     /// <returns>The status.</returns>
     public static NewsroomStatus CreateNewsroomStatus(TimeProvider time) => new(PersonaCards.Load(), time, NullLogger<NewsroomStatus>.Instance);
 
+    /// <summary>Gets reports that no one listens to, for a call whose reports are not the subject of the test.</summary>
+    public static NewsroomReports NoBlock => CreateNewsroomStatus(TimeProvider.System).NoBlock;
+
     /// <summary>Reads the programme settings and asserts that they are valid.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The settings.</returns>

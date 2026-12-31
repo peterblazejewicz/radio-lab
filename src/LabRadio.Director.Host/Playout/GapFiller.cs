@@ -5,10 +5,12 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Continuity;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Personas;
 using Microsoft.Extensions.Options;
 
 namespace LabRadio.Director.Host.Playout;
@@ -28,6 +30,7 @@ namespace LabRadio.Director.Host.Playout;
 /// <param name="director">The director settings: the lead-in and the play margin.</param>
 /// <param name="programme">The programme settings: the gap after an entry.</param>
 /// <param name="playout">The playout settings: the gains and the gap after which a lead-in is due.</param>
+/// <param name="newsroom">The status of the newsroom, which takes the reports of each piece.</param>
 internal sealed class GapFiller(
     RunningOrderStore orders,
     Reservations reservations,
@@ -38,7 +41,8 @@ internal sealed class GapFiller(
     IOptions<FeedListSettings> feeds,
     IOptions<DirectorSettings> director,
     IOptions<ProgrammeSettings> programme,
-    IOptions<PlayoutSettings> playout)
+    IOptions<PlayoutSettings> playout,
+    NewsroomStatus newsroom)
 {
     /// <summary>Finds the recording of the ident or of the sign-off for a block whose running order does not have it.</summary>
     /// <param name="kind">The ident or the sign-off.</param>
@@ -59,6 +63,7 @@ internal sealed class GapFiller(
     /// <returns>The fill order, which ends with the piece; null when nothing fits.</returns>
     public async Task<RunningOrder?> FillAsync(FillGap gap, RunningOrderEntry? ident, CancellationToken cancellationToken)
     {
+        NewsroomReports reports = newsroom.For(gap.Block.Id);
         FillMaterial material = await FillMaterial.ReadAsync(gap.Block.Id, feeds.Value, episodes, pool, asRun, cancellationToken).ConfigureAwait(false);
 
         // An episode file is read whole for its check, and other blocks can claim meanwhile, so the choice is then made again.
@@ -78,7 +83,7 @@ internal sealed class GapFiller(
             fill = await reservations.AddFillAsync(gap.Block, AddAsync, cancellationToken).ConfigureAwait(false);
             if (toCheck is not null)
             {
-                files[toCheck] = await episodes.IsIntactAsync(toCheck, cancellationToken).ConfigureAwait(false);
+                files[toCheck] = await episodes.IsIntactAsync(toCheck, reports, cancellationToken).ConfigureAwait(false);
             }
         }
         while (toCheck is not null);
@@ -110,8 +115,17 @@ internal sealed class GapFiller(
         async Task<RunningOrder?> AddAsync(HeldChoices held)
         {
             IReadOnlyList<RunningOrderEntry>? piece = await choice.ChooseAsync(gap, material, held, new Choices([], [], [], Downloads: 0), cancellationToken).ConfigureAwait(false);
-            return piece is null || toCheck is not null ? null
-                : await orders.AddFillAsync(gap.Block, ident is null ? [piece] : [[ident], piece], cancellationToken).ConfigureAwait(false);
+            if (piece is null || toCheck is not null)
+            {
+                return null;
+            }
+
+            using PersonaWork continuity = reports.Begin(PersonaId.Continuity);
+            RunningOrder added = await orders.AddFillAsync(gap.Block, ident is null ? [piece] : [[ident], piece], cancellationToken).ConfigureAwait(false);
+            FillChoice.ReportSupply(piece, reports);
+            continuity.Add(1);
+            continuity.Done();
+            return added;
         }
     }
 }

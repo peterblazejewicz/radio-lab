@@ -3,6 +3,7 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
@@ -31,6 +32,7 @@ namespace LabRadio.Director.Host.Podcast;
 /// <param name="orders">The running orders, which show the blocks that are prepared.</param>
 /// <param name="timetable">The blocks of a day.</param>
 /// <param name="control">What may go on air: it counts this work, and in a pause it lets none begin.</param>
+/// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
 /// <param name="locks">The locks that it shares with the preparations: one episode download at a time.</param>
 /// <param name="feeds">The feed list: the shows.</param>
 /// <param name="programme">The programme settings: the preparation lead.</param>
@@ -48,6 +50,7 @@ internal sealed class EpisodeStock(
     RunningOrderStore orders,
     Timetable timetable,
     BroadcastControl control,
+    NewsroomStatus newsroom,
     CallLocks locks,
     IOptions<FeedListSettings> feeds,
     IOptions<ProgrammeSettings> programme,
@@ -105,7 +108,7 @@ internal sealed class EpisodeStock(
 
         try
         {
-            this._mayFill ??= await archive.MakeRoomAsync(0, keptSha256: null, cancellationToken).ConfigureAwait(false)
+            this._mayFill ??= await archive.MakeRoomAsync(0, keptSha256: null, newsroom.NoBlock, cancellationToken).ConfigureAwait(false)
                 && settings.Value.StockHours > 0 && settings.Value.StockDownloadsPerDay > 0 && meter.IsAvailable;
             if (this._mayFill == true && locks.Enclosures.Wait(0, cancellationToken))
             {
@@ -209,7 +212,7 @@ internal sealed class EpisodeStock(
             return;
         }
 
-        if (!await archive.MakeRoomAsync(podcast.Value.MaxEnclosureBytes, keptSha256: null, cancellationToken).ConfigureAwait(false))
+        if (!await archive.MakeRoomAsync(podcast.Value.MaxEnclosureBytes, keptSha256: null, newsroom.NoBlock, cancellationToken).ConfigureAwait(false))
         {
             this._mayFill = false;
             return;
@@ -221,10 +224,10 @@ internal sealed class EpisodeStock(
             logger.LogInformation("Episode for the stock: feed {FeedId}, episode {EpisodeId}; the show has {Count} in stock.", show.Id, episode.EpisodeId, stock[show.Id].Count);
         }
 
-        EnclosureOutcome downloaded = await download.DownloadAsync(show, episode, cancellationToken).ConfigureAwait(false);
+        EnclosureOutcome downloaded = await download.DownloadAsync(show, episode, newsroom.NoBlock, cancellationToken).ConfigureAwait(false);
         if (downloaded.IsComplete)
         {
-            _ = await download.StoreAsync(show.Id, episode, downloaded.Part.Value, cancellationToken).ConfigureAwait(false);
+            _ = await download.StoreAsync(show.Id, episode, downloaded.Part.Value, newsroom.NoBlock, cancellationToken).ConfigureAwait(false);
         }
         else
         {

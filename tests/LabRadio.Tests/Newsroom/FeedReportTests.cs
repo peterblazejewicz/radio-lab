@@ -310,6 +310,7 @@ public sealed class FeedReportTests
         Assert.Equal(["waiting - 0", "working 06:15 0"], states.Take(2));
         Assert.Equal(last, states[^1]);
         Assert.Equal(damaged ? [] : [PersonaId.FeedIntake], host.Newsroom.Failed);
+        host.Newsroom.AssertBlock("");
         host.Newsroom.AssertNoFetchedText();
     }
 

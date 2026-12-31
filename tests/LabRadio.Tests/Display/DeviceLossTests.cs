@@ -202,6 +202,23 @@ public sealed class DeviceLossTests : IDisposable
         this.AssertOneError(OutputKey);
     }
 
+    /// <summary>A frame of the button that is not drawn within 5 s ends the program as one of an entry does.</summary>
+    [Fact]
+    public async Task Run_FrameOfTheButtonNotDrawn_Exits69WithOneErrorAsync()
+    {
+        // Arrange & Act
+        int exitCode = await this.RunOnScreenAsync(window =>
+        {
+            ((ScreenView)window.Content).ShowButton(muted: true, failedTouch: false);
+            this._time.Advance(s_frameLimit);
+            window.Draw();
+        });
+
+        // Assert
+        Assert.Equal(DeviceExitCode, exitCode);
+        this.AssertOneError(OutputKey);
+    }
+
     /// <summary>
     /// An error of the library, which it does not throw but writes to its own log, ends the program with 69 and one error with its type only.
     /// The entry gets no line, although the library reports its frame as drawn before it writes the error.
@@ -347,7 +364,8 @@ public sealed class DeviceLossTests : IDisposable
     /// </summary>
     private async Task<int> RunOnScreenAsync(Action<DisplayWindow> body)
     {
-        using DirectorClientRig rig = new();
+        using DirectorClientRig director = new();
+        using SpeakerClientRig speaker = new();
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         TaskCompletionSource<Task<int>> drawing = new();
         int exitCode = await this.RunAsync((_, _, fail) =>
@@ -356,7 +374,7 @@ public sealed class DeviceLossTests : IDisposable
                 pixelsPerMillimetre: 4,
                 window =>
                 {
-                    DisplayProgram.Connect((ScreenView)window.Content, rig.Client, fail);
+                    DisplayProgram.Connect((ScreenView)window.Content, director.Client, speaker.Client, fail);
                     body(window);
                     return 0;
                 },

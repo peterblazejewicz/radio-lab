@@ -35,9 +35,8 @@ internal sealed record LastGoodBulletin(
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
 /// <param name="director">The director settings: the segment limit of a stored entry.</param>
-/// <param name="newsroom">The status of the newsroom, which takes the report of an unreadable bulletin.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<DirectorSettings> director, NewsroomStatus newsroom, ILogger<LastGoodBulletinStore> logger) : IDisposable
+internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<DirectorSettings> director, ILogger<LastGoodBulletinStore> logger) : IDisposable
 {
     /// <summary>The oldest last good bulletin that may air, counted from its build time (policy value).</summary>
     public static readonly TimeSpan MaxAge = TimeSpan.FromHours(48);
@@ -55,9 +54,10 @@ internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<Direc
     /// </summary>
     /// <param name="freshFailureReason">Why fresh news failed.</param>
     /// <param name="now">The current time.</param>
+    /// <param name="newsroom">The reports of the work for the block, which get that of an unreadable bulletin.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A fallback or an omitted news segment.</returns>
-    public async Task<SegmentResult> ResolveAsync(SegmentReason freshFailureReason, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<SegmentResult> ResolveAsync(SegmentReason freshFailureReason, DateTimeOffset now, NewsroomReports newsroom, CancellationToken cancellationToken)
     {
         try
         {

@@ -5,6 +5,7 @@ using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Tests.Fakes;
@@ -19,6 +20,7 @@ namespace LabRadio.Tests.Support;
 /// The recorded run: 10 entries in the feeds (4, 1 and 5); of the first feed 3 stories, one more is too old; 4 of the 5 headlines are of an
 /// allowed section, one of them is too old, and one more has the number of a story; so 2 headlines are translated, and the translations of
 /// one of them have a wrong number. The bulletin has 4 items, the programme 5 pairs, one episode, 4 lines of the station and 22 entries.
+/// The day has one block.
 /// </para>
 /// </summary>
 internal sealed class NewsroomRig : IDisposable
@@ -100,6 +102,7 @@ internal sealed class NewsroomRig : IDisposable
                 feeds.RouteFeedClient(builder.Services);
                 builder.Services.AddSingleton(services => ActivatorUtilities.CreateInstance<FetchEtiquetteRegistry>(services, new FixedRandom(0.5)));
                 builder.Services.AddFeedSourceService();
+                builder.Services.AddHostedService<DayLayout>();
                 configure?.Invoke(builder);
             },
             translator: true).ConfigureAwait(false);
@@ -121,6 +124,9 @@ internal sealed class NewsroomRig : IDisposable
             await programme.Time.WaitForTimerAsync(TimeSpan.FromHours(hours)).ConfigureAwait(false);
         }
 
+        // Playout and the layout of the day wait for the start of the day.
+        await programme.Time.WaitForTimerAsync(s_lead).ConfigureAwait(false);
+        await programme.Time.WaitForTimerAsync(s_lead).ConfigureAwait(false);
         return new NewsroomRig(programme, feeds);
     }
 
@@ -141,12 +147,23 @@ internal sealed class NewsroomRig : IDisposable
         return this.Programme.PrepareScheduledAsync();
     }
 
-    /// <summary>Runs the scheduled preparation and airs its programme to the end.</summary>
-    /// <param name="between">
-    /// What a test does in the pause after an entry, with the index of the entry; the programme waits for it. Null for nothing.
-    /// </param>
+    /// <summary>
+    /// Stores one more story and one more headline, with the answers of the writer hosts for them, so that a preparation after the scheduled one
+    /// has news too.
+    /// </summary>
+    /// <returns>A task that completes when both are stored.</returns>
+    public async Task ScriptMoreNewsAsync()
+    {
+        ItemStore items = this.Programme.Services.GetRequiredService<ItemStore>();
+        await this.Programme.StoreAsync(Story("feed.example", "11", "Tram returns")).ConfigureAwait(false);
+        await items.MergeAsync(DirectorTestHost.JapaneseFeedId, [Story("feed.example", "k00/00m/010/11", "駅が再開") with { FeedId = DirectorTestHost.JapaneseFeedId }], TestContext.Current.CancellationToken).ConfigureAwait(false);
+        this.Programme.Model.Script(WriterStep.Reply(Marked("The tram returns.")), WriterStep.Reply(Marked("A station reopens.")));
+        this.Programme.Translator.Script(WriterStep.Reply(Marked("The station reopens.")));
+    }
+
+    /// <summary>Runs the scheduled preparation and moves the clock to the start of its programme, which airs from then on up to the pause after its first entry.</summary>
     /// <returns>The running order.</returns>
-    public async Task<RunningOrder> RunProgrammeAsync(Func<int, Task>? between = null)
+    public async Task<RunningOrder> StartProgrammeAsync()
     {
         await this.PrepareAsync().ConfigureAwait(false);
         RunningOrder order = await this.Programme.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15T0700", TestContext.Current.CancellationToken).ConfigureAwait(false)
@@ -155,6 +172,17 @@ internal sealed class NewsroomRig : IDisposable
         // The time limit of the preparation is as long as the wait for the start and is set first, so the second such timer is that of playout.
         await this.Programme.Time.WaitForTimerAsync(s_lead).ConfigureAwait(false);
         await this.Programme.Time.AdvanceTimerAsync(s_lead).ConfigureAwait(false);
+        return order;
+    }
+
+    /// <summary>Runs the scheduled preparation and airs its programme to the end.</summary>
+    /// <param name="between">
+    /// What a test does in the pause after an entry, with the index of the entry; the programme waits for it. Null for nothing.
+    /// </param>
+    /// <returns>The running order.</returns>
+    public async Task<RunningOrder> RunProgrammeAsync(Func<int, Task>? between = null)
+    {
+        RunningOrder order = await this.StartProgrammeAsync().ConfigureAwait(false);
         foreach (RunningOrderEntry entry in order.Entries.SkipLast(1))
         {
             TimeSpan pause = TimeSpan.FromSeconds(entry.GapAfter);

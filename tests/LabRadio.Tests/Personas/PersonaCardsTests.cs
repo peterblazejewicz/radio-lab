@@ -93,6 +93,9 @@ public sealed class PersonaCardsTests
     [InlineData(PersonaId.StoryChoice, "with an English story of the bulletin.")]
     [InlineData(PersonaId.FeedIntake, "Brings in the news items from the feeds")]
     [InlineData(PersonaId.FeedIntake, "Reads the feeds of the publishers at set intervals")]
+    [InlineData(PersonaId.AsRunRecord, "when an entry starts and when it ends, with the outcome")]
+    [InlineData(PersonaId.AsRunRecord, "Records what aired and how it ended")]
+    [InlineData(PersonaId.Timetable, "the episodes that each block would play")]
     public void Load_CardAfterTheChangeToBlocks_HasNoUntrueSentence(PersonaId id, string sentence)
     {
         // Arrange & Act
@@ -110,12 +113,13 @@ public sealed class PersonaCardsTests
     [InlineData(PersonaId.Continuity, "Fills a gap on air from stored recordings only")]
     [InlineData(PersonaId.Continuity, "In a pause, begins no entry")]
     [InlineData(PersonaId.Recordings, "Starts no download for the stock while a preparation is due or runs")]
-    [InlineData(PersonaId.Playout, "Starts a block that follows the one before it without a new check")]
+    [InlineData(PersonaId.Playout, "Starts a block that follows the one before it without a new check of the room speaker, unless an entry or a check failed or the radio has just started.")]
     [InlineData(PersonaId.Playout, "When the room speaker does not answer, tries it again")]
     [InlineData(PersonaId.Timetable, "The dry run changes no file and sends no request")]
-    [InlineData(PersonaId.StoryChoice, "Chooses no story or headline again whose text a check dropped")]
+    [InlineData(PersonaId.StoryChoice, "Chooses no story or headline again whose text the bulletin check or the translation check dropped. One that the voice could not say,")]
     [InlineData(PersonaId.StoryChoice, "For a scheduled block, uses no last good bulletin of which a story has aired")]
-    [InlineData(PersonaId.PodcastChoice, "In a scheduled block, takes a bulletin of a dated show only in the place of omitted news")]
+    [InlineData(PersonaId.PodcastChoice, "In a scheduled block, takes a bulletin of a dated show only in the place of omitted news: one, and none that has aired in a scheduled block.")]
+    [InlineData(PersonaId.AsRunRecord, "Records what aired and what was left out, but not the text")]
     public void Load_CardOfNewBehaviour_HasAnEnforcedProjectLimit(PersonaId id, string start)
     {
         // Arrange & Act
@@ -136,6 +140,26 @@ public sealed class PersonaCardsTests
     [InlineData("choose_episode", "the bulletins of a dated show come first")]
     [InlineData("read_feeds", "the feed of a dated show before each block with news")]
     public void Load_SkillOfTheNews_SaysWhatItDoesForSeveralBlocks(string name, string part)
+    {
+        // Arrange & Act
+        PersonaSkill skill = Assert.Single(PersonaCards.Load().Cards.SelectMany(c => c.Skills), s => s.Name == name);
+
+        // Assert
+        Assert.Contains(part, skill.Description, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The as-run record also has the entries that were left out, the blocks of which nothing planned has a record and the silences; the dry
+    /// run names the chosen episodes and gives the fill as a time.
+    /// </summary>
+    /// <param name="name">The name of the skill.</param>
+    /// <param name="part">A part of its description.</param>
+    [Theory]
+    [InlineData("record_as_run", "when it ends or is left out, with the outcome")]
+    [InlineData("record_as_run", "one record for a whole block when no planned entry of it has a record")]
+    [InlineData("record_as_run", "one for each silence")]
+    [InlineData("dry_run", "the episodes chosen for each block, the time that fill takes, the time that nothing fills")]
+    public void Load_SkillOfARecordOrAReport_SaysAllThatItHolds(string name, string part)
     {
         // Arrange & Act
         PersonaSkill skill = Assert.Single(PersonaCards.Load().Cards.SelectMany(c => c.Skills), s => s.Name == name);

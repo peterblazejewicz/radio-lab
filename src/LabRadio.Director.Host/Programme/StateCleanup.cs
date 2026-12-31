@@ -17,8 +17,9 @@ namespace LabRadio.Director.Host.Programme;
 
 /// <summary>
 /// Removes old files from the state root at the start and at the end of the on-air hours of each day: the checkpoints of a block once it
-/// ended, its other files 7 days later, and a speech file that was not used for 30 days and that nothing needs. A file with any other name
-/// stays, and so do the pair clips and the as-run log. A failure is logged, and the next clean-up tries again.
+/// ended, its other files 7 days later, a speech file that was not used for 30 days and that nothing needs, and the mute state of an earlier
+/// build. A file with any other name stays, and so do the pair clips and the as-run log. A failure is logged, and the next clean-up tries
+/// again.
 /// </summary>
 /// <param name="paths">The state-root paths.</param>
 /// <param name="index">The as-run index, which says whether a block has ended.</param>
@@ -83,6 +84,11 @@ internal sealed class StateCleanup(
         DateTimeOffset now = time.GetUtcNow();
         try
         {
+            if (File.Exists(paths.Mute))
+            {
+                this.Delete(paths.Mute);
+            }
+
             foreach (string id in this.BlockIds())
             {
                 await this.CleanUpBlockAsync(id, now, cancellationToken).ConfigureAwait(false);

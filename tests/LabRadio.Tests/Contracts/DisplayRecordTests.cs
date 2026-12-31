@@ -7,12 +7,14 @@ using LabRadio.Shared.Storage;
 
 namespace LabRadio.Tests.Contracts;
 
-/// <summary>Wire tests of the display routes and replies. The values are invented; the expected JSON and routes are literals.</summary>
+/// <summary>Wire tests of the display route and its replies. The values are invented; the expected JSON and route are literals.</summary>
 public sealed class DisplayRecordTests
 {
-    private const string OnAirReply = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":8,"started_at":"2026-12-15T07:03:12.3456789+00:00"},"entry":{"kind":"pair_japanese","text":null,"japanese":[{"text":"first","reading":"reading placeholder"},{"text":" second"}],"english":null,"credit":"Invented credit line; readings added"},"muted":false,"can_mute":true,"next_start_local":null}""";
+    private const string OnAirReply = """{"phase":"on_air","cue":{"programme_id":"2026-12-15","entry_index":8,"started_at":"2026-12-15T07:03:12.3456789+00:00"},"entry":{"kind":"pair_japanese","text":null,"japanese":[{"text":"first","reading":"reading placeholder"},{"text":" second"}],"english":null,"credit":"Invented credit line; readings added"},"next_start_local":null}""";
 
-    private const string IdleReply = """{"phase":"idle","cue":null,"entry":null,"muted":false,"can_mute":false,"next_start_local":"2026-12-16T07:00:00"}""";
+    private const string PausedReply = """{"phase":"idle","cue":null,"entry":null,"next_start_local":null,"paused":true}""";
+
+    private const string IdleReply = """{"phase":"idle","cue":null,"entry":null,"next_start_local":"2026-12-16T07:00:00"}""";
 
     /// <summary>A reply on air round-trips with every field, and the strict reader reads it.</summary>
     [Fact]
@@ -33,8 +35,23 @@ public sealed class DisplayRecordTests
         Assert.Equal([new ReadingPart("first", "reading placeholder"), new ReadingPart(" second")], state.Entry.Japanese);
         Assert.Null(state.Entry.English);
         Assert.Equal("Invented credit line; readings added", state.Entry.Credit);
-        Assert.False(state.Muted);
-        Assert.True(state.CanMute);
+        Assert.Null(state.NextStartLocal);
+        Assert.False(state.Paused);
+    }
+
+    /// <summary>In a pause the reply says so in a field that every other reply leaves out.</summary>
+    [Fact]
+    public void DisplayState_Paused_RoundTripsWithThePause()
+    {
+        // Arrange
+        DisplayState state = JsonSerializer.Deserialize<DisplayState>(PausedReply, StateJson.Options)!;
+
+        // Act
+        string json = JsonSerializer.Serialize(state, RecordJson.Options);
+
+        // Assert
+        Assert.Equal(PausedReply, json);
+        Assert.True(state.Paused);
         Assert.Null(state.NextStartLocal);
     }
 
@@ -43,7 +60,7 @@ public sealed class DisplayRecordTests
     public void DisplayState_Idle_WritesNullFields()
     {
         // Arrange
-        DisplayState state = new(DisplayPhase.Idle, Cue: null, Entry: null, Muted: false, CanMute: false, new DateTime(2026, 12, 16, 7, 0, 0));
+        DisplayState state = new(DisplayPhase.Idle, Cue: null, Entry: null, new DateTime(2026, 12, 16, 7, 0, 0));
 
         // Act
         string json = JsonSerializer.Serialize(state, RecordJson.Options);
@@ -52,28 +69,14 @@ public sealed class DisplayRecordTests
         Assert.Equal(IdleReply, json);
     }
 
-    /// <summary>The reply to a touch holds the outcome and the mute state after the call.</summary>
+    /// <summary>The display route is the one that the director serves and the display asks.</summary>
     [Fact]
-    public void DisplayMuteReply_Muted_WritesOutcomeAndState()
-    {
-        // Arrange
-        DisplayMuteReply reply = new("muted", Muted: true);
-
-        // Act
-        string json = JsonSerializer.Serialize(reply, RecordJson.Options);
-
-        // Assert
-        Assert.Equal("""{"outcome":"muted","muted":true}""", json);
-    }
-
-    /// <summary>The three display routes are those that the director serves and the display asks.</summary>
-    [Fact]
-    public void DisplayState_Routes_AreThoseOfTheContract()
+    public void DisplayState_Route_IsThatOfTheContract()
     {
         // Arrange & Act
-        string[] routes = [DisplayState.Route, DisplayState.MuteRoute, DisplayState.UnmuteRoute];
+        const string Route = DisplayState.Route;
 
         // Assert
-        Assert.Equal(["/control/display", "/control/display/mute", "/control/display/unmute"], routes);
+        Assert.Equal("/control/display", Route);
     }
 }

@@ -56,9 +56,26 @@ internal static class HeadlessScreen
     public static Task<T> RunAsync<T>(double pixelsPerMillimetre, Func<DisplayWindow, T> body, ILogger? logger = null, TimeProvider? time = null) =>
         RunAsync(() =>
         {
-            using DisplayWindow window = new(new ScreenView(DisplayApp.JapaneseFace()!.Value, logger ?? NullLogger.Instance, time ?? new FakeTimeProvider()), pixelsPerMillimetre);
+            using DisplayWindow window = Open(pixelsPerMillimetre, logger, time);
             return body(window);
         });
+
+    /// <summary>Runs a body that waits, on the same thread, which draws and takes touches meanwhile.</summary>
+    /// <typeparam name="T">The type of the result.</typeparam>
+    /// <param name="pixelsPerMillimetre">The scale.</param>
+    /// <param name="body">The body; it goes on after each wait with <c>ConfigureAwait(true)</c>.</param>
+    /// <returns>The result.</returns>
+    public static Task<T> RunAsync<T>(double pixelsPerMillimetre, Func<DisplayWindow, Task<T>> body) =>
+        s_session.Dispatch(
+            async () =>
+            {
+                using DisplayWindow window = Open(pixelsPerMillimetre);
+                return await body(window).ConfigureAwait(true);
+            },
+            TestContext.Current.CancellationToken);
+
+    private static DisplayWindow Open(double pixelsPerMillimetre, ILogger? logger = null, TimeProvider? time = null) =>
+        new(new ScreenView(DisplayApp.JapaneseFace()!.Value, logger ?? NullLogger.Instance, time ?? new FakeTimeProvider()), pixelsPerMillimetre);
 }
 
 /// <summary>A control on the screen in memory.</summary>
@@ -119,6 +136,17 @@ internal sealed class DisplayWindow : IDisposable
         return this.Texts;
     }
 
+    /// <summary>Gives the view the state of the button and draws what changed.</summary>
+    /// <param name="muted">The mute state; null for no button.</param>
+    /// <param name="failedTouch">Whether the message of a failed touch shows.</param>
+    /// <returns>The texts on the screen, from top to bottom.</returns>
+    public IReadOnlyList<DrawnText> ShowButton(bool? muted, bool failedTouch = false)
+    {
+        ((ScreenView)this.Content).ShowButton(muted, failedTouch);
+        this.Draw();
+        return this.Texts;
+    }
+
     /// <summary>Puts a finger on the screen.</summary>
     /// <param name="at">The place in millimetres.</param>
     /// <returns>The finger; disposing it before it is lifted cancels its touch.</returns>
@@ -131,6 +159,13 @@ internal sealed class DisplayWindow : IDisposable
     {
         this._window.TouchMove(finger, at);
         this._window.TouchEnd(finger, at);
+    }
+
+    /// <summary>Touches the middle of the button.</summary>
+    public void TouchButton()
+    {
+        Point middle = this.Button!.Value.Center;
+        this.Lift(this.Press(middle), middle);
     }
 
     /// <summary>Lets the library do its work until it draws nothing more.</summary>

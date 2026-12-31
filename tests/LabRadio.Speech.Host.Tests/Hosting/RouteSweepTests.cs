@@ -8,12 +8,13 @@ using Microsoft.AspNetCore.Routing.Patterns;
 namespace LabRadio.Speech.Host.Tests.Hosting;
 
 /// <summary>
-/// The read-only token of the director opens no route of the speech host, for which it is a wrong token. The routes come from the host
-/// itself, so a route that is added later is in the check without a change here.
+/// The read-only token of the director and the token of the audio output agent open no route of the speech host, for which they are wrong
+/// tokens. The routes come from the host itself, so a route that is added later is in the check without a change here.
 /// </summary>
 public sealed class RouteSweepTests : IDisposable
 {
     private const string ReadOnlyToken = "unit-test-read-only-token-0123456789-abcdef";
+    private const string AudioOutputToken = "unit-test-audio-output-token-0123456789-abcdef";
 
     private readonly SpeechHostFactory _factory = new();
 
@@ -21,11 +22,14 @@ public sealed class RouteSweepTests : IDisposable
     public void Dispose() => this._factory.Dispose();
 
     /// <summary>
-    /// Every route, with each of its methods, refuses the read-only token with 401, and nothing is spoken. Each request reaches the
-    /// route that it is for.
+    /// Every route, with each of its methods, refuses the token with 401, and nothing is spoken. Each request reaches the route that it is
+    /// for.
     /// </summary>
-    [Fact]
-    public async Task EveryRoute_ReadOnlyToken_Gives401Async()
+    /// <param name="token">The token.</param>
+    [Theory]
+    [InlineData(ReadOnlyToken)]
+    [InlineData(AudioOutputToken)]
+    public async Task EveryRoute_TokenForAnotherUse_Gives401Async(string token)
     {
         // Arrange
         RouteEndpoint[] routes = [.. this._factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.Cast<RouteEndpoint>()];
@@ -41,7 +45,7 @@ public sealed class RouteSweepTests : IDisposable
                     context.Request.Method = method;
                     context.Request.Path = path;
                     context.Request.ContentType = "application/json";
-                    context.Request.Headers.Authorization = "Bearer " + ReadOnlyToken;
+                    context.Request.Headers.Authorization = "Bearer " + token;
                 },
                 TestContext.Current.CancellationToken).ConfigureAwait(true);
             answers.Add((

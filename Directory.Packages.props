@@ -16,8 +16,9 @@ SPDX-License-Identifier: Apache-2.0
   <ItemGroup Label="Microsoft.Extensions.AI (the version MAF pins)">
     <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
   </ItemGroup>
-  <ItemGroup Label="MCP C# SDK (the version MAF pins; director host only)">
+  <ItemGroup Label="MCP C# SDK (the version MAF pins)">
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
+    <PackageVersion Include="ModelContextProtocol.Core" Version="2.4.0" />
   </ItemGroup>
   <ItemGroup Label="A2A SDK (pin all A2A layers together)">
     <PackageVersion Include="A2A" Version="1.0.0-preview4" />

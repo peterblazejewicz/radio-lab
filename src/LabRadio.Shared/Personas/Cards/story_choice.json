@@ -47,7 +47,7 @@
       "enforced": true
     },
     {
-      "text": "Chooses no story or headline again whose text a check dropped. One that was lost to a failure or a time limit may be chosen again.",
+      "text": "Chooses no story or headline again whose text the bulletin check or the translation check dropped. One that the voice could not say, or that was lost to a failure or a time limit, may be chosen again.",
       "mark": "project",
       "source": null,
       "enforced": true

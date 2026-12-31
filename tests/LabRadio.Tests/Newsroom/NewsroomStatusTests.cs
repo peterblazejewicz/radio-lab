@@ -19,6 +19,10 @@ public sealed class NewsroomStatusTests : IDisposable
 {
     private const string Waiting = "waiting - 0";
 
+    private const string FirstBlock = "2026-12-29T0700";
+
+    private const string SecondBlock = "2026-12-29T0900";
+
     private const string FaultLine = "Newsroom status: one report is lost (TimeoutException).";
 
     private static readonly DateTimeOffset s_start = new(2026, 12, 29, 5, 0, 0, TimeSpan.Zero);
@@ -68,7 +72,7 @@ public sealed class NewsroomStatusTests : IDisposable
         this.Pass(5);
 
         // Act
-        using PersonaWork work = this._status.Begin(PersonaId.NewsWriting);
+        using PersonaWork work = this._status.NoBlock.Begin(PersonaId.NewsWriting);
 
         // Assert
         Assert.Equal("working 05:05 0", this.Of(PersonaId.NewsWriting));
@@ -80,7 +84,7 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Add_PieceIsOpen_CountGrowsAndTheWorkGoesOn()
     {
         // Arrange
-        using PersonaWork work = this._status.Begin(PersonaId.Playout);
+        using PersonaWork work = this._status.NoBlock.Begin(PersonaId.Playout);
         work.Add(1);
         this.Pass(5);
 
@@ -100,7 +104,7 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Done_OnlyPiece_PersonaIsDone(int count, string expected)
     {
         // Arrange
-        using PersonaWork work = this._status.Begin(PersonaId.ItemFilter);
+        using PersonaWork work = this._status.NoBlock.Begin(PersonaId.ItemFilter);
         work.Add(count);
         this.Pass(5);
 
@@ -118,7 +122,7 @@ public sealed class NewsroomStatusTests : IDisposable
         // Arrange
         void Work()
         {
-            using PersonaWork work = this._status.Begin(PersonaId.Continuity);
+            using PersonaWork work = this._status.NoBlock.Begin(PersonaId.Continuity);
             work.Add(2);
             this.Pass(5);
             throw new OperationCanceledException();
@@ -140,7 +144,7 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Dispose_EndIsSaid_ChangesNothing(bool undone, string expected)
     {
         // Arrange
-        PersonaWork work = this._status.Begin(PersonaId.Voice);
+        PersonaWork work = this._status.NoBlock.Begin(PersonaId.Voice);
         work.Add(1);
         if (undone)
         {
@@ -170,9 +174,9 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Done_AnotherPieceIsOpen_PersonaWorksUntilTheLastEnd()
     {
         // Arrange
-        using PersonaWork first = this._status.Begin(PersonaId.FeedIntake);
+        using PersonaWork first = this._status.NoBlock.Begin(PersonaId.FeedIntake);
         this.Pass(5);
-        using PersonaWork second = this._status.Begin(PersonaId.FeedIntake);
+        using PersonaWork second = this._status.NoBlock.Begin(PersonaId.FeedIntake);
         string bothOpen = this.Of(PersonaId.FeedIntake);
 
         // Act
@@ -197,7 +201,7 @@ public sealed class NewsroomStatusTests : IDisposable
         this.Pass(5);
 
         // Act
-        using PersonaWork next = this._status.Begin(PersonaId.AsRunRecord);
+        using PersonaWork next = this._status.NoBlock.Begin(PersonaId.AsRunRecord);
         string open = this.Of(PersonaId.AsRunRecord);
         next.Add(1);
         next.Done();
@@ -212,11 +216,11 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Done_EarlierPieceFailed_PersonaIsFailed()
     {
         // Arrange
-        this._status.Begin(PersonaId.Recordings).Dispose();
+        this._status.NoBlock.Begin(PersonaId.Recordings).Dispose();
         this.Pass(5);
 
         // Act
-        using PersonaWork later = this._status.Begin(PersonaId.Recordings);
+        using PersonaWork later = this._status.NoBlock.Begin(PersonaId.Recordings);
         string open = this.Of(PersonaId.Recordings);
         later.Add(1);
         later.Done();
@@ -231,8 +235,8 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Done_PieceAtTheSameTimeFailed_PersonaIsFailed()
     {
         // Arrange
-        PersonaWork failing = this._status.Begin(PersonaId.Translation);
-        using PersonaWork other = this._status.Begin(PersonaId.Translation);
+        PersonaWork failing = this._status.NoBlock.Begin(PersonaId.Translation);
+        using PersonaWork other = this._status.NoBlock.Begin(PersonaId.Translation);
 
         // Act
         failing.Dispose();
@@ -250,7 +254,7 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Fault_PieceIsOpen_PersonaWorksOnAndIsFailedAtTheEnd()
     {
         // Arrange
-        using PersonaWork work = this._status.Begin(PersonaId.Playout);
+        using PersonaWork work = this._status.NoBlock.Begin(PersonaId.Playout);
         work.Add(1);
 
         // Act
@@ -272,7 +276,7 @@ public sealed class NewsroomStatusTests : IDisposable
         this.Pass(5);
 
         // Act
-        this._status.Fail(PersonaId.Voice);
+        this._status.NoBlock.Fail(PersonaId.Voice);
 
         // Assert
         Assert.Equal("failed 05:05 0", this.Of(PersonaId.Voice));
@@ -283,11 +287,11 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Fail_AnotherPieceIsOpen_PersonaIsFailedAtTheEnd()
     {
         // Arrange
-        using PersonaWork open = this._status.Begin(PersonaId.Voice);
+        using PersonaWork open = this._status.NoBlock.Begin(PersonaId.Voice);
         this.Pass(5);
 
         // Act
-        this._status.Fail(PersonaId.Voice);
+        this._status.NoBlock.Fail(PersonaId.Voice);
         string afterFail = this.Of(PersonaId.Voice);
         open.Done();
 
@@ -312,12 +316,12 @@ public sealed class NewsroomStatusTests : IDisposable
         }
         else if (before == "failed")
         {
-            this._status.Fail(PersonaId.Pronunciation);
+            this._status.NoBlock.Fail(PersonaId.Pronunciation);
         }
 
         string former = this.Of(PersonaId.Pronunciation);
         this.Pass(5);
-        using PersonaWork work = this._status.Begin(PersonaId.Pronunciation);
+        using PersonaWork work = this._status.NoBlock.Begin(PersonaId.Pronunciation);
         work.Add(1);
         work.Fault();
 
@@ -336,10 +340,10 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Undo_AnotherPieceBeganMeanwhile_TakesOnlyThePieceAway()
     {
         // Arrange
-        PersonaWork undone = this._status.Begin(PersonaId.Pronunciation);
+        PersonaWork undone = this._status.NoBlock.Begin(PersonaId.Pronunciation);
         undone.Add(1);
         this.Pass(5);
-        using PersonaWork other = this._status.Begin(PersonaId.Pronunciation);
+        using PersonaWork other = this._status.NoBlock.Begin(PersonaId.Pronunciation);
         other.Add(4);
 
         // Act
@@ -361,9 +365,9 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Undo_AnotherPieceEndedMeanwhile_KeepsItsEnd(bool fails, string expected)
     {
         // Arrange
-        PersonaWork other = this._status.Begin(PersonaId.Pronunciation);
+        PersonaWork other = this._status.NoBlock.Begin(PersonaId.Pronunciation);
         this.Pass(5);
-        PersonaWork undone = this._status.Begin(PersonaId.Pronunciation);
+        PersonaWork undone = this._status.NoBlock.Begin(PersonaId.Pronunciation);
         other.Add(4);
         if (!fails)
         {
@@ -389,9 +393,9 @@ public sealed class NewsroomStatusTests : IDisposable
         // Arrange
         this.Piece(PersonaId.Pronunciation, count: 2);
         this.Pass(5);
-        PersonaWork first = this._status.Begin(PersonaId.Pronunciation);
+        PersonaWork first = this._status.NoBlock.Begin(PersonaId.Pronunciation);
         this.Pass(5);
-        PersonaWork second = this._status.Begin(PersonaId.Pronunciation);
+        PersonaWork second = this._status.NoBlock.Begin(PersonaId.Pronunciation);
 
         // Act
         (firstOneFirst ? first : second).Undo();
@@ -410,7 +414,7 @@ public sealed class NewsroomStatusTests : IDisposable
         // Arrange
         this.Piece(PersonaId.Pronunciation, count: 2);
         this.Pass(5);
-        PersonaWork work = this._status.BeginTentative(PersonaId.Pronunciation);
+        PersonaWork work = this._status.NoBlock.BeginTentative(PersonaId.Pronunciation);
         string open = this.Of(PersonaId.Pronunciation);
 
         // Act
@@ -430,7 +434,7 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Done_TentativePiece_Counts(bool faulty, string expected)
     {
         // Arrange
-        using PersonaWork work = this._status.BeginTentative(PersonaId.Pronunciation);
+        using PersonaWork work = this._status.NoBlock.BeginTentative(PersonaId.Pronunciation);
         work.Add(1);
         if (faulty)
         {
@@ -444,16 +448,16 @@ public sealed class NewsroomStatusTests : IDisposable
         Assert.Equal(expected, this.Of(PersonaId.Pronunciation));
     }
 
-    /// <summary>The reset makes every persona without open work wait again, without a count, a start time or an earlier failure.</summary>
+    /// <summary>The reset makes a persona without open work wait again, without a count, a start time or an earlier failure.</summary>
     [Fact]
     public void Reset_NoPieceIsOpen_PersonasWaitAndFailuresAreForgotten()
     {
         // Arrange
         this.Piece(PersonaId.Bulletin, count: 5);
-        this._status.Fail(PersonaId.Voice);
+        this._status.NoBlock.Fail(PersonaId.Voice);
 
         // Act
-        this._status.Reset();
+        this._status.ResetForPreparation();
         string[] reset = [this.Of(PersonaId.Bulletin), this.Of(PersonaId.Voice)];
         this.Pass(5);
         this.Piece(PersonaId.Voice, count: 1);
@@ -468,12 +472,12 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Reset_PieceIsOpen_WorkGoesOnWithANewCount()
     {
         // Arrange
-        using PersonaWork across = this._status.Begin(PersonaId.Recordings);
+        using PersonaWork across = this._status.NoBlock.Begin(PersonaId.Recordings);
         across.Add(3);
         this.Pass(5);
 
         // Act
-        this._status.Reset();
+        this._status.ResetForPreparation();
         string reset = this.Of(PersonaId.Recordings);
         across.Add(4);
         string added = this.Of(PersonaId.Recordings);
@@ -499,9 +503,9 @@ public sealed class NewsroomStatusTests : IDisposable
     {
         // Arrange
         this.Piece(PersonaId.Recordings, count: 2);
-        PersonaWork across = this._status.Begin(PersonaId.Recordings);
+        PersonaWork across = this._status.NoBlock.Begin(PersonaId.Recordings);
         across.Add(3);
-        this._status.Reset();
+        this._status.ResetForPreparation();
 
         // Act
         if (end == "done")
@@ -528,10 +532,10 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Reset_PieceIsOpen_ForgetsTheFaultsOfBefore(bool faultAfter, string expected)
     {
         // Arrange
-        using PersonaWork across = this._status.Begin(PersonaId.Recordings);
-        this._status.Fail(PersonaId.Recordings);
+        using PersonaWork across = this._status.NoBlock.Begin(PersonaId.Recordings);
+        this._status.NoBlock.Fail(PersonaId.Recordings);
         across.Fault();
-        this._status.Reset();
+        this._status.ResetForPreparation();
 
         // Act
         if (faultAfter)
@@ -551,13 +555,13 @@ public sealed class NewsroomStatusTests : IDisposable
     {
         // Arrange
         this.Piece(PersonaId.FeedIntake, count: 42);
-        this._status.Fail(PersonaId.FeedIntake);
+        this._status.NoBlock.Fail(PersonaId.FeedIntake);
 
         // Act
-        this._status.Reset();
+        this._status.ResetForPreparation();
         string kept = this.Of(PersonaId.FeedIntake);
         this.Pass(5);
-        using PersonaWork next = this._status.Begin(PersonaId.FeedIntake);
+        using PersonaWork next = this._status.NoBlock.Begin(PersonaId.FeedIntake);
         string begun = this.Of(PersonaId.FeedIntake);
         next.Add(7);
         next.Done();
@@ -577,9 +581,9 @@ public sealed class NewsroomStatusTests : IDisposable
     {
         // Arrange
         this.Piece(PersonaId.FeedIntake, count: 42);
-        this._status.Reset();
+        this._status.ResetForPreparation();
         this.Pass(5);
-        PersonaWork undone = this._status.Begin(PersonaId.FeedIntake);
+        PersonaWork undone = this._status.NoBlock.Begin(PersonaId.FeedIntake);
 
         // Act
         undone.Undo();
@@ -603,16 +607,16 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Reset_FeedIntakeReads_TheNextPieceMakesTheReset(bool faultAfter, string expected)
     {
         // Arrange
-        using PersonaWork old = this._status.Begin(PersonaId.FeedIntake);
+        using PersonaWork old = this._status.NoBlock.Begin(PersonaId.FeedIntake);
         old.Add(40);
         old.Fault();
 
         // Act
-        this._status.Reset();
+        this._status.ResetForPreparation();
         old.Add(2);
         string kept = this.Of(PersonaId.FeedIntake);
         this.Pass(5);
-        using PersonaWork next = this._status.Begin(PersonaId.FeedIntake);
+        using PersonaWork next = this._status.NoBlock.Begin(PersonaId.FeedIntake);
         old.Add(1);
         string begun = this.Of(PersonaId.FeedIntake);
         if (faultAfter)
@@ -638,15 +642,15 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Undo_OlderReadIsOpen_GivesBackItsCountAndItsFaults(bool faultMeanwhile)
     {
         // Arrange
-        using PersonaWork old = this._status.Begin(PersonaId.FeedIntake);
+        using PersonaWork old = this._status.NoBlock.Begin(PersonaId.FeedIntake);
         old.Add(40);
         if (!faultMeanwhile)
         {
             old.Fault();
         }
 
-        this._status.Reset();
-        PersonaWork undone = this._status.Begin(PersonaId.FeedIntake);
+        this._status.ResetForPreparation();
+        PersonaWork undone = this._status.NoBlock.Begin(PersonaId.FeedIntake);
         old.Add(2);
         if (faultMeanwhile)
         {
@@ -668,10 +672,10 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Undo_OlderReadEndedAfterTheReset_KeepsTheReset()
     {
         // Arrange
-        PersonaWork old = this._status.Begin(PersonaId.FeedIntake);
+        PersonaWork old = this._status.NoBlock.Begin(PersonaId.FeedIntake);
         old.Add(40);
-        this._status.Reset();
-        PersonaWork undone = this._status.Begin(PersonaId.FeedIntake);
+        this._status.ResetForPreparation();
+        PersonaWork undone = this._status.NoBlock.Begin(PersonaId.FeedIntake);
         old.Done();
 
         // Act
@@ -687,12 +691,12 @@ public sealed class NewsroomStatusTests : IDisposable
     {
         // Arrange
         this.Piece(PersonaId.FeedIntake, count: 42);
-        this._status.Reset();
-        PersonaWork second = this._status.Begin(PersonaId.FeedIntake);
+        this._status.ResetForPreparation();
+        PersonaWork second = this._status.NoBlock.Begin(PersonaId.FeedIntake);
         second.Add(7);
 
         // Act
-        this._status.Reset();
+        this._status.ResetForPreparation();
         second.Done();
         string kept = this.Of(PersonaId.FeedIntake);
         this.Piece(PersonaId.FeedIntake, count: 1);
@@ -702,25 +706,226 @@ public sealed class NewsroomStatusTests : IDisposable
         Assert.Equal("done 05:00 1", this.Of(PersonaId.FeedIntake));
     }
 
+    /// <summary>
+    /// A persona names the block of its work, also when the work has ended, and none before its first work and for work that belongs to no block.
+    /// </summary>
+    [Fact]
+    public void Block_PieceAfterPiece_IsThatOfThePresentOrTheLastOne()
+    {
+        // Arrange
+        string before = this.BlockOf(PersonaId.Recordings);
+
+        // Act
+        PersonaWork work = this._status.For(FirstBlock).Begin(PersonaId.Recordings);
+        string open = this.BlockOf(PersonaId.Recordings);
+        work.Done();
+        string ended = this.BlockOf(PersonaId.Recordings);
+        this._status.For(SecondBlock).Fail(PersonaId.Recordings);
+        string failed = this.BlockOf(PersonaId.Recordings);
+        this.Piece(PersonaId.Recordings, count: 1);
+
+        // Assert
+        Assert.Equal(["", FirstBlock, FirstBlock, SecondBlock, ""], [before, open, ended, failed, this.BlockOf(PersonaId.Recordings)]);
+    }
+
+    /// <summary>
+    /// Of two pieces of work at once the persona names the block of the one that began last, also after that one has ended, while the earlier
+    /// one goes on, and when both have ended. The next piece names its own block.
+    /// </summary>
+    /// <param name="laterEndsFirst">Whether the later piece ends before the earlier one.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Block_TwoPiecesAtOnce_IsThatOfTheOneThatBeganLast(bool laterEndsFirst)
+    {
+        // Arrange
+        PersonaWork earlier = this._status.For(FirstBlock).Begin(PersonaId.Voice);
+        PersonaWork later = this._status.For(SecondBlock).BeginTentative(PersonaId.Voice);
+
+        // Act
+        string both = this.BlockOf(PersonaId.Voice);
+        (laterEndsFirst ? later : earlier).Done();
+        (string State, string Block) one = (this.Of(PersonaId.Voice), this.BlockOf(PersonaId.Voice));
+        (laterEndsFirst ? earlier : later).Done();
+        (string State, string Block) none = (this.Of(PersonaId.Voice), this.BlockOf(PersonaId.Voice));
+        using PersonaWork next = this._status.For(FirstBlock).Begin(PersonaId.Voice);
+
+        // Assert
+        Assert.Equal(SecondBlock, both);
+        Assert.Equal(("working 05:00 0", SecondBlock), one);
+        Assert.Equal(("done 05:00 0", SecondBlock), none);
+        Assert.Equal(FirstBlock, this.BlockOf(PersonaId.Voice));
+    }
+
+    /// <summary>
+    /// The end of the first piece of three changes nothing for the block of the last one, which has ended before, and the second one does not
+    /// take it either.
+    /// </summary>
+    [Fact]
+    public void Block_LastOfThreePiecesEndsFirst_StaysWhenTheOthersEnd()
+    {
+        // Arrange
+        PersonaWork first = this._status.For(FirstBlock).Begin(PersonaId.Voice);
+        PersonaWork second = this._status.For(SecondBlock).Begin(PersonaId.Voice);
+        PersonaWork third = this._status.For(FirstBlock).Begin(PersonaId.Voice);
+
+        // Act
+        third.Done();
+        first.Done();
+        string oneOpen = this.BlockOf(PersonaId.Voice);
+        second.Done();
+
+        // Assert
+        Assert.Equal((FirstBlock, FirstBlock), (oneOpen, this.BlockOf(PersonaId.Voice)));
+    }
+
+    /// <summary>An undone piece gives back the block of before too: that of the ended work, or that of an earlier piece that goes on.</summary>
+    /// <param name="earlierIsOpen">Whether the earlier piece goes on.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Undo_PieceOfAnotherBlock_GivesBackTheBlockOfBefore(bool earlierIsOpen)
+    {
+        // Arrange
+        using PersonaWork earlier = this._status.For(FirstBlock).Begin(PersonaId.Pronunciation);
+        if (!earlierIsOpen)
+        {
+            earlier.Done();
+        }
+
+        PersonaWork undone = this._status.For(SecondBlock).BeginTentative(PersonaId.Pronunciation);
+        string open = this.BlockOf(PersonaId.Pronunciation);
+
+        // Act
+        undone.Dispose();
+
+        // Assert
+        Assert.Equal(SecondBlock, open);
+        Assert.Equal(FirstBlock, this.BlockOf(PersonaId.Pronunciation));
+    }
+
+    /// <summary>Another block alone is a change too: a client gets it, also when the state, the start time and the count are the same.</summary>
+    [Fact]
+    public void Subscribe_OnlyTheBlockIsAnother_GivesTheChange()
+    {
+        // Arrange
+        this._status.For(FirstBlock).Fail(PersonaId.Voice);
+        NewsroomChanges changes = new(this._status);
+
+        // Act
+        this._status.For(SecondBlock).Fail(PersonaId.Voice);
+
+        // Assert
+        Assert.Equal([("failed 05:00 0", FirstBlock), ("failed 05:00 0", SecondBlock)], changes.Kept.Select(states => (Text(states[8]), states[8].Block)));
+    }
+
+    /// <summary>
+    /// The start of a preparation, that of a block on air and that of a broadcast day each make their own personas wait again, without a block.
+    /// The one that reads the feeds keeps its state at each of them.
+    /// </summary>
+    /// <param name="start">What starts.</param>
+    /// <param name="expected">The numbers of the personas that wait after it.</param>
+    [Theory]
+    [InlineData("preparation", 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15)]
+    [InlineData("block", 10, 11)]
+    [InlineData("day", 16)]
+    public void Reset_EveryPersonaHasWorked_MakesOnlyItsOwnPersonasWait(string start, params int[] expected)
+    {
+        // Arrange
+        foreach (PersonaId persona in Enum.GetValues<PersonaId>())
+        {
+            this._status.For(FirstBlock).Fail(persona);
+        }
+
+        // Act
+        this.Reset(start);
+
+        // Assert
+        ILookup<(string State, string Block), int> personas = Present(this._status).ToLookup(s => (Text(s), s.Block), s => (int)s.Id);
+        Assert.Equal(expected, personas[(Waiting, "")]);
+        Assert.Equal(Enumerable.Range(1, 16).Except(expected), personas[("failed 05:00 0", FirstBlock)]);
+    }
+
+    /// <summary>
+    /// A persona at work for a block keeps its block, its count and its failures at a reset, those of its ended pieces too, and also when a
+    /// piece without a block is open beside it. When it has ended its work, the next reset makes it wait.
+    /// </summary>
+    /// <param name="start">What starts.</param>
+    /// <param name="persona">A persona that is reset then.</param>
+    /// <param name="besideNoBlock">Whether a piece that belongs to no block is open too.</param>
+    [Theory]
+    [InlineData("preparation", PersonaId.Recordings, false)]
+    [InlineData("preparation", PersonaId.Recordings, true)]
+    [InlineData("block", PersonaId.AsRunRecord, false)]
+    [InlineData("day", PersonaId.Timetable, false)]
+    public void Reset_PersonaWorksForABlock_KeepsItsWork(string start, PersonaId persona, bool besideNoBlock)
+    {
+        // Arrange
+        this._status.For(FirstBlock).Fail(persona);
+        using PersonaWork? stock = besideNoBlock ? this._status.NoBlock.Begin(persona) : null;
+        stock?.Add(4);
+        PersonaWork work = this._status.For(FirstBlock).Begin(persona);
+        work.Add(2);
+
+        // Act
+        this.Reset(start);
+        (string State, string Block) kept = (this.Of(persona), this.BlockOf(persona));
+        work.Add(1);
+        work.Done();
+        stock?.Done();
+        (string State, string Block) ended = (this.Of(persona), this.BlockOf(persona));
+        this.Reset(start);
+
+        // Assert
+        int count = besideNoBlock ? 6 : 2;
+        Assert.Equal(($"working 05:00 {count}", FirstBlock), kept);
+        Assert.Equal(($"failed 05:00 {count + 1}", FirstBlock), ended);
+        Assert.Equal((Waiting, ""), (this.Of(persona), this.BlockOf(persona)));
+    }
+
+    /// <summary>Work for no block that is open at the reset goes on with a new count, and the block of the work before it is forgotten.</summary>
+    [Fact]
+    public void Reset_OnlyWorkForNoBlockIsOpen_CountsAnewAndForgetsTheBlock()
+    {
+        // Arrange
+        PersonaWork stock = this._status.NoBlock.Begin(PersonaId.Recordings);
+        using (PersonaWork work = this._status.For(FirstBlock).Begin(PersonaId.Recordings))
+        {
+            work.Add(3);
+            work.Done();
+        }
+
+        string before = this.BlockOf(PersonaId.Recordings);
+
+        // Act
+        this._status.ResetForPreparation();
+
+        // Assert
+        Assert.Equal(FirstBlock, before);
+        Assert.Equal(("working 05:00 0", ""), (this.Of(PersonaId.Recordings), this.BlockOf(PersonaId.Recordings)));
+        stock.Done();
+        Assert.Equal(("done 05:00 0", ""), (this.Of(PersonaId.Recordings), this.BlockOf(PersonaId.Recordings)));
+    }
+
     /// <summary>A call after which every persona has the same state, start time and count as before leaves the states as they are.</summary>
     [Fact]
     public void States_CallWithoutAnEffect_AreTheSameOnes()
     {
         // Arrange
-        this._status.Reset();
-        using PersonaWork open = this._status.Begin(PersonaId.Recordings);
+        this._status.ResetForPreparation();
+        using PersonaWork open = this._status.NoBlock.Begin(PersonaId.Recordings);
         ImmutableArray<PersonaState> before = Present(this._status);
         this.Pass(5);
 
         // Act
         open.Add(0);
         open.Fault();
-        PersonaWork undone = this._status.Begin(PersonaId.Recordings);
+        PersonaWork undone = this._status.NoBlock.Begin(PersonaId.Recordings);
         undone.Undo();
-        PersonaWork done = this._status.Begin(PersonaId.Recordings);
+        PersonaWork done = this._status.NoBlock.Begin(PersonaId.Recordings);
         done.Done();
-        this._status.Fail(PersonaId.Recordings);
-        this._status.Reset();
+        this._status.NoBlock.Fail(PersonaId.Recordings);
+        this._status.ResetForPreparation();
 
         // Assert
         Assert.True(before == Present(this._status));
@@ -740,7 +945,7 @@ public sealed class NewsroomStatusTests : IDisposable
         NewsroomStatus status = this.Create(clock);
 
         // Act
-        using (PersonaWork lost = status.Begin(PersonaId.Playout))
+        using (PersonaWork lost = status.NoBlock.Begin(PersonaId.Playout))
         {
             clock.Fails = false;
             lost.Add(1);
@@ -750,7 +955,7 @@ public sealed class NewsroomStatusTests : IDisposable
 
         string afterFault = Text(Present(status)[9]);
         string[] lines = [.. this._logs.Messages];
-        using PersonaWork next = status.Begin(PersonaId.Playout);
+        using PersonaWork next = status.NoBlock.Begin(PersonaId.Playout);
 
         // Assert
         Assert.Equal(Waiting, afterFault);
@@ -768,7 +973,7 @@ public sealed class NewsroomStatusTests : IDisposable
         NewsroomStatus status = this.Create(new FailingClock { Fails = true });
 
         // Act
-        Exception? reached = Record.Exception(() => status.Fail(PersonaId.Voice));
+        Exception? reached = Record.Exception(() => status.NoBlock.Fail(PersonaId.Voice));
 
         // Assert
         Assert.Null(reached);
@@ -787,14 +992,14 @@ public sealed class NewsroomStatusTests : IDisposable
         using LoggerFactory loggers = new([new CallbackLoggerProvider(() =>
         {
             clock.Fails = false;
-            Task other = Task.Run(() => status!.Fail(PersonaId.Bulletin), TestContext.Current.CancellationToken);
+            Task other = Task.Run(() => status!.NoBlock.Fail(PersonaId.Bulletin), TestContext.Current.CancellationToken);
             other.Wait(TestContext.Current.CancellationToken);
             meanwhile = Text(Present(status!)[3]);
         })]);
         status = new NewsroomStatus(PersonaCards.Load(), clock, loggers.CreateLogger<NewsroomStatus>());
 
         // Act
-        status.Fail(PersonaId.Voice);
+        status.NoBlock.Fail(PersonaId.Voice);
 
         // Assert
         Assert.Equal("failed 12:00 0", meanwhile);
@@ -813,8 +1018,8 @@ public sealed class NewsroomStatusTests : IDisposable
         // Act
         Parallel.For(0, Calls, new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = TestContext.Current.CancellationToken }, i =>
         {
-            using PersonaWork counted = this._status.Begin(PersonaId.FeedIntake);
-            using PersonaWork undone = this._status.Begin(PersonaId.Pronunciation);
+            using PersonaWork counted = this._status.NoBlock.Begin(PersonaId.FeedIntake);
+            using PersonaWork undone = this._status.NoBlock.Begin(PersonaId.Pronunciation);
             int before = Present(this._status)[0].Count;
             counted.Add(2);
             undone.Add(1);
@@ -825,7 +1030,7 @@ public sealed class NewsroomStatusTests : IDisposable
             Assert.All(open, s => Assert.Equal(s.State == WorkState.Waiting, s.StartedAt is null));
             if (i == Calls / 2)
             {
-                this._status.Fail(PersonaId.Voice);
+                this._status.NoBlock.Fail(PersonaId.Voice);
             }
 
             this.Piece(PersonaId.Voice, count: 1);
@@ -854,8 +1059,8 @@ public sealed class NewsroomStatusTests : IDisposable
         // Act
         NewsroomChanges changes = new(this._status);
         this.Piece(PersonaId.Voice, count: 2);
-        this._status.Fail(PersonaId.Playout);
-        this._status.Reset();
+        this._status.NoBlock.Fail(PersonaId.Playout);
+        this._status.ResetForPreparation();
 
         // Assert
         Assert.Equal(
@@ -866,7 +1071,6 @@ public sealed class NewsroomStatusTests : IDisposable
                 "done 05:05 3, waiting - 0",
                 "done 05:05 3, failed 05:05 0",
                 "waiting - 0, failed 05:05 0",
-                "waiting - 0, waiting - 0",
             ],
             changes.Kept.Select(states => $"{Text(states[8])}, {Text(states[9])}"));
     }
@@ -876,13 +1080,13 @@ public sealed class NewsroomStatusTests : IDisposable
     public void Subscribe_ReportsWithoutAnEffect_GivesOnlyThePresentStates()
     {
         // Arrange
-        using PersonaWork open = this._status.Begin(PersonaId.Recordings);
+        using PersonaWork open = this._status.NoBlock.Begin(PersonaId.Recordings);
 
         // Act
         NewsroomChanges changes = new(this._status);
         open.Add(0);
         open.Fault();
-        this._status.Reset();
+        this._status.ResetForPreparation();
 
         // Assert
         Assert.Equal(["working 05:00 0"], changes.Kept.Select(states => Text(states[7])));
@@ -936,7 +1140,7 @@ public sealed class NewsroomStatusTests : IDisposable
         NewsroomChanges changes = new(this._status);
 
         // Act
-        this._status.Fail(PersonaId.Voice);
+        this._status.NoBlock.Fail(PersonaId.Voice);
 
         // Assert
         Assert.Equal([Waiting, "failed 05:00 0"], changes.Kept.Select(states => Text(states[8])));
@@ -952,7 +1156,7 @@ public sealed class NewsroomStatusTests : IDisposable
         // Arrange
         NewsroomChanges other = new(this._status);
         using NewsroomSubscription slow = this._status.Subscribe();
-        using PersonaWork work = this._status.Begin(PersonaId.Voice);
+        using PersonaWork work = this._status.NoBlock.Begin(PersonaId.Voice);
         for (int count = 1; count <= 1022; count++)
         {
             work.Add(1);
@@ -996,7 +1200,7 @@ public sealed class NewsroomStatusTests : IDisposable
         });
 
         // Act
-        using PersonaWork work = this._status.Begin(PersonaId.Voice);
+        using PersonaWork work = this._status.NoBlock.Begin(PersonaId.Voice);
         for (int count = 0; count < 1024; count++)
         {
             work.Add(1);
@@ -1021,7 +1225,7 @@ public sealed class NewsroomStatusTests : IDisposable
         // Act
         leaves.Leave();
         leaves.Leave();
-        this._status.Fail(PersonaId.Voice);
+        this._status.NoBlock.Fail(PersonaId.Voice);
 
         // Assert
         Assert.Equal((2, 1), (before, this._status.OpenStreams));
@@ -1036,12 +1240,12 @@ public sealed class NewsroomStatusTests : IDisposable
         // Arrange
         using DirectorTestHost host = await LanPageRig.StartAsync(new FakeTimeProvider(s_start));
         NewsroomStatus status = host.Services.GetRequiredService<NewsroomStatus>();
-        status.Reset();
-        using PersonaWork working = status.Begin(PersonaId.ItemFilter);
+        status.ResetForPreparation();
+        using PersonaWork working = status.For(FirstBlock).Begin(PersonaId.ItemFilter);
         working.Add(3);
-        using PersonaWork done = status.Begin(PersonaId.NewsWriting);
+        using PersonaWork done = status.NoBlock.Begin(PersonaId.NewsWriting);
         done.Done();
-        status.Fail(PersonaId.Bulletin);
+        status.For("2026-12-29.2").Fail(PersonaId.Bulletin);
 
         // Act
         using NewsroomStream stream = await NewsroomStream.OpenAsync(host);
@@ -1051,10 +1255,10 @@ public sealed class NewsroomStatusTests : IDisposable
         // Assert
         JsonNode expected = JsonNode.Parse("""
             [
-              {"id":"item_filter","name":"Copytaster","state":"working","started_at":"2026-12-29T05:00:00+00:00","count":3},
-              {"id":"news_writing","name":"Sub-Editor","state":"done","started_at":"2026-12-29T05:00:00+00:00","count":0},
-              {"id":"bulletin","name":"Chief Sub-Editor","state":"failed","started_at":"2026-12-29T05:00:00+00:00","count":0},
-              {"id":"story_choice","name":"Duty Editor","state":"waiting","started_at":null,"count":0}
+              {"id":"item_filter","name":"Copytaster","state":"working","started_at":"2026-12-29T05:00:00+00:00","count":3,"block":"2026-12-29T0700"},
+              {"id":"news_writing","name":"Sub-Editor","state":"done","started_at":"2026-12-29T05:00:00+00:00","count":0,"block":""},
+              {"id":"bulletin","name":"Chief Sub-Editor","state":"failed","started_at":"2026-12-29T05:00:00+00:00","count":0,"block":"2026-12-29.2"},
+              {"id":"story_choice","name":"Duty Editor","state":"waiting","started_at":null,"count":0,"block":""}
             ]
             """)!;
         JsonNode actual = new JsonArray([.. states["snapshot"]!["personas"]!.AsArray().Skip(1).Take(4).Select(p => p!.DeepClone())]);
@@ -1065,12 +1269,26 @@ public sealed class NewsroomStatusTests : IDisposable
 
     private string Of(PersonaId persona) => Text(Present(this._status).Single(s => s.Id == persona));
 
+    private string BlockOf(PersonaId persona) => Present(this._status).Single(s => s.Id == persona).Block;
+
+    /// <summary>Makes the reset of one start: that of a preparation, of a block on air or of a broadcast day.</summary>
+    private void Reset(string start)
+    {
+        Action reset = start switch
+        {
+            "preparation" => this._status.ResetForPreparation,
+            "block" => this._status.ResetForBlock,
+            _ => this._status.ResetForDay,
+        };
+        reset();
+    }
+
     private void Pass(int minutes) => this._time.Advance(TimeSpan.FromMinutes(minutes));
 
     /// <summary>One whole piece that ends well.</summary>
     private void Piece(PersonaId persona, int count)
     {
-        using PersonaWork work = this._status.Begin(persona);
+        using PersonaWork work = this._status.NoBlock.Begin(persona);
         work.Add(count);
         work.Done();
     }

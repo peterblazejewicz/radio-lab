@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Continuity;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Playout;
@@ -182,6 +183,7 @@ public sealed class SpeechReportTests
         Assert.Empty(rig.Programme.Speech.Calls);
         Assert.Equal([PersonaId.Voice], rig.Changes.Failed);
         Assert.Equal(["waiting - 0", "failed 06:45 0"], rig.Changes.Of(PersonaId.Voice));
+        Assert.Equal(["", "2026-12-15T0700"], rig.Changes.BlocksOf(PersonaId.Voice));
         Assert.Equal(["waiting - 0"], rig.Changes.Of(PersonaId.Pronunciation));
         rig.Changes.AssertNoFetchedText();
     }
@@ -223,6 +225,19 @@ public sealed class SpeechReportTests
         rig.Changes.AssertNoFetchedText();
     }
 
+    /// <summary>The fixed phrases that the director makes in the background belong to no block.</summary>
+    [Fact]
+    public async Task FixedPhrases_AreMade_BelongToNoBlockAsync()
+    {
+        // Arrange & Act
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddHostedService(services => services.GetRequiredService<StationPhrases>()));
+        await Eventually.HoldsAsync(() => rig.Host.Newsroom.Of(PersonaId.Voice)[^1].StartsWith("done", StringComparison.Ordinal));
+
+        // Assert
+        rig.Host.Newsroom.AssertBlock("");
+        rig.Host.Newsroom.AssertOthersWaited(PersonaId.Pronunciation, PersonaId.Voice);
+    }
+
     /// <summary>Starts a director that has one recording from 06:45, with the clock at 06:50.</summary>
     private static async Task<ProgrammeRig> StartAsync()
     {
@@ -235,7 +250,7 @@ public sealed class SpeechReportTests
     private static Task<PhraseEntry?> RenderAsync(ProgrammeRig rig, string text, CancellationToken cancellationToken) => SpeechRendering.RenderAsync(
         rig.Services.GetRequiredService<SpeechClient>(),
         rig.Services.GetRequiredService<AudioDownloader>(),
-        rig.Services.GetRequiredService<NewsroomStatus>(),
+        rig.Services.GetRequiredService<NewsroomStatus>().NoBlock,
         text,
         cancellationToken);
 }
