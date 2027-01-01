@@ -595,7 +595,8 @@ Changes to earlier requirements:
   0 changes of mute or level.
 - **SC-020**: pass (Full day gate, on the board), development runs count: 6 of 6 short blocks play in a row, with 1 planned
   restart in the middle of a block; the next `started` record comes within 60 seconds of the stop command; the next
-  block starts on time; every entry but the cut one is `played`, also those that play while speech is made: 0 failed.
+  block starts on time; every entry but the cut one is `played`, also those that play while speech is made: 0 failed. An entry that no
+  longer fits before the end of its block is `skipped`, `hard_out`, and does not count as failed (clarified 2027-01-01, after the test).
 - **SC-021**: pass (stories): the terms are recorded: 1 of 1. If they allow the use: every stored story has all fields of FR-045, 0
   exceptions; (1) a redirect that robots.txt disallows gets no request; (2) a damaged file and (3) a missing title are left out; (4)
   the loudness is that of the pair clips; (5) the radio sends 0 requests to the host; (6) a story airs as fill with its

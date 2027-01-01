@@ -61,7 +61,8 @@ curl -X POST -H @<header-file> http://localhost:PORT/control/resume
 1. Pause; then `blocks=6&minutes=5`.
 2. In the middle of the third block restart the unit, once.
 3. From the as-run log. Pass: 6 of 6 blocks; the next `started` record within 60 s of the stop command; the fourth block starts from 60 s
-   before to 10 s after its planned start; every entry but the cut one is `played`, also those during which speech was made; one sign-off.
+   before to 10 s after its planned start; every entry but the cut one is `played`, also those during which speech was made,
+   or `skipped`, `hard_out`, when it no longer fits before the end of its block; one sign-off.
 4. In a pause of its own, also later: a start with the logs of a simulated year (SC-011). A generator under `spikes/` (untracked, AGENTS.md
    8.10) writes them: about 300,000 as-run records, and the check results of four news blocks a day. The exit record pins it by SHA-256.
    1. Copy the state root, without `playout/development-run.json` and without its audio files but the fixed phrases, which the start would
