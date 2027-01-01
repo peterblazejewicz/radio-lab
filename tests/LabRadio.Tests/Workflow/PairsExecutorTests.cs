@@ -227,6 +227,76 @@ public sealed class PairsExecutorTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
     }
 
+    /// <summary>
+    /// A block without pairs gives its one result at once: the pool, which is missing here, is not read, no sentence is spoken and no
+    /// persona works.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_BlockWithoutPairs_IsNotPlannedAtOnceAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        PrepareProgramme window = ProgrammeRig.Window();
+
+        // Act
+        SegmentResult result = await RunAsync(rig, window with { Block = window.Block with { Pairs = false } });
+
+        // Assert
+        Assert.Equal((SegmentKind.Pairs, SegmentStatus.Omitted, SegmentReason.NotPlanned), (result.Kind, result.Status, result.Reason));
+        Assert.Empty(result.Entries);
+        Assert.Empty(rig.Speech.Calls);
+        rig.Host.Newsroom.AssertOthersWaited();
+    }
+
+    /// <summary>
+    /// The pairs that a programme chose are held: the next one chooses among the others, and one after that, for which none is left, has no
+    /// candidate. The first programme chooses the same pairs again when its step runs again.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_PairsOfAnotherProgramme_AreNotChosenAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_ten);
+
+        // Act
+        SegmentResult first = await RunAsync(rig, ProgrammeRig.Window(programmeId: "2026-12-16"));
+        SegmentResult next = await RunAsync(rig, ProgrammeRig.Window(programmeId: "2026-12-17"));
+        int calls = rig.Speech.Calls.Count;
+        SegmentResult last = await RunAsync(rig, ProgrammeRig.Window(programmeId: "2026-12-17.1"));
+        int callsAfterTheLast = rig.Speech.Calls.Count;
+        SegmentResult again = await RunAsync(rig, ProgrammeRig.Window(programmeId: "2026-12-16"));
+
+        // Assert
+        Assert.Equal(["9000002", "9000003", "9000005", "9000008", "9000010"], JapaneseIds(first));
+        Assert.Equal(["9000001", "9000004", "9000006", "9000007", "9000009"], JapaneseIds(next));
+        Assert.Equal((SegmentStatus.Omitted, SegmentReason.NoCandidates), (last.Status, last.Reason));
+        Assert.Equal(calls, callsAfterTheLast);
+        Assert.Equal(JapaneseIds(first), JapaneseIds(again));
+    }
+
+    /// <summary>
+    /// The choice cannot be written down, because a folder lies at the path of the choice file: the programme gets no pairs, and no other
+    /// programme finds one held.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_ChoiceCannotBeWritten_IsOmittedExecutorFailedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_six);
+        Directory.CreateDirectory(Path.Combine(rig.Host.StateRoot, "checkpoints", "2026-12-15", "choices.json"));
+
+        // Act
+        SegmentResult result = await RunAsync(rig);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Omitted, SegmentReason.ExecutorFailed), (result.Status, result.Reason));
+        Assert.Empty(result.Entries);
+        Assert.Empty(rig.Speech.Calls);
+        Assert.Equal(5, JapaneseIds(await RunAsync(rig, ProgrammeRig.Window(programmeId: "2026-12-16"))).Count);
+    }
+
     /// <summary>Scheduled airings hold back: 5 pairs played under a scheduled programme are not chosen while other candidates have none.</summary>
     [Fact]
     public async Task HandleAsync_ScheduledAirings_HoldThosePairsBackAsync()

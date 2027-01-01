@@ -27,8 +27,8 @@ public sealed class WriterAcrossHostsTests : IDisposable
     public void Dispose() => this._spans.Dispose();
 
     /// <summary>
-    /// The running order is byte for byte the one that the director wrote for the same items and model replies while it still called the
-    /// model server itself; that file is the fixture.
+    /// The running order of a block is, but for its id, byte for byte the one that the director wrote for the same items and model replies
+    /// while it still called the model server itself; that file is the fixture.
     /// </summary>
     [Fact]
     public async Task PrepareScheduledAsync_ItemsAndRepliesOfTheInProcessWriter_WritesTheSameRunningOrderAsync()
@@ -146,7 +146,8 @@ public sealed class WriterAcrossHostsTests : IDisposable
     private async Task<ProgrammeRig> StartAsync(params ModelStep[] replies)
     {
         ProgrammeRig rig = await ProgrammeRig.StartAsync(
-            configure: builder => builder.Services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(this._spans)),
+            DirectorTestHost.AddDayBlock,
+            builder => builder.Services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(this._spans)),
             writerHost: await WriterHostRig.StartAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await rig.SeedEverySegmentAsync().ConfigureAwait(false);
         rig.WriterHost.Model.Script(replies);

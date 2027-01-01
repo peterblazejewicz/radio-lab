@@ -36,7 +36,7 @@ public sealed class ArchiveSettingsTests : IDisposable
     [InlineData(MaxBytesKey, "10 GiB")]
     [InlineData(StockHoursKey, "501")]
     [InlineData(StockHoursKey, "-1")]
-    [InlineData(StockDownloadsPerDayKey, "11")]
+    [InlineData(StockDownloadsPerDayKey, "61")]
     [InlineData(StockDownloadsPerDayKey, "-1")]
     public async Task Start_EachValueOutOfRange_Exits78AndNamesOnlyKeyAsync(string key, string value)
     {
@@ -61,7 +61,7 @@ public sealed class ArchiveSettingsTests : IDisposable
     /// <param name="stockDownloads">The downloads a day of the stock.</param>
     [Theory]
     [InlineData(268435456, 0, 0)]
-    [InlineData(4398046511104, 500, 10)]
+    [InlineData(4398046511104, 500, 60)]
     public async Task Start_BoundValues_AreAcceptedAndReadAsync(long maxBytes, int stockHours, int stockDownloads)
     {
         // Arrange

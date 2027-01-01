@@ -8,13 +8,12 @@ using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.AspNetCore.Routing.Patterns;
-using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.LanPage;
 
 /// <summary>
-/// Tests for the audio route with the sign-in cookie: it serves the WAV of a speech or Tatoeba entry of the current programme only,
-/// and refuses every other key, also one whose file is in the audio folder.
+/// Tests for the audio route with the sign-in cookie: it serves the WAV of a speech or Tatoeba entry of the block on air only,
+/// its run-time fill included, and refuses every other key, also one whose file is in the audio folder.
 /// </summary>
 public sealed class AudioRouteTests
 {
@@ -28,6 +27,11 @@ public sealed class AudioRouteTests
 
     /// <summary>The key of the earlier programme's ident, which is in no entry of the current programme.</summary>
     private const string EarlierKey = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+
+    /// <summary>The key of a Japanese clip, that of an episode, both of the fill of the block on air, and that of a clip of the fill of the next block.</summary>
+    private const string FillKey = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    private const string FillEpisodeKey = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+    private const string OtherFillKey = "0000000000000000000000000000000000000000000000000000000000000001";
 
     /// <summary>
     /// The key of the episode, of an entry of an earlier programme, or a key in no programme gets 404 and no audio, though a WAV of
@@ -106,19 +110,35 @@ public sealed class AudioRouteTests
     }
 
     /// <summary>
-    /// With no current programme, before the first programme (an empty state root) or before the day's preparation, a key gets 404
-    /// and no audio, though its WAV is in the audio folder.
+    /// With no block on air a key gets 404 and no audio, though its WAV is in the audio folder and it is in the running order of a block: of
+    /// the first one before its start, of one that has ended while the next one is late, and of one that was given up.
     /// </summary>
-    /// <param name="state">The day state.</param>
+    /// <param name="now">The hour of now, in UTC.</param>
+    /// <param name="hasBegun">Whether the first block has begun.</param>
+    /// <param name="isGivenUp">Whether the first block was given up.</param>
+    /// <param name="state">The state of the page.</param>
     [Theory]
-    [InlineData("before_first_programme")]
-    [InlineData("next_programme")]
-    public async Task AudioRoute_NoCurrentProgramme_Gives404Async(string state)
+    [InlineData(6, false, false, "before_first_programme")]
+    [InlineData(8, true, false, "not_on_air")]
+    [InlineData(7, false, true, "not_on_air")]
+    public async Task AudioRoute_NoBlockOnAir_Gives404Async(int now, bool hasBegun, bool isGivenUp, string state)
     {
         // Arrange
-        using DirectorTestHost host = state == "before_first_programme"
-            ? await StationRig.StartAsync(new FakeTimeProvider(PlayoutRig.StartAt - TimeSpan.FromHours(1)))
-            : await LanPageRig.StartAsync();
+        using DirectorTestHost host = await LanPageRig.StartAsync(
+            new TrackingTimeProvider(new DateTimeOffset(2026, 12, 15, now, 30, 0, TimeSpan.Zero)),
+            values => PlayoutRig.SetBlocks(values, "22:00", "07:00", "08:00"));
+        await StationRig.PlayoutIdleAsync(host);
+        await StateSeed.RunningOrderAsync(host.StateRoot, LanPageRig.Programme());
+        if (hasBegun)
+        {
+            await StationRig.RecordsAsync(host.StateRoot, StationRig.Started(LanPageRig.Programme()));
+        }
+
+        if (isGivenUp)
+        {
+            await StationRig.RecordsAsync(host.StateRoot, StationRig.ProgrammeSkip(LanPageRig.ProgrammeId, PlayoutRig.StartAt, AsRunReason.HardOut, PlayoutRig.StartAt));
+        }
+
         LanPageRig.Wav(host.StateRoot, SignOffKey);
         string cookie = await LanPageRig.CookieAsync(host);
 
@@ -202,6 +222,39 @@ public sealed class AudioRouteTests
         Assert.Equal(wav, await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
     }
 
+    /// <summary>The keys of the fill order of the block on air get their WAV, also without its running order; the episode of the fill and a fill of another block do not.</summary>
+    /// <param name="key">The key.</param>
+    /// <param name="hasOrder">Whether the block has a running order.</param>
+    /// <param name="expected">The status code.</param>
+    [Theory]
+    [InlineData(FillKey, true, HttpStatusCode.OK)]
+    [InlineData(FillKey, false, HttpStatusCode.OK)]
+    [InlineData(FillEpisodeKey, true, HttpStatusCode.NotFound)]
+    [InlineData(OtherFillKey, true, HttpStatusCode.NotFound)]
+    public async Task AudioRoute_FillOfTheBlockOnAir_ServesItsWavAsync(string key, bool hasOrder, HttpStatusCode expected)
+    {
+        // Arrange
+        using DirectorTestHost host = await LanPageRig.StartAsync(
+            new TrackingTimeProvider(PlayoutRig.StartAt + TimeSpan.FromMinutes(30)),
+            values => PlayoutRig.SetBlocks(values, "22:00", "07:00", "08:00"));
+        await LanPageRig.WriteAsync(host, LanPageRig.Programme());
+        if (!hasOrder)
+        {
+            File.Delete(new StateRootPaths(host.StateRoot).RunningOrder(LanPageRig.ProgrammeId));
+        }
+
+        await LanPageRig.AddFillAsync(host, LanPageRig.ProgrammeId, [Fill(EntryKind.PairJapanese, FillKey)], [Fill(EntryKind.Episode, FillEpisodeKey)]);
+        await LanPageRig.AddFillAsync(host, "2026-12-15T0800", [Fill(EntryKind.PairJapanese, OtherFillKey)]);
+        LanPageRig.Wav(host.StateRoot, key);
+        string cookie = await LanPageRig.CookieAsync(host);
+
+        // Act
+        using HttpResponseMessage response = await LanPageRig.SendAsync(host, AudioRoute + key, cookie);
+
+        // Assert
+        Assert.Equal(expected, response.StatusCode);
+    }
+
     /// <summary>A range request for the header of a current WAV gets 206 with those bytes only.</summary>
     [Fact]
     public async Task AudioRoute_RangeRequest_ServesThePartAsync()
@@ -243,6 +296,8 @@ public sealed class AudioRouteTests
         Assert.Equal(HttpStatusCode.OK, present.StatusCode);
         Assert.Equal(wav, await present.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
     }
+
+    private static RunningOrderEntry Fill(EntryKind kind, string audioKey) => new(0, 0, kind, audioKey, 5, 0, 0, "Fill.", null, ["7"], Fill: true);
 
     /// <summary>A host with the current programme and the running order of the day before, whose ident has a key of its own.</summary>
     private static async Task<DirectorTestHost> StartWithEarlierProgrammeAsync()

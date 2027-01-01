@@ -10,13 +10,13 @@ namespace LabRadio.Tests.Playout;
 /// <summary>
 /// Hard-out cases: on time, 5 minutes late and 30 minutes late, 0 entries end after <c>hard_out_at</c> and the programme has
 /// either one as-run record per entry or one programme-level record; with the ident played and every content unit skipped, one
-/// record per entry, the sign-off skipped too. The standard running order with a hard out 5 min 45 s after its start; lead-in
+/// record per entry, and the sign-off still plays. The standard running order with a hard out 5 min 50 s after its start; lead-in
 /// 0.7 s, margin 5 s, gaps 0.5 s, idle-gap limit 2 s. The podcast cases: an episode that does not fit skips its whole unit, the
-/// sign-off still plays when it fits, and the ident with only an unfitting podcast unit gives one programme-level record.
+/// sign-off still plays when it fits, and the ident with only an unfitting podcast unit airs with the sign-off alone.
 /// </summary>
 public sealed class HardOutTests
 {
-    private static readonly DateTimeOffset s_hardOut = PlayoutRig.StartAt + TimeSpan.FromSeconds((5 * 60) + 45);
+    private static readonly DateTimeOffset s_hardOut = PlayoutRig.StartAt + TimeSpan.FromSeconds((5 * 60) + 50);
     private static readonly DateTimeOffset s_podcastHardOut = PlayoutRig.StartAt + TimeSpan.FromMinutes(15);
     private static readonly TimeSpan s_late = TimeSpan.FromMinutes(5);
 
@@ -39,8 +39,8 @@ public sealed class HardOutTests
     }
 
     /// <summary>
-    /// 5 minutes late: the third item, which would end 46.4 s after air start, is skipped <c>hard_out</c> (45 s left); the
-    /// sign-off still fits and plays.
+    /// 5 minutes late: the third item, which would end 46.4 s after air start, is skipped <c>hard_out</c> (50 s left, 8 s of them for the
+    /// sign-off); the sign-off still fits and plays.
     /// </summary>
     [Fact]
     public async Task AirAsync_FiveMinutesLate_EndsNoEntryAfterHardOutAndRecordsEachEntryAsync()
@@ -63,8 +63,8 @@ public sealed class HardOutTests
 
     /// <summary>
     /// 5 minutes late in the worst case: every entry plays to its full limit (lead-in when due + seconds + margin). The ident ends at 9.4 s,
-    /// the first news unit at 39.9 s; the second item (55.9 s), the third item and the sign-off (48.4 s) do not fit in 45 s and are
-    /// skipped <c>hard_out</c>; no entry ends after the hard out.
+    /// the first news unit at 39.9 s; the second item (55.9 s) and the third item do not fit in 50 s and are skipped <c>hard_out</c>; the
+    /// sign-off, whose time is kept free, ends at 48.4 s; no entry ends after the hard out.
     /// </summary>
     [Fact]
     public async Task AirAsync_FiveMinutesLatePlaysAtLimit_EndsNoEntryAfterHardOutAndRecordsEachEntryAsync()
@@ -80,9 +80,9 @@ public sealed class HardOutTests
 
         // Assert
         AssertK5(rig, order);
-        Assert.Equal(s_hardOut - TimeSpan.FromMilliseconds(45000 - 39900), rig.Scripted.Plays[^1].EndedAt);
+        Assert.Equal(s_hardOut - TimeSpan.FromMilliseconds(50000 - 48400), rig.Scripted.Plays[^1].EndedAt);
         Assert.Equal(
-            [AsRunOutcome.Played, AsRunOutcome.Played, AsRunOutcome.Played, AsRunOutcome.Played, AsRunOutcome.Skipped, AsRunOutcome.Skipped, AsRunOutcome.Skipped],
+            [AsRunOutcome.Played, AsRunOutcome.Played, AsRunOutcome.Played, AsRunOutcome.Played, AsRunOutcome.Skipped, AsRunOutcome.Skipped, AsRunOutcome.Played],
             rig.Records().OrderBy(r => r.EntryIndex).Select(r => r.Outcome));
         Assert.All(rig.Records().Where(r => r.Outcome == AsRunOutcome.Skipped), r => Assert.Equal(AsRunReason.HardOut, r.Reason));
     }
@@ -108,10 +108,10 @@ public sealed class HardOutTests
 
     /// <summary>
     /// The ident played (an earlier session) and, 15 s before the hard out, no content unit fits: one record per entry,
-    /// every content entry and the sign-off <c>skipped</c>, <c>hard_out</c>; the sign-off does not air with the ident alone.
+    /// every content entry <c>skipped</c>, <c>hard_out</c>; the sign-off still fits and plays.
     /// </summary>
     [Fact]
-    public async Task AirAsync_IdentPlayedAndNoContentUnitFits_RecordsEachEntrySignOffSkippedAsync()
+    public async Task AirAsync_IdentPlayedAndNoContentUnitFits_RecordsEachEntryAndSignsOffAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(s_hardOut - TimeSpan.FromSeconds(15));
@@ -124,11 +124,10 @@ public sealed class HardOutTests
 
         // Assert
         AssertK5(rig, order);
-        Assert.Empty(rig.Scripted.Plays);
         IReadOnlyList<AsRunEntry> records = [.. rig.Records().OrderBy(r => r.EntryIndex)];
         Assert.Equal(AsRunOutcome.Played, records[0].Outcome);
-        Assert.All(records.Skip(1), r => Assert.Equal((AsRunOutcome.Skipped, AsRunReason.HardOut), (r.Outcome, r.Reason)));
-        Assert.Equal(EntryKind.SignOff, records[^1].Kind);
+        Assert.All(records.Skip(1).SkipLast(1), r => Assert.Equal((AsRunOutcome.Skipped, AsRunReason.HardOut), (r.Outcome, r.Reason)));
+        Assert.Equal((EntryKind.SignOff, AsRunOutcome.Played), (records[^1].Kind, records[^1].Outcome));
     }
 
     /// <summary>
@@ -157,9 +156,8 @@ public sealed class HardOutTests
     }
 
     /// <summary>
-    /// After the podcast unit is skipped <c>hard_out</c> on the late start, the sign-off fits and plays: it ends 23.4 s after the
-    /// late start (the 0.7 s probe, the lead-in and the 3 s ident, the 0.5 s gap, the news unit of 15.5 s with its gaps, the 3 s
-    /// sign-off without a lead-in).
+    /// After the podcast unit is skipped <c>hard_out</c> on the late start, the sign-off fits and plays: it waits for the last minute before
+    /// the hard out, so it has a lead-in again, and ends 3.7 s after its start.
     /// </summary>
     [Fact]
     public async Task AirAsync_PodcastUnitSkippedHardOut_PlaysTheSignOffWhenItFitsAsync()
@@ -179,16 +177,16 @@ public sealed class HardOutTests
             rig.Records().OrderBy(r => r.EntryIndex).Select(r => r.Outcome));
         ScriptedPlay signOff = rig.Scripted.Plays[^1];
         Assert.Equal(rig.AudioOf(order.Entries[6]), signOff.Path);
-        Assert.Equal(PlayoutRig.StartAt + s_late + TimeSpan.FromMilliseconds(700 + 700 + 3000 + 500 + 2000 + 500 + 2000 + 500 + 10000 + 500 + 3000), signOff.EndedAt);
+        Assert.Equal(s_podcastHardOut + TimeSpan.FromMilliseconds(-60000 + 700 + 3000), signOff.EndedAt);
     }
 
     /// <summary>
     /// Only the ident and a podcast unit that does not fit are left (news and pairs omitted): the ident with the link and the
-    /// 600 s episode does not fit in the 5 minutes to the hard out, so one programme-level <c>hard_out</c> record is written and
-    /// nothing plays.
+    /// 600 s episode does not fit in the 5 minutes to the hard out, so both are skipped <c>hard_out</c>, and the ident airs with the sign-off
+    /// alone, in the last minute.
     /// </summary>
     [Fact]
-    public async Task AirAsync_OnlyIdentAndUnfittingPodcastUnit_RecordsTheProgrammeHardOutAsync()
+    public async Task AirAsync_OnlyIdentAndUnfittingPodcastUnit_AirsIdentAndSignOffAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
@@ -200,9 +198,15 @@ public sealed class HardOutTests
 
         // Assert
         AssertK5(rig, order);
-        AsRunEntry record = Assert.Single(rig.Records());
-        Assert.Equal((EntryKind.Programme, AsRunOutcome.Skipped, AsRunReason.HardOut), (record.Kind, record.Outcome, record.Reason));
-        Assert.Empty(rig.Scripted.Plays);
+        Assert.Equal(
+            [
+                (EntryKind.Ident, AsRunOutcome.Played, null),
+                (EntryKind.Link, AsRunOutcome.Skipped, AsRunReason.HardOut),
+                (EntryKind.Episode, AsRunOutcome.Skipped, AsRunReason.HardOut),
+                (EntryKind.SignOff, AsRunOutcome.Played, null),
+            ],
+            rig.Records().OrderBy(r => r.EntryIndex).Select(r => (r.Kind, r.Outcome!.Value, r.Reason)));
+        Assert.Equal(order.HardOutAt.AddSeconds(-60), rig.Scripted.Plays[0].StartedAt);
     }
 
     /// <summary>

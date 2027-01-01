@@ -4,31 +4,26 @@
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Programme;
-using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Workflow;
 
 namespace LabRadio.Director.Host.Display;
 
 /// <summary>
-/// Builds the state that the display shows: the entry on air with its content, or the next start, and the mute state. It reads the pool
-/// once per cue and the as-run log only when the log or the day changed. Its lock is taken by display requests only, so a slow read holds
-/// up no other part of the host.
+/// Builds the state that the display shows: the entry on air with its content, or the next start or the pause. It reads the pool once per
+/// cue. Its lock is taken by display requests only, so a slow read of the pool holds up no other part of the host.
 /// </summary>
-/// <param name="playout">The playout service: the cue.</param>
+/// <param name="player">The player of the blocks: the cue.</param>
 /// <param name="findPair">Reads a pair of the pool by its id; null when the pool does not give it.</param>
-/// <param name="mute">The mute control.</param>
-/// <param name="clock">The programme clock, for the slots.</param>
-/// <param name="reader">The as-run reader.</param>
-/// <param name="paths">The state-root paths, for the length of the as-run log.</param>
-/// <param name="time">The clock.</param>
+/// <param name="day">What the station does today.</param>
+/// <param name="clock">The programme clock, for the local time.</param>
+/// <param name="index">The index of the as-run log.</param>
 internal sealed class DisplayStateBuilder(
-    PlayoutService playout,
+    BlockPlayer player,
     Func<string, PairRecord?> findPair,
-    MuteControl mute,
+    StationDay day,
     ProgrammeClock clock,
-    AsRunReader reader,
-    StateRootPaths paths,
-    TimeProvider time)
+    AsRunIndex index)
 {
     /// <summary>What the credit line of a pair gets when its readings are given: the change to the licensed text.</summary>
     private const string ReadingsAdded = "; readings added";
@@ -36,28 +31,27 @@ internal sealed class DisplayStateBuilder(
     private readonly Lock _lock = new();
     private (string ProgrammeId, int EntryIndex)? _pairCue;
     private PairRecord? _pair;
-    private (DateOnly Day, long LogLength)? _nextStartKey;
-    private DateTime _nextStart;
 
     /// <summary>Builds the present state. The cue is read once, so the content is that of the cue.</summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The state.</returns>
-    public DisplayState Build()
+    public async Task<DisplayState> BuildAsync(CancellationToken cancellationToken)
     {
         lock (this._lock)
         {
             // Read inside the lock: a request that waited for the read of an earlier one takes the cue of now.
-            if (playout.Cue is not { } cue)
+            if (player.Cue is { } cue)
             {
-                DateTime nextStart = this.NextStart();
-                return new DisplayState(DisplayPhase.Idle, Cue: null, Entry: null, mute.State.On, mute.ProgrammeToMute is not null, nextStart);
+                DisplayEntry entry = RunningOrderUnits.IsPair(cue.Entry.Kind)
+                    ? this.PairEntry(cue)
+                    : new DisplayEntry(cue.Entry.Kind, (cue.Entry.Replay ? RunningOrderExecutor.RepeatMark : string.Empty) + cue.Entry.DisplayText, Japanese: null, English: null, cue.Entry.Credit);
+                CueEvent cueEvent = new(cue.Order.ProgrammeId, cue.Entry.Index, cue.StartedAt);
+                return new DisplayState(DisplayPhase.OnAir, cueEvent, entry, NextStartLocal: null);
             }
-
-            DisplayEntry entry = RunningOrderUnits.IsPair(cue.Entry.Kind)
-                ? this.PairEntry(cue)
-                : new DisplayEntry(cue.Entry.Kind, (cue.Entry.Replay ? RunningOrderExecutor.RepeatMark : string.Empty) + cue.Entry.DisplayText, Japanese: null, English: null, cue.Entry.Credit);
-            CueEvent cueEvent = new(cue.Order.ProgrammeId, cue.Entry.Index, cue.StartedAt);
-            return new DisplayState(DisplayPhase.OnAir, cueEvent, entry, mute.State.On, mute.ProgrammeToMute is not null, NextStartLocal: null);
         }
+
+        DayState today = await day.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return new DisplayState(DisplayPhase.Idle, Cue: null, Entry: null, this.NextStartOf(today), today.IsPaused);
     }
 
     /// <summary>
@@ -94,23 +88,14 @@ internal sealed class DisplayStateBuilder(
     }
 
     /// <summary>
-    /// The next scheduled start in local time: that of the local day of now until its scheduled programme has an as-run record, then that of the next
-    /// day. The log only grows, so an equal length is an equal log; the length is taken before the read, so a record written during the
-    /// read is read again.
+    /// The next start in local time: that of the block of now while it has no as-run record but those of silences, which can come before the
+    /// block begins; else that of the block after it. Null in a pause and when nothing is planned.
     /// </summary>
-    private DateTime NextStart()
+    private DateTime? NextStartOf(DayState today)
     {
-        DateOnly day = clock.LocalDay(time.GetUtcNow());
-        FileInfo log = new(paths.AsRun);
-        (DateOnly, long) key = (day, log.Exists ? log.Length : 0);
-        if (this._nextStartKey != key)
-        {
-            ProgrammeDay today = clock.Day(day);
-            ProgrammeDay next = reader.RecordsOf(today.ProgrammeId).Count == 0 ? today : clock.Day(day.AddDays(1));
-            this._nextStart = clock.LocalTime(next.StartAt);
-            this._nextStartKey = key;
-        }
-
-        return this._nextStart;
+        DateTimeOffset? next = today.IsPaused ? null
+            : today.OfNow is { } ofNow && !index.HasRecord(ofNow.Block.Id) ? ofNow.Block.PlannedStart
+            : today.NextStart;
+        return next is { } start ? clock.LocalTime(start) : null;
     }
 }

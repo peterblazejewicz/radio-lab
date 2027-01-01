@@ -141,10 +141,10 @@ public sealed class PairsPlayoutTests
 
     /// <summary>
     /// Sign-off after a broken pairs unit without news: the failed first clip ends the pairs unit <c>failed</c> and skips its rest
-    /// <c>unit_incomplete</c>; the sign-off takes the reason of that content skip, not <c>hard_out</c>.
+    /// <c>unit_incomplete</c>; the sign-off airs all the same.
     /// </summary>
     [Fact]
-    public async Task AirAsync_BrokenPairsUnitWithoutNews_SkipsTheSignOffWithTheUnitReasonAsync()
+    public async Task AirAsync_BrokenPairsUnitWithoutNews_SignsOffAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
@@ -167,7 +167,7 @@ public sealed class PairsPlayoutTests
             [(AsRunOutcome.Failed, AsRunReason.PlayerFailed), (AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (AsRunOutcome.Skipped, AsRunReason.UnitIncomplete)],
             PairRecords(rig).Select(r => (r.Outcome, r.Reason)));
         AsRunEntry signOff = rig.Records().Single(r => r.Kind == EntryKind.SignOff);
-        Assert.Equal((AsRunOutcome.Skipped, AsRunReason.UnitIncomplete), (signOff.Outcome, signOff.Reason));
+        Assert.Equal((AsRunOutcome.Played, null), (signOff.Outcome, signOff.Reason));
     }
 
     /// <summary>
@@ -197,15 +197,15 @@ public sealed class PairsPlayoutTests
     }
 
     /// <summary>
-    /// When neither the first news unit nor the pairs unit fits after the ident, one programme-level <c>hard_out</c> record is
-    /// written and nothing plays.
+    /// When neither the first news unit nor the pairs unit fits after the ident, nor the sign-off, one programme-level <c>hard_out</c> record
+    /// is written and nothing plays.
     /// </summary>
     [Fact]
     public async Task AirAsync_NeitherNewsNorPairsFitAfterTheIdent_RecordsTheProgrammeHardOutAsync()
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
-        RunningOrder order = NewsAndPairs(PlayoutRig.StartAt + TimeSpan.FromSeconds(20));
+        RunningOrder order = NewsAndPairs(PlayoutRig.StartAt + TimeSpan.FromSeconds(15));
         await rig.WriteAsync(order);
 
         // Act
@@ -306,7 +306,7 @@ public sealed class PairsPlayoutTests
         // Assert
         AssertEndsByHardOut(rig, order);
         Assert.All(PairRecords(rig), r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
-        Assert.Equal([("9000001", 1), ("9000002", 1)], rig.Reader.PairAirings(scheduledOnly: true).OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => (a.Key, a.Value)));
+        Assert.Equal([("9000001", 1), ("9000002", 1)], rig.Index.PairAirings(scheduledOnly: true).OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => (a.Key, a.Value)));
     }
 
     /// <summary>

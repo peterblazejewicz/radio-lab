@@ -4,6 +4,8 @@
 using System.Globalization;
 using System.Net;
 using LabRadio.Contracts;
+using LabRadio.Director.Host;
+using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
@@ -17,9 +19,9 @@ using LabRadio.Tests.Support;
 namespace LabRadio.Tests.Podcast;
 
 /// <summary>
-/// Tests for the stock of episodes that have not aired: when it downloads, which episode, and when it stops. The programme of a day is
-/// prepared from 06:45, starts at 07:00 and must end at 22:00. Unless a test says otherwise, the time is 05:00, after the programme of
-/// the day before; the feed list has two lasting shows, which have played, after the dated one; and the test itself makes each look of
+/// Tests for the stock of episodes that have not aired: when it downloads, which episode, and when it stops. The timetable has one
+/// block for each day, prepared from 06:45, from 07:00 to 22:00. Unless a test says otherwise, the time is 05:00, before that
+/// preparation; the feed list has two lasting shows, which have played, after the dated one; and the test itself makes each look of
 /// the stock, on a host without its daily scheduler. An episode with a lower number is newer. A download may take 20 s, a third of the
 /// podcast budget, and as much time is kept for the measuring.
 /// </summary>
@@ -71,14 +73,14 @@ public sealed class EpisodeStockTests
     }
 
     /// <summary>
-    /// The downloads of a day end at their number. A request of any show since the end of the programme counts, also that of a development
-    /// run; one before it does not.
+    /// The downloads of a day end at their number. A request of any show on the same UTC day counts, also that of a preparation; one of
+    /// the day before does not.
     /// </summary>
     /// <param name="earlier">The time of an earlier request of the dated show.</param>
     /// <param name="expected">The downloads for the stock.</param>
     [Theory]
-    [InlineData("2026-12-14T21:59:59Z", 2)]
-    [InlineData("2026-12-14T22:00:00Z", 1)]
+    [InlineData("2026-12-14T23:59:59Z", 2)]
+    [InlineData("2026-12-15T00:00:00Z", 1)]
     [InlineData("2026-12-15T04:00:00Z", 1)]
     public async Task LookAsync_DownloadsOfTheDayReached_StopsAsync(string earlier, int expected)
     {
@@ -95,17 +97,17 @@ public sealed class EpisodeStockTests
     }
 
     /// <summary>
-    /// The downloads of a day are counted from the last record of the programme, its sign-off or its programme-level record at 07:40: of two
-    /// downloads a day, the request one second before it leaves both, and the one at that time takes one.
+    /// The end of a block does not start the count of the day again: of three downloads a day, the requests before and at the end of the
+    /// block at 07:40 leave one.
     /// </summary>
     /// <param name="end">The record of the programme.</param>
     [Theory]
     [InlineData("sign-off")]
     [InlineData("programme")]
-    public async Task LookAsync_RequestsAroundTheEnd_CountsFromTheEndAsync(string end)
+    public async Task LookAsync_RequestsAroundTheEndOfABlock_CountForTheDayAsync(string end)
     {
         // Arrange
-        using ProgrammeRig rig = await StartAsync(values => values[DownloadsKey] = "2", s_now.AddHours(3));
+        using ProgrammeRig rig = await StartAsync(values => values[DownloadsKey] = "3", s_now.AddHours(3));
         await EndAsync(rig, end);
         await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA), Unrequested(rig, 2, s_showA), Unrequested(rig, 3, s_showA));
         await rig.SeedEpisodesAsync(rig.Episode(8) with { RequestedAt = s_end.AddSeconds(-1) }, rig.Episode(9) with { RequestedAt = s_end });
@@ -163,8 +165,9 @@ public sealed class EpisodeStockTests
     }
 
     /// <summary>
-    /// The show with the fewest episodes in stock comes first; with as many, the one whose turn it is, which aired longest ago; its newest
-    /// episode that was never requested is taken. Stored episodes that aired or that failed in two programmes are no stock.
+    /// Of two shows of the same blocks the one with the fewer stored seconds comes first; with as many, the one whose turn it is, which
+    /// aired longest ago; its newest episode that was never requested is taken. Stored episodes that aired or that failed in two
+    /// programmes are no stock.
     /// </summary>
     [Fact]
     public async Task LookAsync_TwoShows_FillsTheOneWithTheFewestAsync()
@@ -188,9 +191,231 @@ public sealed class EpisodeStockTests
     }
 
     /// <summary>
-    /// No download runs from the start of a preparation to the end of the programme, nor one that could still run at the start of the next
-    /// preparation or whose file could still be measured then. The programme has ended with the last entry of its running order, a sign-off
-    /// or not, with a record of the whole programme, or at its hard out.
+    /// The first show is in a block of 3 hours with the second one and alone in a block of 5 hours, so a block has 3.25 hours for it on
+    /// average and 1.5 hours for the second one; the block that repeats has no show. The show whose stored seconds cover the fewest of
+    /// its blocks comes first, also when it has more episodes in stock or more seconds than the other one.
+    /// </summary>
+    /// <param name="secondsOfEach">The seconds of each of the two stored episodes of the first show; the second show has 700 s in one.</param>
+    /// <param name="expected">The episode that is requested.</param>
+    [Theory]
+    [InlineData(600, "1")]
+    [InlineData(1000, "2")]
+    public async Task LookAsync_ShowWithTheFewestCoveredBlocks_IsFilledFirstAsync(double secondsOfEach, string expected)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(values => AddBlocks(values, [s_showA.Id, s_showB.Id], [s_showA.Id]));
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA), Stored(rig, 10, s_showA) with { Seconds = secondsOfEach }, Stored(rig, 11, s_showA) with { Seconds = secondsOfEach });
+        await SeedAsync(rig, s_showB, Unrequested(rig, 2, s_showB), Stored(rig, 12, s_showB) with { Seconds = 700 });
+
+        // Act
+        await LookAsync(Stock(rig), 1);
+
+        // Assert
+        Assert.Equal([expected], Requested(rig));
+    }
+
+    /// <summary>A lasting show that no block of the timetable names gets no download, though it has nothing in stock.</summary>
+    [Fact]
+    public async Task LookAsync_ShowThatNoBlockNames_IsNotStockedAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(values => AddBlocks(values, [s_showA.Id], [s_showA.Id]));
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA), Stored(rig, 10, s_showA));
+        await SeedAsync(rig, s_showB, Unrequested(rig, 2, s_showB));
+
+        // Act
+        await LookAsync(Stock(rig), 3);
+
+        // Assert
+        Assert.Equal(["1"], Requested(rig));
+    }
+
+    /// <summary>
+    /// The newest episode of a show states 4 hours. It is taken when a block of its show is as long as that, though another block of the
+    /// show is shorter; else it is passed over, though a block of another show could hold it.
+    /// </summary>
+    /// <param name="shortShow">The shows of the block of 3 hours, from 07:00; its episodes are those of the second show.</param>
+    /// <param name="longShow">The show of the block of 5 hours, from 10:00.</param>
+    /// <param name="expected">The episode that is requested.</param>
+    [Theory]
+    [InlineData("show-b", "show-a", "2")]
+    [InlineData("show-a", "show-b", "1")]
+    [InlineData("show-b", "show-b", "1")]
+    public async Task LookAsync_LongEpisode_IsTakenOnlyWhenABlockOfItsShowHoldsItAsync(string shortShow, string longShow, string expected)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(values => AddBlocks(values, [shortShow], [longShow]));
+        await SeedAsync(rig, s_showB, Unrequested(rig, 1, s_showB) with { FeedSeconds = 4 * 3600 }, Unrequested(rig, 2, s_showB));
+
+        // Act
+        await LookAsync(Stock(rig), 1);
+
+        // Assert
+        Assert.Equal([expected], Requested(rig));
+    }
+
+    /// <summary>
+    /// The block of 15 hours keeps 3 minutes free besides an episode: the newest one is taken when it states all of the other time, and
+    /// passed over when it states one second more.
+    /// </summary>
+    /// <param name="seconds">The stated length of the newest episode.</param>
+    /// <param name="expected">The episode that is requested.</param>
+    [Theory]
+    [InlineData((15 * 3600) - 180, "1")]
+    [InlineData((15 * 3600) - 179, "2")]
+    public async Task LookAsync_EpisodeAsLongAsTheBlock_LeavesTheAllowanceFreeAsync(int seconds, string expected)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync();
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA) with { FeedSeconds = seconds }, Unrequested(rig, 2, s_showA));
+
+        // Act
+        await LookAsync(Stock(rig), 1);
+
+        // Assert
+        Assert.Equal([expected], Requested(rig));
+    }
+
+    /// <summary>With an empty timetable there is no stock.</summary>
+    [Fact]
+    public async Task LookAsync_EmptyTimetable_DownloadsNothingAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(
+            values =>
+            {
+                AddShows(values);
+                foreach (string key in values.Keys.Where(k => k.StartsWith("LabRadio:Timetable:", StringComparison.Ordinal)).ToArray())
+                {
+                    values.Remove(key);
+                }
+
+                values["LabRadio:Timetable"] = string.Empty;
+            },
+            now: s_now);
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA));
+
+        // Act
+        await LookAsync(Stock(rig), 1);
+
+        // Assert
+        Assert.Empty(rig.Enclosures.Requests);
+    }
+
+    /// <summary>In a pause of the broadcast the stock starts no download, and after the resume it does.</summary>
+    [Fact]
+    public async Task LookAsync_Paused_DownloadsNothingUntilTheResumeAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync();
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA));
+        BroadcastControl control = rig.Services.GetRequiredService<BroadcastControl>();
+        EpisodeStock stock = Stock(rig);
+        await control.PauseAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        await LookAsync(stock, 1);
+        List<string> paused = Requested(rig);
+        await control.ResumeAsync(TestContext.Current.CancellationToken);
+        await LookAsync(stock, 1);
+
+        // Assert
+        Assert.Empty(paused);
+        Assert.Equal(["1"], Requested(rig));
+    }
+
+    /// <summary>The stock is filled while a block is on air: its running order is there and its first entry has ended.</summary>
+    [Fact]
+    public async Task LookAsync_BlockOnAir_DownloadsAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(now: s_now.AddHours(3));
+        await EndAsync(rig, "started");
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA));
+
+        // Act
+        await LookAsync(Stock(rig), 1);
+
+        // Assert
+        Assert.Equal(["1"], Requested(rig));
+    }
+
+    /// <summary>While a preparation runs no download starts, also long before the next preparation; after it one does.</summary>
+    [Fact]
+    public async Task LookAsync_PreparationRuns_DownloadsNothingAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync();
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA));
+        BroadcastControl control = rig.Services.GetRequiredService<BroadcastControl>();
+        EpisodeStock stock = Stock(rig);
+        Assert.True(control.TryBegin(BroadcastWork.Preparation));
+
+        // Act
+        await LookAsync(stock, 1);
+        List<string> meanwhile = Requested(rig);
+        control.End(BroadcastWork.Preparation);
+        await LookAsync(stock, 1);
+
+        // Assert
+        Assert.Empty(meanwhile);
+        Assert.Equal(["1"], Requested(rig));
+    }
+
+    /// <summary>Two downloads never run at once: a look during a download starts none.</summary>
+    [Fact]
+    public async Task LookAsync_DuringADownload_StartsNoSecondOneAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync();
+        TaskCompletionSource body = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA, ClipAnswer.Bytes(GeneratedMp3.Build(25)) with { HoldBody = body.Task }), Unrequested(rig, 2, s_showA));
+        EpisodeStock stock = Stock(rig);
+        Task look = stock.LookAsync(TestContext.Current.CancellationToken);
+        await Eventually.HoldsAsync(() => Requested(rig).Count == 1);
+
+        // Act
+        await LookAsync(stock, 1);
+        List<string> meanwhile = Requested(rig);
+        body.SetResult();
+        await look.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal(["1"], meanwhile);
+    }
+
+    /// <summary>
+    /// A download that hangs, started at the last moment before the next preparation, delays nothing: an entry can begin meanwhile, and
+    /// the download is cut after its time limit, before the preparation is due, which then has the turn to download.
+    /// </summary>
+    [Fact]
+    public async Task LookAsync_DownloadHangs_DelaysNoEntryAndNoPreparationAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(now: new DateTimeOffset(2026, 12, 15, 6, 44, 20, TimeSpan.Zero));
+        TaskCompletionSource body = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA, ClipAnswer.Bytes(GeneratedMp3.Build(25)) with { HoldBody = body.Task }));
+        BroadcastControl control = rig.Services.GetRequiredService<BroadcastControl>();
+        SemaphoreSlim turn = rig.Services.GetRequiredService<CallLocks>().Enclosures;
+        Task look = Stock(rig).LookAsync(TestContext.Current.CancellationToken);
+        await Eventually.HoldsAsync(() => Requested(rig).Count == 1);
+
+        // Act
+        bool entryBegins = control.TryBegin(BroadcastWork.Entry);
+        await rig.Time.AdvanceTimerAsync(TimeSpan.FromSeconds(20));
+        await look.ConfigureAwait(true);
+
+        // Assert
+        body.SetResult();
+        Assert.True(entryBegins);
+        Assert.Equal(1, turn.CurrentCount);
+        Assert.True(rig.Time.GetUtcNow() < new DateTimeOffset(2026, 12, 15, 6, 45, 0, TimeSpan.Zero));
+    }
+
+    /// <summary>
+    /// No download starts while a preparation is due, nor one that could still run at the start of the next preparation or whose file
+    /// could still be measured then. The preparation of a block is done with its running order or with a record of the whole programme; a
+    /// block that has passed needs none. A running order that cannot be read stops the download, as it stops every removal.
     /// </summary>
     /// <param name="now">The time.</param>
     /// <param name="end">The record of the programme of 2026-12-15, if any.</param>
@@ -200,7 +425,7 @@ public sealed class EpisodeStockTests
     [InlineData("2026-12-15T06:44:21Z", "", 0)]
     [InlineData("2026-12-15T06:45:00Z", "", 0)]
     [InlineData("2026-12-15T08:00:00Z", "", 0)]
-    [InlineData("2026-12-15T08:00:00Z", "started", 0)]
+    [InlineData("2026-12-15T08:00:00Z", "started", 1)]
     [InlineData("2026-12-15T08:00:00Z", "sign-off", 1)]
     [InlineData("2026-12-15T08:00:00Z", "no sign-off", 1)]
     [InlineData("2026-12-15T08:00:00Z", "unreadable order", 0)]
@@ -209,7 +434,7 @@ public sealed class EpisodeStockTests
     [InlineData("2026-12-15T21:59:59Z", "", 0)]
     [InlineData("2026-12-15T22:00:00Z", "", 1)]
     [InlineData("2026-12-16T06:44:21Z", "sign-off", 0)]
-    public async Task LookAsync_TimeOfTheDay_DownloadsBetweenProgrammesOnlyAsync(string now, string end, int expected)
+    public async Task LookAsync_TimeOfTheDay_DownloadsBetweenPreparationsAsync(string now, string end, int expected)
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync(now: DateTimeOffset.Parse(now, CultureInfo.InvariantCulture));
@@ -221,6 +446,54 @@ public sealed class EpisodeStockTests
 
         // Assert
         Assert.Equal(expected, Requested(rig).Count);
+    }
+
+    /// <summary>
+    /// With two blocks a day, each one that has not passed needs its preparation done: a record of one of them alone starts no download
+    /// while the other one is due.
+    /// </summary>
+    /// <param name="now">The time.</param>
+    /// <param name="skipped">The block with a block-level record.</param>
+    /// <param name="expected">The number of downloads.</param>
+    [Theory]
+    [InlineData("2026-12-15T20:59:59Z", "2026-12-15T0700", 0)]
+    [InlineData("2026-12-15T20:59:59Z", "2026-12-15T2100", 0)]
+    [InlineData("2026-12-15T21:00:00Z", "2026-12-15T2100", 1)]
+    public async Task LookAsync_TwoBlocksADay_WaitsForBothPreparationsAsync(string now, string skipped, int expected)
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync(
+            values => DirectorTestHost.AddBlock(values, 1, new TimetableEntry(new TimeOnly(21, 0), News: false, Pairs: false, [], Repeats: new TimeOnly(7, 0))),
+            DateTimeOffset.Parse(now, CultureInfo.InvariantCulture));
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA));
+        AsRunEntry record = new(skipped, null, AsRunEvent.Ended, EntryKind.Programme, [], s_end, s_end, AsRunOutcome.Skipped, AsRunReason.PreparationFailed);
+        await JsonLines.AppendAsync(new StateRootPaths(rig.Host.StateRoot).AsRun, record, TestContext.Current.CancellationToken);
+
+        // Act
+        await LookAsync(Stock(rig), 1);
+
+        // Assert
+        Assert.Equal(expected, Requested(rig).Count);
+    }
+
+    /// <summary>
+    /// A silence in the time of a block is neither the end of the block nor its preparation, so the block is still the next one: its preparation
+    /// is due and nothing is downloaded.
+    /// </summary>
+    [Fact]
+    public async Task LookAsync_SilenceOfABlockWithoutARunningOrder_WaitsForItsPreparationAsync()
+    {
+        // Arrange
+        DateTimeOffset now = new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
+        using ProgrammeRig rig = await StartAsync(now: now);
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA));
+        await StationRig.RecordsAsync(rig.Host.StateRoot, StationRig.Silence("2026-12-15T0700", now.AddMinutes(-20)));
+
+        // Act
+        await LookAsync(Stock(rig), 1);
+
+        // Assert
+        Assert.Empty(Requested(rig));
     }
 
     /// <summary>
@@ -292,56 +565,98 @@ public sealed class EpisodeStockTests
     }
 
     /// <summary>
-    /// While an episode is downloaded a development run is refused as busy; mute gets no notice of a programme, neither at the start nor at
-    /// the end, and the gate is free afterwards.
+    /// While an episode is downloaded a pause names the download, and a development run is refused as busy; afterwards one can start.
     /// </summary>
     [Fact]
-    public async Task LookAsync_WhileItDownloads_HoldsTheGateWithoutAProgrammeAsync()
+    public async Task LookAsync_WhileItDownloads_NoDevelopmentRunStartsAsync()
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync(now: s_now.AddHours(3));
         await EndAsync(rig, "sign-off");
         TaskCompletionSource body = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA, ClipAnswer.Bytes(GeneratedMp3.Build(25)) with { HoldBody = body.Task }));
-        ProgrammeGate gate = rig.Services.GetRequiredService<ProgrammeGate>();
-        List<string?> notices = [];
-        gate.OnHolderChanged(notices.Add);
 
         // Act
         Task look = Stock(rig).LookAsync(TestContext.Current.CancellationToken);
         await Eventually.HoldsAsync(() => Requested(rig).Count == 1);
+        PausedBroadcast paused = await rig.Services.GetRequiredService<BroadcastControl>().PauseAsync(TestContext.Current.CancellationToken);
         using HttpResponseMessage response = await rig.Host.PostAsync(TriggerRoute);
         body.SetResult();
         await look.ConfigureAwait(true);
 
         // Assert
+        Assert.Equal([BroadcastWork.Download], paused.Running);
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("""{"outcome":"busy"}""", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.Empty(notices);
-        Assert.True(gate.TryTake());
+        await PlayoutRig.StartRunAsync(rig.Services.GetRequiredService<BroadcastControl>(), PlayoutRig.Run("2026-12-15.1"));
     }
 
-    /// <summary>While a programme holds the gate the stock does nothing, and it leaves the gate held.</summary>
+    /// <summary>During a development run the stock does nothing, and the run stays on.</summary>
     [Fact]
-    public async Task LookAsync_GateHeld_DoesNothingAsync()
+    public async Task LookAsync_DevelopmentRunOn_DoesNothingAsync()
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync();
         await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA));
-        ProgrammeGate gate = rig.Services.GetRequiredService<ProgrammeGate>();
-        Assert.True(gate.TryTake());
+        BroadcastControl control = rig.Services.GetRequiredService<BroadcastControl>();
+        DevelopmentRun run = PlayoutRig.Run("2026-12-15.1");
+        await PlayoutRig.StartRunAsync(control, run);
 
         // Act
         await LookAsync(Stock(rig), 1);
 
         // Assert
         Assert.Empty(rig.Enclosures.Requests);
-        Assert.False(gate.TryTake());
+        Assert.Equal(run, control.DevelopmentRun);
+    }
+
+    /// <summary>While a preparation downloads an episode the stock starts no download, and the next look after it does.</summary>
+    [Fact]
+    public async Task LookAsync_PreparationDownloads_LooksAgainLaterAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync();
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA));
+        SemaphoreSlim turn = rig.Services.GetRequiredService<CallLocks>().Enclosures;
+        EpisodeStock stock = Stock(rig);
+        await turn.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        await LookAsync(stock, 1);
+        List<string> meanwhile = Requested(rig);
+        turn.Release();
+        await LookAsync(stock, 1);
+
+        // Assert
+        Assert.Empty(meanwhile);
+        Assert.Equal(["1"], Requested(rig));
+    }
+
+    /// <summary>While the stock downloads an episode no preparation has the turn to download one; afterwards the turn is free.</summary>
+    [Fact]
+    public async Task LookAsync_WhileItDownloads_HasTheTurnAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await StartAsync();
+        TaskCompletionSource body = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA, ClipAnswer.Bytes(GeneratedMp3.Build(25)) with { HoldBody = body.Task }));
+        SemaphoreSlim turn = rig.Services.GetRequiredService<CallLocks>().Enclosures;
+
+        // Act
+        Task look = Stock(rig).LookAsync(TestContext.Current.CancellationToken);
+        await Eventually.HoldsAsync(() => Requested(rig).Count == 1);
+        int freeTurns = turn.CurrentCount;
+        body.SetResult();
+        await look.ConfigureAwait(true);
+
+        // Assert
+        Assert.Equal((0, 1), (freeTurns, turn.CurrentCount));
+        Assert.Single(EpisodeFiles(rig));
     }
 
     /// <summary>
-    /// After the storage limit was lowered, the first look after a programme removes aired files until the limit holds, also with the stock
-    /// off; from the start of a preparation to the end of its programme nothing goes.
+    /// After the storage limit was lowered, the first look between two preparations removes aired files until the limit holds, also with
+    /// the stock off; while a preparation is due nothing goes.
     /// </summary>
     /// <param name="now">The time.</param>
     /// <param name="end">The record of the programme of 2026-12-15, if any.</param>
@@ -350,7 +665,7 @@ public sealed class EpisodeStockTests
     [InlineData("2026-12-15T05:00:00Z", "", 2)]
     [InlineData("2026-12-15T08:00:00Z", "", 3)]
     [InlineData("2026-12-15T08:00:00Z", "sign-off", 2)]
-    public async Task LookAsync_LimitLowered_TrimsAfterTheProgrammeAsync(string now, string end, int left)
+    public async Task LookAsync_LimitLowered_TrimsBetweenPreparationsAsync(string now, string end, int left)
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync(Small, DateTimeOffset.Parse(now, CultureInfo.InvariantCulture));
@@ -379,9 +694,9 @@ public sealed class EpisodeStockTests
         int before = EpisodeFiles(rig).Count;
 
         // Act
-        rig.Time.Advance(TimeSpan.FromHours(3));
-        await PlayedAsync(rig, "2026-12-15", s_showA, episodes[1]);
+        await PlayedAsync(rig, "2026-12-15T0700", s_showA, episodes[1]);
         await EndAsync(rig, "sign-off");
+        rig.Time.Advance(TimeSpan.FromHours(3));
         await LookAsync(stock, 1);
 
         // Assert
@@ -494,14 +809,14 @@ public sealed class EpisodeStockTests
     }
 
     /// <summary>
-    /// A look that fails while it holds the gate, the first one after the programme or a later one, releases it, and the next look goes on.
+    /// A look that fails in its work, the first one after the block or a later one, ends that work, and the next look goes on.
     /// </summary>
     /// <param name="looksBefore">The number of looks before the store is locked.</param>
     /// <param name="requested">The episodes requested at the end.</param>
     [Theory]
     [InlineData(0, new[] { "1" })]
     [InlineData(1, new[] { "1", "2" })]
-    public async Task LookAsync_StoreLocked_ReleasesTheGateAsync(int looksBefore, string[] requested)
+    public async Task LookAsync_StoreLocked_EndsItsWorkAsync(int looksBefore, string[] requested)
     {
         // Arrange
         using ProgrammeRig rig = await StartAsync();
@@ -519,6 +834,7 @@ public sealed class EpisodeStockTests
 
         // Assert
         Assert.Equal(requested, Requested(rig));
+        await PlayoutRig.StartRunAsync(rig.Services.GetRequiredService<BroadcastControl>(), PlayoutRig.Run("2026-12-15.1"));
     }
 
     /// <summary>
@@ -531,6 +847,7 @@ public sealed class EpisodeStockTests
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(AddShows, builder => builder.Services.AddHostedService<EpisodeStock>(), s_now);
         await SeedAsync(rig, s_showA, Unrequested(rig, 1, s_showA));
+        await StationRig.PlayoutIdleAsync(rig.Host);
 
         // Act
         using (new FileStream(new StateRootPaths(rig.Host.StateRoot).AsRun, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -573,10 +890,24 @@ public sealed class EpisodeStockTests
 
     private static FeedDefinition Lasting(string id) => DirectorTestHost.Show(id) with { Kind = ShowKind.Lasting, MaxItemAge = null };
 
+    /// <summary>Writes the timetable of one block for each day and the two lasting shows, which it takes its episodes from.</summary>
     private static void AddShows(IDictionary<string, string?> values)
     {
+        values["LabRadio:Programme:OnAirStart"] = "07:00";
+        DirectorTestHost.AddBlock(values, 0, new TimetableEntry(new TimeOnly(7, 0), News: true, Pairs: true, [s_showA.Id, s_showB.Id], Repeats: null));
         DirectorTestHost.AddShow(values, 3, s_showA);
         DirectorTestHost.AddShow(values, 4, s_showB);
+    }
+
+    /// <summary>
+    /// Writes a timetable of a block at 07:00 and one at 10:00, each with its shows, and one at 15:00 that repeats the first one.
+    /// </summary>
+    private static void AddBlocks(IDictionary<string, string?> values, string[] first, string[] second)
+    {
+        values.Remove(TimetableSettings.ShowKey(0, 1));
+        DirectorTestHost.AddBlock(values, 0, new TimetableEntry(new TimeOnly(7, 0), News: true, Pairs: true, first, Repeats: null));
+        DirectorTestHost.AddBlock(values, 1, new TimetableEntry(new TimeOnly(10, 0), News: false, Pairs: false, second, Repeats: null));
+        DirectorTestHost.AddBlock(values, 2, new TimetableEntry(new TimeOnly(15, 0), News: false, Pairs: false, [], Repeats: new TimeOnly(7, 0)));
     }
 
     /// <summary>An episode size limit of 1 MiB, a storage limit of 2 MiB and the stock off.</summary>
@@ -587,9 +918,13 @@ public sealed class EpisodeStockTests
         values[HoursKey] = "0";
     }
 
-    /// <summary>Starts a rig with the two lasting shows.</summary>
-    private static Task<ProgrammeRig> StartAsync(Action<IDictionary<string, string?>>? adjust = null, DateTimeOffset? now = null, FakeEpisodeMeter? meter = null) =>
-        ProgrammeRig.StartAsync(AddShows + adjust, now: now ?? s_now, meter: meter);
+    /// <summary>Starts a rig with the two lasting shows. Playout, which reads the as-run log too, has looked and waits.</summary>
+    private static async Task<ProgrammeRig> StartAsync(Action<IDictionary<string, string?>>? adjust = null, DateTimeOffset? now = null, FakeEpisodeMeter? meter = null)
+    {
+        ProgrammeRig rig = await ProgrammeRig.StartAsync(AddShows + adjust, now: now ?? s_now, meter: meter).ConfigureAwait(false);
+        await StationRig.PlayoutIdleAsync(rig.Host).ConfigureAwait(false);
+        return rig;
+    }
 
     private static EpisodeStock Stock(ProgrammeRig rig) => ActivatorUtilities.CreateInstance<EpisodeStock>(rig.Services);
 
@@ -656,7 +991,7 @@ public sealed class EpisodeStockTests
             outcome);
 
     /// <summary>
-    /// Writes the end of the programme of 2026-12-15 at 07:40; nothing for an empty text. Its running order has the ident, which ended at
+    /// Writes the end of the block of 2026-12-15 at 07:40; nothing for an empty text. Its running order has the ident, which ended at
     /// 07:00, and the sign-off or, with no sign-off, an episode.
     /// </summary>
     /// <param name="rig">The rig.</param>
@@ -672,7 +1007,7 @@ public sealed class EpisodeStockTests
         }
 
         StateRootPaths paths = new(rig.Host.StateRoot);
-        string programmeId = end == "development" ? "2026-12-15.1" : "2026-12-15";
+        string programmeId = end == "development" ? "2026-12-15.1" : "2026-12-15T0700";
         DateTimeOffset start = new(2026, 12, 15, 7, 0, 0, TimeSpan.Zero);
         EntryKind last = end == "no sign-off" ? EntryKind.Episode : EntryKind.SignOff;
         AsRunEntry ident = new(programmeId, 0, AsRunEvent.Ended, EntryKind.Ident, [], start, start, AsRunOutcome.Played, null);

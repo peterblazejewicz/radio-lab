@@ -319,6 +319,58 @@ public sealed class ClipFetchPolicyTests
         Assert.Equal("redirect_refused", result.Clip(9200001).GetProperty("reason").GetString());
     }
 
+    /// <summary>
+    /// A redirect to a path that robots.txt disallows gets no request, at the first hop and at a later one: the clip fails as
+    /// <c>robots_disallowed</c> with no backoff, so the next clip follows the last request by the crawl delay.
+    /// </summary>
+    /// <param name="group">The robots.txt group that holds the rule.</param>
+    /// <param name="disallowed">The disallowed path.</param>
+    /// <param name="followed">The redirects followed before the refused one.</param>
+    [Theory]
+    [InlineData("*", "/hop/1", 0)]
+    [InlineData("LabRadio", "/hop/1", 0)]
+    [InlineData("*", "/hop/2?part=1", 1)]
+    public async Task Run_RedirectToADisallowedPath_SendsNoRequestForItAsync(string group, string disallowed, int followed)
+    {
+        // Arrange
+        using ImportRig rig = await ImportRig.StartAsync();
+        rig.Server.Script(Robots, ClipAnswer.Text($"User-agent: {group}\nDisallow: {disallowed}\n"));
+        string[] chain = followed == 0 ? [Clip1] : [Clip1, "/hop/1"];
+        rig.Server.Script(Clip1, ClipAnswer.Redirect(followed == 0 ? disallowed : "/hop/1"));
+        rig.Server.Script("/hop/1", ClipAnswer.Redirect(disallowed));
+
+        // Act
+        ImportResult result = await rig.RunAsync();
+
+        // Assert
+        IReadOnlyList<ClipRequest> requests = rig.Server.Requests;
+        Assert.Equal([Robots, .. chain, Clip2], requests.Take(chain.Length + 2).Select(r => r.Path));
+        Assert.Equal(TimeSpan.FromSeconds(8), requests[chain.Length + 1].Start - requests[chain.Length].End!.Value);
+        JsonElement clip = result.Clip(9200001);
+        Assert.Equal("failed", clip.GetProperty("result").GetString());
+        Assert.Equal("robots_disallowed", clip.GetProperty("reason").GetString());
+        Assert.Equal(302, clip.GetProperty("http_status").GetInt32());
+        Assert.Equal("127.0.0.1", clip.GetProperty("final_host").GetString());
+        Assert.Equal(followed, clip.GetProperty("hops").GetInt32());
+    }
+
+    /// <summary>The rules limit the clip paths only: a redirect of robots.txt itself to a path that the last read disallows is followed.</summary>
+    [Fact]
+    public async Task Run_RobotsRedirectOnTheReread_IsNotHeldByTheLastRulesAsync()
+    {
+        // Arrange
+        using ImportRig rig = await ImportRig.StartAsync();
+        rig.Server.Script(Robots, ClipAnswer.Text("User-agent: *\nDisallow: /moved\n"), ClipAnswer.Redirect("/moved"));
+        rig.Server.Script("/moved", ClipAnswer.Text(FakeClipServer.DefaultRobots));
+        rig.Server.Script(Clip1, new ClipAnswer(503, RetryAfter: "172800"));
+
+        // Act
+        await rig.RunAsync();
+
+        // Assert
+        Assert.Equal([Robots, Clip1, Robots, "/moved", Clip2], rig.Server.Requests.Take(5).Select(r => r.Path));
+    }
+
     /// <summary>A redirect chain longer than the limit is rejected before the hop over the limit.</summary>
     [Fact]
     public async Task Run_ChainOverTheLimit_IsRejectedAsync()

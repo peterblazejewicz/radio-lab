@@ -26,6 +26,7 @@ public sealed class ItemFilterTests : IDisposable
     private const string OwnCredit = "Harbor Daily";
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
     private static readonly TimeSpan s_maxItemAge = TimeSpan.FromHours(30);
+    private static readonly HashSet<string> s_noneHeld = [];
     private static readonly FeedDefinition s_feed = new()
     {
         Id = FeedId,
@@ -228,10 +229,35 @@ public sealed class ItemFilterTests : IDisposable
         await this.PlayedAsync(Scheduled, "aired");
 
         // Act
-        IReadOnlyList<FeedItem> kept = this.Create().KeepUsable(s_japaneseFeed, headlines, development: false, s_now);
+        IReadOnlyList<FeedItem> kept = this.Create().KeepUsable(s_japaneseFeed, headlines, s_noneHeld, development: false, s_now);
 
         // Assert
         Assert.Equal([headlines[0], headlines[2], headlines[5]], kept);
+    }
+
+    /// <summary>
+    /// An item that another programme holds is left out, as news and as a Japanese headline, and also of a development run, which leaves out
+    /// no aired one.
+    /// </summary>
+    /// <param name="development">Whether the items are for a development run.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadNewsAsync_HeldItem_IsLeftOutOfEveryRunAsync(bool development)
+    {
+        // Arrange
+        FeedItem[] items = [Item("held"), Item("free")];
+        await this.StoreAsync(items);
+        HashSet<string> held = ["held", "of-another-feed"];
+
+        // Act
+        (int stored, IReadOnlyList<FeedItem> news) = await this.Create().ReadNewsAsync(s_feed, held, development, s_now, TestContext.Current.CancellationToken);
+        IReadOnlyList<FeedItem> headlines = this.Create().KeepUsable(s_japaneseFeed, items, held, development, s_now);
+
+        // Assert
+        Assert.Equal(2, stored);
+        Assert.Equal(["free"], news.Select(i => i.ItemId));
+        Assert.Equal(["free"], headlines.Select(i => i.ItemId));
     }
 
     /// <summary>A development run keeps a headline that has aired. It does not need the as-run log, which cannot be opened here.</summary>
@@ -243,7 +269,7 @@ public sealed class ItemFilterTests : IDisposable
         using FileStream held = new(new StateRootPaths(this._stateRoot).AsRun, FileMode.Open, FileAccess.Read, FileShare.None);
 
         // Act
-        IReadOnlyList<FeedItem> kept = this.Create().KeepUsable(s_japaneseFeed, [Item("aired")], development: true, s_now);
+        IReadOnlyList<FeedItem> kept = this.Create().KeepUsable(s_japaneseFeed, [Item("aired")], s_noneHeld, development: true, s_now);
 
         // Assert
         Assert.Single(kept);
@@ -256,18 +282,15 @@ public sealed class ItemFilterTests : IDisposable
 
     private ItemFilter Create() => new(
         TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(s_now), NullLogger<ItemStore>.Instance),
-        new AsRunReader(new StateRootPaths(this._stateRoot), NullLogger<AsRunReader>.Instance),
+        new AsRunIndex(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<AsRunIndex>.Instance),
         GateData.LoadWireCredits());
 
     private Task<(int Stored, IReadOnlyList<FeedItem> Kept)> ReadAsync(FeedDefinition feed, bool development = false) =>
-        this.Create().ReadNewsAsync(feed, development, s_now, TestContext.Current.CancellationToken);
+        this.Create().ReadNewsAsync(feed, s_noneHeld, development, s_now, TestContext.Current.CancellationToken);
 
     private Task StoreAsync(params FeedItem[] items) =>
         AtomicFile.WriteJsonAsync(new StateRootPaths(this._stateRoot).Items(FeedId), new ItemStore.StoreFile(items), TestContext.Current.CancellationToken);
 
     private Task PlayedAsync(string programmeId, string itemId) =>
-        JsonLines.AppendAsync(
-            new StateRootPaths(this._stateRoot).AsRun,
-            new AsRunEntry(programmeId, 3, AsRunEvent.Ended, EntryKind.NewsItem, [itemId], s_now.AddDays(-1), s_now.AddDays(-1), AsRunOutcome.Played, null),
-            TestContext.Current.CancellationToken);
+        StateSeed.PlayedItemAsync(this._stateRoot, programmeId, itemId, s_now.AddDays(-1));
 }

@@ -184,4 +184,33 @@ public sealed class SignInTests
             await correct.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
             await wrong.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
+
+    /// <summary>
+    /// Sign-ins and page requests with no, wrong, forged and correct credentials, also with the token in the query, leave no token, no cookie
+    /// value and no bearer header value in a log line.
+    /// </summary>
+    [Fact]
+    public async Task SignIn_EachCredential_IsInNoLogLineAsync()
+    {
+        // Arrange
+        const string WrongToken = "wrong-lan-page-token-wrong-lan-page-token";
+        using DirectorTestHost host = await LanPageRig.StartAsync();
+
+        // Act
+        (await LanPageRig.SignInAsync(host, WrongToken)).Dispose();
+        string query = LanPageRig.SignInRoute + "?" + LanPageRig.CredentialField + "=" + Uri.EscapeDataString(DirectorTestHost.LanPageToken);
+        (await host.Client.PostAsync(query, new FormUrlEncodedContent([]), TestContext.Current.CancellationToken)).Dispose();
+        string cookie = await LanPageRig.CookieAsync(host);
+        foreach ((string? sent, string? bearer) in new (string?, string?)[] { (null, null), (cookie + "x", null), (null, HostTestConfig.ControlToken), (cookie, null) })
+        {
+            (await LanPageRig.SendAsync(host, LanPageRig.PageRoute, sent, bearer)).Dispose();
+        }
+
+        // Assert
+        Assert.NotEmpty(host.Logs.Messages);
+        foreach (string secret in new[] { HostTestConfig.ControlToken, DirectorTestHost.LanPageToken, WrongToken, "Bearer ", cookie[(cookie.IndexOf('=', StringComparison.Ordinal) + 1)..] })
+        {
+            Assert.DoesNotContain(host.Logs.Messages, m => m.Contains(secret, StringComparison.OrdinalIgnoreCase));
+        }
+    }
 }

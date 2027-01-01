@@ -3,7 +3,8 @@
 The real environment files are untracked and live outside the repository. `deploy/labradio.env.example`
 lists every key; make one real copy per host (all-hosts group plus that host's group; the writer
 host's copy leaves out `LabRadio__StateRoot`, section 12). The display program is not a host: its file
-holds only its own block (section 14). The NPU server has a file with its key only (section 15).
+holds only its own block (section 14). The audio output agent has a file of its own (section 17), and
+the NPU server one with its key only (section 15).
 Names `deploy/labradio.env` and `deploy/.env` are ignored by git.
 
 ## 1. Dashboard (workstation)
@@ -33,7 +34,8 @@ dotnet publish src/LabRadio.Director.Host -r linux-arm64 -c Release --self-conta
 ## 4. Deploy (board)
 
 1. Once: `loginctl enable-linger <session-user>`.
-2. `systemctl --user stop labradio-director labradio-speech` (director first).
+2. From M11 pause the broadcast first (section 17, "Pause").
+   `systemctl --user stop labradio-director labradio-speech` (director first).
 3. `rsync --delete` `<publish-root>/speech`, `<publish-root>/director` and `<asset-root>` (with `--exclude cache/`) to `<install-root>`.
    A copy that does not keep file modes (for example from Windows) needs `chmod +x` on
    `<install-root>/speech/LabRadio.Speech.Host` and `<install-root>/director/LabRadio.Director.Host`.
@@ -44,7 +46,7 @@ dotnet publish src/LabRadio.Director.Host -r linux-arm64 -c Release --self-conta
    to each unit, so the unit starts only after that volume is mounted.
 5. `systemctl --user daemon-reload`.
 6. `systemctl --user enable labradio-speech labradio-director` (start at boot; needs the linger of step 1).
-7. `systemctl --user start labradio-speech labradio-director` (speech first).
+7. `systemctl --user start labradio-speech labradio-director` (speech first); then resume.
 
 A failed start-up check (a missing or invalid setting, a failed asset check) ends the host once
 with exit code 78 (`EX_CONFIG`) and one error log line that names the key or the file. The units
@@ -149,8 +151,7 @@ start-up with exit 78); recommended values: `LabRadio__Programme__PairsBudget=00
    environment, then run `dotnet run --project src/LabRadio.Pairs.Import -c Release`. The first
    run requests every clip with at least 8 s between requests and takes about 6 hours; a later
    run requests only clips it does not have. Ctrl+C stops it after the last finished clip; the
-   next run continues from there. The import does not check a redirect of a clip against robots.txt
-   yet: start no new run before the topic `clip-redirect-robots` of the M9 exit record is fixed.
+   next run continues from there. Every hop of a redirect is checked against robots.txt.
 3. Exit codes: 0 the run ended (failed clips are logged and tried by the next run); 69 the clip
    host answered 403 or 451, now or in an earlier run; 75 robots.txt is unreachable; 78 a setting
    or an input is missing or invalid, or FFmpeg does not run; 130 interrupted.
@@ -160,14 +161,19 @@ start-up with exit 78); recommended values: `LabRadio__Programme__PairsBudget=00
 
 ### Copy to the director board
 
+The director is stopped while the files are copied: its clean-up removes an audio file that no pool names and that
+was not used for 30 days, and a new clip can have an older write time.
+
 1. Check the free space on the board first; the clips take about half a gigabyte or less.
-2. Copy the clips named in `<import-state-root>/pairs/pool.jsonl` from `<import-state-root>/audio/`
+2. Pause the broadcast (section 17, "Pause"), then `systemctl --user stop labradio-director`.
+3. Copy the clips named in `<import-state-root>/pairs/pool.jsonl` from `<import-state-root>/audio/`
    into the director's `<state-root>/audio/`, skipping names that exist.
-3. When the pool has readings (from M8, section 14), copy the notice of their dictionary before the pool:
+4. When the pool has readings (from M8, section 14), copy the notice of their dictionary before the pool:
    `<import-state-root>/pairs/readings-notice.txt` to `<state-root>/pairs/readings-notice.txt.tmp`, then rename it
    to `readings-notice.txt`.
-4. Then copy `<import-state-root>/pairs/pool.jsonl` to `<state-root>/pairs/pool.jsonl.tmp` and
+5. Then copy `<import-state-root>/pairs/pool.jsonl` to `<state-root>/pairs/pool.jsonl.tmp` and
    rename it to `pool.jsonl` on the board, so the director never reads a half-copied pool.
+6. `systemctl --user start labradio-director`, then resume.
 
 ### M2 board checks
 
@@ -213,7 +219,7 @@ both builds.
 - The podcast feed's enclosure host, `LabRadio__Feeds__2__EnclosureHosts__0`, is required at start-up: a
   missing value ends start-up with exit 78. Start with the feed's own host. If the first feed read skips
   the item as `host_not_configured` (M3 quickstart §6 step 1), set the host of the enclosure URLs in the feed as
-  the bare lower-case host name (from M9 the log gives only the check and the number of items) and restart; the next programme day's fetch stores the episode.
+  the bare lower-case host name (from M9 the log gives only the check and the number of items) and restart; the next fetch of the show stores the episode.
 - The director needs libsndfile (`libsndfile.so.1`) on the board; it measures the episode, and it is also
   the `pw-play` dependency. Check the director start-up log: `Episode meter SndfileEpisodeMeter
   (libsndfile.so.1) available.` A warning line `... not available: the podcast is omitted,
@@ -229,7 +235,9 @@ both builds.
 - The second news feed's `LabRadio__Feeds__1__Enabled` stays `false` in the environment file. It changes
   to `true` only as a deploy value, after the nippon.com wording check passes (M3 quickstart §9).
 
-## 10. M4: MCP controls and LAN page
+## 10. M4: LAN page
+
+M11 removed the MCP server and the mute of the director: section 17 has the status route and the audio output agent.
 
 ### Where real fetches run
 
@@ -242,13 +250,13 @@ workstation tool (section 8).
 
 Add the M4 keys of `deploy/labradio.env.example` to the director board's untracked environment
 file: `LabRadio__LanPage__Token`, `LabRadio__LanPage__CookieLifetime`,
-`LabRadio__LanPage__SignInAttempts`, `LabRadio__LanPage__SignInWindow`,
-`LabRadio__Mcp__HistoryMaxPageSize` and `LabRadio__Playback__SinkControlTimeout`. A missing or invalid
-value ends start-up with exit 78 and one log line that names the key.
+`LabRadio__LanPage__SignInAttempts` and `LabRadio__LanPage__SignInWindow`. A missing or invalid
+value ends start-up with exit 78 and one log line that names the key. The builds M4 to M10 also need
+`LabRadio__Mcp__HistoryMaxPageSize` and `LabRadio__Playback__SinkControlTimeout`.
 
 - The LAN page token is a new secret of at least 32 characters, never the control token: a LAN page
-  token equal to `LabRadio__ControlToken` ends start-up with exit 78. The control token stays the MCP
-  credential; the page token only signs a browser in.
+  token equal to `LabRadio__ControlToken` ends start-up with exit 78. The control token stays the credential
+  of the control routes; the page token only signs a browser in.
 - `keys/` under the state root holds the keys of the sign-in cookies. It stays in the state root, is not
   encrypted, and anyone who can read the state root can make a valid cookie for the page. Deleting
   `keys/` ends every sign-in cookie; each browser signs in again.
@@ -263,25 +271,15 @@ restarts by its restart policy, so a wrong address shows as repeated restarts in
 
 Bind-address check after start: list the listening TCP sockets on the board (`ss -ltn`). The director's
 `LabRadio__Port` is on loopback and on each listed address, and on no other address; the speech host's
-port is on loopback only. From the workstation, `POST /mcp` with no `Authorization` header to the
-director's LAN address gets 401.
+port is on loopback only. From the workstation, `GET /control/status` to the director's LAN address gets
+401 with no `Authorization` header.
 
-### Mute and the default audio sink
+### Default audio sink
 
-`pw-play` plays to the sink named by `LabRadio__Playback__Sink`, but `mute` and `unmute` act on the
-default audio sink. The configured sink must therefore be the default audio sink.
-
-From M8 the director checks this before every change of the sink's mute, by a call or by itself. When the
-default sink is another one or cannot be read, the sink is not changed: `mute` and `unmute` answer
-`sink_control_failed`, the touch display shows "That did not work", and a change by itself is tried again at the
-next entry boundary. The log has a warning line, then the error line of the failed command:
-
-| Warning line | Cause |
-|---|---|
-| `The default audio sink is not the sink of playout; its mute was not changed.` | another sink is the default |
-| `The default audio sink could not be read; its mute was not changed.` | no default sink, or `wpctl` failed or outlived `LabRadio__Playback__SinkControlTimeout` |
-
-An error line without a warning line means that the mute command itself failed.
+`pw-play` plays to the sink named by `LabRadio__Playback__Sink`. The audio output agent (section 17) changes that sink
+only while it is the default audio sink. While another sink is the default one, or the sink is absent or cannot be read,
+`mute`, `unmute` and `set_level` answer `device_not_connected` and change nothing, `state` says `"connected":false`, and
+the touch display has no button. The radio plays on.
 
 Check that the `node.name` of `wpctl inspect @DEFAULT_AUDIO_SINK@` equals `LabRadio__Playback__Sink` after each
 deploy, after each reboot and after each reconnect of the USB speakerphone or of the touch display, which can be a
@@ -311,10 +309,11 @@ default. Then read it again.
 
 ### Deploy and rollback
 
-- Deploy outside the time from the preparation lead to the sign-off. A stop during a preparation uses
+- Pause the broadcast before a deploy or a rollback, and resume it after (section 17, "Pause"). A build older
+  than M11 has no pause: wait until nothing is prepared or on air. A stop during a preparation uses
   one of its five starts, and a changed build starts that preparation from the beginning; a stop on air
   cuts the entry under way.
-- Change `LabRadio__Programme__TimeZone`, `SlotTime`, `OnAirStart` or `OnAirEnd` only when no preparation
+- Change `LabRadio__Programme__TimeZone`, `OnAirStart`, `OnAirEnd` or the timetable only when no preparation
   is unfinished: `checkpoints/` under the state root then has no folder of the day.
 - Before the update, keep a copy of the installed builds and unit files: `rsync --delete` replaces them.
 - Roll back to M4 only after the day's hard out: an M4 build can play a cut entry again that day. Deploy
@@ -332,7 +331,7 @@ then starts from the beginning.
 The writer host takes the prompt, the model call and the replay corpus from the director. It runs on the
 GPU board as a system unit (`deploy/systemd/labradio-writer.service`); the director calls it over the LAN. For the Japanese
 headlines of M9 a second instance runs on the director board (section 15).
-Deploy and roll back outside the time from the preparation lead to the sign-off (section 11).
+Deploy and roll back in a pause of the broadcast (section 11).
 
 ### Publish and copy
 
@@ -426,9 +425,9 @@ Before: keep a copy of the installed builds, unit files and environment files ou
    Check: `systemctl --user is-active labradio-speech` prints `active`.
 3. Director. Change its environment file first (the new base URL, the four keys removed), then copy the
    build and start it.
-   Checks: the unit is `active`; MCP `status` shows `writer` `ready` and `model_server` `ready`; after a
-   programme, the as-run log shows news entries and the sign-off `played`, and news is `ready`, not the
-   last good bulletin.
+   Checks: the unit is `active`; `GET /control/status` (section 17) shows `writer` `ready` and `model_server`
+   `ready`; after a block with news, the as-run log shows its news entries `played`, and news is `ready`, not
+   the last good bulletin.
 4. Model server on loopback. Change the model server's `--host` to a loopback address and
    `LabRadio__Model__BaseUrl` with it. Restart the model server, then the writer host.
    Checks: the model server's health route answers on the GPU board and refuses the connection from the
@@ -471,7 +470,7 @@ result in the M6 exit record under `docs/experiments/` (redacted, AGENTS.md 5.8)
 | Same writer | §4 | 20 of 20 in the item budget, with the recorded replay key and the same gate verdict |
 | Abandoned call | §4 | the next call takes no longer than the slowest of the 20 |
 | Fresh news and one trace | §5 | news and sign-off `played`; one trace holds the news step, the call, the writer host and the `chat` span |
-| Writer host stopped | §6 | the last good bulletin airs, the sign-off is `played`, `status` shows `writer` `unreachable` |
+| Writer host stopped | §6 | the last good bulletin airs, the sign-off is `played`, `GET /control/status` shows `writer` `unreachable` |
 | Model server on loopback | §7 | as step 4 above |
 
 ## 13. M7: questions
@@ -481,8 +480,9 @@ M10 removed the questions (section 16): `pending_questions`, `answer`, `POST /co
 
 ## 14. M8: touch display and readings
 
-The display program draws on the touch display of the director board, without a desktop. It asks the director for the
-present state over loopback and has one button, mute and unmute. The readings are made on the workstation and come
+The display program draws on the touch display of the director board, without a desktop. Over loopback it asks the
+director for the present state and, from M11, the audio output agent (section 17) for the mute. It has one button, mute
+and unmute. The readings are made on the workstation and come
 with the pool. Only the director board changes; the director needs no new setting.
 
 ### Readings (workstation)
@@ -517,8 +517,7 @@ whose sentence did not change.
 | 78 | a setting, the dictionary, a pool line or the model name is wrong, or the argument is unknown; the pool is not changed |
 | 130 | interrupted (Ctrl+C); at most the sentence in work is lost |
 
-Then copy the notice and the pool to the board as section 8, "Copy to the director board", says. The director reads the
-new pool without a restart.
+Then copy the notice and the pool to the board as section 8, "Copy to the director board", says.
 
 ### Publish and copy
 
@@ -539,8 +538,9 @@ The board needs:
 
 ### Display settings
 
-The display program has an environment file of its own, `<display-env-file>`, with these six keys and no other. It holds a
-secret: only the session user may read it (`chmod 600`). All six are required.
+The display program has an environment file of its own, `<display-env-file>`, with these eight keys and no other. It holds
+secrets: only the session user may read it (`chmod 600`). All eight are required; the builds before M11 do not read the
+two of the audio output agent.
 
 | Key | Value |
 |---|---|
@@ -549,6 +549,8 @@ secret: only the session user may read it (`chmod 600`). All six are required.
 | `LabRadio__Display__Output` | the kernel driver name of the card of the touch display; 1 to 64 letters, digits, `_` or `-` |
 | `LabRadio__Display__TouchDevice` | `/dev/input/by-id/<link>`, the stable link of the touch panel; never an event number, which a replug can change |
 | `LabRadio__Display__PixelsPerMillimetre` | the text size, a decimal number from 2 to 40: pixels of the output per millimetre of the screen |
+| `LabRadio__Display__AudioOutputUrl` | `http://localhost:PORT` with `LabRadio__AudioOutput__Port` (section 17); form as `DirectorBaseUrl` |
+| `LabRadio__Display__AudioOutputToken` | the value of `LabRadio__AudioOutput__Token`; the control token here ends start-up with exit 78 |
 | `LabRadio__Display__RequestTimeout` | 00:00:01 to 00:00:10; start value `00:00:06` |
 
 - Driver name: in `/sys/class/drm`, the entry `card<n>-<connector>` of the touch display has `connected` in its file
@@ -560,19 +562,19 @@ secret: only the session user may read it (`chmod 600`). All six are required.
 - Text size: measure the width of the picture with a ruler and divide the width of the output in pixels by it (the first
   line of the file `modes` of the same `card<n>-<connector>`, unless it is empty). Check it when the button shows: it is
   40 mm wide and 16 mm high. Else the new value is the present one × 40 ÷ the measured width in millimetres.
-- `LabRadio__Display__RequestTimeout` is the limit of a touch and of the lost connection. Keep it above the director's
-  `LabRadio__Playback__SinkControlTimeout` (start value `00:00:05`), which must therefore stay below 10 s here, else a slow mute shows the message first and the change after it. No program
-  checks this relation: check it after each change.
+- `LabRadio__Display__RequestTimeout` is the limit of a touch and of the lost connection. Keep it above
+  `LabRadio__AudioOutput__CallTimeout` of the audio output agent (start value `00:00:05`), else a slow mute shows the
+  message first and the change after it. No program checks this relation: check it after each change.
 
 ### Update
 
-Deploy and roll back outside the time from the preparation lead to the sign-off (section 11).
+Deploy and roll back in a pause of the broadcast (section 11).
 
 1. Keep a copy of the installed director build, the environment files and the pool outside the repository.
 2. Copy the notice and the pool (above).
 3. Publish the director (section 3), stop it, copy only `<publish-root>/director` to `<install-root>/director`
    (`rsync --delete`; a copy that does not keep file modes: section 4 step 3) and start it.
-   Checks: `systemctl --user is-active labradio-director` prints `active`, MCP `status` answers, and the display route
+   Checks: `systemctl --user is-active labradio-director` prints `active`, `GET /control/status` answers, and the display route
    answers 200 on the board, with a header file that holds `Authorization: Bearer <control token>`:
 
    ```text
@@ -583,8 +585,8 @@ Deploy and roll back outside the time from the preparation lead to the sign-off 
    unit folder (section 4) and set `<install-root>` and `<display-env-file>`. Then `systemctl --user daemon-reload` and
    `systemctl --user enable --now labradio-display`. The linger of section 4 step 1 is needed.
    Checks: `systemctl --user is-active labradio-display` prints `active`; the screen shows the station name and
-   the next start in local time. The button is not there while no programme is in preparation or on air, so the
-   first touch is checked with the next programme.
+   the next start in local time. The button is there when the audio output agent runs and its sink is connected
+   (section 17); check it with a touch.
 5. Read the default audio sink (section 10).
 6. Write the change to the change log of the board.
 
@@ -608,11 +610,13 @@ The display unit has no order after the director: it can start first, and then s
 
 | Screen | Meaning |
 |---|---|
-| station name and `Next programme: <date> <time>`, in the time zone of `LabRadio__Programme__TimeZone` | no programme on air |
+| station name and `Next programme: <date> <time>`, in the time zone of `LabRadio__Programme__TimeZone` | nothing plays; without the line nothing is planned |
+| station name and `The broadcast is paused` | nothing plays, and the broadcast is paused (section 17) |
 | the text or title of an entry with its credit; for a pair the Japanese with readings, then the English | the entry on air. A text that does not fit at the least size ends with "…" |
-| `Mute` or `Unmute` | the button; it shows only while a programme is in preparation or on air, or mute is on |
-| `That did not work`, for 5 s | the touch failed or had no answer; the button shows the state that the director last reported. Section 10 has the log lines of a wrong default sink |
-| `No connection to the radio` | no usable answer for the time of `LabRadio__Display__RequestTimeout`; the display then asks every 5 s and goes on by itself |
+| `Mute` or `Unmute` | the button; it shows only while the audio output agent answers and its sink is connected (section 10, "Default audio sink") |
+| `Muted`, beside the button | the speaker is muted |
+| `That did not work`, for 5 s | the touch failed or had no answer; the log of the agent has the reason (section 17) |
+| `No connection to the radio` | no usable answer of the director for the time of `LabRadio__Display__RequestTimeout`; the display then asks every 5 s and goes on by itself. The button stays |
 
 ### Log
 
@@ -621,13 +625,14 @@ The display unit has no order after the director: it can start first, and then s
 | Event | Line |
 |---|---|
 | entry drawn, once per entry | information: `Entry <index> of <programme id> drawn at <time>.` |
-| touch | information: `Touch <mute or unmute> at <time>: <outcome or reason>.` |
+| touch | information: `Touch <mute or unmute> at <time>: <done, refused by the agent, or the failure>.` |
 | connection lost, once per loss | warning: `Connection to the director lost (<status or type of the failure>).` |
 | connection back | information: `Connection to the director is back.` |
+| the same for the audio output agent | `Connection to the audio output agent lost (<status or type of the failure>).`, `Connection to the audio output agent is back.` |
 | end with 78 or 69 | error: the key of the setting or device, or that no font has Japanese |
 
-`status 401` in the lost line: the control token is not that of the director. `status 404`: the director is older than M8.
-The director writes `Display <mute or unmute> ended: <outcome>` for each touch and no line for an answered state request.
+`status 401` in a lost line: the token is not that of the director, or not that of the agent. `status 404` from the
+director: it is older than M8. The director writes no line for an answered state request.
 
 ### Rollback to M7
 
@@ -643,7 +648,7 @@ record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 | Check | Quickstart | Pass |
 |---|---|---|
 | Update | §4 | both units active; the idle screen shows the next start in local time |
-| One daily programme | §5 | every entry `played`, sign-off included; each entry drawn at most 500 ms after its `started` record, without those that start during the stop or the replug below; 5 of 5 pairs with the text and the readings of the pool |
+| One programme | §5 | every entry `played`, sign-off included; each entry drawn at most 500 ms after its `started` record, without those that start during the stop or the replug below; 5 of 5 pairs with the text and the readings of the pool |
 | Mute and unmute by touch | §5 | each within 1 s, 2 of 2 |
 | Display unit stopped and started during an entry | §5 | the entry shows at most 15 s after the start |
 | Touch display unplugged and plugged in | §5 | the picture is back within 60 s, 1 of 1 |
@@ -652,7 +657,7 @@ record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 ## 15. M9: more content
 
 The feed list takes any number of shows, several feeds can share a host, episodes of lasting shows stay in an archive
-and can air again, and a stock is filled after the daily programme. For this only the director changes; the speech host, the
+and can air again, and a stock is filled between the preparations. For this only the director changes; the speech host, the
 writer host and the display program stay. The optional last part, headlines from Japanese, also changes both boards' model
 servers and writer hosts ("Japanese headlines" below); it is installed since 2026-12-28.
 
@@ -669,7 +674,7 @@ line that names the key. Ranges are in `deploy/labradio.env.example`.
 | `LabRadio__Feeds__<n>__EnclosureHosts__<m>` | a family `*.<domain>` is valid too | from the show check; a host added later only when its robots.txt allows the path of the audio |
 | `LabRadio__Archive__MaxBytes` | new | `10737418240` |
 | `LabRadio__Archive__StockHours` | new | `24` |
-| `LabRadio__Archive__StockDownloadsPerDay` | new | `4` |
+| `LabRadio__Archive__StockDownloadsPerDay` | new; range and day changed with M11 (section 17) | `45`; until M10 `4` |
 | `LabRadio__Podcast__MaxEpisodesPerShow` | new | `1000` |
 | `LabRadio__Podcast__MaxEnclosureBytes` | upper limit now 268435456 | `134217728` |
 | `LabRadio__Feed__MaxBodyBytes` | value raised | `16777216` |
@@ -681,8 +686,7 @@ listed once. Host names are in ASCII (an international name in its `xn--` form),
 
 ### Update
 
-Deploy, restart and roll back outside the time from the preparation lead to the sign-off (section 11), and, on M9,
-not while a stock download runs.
+Deploy, restart and roll back in a pause of the broadcast (section 11): `paused` means that no stock download runs either.
 
 1. Check that the state root has free space for `LabRadio__Archive__MaxBytes`.
 2. Stop the director. Keep a copy of its installed build, its environment file and its state root, `episodes/`
@@ -692,8 +696,8 @@ not while a stock download runs.
    With another id or order, its aired episodes count for no show or the wrong one. Add the new shows.
 4. Publish the director (section 3), copy only `<publish-root>/director` to `<install-root>/director`
    (`rsync --delete`; a copy that does not keep file modes: section 4 step 3) and start it.
-5. Checks: the unit is `active`; MCP `status` has `schema_version` 5, `archive` and one `shows` entry for each show;
-   the present show's `last_aired_at` matches its last airing before the update.
+5. Checks: the unit is `active`; `GET /control/status` (section 17; `status` below) has `schema_version` 6, `archive` and
+   one `shows` entry for each show; the present show's `last_aired_at` matches its last airing before the update.
 6. From the next day, after the first daily fetch of the new feeds, run each new show once (below).
 7. Write the change to the change log of the board.
 
@@ -704,10 +708,10 @@ stops and waits included.
 
 One `podcast` entry is one show; the example file lists its keys. A new show needs no code.
 
-- `lasting`: episodes of any age. The lasting shows take turns, the one that aired longest ago first; their files stay
-  in the archive and can air again.
-- `dated`: episodes within `MaxItemAge`. Dated shows are a reserve after the lasting ones, in list order; a file goes
-  after its episode aired or passed the age limit.
+- `lasting`: episodes of any age. A lasting show airs in the blocks that name it (section 17); the shows of a block take
+  turns, the one that aired longest ago first. Their files stay in the archive and can air again.
+- `dated`: episodes within `MaxItemAge`. A dated show is the reserve of the news: an episode of it airs in a block with news
+  that has neither fresh news nor a last good bulletin. A file goes after its episode aired or passed the age limit.
 
 Before an entry is added, the show passes its check (`specs/010-more-content/quickstart.md` §2): terms of the show
 and of its host read and recorded with the date; audio of the newest, a middle and the oldest episode human-voiced
@@ -715,27 +719,18 @@ and in the stated language; audio `audio/mpeg` over HTTPS, every host noted, its
 a host family only as allowed below; the row in `THIRD-PARTY-NOTICES.md`. Real fetches follow section 10.
 
 A new show joins the turn and gets stock only after a run played one of its episodes to the end. Code enforces this
-for a lasting show only: add a new dated show only while lasting shows can play, and run it before the reserve is
-needed. Start a development run on the board, inside the on-air hours, with a header file that holds
-`Authorization: Bearer <control token>`:
+for a lasting show only: run a new dated show before a block with news can need it. Pause the broadcast and start a
+development run of one show on the board (section 17, "Development run"):
 
 ```text
 curl -i -X POST -H @<header-file> "http://localhost:PORT/control/prepare?feed=<feed-id>"
 ```
 
-The run plays a whole programme, with an episode of this show only, stored or never requested, aired or not. A
+The run plays one block, with episodes of this show only, stored or never requested, aired or not. A
 download counts in the stock's number of the day.
 
-| Status | Meaning |
-|---|---|
-| 202 | `{"outcome":"started",...}` |
-| 400 | `{"error":"unknown_feed"}`: `feed` is no configured show, is empty or comes twice |
-| 401 / 403 | missing or wrong control token / the caller is not on loopback |
-| 409 | `{"outcome":"busy"}`: a preparation, a programme or a stock download runs; `{"outcome":"off_air"}`: outside the on-air hours |
-| 500 | the run did not start; the director log has one error line |
-
 Pass: the episode plays to its end, link, page, display and credit name the show, and `status` shows `has_played`
-`true`. Then set its `Gain` by ear and restart.
+`true`. Then set its `Gain` by ear, restart and resume.
 
 ### Feeds on one host
 
@@ -744,7 +739,7 @@ robots.txt, `Crawl-delay` and one request at a time are per host, so a failure o
 the others on its host.
 
 Start-up stops when the feeds of one host need more than 20 scheduled requests a day: 1 for robots.txt, 1 for each
-show, and for each news feed 24 h divided by 0.9 times its `Interval`, rounded up. A news feed alone on its host
+lasting show, for each dated show 1 for each block with news, and for each news feed 24 h divided by 0.9 times its `Interval`, rounded up. A news feed alone on its host
 therefore needs an `Interval` of at least `01:24:13`. A feed redirect to another host is not followed: change the
 entry's `Url`.
 
@@ -774,32 +769,33 @@ All episode files under `episodes/`, part files included, stay within `LabRadio_
 download the director makes room for `LabRadio__Podcast__MaxEnclosureBytes`; when it cannot, it sends no request.
 Files of dated shows that aired or are over the age limit go at each preparation, also when there is room. Otherwise
 files go only when room is needed, in this order: files that no record names and files of shows no longer configured,
-then episodes that failed to play in two scheduled programmes, then aired episodes, the one aired longest ago first.
+then episodes that failed to play in two scheduled blocks, then aired episodes, the one aired longest ago first.
 A removed episode is not requested again.
 
-Never removed: a file that the running order of an unfinished programme names; the stored episode that the present
-preparation falls back to; an episode of a configured show that has neither aired nor failed twice (a dated one over
-its age limit goes).
+Never removed: a file that the running order of an unfinished block names; an episode that a block has chosen (one that
+playout has added as fill only until it has ended), or that a later block of the day repeats; the stored episode that the present preparation falls back to; an episode of a configured
+show that has neither aired nor failed twice (a dated one over its age limit goes).
 
-A lowered limit takes effect after the day's programme, or its hard out, while no programme is prepared or on air;
-protected files stay, and no download starts until the limit holds.
+A lowered limit takes effect at the first look of the stock after a preparation ("Stock" below); protected files stay, and
+no download starts until the limit holds.
 
 | Unreadable | Effect |
 |---|---|
 | `episodes/` or a folder under `source/` | nothing is removed, no download starts |
-| the episode store of one show (`source/<feed-id>/episodes.json`) | that show is passed over; files that no readable record names stay. Damaged: no stock download until the next programme has ended or a restart; repair it as in section 9. Cannot be opened: the stock tries again each minute. Exception: the limit was lowered, and the archive is still over it after the first look after the programme, because the files of this show stay. Then no stock download starts until the next programme has ended or a restart |
-| a running order of an unfinished programme | nothing is removed, no download starts |
+| the episode store of one show (`source/<feed-id>/episodes.json`) | that show is passed over; files that no readable record names stay. Damaged: no stock download until the next preparation has ended or a restart; repair it as in section 9. Cannot be opened: the stock tries again each minute. Exception: the limit was lowered, and the archive is still over it after the first look after a preparation, because the files of this show stay. Then no stock download starts until the next preparation has ended or a restart |
+| a running order of an unfinished block | nothing is removed, no download starts |
 
-With no episode left to play as new, the programme repeats the stored episode of a lasting show that aired longest
+With no episode of its shows left to play as new, a block repeats the stored one that aired longest
 ago, with no request; page and display show "Repeat".
 
 ### Stock
 
-After the day's programme and until the next preparation, the director downloads one episode at a time, while the
-stored unplayed episodes of lasting shows are below `LabRadio__Archive__StockHours` and fewer than
-`LabRadio__Archive__StockDownloadsPerDay` episodes were requested since that programme ended. No
-download starts when it could not end before the next preparation: two thirds of `PodcastBudget`, 10 minutes at the start value.
-It takes the show with the fewest in stock; dated shows and shows that have not played get none. `0` in either key turns the stock off.
+Between the preparations the director looks once a minute and downloads one episode at a time, while the stored unplayed
+episodes of lasting shows are below `LabRadio__Archive__StockHours` and fewer than `LabRadio__Archive__StockDownloadsPerDay`
+episodes were requested on this UTC day, those of the preparations included. No download starts when it could not end
+before the next preparation: two thirds of `PodcastBudget`, 10 minutes at the start value. None starts in a pause or with an
+empty timetable. It takes the show whose stock covers the fewest of its blocks; dated shows, shows that no block names and
+shows that have not played get none. `0` in either key turns the stock off.
 
 ### Japanese headlines
 
@@ -869,7 +865,7 @@ Copy it to the system unit folder as `labradio-npu.service`, set the placeholder
 
 - Stop it only with `systemctl stop`; never send SIGKILL. The unit has no watchdog and no action that restarts the board.
 - After a kill, also one by the system for lack of memory, a restart of the unit may not help. The English bulletin goes on without
-  it; restart the board by hand outside the time from the preparation lead to the sign-off.
+  it; restart the board by hand in a pause of the broadcast.
 - Pinning to CPU cores is not needed.
 
 #### Second instance of the writer host
@@ -928,7 +924,7 @@ Director log lines new or changed in M9:
 | `Episode lost: feed <id>, episode <id>, <outcome>.` | requested, no file; not requested again |
 | `Episode file damaged: feed <id>, episode <id>.` | the bytes do not match the name, or the file cannot be read; the next episode plays. Delete the file by hand (its `sha256` is in `episodes.json` under the episode id): until then it keeps its space and counts as stock |
 | `Episode store of <id> not read (<failure>).` | the store cannot be opened; its show is passed over, and the other shows play and download. The stock gets no download until it can be opened; see "Archive" for a lowered limit |
-| `robots.txt holds <id> a second time: ...` | the feed of this show is not fetched today. The count is not stored: a restart before the preparation start begins it again; the feed still gets at most one request a day |
+| `robots.txt holds <id> a second time: ...` | the feed of this show is not fetched before this preparation. The count is not stored: a restart before the preparation start begins it again; the feed still gets at most one request for each preparation |
 | `Episode file removed: <sha256>, <reason>, <n> bytes used after it.` | archive |
 | `No room for a download: ...`, `Archive over its limit: ...` | too little can be removed for a download; over the limit with only protected files left |
 | `Running order of <id> is unreadable: ...`, `Episode archive not read or changed (<failure>): ...` | nothing is removed, no download starts; see "Archive" |
@@ -937,7 +933,7 @@ Director log lines new or changed in M9:
 | `Feed <id> is gone (<status>); it alone waits until <time>.` | 404 or 410; the other feeds of the host go on |
 | `Feed <id> redirects to another host, <host>; the redirect is not followed.` | change the `Url` |
 | `robots.txt does not allow the path of <id>, or a path that it redirects to; ...` | no request for that path; the feed tries again at its normal next fetch. `last_outcome` of the feed in `status` is a redirect status such as `302` when the redirect is refused. Change the `Url`, or take the entry out |
-| `Feed <id> is held until <time>, past the preparation start; ...` | the host waits; the show gets no fetch on this day |
+| `Feed <id> is held until <time>, past the preparation start; ...` | the host waits; the show gets no fetch before this preparation |
 | `Enclosure host stopped (<reason>): <host> refused ...` | see "Stops" |
 | `Select read no items of <id> (<failure>).` | the items of the Japanese feed are unreadable; the bulletin has English items only |
 | `Translator not ready ...` | a `status` call got no 200 from the second instance of the writer host |
@@ -945,8 +941,8 @@ Director log lines new or changed in M9:
 | `Item <id> dropped by the gate: rule <rule>.` | also for a headline; new rules `JapaneseText` and `Institution` |
 | `Items from Japanese ended (<failure>).` | the bulletin airs with the items it has |
 
-`status` has `schema_version` 5 (4 in a build without the Japanese headlines). New: `archive` (`used_bytes`,
-`limit_bytes`, `episodes`, `stock_hours`) and `shows` (`feed_id`, `kind`, `has_played`, `last_aired_at`,
+The MCP `status` of M9 and M10 had `schema_version` 5 (4 in a build without the Japanese headlines); the parts below are the
+same in `GET /control/status`. New: `archive` (`used_bytes`, `limit_bytes`, `episodes`, `stock_hours`) and `shows` (`feed_id`, `kind`, `has_played`, `last_aired_at`,
 `lost_episodes`); a value that cannot be read is null. In `health.feeds`, `last_request_at` and `last_outcome` are now
 those of the feed, not of its host. New with version 5: `health` has `translator` and `translator_model_server`, with the
 values of `writer` and `model_server`, or null without a `news_japanese` entry; the gate drops of a feed have
@@ -983,7 +979,7 @@ record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 | Update | §4 | unit active; `status` with the archive and each show; the last airing of the present show unchanged |
 | Each new show once | §5 | the episode plays to its end and every surface names the show |
 | Three programmes | §6 | 3 of 3 programmes, each with another show, development runs included, play their episode to its end before the hard out; at most 20 requests to any host on each of these days |
-| Stock | §6 | at most `StockDownloadsPerDay` downloads, none before the sign-off |
+| Stock | §6 | at most `StockDownloadsPerDay` downloads; until M10 none before the sign-off |
 | Replay | §6 | a stored aired episode plays with 0 requests and "Repeat" on page and display |
 | Limit | §6 | an aired episode is removed first and the used size stays within the limit, 3 of 3 |
 | Hours | §6 | the checked shows hold at least 1,000 hours |
@@ -992,7 +988,7 @@ record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 
 ## 16. M10: newsroom agents
 
-Each of the personas 1 to 15 has a card, and the director shows the state of each as a page and as an AG-UI stream (`POST /newsroom`,
+Each of the 16 personas (15 until M10) has a card, and the director shows the state of each as a page and as an AG-UI stream (`POST /newsroom`,
 `specs/011-newsroom-agents/contracts/newsroom-status.md`). The director, both writer hosts and the speech host get a new
 build; the display program and the model servers stay.
 
@@ -1010,14 +1006,15 @@ director is active: the M9 build ends with exit code 78 without them. The writer
 ### Update
 
 At any hour, but only while no preparation, programme, development run or stock download runs on the board or uses one of its
-hosts: a preparation on the director board calls the writer host of the GPU board. The order of the hosts is free.
+hosts: a preparation on the director board calls the writer host of the GPU board. From M11 a pause of the broadcast gives
+this state (section 17). The order of the hosts is free.
 
 1. Keep a copy of the installed builds and environment files outside the repository.
 2. Add `LabRadio__ReadOnlyToken` to the director's environment file.
 3. Publish (sections 3 and 12). Stop each host, copy its build (`rsync --delete`; a copy that does not keep file modes:
    section 4 step 3 and section 12) and start it: the director, the writer host of each board and the speech host.
-4. Checks: each unit is `active`; MCP `status` answers with `schema_version` 5; the MCP server lists four tools: `status`,
-   `history`, `mute` and `unmute`; `POST /control/ask` with the control token gives 404; the page and the stream below answer.
+4. Checks: each unit is `active`; `GET /control/status` answers with `schema_version` 6; `POST /mcp` and `POST /control/ask`
+   with the control token give 404; the page and the stream below answer.
    The three agent cards, read with the control token, have the skills of
    `specs/011-newsroom-agents/contracts/persona-cards.md`: `GET /writer/.well-known/agent-card.json` on both writer hosts and
    `GET /speech/.well-known/agent-card.json` on the speech host. On the director board read them from the board itself: these
@@ -1028,7 +1025,7 @@ hosts: a preparation on the director board calls the writer host of the GPU boar
 ### Page
 
 Sign in at `http://director.example:PORT/page/sign-in` with the LAN page token and follow "Newsroom" on the page, or open
-`/page/newsroom`. It shows the state, start time and count of each persona, and its card.
+`/page/newsroom`. It shows the state, start time and count of each persona, the block of its last work, and its card.
 
 ### Stream for an outside program
 
@@ -1039,7 +1036,7 @@ event at once:
 curl -N -H @<header-file> -H 'Content-Type: application/json' -d '{}' http://director.example:PORT/newsroom
 ```
 
-The first event is `RUN_STARTED`. Then come `STATE_SNAPSHOT` events, each with all 15 personas: the present states, one after
+The first event is `RUN_STARTED`. Then come `STATE_SNAPSHOT` events, each with all 16 personas: the present states, one after
 each change, and the last ones again after 10 s without one. The stream stays open until the client leaves, the client
 falls behind, the director stops or the agent fails (then a last event `RUN_ERROR`).
 
@@ -1062,12 +1059,13 @@ falls behind, the director stops or the agent fails (then a last event `RUN_ERRO
 | a stream starts | information: `Newsroom stream started; <n> open.` |
 | a stream ends | information: `Newsroom stream ended (<cause>); <n> open.` The cause is `the client left`, `the client fell behind`, `the director stops` or `the agent failed` |
 | the agent of a stream fails | error: `Newsroom stream failed (<type of the failure>).` |
-| a bearer token on the stream that is not the read-only token | warning: `Credential ReadOnlyToken present but not accepted.` |
-| each request without the control token, also an accepted one of the page or the stream | warning: `Credential ControlToken missing; request refused.`, with another bearer token `present but not accepted`. For the page and the stream this line alone is no refusal |
+| a refused request for the stream | warning: `Credential ReadOnlyToken missing; request refused.`, with another bearer token `present but not accepted` |
+| a refused request for another route that needs the control token | the same with `ControlToken`. An accepted request writes neither line |
 | a state report is lost | warning: `Newsroom status: one report is lost (<type of the failure>).` |
-| each call of an MCP tool | information: `MCP tool <tool> ended: <outcome or error code>` |
 
 ### Rollback to M9
+
+From M11 go back to M10 first (section 17).
 
 1. Stop the director. Put back the M9 build **and** its environment file: that build needs `LabRadio__Question__Lifetime`
    (start value `00:05:00`) and `LabRadio__Question__SweepInterval` (start value `00:00:05`). `LabRadio__ReadOnlyToken` can stay.
@@ -1082,9 +1080,299 @@ record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 
 | Check | Quickstart | Pass |
 |---|---|---|
-| Update | §4 | units active; 4 tools; 404 on `POST /control/ask`; the agent cards with their skills, 3 of 3 |
+| Update | §4 | units active; 404 on `POST /control/ask`; the agent cards with their skills, 3 of 3 |
 | States | §5, step 1 | page and stream show equal states at 5 of 5 moments of a development run |
 | Delay | §5, step 2 | 10 of 10 changes of the `playout` count within 1 s of their as-run record |
 | Programme | §5, step 3 | it reaches its sign-off |
 | No fetched text | §5, step 4 | 0 titles of the run in the recorded stream |
 | Client without network | §5, step 5 | the time until the end line of its stream is recorded; no pass limit |
+
+## 17. M11: non-stop radio
+
+The director plays a timetable of blocks through all the on-air hours. It prepares a block while the one before plays and
+fills what would be silent; the broadcast can be paused. Mute and level of the room speaker belong to a program of its own,
+the audio output agent. The director, the speech host and the display program get a new build, and the agent is new; the
+writer hosts of M10 and the model servers can stay.
+
+A missing or invalid setting ends each program (director and its dry run, speech host, writer host, agent, display, import)
+with exit code 78 and names the key. For a writer host this needs its M11 build, installed as section 12 says.
+
+### Settings
+
+Ranges are in `deploy/labradio.env.example`. Director:
+
+| Key | Change | Start value |
+|---|---|---|
+| `LabRadio__Timetable__<n>__*` | new, required: the blocks of a day (below) | – |
+| `LabRadio__Programme__SlotTime` | removed; a set value stops start-up | – |
+| `LabRadio__Programme__MinimumLength` | at most half of `LabRadio__Programme__PreparationLead` | `00:02:00` |
+| `LabRadio__Playback__Margin` | at most `00:00:10` (until M10 `00:00:30`) | `00:00:05` |
+| `LabRadio__Archive__StockDownloadsPerDay` | 0 to 60 for each UTC day (until M10 0 to 10) | `45` |
+| `LabRadio__Archive__StockHours` | at least 21, else the stock stays below the pass of the dry run | `24` |
+| `LabRadio__Playback__SinkControlTimeout`, `LabRadio__Mcp__HistoryMaxPageSize` | without effect: delete them. The M10 build needs them | – |
+
+Timetable, in local time of `LabRadio__Programme__TimeZone`, entries from 0 with no gap:
+
+- `Start` (`HH:mm`), `News` and `Pairs` (`true` or `false`) are required. The first `Start` is `OnAirStart`; a block lasts
+  until the next `Start`, the last one until `OnAirEnd`, and is at least half of `PreparationLead` long. At most four blocks
+  have news.
+- A block that starts in the first half of the on-air hours has `Shows__<m>`: ids of lasting shows, from 0 with no gap. Name only
+  shows with `has_played` `true` ("Status" below): a block passes over the others.
+- A block that starts in the second half has `Repeats`: the `Start` of a block of the first half, whose episodes it airs again.
+  No two blocks repeat the same one.
+- The limit of 20 scheduled requests a day to a host holds (section 15, "Feeds on one host").
+- `LabRadio__Timetable=` with no entries: nothing is scheduled, and there is no stock. With neither the key nor an entry the
+  director does not start.
+
+The keys of the agent are below, the two new ones of the display program in section 14.
+
+Tokens: `LabRadio__ControlToken`, `LabRadio__LanPage__Token`, `LabRadio__ReadOnlyToken` and `LabRadio__AudioOutput__Token`
+all differ from each other. The director compares the first three, the display program the first and the last. No program
+compares the other pairs: check them by hand.
+
+### Dry run
+
+The dry run shows the next 7 broadcast days with the episodes in stock. It sends no request and changes no file, so the
+director in use can run on. `<new-env-file>` is the absolute path of the new environment file of the director; systemd reads it
+as it does for the unit.
+
+```text
+systemd-run --user --pipe --wait --collect -p EnvironmentFile=<new-env-file> \
+  <install-root>/director-m11/LabRadio.Director.Host --dry-run
+```
+
+| Line | Meaning |
+|---|---|
+| `gate part=stock result=<pass or miss> at_least_hours=21.0` | whether the stored episodes that have not aired last at least 21 hours; `stock not_aired_hours` has the hours, rounded down (`stock_hours` of the status can say 21.0 for a `miss`) |
+| `gate part=requests result=<pass or miss> at_most=20` | whether no host gets more than 20 requests on a UTC day; `highest_requests` has the highest number, `requests` each one |
+| `day date=…` | hours with new and with replayed episodes, and hours that nothing fills |
+| `block id=…` | start (UTC), length and parts of a block, its fill and its time without content |
+| `episode block=…` | an episode of the block above: `new`, `replay` (aired before) or `repeat` (of the block that it repeats) |
+| `note …` | something is missing or unreadable in the state root, or the timetable is empty. `episodes_without_length` is no fault: such an episode counts with the median of its show |
+| `limit …` | what the report does not know |
+
+Go on only when both parts say `pass`; the exit code is 0 with a `miss` too. After 78 each line names a wrong setting.
+
+- `miss` of the stock: the update waits, and the M10 build goes on filling. Give it `LabRadio__Archive__StockDownloadsPerDay=10`,
+  its highest value, and `LabRadio__Archive__StockHours` of at least 21; restart it only while nothing runs (step 5 of "Update from M10").
+- `miss` of the requests: change the timetable or the feed list.
+
+### Pause
+
+Before each deploy, restart, rollback or development run, at any hour. The header file holds
+`Authorization: Bearer <control token>`:
+
+```text
+curl -i -X POST -H @<header-file> http://localhost:PORT/control/pause
+curl -i -X POST -H @<header-file> http://localhost:PORT/control/resume
+```
+
+Repeat the pause until it answers `paused`: the entry on air, each preparation and a download go on to their end, an
+episode too. Then nothing of the broadcast runs on either board. The pause holds over a restart and over days, until the
+resume; feeds are still fetched.
+
+| Route | Status | Body | Meaning |
+|---|---|---|---|
+| pause | 200 | `{"broadcast":"pausing","since":"…","running":[…]}` | still running: `entry`, `preparation`, `download` |
+| pause | 200 | `{"broadcast":"paused","since":"…","running":[]}` | nothing runs |
+| resume | 200 | `{"broadcast":"on_air"}`, with an empty timetable `"none"` | the block of now goes on or is filled |
+| resume | 409 | `{"outcome":"busy"}` | a development run is on; the pause stays |
+| both | 401 / 403 | – | missing or wrong control token / the caller is not on loopback |
+| both | 500 | – | the state root was not written; nothing changed |
+
+### Status
+
+`GET /control/status`, with the same header file and from the board only, replaces the MCP tool `status`:
+
+```text
+curl -i -H @<header-file> http://localhost:PORT/control/status
+```
+
+`schema_version` is 6. New: `broadcast` (`state` `on_air`, `pausing`, `paused` or `none`, and the development run) and `day` (the
+block on air, the next start, the blocks of the day with their states, seconds of fill and of silence). `playout`, `health`,
+`gate_drops`, `archive` and `shows` are as before; `programme` and `mute` are gone. The MCP tool `history` has no
+replacement: the records are in `as-run/as-run.jsonl` under the state root.
+
+### Development run
+
+A development run plays blocks at once, each with news, pairs and episodes of the lasting shows. With a timetable it needs a
+broadcast that is `paused`.
+
+```text
+curl -i -X POST -H @<header-file> "http://localhost:PORT/control/prepare?blocks=1&minutes=10"
+```
+
+`blocks` is 1 to 6 (1 when absent) and `minutes` 5 to 60 for each block (60 when absent), together at most 120 minutes; without
+both the block ends with the on-air hours at the latest. `feed` names the one show whose episodes play (section 15, "Shows").
+The run goes on after a restart of the director.
+
+| Status | Meaning |
+|---|---|
+| 202 | `{"outcome":"started","programme_id":"…","blocks":[…]}` |
+| 400 | `{"error":"invalid_run"}`: another number, or more than 120 minutes; `{"error":"unknown_feed"}`: `feed` is no configured show, is empty or comes twice |
+| 401 / 403 | missing or wrong control token / the caller is not on loopback |
+| 409 | `{"outcome":"busy"}`: the broadcast is not paused, or a development run is on; `{"outcome":"off_air"}`: outside the on-air hours, the run would end after them, or fewer than 5 minutes are left |
+| 500 | the run did not start; the director log has one error line |
+
+### Audio output agent
+
+An MCP server beside the radio, on the director board, with four tools: `mute`, `unmute`, `set_level` and `state`. The radio does
+not need it. The touch display calls it, and any MCP client with its token can.
+
+```text
+dotnet publish src/LabRadio.AudioOutput.Host -r linux-arm64 -c Release --self-contained -p:PublishSingleFile=false -o <publish-root>/audio-output
+```
+
+1. Publish it and copy `<publish-root>/audio-output` to `<install-root>/audio-output` (`rsync --delete`). A copy that does not
+   keep file modes needs `chmod +x` on `<install-root>/audio-output/LabRadio.AudioOutput.Host`. Make
+   `<audio-output-state-folder>`, a folder outside `<install-root>/audio-output`, because `--delete` would remove the state
+   file: `audio-output.json` keeps the mute and the level.
+2. Make its environment file, `<audio-output-env-file>`, with the keys below and no other. Only the session user may read it
+   (`chmod 600`).
+3. Copy `deploy/systemd/labradio-audio-output.service` to the user unit folder (section 4) and set `<install-root>` and
+   `<audio-output-env-file>`. A state folder on a separate volume needs the drop-in of section 4, step 4. Then `systemctl --user daemon-reload` and
+   `systemctl --user enable --now labradio-audio-output`. Never start it while an M10 director runs: only one program may set the mute.
+
+| Key | Value |
+|---|---|
+| `LabRadio__AudioOutput__Token` | a random value of its own, at least 32 characters |
+| `LabRadio__AudioOutput__Port` | a port of its own |
+| `LabRadio__AudioOutput__BindAddresses__<n>` | optional; as the bind list of section 10. Unset: loopback only, which is enough for the display |
+| `LabRadio__AudioOutput__Sink` | the value of `LabRadio__Playback__Sink`; it must be the default audio sink (section 10) |
+| `LabRadio__AudioOutput__TimeZone` | the value of `LabRadio__Programme__TimeZone` |
+| `LabRadio__AudioOutput__UnmuteTime` | local `HH:mm`: the set time of each day, at which a mute ends. A time before `OnAirStart`, for example `06:00`, keeps a forgotten mute out of the next broadcast day |
+| `LabRadio__AudioOutput__CallTimeout` | start value `00:00:05`; below `LabRadio__Display__RequestTimeout` (section 14) |
+| `LabRadio__AudioOutput__StateFolder` | `<audio-output-state-folder>`, an absolute path |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | section 1 |
+
+Checks: `systemctl --user is-active labradio-audio-output` prints `active`; `ss -ltn` lists its port on loopback only; `state`
+answers with `"connected":true`, and 401 without the header. The header file holds `Authorization: Bearer <audio output token>`:
+
+```text
+curl -i -H @<audio-output-header-file> -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"state","arguments":{}}}' http://localhost:PORT/mcp
+```
+
+`mute` and `unmute` are called in the same way; `set_level` takes `"arguments":{"level":40}`, 0 to 100 per cent.
+
+- A mute ends at `unmute` or at the set time, whichever comes first. A block, a restart and an unplugged speaker do not end it; a
+  set time that passed meanwhile is made up.
+- After a restart of the agent or a replug the sink gets the mute and the level of `audio-output.json` again. A change by another
+  program, such as `wpctl`, holds only until then.
+
+### Stories
+
+Recorded stories are fill. The import runs on the workstation, after the terms of the audio host were read.
+
+1. Write the story list, a JSON list of objects with `id`, `title`, `title_en`, `audio_url` (https), `source`, `credit` and `licence`
+   (`specs/012-non-stop-radio/contracts/records.md`). It stays untracked.
+
+   `audio_url` is the final address of the recording, after all redirects. The import does not follow a redirect to another host, which
+   has a robots.txt of its own: it leaves the story out (`redirect_refused`), and each refusal lengthens the wait for the host. If the
+   final address changes before a recording is stored, change it in the list. Later leave it: a new address is a new download.
+2. Set `LabRadio__Import__StoryList`, `LabRadio__Import__MaxStoryBytes` (start value `33554432`) and the keys of section 8, but not
+   `ClipHost` and `MaxClipBytes`, then run:
+
+   ```text
+   dotnet run --project src/LabRadio.Pairs.Import -c Release -- stories
+   ```
+
+   It names each story that is left out, with the reason. Exit codes and stops are those of section 8. A stored recording is not
+   requested again.
+3. Copy the audio files first: `<import-state-root>/stories/audio/` to `<state-root>/stories/audio/` on the director board. Then
+   copy `<import-state-root>/stories/stories.jsonl` to `<state-root>/stories/stories.jsonl.tmp` and rename it to
+   `stories.jsonl`. The clean-up leaves stories alone, so the director can run.
+4. Restart the director in a pause: at its start it makes the announcement of each new story. Before that a story can air without one.
+
+### Update from M10
+
+At any hour. Steps 1 to 3 change nothing that is in use.
+
+1. Publish the director and the speech host (section 3), the display program (section 14) and the agent (above).
+2. Copy `<publish-root>/director` to `<install-root>/director-m11`, beside the build in use (file modes: section 4 step 3). Copy the
+   director's environment file to `<new-env-file>` (`chmod 600`) and change it as "Settings" says.
+3. Dry run (above): both parts `pass`.
+4. Note the level of the sink (`wpctl get-volume @DEFAULT_AUDIO_SINK@`) for a rollback: the agent can change it, the M10 director cannot.
+   Unmute the speaker, with the display or the MCP tool `unmute` of the M10 director. A sink that the M10 director has muted stays muted after the
+   update; the agent then shows it as muted, and the mute ends at `unmute` or at the set time.
+5. The M10 build has no pause: wait until no preparation, programme, development run or stock download runs. Then stop the
+   display program, the director and the speech host, in this order. Keep a copy of the three builds, their environment
+   files, their unit files and the director's state root outside the repository. The M11 build removes `playout/mute.json`, the
+   files of programmes that ended more than 7 days ago and speech files that were not used for 30 days, so the rollback
+   needs the state root.
+6. Copy the new speech host to `<install-root>/speech` (`rsync --delete`) and start it; its environment file stays.
+7. Copy `<install-root>/director-m11` to `<install-root>/director` (`rsync --delete`), put `<new-env-file>` in the place of the
+   environment file, replace the unit file of the director (section 4 step 4; new is `KillMode=mixed`, so that content that a stop
+   cuts is recorded as `shutdown`, not as `player_failed`), run `systemctl --user daemon-reload` and start the director. The block of this time is prepared late or filled.
+8. Install the agent (above).
+9. Add `LabRadio__Display__AudioOutputUrl` and `LabRadio__Display__AudioOutputToken` to the display's environment file, copy its
+   build and start it. The display program and the director change together: the state that one asks of the other has changed.
+10. Checks: the four units are `active` (without a connected screen that of the display starts again and again with exit code 69); `GET /control/status` answers 200 with `schema_version` 6 and the blocks of the day;
+    `POST /mcp` on the director's port gives 404 with the control token; `state` of the agent says `"connected":true`; the display
+    shows the entry or the next start, and its button mutes and unmutes.
+11. Delete `<install-root>/director-m11`. Write the change to the change log of the board.
+
+A later update between M11 builds: pause, stop, copy, start, check, resume.
+
+### Log
+
+No line holds a token or a text of an entry. Director (`journalctl --user-unit labradio-director`), new in M11:
+
+| Line | Meaning |
+|---|---|
+| `Broadcast pause: <pausing or paused>, running: <work>.`, `Broadcast resume: <outcome>.` | an answered call |
+| `Development run <id> started: <n> blocks of <n> minutes.`, `Development run refused: <outcome>.` | an answered call |
+| `The broadcast is paused; the preparation of <id> waits for the resume.`, `Two preparations run; that of <id> waits until one has ended.` | no fault |
+| `The pause file is not readable (<failure>); the broadcast is paused until a resume.` | resume it |
+| `The file of the development run is not readable (<failure>); no run goes on.` | start the run again |
+| `Another preparation still downloads an episode after <limit>; this one sends no request.` | the block takes stored episodes |
+| `A fixed phrase was not made (<failure>); one is tried every <wait> until it works.` | look at the speech host; entries air without that phrase |
+| `Episode file <sha256> is missing or damaged; it is no fill.` | see `Episode file damaged` in section 15 |
+| `stories.jsonl: <n> story line(s) left out.` | a field or an audio file is missing: copy the audio files, then the list |
+| `Silence not recorded (<failure>).` | the as-run log lacks this silence |
+| `Old files of <id> removed.`, `<n> unused speech file(s) removed.` | the clean-up at the start and at the end of the on-air hours |
+| `<file> not readable (<failure>): no speech file is removed.` | the clean-up needs this file to know what to keep: repair it |
+
+Audio output agent (`journalctl --user-unit labradio-audio-output`):
+
+| Line | Meaning |
+|---|---|
+| `The speaker is connected.`, `The speaker is not connected.` | the sink came or went, or another one is the default (section 10) |
+| `Speaker change <change>: done.` | a tool, `unmute_time` (the set time) or `restore` (after a restart or a replug) |
+| `Speaker change <change>: <device_not_connected or command_failed>.` | nothing changed for the first; ask `state` after the second |
+| `The state file of the speaker cannot be used (<failure>); the speaker stays as it is.` | a mute that is on then counts from this start |
+| `The state file of the speaker could not be written (<failure>); a restart does not know the last change until a later look writes it.` | the agent tries again at each look; when the line comes again, check the state folder |
+| `Credential AudioOutputToken missing; request refused.`, or `present but not accepted` | a caller without the token of the agent |
+
+### Rollback to M10
+
+1. Pause the broadcast until `paused`. Unmute the speaker and set the level that it had before the update: the M10 director knows neither the
+   mute nor the level of the agent.
+2. `systemctl --user disable --now labradio-audio-output`. Stop the display program, the director and the speech host.
+3. Move the present state root of the director to a folder of its own and keep it: only it has the as-run records, the episodes, the
+   stories and the stops of hosts since the update. Then put back the builds of the director and the display program, the environment
+   file of the director and its state root, from the copies. The M10 director does not start with the M11 file: it needs `SlotTime`, the two deleted keys and at most
+   10 `StockDownloadsPerDay`. The M11 speech host, the unit file of the director and the display's environment file can stay.
+4. Start the speech host, the director and the display program. The old state root knows no request and no airing since the update:
+   an episode can be requested or aired again, and the requests of the day are counted from the copy. A host that has stopped since
+   the update (a 403 or 451), or that has a `backoff_until` in the future, must not be asked now: before the start copy its
+   `source/hosts/<host>.json` from the folder of step 3.
+5. Write the change to the change log of the board.
+
+The rollbacks of the older sections start from the build of their own section: go back to M10 first.
+
+### M11 board checks
+
+The M11 quickstart (`specs/012-non-stop-radio/quickstart.md`) §3 to §9 gives the steps. Record each result in the M11 exit
+record under `docs/experiments/` (redacted, AGENTS.md 5.8).
+
+| Check | Quickstart | Pass |
+|---|---|---|
+| Dry run and update | §3 | both parts `pass`, 2 of 2; the state root unchanged by the dry run; the unit active with the blocks of the day |
+| Pause, development run, resume | §4 | only the run is heard; `on_air` after the resume, with no setting changed |
+| Six short blocks with a restart | §5 | 6 of 6 blocks, 0 failed entries but the cut one, one sign-off |
+| Start with the logs of a year | §5, step 4 | first `status` within 60 s, 3 of 3 |
+| Audio output agent and display | §6 | 11 of 11 |
+| Routes and credentials | §7 | the refusals of the contracts; 404 on `/mcp` and both mute routes; 0 lines with a token |
+| Page, display and newsroom | §8 | the block of the as-run log at 5 of 5 moments |
+| Stories | §9 | announcement and whole recording; 0 requests of the board to the audio host |

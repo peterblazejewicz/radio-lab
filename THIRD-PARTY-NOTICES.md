@@ -6,37 +6,37 @@ The licence of each path is in `REUSE.toml`. This file lists third-party code, a
 
 | Package | Version | Licence | Used by |
 |---|---|---|---|
-| `Microsoft.Agents.AI`, `Microsoft.Agents.AI.Workflows` | 1.29.0 | MIT | all agents |
-| `Microsoft.Agents.AI.A2A`, `Microsoft.Agents.AI.Hosting.A2A`, `Microsoft.Agents.AI.Hosting.A2A.AspNetCore` | 1.29.0-rc1; 1.29.0-preview.261207.1 (as in lab-radio.md §7.1) | MIT | all agents |
+| `Microsoft.Agents.AI`, `Microsoft.Agents.AI.Workflows` | 1.29.0 | MIT | director, writer and speech hosts; audio output agent (`Microsoft.Agents.AI` only) |
+| `Microsoft.Agents.AI.A2A`, `Microsoft.Agents.AI.Hosting.A2A`, `Microsoft.Agents.AI.Hosting.A2A.AspNetCore` | 1.29.0-rc1; 1.29.0-preview.261207.1 (as in lab-radio.md §7.1) | MIT | director host (`Microsoft.Agents.AI.A2A`); writer and speech hosts (the `Hosting` packages) |
 | `Microsoft.Agents.AI.Hosting.AGUI.AspNetCore` | 1.29.0-preview.261207.1 | MIT | director host (AG-UI route) |
 | `AGUI.Server`, `AGUI.Abstractions` | 1.0.1 (transitive, through `Microsoft.Agents.AI.Hosting.AGUI.AspNetCore`) | MIT | director host |
 | `Microsoft.Agents.AI.Hosting` | 1.29.0-preview.261207.1 (transitive, through the `Microsoft.Agents.AI.Hosting.*` packages) | MIT | director, writer and speech hosts |
 | `Microsoft.Agents.AI.Hosting.AspNetCore` | 1.29.0-preview.261207.1 (transitive, through `Microsoft.Agents.AI.Hosting.A2A.AspNetCore`) | MIT | writer and speech hosts |
-| `Microsoft.Extensions.*` (configuration, dependency injection, diagnostics, file providers, hosting, logging, options), `System.Diagnostics.EventLog` | 11.0.0 (transitive, through `Microsoft.Agents.AI.Hosting`) | MIT | director, writer and speech hosts |
-| `Microsoft.Extensions.Primitives` | 11.0.0 (transitive, through `Microsoft.Extensions.Caching.Abstractions` and the configuration, file provider, logging and options packages) | MIT | director, writer and speech hosts |
+| `Microsoft.Extensions.*` (configuration, dependency injection, diagnostics, file providers, hosting, logging, options), `System.Diagnostics.EventLog` | 11.0.0 (transitive, through `Microsoft.Agents.AI.Hosting`) | MIT | director, writer and speech hosts; audio output agent (the abstractions of dependency injection and logging) |
+| `Microsoft.Extensions.Primitives` | 11.0.0 (transitive, through `Microsoft.Extensions.Caching.Abstractions` and the configuration, file provider, logging and options packages) | MIT | director, writer and speech hosts, audio output agent |
 | `Microsoft.Extensions.AI.OpenAI` | 11.0.1 (the version MAF pins) | MIT | writer host (`IChatClient` of the model server) |
 | `Microsoft.Extensions.AI` | 11.0.1 (transitive, through `Microsoft.Agents.AI`) | MIT | all agents |
-| `Microsoft.Extensions.AI.Abstractions` | 11.0.1 (transitive, through `Microsoft.Agents.AI.Abstractions`) | MIT | director, writer and speech hosts |
-| `Microsoft.Extensions.AI.Evaluation`, `Microsoft.Extensions.Compliance.Abstractions`, `Microsoft.Extensions.VectorData.Abstractions` | 11.0.1 (transitive, through `Microsoft.Agents.AI`) | MIT | director, writer and speech hosts |
-| `Microsoft.Extensions.FileSystemGlobbing`, `System.Diagnostics.DiagnosticSource` | 11.0.0 (transitive, through `Microsoft.Agents.AI`) | MIT | director, writer and speech hosts |
-| `Microsoft.Extensions.Caching.Abstractions`, `System.Numerics.Tensors` | 11.0.0 (transitive, through `Microsoft.Extensions.AI`) | MIT | director, writer and speech hosts |
-| `Microsoft.ML.Tokenizers` | 2.0.0 (transitive, through `Microsoft.Agents.AI`) | MIT; the tokenizers and data that it includes keep the licences in the package's `THIRD-PARTY-NOTICES.TXT` | director, writer and speech hosts |
-| `Google.Protobuf` | 3.30.2 (transitive, through `Microsoft.ML.Tokenizers`) | BSD-3-Clause | director, writer and speech hosts |
+| `Microsoft.Extensions.AI.Abstractions` | 11.0.1 (transitive, through `Microsoft.Agents.AI.Abstractions`); 10.11.0 in the display program (transitive, through `ModelContextProtocol.Core`) | MIT | director, writer and speech hosts, audio output agent, display program |
+| `Microsoft.Extensions.AI.Evaluation`, `Microsoft.Extensions.Compliance.Abstractions`, `Microsoft.Extensions.VectorData.Abstractions` | 11.0.1 (transitive, through `Microsoft.Agents.AI`) | MIT | director, writer and speech hosts, audio output agent |
+| `Microsoft.Extensions.FileSystemGlobbing`, `System.Diagnostics.DiagnosticSource` | 11.0.0 (transitive, through `Microsoft.Agents.AI`) | MIT | director, writer and speech hosts, audio output agent |
+| `Microsoft.Extensions.Caching.Abstractions`, `System.Numerics.Tensors` | 11.0.0 (transitive, through `Microsoft.Extensions.AI`) | MIT | director, writer and speech hosts, audio output agent |
+| `Microsoft.ML.Tokenizers` | 2.0.0 (transitive, through `Microsoft.Agents.AI`) | MIT; the tokenizers and data that it includes keep the licences in the package's `THIRD-PARTY-NOTICES.TXT` | director, writer and speech hosts, audio output agent |
+| `Google.Protobuf` | 3.30.2 (transitive, through `Microsoft.ML.Tokenizers`) | BSD-3-Clause | director, writer and speech hosts, audio output agent |
 | `OpenAI` | 2.15.0 (transitive, through `Microsoft.Extensions.AI.OpenAI`) | MIT | writer host (model client, in its publish folder) |
 | `System.ClientModel` | 1.16.0 (transitive, through `OpenAI`) | MIT | writer host (in its publish folder) |
 | `System.Memory.Data` | 10.0.10 (transitive, through `System.ClientModel`) | MIT | writer host (in its publish folder) |
-| `A2A`, `A2A.AspNetCore` | 1.0.0-preview4 | Apache-2.0 | all agents |
-| `ModelContextProtocol`, `ModelContextProtocol.Core`, `ModelContextProtocol.AspNetCore` | 2.4.0 (the version MAF pins) | Apache-2.0 | director host (MCP server) |
+| `A2A`, `A2A.AspNetCore` | 1.0.0-preview4 | Apache-2.0 | director host (`A2A` only), writer and speech hosts |
+| `ModelContextProtocol`, `ModelContextProtocol.Core`, `ModelContextProtocol.AspNetCore` | 2.4.0 (the version MAF pins) | Apache-2.0 | audio output agent (MCP server); display program (MCP client, `ModelContextProtocol.Core` only) |
 | `org.k2fsa.sherpa.onnx`, `org.k2fsa.sherpa.onnx.runtime.*` | 2.0.4 | Apache-2.0 | speech host |
 | ONNX Runtime native library (`libonnxruntime`, inside the `org.k2fsa.sherpa.onnx.runtime.*` packages) | as bundled by sherpa-onnx 2.0.4 | MIT | speech host (published with it) |
 | **`com.github.csukuangfj.piper.phonemize`, `com.github.csukuangfj.piper.phonemize.runtime.*`** | 1.6.1 | **GPL-3.0-or-later** | **speech host only** |
 | `Microsoft.Agents.AI.Abstractions` | 1.29.0 | MIT | all agents |
 | `OpenTelemetry`, `.Extensions.Hosting`, `.Exporter.OpenTelemetryProtocol` | 1.21.0 | Apache-2.0 | all hosts (shared service defaults) |
-| `OpenTelemetry.Api.ProviderBuilderExtensions` | 1.21.0 (transitive, through `OpenTelemetry`) | Apache-2.0 | director, writer and speech hosts |
-| `OpenTelemetry.Api` | 1.21.0 (transitive, through `OpenTelemetry.Api.ProviderBuilderExtensions` and `Microsoft.Agents.AI.Workflows`) | Apache-2.0 | director, writer and speech hosts |
+| `OpenTelemetry.Api.ProviderBuilderExtensions` | 1.21.0 (transitive, through `OpenTelemetry`) | Apache-2.0 | director, writer and speech hosts, audio output agent |
+| `OpenTelemetry.Api` | 1.21.0 (transitive, through `OpenTelemetry.Api.ProviderBuilderExtensions` and `Microsoft.Agents.AI.Workflows`) | Apache-2.0 | director, writer and speech hosts, audio output agent |
 | `System.Text.Json` | 11.0.1 (transitive pin, the version MAF needs) | MIT | all projects |
-| `System.IO.Pipelines`, `System.Text.Encodings.Web` | 11.0.1 (transitive, through `System.Text.Json`) | MIT | director, writer and speech hosts, display program; pairs import (workstation, not shipped) |
-| `Microsoft.NETCore.App.Runtime.linux-arm64`, `Microsoft.AspNetCore.App.Runtime.linux-arm64`, `Microsoft.NETCore.App.Host.linux-arm64` | 10.0.16 (the .NET runtime and program starter that a self-contained publish adds) | MIT; the parts that the runtime includes keep the licences in the packages' `THIRD-PARTY-NOTICES.TXT` | director, writer and speech hosts, display program (in their publish folders) |
+| `System.IO.Pipelines`, `System.Text.Encodings.Web` | 11.0.1 (transitive, through `System.Text.Json`) | MIT | director, writer and speech hosts, audio output agent, display program; pairs import (workstation, not shipped) |
+| `Microsoft.NETCore.App.Runtime.linux-arm64`, `Microsoft.AspNetCore.App.Runtime.linux-arm64`, `Microsoft.NETCore.App.Host.linux-arm64` | 10.0.16 (the .NET runtime and program starter that a self-contained publish adds) | MIT; the parts that the runtime includes keep the licences in the packages' `THIRD-PARTY-NOTICES.TXT` | director, writer and speech hosts, audio output agent, display program (in their publish folders) |
 | `Roslynator.Analyzers` | 5.0.1 | Apache-2.0 | build (analyser, not shipped) |
 | `xunit.v3.mtp-v2` | 4.0.4 | Apache-2.0 | test projects |
 | `Microsoft.AspNetCore.Mvc.Testing` | 10.0.16 | MIT | test projects |
@@ -78,6 +78,7 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | Source | Licence or terms | Credit line |
 |---|---|---|
 | Tatoeba sentences and audio | CC BY 2.0 FR or CC0 (sentences); CC BY 4.0 or CC BY-NC 4.0 per recording (audio) | "Tatoeba", the contributor, the audio licence, the sentence-text licence and the public sentence URL; the audio is marked as loudness-normalised |
+| LibriVox recordings of Japanese stories (`https://librivox.org`; the Internet Archive hosts the audio) | public domain recordings of texts whose author died in 1943 (terms read 2026-12-31; `docs/research/lab-radio-research.md` §8.4); imported once on the workstation, never committed | title, collection credit and link; played on the room speaker only; the audio is loudness-normalised |
 | The Mainichi, English feed (`https://mainichi.jp/rss/etc/english_latest.rss`) | personal or non-commercial use; no AI clause that applies (read by hand 2026-12-13; `docs/research/lab-radio-research.md` §8.1 and §13) | source name and link; items are restated, never reproduced |
 | The Mainichi, Japanese feed (`https://mainichi.jp/rss/etc/mainichi-flash.rss`) | personal or non-commercial use; no change that alters the sense of the article; the terms of the digital service allow private use (read by hand 2026-12-28; `docs/research/lab-radio-research.md` §8.1) | "From Japanese headlines of The Mainichi, translated by a language model." and link; only titles are read, and they are translated, never reproduced |
 | nippon.com English feed (`https://www.nippon.com/list/feed/rss_en`) | reproduction needs approval except as the law allows; restatement is not reproduction; no AI clause | source name and link; items are restated, never reproduced |
@@ -96,7 +97,7 @@ The GPL-3.0-or-later package makes the built speech host a GPL-3.0-or-later comb
 | Tool | Licence | Use |
 |---|---|---|
 | llama.cpp (`llama-server`) | MIT | serves the writer model on the GPU board; a public build with the Hexagon backend, fetched at deploy time, serves the first translation model on the director board (its release and hash are recorded outside the repository); separate processes, not linked |
-| FFmpeg | LGPL-2.1+ or GPL (by build) | Tatoeba loudness normalisation and the podcast loudness measure, both on the workstation; a separate process; nothing ships |
+| FFmpeg | LGPL-2.1+ or GPL (by build) | loudness normalisation of the Tatoeba clips and the stories and the podcast loudness measure, all on the workstation; a separate process; nothing ships |
 | PipeWire `pw-play` | MIT | playback child process on the director board; not shipped |
 | libsndfile (`libsndfile.so.1`) | LGPL-2.1+ | decodes the podcast episode to count its frames (its length); loaded at run time from the system by the director through P/Invoke; not linked at build time, not shipped |
 | Mesa (`libEGL.so.1`, `libgbm.so.1`) | MIT; some components have their own licences (`docs/license.rst` upstream) | draws for the display program; loaded at run time from the system; not shipped |

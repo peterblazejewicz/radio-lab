@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using LabRadio.Contracts;
 using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
 /// <summary>
-/// The playout settings of M1; the M0 lead-in, margin and sink stay in
-/// <see cref="DirectorSettings"/>. Failures name the key, never the value.
+/// The playout settings but for the lead-in, the margin and the sink, which are in <see cref="DirectorSettings"/>. Failures name the key,
+/// never the value.
 /// </summary>
 internal sealed class PlayoutSettings
 {
@@ -44,11 +45,22 @@ internal sealed class PlayoutSettings
     /// <summary>Gets the gain of speech entries (−40 to 0 dB; a positive value stops start-up).</summary>
     public double SpeechGainDb { get; private set; }
 
-    /// <summary>Gets the gain of the Japanese Tatoeba clips (−40 to 0 dB; a positive value stops start-up).</summary>
+    /// <summary>Gets the gain of the Japanese Tatoeba clips and of the stories, which have the same loudness (−40 to 0 dB; a positive value stops start-up).</summary>
     public double TatoebaGainDb { get; private set; }
 
     /// <summary>Gets the gain of podcast episodes (−40 to 0 dB; a positive value stops start-up).</summary>
     public double PodcastGainDb { get; private set; }
+
+    /// <summary>The gain of an entry in dB.</summary>
+    /// <param name="kind">The kind of the entry.</param>
+    /// <param name="showGainDb">The gain of its show, which an episode has on top; 0 for an entry of no show.</param>
+    /// <returns>The gain.</returns>
+    public double GainOf(EntryKind kind, double showGainDb) => kind switch
+    {
+        EntryKind.PairJapanese or EntryKind.Story => this.TatoebaGainDb,
+        EntryKind.Episode => this.PodcastGainDb + showGainDb,
+        _ => this.SpeechGainDb,
+    };
 
     /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>
     /// <param name="configuration">The configuration.</param>

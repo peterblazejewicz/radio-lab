@@ -56,6 +56,35 @@ public sealed class NewsExecutorTests
         BulletinInvariant.Holds(result.Entries, s_gap);
     }
 
+    /// <summary>
+    /// A block without news gives its one result at once: no budget starts, no host is asked, not even for its health, and no persona
+    /// works. That holds also when speech is not ready.
+    /// </summary>
+    /// <param name="speechReady">Whether the speech host was ready.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_BlockWithoutNews_IsNotPlannedAtOnceAsync(bool speechReady)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(values => values[ProgrammeSettings.NewsBudgetKey] = "00:09:31");
+        PrepareProgramme window = ProgrammeRig.Window(speechReady);
+        window = window with { Block = window.Block with { News = false } };
+        SelectedItems items = new([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(items, new FakeWorkflowContext(window), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((SegmentKind.News, SegmentStatus.Omitted, SegmentReason.NotPlanned), (result.Kind, result.Status, result.Reason));
+        Assert.Empty(result.Entries);
+        Assert.Empty(rig.Model.HealthRequests);
+        Assert.Empty(rig.Model.Requests);
+        Assert.Empty(rig.Speech.Calls);
+        Assert.False(rig.Time.HasTimer(new TimeSpan(0, 9, 31)));
+        rig.Host.Newsroom.AssertOthersWaited();
+    }
+
     /// <summary>A gate drop is not retried and appends its gate result; a reasoning reply drops the item with no gate result.</summary>
     [Fact]
     public async Task HandleAsync_GateDropAndReasoningReply_DropBothWithOneGateRowAsync()
@@ -75,7 +104,7 @@ public sealed class NewsExecutorTests
         Assert.Equal(SegmentStatus.Ready, result.Status);
         Assert.Equal(["https://feed.example/c"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
         Assert.Equal(3, rig.Model.Requests.Count);
-        IReadOnlyList<GateResult> rows = rig.Services.GetRequiredService<GateResultLog>().ReadLatest();
+        IReadOnlyList<GateResult> rows = rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows;
         Assert.Equal(2, rows.Count);
         GateResult drop = Assert.Single(rows, r => r.ItemId == "https://feed.example/a");
         Assert.Equal(new GateResult("https://feed.example/a", GateVerdict.Drop, GateRule.Number, "9", 0, "2026-12-15", "mainichi-en", ProgrammeRig.Now), drop);
@@ -177,7 +206,7 @@ public sealed class NewsExecutorTests
         // Assert
         Assert.Equal(SegmentStatus.Omitted, result.Status);
         Assert.Equal(SegmentReason.AllItemsDropped, result.Reason);
-        GateResult row = Assert.Single(rig.Services.GetRequiredService<GateResultLog>().ReadLatest());
+        GateResult row = Assert.Single(rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows);
         Assert.Equal(rule, row.Rule);
     }
 
@@ -227,7 +256,7 @@ public sealed class NewsExecutorTests
         Assert.Equal(["https://feed.example/b"], result.Entries.Where(e => e.Kind == EntryKind.NewsItem).SelectMany(e => e.RefIds));
         Assert.Equal(4, rig.Speech.Calls.Count);
         Assert.Equal(3, rig.Speech.AudioRequests);
-        IReadOnlyList<GateResult> rows = rig.Services.GetRequiredService<GateResultLog>().ReadLatest();
+        IReadOnlyList<GateResult> rows = rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows;
         Assert.Contains(rows, r => r.ItemId == "https://feed.example/a" && r.Verdict == GateVerdict.Pass);
     }
 
@@ -334,7 +363,8 @@ public sealed class NewsExecutorTests
 
     /// <summary>
     /// An executor failure goes through the loader of the last good bulletin too: with a fresh stored bulletin the news executor ends
-    /// omitted, reason <c>executor_failed</c>, and the loader gives the fallback with that reason and the stored entries.
+    /// omitted, reason <c>executor_failed</c>, and the loader gives the fallback with that reason and the stored entries. The workflow state
+    /// fails for the news executor only, because the loader reads its block from it.
     /// </summary>
     [Fact]
     public async Task HandleAsync_ExceptionWithFreshStoredBulletin_EndsFallbackExecutorFailedAsync()
@@ -346,6 +376,7 @@ public sealed class NewsExecutorTests
 
         // Act
         SegmentResult news = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(new SelectedItems([ProgrammeRig.Item("a", "Hall opens")], DirectorTestHost.MainichiFeedId), context, TestContext.Current.CancellationToken);
+        context.ReadFailure = null;
         SegmentResult result = await rig.Create<LastGoodBulletinExecutor>(LoaderId).HandleAsync(news, context, TestContext.Current.CancellationToken);
 
         // Assert
@@ -648,7 +679,7 @@ public sealed class NewsExecutorTests
         Assert.Equal(2, rig.Model.Requests.Count);
         Assert.Equal(
             [("https://news.example/a", GateVerdict.Drop, GateRule.Name, "Nippon", "nippon-en"), ("https://news.example/b", GateVerdict.Drop, GateRule.Name, "Nippon", "nippon-en")],
-            rig.Services.GetRequiredService<GateResultLog>().ReadLatest().Select(r => (r.ItemId, r.Verdict, r.Rule, r.Token, r.FeedId)));
+            rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows.Select(r => (r.ItemId, r.Verdict, r.Rule, r.Token, r.FeedId)));
     }
 
     /// <summary>A brief of a nippon.com item that names the feed's host is dropped by the names rule of that feed's gate.</summary>
@@ -670,7 +701,7 @@ public sealed class NewsExecutorTests
         Assert.Equal((SegmentStatus.Omitted, SegmentReason.AllItemsDropped), (result.Status, result.Reason));
         Assert.Equal(
             [("https://news.example/a", GateVerdict.Drop, GateRule.Name, "news", "nippon-en")],
-            rig.Services.GetRequiredService<GateResultLog>().ReadLatest().Select(r => (r.ItemId, r.Verdict, r.Rule, r.Token, r.FeedId)));
+            rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows.Select(r => (r.ItemId, r.Verdict, r.Rule, r.Token, r.FeedId)));
     }
 
     /// <summary>
@@ -724,9 +755,32 @@ public sealed class NewsExecutorTests
                 new GateResult("https://feed.example/ja1", GateVerdict.Pass, null, null, 0, "2026-12-15", "mainichi-ja", ProgrammeRig.Now),
                 new GateResult("https://feed.example/ja2", GateVerdict.Pass, null, null, 0, "2026-12-15", "mainichi-ja", ProgrammeRig.Now),
             ],
-            rig.Services.GetRequiredService<GateResultLog>().ReadLatest().Skip(1));
+            rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows.Skip(1));
         Assert.NotNull(await rig.Services.GetRequiredService<PhraseIndex>().LookupAsync(PhraseText, TestContext.Current.CancellationToken));
         BulletinInvariant.Holds(result.Entries, s_gap);
+    }
+
+    /// <summary>
+    /// The phrase index cannot be written, because a folder lies at its path: each line that was spoken airs all the same, the two of the
+    /// bulletin and the phrase before the item from Japanese, with one log line for each.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_PhraseIndexNotWritable_AirsEverySpokenLineAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(translator: true);
+        rig.Model.Script(WriterStep.Reply("The hall opens."), WriterStep.Reply("A library reopens."));
+        rig.Translator.Script(WriterStep.Reply("The library reopens."));
+        Directory.CreateDirectory(new StateRootPaths(rig.Host.StateRoot).PhraseIndex);
+
+        // Act
+        SegmentResult result = await rig.Create<NewsExecutor>(NewsExecutorId).HandleAsync(Mixed(1, "図書館が再開"), new FakeWorkflowContext(ProgrammeRig.Window()), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((SegmentStatus.Ready, null), (result.Status, result.Reason));
+        Assert.Equal([DateLineText, AttributionText, "The hall opens.", PhraseText, "The library reopens."], result.Entries.Select(e => e.DisplayText));
+        Assert.Equal(result.Entries.Select(e => rig.Speech.Seed(e.DisplayText)), result.Entries.Select(e => e.AudioKey));
+        Assert.Equal(3, rig.Host.Logs.Messages.Count(m => m.StartsWith("Phrase index not updated (", StringComparison.Ordinal)));
     }
 
     /// <summary>With no English item left, no headline is translated and the present fallback airs.</summary>
@@ -889,7 +943,7 @@ public sealed class NewsExecutorTests
         Assert.Equal(SegmentStatus.Ready, result.Status);
         Assert.Equal([DateLineText, AttributionText, "The hall opens."], result.Entries.Select(e => e.DisplayText));
         Assert.Contains($"Item https://feed.example/ja1 dropped: writer error {failure}.", rig.Host.Logs.Messages);
-        Assert.Equal("https://feed.example/en1", Assert.Single(rig.Services.GetRequiredService<GateResultLog>().ReadLatest()).ItemId);
+        Assert.Equal("https://feed.example/en1", Assert.Single(rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows).ItemId);
     }
 
     /// <summary>A headline whose translations fail the gate, or whose first one is empty, is dropped with one gate row; the next one is tried.</summary>
@@ -913,7 +967,7 @@ public sealed class NewsExecutorTests
         Assert.Equal([DateLineText, AttributionText, "The hall opens.", PhraseText, "The park closes."], result.Entries.Select(e => e.DisplayText));
         Assert.Equal(
             new GateResult("https://feed.example/ja1", GateVerdict.Drop, rule, token, 0, "2026-12-15", "mainichi-ja", ProgrammeRig.Now),
-            Assert.Single(rig.Services.GetRequiredService<GateResultLog>().ReadLatest(), r => r.ItemId == "https://feed.example/ja1"));
+            Assert.Single(rig.Services.GetRequiredService<GateResultIndex>().Recent().Rows, r => r.ItemId == "https://feed.example/ja1"));
     }
 
     /// <summary>The news budget that ends in a translation leaves the English bulletin, with no phrase.</summary>

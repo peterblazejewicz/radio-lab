@@ -306,6 +306,7 @@ public sealed class NewsReportTests
         // Assert
         NewsroomChanges changes = rig.Host.Newsroom;
         Assert.Equal(writing, changes.Way(PersonaId.NewsWriting));
+        changes.AssertBlock("2026-12-15");
         changes.AssertOthersWaited(PersonaId.NewsWriting);
     }
 
@@ -430,16 +431,16 @@ public sealed class NewsReportTests
     }
 
     /// <summary>
-    /// The index of the station phrases cannot be written at the attribution of the Japanese source, so the headline is lost and the bulletin
-    /// airs with its story. A fault of the index is the failure of the bulletin; the time limit of the news that ends there is none.
+    /// The index of the station phrases cannot be written at the attribution of the Japanese source: the spoken line and its headline air, and
+    /// the log names the failure. When the time limit of the news ends there, the bulletin airs with its story alone. No persona fails.
     /// </summary>
     /// <param name="isCut">Whether the time limit ends, at the line on a damaged index; else the place of the index is taken.</param>
+    /// <param name="items">The number of news items that air.</param>
     /// <param name="bulletin">The way of the bulletin.</param>
-    /// <param name="failed">The personas that fail.</param>
     [Theory]
-    [InlineData(false, "waiting - 0, working 06:45 0, working 06:45 1, failed 06:45 1", PersonaId.Bulletin)]
-    [InlineData(true, DoneWithOne)]
-    public async Task News_JapaneseAttributionIsNotIndexed_BulletinFailsOnlyByAFaultAsync(bool isCut, string bulletin, params PersonaId[] failed)
+    [InlineData(false, 2, "waiting - 0, working 06:45 0, working 06:45 2, done 06:45 2")]
+    [InlineData(true, 1, DoneWithOne)]
+    public async Task News_JapaneseAttributionIsNotIndexed_OnlyTheTimeLimitCostsTheHeadlineAsync(bool isCut, int items, string bulletin)
     {
         // Arrange: the second call to the writer host is answered only at its second try, so the index can be broken before that.
         ProgrammeRig? started = null;
@@ -471,11 +472,12 @@ public sealed class NewsReportTests
 
         // Assert
         NewsroomChanges changes = rig.Host.Newsroom;
-        Assert.Equal(1, NewsItems(result));
+        Assert.Equal(items, NewsItems(result));
         Assert.Equal(isCut, rig.Host.Logs.Messages.Contains(ProgrammeSettings.NewsBudgetKey + " ended with 1 item(s) done."));
+        Assert.Equal(isCut ? 0 : 1, rig.Host.Logs.Messages.Count(m => m.StartsWith("Phrase index not updated (", StringComparison.Ordinal)));
         Assert.Equal(bulletin, changes.Way(PersonaId.Bulletin));
         Assert.Equal(DoneWithOne, changes.Way(PersonaId.TranslationCheck));
-        Assert.Equal(failed, changes.Failed);
+        Assert.Empty(changes.Failed);
         changes.AssertNoFetchedText();
     }
 
@@ -513,6 +515,7 @@ public sealed class NewsReportTests
     [InlineData("nothing", 0, DoneWithNothing)]
     [InlineData("one that is too old", 0, DoneWithNothing)]
     [InlineData("one without a recording", 0, DoneWithNothing)]
+    [InlineData("one that has aired", 0, DoneWithNothing)]
     [InlineData("one that is unreadable", 0, FailedWithNothing)]
     public async Task LastGood_NoFreshNews_OnlyAnUnreadableBulletinFailsStoryChoiceAsync(string stored, int items, string choice)
     {
@@ -525,6 +528,10 @@ public sealed class NewsReportTests
             if (stored == "one without a recording")
             {
                 File.Delete(paths.AudioFile(bulletin.Entries[^1].AudioKey));
+            }
+            else if (stored == "one that has aired")
+            {
+                await StateSeed.PlayedItemAsync(rig.Host.StateRoot, "2026-12-14", "https://feed.example/old", ProgrammeRig.Now.AddHours(-20));
             }
             else if (stored == "one that is unreadable")
             {
@@ -540,6 +547,7 @@ public sealed class NewsReportTests
         Assert.Equal(items, NewsItems(result));
         Assert.Equal(choice, changes.Way(PersonaId.StoryChoice));
         Assert.Equal(choice == FailedWithNothing ? [PersonaId.StoryChoice] : [], changes.Failed);
+        changes.AssertBlock("2026-12-15");
         changes.AssertNoFetchedText();
     }
 

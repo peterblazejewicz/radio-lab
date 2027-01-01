@@ -1,6 +1,7 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -176,6 +177,37 @@ public sealed class PlayoutSettingsTests : IDisposable
 
         // Assert
         Assert.Equal(expectedDb, settings.PodcastGainDb);
+    }
+
+    /// <summary>
+    /// A story has the gain of the pair clips, whose loudness its recording has; only an episode has the gain of its show on top, and every
+    /// other entry has that of speech.
+    /// </summary>
+    /// <param name="kind">The kind of the entry.</param>
+    /// <param name="expectedDb">The gain with a show gain of -1 dB.</param>
+    [Theory]
+    [InlineData(EntryKind.Story, -7)]
+    [InlineData(EntryKind.PairJapanese, -7)]
+    [InlineData(EntryKind.Episode, -12)]
+    [InlineData(EntryKind.Link, -3)]
+    public async Task GainOf_EachKind_IsThatOfItsMaterialAsync(EntryKind kind, int expectedDb)
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v =>
+            {
+                v[SpeechGainKey] = "-3";
+                v[TatoebaGainKey] = "-7";
+                v[PodcastGainKey] = "-11";
+            }).ConfigureAwait(true);
+
+        // Act
+        double gain = host.Services.GetRequiredService<IOptions<PlayoutSettings>>().Value.GainOf(kind, showGainDb: -1);
+
+        // Assert
+        Assert.Equal(expectedDb, gain);
     }
 
     /// <summary>The upper limits of the ranges are accepted and read.</summary>

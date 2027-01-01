@@ -4,8 +4,9 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using LabRadio.AudioOutput.Host;
+using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
-using LabRadio.Director.Host.Mcp;
 using LabRadio.ServiceDefaults.Authentication;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,9 +22,9 @@ namespace LabRadio.Tests.Fakes;
 internal sealed record McpReply(JsonElement? Structured, bool IsError, string Text);
 
 /// <summary>
-/// An MCP client of the director under test: Streamable HTTP over the in-memory test server (no socket), with the bearer header on
-/// each request. Every reply passes one leak check: no IP literal, no host name of the test configuration, no rooted or state-root
-/// path, no token, no exception type name or stack line.
+/// An MCP client of the audio output agent under test: Streamable HTTP over the in-memory test server (no socket), with the bearer header on
+/// each request. Every reply passes one leak check, which the replies of the director pass too: no IP literal, no host name of the test
+/// configuration, no rooted or state-root path, no token, no exception type name or stack line.
 /// </summary>
 internal sealed class McpTestClient : IDisposable
 {
@@ -42,26 +43,27 @@ internal sealed class McpTestClient : IDisposable
         this._secrets = secrets;
     }
 
-    /// <summary>Connects to the MCP route of a host.</summary>
-    /// <param name="host">The director under test.</param>
-    /// <param name="credential">The bearer credential.</param>
+    /// <summary>Connects to the audio output agent with its token.</summary>
+    /// <param name="host">The agent under test.</param>
+    /// <param name="client">The client that carries the requests, or null for one of the agent.</param>
     /// <returns>The connected client.</returns>
-    public static async Task<McpTestClient> ConnectAsync(DirectorTestHost host, string credential = HostTestConfig.ControlToken)
+    public static async Task<McpTestClient> ConnectAsync(AudioOutputTestHost host, HttpClient? client = null)
     {
+        HttpClient http = client ?? host.CreateClient(token: null);
         HttpClientTransportOptions options = new()
         {
-            Endpoint = new Uri(host.Client.BaseAddress!, StationTools.Route),
+            Endpoint = new Uri(http.BaseAddress!, SpeakerState.Route),
             TransportMode = HttpTransportMode.StreamableHttp,
             ConnectionTimeout = Timeout.InfiniteTimeSpan,
-            AdditionalHeaders = new Dictionary<string, string>(StringComparer.Ordinal) { ["Authorization"] = ControlTokenAuthenticationHandler.BearerScheme + " " + credential },
+            AdditionalHeaders = new Dictionary<string, string>(StringComparer.Ordinal) { ["Authorization"] = ControlTokenAuthenticationHandler.BearerScheme + " " + AudioOutputTestHost.AgentToken },
         };
-        HttpClientTransport transport = new(options, host.Client, NullLoggerFactory.Instance, ownsHttpClient: false);
-        McpClient client = await McpClient.CreateAsync(
+        HttpClientTransport transport = new(options, http, NullLoggerFactory.Instance, ownsHttpClient: false);
+        McpClient connected = await McpClient.CreateAsync(
             transport,
             new McpClientOptions { InitializationTimeout = Timeout.InfiniteTimeSpan },
             NullLoggerFactory.Instance,
             TestContext.Current.CancellationToken).ConfigureAwait(false);
-        return new McpTestClient(client, Secrets(host));
+        return new McpTestClient(connected, [AudioOutputTestHost.AgentToken, AudioOutputTestHost.SinkName, host.Services.GetRequiredService<IConfiguration>()[AudioOutputSettings.StateFolderKey]!, "localhost"]);
     }
 
     /// <summary>Lists the tools of the server.</summary>
@@ -96,13 +98,20 @@ internal sealed class McpTestClient : IDisposable
 
     /// <summary>Fails when a reply text holds a value it must never show.</summary>
     /// <param name="text">The reply text.</param>
-    public void AssertNoLeak(string text)
+    public void AssertNoLeak(string text) => AssertNoLeak(text, this._secrets);
+
+    /// <summary>Fails when the body of a route of the director holds a value that no reply must ever show.</summary>
+    /// <param name="host">The director under test.</param>
+    /// <param name="body">The body.</param>
+    public static void AssertNoLeak(DirectorTestHost host, string body) => AssertNoLeak(body, Secrets(host));
+
+    private static void AssertNoLeak(string text, IReadOnlyList<string> secrets)
     {
         Assert.DoesNotMatch(s_ipLiteral, text);
         Assert.DoesNotMatch(s_rootedPath, text);
         Assert.DoesNotMatch(s_exceptionName, text);
         Assert.DoesNotMatch(s_stackLine, text);
-        foreach (string secret in this._secrets)
+        foreach (string secret in secrets)
         {
             Assert.DoesNotContain(secret, text, StringComparison.OrdinalIgnoreCase);
         }
@@ -110,8 +119,7 @@ internal sealed class McpTestClient : IDisposable
 
     /// <summary>
     /// The values of the test configuration that a reply must not hold: the tokens and keys, the state root, and the name of every
-    /// lab host. A feed is a public source, not a lab host: a history record holds its item ids as stored, which can be URLs on the
-    /// feed's host.
+    /// lab host. A feed is a public source, not a lab host.
     /// </summary>
     private static List<string> Secrets(DirectorTestHost host)
     {

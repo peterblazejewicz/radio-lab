@@ -74,7 +74,7 @@ public sealed class NewsroomStreamTests
         using TrackingTimeProvider time = new(PlayoutRig.StartAt - TimeSpan.FromHours(1));
         using DirectorTestHost host = await LanPageRig.StartAsync(time);
         NewsroomStatus status = host.Services.GetRequiredService<NewsroomStatus>();
-        status.Fail(PersonaId.Playout);
+        status.NoBlock.Fail(PersonaId.Playout);
         string present = NewsroomChanges.Json(NewsroomChanges.Present(status));
         using NewsroomStream stream = await NewsroomStream.OpenAsync(host);
         await stream.StatesAsync(1);
@@ -109,7 +109,7 @@ public sealed class NewsroomStreamTests
         NewsroomStatusAgent agent = Agent(status, time);
         await using IAsyncEnumerator<AgentResponseUpdate> run = agent.RunStreamingAsync(cancellationToken: TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
         await run.MoveNextAsync();
-        using PersonaWork work = status.Begin(PersonaId.Voice);
+        using PersonaWork work = status.NoBlock.Begin(PersonaId.Voice);
         work.Add(1);
         time.Advance(2 * quietTime);
 
@@ -141,7 +141,7 @@ public sealed class NewsroomStreamTests
         FakeTimeProvider time = new();
         NewsroomStatus status = TestSettings.CreateNewsroomStatus(time);
         NewsroomStatusAgent agent = Agent(status, time);
-        using PersonaWork work = status.Begin(PersonaId.Voice);
+        using PersonaWork work = status.NoBlock.Begin(PersonaId.Voice);
         await using IAsyncEnumerator<AgentResponseUpdate> run = agent.RunStreamingAsync(cancellationToken: TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
         await run.MoveNextAsync();
         List<int> counts = [0];

@@ -4,7 +4,9 @@
 using System.Net;
 using System.Net.Sockets;
 using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.Tests.Support;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Options;
@@ -209,6 +211,55 @@ public sealed class HostSettingsTests : IDisposable
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>With the real server a bind address that is not loopback ends start-up with exit code 78, and nothing is bound, loopback neither.</summary>
+    /// <param name="address">The bind address.</param>
+    [Theory]
+    [InlineData("192.0.2.10")]
+    [InlineData("0.0.0.0")]
+    public async Task Start_NonLoopbackBindAddress_Exits78AndBindsNothingAsync(string address)
+    {
+        // Arrange
+        Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
+        values[BindAddressKey] = address;
+        RecordingListenerFactory listeners = new();
+        WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values, useTestServer: false);
+        builder.AddLabRadioHostSettings();
+        builder.Services.AddSingleton<IConnectionListenerFactory>(listeners);
+        WebApplication app = builder.Build();
+
+        // Act
+        int exitCode = await StartupExit.RunAsync(app, () => app.Lifetime.ApplicationStarted.Register(app.Lifetime.StopApplication));
+
+        // Assert
+        Assert.Equal(78, exitCode);
+        Assert.Empty(listeners.Bound);
+    }
+
+    /// <summary>The configured loopback address is the one that the real server binds, on the configured port.</summary>
+    /// <param name="address">The bind address.</param>
+    /// <param name="expected">The endpoint that the server binds.</param>
+    [Theory]
+    [InlineData("127.0.0.2", "127.0.0.2:18080")]
+    [InlineData("::1", "[::1]:18080")]
+    public async Task Start_LoopbackBindAddress_IsTheOnlyOneBoundAsync(string address, string expected)
+    {
+        // Arrange
+        Dictionary<string, string?> values = HostTestConfig.Valid(this._stateRoot);
+        values[BindAddressKey] = address;
+        RecordingListenerFactory listeners = new();
+        WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values, useTestServer: false);
+        builder.AddLabRadioHostSettings();
+        builder.Services.AddSingleton<IConnectionListenerFactory>(listeners);
+        WebApplication app = builder.Build();
+
+        // Act
+        int exitCode = await StartupExit.RunAsync(app, () => app.Lifetime.ApplicationStarted.Register(app.Lifetime.StopApplication));
+
+        // Assert
+        Assert.Equal(0, exitCode);
+        Assert.Equal([expected], listeners.Bound.Select(endpoint => endpoint.ToString()));
+    }
+
     /// <summary>
     /// A host that reads only the shared settings, as the speech host does, stays on loopback when the director's bind list is
     /// configured: the list is a director setting.
@@ -230,6 +281,24 @@ public sealed class HostSettingsTests : IDisposable
 
         // Assert
         Assert.Equal([$"http://127.0.0.1:{port}"], addresses);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>A start finds out with a file of its own whether the state root is writable, so the write time of the folder changes.</summary>
+    [Fact]
+    public async Task Start_StateRoot_IsCheckedWithAWriteAsync()
+    {
+        // Arrange
+        DateTime before = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        Directory.SetLastWriteTimeUtc(this._stateRoot, before);
+        using WebApplication app = Build(HostTestConfig.Valid(this._stateRoot));
+
+        // Act
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.NotEqual(before, Directory.GetLastWriteTimeUtc(this._stateRoot));
+        Assert.Empty(Directory.GetFileSystemEntries(this._stateRoot));
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
 

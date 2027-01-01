@@ -3,9 +3,11 @@
 
 using System.Collections.Immutable;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Continuity;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Personas;
@@ -181,6 +183,7 @@ public sealed class SpeechReportTests
         Assert.Empty(rig.Programme.Speech.Calls);
         Assert.Equal([PersonaId.Voice], rig.Changes.Failed);
         Assert.Equal(["waiting - 0", "failed 06:45 0"], rig.Changes.Of(PersonaId.Voice));
+        Assert.Equal(["", "2026-12-15T0700"], rig.Changes.BlocksOf(PersonaId.Voice));
         Assert.Equal(["waiting - 0"], rig.Changes.Of(PersonaId.Pronunciation));
         rig.Changes.AssertNoFetchedText();
     }
@@ -204,12 +207,15 @@ public sealed class SpeechReportTests
         Task preparation = rig.PrepareAsync();
         await programme.Speech.WaitForCallsAsync(3, TestContext.Current.CancellationToken);
         ImmutableArray<PersonaState> during = rig.Changes.Kept[^1];
+
+        // The preparation ends at the start of its block: in a pause no fill airs in it.
+        await programme.Services.GetRequiredService<BroadcastControl>().PauseAsync(TestContext.Current.CancellationToken);
         programme.Time.Advance(TimeSpan.FromSeconds(2));
         await preparation.ConfigureAwait(true);
 
         // Assert
         PersonaId[] working = [.. during.Where(s => s.State == WorkState.Working).Select(s => s.Id)];
-        AsRunEntry record = Assert.Single(programme.Services.GetRequiredService<AsRunReader>().RecordsOf("2026-12-15"));
+        AsRunEntry record = Assert.Single(programme.Services.GetRequiredService<AsRunIndex>().RecordsOf("2026-12-15T0700"));
         Assert.Equal(AsRunReason.PreparationTimeout, record.Reason);
         Assert.Contains(PersonaId.Pronunciation, working);
         Assert.Contains(PersonaId.Voice, working);
@@ -217,6 +223,19 @@ public sealed class SpeechReportTests
         Assert.Equal(["done 06:59 2", "working 06:59 2", "done 06:59 2"], rig.Changes.Of(PersonaId.Pronunciation).TakeLast(3));
         Assert.Equal("failed 06:59 2", rig.Changes.Of(PersonaId.Voice)[^1]);
         rig.Changes.AssertNoFetchedText();
+    }
+
+    /// <summary>The fixed phrases that the director makes in the background belong to no block.</summary>
+    [Fact]
+    public async Task FixedPhrases_AreMade_BelongToNoBlockAsync()
+    {
+        // Arrange & Act
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: b => b.Services.AddHostedService(services => services.GetRequiredService<StationPhrases>()));
+        await Eventually.HoldsAsync(() => rig.Host.Newsroom.Of(PersonaId.Voice)[^1].StartsWith("done", StringComparison.Ordinal));
+
+        // Assert
+        rig.Host.Newsroom.AssertBlock("");
+        rig.Host.Newsroom.AssertOthersWaited(PersonaId.Pronunciation, PersonaId.Voice);
     }
 
     /// <summary>Starts a director that has one recording from 06:45, with the clock at 06:50.</summary>
@@ -231,7 +250,7 @@ public sealed class SpeechReportTests
     private static Task<PhraseEntry?> RenderAsync(ProgrammeRig rig, string text, CancellationToken cancellationToken) => SpeechRendering.RenderAsync(
         rig.Services.GetRequiredService<SpeechClient>(),
         rig.Services.GetRequiredService<AudioDownloader>(),
-        rig.Services.GetRequiredService<NewsroomStatus>(),
+        rig.Services.GetRequiredService<NewsroomStatus>().NoBlock,
         text,
         cancellationToken);
 }

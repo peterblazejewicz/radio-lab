@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Sockets;
 using LabRadio.Director.Host;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Options;
@@ -18,7 +19,6 @@ public sealed class DirectorSettingsTests : IDisposable
     private const string LeadInKey = "LabRadio:Playback:LeadIn";
     private const string MarginKey = "LabRadio:Playback:Margin";
     private const string SinkKey = "LabRadio:Playback:Sink";
-    private const string SinkControlTimeoutKey = "LabRadio:Playback:SinkControlTimeout";
     private const string SpeechBaseUrlKey = "LabRadio:Speech:BaseUrl";
     private const string CallBudgetKey = "LabRadio:Speech:CallBudget";
     private const string CallTimeoutKey = "LabRadio:Speech:CallTimeout";
@@ -43,7 +43,6 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData(LeadInKey)]
     [InlineData(MarginKey)]
     [InlineData(SinkKey)]
-    [InlineData(SinkControlTimeoutKey)]
     public async Task Start_EachRequiredKeyMissing_StopsStartUpAndNamesKeyAsync(string key)
     {
         // Arrange
@@ -74,11 +73,9 @@ public sealed class DirectorSettingsTests : IDisposable
     [InlineData(LeadInKey, "-00:00:01")]
     [InlineData(LeadInKey, "not-a-duration")]
     [InlineData(MarginKey, "00:00:00.999")]
-    [InlineData(MarginKey, "00:00:30.001")]
+    [InlineData(MarginKey, "00:00:10.001")]
     [InlineData(MarginKey, "-00:00:05")]
     [InlineData(MarginKey, "not-a-duration")]
-    [InlineData(SinkControlTimeoutKey, "00:00:00.999")]
-    [InlineData(SinkControlTimeoutKey, "00:00:30.001")]
     [InlineData(SinkKey, "")]
     [InlineData(SinkKey, "   ")]
     [InlineData(SinkKey, "speaker sink name")]
@@ -153,7 +150,7 @@ public sealed class DirectorSettingsTests : IDisposable
         values[PreparationLeadKey] = "00:21:00";
         values[DownloadTimeoutKey] = "00:01:00";
         values[LeadInKey] = "00:00:03";
-        values[MarginKey] = "00:00:30";
+        values[MarginKey] = "00:00:10";
         WebApplication app = Build(values);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
@@ -165,30 +162,7 @@ public sealed class DirectorSettingsTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(300), settings.CallBudget);
         Assert.Equal(TimeSpan.FromSeconds(60), settings.DownloadTimeout);
         Assert.Equal(TimeSpan.FromSeconds(3), settings.LeadIn);
-        Assert.Equal(TimeSpan.FromSeconds(30), settings.Margin);
-        await app.StopAsync(TestContext.Current.CancellationToken);
-        await app.DisposeAsync();
-    }
-
-    /// <summary>The bounds of the sink-control timeout are accepted and read.</summary>
-    /// <param name="value">The configured value.</param>
-    /// <param name="seconds">The expected timeout in seconds.</param>
-    [Theory]
-    [InlineData("00:00:01", 1)]
-    [InlineData("00:00:30", 30)]
-    public async Task Start_SinkControlTimeoutBounds_AreAcceptedAndReadAsync(string value, int seconds)
-    {
-        // Arrange
-        Dictionary<string, string?> values = this.Valid();
-        values[SinkControlTimeoutKey] = value;
-        WebApplication app = Build(values);
-        await app.StartAsync(TestContext.Current.CancellationToken);
-
-        // Act
-        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
-
-        // Assert
-        Assert.Equal(TimeSpan.FromSeconds(seconds), settings.SinkControlTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(10), settings.Margin);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }
@@ -509,10 +483,10 @@ public sealed class DirectorSettingsTests : IDisposable
         await app.StartAsync(TestContext.Current.CancellationToken);
 
         // Act
-        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+        IReadOnlyList<IPAddress> addresses = BindAddressList.Read(app.Configuration, "LabRadio:Director:BindAddresses", []);
 
         // Assert
-        Assert.Equal([IPAddress.Parse("192.0.2.10")], settings.BindAddresses);
+        Assert.Equal([IPAddress.Parse("192.0.2.10")], addresses);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }
@@ -530,12 +504,12 @@ public sealed class DirectorSettingsTests : IDisposable
         await app.StartAsync(TestContext.Current.CancellationToken);
 
         // Act
-        DirectorSettings settings = app.Services.GetRequiredService<IOptions<DirectorSettings>>().Value;
+        IReadOnlyList<IPAddress> addresses = BindAddressList.Read(app.Configuration, "LabRadio:Director:BindAddresses", []);
 
         // Assert
         Assert.Equal(
             [IPAddress.Parse("192.0.2.10"), IPAddress.Parse("2001:db8::c000:20a"), IPAddress.Parse("2001:db8:1::c000:20a")],
-            settings.BindAddresses);
+            addresses);
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }

@@ -72,16 +72,16 @@ public sealed class StartedRecordTests
 
         // Assert
         Assert.Equal([AsRunOutcome.Interrupted, AsRunOutcome.Interrupted, AsRunOutcome.Interrupted], rig.Records().Skip(2).Select(r => r.Outcome));
-        Assert.Equal(["https://news.example/1"], rig.Reader.AiredItemIds());
-        Assert.Equal(["https://news.example/1"], rig.Reader.PlayedItemIds());
-        Assert.Empty(rig.Reader.PairAirings(scheduledOnly: true));
-        Assert.Empty(rig.Reader.PairAirings(scheduledOnly: false));
-        Assert.Empty(AsRunReader.EpisodeAirings(rig.Reader.Records(), "show-a"));
+        Assert.Equal(["https://news.example/1"], rig.Index.AiredItemIds());
+        Assert.Equal(["https://news.example/1"], rig.Index.PlayedItemIds());
+        Assert.Empty(rig.Index.PairAirings(scheduledOnly: true));
+        Assert.Empty(rig.Index.PairAirings(scheduledOnly: false));
+        Assert.Empty(rig.Index.EpisodeAirings("show-a"));
     }
 
     /// <summary>
     /// With no way to write the as-run log, here a folder at its path, only the sink probe plays: the ident does not, and playout is
-    /// idle. The next start on a writable log plays the ident.
+    /// idle until its next try. The next start on a writable log plays the ident.
     /// </summary>
     [Fact]
     public async Task ExecuteAsync_StartedRecordNotWritable_DoesNotPlayTheEntryAsync()
@@ -94,8 +94,8 @@ public sealed class StartedRecordTests
 
         // Act
         await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await Eventually.HoldsAsync(rig.Gate.TryTake);
-        PlayoutState state = rig.Service.State;
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        PlayoutState state = rig.Player.State;
         await rig.Service.StopAsync(TestContext.Current.CancellationToken);
         Directory.Delete(rig.Paths.AsRun);
         using PlayoutRig next = rig.Restart(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
@@ -158,7 +158,7 @@ public sealed class StartedRecordTests
                 (3, AsRunEvent.Started), (3, AsRunEvent.Ended),
                 (4, AsRunEvent.Ended),
                 (5, AsRunEvent.Ended),
-                (6, AsRunEvent.Started), (6, AsRunEvent.Ended),
+                (6, AsRunEvent.Started), (-1, AsRunEvent.Silence), (6, AsRunEvent.Ended),
             ],
             rig.AllRecords().Select(r => (r.EntryIndex ?? -1, r.Event)));
     }

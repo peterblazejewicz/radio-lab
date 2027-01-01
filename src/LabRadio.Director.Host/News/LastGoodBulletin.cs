@@ -30,19 +30,22 @@ internal sealed record LastGoodBulletin(
     IReadOnlyList<SegmentEntry> Entries);
 
 /// <summary>
-/// The store of <c>news/last-good-bulletin.json</c>: atomic write and read, and <see cref="ResolveAsync"/>, the one
-/// last-good-bulletin function of the news fallback.
+/// The store of <c>news/last-good-bulletin.json</c>: atomic write and read, one at a time under one lock, because an open reader can make
+/// the write fail; and <see cref="ResolveAsync"/>, the one last-good-bulletin function of the news fallback.
 /// </summary>
 /// <param name="paths">The state-root layout.</param>
 /// <param name="director">The director settings: the segment limit of a stored entry.</param>
-/// <param name="newsroom">The status of the newsroom, which takes the report of an unreadable bulletin.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<DirectorSettings> director, NewsroomStatus newsroom, ILogger<LastGoodBulletinStore> logger)
+internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<DirectorSettings> director, ILogger<LastGoodBulletinStore> logger) : IDisposable
 {
     /// <summary>The oldest last good bulletin that may air, counted from its build time (policy value).</summary>
     public static readonly TimeSpan MaxAge = TimeSpan.FromHours(48);
 
     private readonly DirectorSettings _director = director.Value;
+    private readonly SemaphoreSlim _lock = new(1, 1);
+
+    /// <inheritdoc/>
+    public void Dispose() => this._lock.Dispose();
 
     /// <summary>
     /// The news fallback: the stored bulletin with its own date line when it is at most <see cref="MaxAge"/> old, every
@@ -51,9 +54,10 @@ internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<Direc
     /// </summary>
     /// <param name="freshFailureReason">Why fresh news failed.</param>
     /// <param name="now">The current time.</param>
+    /// <param name="newsroom">The reports of the work for the block, which get that of an unreadable bulletin.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A fallback or an omitted news segment.</returns>
-    public async Task<SegmentResult> ResolveAsync(SegmentReason freshFailureReason, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<SegmentResult> ResolveAsync(SegmentReason freshFailureReason, DateTimeOffset now, NewsroomReports newsroom, CancellationToken cancellationToken)
     {
         try
         {
@@ -77,14 +81,34 @@ internal sealed class LastGoodBulletinStore(StateRootPaths paths, IOptions<Direc
     /// <param name="bulletin">The bulletin.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the file is in place.</returns>
-    public Task WriteAsync(LastGoodBulletin bulletin, CancellationToken cancellationToken) =>
-        AtomicFile.WriteJsonAsync(paths.LastGoodBulletin, bulletin, cancellationToken);
+    public async Task WriteAsync(LastGoodBulletin bulletin, CancellationToken cancellationToken)
+    {
+        await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await AtomicFile.WriteJsonAsync(paths.LastGoodBulletin, bulletin, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this._lock.Release();
+        }
+    }
 
     /// <summary>Reads the bulletin.</summary>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The bulletin, or null when there is none.</returns>
-    public Task<LastGoodBulletin?> ReadAsync(CancellationToken cancellationToken) =>
-        AtomicFile.ReadJsonAsync<LastGoodBulletin>(paths.LastGoodBulletin, cancellationToken);
+    public async Task<LastGoodBulletin?> ReadAsync(CancellationToken cancellationToken)
+    {
+        await this._lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await AtomicFile.ReadJsonAsync<LastGoodBulletin>(paths.LastGoodBulletin, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this._lock.Release();
+        }
+    }
 
     /// <summary>
     /// Whether every entry's length is allowed as a segment. An entry stored before the limit was lowered can be longer: it counts

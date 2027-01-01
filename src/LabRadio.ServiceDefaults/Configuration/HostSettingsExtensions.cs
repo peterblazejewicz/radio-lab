@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -26,8 +25,7 @@ public static class HostSettingsExtensions
             .Configure<IConfiguration>((settings, configuration) => settings.Populate(configuration))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<HostSettings>, HostSettingsValidator>();
-        builder.Services.AddOptions<KestrelServerOptions>()
-            .Configure<IOptions<HostSettings>>((kestrel, settings) => kestrel.Listen(settings.Value.BindAddress, settings.Value.Port));
+        builder.Services.AddListenAddresses(HostSettings.PortKey, configuration => [HostSettings.ReadBindAddress(configuration, [])]);
         return builder;
     }
 

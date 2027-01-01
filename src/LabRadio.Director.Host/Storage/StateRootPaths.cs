@@ -25,9 +25,15 @@ internal sealed class StateRootPaths(string root)
     private const string ProgrammesFolder = "programmes";
     private const string PlayoutFolder = "playout";
     private const string MuteFile = "mute.json";
+    private const string PauseFile = "pause.json";
+    private const string DevelopmentRunFile = "development-run.json";
+    private const string OnAirFile = "on-air";
     private const string SegmentsExtension = ".segments.json";
+    private const string FillOrderExtension = ".fill.json";
+    private const string PreparationExtension = ".preparation.json";
     private const string KeysFolder = "keys";
     private const string CheckpointsFolder = "checkpoints";
+    private const string ChoicesFile = "choices.json";
 
     /// <summary>Gets the state root.</summary>
     public string Root { get; } = root;
@@ -73,7 +79,15 @@ internal sealed class StateRootPaths(string root)
     /// <summary>Gets the pair pool, which only the copy step from the workstation writes.</summary>
     public string PairPool => StateRootLayout.PoolPath(this.Root);
 
-    /// <summary>Gets the gate results (JSONL, one writer: the news executor).</summary>
+    /// <summary>Gets the list of the recorded stories, which only the copy step from the workstation writes.</summary>
+    public string Stories => Path.Combine(this.Root, StateRootLayout.StoriesFolder, StateRootLayout.StoriesFile);
+
+    /// <summary>Gets the stored WAV of one story.</summary>
+    /// <param name="id">The audio id (64 lower-case hexadecimal characters).</param>
+    /// <returns>The path.</returns>
+    public string StoryFile(string id) => Path.Combine(this.Root, StateRootLayout.StoriesFolder, StateRootLayout.AudioFolder, StateRootLayout.WavFile(id));
+
+    /// <summary>Gets the gate results (JSONL, one writer: the gate result log).</summary>
     public string GateResults => Path.Combine(this.Root, "gate", "gate-results.jsonl");
 
     /// <summary>Gets the last good bulletin.</summary>
@@ -114,10 +128,15 @@ internal sealed class StateRootPaths(string root)
     /// <returns>The path.</returns>
     public string RunningOrder(string programmeId) => Path.Combine(this.RunningOrders, programmeId + JsonExtension);
 
+    /// <summary>Gets the fill order of one programme.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The path.</returns>
+    public string FillOrder(string programmeId) => Path.Combine(this.RunningOrders, programmeId + FillOrderExtension);
+
     /// <summary>Gets the preparation counter of one programme.</summary>
     /// <param name="programmeId">The programme id.</param>
     /// <returns>The path.</returns>
-    public string Preparation(string programmeId) => Path.Combine(this.Root, ProgrammesFolder, programmeId + ".preparation.json");
+    public string Preparation(string programmeId) => Path.Combine(this.Root, ProgrammesFolder, programmeId + PreparationExtension);
 
     /// <summary>Gets the folder of the workflow checkpoints, one folder per programme.</summary>
     public string Checkpoints => Path.Combine(this.Root, CheckpointsFolder);
@@ -127,8 +146,22 @@ internal sealed class StateRootPaths(string root)
     /// <returns>The path.</returns>
     public string ProgrammeCheckpoints(string programmeId) => Path.Combine(this.Checkpoints, programmeId);
 
-    /// <summary>Gets the mute state of playout.</summary>
+    /// <summary>Gets the choice file of one programme in preparation, which lies beside its checkpoints.</summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <returns>The path.</returns>
+    public string Choices(string programmeId) => Path.Combine(this.ProgrammeCheckpoints(programmeId), ChoicesFile);
+
+    /// <summary>Gets the mute state that the director of an earlier build kept; this one only removes the file.</summary>
     public string Mute => Path.Combine(this.Root, PlayoutFolder, MuteFile);
+
+    /// <summary>Gets the pause file, which exists while the broadcast is paused.</summary>
+    public string Pause => Path.Combine(this.Root, PlayoutFolder, PauseFile);
+
+    /// <summary>Gets the file of the development run, which exists while one is on.</summary>
+    public string DevelopmentRun => Path.Combine(this.Root, PlayoutFolder, DevelopmentRunFile);
+
+    /// <summary>Gets the empty file whose write time says until when the entry on air was heard.</summary>
+    public string OnAir => Path.Combine(this.Root, PlayoutFolder, OnAirFile);
 
     /// <summary>Gets the segment summary of one programme.</summary>
     /// <param name="programmeId">The programme id.</param>

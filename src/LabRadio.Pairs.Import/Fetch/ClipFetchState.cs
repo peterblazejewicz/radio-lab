@@ -5,7 +5,7 @@ using LabRadio.Shared.Fetch;
 
 namespace LabRadio.Pairs.Import.Fetch;
 
-/// <summary>The fetch state of the clip host, kept across runs.</summary>
+/// <summary>The fetch state of one audio host, kept across runs.</summary>
 /// <param name="Host">The host, lower case.</param>
 /// <param name="StopReason">The stop reason; set, no request is sent, now or after a restart.</param>
 /// <param name="NextRequestAt">The earliest start of the next request: the crawl-delay spacing.</param>

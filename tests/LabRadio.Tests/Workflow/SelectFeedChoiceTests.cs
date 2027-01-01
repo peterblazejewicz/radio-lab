@@ -31,7 +31,7 @@ public sealed class SelectFeedChoiceTests : IDisposable
     private const string DevelopmentId = "2026-12-15.1";
     private const string WireLead = "HARBORTON (Kyodo) -- Ferry service resumed on";
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
-    private static readonly PrepareProgramme s_start = new(ScheduledId, new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 15, 22, 0, 0, TimeSpan.Zero), SpeechReady: true);
+    private static readonly PrepareProgramme s_start = ProgrammeRig.Window(programmeId: ScheduledId);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-select-feed-").FullName;
     private readonly ListLoggerProvider _logs = new();
 
@@ -286,7 +286,7 @@ public sealed class SelectFeedChoiceTests : IDisposable
         await this.StoreAsync(NipponFeedId, Nippon("n-1", "Nippon one", -1), Nippon("n-2", "Nippon two", -2));
 
         // Act
-        SelectedItems selected = await this.SelectAsync(s_start with { ProgrammeId = DevelopmentId }, Disabled);
+        SelectedItems selected = await this.SelectAsync(ProgrammeRig.Window(programmeId: DevelopmentId), Disabled);
 
         // Assert
         Assert.Equal(NipponFeedId, selected.FeedId);

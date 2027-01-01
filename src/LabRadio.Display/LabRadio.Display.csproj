@@ -9,6 +9,7 @@ SPDX-License-Identifier: Apache-2.0
   <ItemGroup>
     <PackageReference Include="Avalonia.LinuxFramebuffer" />
     <PackageReference Include="Avalonia.HarfBuzz" />
+    <PackageReference Include="ModelContextProtocol.Core" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\LabRadio.Contracts\LabRadio.Contracts.csproj" />

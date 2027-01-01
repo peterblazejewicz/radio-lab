@@ -7,7 +7,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace LabRadio.Pairs.Import.Configuration;
 
-/// <summary>The import settings. Failures name the key, never the value.</summary>
+/// <summary>The settings of the import of the pairs and of that of the stories. Failures name the key, never the value.</summary>
 internal sealed class ImportSettings
 {
     /// <summary>Configuration key of the origin of the audio route and of robots.txt.</summary>
@@ -18,6 +18,12 @@ internal sealed class ImportSettings
 
     /// <summary>Configuration key of the largest body of a clip and of robots.txt.</summary>
     public const string MaxClipBytesKey = "LabRadio:Import:MaxClipBytes";
+
+    /// <summary>Configuration key of the hand-written list of the stories.</summary>
+    public const string StoryListKey = "LabRadio:Import:StoryList";
+
+    /// <summary>Configuration key of the largest body of a story and of robots.txt of its host.</summary>
+    public const string MaxStoryBytesKey = "LabRadio:Import:MaxStoryBytes";
 
     /// <summary>Configuration key of the lowest loudness of a kept clip after normalisation.</summary>
     public const string LoudnessFloorKey = "LabRadio:Import:LoudnessFloor";
@@ -38,6 +44,8 @@ internal sealed class ImportSettings
     private const int MaxRedirectLimit = 10;
     private const int MinClipBytes = 524288;
     private const int MaxClipBytesLimit = 16777216;
+    private const int MinStoryBytes = 1;
+    private const int MaxStoryBytesLimit = 67108864;
     private const double MinLoudnessFloor = -30;
     private const double MaxLoudnessFloor = -16;
     private static readonly TimeSpan s_minRequestTimeout = TimeSpan.FromSeconds(1);
@@ -51,6 +59,12 @@ internal sealed class ImportSettings
 
     /// <summary>Gets the largest body in bytes (524288 to 16777216).</summary>
     public int MaxClipBytes { get; private set; }
+
+    /// <summary>Gets the absolute path of the existing list of the stories.</summary>
+    public string StoryList { get; private set; } = string.Empty;
+
+    /// <summary>Gets the largest body in bytes of a story (1 to 67108864).</summary>
+    public int MaxStoryBytes { get; private set; }
 
     /// <summary>Gets the lowest loudness in LUFS of a kept clip after normalisation (-30 to -16).</summary>
     public double LoudnessFloor { get; private set; }
@@ -67,7 +81,7 @@ internal sealed class ImportSettings
     /// <summary>Gets the absolute <c>https</c> info URL, or null when unset (the User-Agent then has no comment).</summary>
     public Uri? InfoUrl { get; private set; }
 
-    /// <summary>Reads the settings from configuration and returns the keys that are missing or invalid.</summary>
+    /// <summary>Reads the settings of the pairs import from configuration and returns the keys that are missing or invalid.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The failure messages; empty when every setting is valid.</returns>
     public List<string> Populate(IConfiguration configuration)
@@ -82,6 +96,49 @@ internal sealed class ImportSettings
             failures.Add($"{ClipHostKey} is missing or not an https origin without path, query, fragment or user information.");
         }
 
+        this.MaxClipBytes = ReadBytes(configuration, MaxClipBytesKey, MinClipBytes, MaxClipBytesLimit, failures);
+        this.PopulateShared(configuration, failures);
+        return failures;
+    }
+
+    /// <summary>Reads the settings of the stories import from configuration and returns the keys that are missing or invalid.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <returns>The failure messages; empty when every setting is valid.</returns>
+    public List<string> PopulateStories(IConfiguration configuration)
+    {
+        List<string> failures = [];
+        this.StoryList = ReadExistingFile(configuration, StoryListKey, failures);
+        this.MaxStoryBytes = ReadBytes(configuration, MaxStoryBytesKey, MinStoryBytes, MaxStoryBytesLimit, failures);
+        this.PopulateShared(configuration, failures);
+        return failures;
+    }
+
+    private static int ReadBytes(IConfiguration configuration, string key, int min, int max, List<string> failures)
+    {
+        if (SettingParser.TryWholeNumber(configuration[key], out int bytes) && bytes >= min && bytes <= max)
+        {
+            return bytes;
+        }
+
+        failures.Add($"{key} is missing or not a whole number of bytes from {min} to {max}.");
+        return default;
+    }
+
+    private static string ReadExistingFile(IConfiguration configuration, string key, List<string> failures)
+    {
+        string? path = configuration[key];
+        if (path is not null && Path.IsPathFullyQualified(path) && File.Exists(path))
+        {
+            return path;
+        }
+
+        failures.Add($"{key} is missing or not the absolute path of an existing file.");
+        return string.Empty;
+    }
+
+    /// <summary>Reads the settings that both imports need.</summary>
+    private void PopulateShared(IConfiguration configuration, List<string> failures)
+    {
         if (SettingParser.TryWholeNumber(configuration[RedirectLimitKey], out int redirects) && redirects is >= MinRedirectLimit and <= MaxRedirectLimit)
         {
             this.RedirectLimit = redirects;
@@ -89,15 +146,6 @@ internal sealed class ImportSettings
         else
         {
             failures.Add($"{RedirectLimitKey} is missing or not a whole number from {MinRedirectLimit} to {MaxRedirectLimit}.");
-        }
-
-        if (SettingParser.TryWholeNumber(configuration[MaxClipBytesKey], out int bytes) && bytes is >= MinClipBytes and <= MaxClipBytesLimit)
-        {
-            this.MaxClipBytes = bytes;
-        }
-        else
-        {
-            failures.Add($"{MaxClipBytesKey} is missing or not a whole number of bytes from {MinClipBytes} to {MaxClipBytesLimit}.");
         }
 
         if (double.TryParse(configuration[LoudnessFloorKey], NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double floor)
@@ -112,15 +160,7 @@ internal sealed class ImportSettings
 
         this.RequestTimeout = SettingParser.ReadDuration(configuration, RequestTimeoutKey, s_minRequestTimeout, s_maxRequestTimeout, failures) ?? default;
 
-        string? ffmpeg = configuration[FfmpegPathKey];
-        if (ffmpeg is not null && Path.IsPathFullyQualified(ffmpeg) && File.Exists(ffmpeg))
-        {
-            this.FfmpegPath = ffmpeg;
-        }
-        else
-        {
-            failures.Add($"{FfmpegPathKey} is missing or not the absolute path of an existing file.");
-        }
+        this.FfmpegPath = ReadExistingFile(configuration, FfmpegPathKey, failures);
 
         string? root = configuration[StateRootKey];
         if (SettingParser.IsWritableFolder(root))
@@ -144,7 +184,5 @@ internal sealed class ImportSettings
                 failures.Add($"{InfoUrlKey} is set but not an absolute https URL.");
             }
         }
-
-        return failures;
     }
 }

@@ -33,7 +33,10 @@ internal enum SpeechCallStatus
 /// <param name="ErrorCode">The code of a typed error of the agent; null for every other outcome.</param>
 internal sealed record SpeechCallResult(SpeechCallStatus Status, string? Id = null, string? Detail = null, double Seconds = 0, SpeechErrorCode? ErrorCode = null);
 
-/// <summary>Calls the speech agent over A2A: one retry for transport faults and timeouts; the call timeout and the budget run on the time provider.</summary>
+/// <summary>
+/// Calls the speech agent over A2A, one text at a time over all clients of the host: one retry for transport faults and timeouts; the call
+/// timeout and the budget run on the time provider.
+/// </summary>
 internal sealed class SpeechClient
 {
     /// <summary>The name of the HTTP client that carries the token; it has no timeout of its own.</summary>
@@ -45,17 +48,20 @@ internal sealed class SpeechClient
     private readonly AIAgent _agent;
     private readonly DirectorSettings _settings;
     private readonly TimeProvider _time;
+    private readonly CallLocks _locks;
     private readonly ILogger<SpeechClient> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SpeechClient"/> class.</summary>
     /// <param name="http">The HTTP client; it sends the control token.</param>
     /// <param name="settings">The director settings.</param>
     /// <param name="time">The clock of the call timeout and the call budget.</param>
+    /// <param name="locks">The locks that every client of the host shares.</param>
     /// <param name="logger">The logger.</param>
-    public SpeechClient(HttpClient http, IOptions<DirectorSettings> settings, TimeProvider time, ILogger<SpeechClient> logger)
+    public SpeechClient(HttpClient http, IOptions<DirectorSettings> settings, TimeProvider time, CallLocks locks, ILogger<SpeechClient> logger)
     {
         this._settings = settings.Value;
         this._time = time;
+        this._locks = locks;
         this._logger = logger;
 
         // No card fetch: the interface URL comes from configuration.
@@ -63,11 +69,24 @@ internal sealed class SpeechClient
         this._agent = a2a.WithCallTelemetry();
     }
 
-    /// <summary>Asks the speech agent to render a text.</summary>
+    /// <summary>Asks the speech agent to render a text, after every earlier text has ended; the call budget starts after that wait.</summary>
     /// <param name="text">The text to read.</param>
-    /// <param name="cancellationToken">The caller's token; its cancellation is not retried.</param>
+    /// <param name="cancellationToken">The caller's token, which also ends the wait; its cancellation is not retried.</param>
     /// <returns>The outcome; while the caller's token is not cancelled, transport faults and agent failures are results, not exceptions.</returns>
     public async Task<SpeechCallResult> SpeakAsync(string text, CancellationToken cancellationToken)
+    {
+        await this._locks.Speech.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await this.SpeakInTurnAsync(text, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this._locks.Speech.Release();
+        }
+    }
+
+    private async Task<SpeechCallResult> SpeakInTurnAsync(string text, CancellationToken cancellationToken)
     {
         string key = AgentCalls.NewKey(SpeechEnvelope.SpeakOp, text);
         ChatMessage message = new(ChatRole.User, SpeechEnvelopeCodec.Serialize(SpeechEnvelope.Request(key, text)));

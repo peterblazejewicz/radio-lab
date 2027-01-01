@@ -6,6 +6,7 @@ using System.Xml.Linq;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.LanPage;
 using LabRadio.Director.Host.News;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Pairs.Import.Exports;
@@ -66,7 +67,7 @@ internal static class LanPageRig
     /// <param name="adjust">Changes to the configuration values.</param>
     /// <returns>The running host.</returns>
     public static Task<DirectorTestHost> StartAsync(FakeTimeProvider? now = null, Action<IDictionary<string, string?>>? adjust = null) =>
-        StationRig.StartAsync(now ?? new FakeTimeProvider(PlayoutRig.StartAt - TimeSpan.FromHours(1)), root => StationRig.RecordsAsync(root, StationRig.EarlierDay()), adjust: adjust);
+        StationRig.StartAsync(now ?? new TrackingTimeProvider(PlayoutRig.StartAt - TimeSpan.FromHours(1)), root => StationRig.RecordsAsync(root, StationRig.EarlierDay()), adjust: adjust);
 
     /// <summary>
     /// The programme: the ident (unit 0); the date line, the attribution and one item (unit 1); the pairs link and two pairs (unit 2);
@@ -97,19 +98,42 @@ internal static class LanPageRig
         return new RunningOrder(programmeId, start, start + TimeSpan.FromHours(1), entries);
     }
 
-    /// <summary>Writes a running order and, when given, its segment summary to the state root of a running host.</summary>
+    /// <summary>
+    /// Writes a running order and, when given, its segment summary to the state root of a running host, once playout waits, so that playout
+    /// does not take the running order, and the start of its first entry, so that the block is on air. For a block of a development run that
+    /// run is started.
+    /// </summary>
     /// <param name="host">The host.</param>
     /// <param name="order">The running order.</param>
     /// <param name="summary">The segment summary, or null for none.</param>
     /// <returns>A task that completes when the files are written.</returns>
     public static async Task WriteAsync(DirectorTestHost host, RunningOrder order, SegmentSummary? summary = null)
     {
+        await StationRig.PlayoutIdleAsync(host).ConfigureAwait(false);
         if (summary is not null)
         {
             await new SegmentSummaryStore(new StateRootPaths(host.StateRoot)).WriteAsync(summary, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
 
         await StateSeed.RunningOrderAsync(host.StateRoot, order).ConfigureAwait(false);
+        if (ProgrammeIds.IsDevelopment(order.ProgrammeId))
+        {
+            await PlayoutRig.StartRunAsync(host.Services.GetRequiredService<BroadcastControl>(), PlayoutRig.Run(order.ProgrammeId)).ConfigureAwait(false);
+        }
+
+        await StationRig.RecordsAsync(host.StateRoot, StationRig.Started(order)).ConfigureAwait(false);
+    }
+
+    /// <summary>Adds units to the fill order of a block, as playout does before it plays them.</summary>
+    /// <param name="host">The host.</param>
+    /// <param name="blockId">The id of a block of the day of now.</param>
+    /// <param name="units">The units; their indexes and unit numbers are those of the fill order.</param>
+    /// <returns>A task that completes when the file is written.</returns>
+    public static Task AddFillAsync(DirectorTestHost host, string blockId, params RunningOrderEntry[][] units)
+    {
+        DateTimeOffset now = host.Services.GetRequiredService<TimeProvider>().GetUtcNow();
+        Block block = host.Services.GetRequiredService<Timetable>().BlocksFrom(now).First(b => b.Id == blockId);
+        return new RunningOrderStore(new StateRootPaths(host.StateRoot)).AddFillAsync(block, units, TestContext.Current.CancellationToken);
     }
 
     /// <summary>A segment summary with every segment ready but the ones given.</summary>

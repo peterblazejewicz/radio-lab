@@ -23,7 +23,7 @@ internal sealed class NewsroomChanges(NewsroomStatus status)
     /// <summary>A word for a test to put into every text that comes from outside; no state may hold it. The checks of a written text let it pass.</summary>
     public const string Marker = "fetchedmark";
 
-    private static readonly string[] s_fields = ["id", "name", "state", "started_at", "count"];
+    private static readonly string[] s_fields = ["id", "name", "state", "started_at", "count", "block"];
 
     private readonly NewsroomSubscription _subscription = status.Subscribe();
 
@@ -73,7 +73,7 @@ internal sealed class NewsroomChanges(NewsroomStatus status)
     /// <summary>Ends the subscription, so the status counts only the streams of clients from now on.</summary>
     public void Leave() => this._subscription.Dispose();
 
-    /// <summary>What one persona went through so far: its first state and each different one after it.</summary>
+    /// <summary>What one persona went through so far, without the block: its first state and each different one after it.</summary>
     /// <param name="persona">The persona.</param>
     /// <returns>The states as text.</returns>
     public IReadOnlyList<string> Of(PersonaId persona)
@@ -81,7 +81,7 @@ internal sealed class NewsroomChanges(NewsroomStatus status)
         List<PersonaState> states = [];
         foreach (PersonaState state in this.Kept.Select(all => all.Single(s => s.Id == persona)))
         {
-            if (states.Count == 0 || states[^1] != state)
+            if (states.Count == 0 || states[^1] with { Block = state.Block } != state)
             {
                 states.Add(state);
             }
@@ -90,7 +90,24 @@ internal sealed class NewsroomChanges(NewsroomStatus status)
         return [.. states.Select(Text)];
     }
 
-    /// <summary>The same as one text.</summary>
+    /// <summary>The blocks that one persona named so far: the first one and each different one after it.</summary>
+    /// <param name="persona">The persona.</param>
+    /// <returns>The ids; an empty one is that of no block.</returns>
+    public IReadOnlyList<string> BlocksOf(PersonaId persona)
+    {
+        List<string> blocks = [];
+        foreach (string block in this.Kept.Select(all => all.Single(s => s.Id == persona).Block))
+        {
+            if (blocks.Count == 0 || blocks[^1] != block)
+            {
+                blocks.Add(block);
+            }
+        }
+
+        return blocks;
+    }
+
+    /// <summary>The states of <see cref="Of"/> as one text.</summary>
     /// <param name="persona">The persona.</param>
     /// <returns>The states, joined by commas.</returns>
     public string Way(PersonaId persona) => string.Join(", ", this.Of(persona));
@@ -104,13 +121,18 @@ internal sealed class NewsroomChanges(NewsroomStatus status)
         this.AssertNoFetchedText();
     }
 
+    /// <summary>Checks that each persona that does not wait names one block in all kept states.</summary>
+    /// <param name="blockId">The id of the block; empty for none.</param>
+    public void AssertBlock(string blockId) =>
+        Assert.All(this.Kept.SelectMany(states => states).Where(s => s.State != WorkState.Waiting), s => Assert.Equal(blockId, s.Block));
+
     /// <summary>Checks every kept state with <see cref="AssertNoFetchedText(JsonNode)"/>.</summary>
     public void AssertNoFetchedText() =>
         Assert.All(this.Kept, states => AssertNoFetchedText(JsonSerializer.SerializeToNode(states, RecordJson.Options)!));
 
     /// <summary>
     /// Checks that the states of all personas, as a client gets them, hold no text of a feed, a pair or an episode: no
-    /// <see cref="Marker"/>, no field but the five of a state, and no name but that of the card, so a text without a marker is found too.
+    /// <see cref="Marker"/>, no field but the six of a state, and no name but that of the card, so a text without a marker is found too.
     /// </summary>
     /// <param name="personas">The JSON array of the states.</param>
     public static void AssertNoFetchedText(JsonNode personas)

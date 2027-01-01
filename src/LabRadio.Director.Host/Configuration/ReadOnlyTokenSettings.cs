@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using LabRadio.ServiceDefaults.Configuration;
+using LabRadio.Shared.Configuration;
 
 namespace LabRadio.Director.Host.Configuration;
 
@@ -19,10 +20,10 @@ internal sealed class ReadOnlyTokenSettings
     /// <returns>The failure messages; empty when the setting is valid.</returns>
     internal List<string> Populate(IConfiguration configuration)
     {
-        string? token = configuration[TokenKey];
-        if (token is not { Length: >= LanPageSettings.MinTokenLength })
+        List<string> failures = [];
+        if (SettingParser.ReadToken(configuration, TokenKey, failures) is not { } token)
         {
-            return [$"{TokenKey} is missing or shorter than {LanPageSettings.MinTokenLength} characters."];
+            return failures;
         }
 
         foreach (string otherKey in (string[])[HostSettings.ControlTokenKey, LanPageSettings.TokenKey])
@@ -34,6 +35,6 @@ internal sealed class ReadOnlyTokenSettings
         }
 
         this.Token = token;
-        return [];
+        return failures;
     }
 }

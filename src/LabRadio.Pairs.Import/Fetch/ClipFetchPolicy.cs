@@ -9,8 +9,8 @@ using Microsoft.Extensions.Logging;
 
 namespace LabRadio.Pairs.Import.Fetch;
 
-/// <summary>The answer to one clip request after its redirects, or the reason it failed.</summary>
-/// <param name="Body">The clip body when it passed its checks, else null.</param>
+/// <summary>The answer to one request for a clip or a story after its redirects, or the reason it failed.</summary>
+/// <param name="Body">The audio when it passed its checks, else null.</param>
 /// <param name="Reason">The failure reason, or null when the body passed.</param>
 /// <param name="HttpStatus">The status of the last answer, or null.</param>
 /// <param name="ContentType">The media type of the last answer, or null.</param>
@@ -19,14 +19,15 @@ namespace LabRadio.Pairs.Import.Fetch;
 internal sealed record ClipFetch(byte[]? Body, string? Reason, int? HttpStatus = null, string? ContentType = null, string? FinalHost = null, int? Hops = null);
 
 /// <summary>
-/// The fetch etiquette of the clip host: every request, robots.txt and redirect hops included, goes over <c>https</c> to the
-/// configured host only, one at a time, each starting no earlier than the end of the previous answer plus the crawl delay and no
-/// earlier than the end of a <c>Retry-After</c> or backoff wait. robots.txt is read at the start of a run and again before the next
+/// The fetch etiquette of one audio host, that of the clips or one of the stories: every request, robots.txt and redirect hops
+/// included, goes over <c>https</c> to that host only, one at a time, each starting no earlier than the end of the previous answer
+/// plus the crawl delay and no earlier than the end of a <c>Retry-After</c> or backoff wait. robots.txt is read at the start of a run and again before the next
 /// request once its read age has passed, and the shared robots.txt policy decides on each reply: a good read is kept; a 403 or 451
 /// stops the source across runs; after a server error the last good read applies once the pause has passed, with a review record
-/// and a console warning before each clip request; when no fetch is allowed the run ends. The crawl delay is the <c>Crawl-delay</c>
-/// of the rules in use, at least 8 s. The spacing, the wait, the stop, the last good read and the first server error since it are
-/// kept in the fetch state, written before and after each request.
+/// and a console warning before each request for audio; when no fetch is allowed the run ends. The crawl delay is the <c>Crawl-delay</c>
+/// of the rules in use, at least 8 s. A path of any kind but robots.txt that the rules in use disallow, also that of a redirect hop, gets
+/// no request and fails the clip or the story. The spacing, the wait, the stop, the last good read and the first server error since it
+/// are kept in the fetch state, written before and after each request.
 /// </summary>
 internal sealed class ClipFetchPolicy
 {
@@ -44,6 +45,7 @@ internal sealed class ClipFetchPolicy
 
     private const string RobotsKind = "robots";
     private const string ClipKind = "clip";
+    private const string StoryKind = "story";
     private const string RedirectKind = "redirect";
     private const string ContentTypeFailure = "content_type";
     private const string TimeoutFailure = "timeout";
@@ -74,29 +76,32 @@ internal sealed class ClipFetchPolicy
     /// <summary>Initializes a new instance of the <see cref="ClipFetchPolicy"/> class.</summary>
     /// <param name="http">The client; it follows no redirect and decompresses nothing.</param>
     /// <param name="settings">The import settings.</param>
+    /// <param name="host">Any address on the host.</param>
+    /// <param name="maxBodyBytes">The largest body of an audio file and of robots.txt.</param>
     /// <param name="store">The fetch state store.</param>
     /// <param name="state">The fetch state read at the start of the run.</param>
     /// <param name="time">The clock of the waits and the request timeout.</param>
     /// <param name="log">The import log of the robots, review and request records.</param>
     /// <param name="console">The console of the review warning.</param>
     /// <param name="logger">The logger of an ignored robots.txt value.</param>
-    public ClipFetchPolicy(HttpClient http, ImportSettings settings, ClipFetchStateStore store, ClipFetchState state, TimeProvider time, ImportLog log, TextWriter console, ILogger logger)
+    public ClipFetchPolicy(HttpClient http, ImportSettings settings, Uri host, int maxBodyBytes, ClipFetchStateStore store, ClipFetchState state, TimeProvider time, ImportLog log, TextWriter console, ILogger logger)
     {
         string userAgent = UserAgent.Format(typeof(ClipFetchPolicy).Assembly, settings.InfoUrl);
-        this._sender = new EtiquetteSender(http, time, userAgent, settings.RedirectLimit, settings.MaxClipBytes, settings.RequestTimeout);
+        this._sender = new EtiquetteSender(http, time, userAgent, settings.RedirectLimit, maxBodyBytes, settings.RequestTimeout);
         this._store = store;
         this._state = state;
         this._time = time;
         this._log = log;
         this._console = console;
         this._logger = logger;
-        this._host = settings.ClipHost;
+        this._host = host;
+        this.RunStop = state.StopReason;
     }
 
     /// <summary>Gets the crawl delay: the floor until robots.txt is read.</summary>
     public TimeSpan Delay { get; private set; } = s_crawlDelayFloor;
 
-    /// <summary>Gets the reason the run ends early: a stop of the source, or a robots.txt read that allows no fetch; null while the run goes on.</summary>
+    /// <summary>Gets the reason the host gets no further request: a stop of the source, also one of an earlier run, or a robots.txt read that allows no fetch; null while there is none.</summary>
     public string? RunStop { get; private set; }
 
     /// <summary>Gets the clip requests sent in this run, redirect hops included.</summary>
@@ -105,11 +110,16 @@ internal sealed class ClipFetchPolicy
     /// <summary>Gets the earliest start of the next request.</summary>
     public DateTimeOffset NextRequestAt => this._state.BackoffUntil is { } until && until > this._state.NextRequestAt ? until : this._state.NextRequestAt;
 
-    /// <summary>Gets the end of the current <c>Retry-After</c> or backoff wait, or null.</summary>
-    public DateTimeOffset? BackoffUntil => this._state.BackoffUntil;
-
     /// <summary>Gets the smallest gap between the starts of consecutive requests of this run, or null with fewer than 2.</summary>
     public TimeSpan? MinRequestGap => this._starts.Count < 2 ? null : this._starts.Zip(this._starts.Skip(1), (a, b) => b - a).Min();
+
+    /// <summary>The end of the console line of a failed fetch that names the current <c>Retry-After</c> or backoff wait; empty when there is none.</summary>
+    /// <returns>The text.</returns>
+    public string BackoffNote()
+    {
+        TimeSpan left = this._state.BackoffUntil is { } until ? until - this._time.GetUtcNow() : TimeSpan.Zero;
+        return left > TimeSpan.Zero ? string.Create(CultureInfo.InvariantCulture, $"; backoff {left.TotalSeconds:0} s") : string.Empty;
+    }
 
     /// <summary>Reads robots.txt, keeps the decision in the fetch state and sets the rules and the crawl delay; a stop or no fetch allowed ends the run.</summary>
     /// <param name="cancellationToken">A cancellation token.</param>
@@ -170,9 +180,18 @@ internal sealed class ClipFetchPolicy
     /// <param name="audioId">The audio id.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The answer, or the failure reason.</returns>
-    public async Task<ClipFetch> FetchAsync(long audioId, CancellationToken cancellationToken)
+    public Task<ClipFetch> FetchAsync(long audioId, CancellationToken cancellationToken) =>
+        this.FetchAsync(new Uri(this._host, ClipPath + audioId.ToString(CultureInfo.InvariantCulture)), ClipKind, cancellationToken);
+
+    /// <summary>Fetches the recording of one story under the etiquette.</summary>
+    /// <param name="audioUrl">The address of the recording, on this host.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The answer, or the failure reason.</returns>
+    public Task<ClipFetch> FetchStoryAsync(Uri audioUrl, CancellationToken cancellationToken) => this.FetchAsync(audioUrl, StoryKind, cancellationToken);
+
+    private async Task<ClipFetch> FetchAsync(Uri url, string kind, CancellationToken cancellationToken)
     {
-        string path = ClipPath + audioId.ToString(CultureInfo.InvariantCulture);
+        string path = url.PathAndQuery;
         if (this._robots?.IsAllowed(UserAgent.ProductToken, path) == false)
         {
             return new ClipFetch(null, RobotsPolicy.DisallowedFailure);
@@ -201,10 +220,15 @@ internal sealed class ClipFetchPolicy
                 $"robots.txt could not be read: {path} is requested under the rules read at {read.FetchedAt.UtcDateTime:yyyy-MM-ddTHH:mm:ss}Z; review the source's robots.txt, licence and terms.")).ConfigureAwait(false);
         }
 
-        FetchExchange exchange = await this.SendAsync(new Uri(this._host, path), ClipKind, cancellationToken).ConfigureAwait(false);
+        FetchExchange exchange = await this.SendAsync(url, kind, cancellationToken).ConfigureAwait(false);
         this.ClipRequests += this._sent;
         int? status = this._lastStatus is { } last ? (int)last : null;
         ClipFetch fetch = new(null, null, status, exchange.ContentType, this._last?.Host, this._sent - 1);
+        if (exchange.Refused)
+        {
+            return fetch with { Reason = RobotsPolicy.DisallowedFailure };
+        }
+
         if (exchange.Failure is { } failure)
         {
             await this.WaitAfterErrorAsync(retryAfter: null).ConfigureAwait(false);
@@ -252,18 +276,27 @@ internal sealed class ClipFetchPolicy
         }
     }
 
-    /// <summary>Sends one GET with its redirects, each request after the wait, logged and spaced in the fetch state.</summary>
+    /// <summary>
+    /// Sends one GET with its redirects, each request after the wait, logged and spaced in the fetch state. A request of any kind but
+    /// robots.txt, or a hop of it, to a path that the rules in use disallow is refused, not sent.
+    /// </summary>
     private Task<FetchExchange> SendAsync(Uri url, string kind, CancellationToken cancellationToken)
     {
         this._kind = kind;
         this._sent = 0;
         this._last = null;
         this._lastStatus = null;
-        return this._sender.SendAsync(new FetchRequest(url, []), this.BeforeRequestAsync, this.AfterRequestAsync, cancellationToken);
+        RobotsTxt? rules = kind == RobotsKind ? null : this._robots;
+        return this._sender.SendAsync(new FetchRequest(url, []), (next, token) => this.BeforeRequestAsync(next, rules, token), this.AfterRequestAsync, cancellationToken);
     }
 
-    private async Task<bool> BeforeRequestAsync(Uri next, CancellationToken cancellationToken)
+    private async Task<bool> BeforeRequestAsync(Uri next, RobotsTxt? rules, CancellationToken cancellationToken)
     {
+        if (rules?.IsAllowed(UserAgent.ProductToken, next.PathAndQuery) == false)
+        {
+            return false;
+        }
+
         await this.WaitAsync(cancellationToken).ConfigureAwait(false);
         this._start = this._time.GetUtcNow();
         this._starts.Add(this._start);

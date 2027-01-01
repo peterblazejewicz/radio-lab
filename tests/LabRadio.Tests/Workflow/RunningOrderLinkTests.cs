@@ -73,7 +73,7 @@ public sealed class RunningOrderLinkTests
     public async Task HandleAsync_PairsAndPodcast_RendersBothLinksInOrderAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
 
         // Act
         await rig.RunningOrderAsync(NewsOmitted, RunningOrderExecutorTests.Pairs(SegmentStatus.Ready, 2), RunningOrderExecutorTests.Podcast());
@@ -96,7 +96,7 @@ public sealed class RunningOrderLinkTests
     public async Task HandleAsync_SpeechDown_TakesTheLinksFromThePhraseIndexAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
         await RunningOrderExecutorTests.SeedPhraseAsync(rig, IdentText, s_keyA, 3);
         await RunningOrderExecutorTests.SeedPhraseAsync(rig, PairsLinkTwo, s_keyB, 2);
         await RunningOrderExecutorTests.SeedPhraseAsync(rig, PodcastLinkText, s_keyC, 4);
@@ -120,7 +120,7 @@ public sealed class RunningOrderLinkTests
     public async Task HandleAsync_PairsLinkMissing_LeavesItOutAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
         rig.Speech.Script(SpeechStep.Success, SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
 
         // Act
@@ -140,7 +140,7 @@ public sealed class RunningOrderLinkTests
     public async Task HandleAsync_PodcastLinkMissing_LeavesItOutAsync()
     {
         // Arrange
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.MakePodcastShowLasting);
         rig.Speech.Script(SpeechStep.Success, SpeechStep.Success, SpeechStep.TypedError(SpeechErrorCode.SynthesisFailed));
 
         // Act

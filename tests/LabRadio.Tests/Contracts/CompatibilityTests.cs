@@ -73,6 +73,25 @@ public sealed class CompatibilityTests : IDisposable
 
     private const string NinthBuildItemStoreJson = """{"items":[{"item_id":"https://news.example/articles/29","feed_id":"mainichi-en","source_name":"The Mainichi","title":"Invented title","lead":"Invented lead.","published_at":"2026-12-29T06:30:00+00:00","fetched_at":"2026-12-29T06:40:00+00:00","url":"https://news.example/articles/29#top"},{"item_id":"https://news.example/articles/30","feed_id":"mainichi-en","source_name":"The Mainichi","title":"\u7B2C\u4E8C\u306E\u984C\u540D","lead":"","published_at":null,"fetched_at":"2026-12-29T06:40:00+00:00","url":"https://news.example/articles/20261229/k00/00m/010/000030000c"}]}""";
 
+    private const string TenthBuildOrderJson = """{"programme_id":"2026-12-30","start_at":"2026-12-30T07:00:00+00:00","hard_out_at":"2026-12-30T08:00:00+00:00","entries":[{"index":0,"unit":0,"kind":"ident","audio_key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","seconds":3,"gap_after":0.5,"gain_db":-6,"display_text":"An invented ident.","credit":null,"ref_ids":[]},{"index":1,"unit":1,"kind":"news_item","audio_key":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","seconds":9.25,"gap_after":0.5,"gain_db":-3,"display_text":"An invented brief.","credit":"The Mainichi","ref_ids":["https://news.example/articles/30"]},{"index":2,"unit":2,"kind":"pair_japanese","audio_key":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","seconds":2.16,"gap_after":3,"gain_db":-9,"display_text":"An invented Japanese sentence.","credit":"Invented pair credit","ref_ids":["9000010"]},{"index":3,"unit":2,"kind":"pair_english","audio_key":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","seconds":2,"gap_after":0.5,"gain_db":-3,"display_text":"An invented English sentence.","credit":"Invented pair credit","ref_ids":["9000010"]},{"index":4,"unit":3,"kind":"episode","audio_key":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","seconds":659.3,"gap_after":0.5,"gain_db":-12,"display_text":"Invented Show: Invented episode","credit":"Invented credit line","ref_ids":["episode-10"],"publisher_link":"https://podcast.example/","feed_id":"invented-show"},{"index":5,"unit":4,"kind":"sign_off","audio_key":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","seconds":3,"gap_after":0,"gain_db":-6,"display_text":"An invented sign-off.","credit":null,"ref_ids":[]}]}""";
+
+    private const string TenthBuildAsRunLines = """
+        {"programme_id":"2026-12-30","entry_index":1,"event":"started","kind":"news_item","ref_ids":["https://news.example/articles/30"],"scheduled_at":"2026-12-30T07:00:00+00:00","at":"2026-12-30T07:00:05+00:00","outcome":null,"reason":null}
+        {"programme_id":"2026-12-30","entry_index":1,"event":"ended","kind":"news_item","ref_ids":["https://news.example/articles/30"],"scheduled_at":"2026-12-30T07:00:00+00:00","at":"2026-12-30T07:00:15+00:00","outcome":"played","reason":null}
+        {"programme_id":"2026-12-30","entry_index":2,"event":"ended","kind":"pair_japanese","ref_ids":["9000010"],"scheduled_at":"2026-12-30T07:00:00+00:00","at":"2026-12-30T07:00:18+00:00","outcome":"played","reason":null}
+        {"programme_id":"2026-12-30","entry_index":3,"event":"ended","kind":"pair_english","ref_ids":["9000010"],"scheduled_at":"2026-12-30T07:00:00+00:00","at":"2026-12-30T07:00:23+00:00","outcome":"played","reason":null}
+        {"programme_id":"2026-12-30","entry_index":4,"event":"ended","kind":"episode","ref_ids":["episode-10"],"scheduled_at":"2026-12-30T07:00:00+00:00","at":"2026-12-30T07:11:23+00:00","outcome":"played","reason":null,"feed_id":"invented-show"}
+        {"programme_id":"2026-12-31","entry_index":null,"event":"ended","kind":"programme","ref_ids":[],"scheduled_at":"2026-12-31T07:00:00+00:00","at":"2026-12-31T06:45:00+00:00","outcome":"skipped","reason":"content_omitted"}
+        """;
+
+    private const string TenthBuildItemStoreJson = """{"items":[{"item_id":"https://news.example/articles/30","feed_id":"mainichi-en","source_name":"The Mainichi","title":"Invented title","lead":"Invented lead.","published_at":"2026-12-30T06:30:00+00:00","fetched_at":"2026-12-30T06:40:00+00:00","url":"https://news.example/articles/30"}]}""";
+
+    private const string TenthBuildEpisodeStoreJson = """{"episodes":[{"episode_id":"episode-10","show":"Invented Show","title":"Invented episode","enclosure_url":"https://media.example/10.mp3","feed_seconds":660,"published_at":"2026-12-30T05:00:00+00:00","fetched_at":"2026-12-30T06:30:00+00:00","credit":"Invented credit line","publisher_link":"https://podcast.example/","terms_checked_on":"2026-12-20","requested_at":"2026-12-30T06:46:00+00:00","sha256":"FILE","seconds":659.3,"feed_bytes":5280000}]}""";
+
+    private const string TenthBuildHostFile = """{"host":"podcast.example","stop_reason":null,"next_fetch_at":"2026-12-31T06:30:00+00:00","current_interval":86400,"feed_floor":3600,"request_day":"2026-12-30","request_count":3,"robots":{"fetched_at":"2026-12-30T05:00:00+00:00","status":"rules","body":"User-agent: *\nAllow: /\n"},"validators":{"https://podcast.example/rss":{"etag":"\u0022v10\u0022","last_modified":null}},"robots_good_read":{"fetched_at":"2026-12-30T05:00:00+00:00","status":"rules","body":"User-agent: *\nAllow: /\n"},"robots_failed_at":null,"next_request_at":null,"backoff_until":null,"last_request_at":"2026-12-30T06:30:00+00:00","last_outcome":"200","feeds":{"https://podcast.example/rss":{"next_fetch_at":"2026-12-31T06:30:00+00:00","feed_floor":3600,"last_programme_day":"2026-12-30","last_request_at":"2026-12-30T06:30:00+00:00","last_outcome":"200"}}}""";
+
+    private const string TenthBuildPoolLine = """{"pair_id":9000010,"ja":"invented Japanese 10","en":"invented English 10","en_id":9100010,"audio_id":9200010,"audio_key":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","seconds":2.16,"ja_length":11,"source_url":"https://tatoeba.example/en/sentences/show/9000010","credit":"Invented pair credit","text_licence":"CC BY 2.0 FR","audio_licence":"CC BY 4.0","loudness_lufs":-16,"true_peak_dbtp":-2.3,"readings":[{"text":"invented","reading":"reading placeholder"},{"text":" Japanese 10"}]}""";
+
     private const string PoolLines = """
         {"pair_id":9000001,"ja":"invented Japanese 1","en":"invented English 1","en_id":9100001,"audio_id":9200001,"audio_key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","seconds":2.16,"ja_length":11,"source_url":"https://tatoeba.example/en/sentences/show/9000001","credit":"Tatoeba, https://tatoeba.example/en/sentences/show/9000001; audio: contributor placeholder, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR","text_licence":"CC BY 2.0 FR","audio_licence":"CC BY 4.0","loudness_lufs":-16,"true_peak_dbtp":-2.3}
         {"pair_id":9000002,"ja":"invented Japanese 2","en":"invented English 2","en_id":9100002,"audio_id":9200002,"audio_key":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","seconds":3,"ja_length":9,"source_url":"https://tatoeba.example/en/sentences/show/9000002","credit":"Tatoeba, https://tatoeba.example/en/sentences/show/9000002; audio: contributor placeholder, CC BY 4.0, loudness-normalised; text: CC BY 2.0 FR","text_licence":"CC BY 2.0 FR","audio_licence":"CC BY 4.0","loudness_lufs":-16,"true_peak_dbtp":-1.75}
@@ -99,13 +118,13 @@ public sealed class CompatibilityTests : IDisposable
     /// <c>news_omitted</c> lines included), and the played, aired and pair-airing sets have the second-build values.
     /// </summary>
     [Fact]
-    public async Task AsRunReader_SecondBuildLog_ReadsEveryRecordAndGivesTheSecondBuildSetsAsync()
+    public async Task AsRunIndex_SecondBuildLog_ReadsEveryRecordAndGivesTheSecondBuildSetsAsync()
     {
         // Arrange
         StateRootPaths paths = new(this._stateRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(paths.AsRun)!);
-        await File.WriteAllTextAsync(paths.AsRun, AsRunLines, TestContext.Current.CancellationToken);
-        AsRunReader reader = new(paths, NullLogger<AsRunReader>.Instance);
+        await File.WriteAllTextAsync(paths.AsRun, AsRunLines + "\n", TestContext.Current.CancellationToken);
+        AsRunIndex reader = new(paths, new FakeTimeProvider(new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero)), NullLogger<AsRunIndex>.Instance);
 
         // Act
         IReadOnlyList<AsRunEntry> aired = reader.RecordsOf("2026-12-17");
@@ -132,13 +151,13 @@ public sealed class CompatibilityTests : IDisposable
     /// the terminal programmes, and both its aired and its skipped programme have ended.
     /// </summary>
     [Fact]
-    public async Task AsRunReader_FourthBuildLog_GivesTheFourthBuildAnswersAsync()
+    public async Task AsRunIndex_FourthBuildLog_GivesTheFourthBuildAnswersAsync()
     {
         // Arrange
         StateRootPaths paths = new(this._stateRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(paths.AsRun)!);
-        await File.WriteAllTextAsync(paths.AsRun, FourthBuildAsRunLines, TestContext.Current.CancellationToken);
-        AsRunReader reader = new(paths, NullLogger<AsRunReader>.Instance);
+        await File.WriteAllTextAsync(paths.AsRun, FourthBuildAsRunLines + "\n", TestContext.Current.CancellationToken);
+        AsRunIndex reader = new(paths, new FakeTimeProvider(new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero)), NullLogger<AsRunIndex>.Instance);
         RunningOrder order = new(
             "2026-12-23",
             new DateTimeOffset(2026, 12, 23, 7, 0, 0, TimeSpan.Zero),
@@ -150,15 +169,15 @@ public sealed class CompatibilityTests : IDisposable
         IReadOnlyList<AsRunEntry> skipped = reader.RecordsOf("2026-12-22");
 
         // Assert
-        Assert.Equal(5, reader.Records().Count);
+        Assert.Equal(5, aired.Count + skipped.Count);
         Assert.Equal(["https://news.example/articles/7"], reader.AiredItemIds());
         Assert.Equal([("9000007", 1)], reader.PairAirings(scheduledOnly: true).Select(a => (a.Key, a.Value)));
         Assert.Equal(
             [new EpisodeAiring("first-dated-show", "episode-7", new DateTimeOffset(2026, 12, 23, 7, 10, 50, TimeSpan.Zero), 0, null)],
-            AsRunReader.EpisodeAirings(reader.Records(), "first-dated-show"));
-        Assert.Equal(["2026-12-22"], reader.TerminalProgrammes());
-        Assert.True(AsRunReader.HasEnded(aired, order));
-        Assert.True(AsRunReader.HasEnded(skipped, order: null));
+            reader.EpisodeAirings("first-dated-show"));
+        Assert.Equal(["2026-12-22"], reader.TerminalProgrammes().Keys);
+        Assert.True(AsRunIndex.HasEnded(aired, order));
+        Assert.True(AsRunIndex.HasEnded(skipped, order: null));
     }
 
     /// <summary>
@@ -166,13 +185,13 @@ public sealed class CompatibilityTests : IDisposable
     /// has not aired, and the pair after it has aired.
     /// </summary>
     [Fact]
-    public async Task AsRunReader_LogWithInterruptedRecord_ReadsEveryRecordUnchangedAsync()
+    public async Task AsRunIndex_LogWithInterruptedRecord_ReadsEveryRecordUnchangedAsync()
     {
         // Arrange
         StateRootPaths paths = new(this._stateRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(paths.AsRun)!);
-        await File.WriteAllTextAsync(paths.AsRun, InterruptedAsRunLines, TestContext.Current.CancellationToken);
-        AsRunReader reader = new(paths, NullLogger<AsRunReader>.Instance);
+        await File.WriteAllTextAsync(paths.AsRun, InterruptedAsRunLines + "\n", TestContext.Current.CancellationToken);
+        AsRunIndex reader = new(paths, new FakeTimeProvider(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero)), NullLogger<AsRunIndex>.Instance);
         RunningOrder order = new(
             "2026-12-24",
             new DateTimeOffset(2026, 12, 24, 7, 0, 0, TimeSpan.Zero),
@@ -180,14 +199,14 @@ public sealed class CompatibilityTests : IDisposable
             [.. Enumerable.Range(0, 3).Select(i => PlayoutRig.Entry(i, i, EntryKind.NewsItem, 10, 0))]);
 
         // Act
-        IReadOnlyList<AsRunEntry> records = reader.Records();
+        IReadOnlyList<AsRunEntry> records = reader.RecordsOf("2026-12-24");
 
         // Assert
         Assert.Equal(InterruptedAsRunLines.Split('\n'), records.Select(r => JsonSerializer.Serialize(r, RecordJson.Options)));
         Assert.Equal((1, AsRunEvent.Ended, AsRunOutcome.Interrupted, null), (records[3].EntryIndex, records[3].Event, records[3].Outcome, records[3].Reason));
         Assert.Empty(reader.AiredItemIds());
         Assert.Equal([("9000008", 1)], reader.PairAirings(scheduledOnly: true).Select(a => (a.Key, a.Value)));
-        Assert.True(AsRunReader.HasEnded(records, order));
+        Assert.True(AsRunIndex.HasEnded(records, order));
     }
 
     /// <summary>A running order of an earlier build with pairs, links and an episode reads through the store and is written back unchanged.</summary>
@@ -217,24 +236,27 @@ public sealed class CompatibilityTests : IDisposable
     /// that the caller names, and that of the development run counts only as a play of that show.
     /// </summary>
     [Fact]
-    public async Task AsRunReader_EighthBuildLog_CountsItsEpisodesForTheNamedShowAsync()
+    public async Task AsRunIndex_EighthBuildLog_CountsItsEpisodesForTheNamedShowAsync()
     {
         // Arrange
         StateRootPaths paths = new(this._stateRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(paths.AsRun)!);
-        await File.WriteAllTextAsync(paths.AsRun, EighthBuildAsRunLines, TestContext.Current.CancellationToken);
-        AsRunReader reader = new(paths, NullLogger<AsRunReader>.Instance);
+        string[] lines = EighthBuildAsRunLines.Split('\n');
+        await File.WriteAllLinesAsync(paths.AsRun, lines.Take(2), TestContext.Current.CancellationToken);
+        AsRunIndex reader = new(paths, new FakeTimeProvider(new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero)), NullLogger<AsRunIndex>.Instance);
 
         // Act
-        IReadOnlyList<AsRunEntry> records = reader.Records();
+        IReadOnlySet<string> playedByTheDevelopmentRun = reader.PlayedFeedIds("first-dated-show");
+        await File.AppendAllLinesAsync(paths.AsRun, lines.Skip(2), TestContext.Current.CancellationToken);
+        IReadOnlyList<AsRunEntry> records = [.. reader.RecordsOf("2026-12-26.1"), .. reader.RecordsOf("2026-12-26")];
 
         // Assert
-        Assert.Equal(EighthBuildAsRunLines.Split('\n'), records.Select(r => JsonSerializer.Serialize(r, RecordJson.Options)));
+        Assert.Equal(lines, records.Select(r => JsonSerializer.Serialize(r, RecordJson.Options)));
         Assert.All(records, r => Assert.Null(r.FeedId));
         Assert.Equal(
             [new EpisodeAiring("first-dated-show", "episode-9", new DateTimeOffset(2026, 12, 26, 7, 12, 10, TimeSpan.Zero), 0, null)],
-            AsRunReader.EpisodeAirings(records, "first-dated-show"));
-        Assert.Equal(["first-dated-show"], AsRunReader.PlayedFeedIds(records.Take(2), "first-dated-show"));
+            reader.EpisodeAirings("first-dated-show"));
+        Assert.Equal(["first-dated-show"], playedByTheDevelopmentRun);
     }
 
     /// <summary>An episode store of the build before the stated size reads with every field, and its episode file is found.</summary>
@@ -323,24 +345,24 @@ public sealed class CompatibilityTests : IDisposable
 
     /// <summary>An as-run log of the ninth build reads with every record unchanged; its news item and its episode of a named show have aired.</summary>
     [Fact]
-    public async Task AsRunReader_NinthBuildLog_ReadsEveryRecordUnchangedAsync()
+    public async Task AsRunIndex_NinthBuildLog_ReadsEveryRecordUnchangedAsync()
     {
         // Arrange
         StateRootPaths paths = new(this._stateRoot);
         string file = Path.Combine(this._stateRoot, "as-run", "as-run.jsonl");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        await File.WriteAllTextAsync(file, NinthBuildAsRunLines, TestContext.Current.CancellationToken);
-        AsRunReader reader = new(paths, NullLogger<AsRunReader>.Instance);
+        await File.WriteAllTextAsync(file, NinthBuildAsRunLines + "\n", TestContext.Current.CancellationToken);
+        AsRunIndex reader = new(paths, new FakeTimeProvider(new DateTimeOffset(2026, 12, 29, 12, 0, 0, TimeSpan.Zero)), NullLogger<AsRunIndex>.Instance);
 
         // Act
-        IReadOnlyList<AsRunEntry> records = reader.Records();
+        IReadOnlyList<AsRunEntry> records = reader.RecordsOf("2026-12-29");
 
         // Assert
         Assert.Equal(NinthBuildAsRunLines.Split('\n'), records.Select(r => JsonSerializer.Serialize(r, RecordJson.Options)));
         Assert.Equal(["https://news.example/articles/29"], reader.AiredItemIds());
         Assert.Equal(
             [new EpisodeAiring("invented-show", "episode-9", new DateTimeOffset(2026, 12, 29, 7, 11, 15, TimeSpan.Zero), 0, null)],
-            AsRunReader.EpisodeAirings(records, unnamedFeedId: null));
+            reader.EpisodeAirings(unnamedFeedId: null));
     }
 
     /// <summary>An item store of the ninth build reads through the item store with every field of both items, and is written in the same form.</summary>
@@ -365,6 +387,171 @@ public sealed class CompatibilityTests : IDisposable
             ],
             items);
         Assert.Equal(NinthBuildItemStoreJson, JsonSerializer.Serialize(new ItemStore.StoreFile(items), RecordJson.Options));
+    }
+
+    /// <summary>A running order of the tenth build, with a news item, a pair and an episode, reads through the store and is written back unchanged.</summary>
+    [Fact]
+    public async Task RunningOrderStore_TenthBuildOrder_ReadsAndWritesItUnchangedAsync()
+    {
+        // Arrange
+        string file = await this.WriteStateAsync(TenthBuildOrderJson, "running-orders", "2026-12-30.json");
+        RunningOrderStore store = new(new StateRootPaths(this._stateRoot));
+
+        // Act
+        RunningOrder? order = await store.ReadAsync("2026-12-30", TestContext.Current.CancellationToken);
+        await store.WriteAsync(order!, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal([EntryKind.Ident, EntryKind.NewsItem, EntryKind.PairJapanese, EntryKind.PairEnglish, EntryKind.Episode, EntryKind.SignOff], order!.Entries.Select(e => e.Kind));
+        Assert.Equal(TenthBuildOrderJson, await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>An as-run log of the tenth build reads with every record unchanged.</summary>
+    [Fact]
+    public async Task AsRunLog_TenthBuild_ReadsEveryRecordUnchangedAsync()
+    {
+        // Arrange
+        await this.WriteStateAsync(TenthBuildAsRunLines + "\n", "as-run", "as-run.jsonl");
+
+        // Act
+        IReadOnlyList<AsRunEntry> records = this.ReadAsRun().Records;
+
+        // Assert
+        Assert.Equal(TenthBuildAsRunLines.Split('\n'), records.Select(r => JsonSerializer.Serialize(r, RecordJson.Options)));
+    }
+
+    /// <summary>An item store of the tenth build reads through the item store and is written in the same form.</summary>
+    [Fact]
+    public async Task LatestItemsAsync_TenthBuildItemStore_ReadsTheItemAsync()
+    {
+        // Arrange
+        await this.WriteStateAsync(TenthBuildItemStoreJson, "source", "mainichi-en", "items.json");
+        using ItemStore store = TestSettings.CreateItemStore(this._stateRoot, new FakeTimeProvider(), NullLogger<ItemStore>.Instance);
+
+        // Act
+        IReadOnlyList<FeedItem> items = await store.LatestItemsAsync("mainichi-en", TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(TenthBuildItemStoreJson, JsonSerializer.Serialize(new ItemStore.StoreFile(items), RecordJson.Options));
+    }
+
+    /// <summary>An episode store of the tenth build reads with every field, and the file of its archive is found and listed.</summary>
+    [Fact]
+    public async Task ReadAsync_TenthBuildEpisodeStoreWithItsArchive_ReadsTheRecordAndFindsTheFileAsync()
+    {
+        // Arrange
+        byte[] audio = GeneratedMp3.Build(25);
+        string sha256 = GeneratedMp3.Sha256(audio);
+        Directory.CreateDirectory(Path.Combine(this._stateRoot, "episodes"));
+        await File.WriteAllBytesAsync(Path.Combine(this._stateRoot, "episodes", sha256 + ".mp3"), audio, TestContext.Current.CancellationToken);
+        await this.WriteStateAsync(TenthBuildEpisodeStoreJson.Replace("FILE", sha256, StringComparison.Ordinal), "source", "invented-show", "episodes.json");
+        using EpisodeStore store = TestSettings.CreateEpisodeStore(this._stateRoot, NullLogger<EpisodeStore>.Instance);
+
+        // Act
+        IReadOnlyList<EpisodeRecord>? episodes = await store.ReadAsync("invented-show", TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(
+            new EpisodeRecord("episode-10", "Invented Show", "Invented episode", "https://media.example/10.mp3", 660, new DateTimeOffset(2026, 12, 30, 5, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 30, 6, 30, 0, TimeSpan.Zero), "Invented credit line", "https://podcast.example/", new DateOnly(2026, 12, 20), new DateTimeOffset(2026, 12, 30, 6, 46, 0, TimeSpan.Zero), sha256, 659.3, 5280000),
+            Assert.Single(episodes!));
+        Assert.True(store.IsStored(sha256));
+        Assert.Equal([sha256 + ".mp3"], store.Files().Select(f => f.Name));
+    }
+
+    /// <summary>A fetch state of the tenth build reads with its count, its validators and the wait of its feed.</summary>
+    [Fact]
+    public async Task ReadAsync_TenthBuildHostFile_ReadsTheCountTheValidatorsAndTheFeedWaitAsync()
+    {
+        // Arrange
+        await this.WriteStateAsync(TenthBuildHostFile, "source", "hosts", "podcast.example.json");
+        FetchStateStore store = new(new StateRootPaths(this._stateRoot));
+
+        // Act
+        FetchState state = (await store.ReadAsync("podcast.example", TestContext.Current.CancellationToken))!;
+
+        // Assert
+        DateTimeOffset requested = new(2026, 12, 30, 6, 30, 0, TimeSpan.Zero);
+        DateTimeOffset next = requested.AddDays(1);
+        Assert.Equal((next, 86400.0, new DateOnly(2026, 12, 30), 3, requested, "200"), (state.NextFetchAt, state.CurrentInterval, state.RequestDay, state.RequestCount, state.LastRequestAt, state.LastOutcome));
+        Assert.Equal(new FeedValidators("\"v10\"", null), state.Validators["https://podcast.example/rss"]);
+        FeedFetchState feed = state.Feed("https://podcast.example/rss")!;
+        Assert.Equal((next, 3600.0, requested, "200"), (feed.NextFetchAt, feed.FeedFloor, feed.LastRequestAt, feed.LastOutcome));
+    }
+
+    /// <summary>A pool of the tenth build, with readings, reads with every record and is written back byte for byte.</summary>
+    [Fact]
+    public async Task JsonLines_TenthBuildPool_ReadsAndWritesItUnchangedAsync()
+    {
+        // Arrange
+        string file = await this.WriteStateAsync(TenthBuildPoolLine + "\n", "pool.jsonl");
+
+        // Act
+        (IReadOnlyList<PairRecord> records, int skipped) = JsonLines.ReadCounted<PairRecord>(file, NullLogger.Instance);
+        await JsonLines.WriteAllAsync(file, records, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(0, skipped);
+        Assert.Equal(["reading placeholder", null], Assert.Single(records).Readings!.Select(r => r.Reading));
+        Assert.Equal(TenthBuildPoolLine + "\n", await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>The news item that the tenth build played counts as aired.</summary>
+    [Fact]
+    public async Task AsRunLog_TenthBuild_ItsNewsItemHasAiredAsync()
+    {
+        // Arrange
+        await this.WriteStateAsync(TenthBuildAsRunLines + "\n", "as-run", "as-run.jsonl");
+
+        // Act
+        IReadOnlySet<string> aired = this.ReadAsRun().AiredItems;
+
+        // Assert
+        Assert.Equal(["https://news.example/articles/30"], aired);
+    }
+
+    /// <summary>The pair that the tenth build played counts as aired once.</summary>
+    [Fact]
+    public async Task AsRunLog_TenthBuild_ItsPairHasAiredAsync()
+    {
+        // Arrange
+        await this.WriteStateAsync(TenthBuildAsRunLines + "\n", "as-run", "as-run.jsonl");
+
+        // Act
+        IReadOnlyDictionary<string, int> airings = this.ReadAsRun().PairAirings;
+
+        // Assert
+        Assert.Equal([("9000010", 1)], airings.Select(a => (a.Key, a.Value)));
+    }
+
+    /// <summary>The episode that the tenth build played counts as aired for its show.</summary>
+    [Fact]
+    public async Task AsRunLog_TenthBuild_ItsEpisodeHasAiredAsync()
+    {
+        // Arrange
+        await this.WriteStateAsync(TenthBuildAsRunLines + "\n", "as-run", "as-run.jsonl");
+
+        // Act
+        IReadOnlyList<EpisodeAiring> airings = this.ReadAsRun().Episodes;
+
+        // Assert
+        Assert.Equal([new EpisodeAiring("invented-show", "episode-10", new DateTimeOffset(2026, 12, 30, 7, 11, 23, TimeSpan.Zero), 0, null)], airings);
+    }
+
+    /// <summary>Writes a state file below the state root, as a build left it, and returns its path.</summary>
+    private async Task<string> WriteStateAsync(string content, params string[] parts)
+    {
+        string file = Path.Combine([this._stateRoot, .. parts]);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, content, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return file;
+    }
+
+    /// <summary>The as-run log of the state root as the director reads it: every record and what has aired.</summary>
+    private (IReadOnlyList<AsRunEntry> Records, IReadOnlySet<string> AiredItems, IReadOnlyDictionary<string, int> PairAirings, IReadOnlyList<EpisodeAiring> Episodes) ReadAsRun()
+    {
+        FakeTimeProvider time = new(new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero));
+        AsRunIndex index = new(new StateRootPaths(this._stateRoot), time, NullLogger<AsRunIndex>.Instance);
+        return ([.. index.RecordsOf("2026-12-30"), .. index.RecordsOf("2026-12-31")], index.AiredItemIds(), index.PairAirings(scheduledOnly: true), index.EpisodeAirings(unnamedFeedId: null));
     }
 
     /// <summary>A pool without readings reads with every record, each with no readings, and is written back byte for byte.</summary>
@@ -574,7 +761,7 @@ public sealed class CompatibilityTests : IDisposable
         await WriteEighthBuildHostFileAsync(rig, "\"http_403\"");
         FetchState state = (await rig.StateAsync())
             .WithFeed(rig.Feed.Url.AbsoluteUri, new FeedFetchState(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero), 3600))
-            .WithFeed(OtherFeedUrl, new FeedFetchState(new DateTimeOffset(2026, 12, 16, 6, 12, 0, TimeSpan.Zero), 60, 86400, new DateOnly(2026, 12, 15), new DateTimeOffset(2026, 12, 15, 6, 12, 0, TimeSpan.Zero), "404")) with
+            .WithFeed(OtherFeedUrl, new FeedFetchState(new DateTimeOffset(2026, 12, 16, 6, 12, 0, TimeSpan.Zero), 60, 86400, "2026-12-15T0700", new DateTimeOffset(2026, 12, 15, 6, 12, 0, TimeSpan.Zero), "404")) with
         {
             RobotsForbidden = true,
         };
@@ -585,7 +772,7 @@ public sealed class CompatibilityTests : IDisposable
         EighthBuildFetchState? earlier = JsonSerializer.Deserialize<EighthBuildFetchState>(json, RecordJson.Options);
 
         // Assert
-        const string Feeds = ""","feeds":{"FEED":{"next_fetch_at":"2026-12-15T12:00:00+00:00","feed_floor":3600},"https://feed.example/other":{"next_fetch_at":"2026-12-16T06:12:00+00:00","feed_floor":60,"gone_interval":86400,"last_programme_day":"2026-12-15","last_request_at":"2026-12-15T06:12:00+00:00","last_outcome":"404"}},"robots_forbidden":true}""";
+        const string Feeds = ""","feeds":{"FEED":{"next_fetch_at":"2026-12-15T12:00:00+00:00","feed_floor":3600},"https://feed.example/other":{"next_fetch_at":"2026-12-16T06:12:00+00:00","feed_floor":60,"gone_interval":86400,"last_fetch_for":"2026-12-15T0700","last_request_at":"2026-12-15T06:12:00+00:00","last_outcome":"404"}},"robots_forbidden":true}""";
         Assert.EndsWith(Feeds.Replace("FEED", rig.Feed.Url.AbsoluteUri, StringComparison.Ordinal), json, StringComparison.Ordinal);
         Assert.Equal(
             ["host", "stop_reason", "next_fetch_at", "current_interval", "feed_floor", "request_day", "request_count", "robots", "validators"],

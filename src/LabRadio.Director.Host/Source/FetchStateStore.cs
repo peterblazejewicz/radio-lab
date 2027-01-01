@@ -17,14 +17,17 @@ internal sealed record FeedValidators(string? Etag, string? LastModified);
 /// <param name="NextFetchAt">The feed's next fetch.</param>
 /// <param name="FeedFloor">The larger of the last parsed body's <c>ttl</c> and <c>syn</c> period in seconds; 0 when neither.</param>
 /// <param name="GoneInterval">The present wait in seconds after a 404 or 410 for the feed; null after a good fetch.</param>
-/// <param name="LastProgrammeDay">The programme day of the last request for a podcast feed; null before the first, and for a news feed.</param>
+/// <param name="LastFetchFor">
+/// The id of the block whose preparation the last fetch of a podcast feed was for: one with a request for the feed, or one that failed at
+/// robots.txt; null before the first, and for a news feed.
+/// </param>
 /// <param name="LastRequestAt">The time the last request for the feed itself was sent; null before the first.</param>
 /// <param name="LastOutcome">The outcome of that request, in the form of <see cref="FetchState.LastOutcome"/>; null before the first.</param>
 internal sealed record FeedFetchState(
     DateTimeOffset NextFetchAt,
     double FeedFloor,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? GoneInterval = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? LastProgrammeDay = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LastFetchFor = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LastRequestAt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LastOutcome = null);
 
@@ -36,7 +39,10 @@ internal sealed record FeedFetchState(
 /// <param name="FeedFloor">The largest floor of the feeds in seconds, for an earlier build.</param>
 /// <param name="RequestDay">The UTC date of <paramref name="RequestCount"/>.</param>
 /// <param name="RequestCount">The requests of <paramref name="RequestDay"/>; robots.txt and redirect hops count.</param>
-/// <param name="Robots">The last robots.txt read, in the form an earlier build reads; or null before the first. It does not decide whether to fetch.</param>
+/// <param name="Robots">
+/// The last robots.txt read, in the form an earlier build reads; or null before the first. It gives no rules; the time of a failed one counts
+/// for the least time to the next fetch of a podcast feed.
+/// </param>
 /// <param name="Validators">The validators per feed URL.</param>
 /// <param name="RobotsGoodRead">The last good robots.txt read, whose rules apply; null before the first, and in a file without the field.</param>
 /// <param name="RobotsFailedAt">The first server error on robots.txt since the last good read; null when none, and in a file without the field.</param>

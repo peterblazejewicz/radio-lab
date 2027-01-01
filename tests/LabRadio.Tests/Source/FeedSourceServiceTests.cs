@@ -384,8 +384,10 @@ public sealed class FeedSourceServiceTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync(
             values =>
             {
+                values[ProgrammeSettings.OnAirStartKey] = "07:00";
                 values[FeedListSettings.Key(2, FeedListSettings.UrlField)] = "https://" + PodcastHost + FakeFeedServer.PodcastPath;
                 values[FeedListSettings.EnclosureHostKey(2, 1)] = DirectorTestHost.PodcastShow.EnclosureHosts[0];
+                DirectorTestHost.MakePodcastShowLasting(values);
                 AddShow(values, 3, SecondShowId, TimeSpan.FromMinutes(30));
             },
             builder =>
@@ -563,14 +565,16 @@ public sealed class FeedSourceServiceTests
 
     /// <summary>
     /// Starts a director host whose feed source service runs every feed of the test feed list, each on its own host and at its fixture
-    /// path, every host routed to the fake feed server, with the jitter factor 0.9; takes the start-up checks' clock-sync timer and the timeout timer of the start-up sink command, so the
-    /// next timer is one of the source service.
+    /// path, every host routed to the fake feed server, with the jitter factor 0.9; takes the start-up checks' clock-sync timer, so the next
+    /// timer is one of the source service.
     /// </summary>
     private static async Task<DirectorTestHost> StartAllFeedsAsync(FakeFeedServer server, TrackingTimeProvider time, string stateRoot, Action<Dictionary<string, string?>>? adjust = null)
     {
         Dictionary<string, string?> values = DirectorTestHost.ValidConfig(stateRoot, s_speech);
         values[FeedListSettings.Key(1, FeedListSettings.UrlField)] = "https://news.example" + FakeFeedServer.NipponPath;
         values[FeedListSettings.Key(2, FeedListSettings.UrlField)] = "https://" + PodcastHost + FakeFeedServer.PodcastPath;
+        values[ProgrammeSettings.OnAirStartKey] = "07:00";
+        DirectorTestHost.MakePodcastShowLasting(values);
         adjust?.Invoke(values);
         DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, builder =>
         {
@@ -578,7 +582,6 @@ public sealed class FeedSourceServiceTests
             AddSource(builder, server);
         }).ConfigureAwait(false);
         await time.WaitForTimerAsync(s_syncWait).ConfigureAwait(false);
-        await time.WaitForTimerAsync(DirectorTestHost.SinkControlTimeout).ConfigureAwait(false);
         return host;
     }
 
@@ -605,6 +608,8 @@ public sealed class FeedSourceServiceTests
     private static void AddShow(IDictionary<string, string?> values, int index, string id, TimeSpan fetchLead) =>
         DirectorTestHost.AddShow(values, index, DirectorTestHost.Show(id) with
         {
+            Kind = ShowKind.Lasting,
+            MaxItemAge = null,
             Url = new Uri("https://" + id + ".example" + FakeFeedServer.PodcastPath),
             EnclosureHosts = DirectorTestHost.PodcastShow.EnclosureHosts,
             FetchLead = fetchLead,

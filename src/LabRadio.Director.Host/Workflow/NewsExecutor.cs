@@ -20,7 +20,7 @@ namespace LabRadio.Director.Host.Workflow;
 /// The news executor: writer, gate, then <c>speak</c> and download per item, under
 /// <c>Programme:NewsBudget</c>. After the English items come those from Japanese, each from two translations and their gate, while the
 /// bulletin has room; none of them airs without an English item. It ends with exactly one <see cref="SegmentResult"/>, ready or omitted
-/// with the reason of the failure; only a cancelled run token propagates.
+/// with the reason of the failure, or at once with <c>not_planned</c> for a block without news; only a cancelled run token propagates.
 /// </summary>
 /// <param name="id">The executor id.</param>
 /// <param name="resumed">Whether the run continues or replaces an interrupted one: the writer host may then answer an item from its record.</param>
@@ -66,16 +66,21 @@ internal sealed class NewsExecutor(
     /// <inheritdoc/>
     public override async ValueTask<SegmentResult> HandleAsync(SelectedItems message, IWorkflowContext context, CancellationToken cancellationToken = default)
     {
-        using CancellationTokenSource budget = new(this._programme.NewsBudget, time);
-        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         using Bulletin bulletin = new();
         try
         {
+            bulletin.Window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("No programme window in workflow state.");
+            if (!bulletin.Window.Block.News)
+            {
+                return Omitted(SegmentReason.NotPlanned);
+            }
+
+            using CancellationTokenSource budget = new(this._programme.NewsBudget, time);
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
             SegmentReason? reason;
             try
             {
-                bulletin.Window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
-                    ?? throw new InvalidOperationException("No programme window in workflow state.");
                 reason = await this.BuildAsync(message, bulletin, linked.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (budget.IsCancellationRequested)
@@ -123,7 +128,7 @@ internal sealed class NewsExecutor(
             if (!writerReady && items.Count > 0)
             {
                 // No call is made then, also when the budget or a cancel cuts the wait, so no call reports the failure.
-                newsroom.Fail(PersonaId.NewsWriting);
+                newsroom.For(window.ProgrammeId).Fail(PersonaId.NewsWriting);
             }
         }
 
@@ -137,7 +142,7 @@ internal sealed class NewsExecutor(
             return SegmentReason.NoItems;
         }
 
-        bulletin.Work = newsroom.Begin(PersonaId.Bulletin);
+        bulletin.Work = newsroom.For(window.ProgrammeId).Begin(PersonaId.Bulletin);
 
         // The selected items come from one feed; its gate forbids that feed's own source name and host.
         FeedDefinition feed = this._feeds.Single(f => f.Role == FeedRole.News && f.Id == selected.FeedId);
@@ -155,7 +160,7 @@ internal sealed class NewsExecutor(
                 return SegmentReason.ContinuityFailed;
             }
 
-            if (await this.RenderItemAsync(item, text, cancellationToken).ConfigureAwait(false) is { } entry && !this.TryAdd(bulletin, item, text, entry))
+            if (await this.RenderItemAsync(item, text, window.ProgrammeId, cancellationToken).ConfigureAwait(false) is { } entry && !this.TryAdd(bulletin, item, text, entry))
             {
                 break;
             }
@@ -189,21 +194,22 @@ internal sealed class NewsExecutor(
         {
             FeedDefinition feed = this._feeds.Single(f => f.Role == FeedRole.NewsJapanese);
             TranslationGate gate = new(gateData);
+            string programmeId = bulletin.Window!.ProgrammeId;
             SegmentEntry? attribution = null;
             foreach (FeedItem item in items)
             {
-                if (await this.TranslateAsync(item, gate, bulletin.Window!.ProgrammeId, cancellationToken).ConfigureAwait(false) is not { } text)
+                if (await this.TranslateAsync(item, gate, programmeId, cancellationToken).ConfigureAwait(false) is not { } text)
                 {
                     continue;
                 }
 
-                attribution ??= await this.RenderLineAsync(bulletin, EntryKind.Attribution, DateLine.JapaneseAttribution(feed.SourceName), cancellationToken).ConfigureAwait(false);
+                attribution ??= await this.RenderLineAsync(EntryKind.Attribution, DateLine.JapaneseAttribution(feed.SourceName), programmeId, cancellationToken).ConfigureAwait(false);
                 if (attribution is null)
                 {
                     return;
                 }
 
-                if (await this.RenderItemAsync(item, text, cancellationToken).ConfigureAwait(false) is not { } entry)
+                if (await this.RenderItemAsync(item, text, programmeId, cancellationToken).ConfigureAwait(false) is not { } entry)
                 {
                     continue;
                 }
@@ -223,9 +229,9 @@ internal sealed class NewsExecutor(
 
     /// <summary>Renders the text of an item.</summary>
     /// <returns>The entry; null when the item is dropped.</returns>
-    private async Task<SegmentEntry?> RenderItemAsync(FeedItem item, string text, CancellationToken cancellationToken)
+    private async Task<SegmentEntry?> RenderItemAsync(FeedItem item, string text, string programmeId, CancellationToken cancellationToken)
     {
-        PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, newsroom, text, cancellationToken).ConfigureAwait(false);
+        PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, newsroom.For(programmeId), text, cancellationToken).ConfigureAwait(false);
         if (audio is null)
         {
             logger.LogWarning("Item {ItemId} dropped: speak or download failed.", item.ItemId);
@@ -259,7 +265,7 @@ internal sealed class NewsExecutor(
 
     private async Task<string?> WriteAsync(FeedItem item, RestatementGate gate, string programmeId, CancellationToken cancellationToken)
     {
-        WriterCallResult written = await writer.WriteAsync(item.ItemId, item.Title, resumed, cancellationToken).ConfigureAwait(false);
+        WriterCallResult written = await writer.WriteAsync(item.ItemId, item.Title, resumed, newsroom.For(programmeId), cancellationToken).ConfigureAwait(false);
         if (written.Text is not { } text)
         {
             logger.LogWarning("Item {ItemId} dropped: writer error {Error}.", item.ItemId, written.Failure);
@@ -277,14 +283,14 @@ internal sealed class NewsExecutor(
     /// <returns>The chosen text; null when the item is dropped.</returns>
     private async Task<string?> TranslateAsync(FeedItem item, TranslationGate gate, string programmeId, CancellationToken cancellationToken)
     {
-        TranslationCallResult translated = await writer.TranslateAsync(item.ItemId, item.Title, resumed, cancellationToken).ConfigureAwait(false);
+        TranslationCallResult translated = await writer.TranslateAsync(item.ItemId, item.Title, resumed, newsroom.For(programmeId), cancellationToken).ConfigureAwait(false);
         if (translated is not { First: { } first, Second: { } second })
         {
             logger.LogWarning("Item {ItemId} dropped: writer error {Error}.", item.ItemId, translated.Failure);
             return null;
         }
 
-        using PersonaWork work = newsroom.Begin(PersonaId.TranslationCheck);
+        using PersonaWork work = newsroom.For(programmeId).Begin(PersonaId.TranslationCheck);
         (string? text, GateCheck check) = gate.Choose(item.ItemId, item.Title, first, second);
         await this.RecordAsync(check, item, programmeId, cancellationToken).ConfigureAwait(false);
         work.Add(text is null ? 0 : 1);
@@ -311,7 +317,7 @@ internal sealed class NewsExecutor(
         ];
         foreach ((EntryKind kind, string text) in lines)
         {
-            if (await this.RenderLineAsync(bulletin, kind, text, cancellationToken).ConfigureAwait(false) is not { } entry)
+            if (await this.RenderLineAsync(kind, text, bulletin.Window.ProgrammeId, cancellationToken).ConfigureAwait(false) is not { } entry)
             {
                 return false;
             }
@@ -322,11 +328,11 @@ internal sealed class NewsExecutor(
         return true;
     }
 
-    /// <summary>Renders a continuity line and puts it into the phrase index. An index that cannot be written is a fault of the bulletin.</summary>
+    /// <summary>Renders a continuity line and puts it into the phrase index. The line airs also when the index cannot be written.</summary>
     /// <returns>The entry; null when the line could not be rendered.</returns>
-    private async Task<SegmentEntry?> RenderLineAsync(Bulletin bulletin, EntryKind kind, string text, CancellationToken cancellationToken)
+    private async Task<SegmentEntry?> RenderLineAsync(EntryKind kind, string text, string programmeId, CancellationToken cancellationToken)
     {
-        PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, newsroom, text, cancellationToken).ConfigureAwait(false);
+        PhraseEntry? audio = await SpeechRendering.RenderAsync(speech, downloader, newsroom.For(programmeId), text, cancellationToken).ConfigureAwait(false);
         if (audio is null)
         {
             logger.LogWarning("Continuity line {Kind} could not be rendered.", kind);
@@ -339,9 +345,8 @@ internal sealed class NewsExecutor(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // The part from Japanese catches it, and the bulletin airs without that part and ends well.
-            bulletin.Work?.Fault();
-            throw;
+            // The recording is valid; the index is only the store for a time when speech is down.
+            logger.LogWarning("Phrase index not updated ({Failure}); the rendered entry is kept.", ex.GetType().Name);
         }
 
         return new SegmentEntry(kind, audio.Id, audio.Seconds, text, null, []);

@@ -10,6 +10,7 @@ using LabRadio.Director.Host.Pairs;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Workflow;
 using LabRadio.ServiceDefaults.Authentication;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
@@ -20,9 +21,9 @@ namespace LabRadio.Director.Host.LanPage;
 /// The routes of the LAN page: the sign-in form and its POST, open without a credential, and the page and its audio under the cookie
 /// policy. The POST reads the token from the form body only: a fixed-time compare, then the rate limit, which counts only a failed
 /// compare, then the cookie and 303 to the page. A refused attempt gets the form again with 401, or 429 over the limit, and no reply
-/// says why. The page reads the current programme, and the pair pool only when a pair of it has no English entry. The audio route
-/// serves the WAV of an entry of the current programme's playlist only, and answers a request without a valid cookie with 401, not
-/// a redirect. Neither reads mute, so mute does not change them.
+/// says why. The page reads the day and the block on air, and the pair pool only when a pair of it has no English entry. The audio route
+/// serves the WAV of an entry of the playlist of the block on air only, its run-time fill included, and answers a request without a
+/// valid cookie with 401, not a redirect.
 /// </summary>
 internal static class LanPageRoutes
 {
@@ -78,29 +79,39 @@ internal static class LanPageRoutes
         return Results.StatusCode(StatusCodes.Status303SeeOther);
     }
 
-    private static async Task<IResult> PageAsync(CurrentProgrammeResolver resolver, PairPool pool, ProgrammeClock clock, CancellationToken cancellationToken)
+    private static async Task<IResult> PageAsync(StationDay station, SegmentSummaryStore segments, PairPool pool, IOptions<FeedListSettings> feeds, ProgrammeClock clock, CancellationToken cancellationToken)
     {
-        CurrentProgramme current = await resolver.ResolveAsync(cancellationToken).ConfigureAwait(false);
-        HashSet<long> missing = [.. MissingEnglish(current.Order)];
+        DayState day = await station.ReadAsync(cancellationToken).ConfigureAwait(false);
+        RunningOrder? order = null;
+        SegmentSummary? summary = null;
+        if (day.OnAir is { } onAir)
+        {
+            order = await station.ReadOrderAsync(onAir.Block.Id, cancellationToken).ConfigureAwait(false);
+            summary = await segments.ReadAsync(onAir.Block.Id, cancellationToken).ConfigureAwait(false);
+        }
+
+        HashSet<long> missing = [.. MissingEnglish(order)];
         Dictionary<string, string> english = missing.Count == 0
             ? []
             : pool.EnglishOf(missing).ToDictionary(p => PairRecord.RefId(p.Key), p => p.Value, StringComparer.Ordinal);
-        return Html(PageRenderer.Page(current, english, clock), StatusCodes.Status200OK);
+        return Html(PageRenderer.Page(day, order, summary, english, feeds.Value.Feeds, clock), StatusCodes.Status200OK);
     }
 
     /// <summary>
-    /// The WAV of one playlist entry of the current programme, with range requests. A key that is not of the key form gets 404 before
+    /// The WAV of one playlist entry of the block on air, with range requests. A key that is not of the key form gets 404 before
     /// any lookup, so no request value reaches a path; a key of no playlist entry and a missing file get 404 too.
     /// </summary>
-    private static async Task<IResult> AudioAsync(string key, CurrentProgrammeResolver resolver, StateRootPaths paths, CancellationToken cancellationToken)
+    private static async Task<IResult> AudioAsync(string key, StationDay station, StateRootPaths paths, CancellationToken cancellationToken)
     {
         if (!SpeechEnvelopeCodec.IsValidId(key))
         {
             return Results.NotFound();
         }
 
-        CurrentProgramme current = await resolver.ResolveAsync(cancellationToken).ConfigureAwait(false);
-        if (current.Order is null || !PageRenderer.Playlist(current.Order).Any(e => e.AudioKey == key))
+        DayState day = await station.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (day.OnAir is not { } onAir
+            || await station.ReadOrderAsync(onAir.Block.Id, cancellationToken).ConfigureAwait(false) is not { } order
+            || !PageRenderer.Playlist(order).Any(e => e.AudioKey == key))
         {
             return Results.NotFound();
         }

@@ -43,7 +43,7 @@ internal sealed class RestatementGate
 
     /// <summary>Checks one brief.</summary>
     /// <param name="brief">The brief, its item id stamped by the host.</param>
-    /// <param name="sourceTexts">The source texts (the item title in M1).</param>
+    /// <param name="sourceTexts">The source texts: the title of the item.</param>
     /// <returns>The check.</returns>
     public GateCheck Check(Brief brief, IReadOnlyList<string> sourceTexts)
     {

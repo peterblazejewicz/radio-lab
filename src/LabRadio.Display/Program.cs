@@ -105,19 +105,23 @@ internal static class Program
     }
 
     /// <summary>
-    /// Starts the client: its screens go to the view, and the touches of the view go to it. An unexpected error of either leaves the
-    /// application loop and ends the program. Call it before the view is on the screen, so that no error of a frame is missed.
+    /// Starts the two clients, which do not wait for each other: the screens of the one and the button of the other go to the view, and the
+    /// touches of the view go to the client of the speaker. An unexpected error of either leaves the application loop and ends the program. Call
+    /// it before the view is on the screen, so that no error of a frame is missed.
     /// </summary>
     /// <param name="view">The view.</param>
-    /// <param name="client">The client.</param>
+    /// <param name="director">The client of the director.</param>
+    /// <param name="speaker">The client of the audio output agent.</param>
     /// <param name="fail">Takes the error of each frame that is not drawn, on any thread.</param>
-    internal static void Connect(ScreenView view, DirectorClient client, Action<string> fail)
+    internal static void Connect(ScreenView view, DirectorClient director, SpeakerClient speaker, Action<string> fail)
     {
         view.Failed += fail;
         Avalonia.Logging.Logger.Sink = new DrawingErrors(view.FailDrawing);
-        view.Touched += async mute => await client.TouchAsync(mute, CancellationToken.None).ConfigureAwait(true);
+        view.Touched += async mute => await speaker.TouchAsync(mute, CancellationToken.None).ConfigureAwait(true);
         Dispatcher.UIThread.Post(async () =>
-            await client.RunAsync(screen => Dispatcher.UIThread.Post(() => view.Show(screen)), CancellationToken.None).ConfigureAwait(true));
+            await director.RunAsync(screen => Dispatcher.UIThread.Post(() => view.Show(screen)), CancellationToken.None).ConfigureAwait(true));
+        Dispatcher.UIThread.Post(async () =>
+            await speaker.RunAsync((muted, failedTouch) => Dispatcher.UIThread.Post(() => view.ShowButton(muted, failedTouch)), CancellationToken.None).ConfigureAwait(true));
     }
 
     /// <summary>Sets the log up: one line for each entry on the standard output, with the time in UTC.</summary>
@@ -146,7 +150,8 @@ internal static class Program
 
     private static int Draw(DisplaySettings settings, string card, ILogger logger, Action<string> fail)
     {
-        using DirectorClient client = new(settings, DirectorClient.CreateHandler(), TimeProvider.System, logger);
+        using DirectorClient director = new(settings, DirectorClient.CreateHandler(), TimeProvider.System, logger);
+        using SpeakerClient speaker = new(settings, DirectorClient.CreateHandler(), TimeProvider.System, logger);
         return AppBuilder.Configure<DisplayApp>()
             .UseHarfBuzz()
             .AfterSetup(builder =>
@@ -155,7 +160,7 @@ internal static class Program
                 if (CreateView(((IControlledApplicationLifetime)lifetime).Shutdown, logger, TimeProvider.System) is { } view)
                 {
                     // Before the view is on the screen, else an error of the first frame is missed.
-                    Connect(view, client, fail);
+                    Connect(view, director, speaker, fail);
                     ((ISingleViewApplicationLifetime)lifetime).MainView = view;
                 }
             })

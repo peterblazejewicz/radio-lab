@@ -10,7 +10,8 @@ namespace LabRadio.Shared.Storage;
 /// <summary>Appends and reads JSONL files of the state root. One writer per file.</summary>
 public static class JsonLines
 {
-    private const byte NewLine = (byte)'\n';
+    /// <summary>The end of a line.</summary>
+    internal const byte NewLine = (byte)'\n';
 
     /// <summary>Appends one JSON object and <c>\n</c>, then flushes to disk. A file that does not end with <c>\n</c> gets <c>\n</c> first.</summary>
     /// <typeparam name="T">The record type.</typeparam>
@@ -96,38 +97,54 @@ public static class JsonLines
                     continue;
                 }
 
-                T? record = null;
-                try
+                if (Parse<T>(line) is { } record)
                 {
-                    T? parsed = JsonSerializer.Deserialize<T>(line, StateJson.Options);
-                    if (parsed is not null)
-                    {
-                        StateJson.EnsureComplete(parsed);
-                    }
-
-                    record = parsed;
-                }
-                catch (JsonException)
-                {
-                    // Counted below; the content is never logged.
-                }
-
-                if (record is null)
-                {
-                    skipped++;
+                    records.Add(record);
                 }
                 else
                 {
-                    records.Add(record);
+                    skipped++;
                 }
             }
         }
 
+        LogSkipped(logger, path, skipped);
+        return (records, skipped);
+    }
+
+    /// <summary>Reads the record of one line; unknown fields are ignored.</summary>
+    /// <typeparam name="T">The record type.</typeparam>
+    /// <param name="line">The line, not blank.</param>
+    /// <returns>The record; null when the line does not parse or holds an incomplete record.</returns>
+    internal static T? Parse<T>(string line)
+        where T : class
+    {
+        try
+        {
+            T? parsed = JsonSerializer.Deserialize<T>(line, StateJson.Options);
+            if (parsed is not null)
+            {
+                StateJson.EnsureComplete(parsed);
+            }
+
+            return parsed;
+        }
+        catch (JsonException)
+        {
+            // The caller counts it; the content is never logged.
+            return null;
+        }
+    }
+
+    /// <summary>Logs the number of skipped lines, if any, without their content.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="path">The file path.</param>
+    /// <param name="skipped">The number of skipped lines.</param>
+    internal static void LogSkipped(ILogger logger, string path, int skipped)
+    {
         if (skipped > 0)
         {
             logger.LogWarning("{File}: skipped {Count} line(s) that do not parse.", Path.GetFileName(path), skipped);
         }
-
-        return (records, skipped);
     }
 }

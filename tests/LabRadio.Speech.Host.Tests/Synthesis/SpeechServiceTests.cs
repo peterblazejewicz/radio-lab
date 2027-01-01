@@ -30,7 +30,7 @@ public sealed class SpeechServiceTests : IDisposable
         this._service = new SpeechService(
             TestAssets.CreateWordCheck(),
             this._synthesiser,
-            new AudioStore(this._stateRoot),
+            new AudioStore(this._stateRoot, this._time, NullLogger<AudioStore>.Instance),
             TestAssets.Profile.Hash,
             MaxCharacters,
             s_hardLimit,

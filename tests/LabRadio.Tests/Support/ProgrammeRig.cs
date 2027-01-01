@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
 using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
@@ -13,6 +14,7 @@ using LabRadio.Director.Host.Workflow;
 using LabRadio.ServiceDefaults.Configuration;
 using LabRadio.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace LabRadio.Tests.Support;
 
@@ -74,16 +76,26 @@ internal sealed class ProgrammeRig : IDisposable
         this._translator = translator;
         this._writerHost = writerHost;
         this.Time = time;
+        PrepareProgramme window = Window();
+        this.Scheduled = host.Services.GetRequiredService<Timetable>().BlocksOf(DateOnly.FromDateTime(Now.UtcDateTime)) is [Block first, ..]
+            ? first
+            : window.Block with { Shows = LastingShows(host.Services) };
     }
 
     /// <summary>Gets the director host.</summary>
     public DirectorTestHost Host { get; }
 
+    /// <summary>
+    /// Gets the scheduled programme: the first block of the timetable on the day of <see cref="Now"/>; without a timetable a block with the
+    /// id of that day, from 07:00 to 22:00, with the configured lasting shows.
+    /// </summary>
+    public Block Scheduled { get; }
+
     /// <summary>Gets the path of the running-order file of the scheduled programme.</summary>
-    public string OrderPath => Path.Combine(this.Host.StateRoot, "running-orders", "2026-12-15.json");
+    public string OrderPath => Path.Combine(this.Host.StateRoot, "running-orders", this.Scheduled.Id + ".json");
 
     /// <summary>Gets the path of the start count of the scheduled programme.</summary>
-    public string CounterPath => Path.Combine(this.Host.StateRoot, "programmes", "2026-12-15.preparation.json");
+    public string CounterPath => Path.Combine(this.Host.StateRoot, "programmes", this.Scheduled.Id + ".preparation.json");
 
     /// <summary>Gets the fake speech server.</summary>
     public FakeSpeechServer Speech { get; }
@@ -109,12 +121,38 @@ internal sealed class ProgrammeRig : IDisposable
     /// <summary>Gets the services of the host.</summary>
     public IServiceProvider Services => this.Host.Services;
 
-    /// <summary>The start message of the day's scheduled programme.</summary>
+    /// <summary>The start message of the day's scheduled programme, which starts at 07:00.</summary>
     /// <param name="speechReady">Whether the speech host was ready at preparation.</param>
     /// <param name="programmeId">The programme id.</param>
+    /// <param name="hardOutAt">The hard out; null for 22:00.</param>
+    /// <param name="shows">The feed ids of its shows; null for the podcast feed of the test feed list.</param>
     /// <returns>The start message.</returns>
-    public static PrepareProgramme Window(bool speechReady = true, string programmeId = "2026-12-15") =>
-        new(programmeId, new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 15, 22, 0, 0, TimeSpan.Zero), speechReady);
+    public static PrepareProgramme Window(bool speechReady = true, string programmeId = "2026-12-15", DateTimeOffset? hardOutAt = null, IReadOnlyList<string>? shows = null) =>
+        new(
+            new Block(
+                programmeId,
+                new DateOnly(2026, 12, 15),
+                new DateTimeOffset(2026, 12, 15, 7, 0, 0, TimeSpan.Zero),
+                hardOutAt ?? new DateTimeOffset(2026, 12, 15, 22, 0, 0, TimeSpan.Zero),
+                News: true,
+                Pairs: true,
+                shows ?? [EpisodeStoreSeed.FeedId],
+                Repeats: null,
+                Last: true),
+            speechReady);
+
+    /// <summary>
+    /// The start message of <see cref="Window"/> for a block with every lasting show of this rig's feed list, in the order of the list, or
+    /// with the podcast feed of the test feed list when there is no lasting show.
+    /// </summary>
+    /// <param name="programmeId">The programme id.</param>
+    /// <param name="hardOutAt">The hard out; null for 22:00.</param>
+    /// <returns>The start message.</returns>
+    public PrepareProgramme ShowsWindow(string programmeId = "2026-12-15", DateTimeOffset? hardOutAt = null)
+    {
+        string[] lasting = LastingShows(this.Services);
+        return Window(programmeId: programmeId, hardOutAt: hardOutAt, shows: lasting.Length == 0 ? null : lasting);
+    }
 
     /// <summary>An item of the feed.</summary>
     /// <param name="key">The last segment of its id.</param>
@@ -155,6 +193,10 @@ internal sealed class ProgrammeRig : IDisposable
     /// <param name="meter">The episode meter; null for an available one that answers <see cref="FakeEpisodeMeter.DefaultMeasurement"/>.</param>
     /// <param name="writerHost">The writer host that the director calls in place of the fake one; the rig owns it.</param>
     /// <param name="translator">Whether the feed list has the feed of Japanese headlines, with a fake writer host that only translates.</param>
+    /// <param name="seed">
+    /// Writes content into the state root and scripts the fake enclosure server before the host starts; the feed client then sends the
+    /// connections of every host to that server, which so serves the feeds too. Null for none.
+    /// </param>
     /// <returns>The rig.</returns>
     public static async Task<ProgrammeRig> StartAsync(
         Action<IDictionary<string, string?>>? adjust = null,
@@ -164,7 +206,8 @@ internal sealed class ProgrammeRig : IDisposable
         string? enclosureClientName = FetchEtiquette.EnclosureHttpClientName,
         FakeEpisodeMeter? meter = null,
         WriterHostRig? writerHost = null,
-        bool translator = false)
+        bool translator = false,
+        Func<string, FakeClipServer, Task>? seed = null)
     {
         TrackingTimeProvider time = new(now ?? Now);
         FakeSpeechServer speech = await FakeSpeechServer.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
@@ -188,8 +231,16 @@ internal sealed class ProgrammeRig : IDisposable
 
         adjust?.Invoke(values);
         HashSet<string> enclosureHosts = values.Where(v => v.Key.Contains(HostKeyPart, StringComparison.Ordinal)).Select(v => v.Value).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        await PlayLastingShowsAsync(values, time.GetUtcNow().AddDays(-1)).ConfigureAwait(false);
+        await PlayLastingShowsAsync(values, new DateTimeOffset(time.GetUtcNow().Date.AddMinutes(-1), TimeSpan.Zero)).ConfigureAwait(false);
+        if (seed is not null)
+        {
+            await seed(values[HostSettings.StateRootKey]!, enclosures).ConfigureAwait(false);
+        }
+
         DirectorTestHost host = await DirectorTestHost.StartAsync(values, new FakeAudioPlayer(), time, Configure).ConfigureAwait(false);
+
+        // This read would else meet the pool file that the test writes or locks.
+        await host.PoolWarmUpAsync().ConfigureAwait(false);
         return new ProgrammeRig(host, speech, model, translatorServer, writerHost, enclosures, episodeMeter, time, values, Configure, ownsServers: true);
 
         void Configure(WebApplicationBuilder builder)
@@ -199,7 +250,7 @@ internal sealed class ProgrammeRig : IDisposable
             if (enclosureClientName is not null)
             {
                 enclosures.RouteClipClient(builder.Services, enclosureClientName);
-                enclosures.RouteClipClient(builder.Services, FetchEtiquette.HttpClientName, enclosureHosts);
+                enclosures.RouteClipClient(builder.Services, FetchEtiquette.HttpClientName, seed is null ? enclosureHosts : null);
             }
 
             if (speechFault is not null)
@@ -211,6 +262,10 @@ internal sealed class ProgrammeRig : IDisposable
         }
     }
 
+    /// <summary>The ids of the lasting shows of a host's feed list, in the order of the list.</summary>
+    private static string[] LastingShows(IServiceProvider services) =>
+        [.. services.GetRequiredService<IOptions<FeedListSettings>>().Value.Feeds.Where(f => f.Kind == ShowKind.Lasting).Select(f => f.Id)];
+
     /// <summary>Writes the play of an episode of each configured lasting show in a development run, each in a run of its own.</summary>
     private static async Task PlayLastingShowsAsync(Dictionary<string, string?> values, DateTimeOffset at)
     {
@@ -219,7 +274,7 @@ internal sealed class ProgrammeRig : IDisposable
             if (values.GetValueOrDefault(FeedListSettings.Key(index, FeedListSettings.KindField)) == FeedListSettings.LastingKind)
             {
                 string feedId = values[FeedListSettings.Key(index, FeedListSettings.IdField)]!;
-                string programmeId = ProgrammeIds.Development(ProgrammeIds.Scheduled(at), index + 1);
+                string programmeId = ProgrammeIds.Development(ProgrammeIds.Day(DateOnly.FromDateTime(at.UtcDateTime)), index + 1);
                 await EpisodeStoreSeed.AsRunShowAsync(values[HostSettings.StateRootKey]!, programmeId, at, feedId, FirstPlayedEpisodeId).ConfigureAwait(false);
             }
         }
@@ -249,15 +304,13 @@ internal sealed class ProgrammeRig : IDisposable
         return new ProgrammeRig(host, this.Speech, this.Model, this._translator, this._writerHost, this.Enclosures, this.Meter, time, values, both, ownsServers: false);
     }
 
-    /// <summary>Runs one preparation through the host's runner with the window of <see cref="Window"/> (start 07:00, hard out 22:00).</summary>
-    /// <param name="programmeId">The programme id.</param>
+    /// <summary>Runs one preparation of the scheduled programme through the host's runner, without the checks and the start count.</summary>
+    /// <param name="programmeId">Another programme id; null for that of the scheduled programme.</param>
     /// <param name="cancellationToken">The caller's token; null for the test's token.</param>
     /// <returns>The outcome.</returns>
-    public Task<ProgrammeOutcome> RunAsync(string programmeId = "2026-12-15", CancellationToken? cancellationToken = null)
-    {
-        PrepareProgramme window = Window(programmeId: programmeId);
-        return this.Services.GetRequiredService<PreparationRunner>().RunAsync(window.ProgrammeId, window.StartAt, window.HardOutAt, cancellationToken ?? TestContext.Current.CancellationToken);
-    }
+    public Task<ProgrammeOutcome> RunAsync(string? programmeId = null, CancellationToken? cancellationToken = null) =>
+        this.Services.GetRequiredService<PreparationRunner>().RunAsync(
+            this.Scheduled with { Id = programmeId ?? this.Scheduled.Id }, cancellationToken ?? TestContext.Current.CancellationToken);
 
     /// <summary>Stores one news item, a pool of five pairs and one episode with its file, so that a running order holds every segment.</summary>
     /// <returns>A task that completes when the content is in the state root.</returns>
@@ -268,15 +321,27 @@ internal sealed class ProgrammeRig : IDisposable
         await this.SeedEpisodesAsync(this.Episode(1, storedFrames: 25)).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Runs the scheduled preparation of the rig's day as the scheduler does: takes the programme gate, once playout has released it
-    /// after its start-up scan, and calls the runner.
-    /// </summary>
+    /// <summary>Runs the preparation of the scheduled programme.</summary>
     /// <returns>A task that completes when the preparation has ended.</returns>
-    public async Task PrepareScheduledAsync()
+    public Task PrepareScheduledAsync() =>
+        this.Services.GetRequiredService<PreparationRunner>().PrepareAsync(this.Scheduled, TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// Runs the preparation of a block of the timetable, before the start of the block once playout waits for it, then advances each timer
+    /// until playout waits for the end of the block: the block has aired, or it has nothing to air.
+    /// </summary>
+    /// <param name="block">The block of now.</param>
+    /// <returns>A task that completes when playout is idle.</returns>
+    public async Task PrepareAndAirAsync(Block block)
     {
-        await this.Services.GetRequiredService<ProgrammeGate>().TakeAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-        await this.Services.GetRequiredService<PreparationRunner>().PrepareScheduledAsync(DateOnly.FromDateTime(Now.UtcDateTime), TestContext.Current.CancellationToken).ConfigureAwait(false);
+        TimeSpan toTheStart = block.PlannedStart - this.Time.GetUtcNow();
+        if (toTheStart > TimeSpan.Zero)
+        {
+            await this.Time.WaitForTimerAsync(toTheStart).ConfigureAwait(false);
+        }
+
+        await this.Services.GetRequiredService<PreparationRunner>().PrepareAsync(block, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        await this.Time.AdvanceTimersToAsync(block.End, this.Services.GetRequiredService<PlayoutService>().ExecuteTask!).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -317,7 +382,7 @@ internal sealed class ProgrammeRig : IDisposable
     /// <summary>Checks that this host resumed the scheduled preparation once, after a superstep, and refused no resume.</summary>
     /// <param name="step">The superstep of the checkpoint.</param>
     public void AssertResumed(int step) =>
-        Assert.Equal([$"Preparation of 2026-12-15 resumed after step {step}."], this.Host.Logs.Messages.Where(m => m.Contains("resumed", StringComparison.Ordinal)));
+        Assert.Equal([$"Preparation of {this.Scheduled.Id} resumed after step {step}."], this.Host.Logs.Messages.Where(m => m.Contains("resumed", StringComparison.Ordinal)));
 
     /// <summary>Reads the running-order file of the scheduled programme.</summary>
     /// <returns>The JSON text.</returns>

@@ -14,8 +14,8 @@ using Microsoft.Extensions.Logging;
 namespace LabRadio.Display;
 
 /// <summary>
-/// The picture of a screen: a large text, a second one under it, the credit, and a row with the message and the button at the bottom. One
-/// unit is one millimetre. An entry stands at the top left, and a Japanese sentence keeps its place and size when the English is added; the
+/// The picture of a screen: a large text, a second one under it, the credit, and a row with the button at the bottom, which does not depend on
+/// the screen. One unit is one millimetre. An entry stands at the top left, and a Japanese sentence keeps its place and size when the English is added; the
 /// lines of the display's own stand in the middle. Use it on the UI thread.
 /// </summary>
 internal sealed class ScreenView : Grid
@@ -33,6 +33,11 @@ internal sealed class ScreenView : Grid
     /// <summary>Room for three lines of the least size; a longer credit must not take the room of the text.</summary>
     private const double CreditHeight = 22;
 
+    private const string MuteText = "Mute";
+    private const string UnmuteText = "Unmute";
+    private const string MutedText = "Muted";
+    private const string FailedTouchText = "That did not work";
+
     private static readonly TimeSpan s_frameLimit = TimeSpan.FromSeconds(5);
 
     private readonly ILogger _logger;
@@ -40,7 +45,9 @@ internal sealed class ScreenView : Grid
     private readonly ReadingText _main;
     private readonly ReadingText _second;
     private readonly ReadingText _credit;
-    private readonly ReadingText _message;
+
+    /// <summary>The text at the left of the button: the message of a failed touch, else the mark of the mute.</summary>
+    private readonly ReadingText _beside;
     private readonly ReadingText _buttonText;
     private readonly Border _button;
     private readonly RowDefinition _secondRow = new();
@@ -51,7 +58,7 @@ internal sealed class ScreenView : Grid
     /// <summary>Whether a frame failed; from then on none counts as drawn.</summary>
     private volatile bool _failed;
 
-    /// <summary>The mute state of the screen that shows; null without a button.</summary>
+    /// <summary>The mute state that the button changes; null without a button.</summary>
     private bool? _muted;
 
     /// <summary>The finger on the button with the change that the button named when it was put down; null without one.</summary>
@@ -71,7 +78,7 @@ internal sealed class ScreenView : Grid
 
         // The rest of the row keeps the button away from the text above it.
         const double Top = BottomRowHeight - ButtonHeight;
-        this._message = new ReadingText(face, largestSize: 8)
+        this._beside = new ReadingText(face, largestSize: 8)
         {
             Margin = new Thickness(0, Top, ButtonWidth + Gap, 0),
             HorizontalAlignment = HorizontalAlignment.Left,
@@ -106,9 +113,9 @@ internal sealed class ScreenView : Grid
         ];
         SetRow(this._second, 1);
         SetRow(this._credit, 2);
-        SetRow(this._message, 3);
+        SetRow(this._beside, 3);
         SetRow(this._button, 3);
-        this.Children.AddRange([this._main, this._second, this._credit, this._message, this._button]);
+        this.Children.AddRange([this._main, this._second, this._credit, this._beside, this._button]);
     }
 
     /// <summary>Occurs on the UI thread when the button was touched, with the change that it names: true for mute, false for unmute.</summary>
@@ -129,10 +136,6 @@ internal sealed class ScreenView : Grid
         this._main.Parts = screen.Entry?.Japanese ?? Plain(isEntry ? screen.Entry!.Text : screen.Heading ?? screen.Line);
         this._second.Parts = Plain(second);
         this._credit.Parts = Plain(screen.Entry?.Credit);
-        this._message.Parts = Plain(screen.Message);
-        this._buttonText.Parts = Plain(screen.Button);
-        this._button.IsVisible = screen.Button is not null;
-        this._muted = screen.Muted;
 
         // The first text gets the whole height when no second one is there or can follow, as the English can follow the Japanese.
         this._secondRow.Height = second is null && screen.Entry?.Japanese is null ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
@@ -145,7 +148,29 @@ internal sealed class ScreenView : Grid
             this._lastEntry = (newEntry.ProgrammeId, newEntry.EntryIndex);
         }
 
-        // The batch holds the changes above; it is rendered when their frame was handed to the screen, or when there was nothing to draw. The
+        this.WatchFrame(newEntry);
+    }
+
+    /// <summary>Shows the button, whatever the screen is, and beside it the mark of the mute or, in its place, the message of a failed touch.</summary>
+    /// <param name="muted">The reported mute state, which the button changes; null for no button.</param>
+    /// <param name="failedTouch">Whether the message shows.</param>
+    public void ShowButton(bool? muted, bool failedTouch)
+    {
+        this._muted = muted;
+        this._button.IsVisible = muted is not null;
+        this._buttonText.Parts = Plain(muted switch { null => null, true => UnmuteText, false => MuteText });
+        this._beside.Parts = Plain(failedTouch ? FailedTouchText : muted == true ? MutedText : null);
+        this.WatchFrame(newEntry: null);
+    }
+
+    /// <summary>Takes an error of the library while it drew.</summary>
+    /// <param name="reason">The type of the error.</param>
+    public void FailDrawing(string reason) => this.Fail($"the drawing failed ({reason})");
+
+    /// <summary>Waits for the frame with the changes so far: it writes the log line of a new entry, and it is a failure when it is not drawn in time.</summary>
+    private void WatchFrame(CueEvent? newEntry)
+    {
+        // The batch holds the changes; it is rendered when their frame was handed to the screen, or when there was nothing to draw. The
         // time is read right then.
         Compositor compositor = ElementComposition.GetElementVisual(this)!.Compositor;
         _ = compositor.RequestCompositionBatchCommitAsync().Rendered.WaitAsync(s_frameLimit, this._time).ContinueWith(
@@ -165,10 +190,6 @@ internal sealed class ScreenView : Grid
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
     }
-
-    /// <summary>Takes an error of the library while it drew.</summary>
-    /// <param name="reason">The type of the error.</param>
-    public void FailDrawing(string reason) => this.Fail($"the drawing failed ({reason})");
 
     /// <summary>Of several fingers on the button the first one counts; one that rests elsewhere on the screen does not matter.</summary>
     private void OnPressed(object? sender, PointerPressedEventArgs e)

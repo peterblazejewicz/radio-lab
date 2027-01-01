@@ -26,19 +26,29 @@ internal static class PairSelection
     /// <param name="candidates">The candidates.</param>
     /// <param name="airings">The airing count per pair id in invariant decimal form; a pair with no airing is absent.</param>
     /// <returns>The chosen pairs in air order.</returns>
-    public static IReadOnlyList<PairRecord> Choose(string programmeId, IReadOnlyList<PairRecord> candidates, IReadOnlyDictionary<string, int> airings)
+    public static IReadOnlyList<PairRecord> Choose(string programmeId, IReadOnlyList<PairRecord> candidates, IReadOnlyDictionary<string, int> airings) =>
+        InAirOrder(Ranked(programmeId, candidates, airings).Take(MaxPairs));
+
+    /// <summary>Orders candidates for the choice: by airing count from the lowest up, then by rank.</summary>
+    /// <param name="programmeId">The programme id; the seed of the rank.</param>
+    /// <param name="candidates">The candidates.</param>
+    /// <param name="airings">The airing count per pair id in invariant decimal form; a pair with no airing is absent.</param>
+    /// <returns>All candidates, the one to choose first at the front.</returns>
+    public static IEnumerable<PairRecord> Ranked(string programmeId, IReadOnlyList<PairRecord> candidates, IReadOnlyDictionary<string, int> airings)
     {
         byte[] seed = SHA256.HashData(Encoding.UTF8.GetBytes(programmeId));
-        return [.. candidates
+        return candidates
             .Select(pair => (Pair: pair, Airings: airings.GetValueOrDefault(PairRecord.RefId(pair.PairId)), Rank: Rank(seed, pair.PairId)))
             .OrderBy(c => c.Airings)
             .ThenBy(c => c.Rank, s_unsignedBytes)
             .ThenBy(c => c.Pair.PairId)
-            .Take(MaxPairs)
-            .Select(c => c.Pair)
-            .OrderBy(p => p.JaLength)
-            .ThenBy(p => p.PairId)];
+            .Select(c => c.Pair);
     }
+
+    /// <summary>Orders chosen pairs for the air: the shortest Japanese sentence first, then by pair id.</summary>
+    /// <param name="chosen">The chosen pairs.</param>
+    /// <returns>The pairs in air order.</returns>
+    public static IReadOnlyList<PairRecord> InAirOrder(IEnumerable<PairRecord> chosen) => [.. chosen.OrderBy(p => p.JaLength).ThenBy(p => p.PairId)];
 
     /// <summary>Gets the rank of a pair in a programme: SHA-256 of the programme's seed followed by the UTF-8 decimal pair id.</summary>
     /// <param name="programmeId">The programme id.</param>

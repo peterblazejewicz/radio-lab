@@ -26,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Shared/HostProgram.cs" Link="Support/HostProgram.cs" />
     <Compile Include="../Shared/SkillTests.cs" Link="Personas/SkillTests.cs" />
   </ItemGroup>
   <ItemGroup>

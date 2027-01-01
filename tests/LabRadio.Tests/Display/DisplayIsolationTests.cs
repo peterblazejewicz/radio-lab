@@ -7,7 +7,6 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Playout;
-using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
@@ -58,7 +57,7 @@ public sealed class DisplayIsolationTests
     {
         CancellationToken ending = TestContext.Current.CancellationToken;
         DisplayStateTests.PoolReads reads = new();
-        using ProgrammeRig rig = await ProgrammeRig.StartAsync(configure: builder =>
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync(DirectorTestHost.AddDayBlock, builder =>
         {
             builder.Services.AddSingleton<IAudioPlayer>(sp => new ScriptedAudioPlayer(
                 (TrackingTimeProvider)sp.GetRequiredService<TimeProvider>(),
@@ -118,7 +117,9 @@ public sealed class DisplayIsolationTests
             await PassGapAsync(rig, entry).ConfigureAwait(false);
         }
 
-        await rig.Services.GetRequiredService<ProgrammeGate>().TakeAsync(ending).ConfigureAwait(false);
+        await rig.Time.AdvanceToTheLastMinuteAsync(order.HardOutAt).ConfigureAwait(false);
+        await Eventually.HoldsAsync(() => rig.Services.GetRequiredService<AsRunIndex>().HasEnded(order.ProgrammeId, order)
+            && rig.Services.GetRequiredService<BlockPlayer>().Current is null).ConfigureAwait(false);
         if (display == Slow)
         {
             Assert.False(inTheSentence!.IsCompleted);
@@ -128,7 +129,7 @@ public sealed class DisplayIsolationTests
             Assert.Contains("\"phase\":\"idle\"", await unread!.Content.ReadAsStringAsync(ending).ConfigureAwait(false), StringComparison.Ordinal);
         }
 
-        AsRunEntry[] ended = [.. rig.Services.GetRequiredService<AsRunReader>().RecordsOf(order.ProgrammeId).Where(r => r.Event == AsRunEvent.Ended)];
+        AsRunEntry[] ended = [.. rig.Services.GetRequiredService<AsRunIndex>().RecordsOf(order.ProgrammeId).Where(r => r.Event == AsRunEvent.Ended)];
         Assert.Equal(order.Entries.Select(e => (int?)e.Index), ended.Select(r => r.EntryIndex));
         Assert.All(ended, r => Assert.Equal(AsRunOutcome.Played, r.Outcome));
         return (orderFile, await File.ReadAllBytesAsync(new StateRootPaths(rig.Host.StateRoot).AsRun, ending).ConfigureAwait(false));

@@ -3,7 +3,7 @@
 
 namespace LabRadio.Shared.Storage;
 
-/// <summary>The names inside a state root that more than one host or tool uses: the clip folder, the pair pool and the file names.</summary>
+/// <summary>The names inside a state root that more than one host or tool uses: the clip folder, the pair pool, the stories and the file names.</summary>
 public static class StateRootLayout
 {
     /// <summary>The folder of the WAV files, speech audio and pair clips alike, each named <c>&lt;audio_key&gt;.wav</c>.</summary>
@@ -20,6 +20,12 @@ public static class StateRootLayout
 
     /// <summary>The file name of the pair pool: one pair record per line.</summary>
     public const string PoolFile = "pool.jsonl";
+
+    /// <summary>The folder of the recorded stories; their WAV files are in its own <see cref="AudioFolder"/>.</summary>
+    public const string StoriesFolder = "stories";
+
+    /// <summary>The file name of the list of stories: one story record per line.</summary>
+    public const string StoriesFile = "stories.jsonl";
 
     /// <summary>Gives the file name of the stored WAV of one audio id.</summary>
     /// <param name="id">The audio id.</param>

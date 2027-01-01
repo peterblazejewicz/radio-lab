@@ -18,11 +18,13 @@ namespace LabRadio.Director.Host.Workflow;
 /// <summary>
 /// The pairs executor: it reads the pool, chooses the pairs of the programme and renders each English sentence, under
 /// <c>Programme:PairsBudget</c>. The news result only starts it, whatever its status. It ends with exactly one
-/// <see cref="SegmentResult"/>; only a cancelled run token propagates. The Japanese text is never sent to the speech agent.
+/// <see cref="SegmentResult"/>, at once with <c>not_planned</c> for a block without pairs; only a cancelled run token propagates. The
+/// Japanese text is never sent to the speech agent.
 /// </summary>
 /// <param name="id">The executor id.</param>
 /// <param name="pool">The pair pool.</param>
-/// <param name="asRun">The as-run reader: the airing count of each pair.</param>
+/// <param name="asRun">The index of the as-run log: the airing count of each pair.</param>
+/// <param name="reservations">What the programmes hold: the chosen pairs are held from the choice on.</param>
 /// <param name="speech">The speech client.</param>
 /// <param name="downloader">The audio downloader.</param>
 /// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
@@ -32,7 +34,8 @@ namespace LabRadio.Director.Host.Workflow;
 internal sealed class PairsExecutor(
     string id,
     PairPool pool,
-    AsRunReader asRun,
+    AsRunIndex asRun,
+    Reservations reservations,
     SpeechClient speech,
     AudioDownloader downloader,
     NewsroomStatus newsroom,
@@ -57,7 +60,13 @@ internal sealed class PairsExecutor(
             // Read before any awaited call: executors of one superstep share a state store without a lock.
             PrepareProgramme window = await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, linked.Token).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("No programme window in workflow state.");
-            using PersonaWork choice = newsroom.Begin(PersonaId.Recordings);
+            if (!window.Block.Pairs)
+            {
+                return Omitted(SegmentReason.NotPlanned);
+            }
+
+            NewsroomReports reports = newsroom.For(window.ProgrammeId);
+            using PersonaWork choice = reports.Begin(PersonaId.Recordings);
             PoolRead read = pool.Read();
             if (read.Status != PoolStatus.Readable)
             {
@@ -81,11 +90,7 @@ internal sealed class PairsExecutor(
             }
             else
             {
-                // A development run counts the airings of every run, so runs in a row air different pairs; a scheduled programme counts
-                // only scheduled airings, so a development run never changes its choice.
-                IReadOnlyDictionary<string, int> airings = asRun.PairAirings(scheduledOnly: !ProgrammeIds.IsDevelopment(window.ProgrammeId));
-                linked.Token.ThrowIfCancellationRequested();
-                chosen = PairSelection.Choose(window.ProgrammeId, read.Candidates, airings);
+                chosen = await this.ChooseAsync(window.Block, read.Candidates, linked.Token).ConfigureAwait(false);
                 choice.Add(chosen.Count);
                 choice.Done();
                 if (logger.IsEnabled(LogLevel.Information))
@@ -93,8 +98,8 @@ internal sealed class PairsExecutor(
                     logger.LogInformation(ChosenLogPrefix + " from {Count} candidate(s): {PairIds}.", read.Candidates.Count, string.Join(", ", chosen.Select(p => PairRecord.RefId(p.PairId))));
                 }
 
-                result = window.SpeechReady
-                    ? await this.RenderAsync(chosen, linked.Token).ConfigureAwait(false)
+                result = chosen.Count == 0 ? Omitted(SegmentReason.NoCandidates)
+                    : window.SpeechReady ? await this.RenderAsync(chosen, reports, linked.Token).ConfigureAwait(false)
                     : JapaneseOnly(chosen, SegmentReason.SpeechUnavailable);
             }
         }
@@ -126,15 +131,34 @@ internal sealed class PairsExecutor(
     private static SegmentResult JapaneseOnly(IReadOnlyList<PairRecord> chosen, SegmentReason reason) =>
         new(SegmentKind.Pairs, SegmentStatus.Fallback, reason, [.. chosen.Select(Japanese)]);
 
-    private static SegmentEntry Japanese(PairRecord pair) => new(EntryKind.PairJapanese, pair.AudioKey, pair.Seconds, pair.Ja, pair.Credit, [PairRecord.RefId(pair.PairId)]);
+    /// <summary>The entry of the Japanese clip of a pair.</summary>
+    internal static SegmentEntry Japanese(PairRecord pair) => new(EntryKind.PairJapanese, pair.AudioKey, pair.Seconds, pair.Ja, pair.Credit, [PairRecord.RefId(pair.PairId)]);
+
+    /// <summary>The entry of the spoken English sentence of a pair.</summary>
+    internal static SegmentEntry English(PairRecord pair, PhraseEntry recording) =>
+        new(EntryKind.PairEnglish, recording.Id, recording.Seconds, pair.En, pair.Credit, [PairRecord.RefId(pair.PairId)]);
+
+    /// <summary>Chooses among the candidates that no other programme holds; none is left when the others hold all of them.</summary>
+    private Task<IReadOnlyList<PairRecord>> ChooseAsync(Block block, IReadOnlyList<PairRecord> candidates, CancellationToken cancellationToken) =>
+        reservations.ChooseAsync(
+            block,
+            (held, own) =>
+            {
+                // A development run counts the airings of every run, so runs in a row air different pairs; a scheduled programme counts
+                // only scheduled airings, so a development run never changes its choice.
+                IReadOnlyDictionary<string, int> airings = asRun.PairAirings(scheduledOnly: !ProgrammeIds.IsDevelopment(block.Id));
+                IReadOnlyList<PairRecord> chosen = PairSelection.Choose(block.Id, [.. candidates.Where(p => !held.Pairs.Contains(PairRecord.RefId(p.PairId)))], airings);
+                return Task.FromResult((own with { Pairs = [.. chosen.Select(p => PairRecord.RefId(p.PairId))] }, chosen));
+            },
+            cancellationToken);
 
     /// <summary>Renders the English sentence of each pair in air order; one failure makes the whole segment Japanese only.</summary>
-    private async Task<SegmentResult> RenderAsync(IReadOnlyList<PairRecord> chosen, CancellationToken cancellationToken)
+    private async Task<SegmentResult> RenderAsync(IReadOnlyList<PairRecord> chosen, NewsroomReports reports, CancellationToken cancellationToken)
     {
         List<SegmentEntry> entries = [];
         foreach (PairRecord pair in chosen)
         {
-            PhraseEntry? english = await SpeechRendering.RenderAsync(speech, downloader, newsroom, pair.En, cancellationToken).ConfigureAwait(false);
+            PhraseEntry? english = await SpeechRendering.RenderAsync(speech, downloader, reports, pair.En, cancellationToken).ConfigureAwait(false);
             if (english is null)
             {
                 logger.LogWarning("Pair {PairId}: English speak or download failed.", pair.PairId);
@@ -142,7 +166,7 @@ internal sealed class PairsExecutor(
             }
 
             entries.Add(Japanese(pair));
-            entries.Add(new SegmentEntry(EntryKind.PairEnglish, english.Id, english.Seconds, pair.En, pair.Credit, [PairRecord.RefId(pair.PairId)]));
+            entries.Add(English(pair, english));
         }
 
         return new SegmentResult(SegmentKind.Pairs, SegmentStatus.Ready, null, entries);

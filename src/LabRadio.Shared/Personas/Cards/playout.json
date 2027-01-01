@@ -2,7 +2,7 @@
   "id": "playout",
   "number": 10,
   "name": "Programme Engineer",
-  "responsibility": "Plays the programme at its time, entry by entry.",
+  "responsibility": "Plays each block at its time, entry by entry.",
   "kind": "mechanical",
   "hosts": [
     "director"
@@ -10,8 +10,14 @@
   "skills": [
     {
       "name": "play_programme",
-      "description": "Plays the entries of the running order one by one, each at its set volume.",
-      "component": "PlayoutService",
+      "description": "Plays the entries of the running order and of the fill order one by one, each at its set volume.",
+      "component": "BlockPlayer",
+      "callable": false
+    },
+    {
+      "name": "record_silence",
+      "description": "Writes one record for each silence of more than 10 seconds inside the on-air hours, with its start, length and reason.",
+      "component": "SilenceRecorder",
       "callable": false
     }
   ],
@@ -29,7 +35,7 @@
       "enforced": true
     },
     {
-      "text": "Starts no part that would run past the fixed end of the programme. The part is left out, not cut.",
+      "text": "Starts no part that would run past the fixed end of the block. The part is left out, not cut.",
       "mark": "project",
       "source": null,
       "enforced": true
@@ -41,7 +47,19 @@
       "enforced": true
     },
     {
-      "text": "In the same programme, does not play a story or an episode again after a crash cut it.",
+      "text": "In the same block, does not play a story or an episode again after a crash cut it.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Starts a block that follows the one before it without a new check of the room speaker, unless an entry or a check failed or the radio has just started. A lead-in plays only before the first entry after a start of the radio and after the set idle time.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "When the room speaker does not answer, tries it again until the block ends, and again in each later block of the day that has something to play.",
       "mark": "project",
       "source": null,
       "enforced": true

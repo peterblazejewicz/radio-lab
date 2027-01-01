@@ -7,6 +7,7 @@ using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
@@ -22,7 +23,7 @@ namespace LabRadio.Tests.Podcast;
 /// <summary>
 /// Tests for the archive of episode files: which files make room for a download and in which order, which files stay, and which files of
 /// dated shows go without need for room. The episode size limit is 1 MiB, the storage limit 4 MiB and each stored file 512 KiB, unless a
-/// test says otherwise, so eight files fill the archive.
+/// test says otherwise, so eight files fill the archive. The day has three blocks, at 06:00, 10:00 and 14:00; the last one repeats the first.
 /// </summary>
 public sealed class EpisodeArchiveTests : IDisposable
 {
@@ -38,17 +39,23 @@ public sealed class EpisodeArchiveTests : IDisposable
     private const string GoneFeedId = "show-gone";
     private const string ProgrammeId = "2026-12-15";
     private const string RemovedPrefix = "Episode file removed: ";
+    private const string FirstId = "2026-12-15T0600";
+    private const string RepeatId = "2026-12-15T1400";
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
     private static readonly Uri s_enclosure = new("https://media.example/episodes/1.mp3");
     private static readonly FeedDefinition s_showA = Lasting("show-a");
     private static readonly FeedDefinition s_showB = Lasting("show-b");
 
     /// <summary>A window that holds 10 s after the fit allowance of 180 s: the meter's default 60 s and feed seconds of 60 s do not fit.</summary>
-    private static readonly PrepareProgramme s_shortWindow = ProgrammeRig.Window() with { HardOutAt = new DateTimeOffset(2026, 12, 15, 7, 3, 10, TimeSpan.Zero) };
+    private static readonly PrepareProgramme s_shortWindow = ProgrammeRig.Window(hardOutAt: new DateTimeOffset(2026, 12, 15, 7, 3, 10, TimeSpan.Zero));
+
+    /// <summary>The end of a block that holds 60 s after the fit allowance of 180 s: one episode of these tests.</summary>
+    private static readonly DateTimeOffset s_oneEpisodeEnd = new(2026, 12, 15, 7, 4, 0, TimeSpan.Zero);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-archive-").FullName;
     private readonly StateRootPaths _paths;
     private readonly EpisodeStore _store;
     private readonly FakeTimeProvider _time = new(s_now);
+    private readonly Reservations _reservations;
     private readonly ListLoggerProvider _logs = new();
     private readonly ILoggerFactory _loggers;
 
@@ -58,11 +65,17 @@ public sealed class EpisodeArchiveTests : IDisposable
         this._paths = new StateRootPaths(this._stateRoot);
         this._store = TestSettings.CreateEpisodeStore(this._stateRoot, NullLogger<EpisodeStore>.Instance);
         this._loggers = LoggerFactory.Create(b => b.AddProvider(this._logs));
+        this._reservations = TestSettings.CreateReservations(this._stateRoot, this._time, values =>
+        {
+            DirectorTestHost.AddShow(values, 3, s_showA);
+            DirectorTestHost.AddRepeatDay(values, new TimeOnly(10, 0), [s_showA.Id], [s_showA.Id]);
+        });
     }
 
     /// <inheritdoc/>
     public void Dispose()
     {
+        this._reservations.Dispose();
         this._store.Dispose();
         this._loggers.Dispose();
         Directory.Delete(this._stateRoot, recursive: true);
@@ -90,7 +103,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         foreach ((EpisodeRecord goes, int number) in new[] { (b[0], 11), (a[0], 12), (b[1], 13) })
         {
             // Act
-            bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+            bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
             // Assert
             Assert.True(made);
@@ -122,7 +135,7 @@ public sealed class EpisodeArchiveTests : IDisposable
 
         // Act
         EpisodeArchive archive = this.Archive();
-        bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(made);
@@ -145,7 +158,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.PlayedAsync(s_showB.Id, a[2], daysAgo: 1);
 
         // Act
-        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(made);
@@ -166,7 +179,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.PlayedAsync(s_showA.Id, a[0], daysAgo: 1);
 
         // Act
-        bool made = await this.Archive().MakeRoomAsync(EpisodeBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive().MakeRoomAsync(EpisodeBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(made);
@@ -184,6 +197,7 @@ public sealed class EpisodeArchiveTests : IDisposable
     [InlineData(ProgrammeId, "")]
     [InlineData("2026-12-15.1", "")]
     [InlineData(ProgrammeId, "one entry")]
+    [InlineData(ProgrammeId, "episode")]
     [InlineData(ProgrammeId, "entries")]
     [InlineData(ProgrammeId, "programme")]
     public async Task MakeRoomAsync_NamedByARunningOrder_StaysUntilTheProgrammeEndedAsync(string programmeId, string end)
@@ -198,7 +212,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         bool ended = end is "entries" or "programme";
 
         // Act
-        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(made);
@@ -229,14 +243,215 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
         List<string> before = this.EpisodeFiles();
         await this.EndAsync(ProgrammeId, "programme");
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(Names([older, newer]), before);
         Assert.Equal(Names([newer]), this.EpisodeFiles());
+    }
+
+    /// <summary>
+    /// The episode that the first block of the day has aired stays until the end of its repeat, also after the repeat has begun and has
+    /// not chosen its episodes yet, although it aired before two others. The first of these was a fill of the block, which the repeat does
+    /// not take, and the second one is of a block without a repeat, so both go in its place.
+    /// </summary>
+    /// <param name="hour">The hour of now.</param>
+    /// <param name="hasBegun">Whether the repeat has begun.</param>
+    /// <param name="goes">The numbers of the two files that go.</param>
+    [Theory]
+    [InlineData(13, false, new[] { 2, 3 })]
+    [InlineData(21, true, new[] { 2, 3 })]
+    [InlineData(22, true, new[] { 1, 2 })]
+    public async Task MakeRoomAsync_EpisodeOfABlockWithARepeat_StaysUntilTheRepeatEndsAsync(int hour, bool hasBegun, int[] goes)
+    {
+        // Arrange
+        EpisodeRecord[] a = [.. Enumerable.Range(1, 8).Select(n => this.Stored(n))];
+        await this.SeedAsync(s_showA.Id, a);
+        RunningOrder first = new(
+            FirstId,
+            s_now,
+            s_now.AddHours(3),
+            [
+                PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5),
+                PlayoutRig.Entry(1, 1, EntryKind.Episode, 60, 0.5) with { AudioKey = a[0].Sha256!, RefIds = [a[0].EpisodeId], FeedId = s_showA.Id },
+                PlayoutRig.Entry(2, 2, EntryKind.Episode, 60, 0) with { AudioKey = a[1].Sha256!, RefIds = [a[1].EpisodeId], FeedId = s_showA.Id, Fill = true },
+            ]);
+        RunningOrder second = first with
+        {
+            ProgrammeId = "2026-12-15T1000",
+            Entries = [first.Entries[0], first.Entries[1] with { AudioKey = a[2].Sha256!, RefIds = [a[2].EpisodeId] }],
+        };
+        using AsRunLog log = this.Log();
+        foreach (RunningOrder order in new[] { first, second })
+        {
+            await new RunningOrderStore(this._paths).WriteAsync(order, TestContext.Current.CancellationToken);
+            foreach (RunningOrderEntry entry in order.Entries)
+            {
+                this._time.Advance(TimeSpan.FromMinutes(1));
+                await log.RecordEntryAsync(order, entry, AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+            }
+        }
+
+        if (hasBegun)
+        {
+            RunningOrder repeat = first with { ProgrammeId = RepeatId };
+            await log.RecordStartedAsync(repeat, repeat.Entries[0], TestContext.Current.CancellationToken);
+        }
+
+        this._time.SetUtcNow(new DateTimeOffset(2026, 12, 15, hour, 0, 0, TimeSpan.Zero));
+
+        // Act
+        bool made = await this.Archive().MakeRoomAsync(2 * FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(made);
+        Assert.Equal(Names(a.Where((_, i) => !goes.Contains(i + 1))), this.EpisodeFiles());
+    }
+
+    /// <summary>
+    /// The file of an episode that playout has taken as fill stays until that entry has ended, although its block still has the episode
+    /// then. No other record ends the entry: its start, the end of another episode, of one with the same id in another show, or of the same
+    /// one in another block.
+    /// </summary>
+    /// <param name="record">The record in the log.</param>
+    /// <param name="goes">Whether the file goes.</param>
+    [Theory]
+    [InlineData("none", false)]
+    [InlineData("started", false)]
+    [InlineData("other episode", false)]
+    [InlineData("other show", false)]
+    [InlineData("other block", false)]
+    [InlineData("ended", true)]
+    public async Task MakeRoomAsync_FillOfABlockOnAir_StaysUntilItsEntryEndedAsync(string record, bool goes)
+    {
+        // Arrange
+        EpisodeRecord[] a = [.. Enumerable.Range(1, 8).Select(n => this.Stored(n))];
+        await this.SeedAsync(s_showA.Id, a);
+        await this.PlayedAsync(s_showA.Id, a[0], daysAgo: 9);
+        Block block = ProgrammeRig.Window(programmeId: FirstId).Block;
+        RunningOrderEntry entry = PlayoutRig.Entry(0, 0, EntryKind.Episode, 60, 0) with { AudioKey = a[0].Sha256!, RefIds = [a[0].EpisodeId], FeedId = s_showA.Id, Fill = true };
+        RunningOrder? fill = await this._reservations.AddFillAsync(
+            block,
+            async _ => await new RunningOrderStore(this._paths).AddFillAsync(block, [[entry]], TestContext.Current.CancellationToken).ConfigureAwait(false),
+            TestContext.Current.CancellationToken);
+        using AsRunLog log = this.Log();
+        if (record == "started")
+        {
+            await log.RecordStartedAsync(fill!, fill!.Entries[0], TestContext.Current.CancellationToken);
+        }
+        else if (record != "none")
+        {
+            RunningOrderEntry ended = record switch
+            {
+                "other episode" => fill!.Entries[0] with { RefIds = [a[1].EpisodeId] },
+                "other show" => fill!.Entries[0] with { FeedId = s_showB.Id },
+                _ => fill!.Entries[0],
+            };
+            await log.RecordEntryAsync(record == "other block" ? fill with { ProgrammeId = RepeatId } : fill, ended, AsRunOutcome.Failed, AsRunReason.PlayerFailed, TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        HeldChoices held = await this._reservations.ReadAsync(block.BroadcastDay, held => Task.FromResult(held), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(goes, made);
+        Assert.Equal(Names(goes ? a[1..] : a), this.EpisodeFiles());
+        Assert.Equal([new HeldEpisode(FirstId, new ChosenEpisode(s_showA.Id, a[0].EpisodeId))], held.Episodes);
+    }
+
+    /// <summary>
+    /// What a preparation has chosen stays until it is free: an episode of a lasting show that aired longest ago, and one of a dated show
+    /// that has aired, which else goes without need for room.
+    /// </summary>
+    [Fact]
+    public async Task Archive_ChosenByAPreparation_StaysUntilItIsFreeAsync()
+    {
+        // Arrange
+        EpisodeRecord[] a = [.. Enumerable.Range(1, 7).Select(n => this.Stored(n))];
+        EpisodeRecord dated = this.Stored(8);
+        await this.SeedAsync(s_showA.Id, a);
+        await this.SeedAsync(DatedFeedId, dated);
+        await this.PlayedAsync(s_showA.Id, a[0], daysAgo: 9);
+        await this.PlayedAsync(DatedFeedId, dated, daysAgo: 1);
+        await this.ChooseAsync(new ChosenEpisode(s_showA.Id, a[0].EpisodeId), new ChosenEpisode(DatedFeedId, dated.EpisodeId));
+        EpisodeArchive archive = this.Archive();
+
+        // Act
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool madeBefore = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        List<string> before = this.EpisodeFiles();
+        await this._reservations.ReleaseAsync(RepeatId);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool madeAfter = await archive.MakeRoomAsync(2 * FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((false, true), (madeBefore, madeAfter));
+        Assert.Equal(Names([.. a, dated]), before);
+        Assert.Equal(Names(a[1..]), this.EpisodeFiles());
+    }
+
+    /// <summary>
+    /// Between the end of a download and the write of its record the file has no record: a file that no record names stays while a chosen
+    /// episode was requested and has no file. It goes when the chosen episode was not requested yet or has its file, and when the episode
+    /// without a file is one that nobody has chosen, because it was lost.
+    /// </summary>
+    /// <param name="isRequested">Whether the episode without a file was requested.</param>
+    /// <param name="chosen">The number of the chosen episode; number 1 is the one without a file.</param>
+    /// <param name="made">Whether the file goes and makes room.</param>
+    [Theory]
+    [InlineData(true, 1, false)]
+    [InlineData(false, 1, true)]
+    [InlineData(true, 2, true)]
+    public async Task MakeRoomAsync_FileWithoutARecord_StaysDuringADownloadAsync(bool isRequested, int chosen, bool made)
+    {
+        // Arrange
+        EpisodeRecord[] a = [.. Enumerable.Range(1, 8).Select(n => this.Stored(n))];
+        await this.SeedAsync(s_showA.Id, [a[0] with { Sha256 = null, Seconds = null, RequestedAt = isRequested ? s_now : null }, .. a[1..]]);
+        await this.ChooseAsync(new ChosenEpisode(s_showA.Id, a[chosen - 1].EpisodeId));
+
+        // Act
+        bool result = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(made, result);
+        Assert.Equal(Names(made ? a[1..] : a), this.EpisodeFiles());
+    }
+
+    /// <summary>A removal that comes in the middle of a choice waits for it, so the episode that the choice takes stays.</summary>
+    [Fact]
+    public async Task MakeRoomAsync_InTheMiddleOfAChoice_KeepsWhatItTakesAsync()
+    {
+        // Arrange
+        EpisodeRecord[] a = [.. Enumerable.Range(1, 8).Select(n => this.Stored(n))];
+        await this.SeedAsync(s_showA.Id, a);
+        await this.PlayedAsync(s_showA.Id, a[0], daysAgo: 9);
+        await this.PlayedAsync(s_showA.Id, a[1], daysAgo: 2);
+        TaskCompletionSource choosing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource decided = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task choice = this._reservations.ChooseAsync(
+            ProgrammeRig.Window(programmeId: RepeatId).Block,
+            async (_, own) =>
+            {
+                choosing.SetResult();
+                await decided.Task.ConfigureAwait(false);
+                return (own with { Episodes = [new ChosenEpisode(s_showA.Id, a[0].EpisodeId)] }, true);
+            },
+            TestContext.Current.CancellationToken);
+        await choosing.Task.WaitAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        Task<bool> removal = this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        decided.SetResult();
+        await choice.ConfigureAwait(true);
+        bool made = await removal.ConfigureAwait(true);
+
+        // Assert
+        Assert.True(made);
+        Assert.Equal(Names(a.Where(e => e != a[1])), this.EpisodeFiles());
     }
 
     /// <summary>The stored episode that the present preparation falls back to stays, although it aired longest ago: the next one goes.</summary>
@@ -250,7 +465,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.PlayedAsync(s_showA.Id, a[1], daysAgo: 2);
 
         // Act
-        bool made = await this.Archive().MakeRoomAsync(FileBytes, a[0].Sha256, TestContext.Current.CancellationToken);
+        bool made = await this.Archive().MakeRoomAsync(FileBytes, a[0].Sha256, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(made);
@@ -283,7 +498,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         // Act
         for (int files = 4; files <= 7; files++)
         {
-            Assert.True(await archive.MakeRoomAsync(files * FileBytes, keptSha256: null, TestContext.Current.CancellationToken));
+            Assert.True(await archive.MakeRoomAsync(files * FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken));
             totals.Add(this.TotalBytes());
         }
 
@@ -318,12 +533,12 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive(LoweredMaxBytes);
 
         // Act
-        bool before = await archive.MakeRoomAsync(EpisodeBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool before = await archive.MakeRoomAsync(EpisodeBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         List<string> filesBefore = this.EpisodeFiles();
-        bool trimmed = await archive.MakeRoomAsync(0, keptSha256: null, TestContext.Current.CancellationToken);
+        bool trimmed = await archive.MakeRoomAsync(0, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         List<string> filesTrimmed = this.EpisodeFiles();
         long total = this.TotalBytes();
-        bool after = await archive.MakeRoomAsync(EpisodeBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool after = await archive.MakeRoomAsync(EpisodeBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((false, true, true), (before, trimmed, after));
@@ -343,7 +558,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.PlayedAsync(s_showA.Id, a[0], daysAgo: 2);
 
         // Act
-        bool made = await this.Archive(LoweredMaxBytes).MakeRoomAsync(0, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive(LoweredMaxBytes).MakeRoomAsync(0, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(made);
@@ -380,10 +595,10 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        bool one = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool one = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         List<string> afterOne = this.EpisodeFiles();
         long totalAfterOne = this.TotalBytes();
-        bool two = await archive.MakeRoomAsync(2 * FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool two = await archive.MakeRoomAsync(2 * FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((true, files == 2), (one, two));
@@ -417,7 +632,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.PlayedAsync(GoneFeedId, gone, daysAgo: 3);
 
         // Act
-        await this.Archive().RemoveDatedAsync(TestContext.Current.CancellationToken);
+        await this.Archive().RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(Names([atTheLimit, lastingAired, lastingOld, gone, unnamed]), this.EpisodeFiles());
@@ -446,7 +661,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.PlayedAsync(s_showA.Id, dated[2], daysAgo: 1);
 
         // Act
-        await this.Archive().RemoveDatedAsync(TestContext.Current.CancellationToken);
+        await this.Archive().RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(Names(dated), this.EpisodeFiles());
@@ -475,14 +690,14 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
-        bool withRoom = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
-        bool withoutRoom = await archive.MakeRoomAsync(7 * FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool withRoom = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool withoutRoom = await archive.MakeRoomAsync(7 * FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
         List<string> before = this.EpisodeFiles();
         List<string> lines = [.. this._logs.Messages];
         await this.EndAsync(ProgrammeId, "programme");
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
-        bool afterTheRecord = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool afterTheRecord = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((false, false, true), (withRoom, withoutRoom, afterTheRecord));
@@ -524,7 +739,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         }
 
         // Act
-        bool result = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool result = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(made, result);
@@ -544,7 +759,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await EpisodeStoreSeed.AsRunShowAsync(this._stateRoot, "2026-12-14", s_now.AddDays(-1), feedId: null, a[0].EpisodeId);
 
         // Act
-        bool made = await this.Archive(lastShow: Lasting("show-c")).MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive(lastShow: Lasting("show-c")).MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(made);
@@ -580,8 +795,8 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        bool one = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
-        bool two = await archive.MakeRoomAsync(2 * FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool one = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool two = await archive.MakeRoomAsync(2 * FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((true, false), (one, two));
@@ -605,11 +820,11 @@ public sealed class EpisodeArchiveTests : IDisposable
         await this.SeedAsync(feedId, episodes[4..]);
         await this.PlayedAsync(s_showA.Id, episodes[0], daysAgo: 9);
         string folder = Path.GetDirectoryName(this._paths.EpisodeStore(feedId))!;
-        using UnlistedFolder denied = UnlistedFolder.Of(folder);
-        Assert.SkipWhen(UnlistedFolder.CanList(folder), "This account lists the folder despite the removed permission (root, or the backup privilege of an elevated Git Bash).");
+        using DeniedAccess denied = DeniedAccess.To(folder, DeniedRight.ListFolder);
+        Assert.SkipWhen(DeniedAccess.CanList(folder), "This account lists the folder despite the removed permission (root, or the backup privilege of an elevated Git Bash).");
 
         // Act
-        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        bool made = await this.Archive().MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(made);
@@ -637,8 +852,8 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
-        bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool made = await archive.MakeRoomAsync(FileBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(made);
@@ -655,8 +870,8 @@ public sealed class EpisodeArchiveTests : IDisposable
         EpisodeArchive archive = this.Archive();
 
         // Act
-        await archive.RemoveDatedAsync(TestContext.Current.CancellationToken);
-        bool made = await archive.MakeRoomAsync(EpisodeBytes, keptSha256: null, TestContext.Current.CancellationToken);
+        await archive.RemoveDatedAsync(TestSettings.NoBlock, TestContext.Current.CancellationToken);
+        bool made = await archive.MakeRoomAsync(EpisodeBytes, keptSha256: null, TestSettings.NoBlock, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(made);
@@ -678,7 +893,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         await EpisodeStoreSeed.WriteShowAsync(rig.Host.StateRoot, s_showA.Id, tooLong, first, second);
 
         // Act
-        SegmentResult result = await rig.CandidateAsync(ProgrammeRig.Window());
+        SegmentResult result = await rig.CandidateAsync(rig.ShowsWindow());
 
         // Assert
         Assert.Equal((SegmentStatus.Omitted, (SegmentReason?)SegmentReason.NoEpisode), (result.Status, result.Reason));
@@ -713,7 +928,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         rig.Enclosures.Script(EnclosurePath1, new ClipAnswer(Body: body, Hold: reply.Task, HoldBody: rest.Task, BodyBeforeHold: EpisodeBytes - 1));
 
         // Act
-        Task<SegmentResult> run = rig.CandidateAsync(ProgrammeRig.Window());
+        Task<SegmentResult> run = rig.CandidateAsync(rig.ShowsWindow(hardOutAt: s_oneEpisodeEnd));
         await rig.Enclosures.WaitForRequestsAsync(2);
         long atTheRequest = TotalBytes(rig.Host.StateRoot);
         reply.SetResult();
@@ -759,7 +974,7 @@ public sealed class EpisodeArchiveTests : IDisposable
         rig.Enclosures.Script(EnclosurePath1, ClipAnswer.Status(404));
 
         // Act
-        SegmentResult result = await rig.CandidateAsync(ProgrammeRig.Window(programmeId: programmeId));
+        SegmentResult result = await rig.CandidateAsync(rig.ShowsWindow(programmeId, s_oneEpisodeEnd));
 
         // Assert
         Assert.Equal((SegmentStatus.Ready, aired[played].Sha256), (result.Status, Assert.Single(result.Entries).AudioKey));
@@ -893,10 +1108,10 @@ public sealed class EpisodeArchiveTests : IDisposable
         return new RunningOrderStore(this._paths).WriteAsync(order, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>Writes the records of a programme: of its first entry, of both entries, or one of the programme level; none for an empty text.</summary>
+    /// <summary>Writes the records of a programme: of its first entry, of its episode, of both entries, or one of the programme level; none for an empty text.</summary>
     private async Task EndAsync(string programmeId, string end)
     {
-        using AsRunLog log = new(this._paths, new AsRunReader(this._paths, NullLogger<AsRunReader>.Instance), TestSettings.CreateNewsroomStatus(this._time), this._time);
+        using AsRunLog log = this.Log();
         if (end == "programme")
         {
             await log.RecordProgrammeSkipAsync(programmeId, s_now, AsRunReason.HardOut, TestContext.Current.CancellationToken).ConfigureAwait(false);
@@ -904,11 +1119,21 @@ public sealed class EpisodeArchiveTests : IDisposable
         }
 
         RunningOrder? order = await new RunningOrderStore(this._paths).ReadAsync(programmeId, TestContext.Current.CancellationToken).ConfigureAwait(false);
-        foreach (RunningOrderEntry entry in order!.Entries.Take(end switch { "entries" => 2, "one entry" => 1, _ => 0 }))
+        foreach (RunningOrderEntry entry in order!.Entries.Where(e => end == "entries" || end == (e.Kind == EntryKind.Episode ? "episode" : "one entry")))
         {
             await log.RecordEntryAsync(order, entry, AsRunOutcome.Skipped, AsRunReason.HardOut, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
+
+    private AsRunLog Log() =>
+        new(this._paths, new AsRunIndex(this._paths, this._time, NullLogger<AsRunIndex>.Instance), TestSettings.CreateNewsroomStatus(this._time), this._time);
+
+    /// <summary>Lets the preparation of the last block of the day, which no other block repeats, choose these episodes.</summary>
+    private Task<bool> ChooseAsync(params ChosenEpisode[] episodes) =>
+        this._reservations.ChooseAsync(
+            ProgrammeRig.Window(programmeId: RepeatId).Block,
+            (_, own) => Task.FromResult((own with { Episodes = episodes }, true)),
+            TestContext.Current.CancellationToken);
 
     /// <summary>The archive of the two lasting shows and, after them in the feed list, the dated show or another one.</summary>
     private EpisodeArchive Archive(long maxBytes = MaxBytes, FeedDefinition? lastShow = null)
@@ -926,8 +1151,9 @@ public sealed class EpisodeArchiveTests : IDisposable
         return new EpisodeArchive(
             this._store,
             new RunningOrderStore(this._paths),
-            new AsRunReader(this._paths, NullLogger<AsRunReader>.Instance),
-            TestSettings.CreateNewsroomStatus(this._time),
+            new AsRunIndex(this._paths, this._time, NullLogger<AsRunIndex>.Instance),
+            this._reservations,
+            new ProgrammeClock(TestSettings.Programme(configuration)),
             TestSettings.FeedList(configuration, this._time),
             Options.Create(settings),
             this._time,

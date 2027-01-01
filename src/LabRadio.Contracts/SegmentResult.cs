@@ -9,7 +9,7 @@ namespace LabRadio.Contracts;
 /// <param name="Kind">The segment kind.</param>
 /// <param name="Status">Ready, fallback or omitted.</param>
 /// <param name="Reason">Null when ready; else the segment failure.</param>
-/// <param name="Entries">News ready and fallback: date line, attribution, 1–5 items; pairs ready: pair entries; podcast ready: one episode entry; omitted: empty.</param>
+/// <param name="Entries">News ready and fallback: date line, attribution, 1–5 items; pairs ready: pair entries; podcast ready: one entry for each episode, in the order of air; omitted: empty.</param>
 public sealed record SegmentResult(
     SegmentKind Kind,
     SegmentStatus Status,
@@ -46,14 +46,14 @@ public enum SegmentKind
     /// <summary>The Japanese sentence pairs segment.</summary>
     Pairs,
 
-    /// <summary>The podcast episode segment.</summary>
+    /// <summary>The podcast segment: the episodes of the programme.</summary>
     Podcast,
 }
 
 /// <summary>The segment status. On the wire each is its snake_case name.</summary>
 public enum SegmentStatus
 {
-    /// <summary>Fresh content: a news bulletin with at least one item, pairs, or the podcast episode.</summary>
+    /// <summary>Fresh content: a news bulletin with at least one item, pairs, or at least one podcast episode.</summary>
     Ready,
 
     /// <summary>The last good bulletin.</summary>
@@ -110,4 +110,7 @@ public enum SegmentReason
 
     /// <summary>The downloaded episode cannot be measured, the stored file is damaged, or the meter is not available.</summary>
     EpisodeUnreadable,
+
+    /// <summary>The programme does not have this part.</summary>
+    NotPlanned,
 }

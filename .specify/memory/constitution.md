@@ -19,10 +19,9 @@ home to re-create how radio operators worked in the past, with MAF and agentic A
 personal, local broadcast. The words "station", "broadcast", "programme" and "on air" name that
 re-creation. Use is private and non-commercial: programmes and fetched content MUST NOT leave the
 home network. An agent outside the radio can pass on what it reads, so a surface for such agents
-carries no fetched text: no headline, no title, no sentence pair. The MCP tool `history`, which
-returns feed links, is an exception until it leaves MCP in M11 (non-stop radio). The repository
-and the site publish source and documentation, never a programme; they hold third-party data only
-as AGENTS.md L.6 allows. A design that serves a public audience is out of scope.
+carries no fetched text: no headline, no title, no sentence pair. The repository and the site
+publish source and documentation, never a programme; they hold third-party data only as AGENTS.md
+L.6 allows. A design that serves a public audience is out of scope.
 
 Decision rule: when two designs meet the specification, choose the one that exercises the
 current milestone's MAF concept. A feature that teaches no MAF, recreates no persona and serves
@@ -40,23 +39,24 @@ no listener need is cut (lab-radio §10).
   of lab-radio §5.2 and the encoding of lab-radio §3.5 ("Envelope encoding"). Apache-2.0 tests
   use a fake A2A speech server.
 - Playout, an `IHostedService` in the director host, is the only component that opens the
-  audio sink (`pw-play`). From M11 (non-stop radio) the audio output agent, which is not part of
-  the radio, is the only component that sets mute and level of that sink at run time; it opens no
-  audio stream, and the radio plays on without it. Playout owns the single in-process as-run log
-  service, which is the only writer of the as-run log; other in-process callers record a
-  programme-level skip only through that service. Playout is idempotent by (`programme_id`,
+  audio sink (`pw-play`). From the build that brings the audio output agent, that agent, which is
+  not part of the radio, is the only component that sets mute and level of that sink at run time;
+  it opens no audio stream, and the radio plays on without it. Playout owns the single in-process
+  as-run log service, which is the only writer of the as-run log; other in-process callers record
+  a programme-level skip only through that service. Playout is idempotent by (`programme_id`,
   `entry_index`) (lab-radio §3.5, "Playout", "As-run log").
 - No host reads the state root of another host by path. Audio moves by `id` (lab-radio §5.2).
 - Every endpoint is a trust boundary from M0 (lab-radio §3.5, "LAN trust rule", "LAN page
   sign-in"). Every endpoint requires a credential; only the sign-in page and its POST are open.
   Each endpoint accepts only the credentials that lab-radio §3.5 names for it, and no two
-  credentials have the same value. The control bearer token opens the A2A, MCP and control HTTP
-  endpoints of the radio, agent cards and display routes included. The sign-in cookie opens the
-  pages for the browser, with their data and audio. A read-only token opens only the read-only
-  surfaces for agents outside the radio, never a route that changes state. The audio output agent
-  has a token of its own. No token appears in a URL, and no URL is signed (lab-radio §10). Each
-  host binds only the addresses that its environment gives; unset means loopback. The speech host
-  binds loopback only in v1, and display routes refuse a non-loopback remote address.
+  credentials have the same value. The control bearer token opens the A2A and control HTTP
+  endpoints of the radio, agent cards and display routes included, and no MCP endpoint of the
+  radio. The sign-in cookie opens the pages for the browser, with their data and audio. A
+  read-only token opens only the read-only surfaces for agents outside the radio, never a route
+  that changes state. The audio output agent has a token of its own. No token appears in a URL,
+  and no URL is signed (lab-radio §10). Each host binds only the addresses that its environment
+  gives; unset means loopback. The speech host binds loopback only in v1, and display routes
+  refuse a non-loopback remote address.
 
 Rationale: each slice is testable alone; the GPL process boundary keeps the rest of the
 repository Apache-2.0; no endpoint depends on the LAN for its security.
@@ -352,4 +352,4 @@ Rationale: recreating the newsroom is the purpose; a role that only illustrates 
   (AGENTS.md 1.1). Semantic versioning: MAJOR for a principle removed or redefined, MINOR for
   a principle or section added or materially expanded, PATCH for wording and clarifications.
 
-**Version**: 2.0.1 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-29
+**Version**: 3.0.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2027-01-01

@@ -30,15 +30,17 @@ internal sealed record Normalisation(
     string? StderrTail = null);
 
 /// <summary>
-/// Normalises a clip with FFmpeg, one process per step and files only in the work folder: decode to 16-bit PCM, downmix with equal
-/// weights and trim the silence at both ends, measure, apply one gain to the loudness target capped by the true peak, measure again.
+/// Normalises a clip or a story with FFmpeg, one process per step and files only in the work folder: decode to 16-bit PCM, downmix
+/// with equal weights and trim the silence at both ends, measure, apply one gain to the loudness target capped by the true peak, measure again.
 /// The measure is the EBU R128 meter's per-frame metadata: the last integrated loudness and the largest true peak.
 /// </summary>
 /// <param name="runner">The process runner; FFmpeg runs with its cleared environment and no timeout.</param>
 /// <param name="ffmpegPath">The FFmpeg program path.</param>
 /// <param name="work">The work folder.</param>
 /// <param name="loudnessFloor">The lowest loudness of a kept WAV.</param>
-internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpegPath, string work, double loudnessFloor)
+/// <param name="maxSeconds">The most seconds of a source.</param>
+/// <param name="isWhole">Whether a source is kept whole or not at all: a longer one fails before the trim, which holds all of it in memory, and so does one with a decode error, which would else be written short. False cuts a longer source at the limit.</param>
+internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpegPath, string work, double loudnessFloor, int maxSeconds, bool isWhole)
 {
     /// <summary>The drop reason of a WAV under the loudness floor, or of a clip with no measurable loudness.</summary>
     public const string BelowFloor = "below_floor";
@@ -46,14 +48,20 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
     /// <summary>The drop reason of a WAV whose true peak is over the limit.</summary>
     public const string TruePeakOver = "true_peak_over";
 
-    /// <summary>The drop reason of a failed FFmpeg step, a truncated output or an output WAV whose header cannot be read.</summary>
+    /// <summary>The drop reason of a failed FFmpeg step, a truncated output, an output WAV whose header cannot be read or a whole source over the longest length.</summary>
     public const string MeasureFailed = "measure_failed";
 
     private const double TargetLoudness = -16;
     private const double TruePeakLimit = -1.5;
     private const double GainCap = -1.6;
     private const double AbsoluteGate = -70;
-    private const int OutputLimit = 262144;
+
+    /// <summary>
+    /// The most characters of a step's output. The meter prints about 240 for each 100 ms, so this holds more than an hour and a half, the
+    /// longest story.
+    /// </summary>
+    private const int OutputLimit = 16777216;
+
     private const int StderrTailLength = 512;
     private const string TrimFilter = "silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05";
     private const string MeasureFilter = "ebur128=peak=true:metadata=1:dualmono=false,ametadata=print:file=-";
@@ -65,9 +73,6 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
 
     /// <summary>The protocols the decode step may open: local files only, so the source cannot make FFmpeg fetch a URL.</summary>
     private const string SourceProtocols = "file";
-
-    /// <summary>The seconds after which the decode step stops writing; a longer clip is cut here, not failed.</summary>
-    private const string DecodeLimitSeconds = "60";
 
     private const string SourceMark = "<source>";
     private const string OutputMark = "<output>";
@@ -103,7 +108,10 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
         string trimmed = Path.Combine(work, "trimmed.wav");
         string normalised = Path.Combine(work, "normalised.wav");
 
-        Step decode = await this.RunAsync(source, decoded, ["-t", DecodeLimitSeconds, .. s_pcm, "-y", decoded], cancellationToken, ["-f", SourceFormat, "-protocol_whitelist", SourceProtocols]).ConfigureAwait(false);
+        // One second more than a whole source may have, so a longer one is seen.
+        int decodeSeconds = isWhole ? maxSeconds + 1 : maxSeconds;
+        string[] strict = isWhole ? ["-xerror"] : [];
+        Step decode = await this.RunAsync(source, decoded, ["-t", decodeSeconds.ToString(CultureInfo.InvariantCulture), .. s_pcm, "-y", decoded], cancellationToken, [.. strict, "-f", SourceFormat, "-protocol_whitelist", SourceProtocols]).ConfigureAwait(false);
         if (decode.Failure is { } decodeFailure)
         {
             return new Normalisation(MeasureFailed, StderrTail: decodeFailure);
@@ -117,6 +125,11 @@ internal sealed partial class FfmpegLoudness(IProcessRunner runner, string ffmpe
         catch (Exception ex) when (ex is InvalidDataException or IOException)
         {
             return new Normalisation(MeasureFailed, StderrTail: string.Empty);
+        }
+
+        if (isWhole && header.Seconds > maxSeconds)
+        {
+            return new Normalisation(MeasureFailed, header.Channels, header.SampleRate, StderrTail: string.Empty);
         }
 
         string filter = header.Channels > 1 ? Downmix(header.Channels) + "," + Trim() : Trim();

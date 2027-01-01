@@ -50,14 +50,14 @@ public sealed class FirstBulletinEndToEndTests
             });
         StateRootPaths paths = new(host.StateRoot);
         await Eventually.HoldsAsync(() => File.Exists(paths.Items(DirectorTestHost.MainichiFeedId)));
-        AsRunReader reader = host.Services.GetRequiredService<AsRunReader>();
+        AsRunIndex reader = host.Services.GetRequiredService<AsRunIndex>();
         RunningOrderStore orders = host.Services.GetRequiredService<RunningOrderStore>();
 
         // Act
         using HttpResponseMessage response = await host.PostAsync("/control/prepare");
 
         // The clock stands still while the feed is read and the programme is prepared, so no timeout of that work can expire
-        // because the clock ran ahead of slow I/O; it moves only for playout: by each entry gap once playout waits on it.
+        // because the clock ran ahead of slow I/O; it moves only for playout: by each entry gap once playout waits on it, then to the sign-off.
         await Eventually.HoldsAsync(() => orders.ProgrammeIds().Contains("2026-12-15.1"));
         RunningOrder written = (await orders.ReadAsync("2026-12-15.1", TestContext.Current.CancellationToken))!;
         foreach (RunningOrderEntry entry in written.Entries.Where(e => e.GapAfter > 0))
@@ -65,11 +65,15 @@ public sealed class FirstBulletinEndToEndTests
             await time.AdvanceTimerAsync(TimeSpan.FromSeconds(entry.GapAfter));
         }
 
+        await time.AdvanceToTheLastMinuteAsync(written.HardOutAt);
+
         await Eventually.HoldsAsync(() => AllPlayed(orders, reader));
 
         // Assert
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        Assert.Equal("""{"outcome":"started","programme_id":"2026-12-15.1"}""", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(
+            """{"outcome":"started","programme_id":"2026-12-15.1","blocks":[{"id":"2026-12-15.1","start_at":"2026-12-15T06:45:00+00:00","end_at":"2026-12-15T07:45:00+00:00"}]}""",
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.True(File.Exists(Path.Combine(host.StateRoot, "running-orders", "2026-12-15.1.json")));
         RunningOrder order = (await orders.ReadAsync("2026-12-15.1", TestContext.Current.CancellationToken))!;
         Assert.Equal(EntryKind.Ident, order.Entries[0].Kind);
@@ -80,7 +84,7 @@ public sealed class FirstBulletinEndToEndTests
     }
 
     /// <summary>Whether the development programme's running order exists and every entry has an <c>ended</c> <c>played</c> record.</summary>
-    private static bool AllPlayed(RunningOrderStore orders, AsRunReader reader)
+    private static bool AllPlayed(RunningOrderStore orders, AsRunIndex reader)
     {
         if (!orders.ProgrammeIds().Contains("2026-12-15.1"))
         {

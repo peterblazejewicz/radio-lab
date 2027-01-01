@@ -49,11 +49,17 @@ public sealed class WallClockDeadlineScanTests
     /// </summary>
     private static readonly Dictionary<string, int> s_allowed = new(StringComparer.Ordinal)
     {
-        // The slot fit compares the wall clock plus the preparation lead with the scheduled hard out.
-        ["src/LabRadio.Director.Host/Programme/PreparationRunner.cs"] = 1,
+        // The ages at which files go are compared with the ends of blocks and the write times of files, wall-clock instants kept across restarts.
+        ["src/LabRadio.Director.Host/Programme/StateCleanup.cs"] = 2,
 
         // The window of the gate drop rates starts on the scale of the row times kept in the gate result log.
-        ["src/LabRadio.Director.Host/Station/GateDropRates.cs"] = 1,
+        ["src/LabRadio.Director.Host/Gate/GateResultIndex.cs"] = 1,
+
+        // The age at which the whole records of a programme leave the memory is on the scale of the record times kept in the as-run log.
+        ["src/LabRadio.Director.Host/Playout/AsRunIndex.cs"] = 1,
+
+        // The end of a silence is on the scale of its start, which can come from the as-run log or the write time of a file; what this process adds to it is monotonic.
+        ["src/LabRadio.Director.Host/Playout/SilenceRecorder.cs"] = 1,
 
         // After a failed attempt the next fetch is an instant on the same scale as the next fetch time in the fetch state.
         ["src/LabRadio.Director.Host/Source/FeedSourceService.cs"] = 1,
@@ -63,6 +69,9 @@ public sealed class WallClockDeadlineScanTests
 
         // The next request, the backoff end and the robots.txt read time are instants kept in the clip fetch state across runs.
         ["src/LabRadio.Pairs.Import/Fetch/ClipFetchPolicy.cs"] = 6,
+
+        // The clean-up cut-off is compared with the write times of stored files, which are wall-clock instants kept across restarts.
+        ["src/LabRadio.Speech.Host/Storage/AudioStore.cs"] = 1,
     };
 
     /// <summary>A deadline built from a wall-clock read, and an elapsed time measured from a wall-clock start, are reported.</summary>

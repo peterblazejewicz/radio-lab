@@ -22,7 +22,7 @@ internal sealed class ArchiveSettings
     private const int MinEpisodes = 2;
     private const long MaxBytesLimit = 4398046511104;
     private const int MaxStockHours = 500;
-    private const int MaxStockDownloadsPerDay = 10;
+    private const int MaxStockDownloadsPerDay = 60;
 
     /// <summary>Gets the storage limit of all episode files, part files included, in bytes (twice the episode size limit to 4398046511104).</summary>
     public long MaxBytes { get; private set; }
@@ -30,7 +30,7 @@ internal sealed class ArchiveSettings
     /// <summary>Gets the hours of episodes that have not aired up to which the stock is filled (0 to 500; 0 turns the stock off).</summary>
     public int StockHours { get; private set; }
 
-    /// <summary>Gets the most downloads a day for the stock (0 to 10; 0 turns the stock off).</summary>
+    /// <summary>Gets the most downloads a day for the stock (0 to 60; 0 turns the stock off).</summary>
     public int StockDownloadsPerDay { get; private set; }
 
     /// <summary>

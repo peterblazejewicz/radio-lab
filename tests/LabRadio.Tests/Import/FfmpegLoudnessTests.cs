@@ -126,7 +126,7 @@ public sealed class FfmpegLoudnessTests
     {
         // Arrange
         using ImportRig rig = await ImportRig.StartAsync();
-        rig.Runner.Script(9200001, new ClipScript(Before: Frames(600), After: Frames(600)));
+        rig.Runner.Script(9200001, new ClipScript(Before: ClipScript.Frames(600), After: ClipScript.Frames(600)));
 
         // Act
         ImportResult result = await rig.RunAsync();
@@ -135,11 +135,6 @@ public sealed class FfmpegLoudnessTests
         Assert.Equal("stored", result.Clip(9200001).GetProperty("result").GetString());
         Assert.Single(rig.Pool(), r => r.PairId == 9000001);
     }
-
-    /// <summary>The meter output of a mono clip as FFmpeg prints it: a block of metadata lines per frame, 100 ms apart, ending at -18.5 LUFS and a linear peak of 0.5.</summary>
-    private static string Frames(int count) => string.Concat(Enumerable.Range(0, count).Select(i => string.Create(
-        CultureInfo.InvariantCulture,
-        $"frame:{i}    pts:{i * 3200}       pts_time:{i / 10.0}\nlavfi.r128.M=-18.500\nlavfi.r128.S=-18.500\nlavfi.r128.I=-18.500\nlavfi.r128.LRA=0.000\nlavfi.r128.LRA.low=0.000\nlavfi.r128.LRA.high=0.000\nlavfi.r128.true_peaks_ch0=0.500\nlavfi.r128.true_peak=0.500\n")));
 
     /// <summary>The gain is capped by the true peak: -1.6 dBTP less the measured peak when that is smaller than the loudness step.</summary>
     [Fact]

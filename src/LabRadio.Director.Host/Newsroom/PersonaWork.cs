@@ -6,7 +6,7 @@ using LabRadio.Shared.Personas;
 namespace LabRadio.Director.Host.Newsroom;
 
 /// <summary>
-/// One piece of the work of a persona, open from <see cref="NewsroomStatus.Begin"/> until the caller says how it ended. A piece that is
+/// One piece of the work of a persona, open from <see cref="NewsroomReports.Begin"/> until the caller says how it ended. A piece that is
 /// disposed before that has failed, because an exception, a time limit or a cancel left it; a tentative one is undone instead. The first
 /// word on the end counts, and every call after it does nothing. No call blocks or throws.
 /// </summary>

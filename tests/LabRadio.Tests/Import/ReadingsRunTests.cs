@@ -1,7 +1,6 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Collections;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -571,7 +570,7 @@ public sealed class ReadingsRunTests
         string[] arguments = argument is null ? [] : [argument];
 
         // Act
-        CapturedRun run = await RunProgramAsync(arguments);
+        CapturedRun run = await HostProgram.RunAsync(typeof(ReadingSettings).Assembly, new Dictionary<string, string?>(), arguments);
 
         // Assert
         Assert.Equal(ConfigExitCode, run.ExitCode);
@@ -588,7 +587,7 @@ public sealed class ReadingsRunTests
     public async Task Program_UnknownArgument_Exits78WithUsageAsync(params string[] arguments)
     {
         // Arrange & Act
-        CapturedRun run = await RunProgramAsync(arguments);
+        CapturedRun run = await HostProgram.RunAsync(typeof(ReadingSettings).Assembly, new Dictionary<string, string?>(), arguments);
 
         // Assert
         Assert.Equal(ConfigExitCode, run.ExitCode);
@@ -650,16 +649,6 @@ public sealed class ReadingsRunTests
 
     /// <summary>The JSON of a record with its Japanese as it is; a character outside the basic plane stays an escape.</summary>
     private static string Readable(JsonElement record) => JsonSerializer.Serialize(record, s_readable);
-
-    /// <summary>Runs the built program in a process of its own, with the environment of this process but none of the radio's settings.</summary>
-    private static Task<CapturedRun> RunProgramAsync(string[] arguments)
-    {
-        Dictionary<string, string> environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
-            .Where(e => !((string)e.Key).StartsWith("LabRadio", StringComparison.OrdinalIgnoreCase))
-            .ToDictionary(e => (string)e.Key, e => (string)e.Value!);
-        string program = typeof(ReadingSettings).Assembly.Location;
-        return new ProcessRunner().RunCapturedAsync("dotnet", [program, .. arguments], environment, 10000, TestContext.Current.CancellationToken);
-    }
 
     /// <summary>A clock that interrupts the run when it is read, which the run does first for the time of its first record.</summary>
     /// <param name="interrupt">The interrupt of the run.</param>

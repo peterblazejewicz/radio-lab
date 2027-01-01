@@ -219,8 +219,8 @@ public sealed class PodcastPlayoutTests
 
     /// <summary>
     /// A link that hangs until its limit and is ended there keeps the timeline that the fit check counted: the episode starts one
-    /// gap after the link ends, without a lead-in and with no probe before it, plays to its limit and ends by the hard out; the
-    /// sign-off no longer fits and is skipped <c>hard_out</c>.
+    /// gap after the link ends, without a lead-in and with no probe before it, and plays to its limit. The time of the sign-off is kept
+    /// free after it, but the failed link brings a probe first, so the sign-off no longer fits and is skipped <c>hard_out</c>.
     /// </summary>
     [Fact]
     public async Task AirAsync_LinkHangsToItsLimit_PlaysTheEpisodeOnTheCountedTimelineAsync()
@@ -229,6 +229,7 @@ public sealed class PodcastPlayoutTests
         const int IdentMilliseconds = 3000;
         const int LinkMilliseconds = 4000;
         const int EpisodeMilliseconds = 60000;
+        const int SignOffMilliseconds = 3000;
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt);
 
         // The probe; the ident with the lead-in; the link and the episode, each to its limit; every entry with its gap.
@@ -236,7 +237,8 @@ public sealed class PodcastPlayoutTests
             LeadInMilliseconds
             + LeadInMilliseconds + IdentMilliseconds + MarginMilliseconds + GapMilliseconds
             + LinkMilliseconds + MarginMilliseconds + GapMilliseconds
-            + EpisodeMilliseconds + MarginMilliseconds + GapMilliseconds);
+            + EpisodeMilliseconds + MarginMilliseconds + GapMilliseconds
+            + SignOffMilliseconds + MarginMilliseconds);
         RunningOrder order = PlayoutRig.LinkAndEpisode(hardOut, linkSeconds: 4, episodeSeconds: 60);
         await rig.WriteAsync(order);
         rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.PlayedAtLimit, ScriptedResult.Hang, ScriptedResult.PlayedAtLimit);
@@ -250,7 +252,7 @@ public sealed class PodcastPlayoutTests
         Assert.StartsWith(LeadInFilePrefix, Path.GetFileName(plays[0].Path), StringComparison.Ordinal);
         Assert.Equal(
             [rig.AudioOf(order.Entries[0]), rig.AudioOf(order.Entries[1]), rig.Paths.EpisodeFile(order.Entries[2].AudioKey)],
-            plays.Skip(1).Select(p => p.Path));
+            plays.Skip(1).Take(3).Select(p => p.Path));
         Assert.Equal(TimeSpan.Zero, plays[3].LeadIn);
         Assert.Equal(plays[2].EndedAt + TimeSpan.FromMilliseconds(GapMilliseconds), plays[3].StartedAt);
         Assert.Equal([(AsRunOutcome.Failed, AsRunReason.PlayerFailed), (AsRunOutcome.Played, null), (AsRunOutcome.Skipped, AsRunReason.HardOut)], Outcomes(rig, 1, 2, 3));
@@ -258,7 +260,7 @@ public sealed class PodcastPlayoutTests
 
     /// <summary>
     /// A failed link makes the sink be probed before the next unit, not inside its own unit: the episode starts one gap after the
-    /// link, the probe runs one gap after the episode, and the sign-off follows the passed probe.
+    /// link, the probe runs when the sign-off is due, a minute before the hard out, and the sign-off follows the passed probe.
     /// </summary>
     [Fact]
     public async Task AirAsync_LinkFailsAndEpisodePlays_ProbesTheSinkBeforeTheSignOffAsync()
@@ -281,14 +283,14 @@ public sealed class PodcastPlayoutTests
         Assert.Equal(rig.Paths.EpisodeFile(order.Entries[5].AudioKey), plays[6].Path);
         Assert.Equal(plays[5].EndedAt + TimeSpan.FromMilliseconds(GapMilliseconds), plays[6].StartedAt);
         Assert.StartsWith(LeadInFilePrefix, Path.GetFileName(plays[7].Path), StringComparison.Ordinal);
-        Assert.Equal(plays[6].EndedAt + TimeSpan.FromMilliseconds(GapMilliseconds), plays[7].StartedAt);
+        Assert.Equal(s_distantHardOut.AddSeconds(-60), plays[7].StartedAt);
         Assert.Equal(rig.AudioOf(order.Entries[6]), plays[8].Path);
         Assert.Equal([(AsRunOutcome.Played, null)], Outcomes(rig, 6));
     }
 
     /// <summary>
-    /// After a failed link and a played episode, the probes before the sign-off fail: they run at 81.4 and 111.4 s; at 141.4 s the
-    /// sign-off needs 8.7 s with the lead-in, past the hard out at 145 s, and is skipped <c>sink_unavailable</c>.
+    /// After a failed link and a played episode, the probes before the sign-off fail: they run at 85 s, a minute before the hard out at
+    /// 145 s, and at 115 s. At the hard out the sign-off is skipped <c>sink_unavailable</c>.
     /// </summary>
     [Fact]
     public async Task AirAsync_LinkFailsAndProbesFail_SkipsTheSignOffWithSinkUnavailableAsync()
@@ -309,7 +311,7 @@ public sealed class PodcastPlayoutTests
         AssertEndsByHardOut(rig, order);
         IReadOnlyList<ScriptedPlay> probes = [.. rig.Scripted.Plays.Skip(7)];
         Assert.Equal(
-            [TimeSpan.FromMilliseconds(81400), TimeSpan.FromMilliseconds(111400)],
+            [TimeSpan.FromSeconds(85), TimeSpan.FromSeconds(115)],
             probes.Select(p => p.StartedAt - PlayoutRig.StartAt));
         Assert.All(probes, p => Assert.StartsWith(LeadInFilePrefix, Path.GetFileName(p.Path), StringComparison.Ordinal));
         Assert.Equal([(AsRunOutcome.Played, null), (AsRunOutcome.Skipped, AsRunReason.SinkUnavailable)], Outcomes(rig, 5, 6));

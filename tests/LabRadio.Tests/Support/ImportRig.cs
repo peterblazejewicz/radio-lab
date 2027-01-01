@@ -88,8 +88,8 @@ internal sealed class FakeTokenizer : ITokenizer
 /// <summary>
 /// The import under test: an import state root alone in a temporary parent folder, the export fixtures in
 /// <c>import/exports/</c>, a fake FFmpeg file outside the parent, the fake clock, the fake clip server and the scripted runner, and
-/// the import settings through the production key constants. For the readings it has a fake analyser, a fake model server and a
-/// dictionary folder with small files outside the parent. A run advances the fake clock by each delay the import waits, but
+/// the import settings through the production key constants. For the stories it has a list outside the parent, which a test writes. For
+/// the readings it has a fake analyser, a fake model server and a dictionary folder with small files outside the parent. A run advances the fake clock by each delay the import waits, but
 /// never by a request timeout: a test that needs a timeout advances it itself.
 /// </summary>
 internal sealed class ImportRig : IDisposable
@@ -114,6 +114,8 @@ internal sealed class ImportRig : IDisposable
         this.StateRoot = Path.Combine(this.Parent, "root");
         this.FfmpegPath = Path.Combine(rigRoot, "tools", "ffmpeg.exe");
         this.DictionaryPath = Path.Combine(rigRoot, "dictionary");
+        this.StoryListPath = Path.Combine(rigRoot, "stories.json");
+        File.WriteAllText(this.StoryListPath, "[]");
         string exports = new ImportPaths(this.StateRoot).Exports;
         Directory.CreateDirectory(exports);
         Directory.CreateDirectory(Path.GetDirectoryName(this.FfmpegPath)!);
@@ -134,6 +136,8 @@ internal sealed class ImportRig : IDisposable
             [ImportSettings.ClipHostKey] = server.Origin.GetLeftPart(UriPartial.Authority),
             [ImportSettings.RedirectLimitKey] = "5",
             [ImportSettings.MaxClipBytesKey] = "1048576",
+            [ImportSettings.StoryListKey] = this.StoryListPath,
+            [ImportSettings.MaxStoryBytesKey] = "2097152",
             [ImportSettings.LoudnessFloorKey] = "-22",
             [ImportSettings.RequestTimeoutKey] = RequestTimeout.ToString("c", CultureInfo.InvariantCulture),
             [ImportSettings.FfmpegPathKey] = this.FfmpegPath,
@@ -156,6 +160,9 @@ internal sealed class ImportRig : IDisposable
 
     /// <summary>Gets the dictionary folder of the readings, outside <see cref="Parent"/>.</summary>
     public string DictionaryPath { get; }
+
+    /// <summary>Gets the path of the story list, outside <see cref="Parent"/>; it is empty until a test writes it.</summary>
+    public string StoryListPath { get; }
 
     /// <summary>Gets the fake clip server.</summary>
     public FakeClipServer Server { get; }
@@ -209,6 +216,11 @@ internal sealed class ImportRig : IDisposable
     /// <param name="interrupt">The run's token, for Ctrl+C.</param>
     /// <returns>The result.</returns>
     public Task<ImportResult> RunWithInterruptAsync(CancellationToken interrupt) => this.RunAsync(ImportApp.RunAsync, interrupt);
+
+    /// <summary>Runs the stories command once to its exit.</summary>
+    /// <param name="interrupt">The run's token, for Ctrl+C.</param>
+    /// <returns>The result.</returns>
+    public Task<ImportResult> RunStoriesAsync(CancellationToken interrupt) => this.RunAsync(ImportApp.RunStoriesAsync, interrupt);
 
     /// <summary>Runs the readings command once to its exit.</summary>
     /// <param name="interrupt">The run's token, for Ctrl+C.</param>

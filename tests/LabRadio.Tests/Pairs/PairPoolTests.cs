@@ -189,6 +189,23 @@ public sealed class PairPoolTests : IDisposable
         Assert.Empty(english);
     }
 
+    /// <summary>The look at the clips of the candidates is no use of them, so their write times stay.</summary>
+    [Fact]
+    public async Task Read_CandidateWithClip_KeepsWriteTimeOfTheClipAsync()
+    {
+        // Arrange
+        string clip = new StateRootPaths(this._stateRoot).AudioFile((await PairPoolSeed.WriteAsync(this._stateRoot, [(9000001, 5)]))[0].AudioKey);
+        DateTime before = new(2026, 11, 15, 22, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(clip, before);
+
+        // Act
+        PoolRead read = this._pool.Read();
+
+        // Assert
+        Assert.Single(read.Candidates);
+        Assert.Equal(before, File.GetLastWriteTimeUtc(clip));
+    }
+
     /// <summary>A pool file of which no line is readable, or an empty one, gives <c>NoReadableLine</c>.</summary>
     /// <param name="lines">The lines of the pool file.</param>
     [Theory]

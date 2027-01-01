@@ -29,7 +29,14 @@ namespace LabRadio.Pairs.Import;
 /// <param name="logger">The logger of the start failures.</param>
 internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, HttpClient http, TimeProvider time, TextWriter console, ILogger logger)
 {
-    private const string Interrupted = "interrupted";
+    /// <summary>The log message of an FFmpeg that does not run.</summary>
+    public const string FfmpegDoesNotRun = "{Key} does not run: ffmpeg -version did not start or exited with an error.";
+
+    /// <summary>The log message of a fetch state that cannot be read.</summary>
+    public const string IncompleteFetchState = "The clip fetch state under import/fetch/ does not hold a complete state.";
+
+    /// <summary>The stop reason of the end record of a cancelled run.</summary>
+    public const string Interrupted = "interrupted";
 
     private readonly ImportPaths _paths = new(settings.StateRoot);
     private readonly RunCounts _counts = new();
@@ -39,7 +46,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
     /// <returns>The exit code.</returns>
     public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
-        this.Sweep();
+        this._paths.Sweep();
         ExportRows rows;
         try
         {
@@ -54,7 +61,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
         string? ffmpegVersion = await ffmpeg.VersionAsync(cancellationToken).ConfigureAwait(false);
         if (ffmpegVersion is null)
         {
-            logger.LogError("{Key} does not run: ffmpeg -version did not start or exited with an error.", ImportSettings.FfmpegPathKey);
+            logger.LogError(FfmpegDoesNotRun, ImportSettings.FfmpegPathKey);
             return ImportApp.ConfigurationError;
         }
 
@@ -66,7 +73,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
         }
         catch (JsonException)
         {
-            logger.LogError("The clip fetch state under import/fetch/ does not hold a complete state.");
+            logger.LogError(IncompleteFetchState);
             return ImportApp.ConfigurationError;
         }
 
@@ -92,7 +99,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
             CultureInfo.InvariantCulture,
             $"Join: {counts.JapaneseSentences} Japanese sentences, {counts.WithLicensedAudio} with a licensed recording, {counts.LinkedToEnglish} linked to English, {counts.WithinLength} within {PairRecord.LevelFilter} code points, {counts.Pairs} pairs; pool kept {this._counts.Kept}, removed {this._counts.Removed}; {missing.Count} clips to process.")).ConfigureAwait(false);
 
-        ClipFetchPolicy policy = new(http, settings, store, state, time, log, console, logger);
+        ClipFetchPolicy policy = new(http, settings, settings.ClipHost, settings.MaxClipBytes, store, state, time, log, console, logger);
         Progress progress = new(missing.Count, fetch.Count);
         string? stopReason;
         try
@@ -117,7 +124,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
         }
         finally
         {
-            this.EmptyWork();
+            this._paths.EmptyWork();
         }
 
         await log.RunEndedAsync(this._counts, policy.MinRequestGap, stopReason).ConfigureAwait(false);
@@ -125,13 +132,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
         await console.WriteLineAsync(string.Create(
             CultureInfo.InvariantCulture,
             $"Run ended: stored {c.Stored}, dropped {c.Dropped}, failed {c.Failed}, kept {c.Kept}, added {c.Added}, removed {c.Removed}, pool {c.Kept + c.Added}; stop {stopReason ?? "none"}.")).ConfigureAwait(false);
-        return stopReason switch
-        {
-            null => ImportApp.Success,
-            StopReasons.Http403 or StopReasons.Http451 => ImportApp.SourceStopped,
-            ClipFetchPolicy.RobotsUnreachable => ImportApp.RobotsUnreachable,
-            _ => ImportApp.Interrupted,
-        };
+        return stopReason == Interrupted ? ImportApp.Interrupted : ImportApp.ExitCodeOf(stopReason);
     }
 
     private static ClipRecord Record(JoinedPair pair) =>
@@ -179,8 +180,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
         this._counts.Failed++;
         await log.ClipAsync(record).ConfigureAwait(false);
         string status = record.Reason == ClipFetchPolicy.HttpStatusFailure && record.HttpStatus is { } code ? string.Create(CultureInfo.InvariantCulture, $" {code}") : string.Empty;
-        TimeSpan backoff = policy.BackoffUntil is { } until ? until - time.GetUtcNow() : TimeSpan.Zero;
-        string wait = backoff > TimeSpan.Zero && record.Reason != ClipFetchPolicy.SourceStopped ? string.Create(CultureInfo.InvariantCulture, $"; backoff {backoff.TotalSeconds:0} s") : string.Empty;
+        string wait = record.Reason != ClipFetchPolicy.SourceStopped ? policy.BackoffNote() : string.Empty;
         await this.ProgressAsync(progress, record, $"failed ({record.Reason}{status}){wait}").ConfigureAwait(false);
     }
 
@@ -203,7 +203,7 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
             await log.ClipAsync(record with { Result = ImportLog.Dropped, Reason = result.Reason, StderrTail = failedStep ? result.StderrTail ?? string.Empty : null }).ConfigureAwait(false);
             string afterText = result.After is { } measured ? string.Create(CultureInfo.InvariantCulture, $", after {measured.ILufs:0.0} LUFS") : string.Empty;
             await this.ProgressAsync(progress, record, $"dropped ({result.Reason}){afterText}").ConfigureAwait(false);
-            this.EmptyWork();
+            this._paths.EmptyWork();
             return;
         }
 
@@ -221,34 +221,13 @@ internal sealed class ImportRun(ImportSettings settings, FfmpegLoudness ffmpeg, 
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"stored, {before.ILufs:0.0} -> {after.ILufs:0.0} LUFS, TP {after.TpDbtp:0.0} dBTP; next request {policy.NextRequestAt.UtcDateTime:HH:mm:ss}Z; about {(int)left.TotalHours} h {left.Minutes} min left")).ConfigureAwait(false);
-        this.EmptyWork();
+        this._paths.EmptyWork();
     }
 
     private Task ProgressAsync(Progress progress, ClipRecord record, string text)
     {
         progress.Done++;
         return console.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"[{progress.Done}/{progress.Total}] audio {record.AudioId}: {text}"));
-    }
-
-    /// <summary>Deletes the files that cut writes and downloads left, and empties the work folder.</summary>
-    private void Sweep()
-    {
-        AtomicFile.DeleteTempFiles(this._paths.Root);
-        foreach (string part in Directory.EnumerateFiles(this._paths.Root, "*" + StateRootLayout.PartExtension, SearchOption.AllDirectories))
-        {
-            File.Delete(part);
-        }
-
-        this.EmptyWork();
-    }
-
-    private void EmptyWork()
-    {
-        if (Directory.Exists(this._paths.Work))
-        {
-            Directory.Delete(this._paths.Work, recursive: true);
-            Directory.CreateDirectory(this._paths.Work);
-        }
     }
 
     /// <summary>The progress of a run: the units of work done, and the clips to fetch and requested, for the estimate of the time left.</summary>

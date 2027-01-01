@@ -4,7 +4,9 @@
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Storage;
 using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -37,14 +39,14 @@ public sealed class AsRunLogTests : IDisposable
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 7, 0, 0, TimeSpan.Zero);
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-as-run-").FullName;
     private readonly FakeTimeProvider _time = new(s_start.AddSeconds(41));
-    private readonly AsRunReader _reader;
+    private readonly AsRunIndex _reader;
     private readonly AsRunLog _log;
 
     /// <summary>Initializes a new instance of the <see cref="AsRunLogTests"/> class.</summary>
     public AsRunLogTests()
     {
         StateRootPaths paths = new(this._stateRoot);
-        this._reader = new AsRunReader(paths, NullLogger<AsRunReader>.Instance);
+        this._reader = new AsRunIndex(paths, this._time, NullLogger<AsRunIndex>.Instance);
         this._log = new AsRunLog(paths, this._reader, TestSettings.CreateNewsroomStatus(this._time), this._time);
     }
 
@@ -133,7 +135,95 @@ public sealed class AsRunLogTests : IDisposable
         // Assert
         Assert.False(written);
         Assert.Single(this.Lines());
-        Assert.DoesNotContain(ProgrammeId, this._reader.TerminalProgrammes());
+        Assert.DoesNotContain(ProgrammeId, this._reader.TerminalProgrammes().Keys);
+    }
+
+    /// <summary>
+    /// Records of the fill order alone do not keep a programme-level record away, whether the entry has begun or ended. A second one is refused.
+    /// </summary>
+    [Fact]
+    public async Task RecordProgrammeSkipAsync_ProgrammeWithFillRecords_IsWrittenOnceAsync()
+    {
+        // Arrange
+        RunningOrder fill = new(ProgrammeId, s_start, s_start.AddHours(1), [Order().Entries[0] with { Index = 100000, Fill = true }]);
+        await this._log.RecordStartedAsync(fill, fill.Entries[0], TestContext.Current.CancellationToken);
+        await this._log.RecordEntryAsync(fill, fill.Entries[0], AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+
+        // Act
+        bool written = await this._log.RecordProgrammeSkipAsync(ProgrammeId, s_start, AsRunReason.HardOut, TestContext.Current.CancellationToken);
+        bool again = await this._log.RecordProgrammeSkipAsync(ProgrammeId, s_start, AsRunReason.MissedSlot, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal((true, false), (written, again));
+        Assert.Equal([(100000, null), (100000, null), (null, AsRunReason.HardOut)], this._reader.RecordsOf(ProgrammeId).Select(r => (r.EntryIndex, r.Reason)));
+        Assert.Equal([ProgrammeId], this._reader.TerminalProgrammes().Keys);
+    }
+
+    /// <summary>A silence gives one line: its own start, not the time of the write, its length as the last field, and no entry and no outcome.</summary>
+    [Fact]
+    public async Task RecordSilenceAsync_OneCall_WritesOneSilenceLineAsync()
+    {
+        // Arrange
+        Block block = new(ProgrammeId, new DateOnly(2026, 12, 15), s_start, s_start.AddHours(1), News: true, Pairs: false, Shows: [], Repeats: null, Last: true);
+        const string Expected = """{"programme_id":"2026-12-15","entry_index":null,"event":"silence","kind":"programme","ref_ids":[],"scheduled_at":"2026-12-15T07:00:00+00:00","at":"2026-12-15T07:00:12+00:00","outcome":null,"reason":"sink_unavailable","seconds":28.5}""";
+
+        // Act
+        await this._log.RecordSilenceAsync(block, s_start.AddSeconds(12), TimeSpan.FromSeconds(28.5), AsRunReason.SinkUnavailable, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(Expected, Assert.Single(this.Lines()));
+    }
+
+    /// <summary>A silence of a programme does not keep its programme-level record away.</summary>
+    [Fact]
+    public async Task RecordProgrammeSkipAsync_ProgrammeWithASilence_IsWrittenAsync()
+    {
+        // Arrange
+        await StationRig.RecordsAsync(this._stateRoot, StationRig.Silence(ProgrammeId, s_start));
+
+        // Act
+        bool written = await this._log.RecordProgrammeSkipAsync(ProgrammeId, s_start, AsRunReason.HardOut, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(written);
+        Assert.Equal(2, this.Lines().Length);
+        Assert.Equal([ProgrammeId], this._reader.TerminalProgrammes().Keys);
+    }
+
+    /// <summary>The records of an entry of fill carry its mark as their last field.</summary>
+    [Fact]
+    public async Task RecordEntryAsync_EntryOfFill_WritesTheMarkInBothRecordsAsync()
+    {
+        // Arrange
+        RunningOrder order = Order();
+        RunningOrderEntry entry = order.Entries[1] with { Fill = true };
+
+        // Act
+        await this._log.RecordStartedAsync(order, entry, TestContext.Current.CancellationToken);
+        await this._log.RecordEntryAsync(order, entry, AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(2, this.Lines().Length);
+        Assert.All(this.Lines(), line => Assert.EndsWith(""","fill":true}""", line, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A programme-level record is refused also when the records of the programme are so old that they are not kept whole any more.
+    /// </summary>
+    [Fact]
+    public async Task RecordProgrammeSkipAsync_ProgrammeWithRecordsOfNineDaysAgo_IsRefusedAsync()
+    {
+        // Arrange
+        RunningOrder order = Order();
+        await this._log.RecordEntryAsync(order, order.Entries[0], AsRunOutcome.Played, null, TestContext.Current.CancellationToken);
+        this._time.Advance(TimeSpan.FromDays(9));
+
+        // Act
+        bool written = await this._log.RecordProgrammeSkipAsync(ProgrammeId, s_start, AsRunReason.HardOut, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.False(written);
+        Assert.Single(this.Lines());
     }
 
     /// <summary>A second programme-level record is refused.</summary>
@@ -164,7 +254,7 @@ public sealed class AsRunLogTests : IDisposable
         // Assert
         Assert.True(written);
         Assert.Equal(Expected, Assert.Single(this.Lines()));
-        Assert.Equal([ProgrammeId], this._reader.TerminalProgrammes());
+        Assert.Equal([ProgrammeId], this._reader.TerminalProgrammes().Keys);
     }
 
     /// <summary>
@@ -282,7 +372,7 @@ public sealed class AsRunLogTests : IDisposable
             Line("2026-12-17", "episode", Episode1, "played", null, ShowA, "2026-12-17T07:20:00+00:00"));
 
         // Act
-        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._reader.Records(), ShowB);
+        IReadOnlyList<EpisodeAiring> airings = this._reader.EpisodeAirings(ShowB);
 
         // Assert
         Assert.Equal(
@@ -303,7 +393,7 @@ public sealed class AsRunLogTests : IDisposable
             Line("2026-12-16", "episode", Episode1, "played", null, ShowB, "2026-12-16T07:20:00+00:00"));
 
         // Act
-        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._reader.Records(), ShowA);
+        IReadOnlyList<EpisodeAiring> airings = this._reader.EpisodeAirings(ShowA);
 
         // Assert
         Assert.Equal(
@@ -325,7 +415,7 @@ public sealed class AsRunLogTests : IDisposable
             Line("2026-12-17", "episode", Episode1, "failed", "player_failed", ShowB, "2026-12-17T07:20:00+00:00"));
 
         // Act
-        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._reader.Records(), ShowB);
+        IReadOnlyList<EpisodeAiring> airings = this._reader.EpisodeAirings(ShowB);
 
         // Assert
         Assert.Equal(
@@ -341,8 +431,8 @@ public sealed class AsRunLogTests : IDisposable
         await this.WriteLinesAsync(Line("2026-12-16", "episode", Episode1, "played", null, feedId: null, "2026-12-16T07:20:00+00:00"));
 
         // Act
-        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._reader.Records(), unnamedFeedId: null);
-        IReadOnlySet<string> played = AsRunReader.PlayedFeedIds(this._reader.Records(), unnamedFeedId: null);
+        IReadOnlyList<EpisodeAiring> airings = this._reader.EpisodeAirings(unnamedFeedId: null);
+        IReadOnlySet<string> played = this._reader.PlayedFeedIds(unnamedFeedId: null);
 
         // Assert
         Assert.Empty(airings);
@@ -366,7 +456,7 @@ public sealed class AsRunLogTests : IDisposable
             Line("2026-12-17.1", "episode", Episode2, "failed", "player_failed", ShowA, "2026-12-17T07:20:00+00:00"));
 
         // Act
-        IReadOnlyList<EpisodeAiring> airings = AsRunReader.EpisodeAirings(this._reader.Records(), ShowB);
+        IReadOnlyList<EpisodeAiring> airings = this._reader.EpisodeAirings(ShowB);
 
         // Assert
         Assert.Equal([new EpisodeAiring(ShowA, Episode1, null, 2, new DateTimeOffset(2026, 12, 16, 7, 20, 0, TimeSpan.Zero))], airings);
@@ -388,7 +478,7 @@ public sealed class AsRunLogTests : IDisposable
             Line("2026-12-16", "news_item", ItemA, "played", null, "news-feed"));
 
         // Act
-        IReadOnlySet<string> played = AsRunReader.PlayedFeedIds(this._reader.Records(), ShowB);
+        IReadOnlySet<string> played = this._reader.PlayedFeedIds(ShowB);
 
         // Assert
         Assert.Equal([ShowA, ShowB], played.Order(StringComparer.Ordinal));
@@ -485,8 +575,8 @@ public sealed class AsRunLogTests : IDisposable
     }
 
     /// <summary>
-    /// All records come back in file order across programmes, an unparsable line is skipped, and the records of one programme equal
-    /// <see cref="AsRunReader.RecordsOf"/>.
+    /// A read of the whole file gives all records in file order across programmes and skips an unparsable line; the records of one
+    /// programme equal <see cref="AsRunIndex.RecordsOf"/>.
     /// </summary>
     [Fact]
     public async Task Records_TwoProgrammesAndABadLine_ReturnsEveryRecordInFileOrderAsync()
@@ -499,7 +589,7 @@ public sealed class AsRunLogTests : IDisposable
             Line(ProgrammeId, "news_item", ItemC, "skipped", "hard_out"));
 
         // Act
-        IReadOnlyList<AsRunEntry> records = this._reader.Records();
+        IReadOnlyList<AsRunEntry> records = JsonLines.Read<AsRunEntry>(new StateRootPaths(this._stateRoot).AsRun, NullLogger.Instance);
 
         // Assert
         Assert.Equal([ItemA, ItemB, ItemC], records.Select(r => r.RefIds.Single()));

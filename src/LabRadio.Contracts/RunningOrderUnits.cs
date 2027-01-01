@@ -20,6 +20,9 @@ public enum UnitKind
 
     /// <summary>The sign-off.</summary>
     SignOff,
+
+    /// <summary>A recorded story.</summary>
+    Story,
 }
 
 /// <summary>The units of a running order and the kind of each.</summary>
@@ -41,6 +44,7 @@ public static class RunningOrderUnits
         EntryKind.PairJapanese or EntryKind.PairEnglish => UnitKind.Pairs,
         EntryKind.Episode => UnitKind.Podcast,
         EntryKind.SignOff => UnitKind.SignOff,
+        EntryKind.Story => UnitKind.Story,
         _ => null,
     };
 

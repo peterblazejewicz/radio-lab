@@ -131,14 +131,13 @@ public sealed class PairSelectionTests
     {
         // Arrange
         PairRecord[] candidates = [.. Enumerable.Range(1, 40).Select(k => Pair(9000000 + k, ((k - 1) / 2) + 1))];
-        DateTimeOffset first = new(2026, 12, 20, 7, 0, 0, TimeSpan.Zero);
         HashSet<int> lengths = [];
         int fiveShortest = 0;
 
         // Act
         for (int day = 0; day < 50; day++)
         {
-            string programmeId = ProgrammeIds.Scheduled(first.AddDays(day));
+            string programmeId = ProgrammeIds.Day(new DateOnly(2026, 12, 20).AddDays(day));
             int[] chosen = [.. PairSelection.Choose(programmeId, candidates, new Dictionary<string, int>()).Select(p => p.JaLength)];
             lengths.UnionWith(chosen);
             fiveShortest += chosen.SequenceEqual([1, 1, 2, 2, 3]) ? 1 : 0;

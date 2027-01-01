@@ -7,8 +7,8 @@ using LabRadio.Director.Host.Playout;
 namespace LabRadio.Tests.Playout;
 
 /// <summary>
-/// Tests for the fit check of a unit: now + Σ(lead-in when due + seconds + margin + gap_after) ≤ hard_out_at. Expected
-/// lengths are whole milliseconds.
+/// Tests for the fit check of a unit: now + Σ(lead-in when due + seconds + margin + gap_after) ≤ hard_out_at, and for the clock of a plan
+/// after a unit. Expected lengths are whole milliseconds.
 /// </summary>
 public sealed class UnitFitTests
 {
@@ -83,6 +83,66 @@ public sealed class UnitFitTests
 
         // Assert
         Assert.Equal(TimeSpan.FromMilliseconds(700 + 2000 + 5000 + 500 + 700 + 10000 + 5000 + 500), length);
+    }
+
+    /// <summary>
+    /// A plan goes on after a unit that fits by its play limits by the real length of the unit: the lead-in when it is due, the seconds and
+    /// the gaps, without the margins.
+    /// </summary>
+    /// <param name="leadInDue">Whether the lead-in of the first entry is due.</param>
+    /// <param name="expectedMilliseconds">The expected time from the start of the unit to the next one.</param>
+    [Theory]
+    [InlineData(true, 700 + 2000 + 500 + 10000 + 500)]
+    [InlineData(false, 2000 + 500 + 10000 + 500)]
+    public void After_UnitThatFits_GoesOnByTheRealLength(bool leadInDue, int expectedMilliseconds)
+    {
+        // Arrange
+        RunningOrderEntry[] unit = Unit(firstGap: 0.5);
+        DateTimeOffset hardOutAt = s_now + UnitFit.Length(unit, leadInDue, s_leadIn, s_margin, s_idleGapLimit);
+
+        // Act
+        (DateTimeOffset next, bool nextLeadInDue) = UnitFit.After(s_now, hardOutAt, unit, leadInDue, s_leadIn, s_margin, s_idleGapLimit);
+
+        // Assert
+        Assert.Equal(s_now + TimeSpan.FromMilliseconds(expectedMilliseconds), next);
+        Assert.False(nextLeadInDue);
+    }
+
+    /// <summary>A unit that ends one tick after the hard out by its play limits does not play: the plan goes on where it was.</summary>
+    /// <param name="leadInDue">Whether the lead-in is due before the unit, and so before the next one.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void After_UnitThatDoesNotFit_StaysWhereItWas(bool leadInDue)
+    {
+        // Arrange
+        RunningOrderEntry[] unit = Unit(firstGap: 0.5);
+        DateTimeOffset hardOutAt = s_now + UnitFit.Length(unit, leadInDue, s_leadIn, s_margin, s_idleGapLimit) - TimeSpan.FromTicks(1);
+
+        // Act
+        (DateTimeOffset next, bool nextLeadInDue) = UnitFit.After(s_now, hardOutAt, unit, leadInDue, s_leadIn, s_margin, s_idleGapLimit);
+
+        // Assert
+        Assert.Equal((s_now, leadInDue), (next, nextLeadInDue));
+    }
+
+    /// <summary>The lead-in is due after a unit whose last gap is at least the idle-gap limit (equal included), not below.</summary>
+    /// <param name="lastGap">The gap after the last entry, in seconds.</param>
+    /// <param name="expected">Whether the lead-in is due before the next unit.</param>
+    [Theory]
+    [InlineData(2.0, true)]
+    [InlineData(1.999, false)]
+    public void After_LastGapAgainstIdleGapLimit_GivesTheLeadInOfTheNextUnit(double lastGap, bool expected)
+    {
+        // Arrange
+        RunningOrderEntry[] unit = Unit(firstGap: 3);
+        unit[^1] = unit[^1] with { GapAfter = lastGap };
+
+        // Act
+        (_, bool nextLeadInDue) = UnitFit.After(s_now, s_now.AddHours(1), unit, leadInDue: true, s_leadIn, s_margin, s_idleGapLimit);
+
+        // Assert
+        Assert.Equal(expected, nextLeadInDue);
     }
 
     private static RunningOrderEntry[] Unit(double firstGap) =>

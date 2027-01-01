@@ -1,9 +1,12 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using LabRadio.Contracts;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Workflow;
+using LabRadio.Shared.Personas;
 using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Support;
 using Microsoft.Agents.AI.Workflows;
@@ -23,7 +26,8 @@ public sealed class ProgrammeWorkflowTests
 
     /// <summary>
     /// One workflow object runs twice with new executor instances; the later executors read the window of each run from the shared
-    /// scope <c>programme</c>; each run yields exactly one <see cref="ProgrammeOutcome"/>.
+    /// scope <c>programme</c>; each run yields exactly one <see cref="ProgrammeOutcome"/>. The second one does not get the item that the
+    /// first one holds, but the one that came after it.
     /// </summary>
     [Fact]
     public async Task Run_OneWorkflowTwice_YieldsOneOutcomePerRunAsync()
@@ -36,6 +40,7 @@ public sealed class ProgrammeWorkflowTests
 
         // Act
         IReadOnlyList<object> first = await RunAsync(workflow, ProgrammeRig.Window(programmeId: "2026-12-15.1"));
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"), ProgrammeRig.Item("b", "Dock opens"));
         IReadOnlyList<object> second = await RunAsync(workflow, ProgrammeRig.Window(programmeId: "2026-12-15.2"));
 
         // Assert
@@ -46,6 +51,7 @@ public sealed class ProgrammeWorkflowTests
         Assert.NotNull(order);
         Assert.Equal(ProgrammeRig.Window().HardOutAt, order.HardOutAt);
         Assert.Equal([EntryKind.Ident, EntryKind.DateLine, EntryKind.Attribution, EntryKind.NewsItem, EntryKind.SignOff], order.Entries.Select(e => e.Kind));
+        Assert.Equal(["https://feed.example/b"], order.Entries.SelectMany(e => e.RefIds));
         Assert.Equal(2, rig.Model.Requests.Count);
     }
 
@@ -101,9 +107,9 @@ public sealed class ProgrammeWorkflowTests
     }
 
     /// <summary>
-    /// In each of two runs of one workflow object with a pool of 5 pairs, <c>RunningOrderExecutor</c> gets the news result in one
-    /// superstep and the pairs and podcast results together in a later one, read from the run's superstep and executor events, and
-    /// the run yields one outcome: the slots start empty in each run.
+    /// In each of two runs of one workflow object, <c>RunningOrderExecutor</c> gets the news result in one superstep and the pairs and
+    /// podcast results together in a later one, read from the run's superstep and executor events, and the run yields one outcome: the
+    /// slots start empty in each run. From a pool of 10 pairs the second run gets the 5 that the first one does not hold.
     /// </summary>
     [Fact]
     public async Task Run_NewsAndBranches_ReachTheRunningOrderInTwoSuperstepsAsync()
@@ -112,13 +118,15 @@ public sealed class ProgrammeWorkflowTests
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
         await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
         rig.Model.Script(ModelStep.Reply("The hall opens."), ModelStep.Reply("The hall opens."));
-        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_pool);
+        (long PairId, int JaLength)[] pool = [.. s_pool, (9000006, 1), (9000007, 7), (9000008, 8), (9000009, 9), (9000010, 10)];
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, pool);
         Microsoft.Agents.AI.Workflows.Workflow workflow = ProgrammeWorkflow.Build(rig.Services, resumed: false);
+        List<string> pairs = [];
 
         foreach (string programmeId in new[] { "2026-12-15.1", "2026-12-15.2" })
         {
             // Act
-            WatchedRun watched = await WatchAsync(workflow, ProgrammeRig.Window(programmeId: programmeId), _ => { });
+            WatchedRun watched = await WatchAsync(workflow, WindowWithoutFill(programmeId), _ => { });
 
             // Assert
             Assert.Equal(SegmentKind.News, watched.Deliveries[0].Result.Kind);
@@ -126,7 +134,96 @@ public sealed class ProgrammeWorkflowTests
             Assert.True(watched.Deliveries[1].Step > watched.Deliveries[0].Step, string.Join(", ", watched.Deliveries));
             Assert.Equal(watched.Deliveries[1].Step, watched.Deliveries[2].Step);
             Assert.Equal(ProgrammeOutcome.Written(programmeId), Assert.Single(watched.Outputs));
+            pairs.AddRange(watched.Deliveries.SelectMany(d => d.Result.Entries).Where(e => e.Kind == EntryKind.PairJapanese).SelectMany(e => e.RefIds));
         }
+
+        Assert.Equal(pool.Select(p => p.PairId.ToString(CultureInfo.InvariantCulture)), pairs.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// In a block without news or without pairs the branch gives its one result <c>not_planned</c>, the running order gets the results in
+    /// the same two supersteps, and the other part airs. Without news nothing is chosen, written or taken from the stored bulletin.
+    /// </summary>
+    /// <param name="news">Whether the block has news; it has pairs when it has none.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Run_BlockWithoutAPart_AirsTheOtherPartAsync(bool news)
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        await rig.StoreAsync(ProgrammeRig.Item("a", "Hall opens"));
+        await StateSeed.BulletinAsync(rig.Host.StateRoot, ProgrammeRig.Now - TimeSpan.FromHours(1));
+        await PairPoolSeed.WriteAsync(rig.Host.StateRoot, s_pool);
+        rig.Model.Script(ModelStep.Reply("The hall opens."));
+        PrepareProgramme start = WindowWithoutFill();
+        start = start with { Block = start.Block with { News = news, Pairs = !news } };
+
+        // Act
+        WatchedRun watched = await WatchAsync(ProgrammeWorkflow.Build(rig.Services, resumed: false), start, _ => { });
+
+        // Assert
+        (SegmentStatus, SegmentReason?) notPlanned = (SegmentStatus.Omitted, SegmentReason.NotPlanned);
+        (SegmentStatus, SegmentReason?) ready = (SegmentStatus.Ready, null);
+        SegmentResult ofNews = watched.Deliveries[0].Result;
+        SegmentResult ofPairs = Assert.Single(watched.Deliveries, d => d.Result.Kind == SegmentKind.Pairs).Result;
+        Assert.Equal((SegmentKind.News, 3), (ofNews.Kind, watched.Deliveries.Count));
+        Assert.Equal(watched.Deliveries[1].Step, watched.Deliveries[2].Step);
+        Assert.Equal((news ? ready : notPlanned, news ? notPlanned : ready), ((ofNews.Status, ofNews.Reason), (ofPairs.Status, ofPairs.Reason)));
+        Assert.Equal(ProgrammeOutcome.Written("2026-12-15"), Assert.Single(watched.Outputs));
+        RunningOrder? order = await rig.Services.GetRequiredService<RunningOrderStore>().ReadAsync("2026-12-15", TestContext.Current.CancellationToken);
+        Assert.Equal(news ? 1 : 0, order!.Entries.Count(e => e.Kind == EntryKind.NewsItem));
+        Assert.Equal(news ? 0 : 5, order.Entries.Count(e => e.Kind == EntryKind.PairJapanese));
+        Assert.Equal(news ? 1 : 0, rig.Model.Requests.Count);
+        if (news)
+        {
+            Assert.Equal("waiting - 0", rig.Host.Newsroom.Way(PersonaId.Recordings));
+        }
+        else
+        {
+            Assert.All(
+                [PersonaId.ItemFilter, PersonaId.StoryChoice, PersonaId.NewsWriting, PersonaId.Bulletin],
+                persona => Assert.Equal("waiting - 0", rig.Host.Newsroom.Way(persona)));
+        }
+    }
+
+    /// <summary>
+    /// A run that goes on from a checkpoint on disk gives its later steps the whole start message of the first run: every value of the
+    /// block, the state of the speech host and the named show. None of them has the value that a lost one would get.
+    /// </summary>
+    [Fact]
+    public async Task Resume_FromTheFirstCheckpoint_GivesTheLaterStepsTheWholeStartMessageAsync()
+    {
+        // Arrange
+        using ProgrammeRig rig = await ProgrammeRig.StartAsync();
+        PrepareProgramme start = new(
+            new Block(
+                "2026-12-15T0930",
+                new DateOnly(2026, 12, 15),
+                new DateTimeOffset(2026, 12, 15, 8, 30, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 12, 15, 9, 15, 0, TimeSpan.Zero),
+                News: true,
+                Pairs: true,
+                ["show-a", "show-b"],
+                Repeats: "2026-12-15T0700",
+                Last: true),
+            SpeechReady: true,
+            FeedId: "show-b");
+        CheckpointStore store = rig.Services.GetRequiredService<CheckpointStore>();
+        CheckpointManager manager = CheckpointManager.CreateJson(store);
+        List<PrepareProgramme> read = [];
+        await WatchToTheEndAsync(await InProcessExecution.RunStreamingAsync(SelectAndRead(rig, read), start, manager, start.ProgrammeId, TestContext.Current.CancellationToken));
+        read.Clear();
+        CheckpointInfo afterSelect = (await store.RetrieveIndexAsync(start.ProgrammeId)).First();
+
+        // Act
+        await WatchToTheEndAsync(await InProcessExecution.ResumeStreamingAsync(SelectAndRead(rig, read), afterSelect, manager, TestContext.Current.CancellationToken));
+
+        // Assert
+        PrepareProgramme window = Assert.Single(read);
+        Assert.NotSame(start, window);
+        Assert.Equal(["show-a", "show-b"], window.Block.Shows);
+        Assert.Equal(start, window with { Block = window.Block with { Shows = start.Block.Shows } });
     }
 
     /// <summary>
@@ -204,6 +301,10 @@ public sealed class ProgrammeWorkflowTests
         Assert.Single(order.Entries, e => e.Kind == EntryKind.Episode);
     }
 
+    /// <summary>The start message of a block that is too short for a piece of fill, so that its running order has the planned units alone.</summary>
+    private static PrepareProgramme WindowWithoutFill(string programmeId = "2026-12-15") =>
+        ProgrammeRig.Window(programmeId: programmeId, hardOutAt: ProgrammeRig.Window().StartAt + TimeSpan.FromSeconds(1));
+
     /// <summary>
     /// Watches one run: each result that <c>RunningOrderExecutor</c> is invoked with and the superstep it is invoked in, and the
     /// outputs; every event goes to the observer first. An error event fails the test.
@@ -257,6 +358,33 @@ public sealed class ProgrammeWorkflowTests
         }
 
         return outputs;
+    }
+
+    /// <summary>The first step of the programme workflow and a step that reads the window of the run from the shared scope.</summary>
+    private static Microsoft.Agents.AI.Workflows.Workflow SelectAndRead(ProgrammeRig rig, List<PrepareProgramme> read)
+    {
+        Func<string, string, ValueTask<SelectExecutor>> select = (id, _) => ValueTask.FromResult(rig.Create<SelectExecutor>(id));
+        Func<string, string, ValueTask<WindowReader>> reader = (id, _) => ValueTask.FromResult(new WindowReader(id, read));
+        ExecutorBinding first = select.BindExecutor(ProgrammeWorkflow.SelectId);
+        ExecutorBinding last = reader.BindExecutor("reader");
+        return new WorkflowBuilder(first).AddEdge(first, last).Build();
+    }
+
+    private static async Task WatchToTheEndAsync(StreamingRun run)
+    {
+        await using (run.ConfigureAwait(false))
+        {
+            await foreach (WorkflowEvent evt in run.WatchStreamAsync(TestContext.Current.CancellationToken).ConfigureAwait(false))
+            {
+                Assert.False(evt is WorkflowErrorEvent or ExecutorFailedEvent, evt.ToString());
+            }
+        }
+    }
+
+    private sealed class WindowReader(string id, List<PrepareProgramme> read) : Executor<SelectedItems>(id)
+    {
+        public override async ValueTask HandleAsync(SelectedItems message, IWorkflowContext context, CancellationToken cancellationToken = default) =>
+            read.Add((await context.ReadStateAsync<PrepareProgramme>(ProgrammeWindow.StateKey, ProgrammeWindow.ScopeName, cancellationToken).ConfigureAwait(false))!);
     }
 
     /// <summary>What one watched run produced.</summary>

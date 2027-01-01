@@ -27,7 +27,8 @@ internal sealed record TranslationCallResult(string? First, string? Second, stri
 
 /// <summary>
 /// Calls the writer agent over A2A, in the writer host and, for a Japanese headline, also in the translator: one retry after <c>Writer:RetryDelay</c> when the writer host or its model server gave no answer;
-/// the call timeout, the retry delay and the item budget run on the time provider.
+/// the call timeout, the retry delay and the item budget run on the time provider. Over all clients of the director each of the two hosts
+/// has one title at a time, and a call to one does not wait for the other.
 /// </summary>
 internal sealed class WriterClient
 {
@@ -43,20 +44,20 @@ internal sealed class WriterClient
     private readonly AIAgent? _translator;
     private readonly WriterClientSettings _settings;
     private readonly TimeProvider _time;
-    private readonly NewsroomStatus _newsroom;
+    private readonly CallLocks _locks;
     private readonly ILogger<WriterClient> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="WriterClient"/> class.</summary>
     /// <param name="http">The HTTP client; it sends the control token and follows no redirect.</param>
     /// <param name="settings">The settings of the calls.</param>
     /// <param name="time">The clock of the call timeout, the retry delay and the item budget.</param>
-    /// <param name="newsroom">The status of the newsroom, which takes the reports of the work.</param>
+    /// <param name="locks">The locks that every client of the director shares.</param>
     /// <param name="logger">The logger.</param>
-    public WriterClient(HttpClient http, IOptions<WriterClientSettings> settings, TimeProvider time, NewsroomStatus newsroom, ILogger<WriterClient> logger)
+    public WriterClient(HttpClient http, IOptions<WriterClientSettings> settings, TimeProvider time, CallLocks locks, ILogger<WriterClient> logger)
     {
         this._settings = settings.Value;
         this._time = time;
-        this._newsroom = newsroom;
+        this._locks = locks;
         this._logger = logger;
 
         this._writer = AgentAt(this._settings.BaseUrl);
@@ -70,11 +71,12 @@ internal sealed class WriterClient
     /// <param name="itemId">The item id, for the log only.</param>
     /// <param name="title">The title.</param>
     /// <param name="resumed">Whether the run takes up an interrupted preparation: a recorded reply may then answer the first call too.</param>
+    /// <param name="newsroom">The reports of the work for the block.</param>
     /// <param name="cancellationToken">The caller's token; its cancellation propagates and is not retried.</param>
     /// <returns>The outcome; every fault of the call but the caller's cancellation is a result, not an exception.</returns>
-    public async Task<WriterCallResult> WriteAsync(string itemId, string title, bool resumed, CancellationToken cancellationToken)
+    public async Task<WriterCallResult> WriteAsync(string itemId, string title, bool resumed, NewsroomReports newsroom, CancellationToken cancellationToken)
     {
-        (WriteResult? result, string? failure) = await this.AskAsync(PersonaId.NewsWriting, this._writer, WriteEnvelope.WriteOp, itemId, title, resumed, cancellationToken).ConfigureAwait(false);
+        (WriteResult? result, string? failure) = await this.AskAsync(newsroom, PersonaId.NewsWriting, this._writer, this._locks.Writing, WriteEnvelope.WriteOp, itemId, title, resumed, cancellationToken).ConfigureAwait(false);
         return new WriterCallResult(result?.Text, failure);
     }
 
@@ -85,12 +87,13 @@ internal sealed class WriterClient
     /// <param name="itemId">The item id, for the log only.</param>
     /// <param name="title">The headline.</param>
     /// <param name="resumed">Whether the run takes up an interrupted preparation: a recorded reply may then answer the first call too.</param>
+    /// <param name="newsroom">The reports of the work for the block.</param>
     /// <param name="cancellationToken">The caller's token; its cancellation propagates and is not retried.</param>
     /// <returns>The outcome; every fault of a call but the caller's cancellation is a result, not an exception.</returns>
-    public async Task<TranslationCallResult> TranslateAsync(string itemId, string title, bool resumed, CancellationToken cancellationToken)
+    public async Task<TranslationCallResult> TranslateAsync(string itemId, string title, bool resumed, NewsroomReports newsroom, CancellationToken cancellationToken)
     {
         // A headline comes only from the feed that needs the address of the translator, so the agent is there.
-        (WriteResult? first, string? failure) = await this.AskAsync(PersonaId.Translation, this._translator!, WriteEnvelope.TranslateOp, itemId, title, resumed, cancellationToken).ConfigureAwait(false);
+        (WriteResult? first, string? failure) = await this.AskAsync(newsroom, PersonaId.Translation, this._translator!, this._locks.Translation, WriteEnvelope.TranslateOp, itemId, title, resumed, cancellationToken).ConfigureAwait(false);
         if (first is null)
         {
             return new TranslationCallResult(null, null, failure);
@@ -101,7 +104,7 @@ internal sealed class WriterClient
             return new TranslationCallResult(first.Text, string.Empty, null);
         }
 
-        (WriteResult? second, failure) = await this.AskAsync(PersonaId.Translation, this._writer, WriteEnvelope.TranslateOp, itemId, title, resumed, cancellationToken).ConfigureAwait(false);
+        (WriteResult? second, failure) = await this.AskAsync(newsroom, PersonaId.Translation, this._writer, this._locks.Writing, WriteEnvelope.TranslateOp, itemId, title, resumed, cancellationToken).ConfigureAwait(false);
         if (second?.ModelFile == first.ModelFile)
         {
             failure = SameModelFile;
@@ -111,13 +114,28 @@ internal sealed class WriterClient
     }
 
     /// <summary>
-    /// Asks one agent for the text of one title, with the one retry, within the item budget. That is one piece of work of the persona: it
-    /// fails without a text, and a blank text, which the checks drop, is none that it passes on.
+    /// Asks one agent for the text of one title, after every earlier title of its host has ended. That is one piece of work of the persona,
+    /// the wait included: it fails without a text, and a blank text, which the checks drop, is none that it passes on.
     /// </summary>
     /// <returns>The result, or the failure when there is none.</returns>
-    private async Task<(WriteResult? Result, string? Failure)> AskAsync(PersonaId persona, AIAgent agent, string op, string itemId, string title, bool resumed, CancellationToken cancellationToken)
+    private async Task<(WriteResult? Result, string? Failure)> AskAsync(NewsroomReports newsroom, PersonaId persona, AIAgent agent, SemaphoreSlim turn, string op, string itemId, string title, bool resumed, CancellationToken cancellationToken)
     {
-        using PersonaWork work = this._newsroom.Begin(persona);
+        using PersonaWork work = newsroom.Begin(persona);
+        await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await this.AskInTurnAsync(work, agent, op, itemId, title, resumed, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            turn.Release();
+        }
+    }
+
+    /// <summary>Asks one agent for the text of one title, with the one retry, within the item budget, which starts here.</summary>
+    /// <returns>The result, or the failure when there is none.</returns>
+    private async Task<(WriteResult? Result, string? Failure)> AskInTurnAsync(PersonaWork work, AIAgent agent, string op, string itemId, string title, bool resumed, CancellationToken cancellationToken)
+    {
         string key = AgentCalls.NewKey(op, title);
         using CancellationTokenSource itemBudget = new(this._settings.ItemBudget, this._time);
         using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, itemBudget.Token);

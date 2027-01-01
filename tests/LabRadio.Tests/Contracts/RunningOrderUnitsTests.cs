@@ -15,6 +15,7 @@ public sealed class RunningOrderUnitsTests
     [Theory]
     [InlineData(new[] { EntryKind.Link, EntryKind.Episode, EntryKind.NewsItem }, UnitKind.Podcast)]
     [InlineData(new[] { EntryKind.NewsItem, EntryKind.Episode }, UnitKind.News)]
+    [InlineData(new[] { EntryKind.Link, EntryKind.Story }, UnitKind.Story)]
     public void KindOf_MixedUnit_TakesTheKindOfItsFirstEntryThatIsNoLink(EntryKind[] unit, UnitKind expected)
     {
         // Arrange

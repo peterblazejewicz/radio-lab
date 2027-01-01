@@ -2,7 +2,7 @@
   "id": "continuity",
   "number": 6,
   "name": "Programme announcer",
-  "responsibility": "Puts the parts of a programme in order and joins them with the opening line, the links and the closing line.",
+  "responsibility": "Puts the parts of each block in order, joins them with the opening line, the links and the closing line, and fills the gaps.",
   "kind": "mechanical",
   "hosts": [
     "director"
@@ -10,8 +10,20 @@
   "skills": [
     {
       "name": "build_running_order",
-      "description": "Builds the running order: the opening line, the news, the sentence pairs, the podcast episode and the closing line, with links between them.",
+      "description": "Builds the running order of a block: the opening line, the news, the sentence pairs, the podcast episodes and fill until no piece fits, with links between them; in the last block of the day also the closing line.",
       "component": "RunningOrderExecutor",
+      "callable": false
+    },
+    {
+      "name": "fill_gap",
+      "description": "Fills a gap of the block on air one piece at a time, also while the block is late. Each piece is written to the fill order of the block before it airs.",
+      "component": "GapFiller",
+      "callable": false
+    },
+    {
+      "name": "pause_broadcast",
+      "description": "Pauses the broadcast and ends the pause on request. A block that has not passed when the pause ends goes on with what has not aired and still fits.",
+      "component": "BroadcastControl",
       "callable": false
     }
   ],
@@ -23,7 +35,7 @@
       "enforced": true
     },
     {
-      "text": "Builds no programme without the opening line, which says that the voice is synthetic.",
+      "text": "Leaves out an opening line that has no recording. Until the opening line, which says that the voice is synthetic, has aired in a block, nothing synthetic is spoken in it.",
       "mark": "project",
       "source": null,
       "enforced": true
@@ -36,6 +48,18 @@
     },
     {
       "text": "Leaves out a link that cannot be spoken. Nothing takes its place.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Fills a gap on air from stored recordings only, and waits for no other host.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "In a pause, begins no entry, preparation or stock download of the timetable, and ends none that has begun.",
       "mark": "project",
       "source": null,
       "enforced": true

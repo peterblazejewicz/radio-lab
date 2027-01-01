@@ -6,7 +6,9 @@ using System.Text;
 using System.Text.Json;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Shared.Personas;
 using LabRadio.Shared.Storage;
 using Microsoft.Extensions.Options;
 
@@ -254,6 +256,24 @@ internal sealed class EpisodeStore(StateRootPaths paths, IOptions<PodcastSetting
         {
             return false;
         }
+    }
+
+    /// <summary>The same as a piece of work of the persona that supplies the recordings, which fails when the file is damaged.</summary>
+    /// <param name="sha256">The SHA-256 of the file (64 lower-case hexadecimal characters).</param>
+    /// <param name="reports">The reports of the work for the block that asks.</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>False when the bytes differ or the file cannot be read.</returns>
+    public async Task<bool> IsIntactAsync(string sha256, NewsroomReports reports, CancellationToken cancellationToken)
+    {
+        using PersonaWork check = reports.Begin(PersonaId.Recordings);
+        bool isIntact = await this.IsIntactAsync(sha256, cancellationToken).ConfigureAwait(false);
+        if (!isIntact)
+        {
+            check.Fault();
+        }
+
+        check.Done();
+        return isIntact;
     }
 
     /// <summary>Deletes an episode file; nothing happens when there is none.</summary>

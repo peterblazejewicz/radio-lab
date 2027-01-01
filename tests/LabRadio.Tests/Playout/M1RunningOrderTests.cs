@@ -23,7 +23,8 @@ public sealed class M1RunningOrderTests
 
     /// <summary>
     /// The literal running order airs the lead-in, then each entry from <c>audio/&lt;audio_key&gt;.wav</c> with the volume 10^(−6/20),
-    /// waits each gap, and writes one <c>ended</c> <c>played</c> record per entry with its kind and ref ids.
+    /// waits each gap, and writes one <c>ended</c> <c>played</c> record per entry with its kind and ref ids. The sign-off waits for the last
+    /// minute before the hard out, so it has the lead-in again.
     /// </summary>
     [Fact]
     public async Task AirAsync_M1FormRunningOrder_AirsEveryEntryAsM1Async()
@@ -44,10 +45,11 @@ public sealed class M1RunningOrderTests
         Assert.Equal(keys.Select(k => Path.Combine(rig.StateRoot, "audio", k + ".wav")), plays.Skip(1).Select(p => p.Path));
         Assert.Equal([3.0, 2.0, 2.0, 10.0, 3.0], plays.Skip(1).Select(p => p.Seconds));
         Assert.All(plays.Skip(1), p => Assert.Equal(0.5011872336272722, p.Volume, 12));
-        Assert.Equal([TimeSpan.FromMilliseconds(700), TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero], plays.Skip(1).Select(p => p.LeadIn));
+        Assert.Equal([TimeSpan.FromMilliseconds(700), TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, TimeSpan.FromMilliseconds(700)], plays.Skip(1).Select(p => p.LeadIn));
         Assert.Equal(PlayoutRig.StartAt + TimeSpan.FromMilliseconds(700), plays[1].StartedAt);
         Assert.Equal(PlayoutRig.StartAt + TimeSpan.FromMilliseconds(700 + 700 + 3000 + 500), plays[2].StartedAt);
-        Assert.Equal(Enumerable.Repeat(TimeSpan.FromMilliseconds(500), 4), waits);
+        Assert.Equal(PlayoutRig.StartAt.AddHours(15).AddSeconds(-60), plays[5].StartedAt);
+        Assert.Equal(Enumerable.Repeat(TimeSpan.FromMilliseconds(500), 4), waits.Take(4));
         IReadOnlyList<AsRunEntry> records = rig.Records("2026-12-15");
         Assert.Equal([0, 1, 2, 3, 4], records.Select(r => r.EntryIndex ?? -1));
         Assert.All(records, r => Assert.Equal((AsRunEvent.Ended, AsRunOutcome.Played), (r.Event, r.Outcome)));

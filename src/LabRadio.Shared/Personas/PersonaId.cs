@@ -53,4 +53,7 @@ public enum PersonaId
 
     /// <summary>Chooses the podcast episode.</summary>
     PodcastChoice = 15,
+
+    /// <summary>Lays out the blocks of a broadcast day.</summary>
+    Timetable = 16,
 }

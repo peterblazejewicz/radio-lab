@@ -46,7 +46,7 @@ public sealed class PageScriptTests
         Assert.Equal(0, watch.Losses);
     }
 
-    /// <summary>Each snapshot reaches the page with its five fields, in order, also when more than one event comes in one part. No other event does.</summary>
+    /// <summary>Each snapshot reaches the page with its six fields, in order, also when more than one event comes in one part. No other event does.</summary>
     [Fact]
     public void Source_EventsInOnePart_GivesEachSnapshotInOrder()
     {
@@ -59,7 +59,7 @@ public sealed class PageScriptTests
 
         // Assert
         Assert.Equal(["first", "second", "third"], watch.Names);
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"id":"voice","name":"third","state":"working","started_at":"2026-12-29T05:20:00+00:00","count":7}]"""), watch.States[^1]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"id":"voice","name":"third","state":"working","started_at":"2026-12-29T05:20:00+00:00","count":7,"block":"2026-12-29T0700"}]"""), watch.States[^1]));
         Assert.Equal(0, watch.Losses);
     }
 
@@ -252,6 +252,32 @@ public sealed class PageScriptTests
         Assert.Equal("Error: unknown persona", Assert.Single(watch.Browser.Errors));
     }
 
+    /// <summary>The script says whether a try failed because all places of the stream are taken, which status 429 says.</summary>
+    /// <param name="status">The status of the answer, or 0 for none.</param>
+    /// <param name="taken">What the callback of the loss gets.</param>
+    [Theory]
+    [InlineData(429, "true")]
+    [InlineData(500, "false")]
+    [InlineData(0, "false")]
+    public void Source_TryFails_SaysWhetherAllPlacesAreTaken(int status, string taken)
+    {
+        // Arrange
+        using Watch watch = new();
+
+        // Act
+        if (status == 0)
+        {
+            watch.Request.Break();
+        }
+        else
+        {
+            watch.Request.Answer(status);
+        }
+
+        // Assert
+        Assert.Equal([taken], watch.Taken);
+    }
+
     /// <summary>A lost connection leaves no timer of its silence behind: only that of the next try runs.</summary>
     [Fact]
     public void Source_Loss_LeavesOnlyTheTimerOfTheNextTry()
@@ -344,6 +370,34 @@ public sealed class PageScriptTests
         Assert.Equal("State: <b>failed</b>. Started: 2026-12-30 08:59. Count: 1.", Shown(page, "voice"));
     }
 
+    /// <summary>
+    /// The page shows the block that a persona works or last worked for: its planned start, which the id names in local time already, so the time
+    /// zone of the page does not move it, or the words for a development run. For no block it shows nothing, also after another one.
+    /// </summary>
+    /// <param name="block">The id of the block.</param>
+    /// <param name="shown">What follows the count.</param>
+    [Theory]
+    [InlineData("2026-12-29T0700", " Block: 2026-12-29 07:00.")]
+    [InlineData("2026-12-29T2345", " Block: 2026-12-29 23:45.")]
+    [InlineData("2026-12-29.1", " Block: development run.")]
+    [InlineData("2026-12-29.12", " Block: development run.")]
+    [InlineData("", "")]
+    public async Task Display_BlockOfAPersona_ShowsItsStartOrTheRunAsync(string block, string shown)
+    {
+        // Arrange
+        using DirectorTestHost host = await LanPageRig.StartAsync(adjust: v => v["LabRadio:Programme:TimeZone"] = "Asia/Tokyo");
+        XDocument page = await NewsroomPageAsync(host);
+        using FakeBrowser browser = new(page);
+        Feed feed = Feed.Start(browser);
+        feed.State("voice", "2026-12-28T0600");
+
+        // Act
+        feed.State("voice", block);
+
+        // Assert
+        Assert.Equal("State: working. Started: 2026-12-29 14:20. Count: 7." + shown, Shown(page, "voice"));
+    }
+
     /// <summary>Later states replace the shown ones, a start that is gone among them.</summary>
     [Fact]
     public async Task Display_LaterStates_ReplaceTheEarlierOnesAsync()
@@ -363,7 +417,7 @@ public sealed class PageScriptTests
     }
 
     /// <summary>
-    /// A loss is said in words, and each of the 15 states is marked as old; what the page showed stays. New states take the marks away and
+    /// A loss is said in words, and each of the 16 states is marked as old; what the page showed stays. New states take the marks away and
     /// say that the page is connected.
     /// </summary>
     [Fact]
@@ -385,8 +439,8 @@ public sealed class PageScriptTests
 
         // Assert
         Assert.Equal("Connection lost. The states are old. The page connects again by itself.", lost.Connection);
-        Assert.Equal(Enumerable.Repeat("State: done (old). Started: 2026-12-29 05:20. Count: 3.", 15), lost.States);
-        Assert.Equal(Enumerable.Repeat("State: done. Started: 2026-12-29 05:20. Count: 3.", 15), before);
+        Assert.Equal(Enumerable.Repeat("State: done (old). Started: 2026-12-29 05:20. Count: 3.", 16), lost.States);
+        Assert.Equal(Enumerable.Repeat("State: done. Started: 2026-12-29 05:20. Count: 3.", 16), before);
         Assert.Equal(before, ShownStates(page));
         Assert.Equal("Connected.", Connection(page).Value);
     }
@@ -434,7 +488,7 @@ public sealed class PageScriptTests
     {
         // Arrange
         using DirectorTestHost host = await LanPageRig.StartAsync();
-        using PersonaWork work = host.Services.GetRequiredService<NewsroomStatus>().Begin(PersonaId.Playout);
+        using PersonaWork work = host.Services.GetRequiredService<NewsroomStatus>().For("2026-12-15T0700").Begin(PersonaId.Playout);
         work.Add(12);
         string cookie = await LanPageRig.CookieAsync(host);
         XDocument page = await NewsroomPageAsync(host);
@@ -458,14 +512,51 @@ public sealed class PageScriptTests
 
         // Assert
         Assert.Equal("Connected.", Connection(page).Value);
-        Assert.Equal("State: working. Started: 2026-12-15 06:00. Count: 12.", Shown(page, "playout"));
-        Assert.Equal(14, ShownStates(page).Count(s => s == "State: waiting. Started: not yet. Count: 0."));
+        Assert.Equal("State: working. Started: 2026-12-15 06:00. Count: 12. Block: 2026-12-15 07:00.", Shown(page, "playout"));
+        Assert.Equal(15, ShownStates(page).Count(s => s == "State: waiting. Started: not yet. Count: 0."));
+    }
+
+    /// <summary>
+    /// With eight streams of a real director open, the page of a ninth client says that all places are taken, and it tries again 5 s later,
+    /// not 1 ms before. When that try gets a stream, the page is connected.
+    /// </summary>
+    [Fact]
+    public async Task Scripts_NinthClient_SaysThatAllPlacesAreTakenAndTriesAgainAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await LanPageRig.StartAsync();
+        NewsroomStream[] open = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => NewsroomStream.OpenAsync(host)));
+        string cookie = await LanPageRig.CookieAsync(host);
+        XDocument page = await NewsroomPageAsync(host);
+        using FakeBrowser browser = new(page);
+        browser.Run((Source, Script(Source)), (Display, Script(Display)));
+        FakeBrowser.FakeRequest request = Assert.Single(browser.Requests);
+        using NewsroomStream ninth = await NewsroomStream.OpenAsync(host, cookie, request.Body);
+
+        // Act
+        request.Answer((int)ninth.Response.StatusCode);
+        string said = Connection(page).Value;
+        browser.Advance(RetryDelay - 1);
+        int requestsBefore = browser.Requests.Count;
+        browser.Advance(1);
+        browser.Requests[^1].Answer();
+        browser.Requests[^1].Send(Snapshot("voice"));
+        foreach (NewsroomStream stream in open)
+        {
+            stream.Dispose();
+        }
+
+        // Assert
+        Assert.Equal(HttpStatusCode.TooManyRequests, ninth.Response.StatusCode);
+        Assert.Equal("All places are taken.", said);
+        Assert.Equal((1, 2), (requestsBefore, browser.Requests.Count));
+        Assert.Equal("Connected.", Connection(page).Value);
     }
 
     private static string Event(string json) => $"data: {json}\n\n";
 
     private static string Snapshot(string name) =>
-        Event("""{"type":"STATE_SNAPSHOT","snapshot":{"personas":[{"id":"voice","name":"NAME","state":"working","started_at":"2026-12-29T05:20:00+00:00","count":7}]}}""".Replace("NAME", name, StringComparison.Ordinal));
+        Event("""{"type":"STATE_SNAPSHOT","snapshot":{"personas":[{"id":"voice","name":"NAME","state":"working","started_at":"2026-12-29T05:20:00+00:00","count":7,"block":"2026-12-29T0700"}]}}""".Replace("NAME", name, StringComparison.Ordinal));
 
     private static string Script(string name)
     {
@@ -496,14 +587,19 @@ public sealed class PageScriptTests
     private sealed class Watch : IDisposable
     {
         private readonly List<JsonArray> _states = [];
+        private readonly List<string> _taken = [];
 
         public Watch(string onStates = "(personas) => give(JSON.stringify(personas))")
         {
             this.Browser.Provide("give", json => this._states.Add(JsonNode.Parse(json)!.AsArray()));
-            this.Browser.Provide("lose", _ => this.Losses++);
+            this.Browser.Provide("lose", taken =>
+            {
+                this.Losses++;
+                this._taken.Add(taken);
+            });
             this.Browser.Run((Source, Script(Source)), (Display, $$"""
                 import { watchNewsroom } from "./source.js";
-                watchNewsroom({{onStates}}, () => lose(""));
+                watchNewsroom({{onStates}}, (taken) => lose(String(taken)));
                 """));
         }
 
@@ -518,6 +614,9 @@ public sealed class PageScriptTests
         public IReadOnlyList<string> Names => [.. this._states.Select(s => (string)s[0]!["name"]!)];
 
         public int Losses { get; private set; }
+
+        /// <summary>Gets what each loss said of the places.</summary>
+        public IReadOnlyList<string> Taken => this._taken;
 
         public void Dispose() => this.Browser.Dispose();
     }
@@ -551,7 +650,12 @@ public sealed class PageScriptTests
 
         public void States(params (string Id, string State, string? StartedAt, int Count)[] personas) => this._browser.Call(
             "giveStates",
-            new JsonArray([.. personas.Select(p => new JsonObject { ["id"] = p.Id, ["name"] = "other", ["state"] = p.State, ["started_at"] = p.StartedAt, ["count"] = p.Count })]).ToJsonString());
+            new JsonArray([.. personas.Select(p => new JsonObject { ["id"] = p.Id, ["name"] = "other", ["state"] = p.State, ["started_at"] = p.StartedAt, ["count"] = p.Count, ["block"] = "" })]).ToJsonString());
+
+        /// <summary>One persona that works since 05:20 UTC with a count of 7.</summary>
+        public void State(string id, string block) => this._browser.Call(
+            "giveStates",
+            new JsonArray(new JsonObject { ["id"] = id, ["name"] = "other", ["state"] = "working", ["started_at"] = "2026-12-29T05:20:00+00:00", ["count"] = 7, ["block"] = block }).ToJsonString());
 
         public void Lose() => this._browser.Call("lose");
     }

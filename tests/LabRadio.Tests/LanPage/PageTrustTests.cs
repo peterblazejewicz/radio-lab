@@ -46,16 +46,20 @@ public sealed class PageTrustTests
         Assert.DoesNotContain(LanPageRig.FirstEnglish, body, StringComparison.Ordinal);
     }
 
-    /// <summary>The sign-in cookie alone does not open the development trigger: 401.</summary>
-    [Fact]
-    public async Task DevelopmentTrigger_CookieOnly_Gives401Async()
+    /// <summary>The sign-in cookie alone does not open a control route: 401.</summary>
+    /// <param name="route">The route.</param>
+    [Theory]
+    [InlineData("/control/prepare")]
+    [InlineData("/control/pause")]
+    [InlineData("/control/resume")]
+    public async Task ControlRoute_CookieOnly_Gives401Async(string route)
     {
         // Arrange
         using DirectorTestHost host = await LanPageRig.StartAsync();
         string cookie = await LanPageRig.CookieAsync(host);
 
         // Act
-        using HttpResponseMessage response = await LanPageRig.SendAsync(host, "/control/prepare", cookie, method: HttpMethod.Post);
+        using HttpResponseMessage response = await LanPageRig.SendAsync(host, route, cookie, method: HttpMethod.Post);
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);

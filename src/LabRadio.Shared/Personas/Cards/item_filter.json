@@ -10,7 +10,7 @@
   "skills": [
     {
       "name": "filter_items",
-      "description": "Leaves out repeated items, old items, for the daily programme items that have aired, and, where a feed needs it, agency copy.",
+      "description": "Leaves out repeated items, old items, items that another block holds and, where a feed needs it, agency copy. For a scheduled block it also leaves out items that have aired.",
       "component": "ItemFilter",
       "callable": false
     }
@@ -29,7 +29,7 @@
       "enforced": true
     },
     {
-      "text": "For the daily programme, leaves out an item that has aired in a daily programme.",
+      "text": "For a scheduled block, leaves out an item that has aired in a scheduled block.",
       "mark": "project",
       "source": null,
       "enforced": true

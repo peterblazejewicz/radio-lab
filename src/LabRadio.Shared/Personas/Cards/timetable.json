@@ -1,0 +1,62 @@
+{
+  "id": "timetable",
+  "number": 16,
+  "name": "Programme Planner",
+  "responsibility": "Lays out the blocks of each broadcast day from the timetable.",
+  "kind": "mechanical",
+  "hosts": [
+    "director"
+  ],
+  "skills": [
+    {
+      "name": "lay_out_day",
+      "description": "Lays out the blocks of one day in the order of air: the start and end of each, whether it has news and sentence pairs, and its shows or the block that it repeats.",
+      "component": "Timetable",
+      "callable": false
+    },
+    {
+      "name": "dry_run",
+      "description": "Reports the next 7 broadcast days: the episodes chosen for each block, the time that fill takes, the time that nothing fills and the requests that this needs.",
+      "component": "DryRun",
+      "callable": false
+    }
+  ],
+  "limits": [
+    {
+      "text": "No schedule is used without approval. A check at start-up takes the place of the approval.",
+      "mark": "period",
+      "source": "HB42 p. 27",
+      "enforced": true
+    },
+    {
+      "text": "Plans only. Puts nothing on air.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Has one timetable for every day, not a schedule for a week.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Gives news to at most four blocks of a day.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Each block of the second half of the on-air hours repeats a block of the first half, no two the same one.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "The dry run changes no file and sends no request.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    }
+  ]
+}

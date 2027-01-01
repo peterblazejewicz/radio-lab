@@ -6,6 +6,7 @@ using System.Text;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Podcast;
+using LabRadio.Director.Host.Programme;
 using LabRadio.Director.Host.Source;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
@@ -13,6 +14,7 @@ using LabRadio.Tests.Fakes;
 using LabRadio.Tests.Personas;
 using LabRadio.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LabRadio.Tests.Podcast;
 
@@ -20,15 +22,18 @@ namespace LabRadio.Tests.Podcast;
 /// Tests for the episode choice: an episode is eligible when its age is within the age limit, it has not aired in a scheduled
 /// programme (a development run skips this check), and its file is stored or its enclosure was never requested and may be; the newest eligible
 /// episode wins, by publication time, else by the time of the first read, then by episode id in ordinal order. Over several shows:
-/// the turn of the lasting shows, the dated shows after them, a named show, and the reason for each show passed over. With the podcast
+/// the turn of the shows with their replays, several episodes of one block, a named show, and the reason for each show passed over. What
+/// other blocks hold and what started on the day keep an episode out. With the podcast
 /// candidate on <see cref="ProgrammeRig"/>: the fit of the episode seconds between the programme start and its hard out, before a
 /// request on the feed's or the stored seconds and after the download on the measured seconds, the reuse of a stored file, the
 /// episode store with no fresh episode, and a meter that is not available.
 /// </summary>
 public sealed class EpisodeChoiceTests : IDisposable
 {
-    private const string ScheduledId = "2026-12-16";
-    private const string DevelopmentId = "2026-12-16.1";
+    private const string ScheduledId = "2026-12-15T0900";
+    private const string EarlierId = "2026-12-15T0700";
+    private const string OtherId = "2026-12-15T0800";
+    private const string DevelopmentId = "2026-12-15.1";
     private const string EnclosurePath = "/episodes/1.mp3";
     private const string UserInfo = "guest";
     private const string ResultLinePrefix = "Podcast segment ";
@@ -38,7 +43,8 @@ public sealed class EpisodeChoiceTests : IDisposable
     private const string TooLarge = "too_large";
     private const string StoreUnreadable = "store_unreadable";
     private const long MaxBytes = 1000;
-    private static readonly TimeSpan s_fitAllowance = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan s_longTime = TimeSpan.FromHours(15);
+    private static readonly TimeSpan s_shortTime = TimeSpan.FromSeconds(420);
     private static readonly DateTimeOffset s_t0 = new(2026, 12, 15, 6, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset s_now = new(2026, 12, 15, 9, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan s_maxItemAge = TimeSpan.FromHours(24);
@@ -61,7 +67,7 @@ public sealed class EpisodeChoiceTests : IDisposable
     private static readonly FeedDefinition s_showC = Lasting("show-c");
 
     /// <summary>A window of 10 min: with the fit allowance of 180 s it holds an episode of at most 420 s.</summary>
-    private static readonly PrepareProgramme s_shortWindow = ProgrammeRig.Window() with { HardOutAt = new DateTimeOffset(2026, 12, 15, 7, 10, 0, TimeSpan.Zero) };
+    private static readonly PrepareProgramme s_shortWindow = ProgrammeRig.Window(hardOutAt: new DateTimeOffset(2026, 12, 15, 7, 10, 0, TimeSpan.Zero));
     private readonly string _stateRoot = Directory.CreateTempSubdirectory("labradio-choice-").FullName;
 
     /// <inheritdoc/>
@@ -113,11 +119,11 @@ public sealed class EpisodeChoiceTests : IDisposable
         // Arrange
         EpisodeRecord[] episodes = [Episode("newest", s_t0.AddHours(2), s_t0.AddHours(2)), Episode("older", s_t0.AddHours(1), s_t0.AddHours(2))];
         await EpisodeStoreSeed.AsRunAsync(this._stateRoot, "2026-12-15.1", s_t0, "newest");
-        AsRunReader reader = new(new StateRootPaths(this._stateRoot), NullLogger<AsRunReader>.Instance);
+        AsRunIndex index = this.Index();
         EpisodeAiring[] airedInScheduled = [new(s_feed.Id, "newest", s_t0, 0, null)];
 
         // Act
-        EpisodeRecord? scheduled = Choose(episodes, ScheduledId, AsRunReader.EpisodeAirings(reader.Records(), s_feed.Id), s_now, s_feed, IsStored);
+        EpisodeRecord? scheduled = Choose(episodes, ScheduledId, index.EpisodeAirings(s_feed.Id), s_now, s_feed, IsStored);
         EpisodeRecord? development = Choose(episodes, DevelopmentId, airedInScheduled, s_now, s_feed, IsStored);
 
         // Assert
@@ -745,12 +751,9 @@ public sealed class EpisodeChoiceTests : IDisposable
         Assert.Equal([(s_showA.Id, NoEpisode), (s_showB.Id, NoEpisode)], passedOver);
     }
 
-    /// <summary>
-    /// The dated shows come after every lasting show, in list order and not by their airings, although they never aired or stand first in
-    /// the list.
-    /// </summary>
+    /// <summary>A dated show has no place of its own behind the lasting ones: it takes its turn by its last airing as they do.</summary>
     [Fact]
-    public void Choose_LastingShowCanPlay_PutsTheDatedShowsLast()
+    public void Choose_DatedShowBesideALastingOne_TakesItsTurnAsAnyShow()
     {
         // Arrange
         FeedDefinition secondDated = s_feed with { Id = "second-dated" };
@@ -761,7 +764,7 @@ public sealed class EpisodeChoiceTests : IDisposable
         (IReadOnlyList<EpisodeCandidate> candidates, _) = ChooseFrom(shows, airings);
 
         // Assert
-        Assert.Equal(["show-a/one", "podcast/one", "second-dated/one"], Names(candidates));
+        Assert.Equal(["second-dated/one", "podcast/one", "show-a/one"], Names(candidates));
     }
 
     /// <summary>A failed play in a scheduled programme uses the turn of its show; the episode itself can still be chosen.</summary>
@@ -888,7 +891,7 @@ public sealed class EpisodeChoiceTests : IDisposable
         EpisodeRecord unknown = Episode("unknown", s_t0.AddHours(1), s_t0.AddHours(1)) with { FeedSeconds = null };
 
         // Act
-        (IReadOnlyList<EpisodeCandidate> candidates, IReadOnlyList<(string FeedId, string Reason)> passedOver) = ChooseFrom([new(s_showA, [unknown, tooLong, exact])], hardOut: s_shortWindow.HardOutAt);
+        (IReadOnlyList<EpisodeCandidate> candidates, IReadOnlyList<(string FeedId, string Reason)> passedOver) = ChooseFrom([new(s_showA, [unknown, tooLong, exact])], timeLeft: s_shortTime);
 
         // Assert
         Assert.Equal(["show-a/exact", "show-a/unknown"], Names(candidates));
@@ -971,7 +974,7 @@ public sealed class EpisodeChoiceTests : IDisposable
         EpisodeRecord older = Episode("older", s_t0, s_t0, requestedAt) with { FeedSeconds = olderSeconds, FeedBytes = 1001 };
 
         // Act
-        (IReadOnlyList<EpisodeCandidate> candidates, IReadOnlyList<(string FeedId, string Reason)> passedOver) = ChooseFrom([new(s_showA, [older, newest])], hardOut: s_shortWindow.HardOutAt);
+        (IReadOnlyList<EpisodeCandidate> candidates, IReadOnlyList<(string FeedId, string Reason)> passedOver) = ChooseFrom([new(s_showA, [older, newest])], timeLeft: s_shortTime);
 
         // Assert
         Assert.Empty(candidates);
@@ -979,11 +982,11 @@ public sealed class EpisodeChoiceTests : IDisposable
     }
 
     /// <summary>
-    /// With no new episode the stored episodes of the lasting shows that aired play again, whatever their age: the one that aired longest
-    /// ago first, over all shows. Each is a replay, and each show is still named as one without a new episode.
+    /// With no new episode the stored episodes of the lasting shows that aired play again, whatever their age: all of the show in turn
+    /// before those of the next one, and of each show the one that aired longest ago first. Each is a replay, and no show is passed over.
     /// </summary>
     [Fact]
-    public void Choose_NoNewEpisode_ReplaysTheOneThatAiredLongestAgo()
+    public void Choose_NoNewEpisode_ReplaysTheOneThatAiredLongestAgoOfTheShowInTurn()
     {
         // Arrange
         ShowEpisodes[] shows = [new(s_showA, [Stored("a1"), Stored("a2")]), new(s_showB, [Stored("b1"), Stored("b2")])];
@@ -993,24 +996,50 @@ public sealed class EpisodeChoiceTests : IDisposable
         (IReadOnlyList<EpisodeCandidate> candidates, IReadOnlyList<(string FeedId, string Reason)> passedOver) = ChooseFrom(shows, airings);
 
         // Assert
-        Assert.Equal(["show-b/b1", "show-a/a2", "show-b/b2", "show-a/a1"], Names(candidates));
+        Assert.Equal(["show-b/b1", "show-b/b2", "show-a/a2", "show-a/a1"], Names(candidates));
         Assert.All(candidates, c => Assert.Equal((true, true), (c.IsStored, c.IsReplay)));
-        Assert.Equal([(s_showB.Id, NoEpisode), (s_showA.Id, NoEpisode)], passedOver);
+        Assert.Empty(passedOver);
     }
 
-    /// <summary>A replay one second longer than the window holds is passed over for the one that aired next; one of exactly that length may play.</summary>
+    /// <summary>
+    /// A show with nothing new keeps its turn: it gives its stored episode that aired longest ago, before the new episode of the show that
+    /// comes after it.
+    /// </summary>
+    [Fact]
+    public void Choose_ShowInTurnHasNothingNew_ReplaysBeforeTheNextShow()
+    {
+        // Arrange
+        ShowEpisodes[] shows = [One(s_showB), new(s_showA, [Stored("a1"), Stored("a2")])];
+        EpisodeAiring[] airings = [Aired(s_showB, "earlier", daysAgo: 1), Aired(s_showA, "a1", daysAgo: 2), Aired(s_showA, "a2", daysAgo: 5)];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> candidates, IReadOnlyList<(string FeedId, string Reason)> passedOver) = ChooseFrom(shows, airings);
+
+        // Assert
+        Assert.Equal(["show-a/a2", "show-a/a1", "show-b/one"], Names(candidates));
+        Assert.Equal([true, true, false], candidates.Select(c => c.IsReplay));
+        Assert.Empty(passedOver);
+    }
+
+    /// <summary>
+    /// A replay one second longer than the time left is passed over for the one that aired next; one of exactly that length may play. A
+    /// show that has only the longer one is passed over as too long.
+    /// </summary>
     [Fact]
     public void Choose_ReplayTooLong_TakesTheNext()
     {
         // Arrange
-        ShowEpisodes[] shows = [new(s_showA, [Stored("long") with { Seconds = 421 }, Stored("exact") with { Seconds = 420 }])];
+        EpisodeRecord tooLong = Stored("long") with { Seconds = 421 };
         EpisodeAiring[] airings = [Aired(s_showA, "long", daysAgo: 8), Aired(s_showA, "exact", daysAgo: 5)];
 
         // Act
-        (IReadOnlyList<EpisodeCandidate> candidates, _) = ChooseFrom(shows, airings, hardOut: s_shortWindow.HardOutAt);
+        (IReadOnlyList<EpisodeCandidate> candidates, _) = ChooseFrom([new(s_showA, [tooLong, Stored("exact") with { Seconds = 420 }])], airings, timeLeft: s_shortTime);
+        (IReadOnlyList<EpisodeCandidate> none, IReadOnlyList<(string FeedId, string Reason)> passedOver) = ChooseFrom([new(s_showA, [tooLong])], airings, timeLeft: s_shortTime);
 
         // Assert
         Assert.Equal(["show-a/exact"], Names(candidates));
+        Assert.Empty(none);
+        Assert.Equal([(s_showA.Id, TooLong)], passedOver);
     }
 
     /// <summary>A dated episode that has not aired, although it is not stored, comes before a replay, and only the latter is one.</summary>
@@ -1051,7 +1080,7 @@ public sealed class EpisodeChoiceTests : IDisposable
         // Assert
         Assert.Equal(["show-a/a1", "show-b/b1"], Names(before));
         Assert.Equal(["show-b/b1", "show-a/a1"], Names(after));
-        Assert.Equal(["show-b/new", "show-a/new", "show-b/b1", "show-a/a1"], Names(newOnes));
+        Assert.Equal(["show-b/new", "show-b/b1", "show-a/new", "show-a/a1"], Names(newOnes));
     }
 
     /// <summary>A stored episode of a dated show that aired never plays again in a scheduled programme, although it is within the age limit.</summary>
@@ -1113,7 +1142,393 @@ public sealed class EpisodeChoiceTests : IDisposable
         Assert.Equal([true, false], candidates.Select(c => c.IsReplay));
     }
 
+    /// <summary>
+    /// Three shows of one block take turns, also when each gives more than one episode: the oldest last airing first, then the show whose
+    /// episode the block took first. Of each show the newest episode comes first, and none is taken twice.
+    /// </summary>
+    [Fact]
+    public void Choose_SeveralEpisodesOfOneBlock_TakeTurnsOfTheShows()
+    {
+        // Arrange
+        ShowEpisodes[] shows = [.. new[] { s_showA, s_showB, s_showC }.Select(show => new ShowEpisodes(show, [Episode("older", s_t0.AddDays(-1), s_t0), Episode("newer", s_t0, s_t0)]))];
+        EpisodeAiring[] airings = [Aired(s_showA, "earlier", daysAgo: 1), Aired(s_showB, "earlier", daysAgo: 3), Aired(s_showC, "earlier", daysAgo: 2)];
+        List<ChosenEpisode> taken = [];
+
+        // Act
+        for (int i = 0; i < 6; i++)
+        {
+            EpisodeCandidate next = ChooseFrom(shows, airings, taken: taken).Candidates[0];
+            taken.Add(new ChosenEpisode(next.Show.Id, next.Episode.EpisodeId));
+        }
+
+        (IReadOnlyList<EpisodeCandidate> noneLeft, _) = ChooseFrom(shows, airings, taken: taken);
+
+        // Assert
+        Assert.Empty(noneLeft);
+        Assert.Equal(["show-b/newer", "show-c/newer", "show-a/newer", "show-b/older", "show-c/older", "show-a/older"], taken.Select(t => t.FeedId + "/" + t.EpisodeId));
+    }
+
+    /// <summary>
+    /// An episode that another block holds is passed over for the next one of its show, also in a development run and in a repeat block, and
+    /// counts as an airing now: its show comes after one that aired later than it. An episode with the same id of another feed stays free.
+    /// </summary>
+    /// <param name="blockId">The block that asks.</param>
+    /// <param name="repeats">The block that it repeats; null for none.</param>
+    [Theory]
+    [InlineData(ScheduledId, null)]
+    [InlineData(ScheduledId, EarlierId)]
+    [InlineData(DevelopmentId, null)]
+    public void Choose_HeldByAnotherBlock_IsPassedOverAndCountsAsAnAiringNow(string blockId, string? repeats)
+    {
+        // Arrange
+        ShowEpisodes[] shows = [new(s_showA, [Episode("held", s_t0, s_t0), Episode("older", s_t0.AddDays(-1), s_t0)]), new(s_showB, [Episode("held", s_t0, s_t0)])];
+        EpisodeAiring[] airings = [Aired(s_showA, "earlier", daysAgo: 9), Aired(s_showB, "earlier", daysAgo: 0)];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> candidates, _) = ChooseFrom(shows, airings, blockId, held: [new(s_showA.Id, "held")], repeats: repeats);
+
+        // Assert
+        Assert.Equal(["show-b/held", "show-a/older"], Names(candidates));
+    }
+
+    /// <summary>
+    /// Shows of which other blocks hold an episode have the same turn, now, so they go by the order of the list and not by their airings; a
+    /// show of which this block has taken one comes after them, and of two such shows the one whose last episode it took first.
+    /// </summary>
+    [Fact]
+    public void Choose_ShowsWithHeldAndTakenEpisodes_GoByListOrderThenByTheOrderTaken()
+    {
+        // Arrange
+        ShowEpisodes[] shows = [One(s_showC), One(s_showA), One(s_showB)];
+        EpisodeAiring[] airings = [Aired(s_showC, "earlier", daysAgo: 1), Aired(s_showA, "earlier", daysAgo: 5), Aired(s_showB, "earlier", daysAgo: 0)];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> bothHeld, _) = ChooseFrom(shows, airings, held: [new(s_showA.Id, "held"), new(s_showC.Id, "held")]);
+        (IReadOnlyList<EpisodeCandidate> oneTaken, _) = ChooseFrom(shows, airings, held: [new(s_showA.Id, "held")], taken: [new(s_showC.Id, "taken")]);
+        (IReadOnlyList<EpisodeCandidate> bothTaken, _) = ChooseFrom(shows, airings, taken: [new(s_showC.Id, "first"), new(s_showA.Id, "taken"), new(s_showC.Id, "second")]);
+
+        // Assert
+        Assert.Equal(["show-b/one", "show-c/one", "show-a/one"], Names(bothHeld));
+        Assert.Equal(["show-b/one", "show-a/one", "show-c/one"], Names(oneTaken));
+        Assert.Equal(["show-b/one", "show-a/one", "show-c/one"], Names(bothTaken));
+    }
+
+    /// <summary>
+    /// An episode that started on the same day is taken neither as a replay, when it aired, nor as a new one, when it was cut or ran in the
+    /// same development run; another replay of the show takes its place.
+    /// </summary>
+    /// <param name="blockId">The block that asks.</param>
+    /// <param name="aired">Whether the episode aired in a scheduled block.</param>
+    [Theory]
+    [InlineData(ScheduledId, true)]
+    [InlineData(ScheduledId, false)]
+    [InlineData(DevelopmentId, false)]
+    public void Choose_StartedOnTheSameDay_PassesItOver(string blockId, bool aired)
+    {
+        // Arrange
+        EpisodeAiring other = Aired(s_showA, "other", daysAgo: 3);
+        EpisodeAiring[] airings = aired ? [Aired(s_showA, "started", daysAgo: 0), other] : [other];
+        BlockEpisodes[] day = [OfDay(EarlierId, records: [Started(s_showA, "started")])];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> candidates, _) = ChooseFrom([new(s_showA, [Stored("started"), Stored("other")])], airings, blockId, day: day);
+
+        // Assert
+        Assert.Equal(["show-a/other"], Names(candidates));
+    }
+
+    /// <summary>
+    /// A block that is no repeat takes only an episode without a start on the day; a repeat block that chooses from the shows takes one with
+    /// a single start, so no episode starts a third time.
+    /// </summary>
+    /// <param name="repeats">The block that the asking one repeats; null for none.</param>
+    /// <param name="starts">The starts of the episode on the day.</param>
+    /// <param name="isFree">Whether the block may take it.</param>
+    [Theory]
+    [InlineData(null, 0, true)]
+    [InlineData(null, 1, false)]
+    [InlineData(EarlierId, 1, true)]
+    [InlineData(EarlierId, 2, false)]
+    public void Choose_StartsOnTheDay_LimitThePlannedEpisodes(string? repeats, int starts, bool isFree)
+    {
+        // Arrange
+        BlockEpisodes[] day = [OfDay(OtherId, records: [.. Enumerable.Repeat(Started(s_showA, "one"), starts)])];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> candidates, _) = ChooseFrom([One(s_showA)], day: day, repeats: repeats);
+
+        // Assert
+        Assert.Equal(isFree ? ["show-a/one"] : [], Names(candidates));
+    }
+
+    /// <summary>An episode that a block did not air, and whose repeat is still to come, is not free for a block that is no repeat.</summary>
+    [Fact]
+    public void Choose_RepeatStillToCome_PassesItOver()
+    {
+        // Arrange
+        BlockEpisodes[] day = [OfDay(EarlierId, planned: [new(s_showA.Id, "one")]), OfDay("2026-12-15T1600", EarlierId)];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> candidates, IReadOnlyList<(string FeedId, string Reason)> passedOver) = ChooseFrom([One(s_showA)], day: day);
+
+        // Assert
+        Assert.Empty(candidates);
+        Assert.Equal([(s_showA.Id, NoEpisode)], passedOver);
+    }
+
+    /// <summary>
+    /// Each start of the episode in any block of the day counts, one as fill too; the end of a play, another episode, the same id of another
+    /// feed and a story with that id do not.
+    /// </summary>
+    [Fact]
+    public void StartsOf_RecordsOfTheDay_CountsTheStartsOfTheEpisode()
+    {
+        // Arrange
+        AsRunEntry started = Started(s_showA, "one");
+        BlockEpisodes[] day =
+        [
+            OfDay(EarlierId, records: [started, started with { Event = AsRunEvent.Ended, Outcome = AsRunOutcome.Played }, Started(s_showA, "other"), Started(s_showB, "one"), started with { Kind = EntryKind.Story }]),
+            OfDay(OtherId, records: [started with { Fill = true }]),
+        ];
+
+        // Act
+        (int Started, int ToCome) starts = EpisodeChoice.StartsOf(new ChosenEpisode(s_showA.Id, "one"), day);
+
+        // Assert
+        Assert.Equal((2, 0), starts);
+    }
+
+    /// <summary>Each block that holds an episode gives it one start: to come until the block has started it, then the one that is recorded.</summary>
+    [Fact]
+    public void StartsOf_BlocksThatHoldTheEpisode_CountOneStartEach()
+    {
+        // Arrange
+        ChosenEpisode[] held = [new(s_showA.Id, "one"), new(s_showA.Id, "two")];
+        BlockEpisodes[] day = [OfDay(EarlierId, records: [Started(s_showA, "one")], held: held), OfDay(OtherId, held: held)];
+
+        // Act
+        (int Started, int ToCome) one = EpisodeChoice.StartsOf(new ChosenEpisode(s_showA.Id, "one"), day);
+        (int Started, int ToCome) two = EpisodeChoice.StartsOf(new ChosenEpisode(s_showA.Id, "two"), day);
+        (int Started, int ToCome) sameIdOfAnotherFeed = EpisodeChoice.StartsOf(new ChosenEpisode(s_showB.Id, "one"), day);
+
+        // Assert
+        Assert.Equal((1, 1), one);
+        Assert.Equal((0, 2), two);
+        Assert.Equal((0, 0), sameIdOfAnotherFeed);
+    }
+
+    /// <summary>
+    /// The repeat of a block that names the episode gives it one more start while it has not begun, and not a second one when it holds the
+    /// episode already; once it has begun, only what it holds counts. An episode that only another block names gets none from it.
+    /// </summary>
+    /// <param name="isNamed">Whether the repeated block names the episode; else a block that nothing repeats does.</param>
+    /// <param name="hasBegun">Whether the repeat has begun; when not, it has the record of a silence, which begins nothing.</param>
+    /// <param name="isHeld">Whether the repeat holds the episode.</param>
+    /// <param name="toCome">The expected starts to come.</param>
+    [Theory]
+    [InlineData(true, false, false, 1)]
+    [InlineData(true, false, true, 1)]
+    [InlineData(true, true, false, 0)]
+    [InlineData(true, true, true, 1)]
+    [InlineData(false, false, false, 0)]
+    public void StartsOf_RepeatOfABlockThatNamesTheEpisode_CountsUntilItBegins(bool isNamed, bool hasBegun, bool isHeld, int toCome)
+    {
+        // Arrange
+        ChosenEpisode[] episode = [new(s_showA.Id, "one")];
+        BlockEpisodes[] day =
+        [
+            OfDay(EarlierId, records: [Started(s_showA, "one")], planned: isNamed ? episode : []),
+            OfDay(OtherId, planned: isNamed ? [] : episode),
+            OfDay("2026-12-15T1600", EarlierId, hasBegun ? [Started(s_showA, "other")] : [StationRig.Silence("2026-12-15T1600", s_now)], isHeld ? episode : []),
+        ];
+
+        // Act
+        (int Started, int ToCome) starts = EpisodeChoice.StartsOf(new ChosenEpisode(s_showA.Id, "one"), day);
+
+        // Assert
+        Assert.Equal((1, toCome), starts);
+    }
+
+    /// <summary>
+    /// Fill alone does not begin a repeat: its preparation is late, and the episode of the block that it repeats is still to come. A record of
+    /// an entry of its running order, or one of the block, begins it.
+    /// </summary>
+    /// <param name="index">The entry index of the record beside those of the fill; null for a record of the block, -1 for none.</param>
+    /// <param name="toCome">The expected starts to come.</param>
+    [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(99_999, 0)]
+    [InlineData(null, 0)]
+    public void StartsOf_RepeatWithRecordsOfFill_CountsUntilItBegins(int? index, int toCome)
+    {
+        // Arrange
+        ChosenEpisode[] episode = [new(s_showA.Id, "one")];
+        AsRunEntry fill = Started(s_showA, "other") with { EntryIndex = 100_000, Fill = true };
+        AsRunEntry other = index is null ? StationRig.ProgrammeSkip("2026-12-15T1600", s_now, AsRunReason.PreparationTimeout, s_now) : fill with { EntryIndex = index, Fill = false };
+        BlockEpisodes[] day = [OfDay(EarlierId, records: [Started(s_showA, "one")], planned: episode), OfDay("2026-12-15T1600", EarlierId, index == -1 ? [fill] : [fill, other])];
+
+        // Act
+        (int Started, int ToCome) starts = EpisodeChoice.StartsOf(new ChosenEpisode(s_showA.Id, "one"), day);
+
+        // Assert
+        Assert.Equal((1, toCome), starts);
+    }
+
+    /// <summary>
+    /// The time left of a block of 15 h is its length without the allowance, and without each episode that it has taken, with a gap before
+    /// and after it.
+    /// </summary>
+    [Fact]
+    public void TimeLeft_EpisodesTaken_IsTheRestOfTheBlock()
+    {
+        // Arrange
+        Block block = BlockOf(ScheduledId, repeats: null);
+        TimeSpan allowance = TimeSpan.FromMinutes(3);
+        TimeSpan gap = TimeSpan.FromSeconds(0.5);
+
+        // Act
+        TimeSpan none = EpisodeChoice.TimeLeft(block, allowance, gap, []);
+        TimeSpan two = EpisodeChoice.TimeLeft(block, allowance, gap, [600.25, 100]);
+
+        // Assert
+        Assert.Equal(new TimeSpan(14, 57, 0), none);
+        Assert.Equal(new TimeSpan(0, 14, 45, 17, 750), two);
+    }
+
+    /// <summary>
+    /// A repeat takes what the earlier block names in the order of that block, the aired ones as replays, whatever the turn of the shows and
+    /// the age of the episodes say, and also when another block holds them.
+    /// </summary>
+    [Fact]
+    public void Repeat_EarlierBlockNamesEpisodes_GivesThemInItsOrder()
+    {
+        // Arrange
+        ShowEpisodes[] shows = [new(s_showA, [Stored("one"), Stored("two"), Stored("new")]), new(s_showB, [Stored("one")])];
+        ChosenEpisode[] planned = [new(s_showB.Id, "one"), new(s_showA.Id, "two"), new(s_showA.Id, "one")];
+
+        // Act
+        IReadOnlyList<EpisodeCandidate> repeat = RepeatOf(shows, planned, airings: [Aired(s_showA, "two", 0)]);
+
+        // Assert
+        Assert.Equal(["show-b/one", "show-a/two", "show-a/one"], Names(repeat));
+        Assert.Equal([false, true, false], repeat.Select(c => c.IsReplay));
+        Assert.All(repeat, c => Assert.True(c.IsStored));
+    }
+
+    /// <summary>
+    /// A repeat leaves out an episode that the block has taken already, one that has started twice on the day, one that failed to play in
+    /// the earlier block or in two scheduled programmes, one without a stored file, one that is too long for the time left, one of a dated
+    /// show, and one of which there is no record; the others stay.
+    /// </summary>
+    /// <param name="cause">Why the first episode is left out.</param>
+    [Theory]
+    [InlineData("taken")]
+    [InlineData("started twice")]
+    [InlineData("failed")]
+    [InlineData("failed twice")]
+    [InlineData("not stored")]
+    [InlineData("too long")]
+    [InlineData("dated")]
+    [InlineData("no record")]
+    [InlineData("store unreadable")]
+    public void Repeat_EpisodeMayNotPlayAgain_IsLeftOut(string cause)
+    {
+        // Arrange
+        FeedDefinition show = cause == "dated" ? s_feed : s_showA;
+        ChosenEpisode one = new(show.Id, "one");
+        EpisodeRecord record = cause switch
+        {
+            "not stored" => Stored("one") with { Sha256 = s_missingSha },
+            "too long" => Stored("one") with { Seconds = 421 },
+            _ => Stored("one") with { Seconds = 420 },
+        };
+        AsRunEntry started = Started(show, "one");
+        AsRunEntry[] records = cause switch
+        {
+            "failed" => [started, started with { Event = AsRunEvent.Ended, Outcome = AsRunOutcome.Failed, Reason = AsRunReason.PlayerFailed }],
+            _ => [started],
+        };
+
+        // Act
+        IReadOnlyList<EpisodeCandidate> repeat = RepeatOf(
+            [new(show, cause switch { "no record" => [], "store unreadable" => null, _ => [record] }), new(s_showB, [Stored("two")])],
+            [one, new(s_showB.Id, "two")],
+            records,
+            cause == "failed twice" ? [new(show.Id, "one", null, 2, s_t0)] : [],
+            cause == "taken" ? [one] : [],
+            cause == "started twice" ? [OfDay(OtherId, records: [started])] : []);
+
+        // Assert
+        Assert.Equal(["show-b/two"], Names(repeat));
+    }
+
+    /// <summary>
+    /// An episode that was cut or left out in the earlier block, that failed to play in one other block, or that has started once, needs
+    /// all of the time left or is held for the repeat itself, is taken again.
+    /// </summary>
+    /// <param name="outcome">How the episode ended in the earlier block.</param>
+    /// <param name="reason">The reason of that end.</param>
+    [Theory]
+    [InlineData(AsRunOutcome.Played, null)]
+    [InlineData(AsRunOutcome.Interrupted, null)]
+    [InlineData(AsRunOutcome.Failed, AsRunReason.Shutdown)]
+    [InlineData(AsRunOutcome.Skipped, AsRunReason.HardOut)]
+    public void Repeat_EpisodeDidNotFailInTheEarlierBlock_IsTakenAgain(AsRunOutcome outcome, AsRunReason? reason)
+    {
+        // Arrange
+        AsRunEntry started = Started(s_showA, "one");
+        AsRunEntry failedToPlay = started with { Event = AsRunEvent.Ended, Outcome = AsRunOutcome.Failed, Reason = AsRunReason.PlayerFailed };
+        AsRunEntry[] records =
+        [
+            started,
+            started with { Event = AsRunEvent.Ended, Outcome = outcome, Reason = reason },
+            failedToPlay with { RefIds = ["other"] },
+            failedToPlay with { FeedId = s_showB.Id },
+        ];
+
+        // Act
+        IReadOnlyList<EpisodeCandidate> repeat = RepeatOf([new(s_showA, [Stored("one") with { Seconds = 420 }])], [new(s_showA.Id, "one")], records, others: [OfDay(OtherId, records: [failedToPlay])]);
+
+        // Assert
+        Assert.Equal(["show-a/one"], Names(repeat));
+    }
+
+    /// <summary>
+    /// A repeat block that chooses from the shows does not take what failed to play in the block that it repeats; a failure in another block
+    /// of the day keeps nothing out.
+    /// </summary>
+    /// <param name="failedIn">The block in which the episode failed.</param>
+    /// <param name="expected">The first episode in the order.</param>
+    [Theory]
+    [InlineData(EarlierId, "show-a/two")]
+    [InlineData(OtherId, "show-a/one")]
+    public void Choose_FailedInTheRepeatedBlock_PassesItOver(string failedIn, string expected)
+    {
+        // Arrange
+        AsRunEntry failed = Started(s_showA, "one") with { Event = AsRunEvent.Ended, Outcome = AsRunOutcome.Failed, Reason = AsRunReason.PlayerFailed };
+        BlockEpisodes[] day = [OfDay(EarlierId, records: failedIn == EarlierId ? [failed] : []), OfDay(OtherId, records: failedIn == OtherId ? [failed] : [])];
+
+        // Act
+        (IReadOnlyList<EpisodeCandidate> candidates, _) = ChooseFrom([new(s_showA, [Stored("one"), Stored("two") with { PublishedAt = s_t0.AddDays(-1) }])], day: day, repeats: EarlierId);
+
+        // Assert
+        Assert.Equal(expected, Names(candidates)[0]);
+    }
+
     private static bool IsStored(string sha256) => sha256 == s_storedSha;
+
+    /// <summary>What the repeat of a block takes with 420 s left, on a day with that block, others and the repeat, which holds what the block names.</summary>
+    private static IReadOnlyList<EpisodeCandidate> RepeatOf(
+        ShowEpisodes[] shows,
+        ChosenEpisode[] planned,
+        AsRunEntry[]? records = null,
+        EpisodeAiring[]? airings = null,
+        ChosenEpisode[]? taken = null,
+        BlockEpisodes[]? others = null)
+    {
+        BlockEpisodes earlier = OfDay(EarlierId, records: records, planned: planned);
+        return EpisodeChoice.Repeat(earlier, shows, airings ?? s_noneAired, taken ?? [], [earlier, .. others ?? [], OfDay(ScheduledId, EarlierId, held: planned)], s_shortTime, IsStored);
+    }
 
     private static FeedDefinition Lasting(string id) => s_feed with { Id = id, Kind = ShowKind.Lasting, MaxItemAge = null };
 
@@ -1126,49 +1541,74 @@ public sealed class EpisodeChoiceTests : IDisposable
     /// <summary>The airing of an episode in a scheduled programme some days ago.</summary>
     private static EpisodeAiring Aired(FeedDefinition show, string episodeId, int daysAgo) => new(show.Id, episodeId, s_t0.AddDays(-daysAgo), 0, null);
 
+    private static Block BlockOf(string id, string? repeats) => new(id, new DateOnly(2026, 12, 15), s_now, s_now + s_longTime, News: false, Pairs: false, Shows: [], repeats, Last: false);
+
+    /// <summary>A block of the day, by default one that has no records, holds no episode and names none.</summary>
+    private static BlockEpisodes OfDay(
+        string id,
+        string? repeats = null,
+        AsRunEntry[]? records = null,
+        ChosenEpisode[]? held = null,
+        ChosenEpisode[]? planned = null) =>
+        new(BlockOf(id, repeats), records ?? [], held ?? [], planned ?? []);
+
+    /// <summary>The record of the start of an episode.</summary>
+    private static AsRunEntry Started(FeedDefinition show, string episodeId) =>
+        new(EarlierId, 3, AsRunEvent.Started, EntryKind.Episode, [episodeId], s_t0, s_t0, null, null, show.Id);
+
     private static List<string> Names(IReadOnlyList<EpisodeCandidate> candidates) => [.. candidates.Select(c => c.Show.Id + "/" + c.Episode.EpisodeId)];
 
     /// <summary>Appends an as-run line of an episode, some days before now.</summary>
     private Task LogAsync(string programmeId, FeedDefinition show, string episodeId, int dayOffset, AsRunOutcome outcome = AsRunOutcome.Played) =>
         EpisodeStoreSeed.AsRunShowAsync(this._stateRoot, programmeId, s_t0.AddDays(dayOffset), show.Id, episodeId, outcome);
 
-    /// <summary>The choice of a scheduled programme over several shows from the as-run lines on disk.</summary>
+    /// <summary>The choice of a scheduled block over several shows from the as-run lines on disk.</summary>
     private (IReadOnlyList<EpisodeCandidate> Candidates, IReadOnlyList<(string FeedId, string Reason)> PassedOver) ChooseFromLog(ShowEpisodes[] shows)
     {
-        IReadOnlyList<AsRunEntry> records = new AsRunReader(new StateRootPaths(this._stateRoot), NullLogger<AsRunReader>.Instance).Records();
-        return ChooseFrom(shows, AsRunReader.EpisodeAirings(records, s_feed.Id), played: AsRunReader.PlayedFeedIds(records, s_feed.Id));
+        AsRunIndex index = this.Index();
+        return ChooseFrom(shows, index.EpisodeAirings(s_feed.Id), played: index.PlayedFeedIds(s_feed.Id));
     }
 
-    /// <summary>The choice over several shows, by default of a scheduled programme with room for every episode, when every show has played.</summary>
+    private AsRunIndex Index() => new(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<AsRunIndex>.Instance);
+
+    /// <summary>
+    /// The choice over several shows, by default of a scheduled block that is no repeat, has time for every episode and has taken none, on a
+    /// day with no other block, when every show has played.
+    /// </summary>
     private static (IReadOnlyList<EpisodeCandidate> Candidates, IReadOnlyList<(string FeedId, string Reason)> PassedOver) ChooseFrom(
         ShowEpisodes[] shows,
         IReadOnlyList<EpisodeAiring>? airings = null,
-        string programmeId = ScheduledId,
+        string blockId = ScheduledId,
         string? named = null,
         IReadOnlySet<string>? played = null,
-        DateTimeOffset? hardOut = null)
-    {
-        PrepareProgramme window = ProgrammeRig.Window(programmeId: programmeId) with { FeedId = named };
-        return EpisodeChoice.Choose(
-            window with { HardOutAt = hardOut ?? window.HardOutAt },
+        TimeSpan? timeLeft = null,
+        ChosenEpisode[]? held = null,
+        IReadOnlyList<ChosenEpisode>? taken = null,
+        BlockEpisodes[]? day = null,
+        string? repeats = null) =>
+        EpisodeChoice.Choose(
+            BlockOf(blockId, repeats),
+            named,
             shows,
             airings ?? s_noneAired,
             played ?? shows.Select(s => s.Show.Id).ToHashSet(StringComparer.Ordinal),
+            held ?? [],
+            taken ?? [],
+            day ?? [],
             s_now,
-            s_fitAllowance,
+            timeLeft ?? s_longTime,
             MaxBytes,
             IsStored);
-    }
 
     /// <summary>The first episode that the choice gives for one show, which has played.</summary>
     private static EpisodeRecord? Choose(
         IEnumerable<EpisodeRecord> episodes,
-        string programmeId,
+        string blockId,
         IReadOnlyList<EpisodeAiring> airings,
         DateTimeOffset now,
         FeedDefinition feed,
         Func<string, bool> isStored) =>
-        EpisodeChoice.Choose(ProgrammeRig.Window(programmeId: programmeId), [new(feed, [.. episodes])], airings, new HashSet<string>([feed.Id]), now, s_fitAllowance, MaxBytes, isStored)
+        EpisodeChoice.Choose(BlockOf(blockId, repeats: null), null, [new(feed, [.. episodes])], airings, new HashSet<string>([feed.Id]), [], [], [], now, s_longTime, MaxBytes, isStored)
             .Candidates.Select(c => c.Episode).FirstOrDefault();
 
     private static EpisodeRecord? ChooseScheduled(IEnumerable<EpisodeRecord> episodes) =>

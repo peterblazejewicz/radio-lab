@@ -6,10 +6,10 @@ using System.Net;
 using System.Net.Http.Headers;
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Continuity;
 using LabRadio.Director.Host.Display;
 using LabRadio.Director.Host.Gate;
 using LabRadio.Director.Host.LanPage;
-using LabRadio.Director.Host.Mcp;
 using LabRadio.Director.Host.News;
 using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Pairs;
@@ -21,6 +21,7 @@ using LabRadio.Director.Host.Speech;
 using LabRadio.Director.Host.Startup;
 using LabRadio.Director.Host.Station;
 using LabRadio.Director.Host.Storage;
+using LabRadio.Director.Host.Stories;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Director.Host.Writer;
 using LabRadio.ServiceDefaults.Authentication;
@@ -30,10 +31,8 @@ using LabRadio.Shared.Personas;
 using LabRadio.Shared.Processes;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-using ModelContextProtocol.AspNetCore;
 
 namespace LabRadio.Director.Host;
 
@@ -61,7 +60,7 @@ internal static class DirectorApp
     /// </summary>
     private const string HttpCategory = "Microsoft.AspNetCore.Http";
 
-    /// <summary>The most display requests served at once: a state request, a touch, and as many again of a display that was just restarted.</summary>
+    /// <summary>The most state requests of the display served at once: more than the one of a display and the one that it left when it was restarted.</summary>
     private const int MaxDisplayRequests = 4;
 
     /// <summary>The most newsroom streams open at once.</summary>
@@ -90,18 +89,16 @@ internal static class DirectorApp
         AddSettings<ProgrammeSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<FeedSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<FeedListSettings>(services, (settings, configuration, time) => settings.Populate(configuration, time));
+        AddSettings<TimetableSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<PodcastSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<ArchiveSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<WriterClientSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<PlayoutSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<LanPageSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
         AddSettings<ReadOnlyTokenSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
-        AddSettings<McpSettings>(services, (settings, configuration, _) => settings.Populate(configuration));
 
         // Loopback is bound by the shared host settings; the director also listens on each listed address, on the same port.
-        services.AddOptions<KestrelServerOptions>()
-            .Configure<IOptions<DirectorSettings>, IOptions<HostSettings>>((kestrel, director, host) =>
-                BindAddressList.Listen(kestrel, director.Value.BindAddresses, host.Value.Port));
+        services.AddListenAddresses(HostSettings.PortKey, configuration => BindAddressList.Read(configuration, DirectorSettings.BindAddressesKey, []));
         services.AddControlTokenAuthentication();
         services.AddLanPageAuthentication();
         services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, ReadOnlyTokenAuthentication>(ReadOnlyTokenAuthentication.SchemeName, _ => { });
@@ -111,7 +108,7 @@ internal static class DirectorApp
             return new SignInLimiter(settings.SignInAttempts, settings.SignInWindow, sp.GetRequiredService<TimeProvider>());
         });
 
-        // One bound for the display routes together and one for the newsroom streams; no other route takes these policies.
+        // One bound for the display route and one for the newsroom streams; no other route takes these policies.
         services.AddRateLimiter(limiter =>
         {
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -127,11 +124,6 @@ internal static class DirectorApp
             });
         });
 
-        // Stateless Streamable HTTP: no session is kept between requests; the transport's own timer runs on the injected clock.
-        services.AddMcpServer()
-            .WithHttpTransport(transport => transport.SessionMode = HttpServerSessionMode.Stateless)
-            .WithTools<StationTools>(RecordJson.Options);
-        services.AddOptions<HttpServerTransportOptions>().Configure<TimeProvider>((transport, time) => transport.TimeProvider = time);
         services.AddAGUIServer();
 
         // In the development environment a refused body would else be an exception with the text of the client, in the log and in the reply.
@@ -161,6 +153,10 @@ internal static class DirectorApp
         services.AddHostedService<TempFileCleanup>();
         AddFeedSource(services);
 
+        // One instance for the clients and the downloader below and the writer client, which are built for each use.
+        services.AddSingleton<CallLocks>();
+        services.AddSingleton<SpeechFiles>();
+
         // The speech and download clients have no timeout of their own: each call takes its configured timeout on the time provider.
         services.AddHttpClient<SpeechClient>(SpeechClient.HttpClientName, (sp, http) =>
         {
@@ -174,9 +170,10 @@ internal static class DirectorApp
             http.DefaultRequestHeaders.Authorization = Bearer(sp);
         }).ConfigureNoRedirect().AddTypedClient((http, sp) => new AudioDownloader(
             http,
-            sp.GetRequiredService<StateRootPaths>().Audio,
+            sp.GetRequiredService<SpeechFiles>(),
             sp.GetRequiredService<IOptions<DirectorSettings>>().Value.DownloadTimeout,
             sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<CallLocks>(),
             sp.GetRequiredService<ILogger<AudioDownloader>>()));
 
         if (linux)
@@ -189,7 +186,6 @@ internal static class DirectorApp
                     sp.GetRequiredService<StateRootPaths>().Audio,
                     settings.Sink,
                     margin: settings.Margin,
-                    settings.SinkControlTimeout,
                     sp.GetRequiredService<TimeProvider>(),
                     sp.GetRequiredService<ILogger<PwPlayPlayer>>());
             });
@@ -199,10 +195,11 @@ internal static class DirectorApp
             services.AddSingleton<IAudioPlayer, NoAudioPlayer>();
         }
 
-        services.AddSingleton<AsRunReader>();
+        services.AddSingleton<AsRunIndex>();
         services.AddSingleton<AsRunLog>();
-        services.AddSingleton<MuteStore>();
-        services.AddSingleton<MuteControl>();
+        services.AddSingleton<GapFiller>();
+        services.AddSingleton<SilenceRecorder>();
+        services.AddSingleton<BlockPlayer>();
         services.AddSingleton<PlayoutService>();
         services.AddHostedService(sp => sp.GetRequiredService<PlayoutService>());
 
@@ -212,16 +209,20 @@ internal static class DirectorApp
         services.AddHostedService<PairPoolWarmUp>();
 
         // The writer readiness check of the status is a typed HTTP client, which is built per use, so the status is too.
-        services.AddSingleton<CurrentProgrammeResolver>();
+        services.AddSingleton<StationDay>();
         services.AddSingleton<FetchHealth>();
         services.AddSingleton<GateDropRates>();
         services.AddTransient<StationStatus>();
 
         AddPreparation(services);
+
+        // After the preparation runner, whose start deletes checkpoints too.
+        services.AddHostedService<StateCleanup>();
+        services.AddHostedService<DayLayout>();
         return builder;
     }
 
-    /// <summary>Adds the page headers, the routing, authentication, the bounds of the display routes and the newsroom streams, the control and MCP routes under the control token, the LAN page routes and the newsroom stream.</summary>
+    /// <summary>Adds the page headers, the routing, authentication, the bounds of the display route and the newsroom streams, the control routes under the control token, the LAN page routes and the newsroom stream.</summary>
     /// <param name="app">The application.</param>
     /// <returns>The application.</returns>
     public static WebApplication MapDirector(this WebApplication app)
@@ -237,12 +238,10 @@ internal static class DirectorApp
         // After the authorization, so a request without a valid credential takes no place.
         app.UseRateLimiter();
         app.MapDevelopmentTrigger();
+        app.MapControlRoutes();
         app.MapDisplay();
         app.MapLanPage();
         app.MapNewsroom();
-
-        // The default policy names the control-token scheme only, so no other sign-in authenticates an MCP request.
-        app.MapMcp(StationTools.Route).RequireAuthorization();
         return app;
     }
 
@@ -307,12 +306,14 @@ internal static class DirectorApp
 
     /// <summary>
     /// Registers the writer clients, the gate result log, the stores, the episode archive, the enclosure download, the episode meter, the
-    /// builder of the programme workflow, its runner, the programme gate and clock, the daily scheduler and the stock of episodes.
+    /// builder of the programme workflow, its runner, the programme clock, the timetable, what may go on air, what the blocks hold, the
+    /// scheduler of the preparations, the fixed phrases and the stock of episodes.
     /// </summary>
     private static void AddPreparation(IServiceCollection services)
     {
         AddWriterClients(services);
         services.AddSingleton<GateResultLog>();
+        services.AddSingleton<GateResultIndex>();
         services.AddSingleton<ItemStore>();
         services.AddSingleton<ItemFilter>();
         services.AddSingleton<JapaneseHeadlines>();
@@ -321,24 +322,32 @@ internal static class DirectorApp
         services.AddSingleton<EnclosureDownload>();
         services.AddSingleton<IEpisodeMeter, SndfileEpisodeMeter>();
         services.AddSingleton<PhraseIndex>();
+        services.AddSingleton<StationPhrases>();
         services.AddSingleton<LastGoodBulletinStore>();
         services.AddSingleton<RunningOrderStore>();
         services.AddSingleton<EpisodeArchive>();
         services.AddSingleton<SegmentSummaryStore>();
         services.AddSingleton<PairPool>();
+        services.AddSingleton<StoryStore>();
         services.AddSingleton<Func<bool, Microsoft.Agents.AI.Workflows.Workflow>>(sp => resumed => ProgrammeWorkflow.Build(sp, resumed));
-        services.AddSingleton<ProgrammeGate>();
         services.AddSingleton<ProgrammeClock>();
+        services.AddSingleton<Timetable>();
+        services.AddSingleton<BroadcastControl>();
+        services.AddSingleton<Reservations>();
         services.AddSingleton<PreparationCounter>();
         services.AddSingleton<CheckpointStore>();
         services.AddSingleton<SpeechReadiness>();
         services.AddSingleton<PreparationRunner>();
 
+        // Whether the preparation of a block runs, for playout and the status.
+        services.AddSingleton<Func<string, bool>>(sp => id => sp.GetRequiredService<PreparationRunner>().IsPreparing(id));
+
         // After playout, so the host stops them first: the scheduler, then the runner's wait for a development run.
         services.AddHostedService(sp => sp.GetRequiredService<PreparationRunner>());
         services.AddHostedService<PreparationScheduler>();
+        services.AddHostedService(sp => sp.GetRequiredService<StationPhrases>());
 
-        // Last: its downloads begin after every other service has started.
+        // After the runner and the scheduler: its downloads begin once they and the services before them have started.
         services.AddHostedService<EpisodeStock>();
     }
 

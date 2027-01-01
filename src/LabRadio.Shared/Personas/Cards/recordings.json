@@ -2,7 +2,7 @@
   "id": "recordings",
   "number": 8,
   "name": "Recorded Programmes and Gramophone Library",
-  "responsibility": "Keeps the recorded material of the radio: the sentence pairs and the podcast episodes.",
+  "responsibility": "Keeps the recorded material of the radio, the sentence pairs, the podcast episodes and the recorded stories, and supplies it: pairs and episodes as planned and as fill, stories as fill only.",
   "kind": "mechanical",
   "hosts": [
     "director"
@@ -10,7 +10,7 @@
   "skills": [
     {
       "name": "choose_pairs",
-      "description": "Chooses the Japanese sentences with their English translations for a programme.",
+      "description": "Chooses the Japanese sentences with their English translations for a block.",
       "component": "PairsExecutor",
       "callable": false
     },
@@ -28,8 +28,14 @@
     },
     {
       "name": "fill_stock",
-      "description": "Downloads episodes ahead of time, so that a new one is ready.",
+      "description": "Between the preparations, also while a block is on air, downloads episodes ahead of time for the lasting shows of the timetable that have played, so that a new one is ready.",
       "component": "EpisodeStock",
+      "callable": false
+    },
+    {
+      "name": "supply_fill",
+      "description": "Supplies the fill: stored episodes of lasting shows that have played, recorded stories and sentence pairs.",
+      "component": "FillChoice",
       "callable": false
     }
   ],
@@ -38,6 +44,12 @@
       "text": "Each recording has its entry in the catalogue.",
       "mark": "period",
       "source": "YB45 p. 59",
+      "enforced": true
+    },
+    {
+      "text": "Gives a story as fill only, and starts each at most twice in the scheduled blocks of a day.",
+      "mark": "project",
+      "source": null,
       "enforced": true
     },
     {
@@ -60,6 +72,12 @@
     },
     {
       "text": "Chooses the sentence pairs by rotation, not by the news of the day.",
+      "mark": "project",
+      "source": null,
+      "enforced": true
+    },
+    {
+      "text": "Starts no download for the stock while a preparation is due or runs.",
       "mark": "project",
       "source": null,
       "enforced": true

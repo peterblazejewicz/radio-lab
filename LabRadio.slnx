@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/LabRadio.AudioOutput.Host/LabRadio.AudioOutput.Host.csproj" />
     <Project Path="src/LabRadio.Contracts/LabRadio.Contracts.csproj" />
     <Project Path="src/LabRadio.Director.Host/LabRadio.Director.Host.csproj" />
     <Project Path="src/LabRadio.Display/LabRadio.Display.csproj" />

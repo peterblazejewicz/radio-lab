@@ -5,7 +5,9 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using LabRadio.Director.Host;
+using LabRadio.ServiceDefaults.Hosting;
 using LabRadio.Tests.Support;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 
@@ -80,6 +82,44 @@ public sealed class BindAddressStartupTests : IDisposable
         // Assert
         Assert.Equal([$"http://127.0.0.1:{port}"], addresses);
         await app.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// With a valid list the real server binds loopback and each listed address, all on the configured port; with an invalid entry in the
+    /// list the start ends with exit code 78 and nothing is bound, the valid addresses neither.
+    /// </summary>
+    /// <param name="listed">The listed addresses.</param>
+    /// <param name="expectedExitCode">The exit code.</param>
+    /// <param name="expected">The endpoints that the server binds.</param>
+    [Theory]
+    [InlineData(new[] { "192.0.2.10", "2001:db8::10" }, 0, new[] { "127.0.0.1:18080", "192.0.2.10:18080", "[2001:db8::10]:18080" })]
+    [InlineData(new[] { "192.0.2.10", "0.0.0.0" }, ConfigExitCode, new string[0])]
+    public async Task Start_BindList_ListensOnTheListedAddressesOrOnNothingAsync(string[] listed, int expectedExitCode, string[] expected)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        for (int index = 0; index < listed.Length; index++)
+        {
+            values[$"LabRadio:Director:BindAddresses:{index}"] = listed[index];
+        }
+
+        RecordingListenerFactory listeners = new();
+        WebApplicationBuilder builder = HostTestConfig.CreateBuilder(values, useTestServer: false);
+        builder.AddDirector(isLinux: false);
+        builder.Services.AddDirectorTestServices();
+        builder.Services.AddSingleton<IConnectionListenerFactory>(listeners);
+        WebApplication app = builder.Build();
+
+        // Act
+        int exitCode = await StartupExit.RunAsync(app, () =>
+        {
+            app.MapDirector();
+            app.Lifetime.ApplicationStarted.Register(app.Lifetime.StopApplication);
+        });
+
+        // Assert
+        Assert.Equal(expectedExitCode, exitCode);
+        Assert.Equal(expected, listeners.Bound.Select(endpoint => endpoint.ToString()));
     }
 
     /// <summary>

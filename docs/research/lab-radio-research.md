@@ -1,10 +1,10 @@
 # Lab radio: research synthesis
 | | |
 |---|---|
-| Version | 1.7.8 |
-| Date | 2026-12-30 |
+| Version | 1.8.1 |
+| Date | 2026-12-31 |
 | Status | Research synthesis, evidence for the idea document. Milestone numbers in this document are those of the day each finding was made; the current plan is in `lab-radio.md` section 8 |
-| Changelog | 1.7.8 (2026-12-30): the content type and the trace ids of a client, corrected (§10.1). 1.7.7 (2026-12-30): M10 is built; a client that vanishes, measured (§10.1). 1.7.6 (2026-12-30): AG-UI server findings (§10.1). 1.7.5 (2026-12-29): milestone numbers M10–M13. 1.7.4 (2026-12-29): Japan Eats! fails its show check, robots.txt of its audio host (§4.4). 1.7.3 (2026-12-28): the digital terms of The Mainichi read by hand, private use allowed (§8.1); structured output against the model server (§9.11). 1.7.2 (2026-12-28): four more show checks (§4.4), terms of the show sites and of the Japanese feed of The Mainichi (§8.1, §8.3). 1.7.1 (2026-12-28): the first four show checks (§4.4). 1.7.0 (2026-12-27): shows for the content expansion (§4.4), MAF facts for overlapping runs, structured output and evaluation (§9.11). 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
+| Changelog | 1.8.1 (2026-12-31): terms and releases of the stories checked before their import (§8.4). 1.8.0 (2026-12-31): overlapping runs at the pinned version (§9.11) and the MCP client and tools between two programs (§9.7). 1.7.9 (2026-12-31): terms of LibriVox and of the Internet Archive, which hosts its audio; the stories are allowed (§8.4). 1.7.8 (2026-12-30): the content type and the trace ids of a client, corrected (§10.1). 1.7.7 (2026-12-30): M10 is built; a client that vanishes, measured (§10.1). 1.7.6 (2026-12-30): AG-UI server findings (§10.1). 1.7.5 (2026-12-29): milestone numbers M10–M13. 1.7.4 (2026-12-29): Japan Eats! fails its show check, robots.txt of its audio host (§4.4). 1.7.3 (2026-12-28): the digital terms of The Mainichi read by hand, private use allowed (§8.1); structured output against the model server (§9.11). 1.7.2 (2026-12-28): four more show checks (§4.4), terms of the show sites and of the Japanese feed of The Mainichi (§8.1, §8.3). 1.7.1 (2026-12-28): the first four show checks (§4.4). 1.7.0 (2026-12-27): shows for the content expansion (§4.4), MAF facts for overlapping runs, structured output and evaluation (§9.11). 1.6.4 (2026-12-27): the notices of the naist-jdic dictionary name the UniDic Consortium too (§5.6). 1.6.3 (2026-12-13): G3 board figures removed (§2.3). 1.6.2 (2026-12-13): stale passages marked (§9.2 G4 run, §9.10 source host, §10.6, §12.4, §13 questions 19 and 27). 1.6.1 (2026-12-13): two stale implications marked (§5.8 speech language, §13 questions 10–11). 1.6.0 (2026-12-13): G1, G2 and G3 development measurements (§2.3, §5.4, §5.8, §7.1, §13 questions 1, 7, 26); milestone key and stale cross-references updated. 1.5.0 (2026-12-13): G4 measured results (§9.5, §9.1, §9.10). 1.4.0 (2026-12-13): fetch etiquette from the G1 terms readings, decided (§8.6, §13 question 28, §14) |
 | Idea | [lab-radio.md](../ideas/lab-radio.md); parked: [after-v1.md](../ideas/after-v1.md) |
 
 This document holds the evidence behind the idea document. It replaces the earlier research reports, their adversarial reviews, and the evidence parts of the earlier Japan-sources idea document. It records findings only. It does not rank the findings and it gives no scores.
@@ -536,8 +536,13 @@ The sites of Japanese with Teppei and Noriko (which hosts its own audio), Kanami
 - **Wikimedia client rules.** The User-Agent must carry contact information: "an email address, a website, or a wiki user". Generic agents "may be blocked". The 2026 rate table ("new in 2026 and … subject to experimentation and change"): unidentified 10 requests a minute, compliant User-Agent 200. A generic client got HTTP 429 after about 10 requests in a minute (`Retry-After` 4–7 s). Unauthenticated limits: REST API concurrency 3, under 5 req/s; Action API concurrency 1, under 5 req/s; media concurrency 2. A project URL or a wiki user name satisfies the rule; a private repository URL gives no contact (Inferred).
 - **Gutenberg.** "The Project Gutenberg website is intended for human users only." Allowed: rsync mirrors, the `robot/harvest` endpoint with `wget -w 2`, and catalogue files. Outside the US: "check the laws of your country". `today.rss` lists the current day only (0 items in one fetch).
 - **Aozora.** Public-domain files can be copied and redistributed freely. A translation is protected while the translator's rights live.
+- **LibriVox and its audio host (terms read 2026-12-31).** Decided 2026-12-31: the two recordings of `lab-radio.md` §3.8 "Stories" may be imported once and aired on the room speaker.
+  - LibriVox (https://librivox.org/pages/public-domain/): "anyone can use all our recordings however they wish"; people can "broadcast them"; "there is no need to credit LibriVox", but a credit with a link is preferred. The recordings are public domain in the USA, "but not necessarily in other countries": outside the USA the status of the work is to be checked first. It names no separate terms of use, and the Internet Archive hosts its audio files.
+  - Internet Archive (https://archive.org/about/terms, terms of 31 December 2014, read in a copy archived 2024-01-01, because the live page gives no text without JavaScript): access is "granted for scholarship and research purposes only"; use is "limited to noninfringing or fair use under copyright law"; "If a Creative Commons or other license has been declared for particular material … you may use the content according to the terms and conditions of the applicable license". No clause on automated download.
+  - Reading (Inferred, not legal advice): LibriVox declares its recordings public domain, so the last clause covers the use, and the clause on scholarship and research does not stop it. Before the first import the live terms page is read in a browser, and each of the two items is checked for its declared release (done, next point). The author of the stories died in 1943, so the EU term of the texts ended with 2013.
+  - Before the first import (checked 2026-12-31): the live terms page has the text and the date of the archived copy. Declared release in the metadata of each item (`https://archive.org/metadata/<item>`): Public Domain Mark 1.0 for 6653 (`yonen_dowa1_um_librivox`), CC0 1.0 for 6553 (`gongitsune_um_librivox`). `robots.txt` of `archive.org` closes `/control/` and `/report/` only. A download address there answers 302 to a storage host with another name, which has no robots.txt (404); the story list therefore names the final address. ごん狐 (6553) is six files, one for each chapter (1 min 21 s to 5 min 15 s), not one recording.
 - **EU term (Inferred, not legal advice).** Life plus 70 years. A translation is free in the EU only if the author and the translator both died by 1955. Of the 136 Aozora English-literature works that are public domain in Japan, **80 pass**, 1 has an anonymous author, and 1 fails (Lord Dunsany, died 1957-10-25).
-- **Rule of the shorter term.** Directive 2006/116/EC Article 7(1): for a work whose country of origin is a third country and whose author is not an EU national, the EU term ends when the term in the country of origin ends. So the 53 translations with translators who died in 1956 or later, which are public domain in Japan, are probably free in the EU too (Inferred; national application not read). Translator death years in that group: 1956 (2), 1957 (30), 1960 (4), 1962 (15), 1966 (2).
+- **Rule of the shorter term.** Directive 2006/116/EC Article 7(1): for a work whose country of origin is a third country and whose author is not an EU national, the EU term ends when the term in the country of origin ends. So the 53 translations with translators who died in 1956 or later, which are public domain in Japan, are probably free in the EU too (Inferred; national application not read). The radio does not use this rule: since 2026-12-31 `lab-radio.md` §3.2 asks for 70 years after the death of author and translator. Translator death years in that group: 1956 (2), 1957 (30), 1960 (4), 1962 (15), 1966 (2).
 - **EU private copy and text-and-data mining.** EU national law applies to copies made in the lab, alongside site terms. An AI-agent block in robots.txt may count as a machine-readable reservation against text-and-data mining (Inferred, not researched).
 
 Corrected: "82 pass" was the translator-only count. With the author test, 80 pass.
@@ -712,6 +717,21 @@ Timing (Inferred): at RTF 0.48–1.27, one minute of bulletin in one call is 30�
 - `Microsoft.Agents.AI.Mcp` (alpha) adds `ListAgentToolsWithTasksAsync(McpTaskOptions?)`, which drives the MCP Tasks extension (SEP-2663, spec 2026-07-28) with `tasks/get` polling and `tasks/cancel` (`McpClientTaskExtensions.cs:39`), and an MCP skills source (`UseMcpSkills`, `Skills/AgentSkillsProviderBuilderMcpExtensions.cs:67`).
 - "MCP for deterministic capabilities, A2A for agents" is the project's own split. It is consistent with Learn: MCP suits "control of the reasoning" by one orchestrator; A2A suits agents that "are or must be opaque to each other". Learn maps A2A `input-required` to MCP elicitation.
 
+**Client and tools between two programs** (M11, `ModelContextProtocol` 2.4.0: `.AspNetCore` with stateless Streamable HTTP in the server, `McpClient` of `.Core` in the client; 2026-12-30). Measured on the workstation (Internal lab measurement), unless marked:
+
+| Question | Result |
+|---|---|
+| Cost of a poll every 500 ms, both programs warm | in 60 s 172 ms of processor time in the client and 234 ms in the server; without calls 94 and 62 ms |
+| Time of one call | median 0.5 ms, highest 2.9 ms in 1,000 |
+| Restart of the server | calls fail with `HttpRequestException` while it is down; the same client then works again at once. A first connection to a server that is down fails, so the client tries again |
+| A call that hangs | the token of the caller ends it, and the client stays usable, also after 100 of them. `HttpClient.Timeout` does not end a reply whose body never comes, so each call needs a token |
+| A level of -1 or 101 with `[Range(0, 100)]` on the parameter | accepted: the package only publishes the range, so the tool checks it in code. A value of a wrong type gives a general error text of the package, but the text `"50"` counts as 50, so the tool takes the JSON value itself |
+| No token, a wrong one, the token in the URL | 401 for each |
+| New files in the client program | `ModelContextProtocol.Core` and `Microsoft.Extensions.AI.Abstractions` 10.11.0 (MIT) |
+| Pushed changes through `subscriptions/listen` | works, but a listen request ends with the server and must be opened again, so a client also needs the poll |
+
+- Inferred: one long-lived client that polls is enough for one button.
+
 ### 9.8 Scheduling, state, Durable and declarative
 
 - No scheduler, timer, cron or `BackgroundService` exists in MAF .NET `dotnet/src`. The only `IHostedService` is Foundry-specific. `LoopAgent` is a loop, not a timer. Scheduling sits outside MAF (an `IHostedService`/`PeriodicTimer` or a systemd timer, Inferred).
@@ -751,6 +771,21 @@ Timing (Inferred): at RTF 0.48–1.27, one minute of bulletin in one call is 30�
 - **Evaluation.** `LocalEvaluator`, `FunctionEvaluator` and `EvaluateAsync` are stable and need no model and no cloud service.
 - **Open upstream issues to plan for:** `StateManager` is not thread-safe, so parallel branches must not write workflow state (#8627, #10848); an event stream can go silent after a long executor turn (#7694, reported on 1.13.0, not checked on 1.29.0); a failed superstep leaves pending state, so a new run starts from the checkpoint (#9922).
 - **Many runs in one process.** 6,000 disposed three-step runs with checkpoints kept managed memory flat (Run; telemetry, agents and native memory not covered).
+
+**Overlapping runs, measured again** (M11, `Microsoft.Agents.AI.Workflows` 1.29.0, one shared `CheckpointManager` over a file store unless said otherwise, 2026-12-30; Measured, Internal lab measurement):
+
+| Case | Result |
+|---|---|
+| 200 pairs of overlapping runs with one shared manager, 200 with one manager each | 0 wrong outputs, 0 checkpoint files with a foreign id |
+| 2,000 runs, 32 at once, one shared manager | 0 wrong outputs, 0 faults |
+| One of two runs is cancelled, disposed or throws, 6 kinds, 50 pairs each | the other run: 0 wrong outputs, the same checkpoints as alone |
+| Both runs of a pair ended inside an executor by dispose or cancel and resumed at once with a new manager, 2 × 100 pairs, one process | 0 wrong, 0 foreign |
+| Spans, log scopes and ambient values of 200 pairs, each run opened in its own activity | 0 in the wrong trace; with both runs opened inside one activity, 28 wrong |
+| The same session id used twice at once, 50 times | never refused; 50 of 50 folders held the checkpoints of both |
+| A session id with `:`, on Windows | no checkpoint was written |
+| `CheckpointManager.CreateInMemory()`, 5,000 runs, 32 at once | faults and wrong outputs: not safe for runs that overlap |
+
+- Inferred: a run keeps apart from another one, but nothing in MAF guards a session id, so the host keeps the set of running ids; tests of overlapping runs use the file store.
 
 **Implication for the design:** one run per block, started by the host, with the block id as the session id.
 
@@ -1052,7 +1087,7 @@ Public URLs, repositories and upstream identifiers only.
 - NICT: https://www2.nict.go.jp/astrec-att/member/mutiyama/align/index.html
 - Aozora Bunko: https://www.aozora.gr.jp/index_pages/list_person_all_extended_utf8.zip, https://www.aozora.gr.jp/guide/kijyunn.html
 - Project Gutenberg: https://gutenberg.org/cache/epub/feeds/pg_catalog.csv, https://www.gutenberg.org/policy/license.html, https://www.gutenberg.org/policy/robot_access.html
-- LibriVox: https://librivox.org/api/feed/audiobooks, https://librivox.org/api/info
+- LibriVox: https://librivox.org/api/feed/audiobooks, https://librivox.org/api/info, https://librivox.org/pages/public-domain/, https://librivox.org/pages/about-librivox/; its audio host: https://archive.org/about/terms
 - Tadoku: https://tadoku.org/japanese/en/free-books-en/note-en
 - Directive 2006/116/EC (EUR-Lex), Article 7(1)
 

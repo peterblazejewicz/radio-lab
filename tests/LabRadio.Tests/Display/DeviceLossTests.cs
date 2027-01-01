@@ -202,6 +202,23 @@ public sealed class DeviceLossTests : IDisposable
         this.AssertOneError(OutputKey);
     }
 
+    /// <summary>A frame of the button that is not drawn within 5 s ends the program as one of an entry does.</summary>
+    [Fact]
+    public async Task Run_FrameOfTheButtonNotDrawn_Exits69WithOneErrorAsync()
+    {
+        // Arrange & Act
+        int exitCode = await this.RunOnScreenAsync(window =>
+        {
+            ((ScreenView)window.Content).ShowButton(muted: true, failedTouch: false);
+            this._time.Advance(s_frameLimit);
+            window.Draw();
+        });
+
+        // Assert
+        Assert.Equal(DeviceExitCode, exitCode);
+        this.AssertOneError(OutputKey);
+    }
+
     /// <summary>
     /// An error of the library, which it does not throw but writes to its own log, ends the program with 69 and one error with its type only.
     /// The entry gets no line, although the library reports its frame as drawn before it writes the error.
@@ -231,7 +248,10 @@ public sealed class DeviceLossTests : IDisposable
         Assert.Contains(nameof(InvalidOperationException), Assert.Single(this._log.Messages), StringComparison.Ordinal);
     }
 
-    /// <summary>A screen that stays as it is draws no frame, and that is no failure: the program ends only when its drawing ends.</summary>
+    /// <summary>
+    /// A screen that stays as it is draws no frame, and that is no failure: the program ends only when its drawing ends. The time is not much
+    /// longer than the limit of a frame, because each second reads the device files, and a virus scanner can hold a new file for a moment.
+    /// </summary>
     [Fact]
     public async Task Run_ScreenDoesNotChange_GoesOnAsync()
     {
@@ -243,16 +263,16 @@ public sealed class DeviceLossTests : IDisposable
         {
             window.Show(Entry(8));
             int before = window.Frames;
-            this._time.Advance(TimeSpan.FromHours(1));
+            this._time.Advance(2 * s_frameLimit);
             window.Show(Entry(8));
-            this._time.Advance(TimeSpan.FromHours(1));
+            this._time.Advance(2 * s_frameLimit);
             frames = window.Frames - before;
         });
 
-        // Assert
+        // Assert: the log first, because its error says why the program has ended.
+        Assert.Equal("Entry 8 of 2026-12-15 drawn at 2026-12-15T07:03:12.0000000+00:00.", Assert.Single(this._log.Messages));
         Assert.Equal(0, exitCode);
         Assert.Equal(0, frames);
-        Assert.Equal("Entry 8 of 2026-12-15 drawn at 2026-12-15T07:03:12.0000000+00:00.", Assert.Single(this._log.Messages));
     }
 
     /// <summary>A failed frame gives 69 with its error also when the drawing ends with 0 at the same moment.</summary>
@@ -347,7 +367,8 @@ public sealed class DeviceLossTests : IDisposable
     /// </summary>
     private async Task<int> RunOnScreenAsync(Action<DisplayWindow> body)
     {
-        using DirectorClientRig rig = new();
+        using DirectorClientRig director = new();
+        using SpeakerClientRig speaker = new();
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         TaskCompletionSource<Task<int>> drawing = new();
         int exitCode = await this.RunAsync((_, _, fail) =>
@@ -356,7 +377,7 @@ public sealed class DeviceLossTests : IDisposable
                 pixelsPerMillimetre: 4,
                 window =>
                 {
-                    DisplayProgram.Connect((ScreenView)window.Content, rig.Client, fail);
+                    DisplayProgram.Connect((ScreenView)window.Content, director.Client, speaker.Client, fail);
                     body(window);
                     return 0;
                 },

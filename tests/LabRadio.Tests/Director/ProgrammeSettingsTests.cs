@@ -41,7 +41,6 @@ public sealed class ProgrammeSettingsTests : IDisposable
     [InlineData(TimeZoneKey)]
     [InlineData(OnAirStartKey)]
     [InlineData(OnAirEndKey)]
-    [InlineData(SlotTimeKey)]
     [InlineData(PreparationLeadKey)]
     [InlineData(NewsBudgetKey)]
     [InlineData(LastGoodBudgetKey)]
@@ -73,7 +72,6 @@ public sealed class ProgrammeSettingsTests : IDisposable
     [InlineData(OnAirStartKey, "06:00:00")]
     [InlineData(OnAirStartKey, "not-a-time")]
     [InlineData(OnAirEndKey, "25:00")]
-    [InlineData(SlotTimeKey, "7am-local")]
     [InlineData(PreparationLeadKey, "00:00:59")]
     [InlineData(PreparationLeadKey, "02:00:01")]
     [InlineData(PreparationLeadKey, "not-a-duration")]
@@ -108,6 +106,34 @@ public sealed class ProgrammeSettingsTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// The start time of the one programme of the earlier builds, still set, stops start-up with exit 78 and one line that names its key, never
+    /// the value: the timetable gives the starts now, and a time that nothing reads would mislead.
+    /// </summary>
+    /// <param name="value">The value of the old setting; also an empty one counts as set.</param>
+    [Theory]
+    [InlineData("07:00")]
+    [InlineData("7am-local")]
+    [InlineData("")]
+    public async Task Start_SlotTimeStillSet_Exits78AndNamesOnlyKeyAsync(string value)
+    {
+        // Arrange
+        Dictionary<string, string?> values = this.Valid();
+        values[SlotTimeKey] = value;
+
+        // Act
+        (int exitCode, IReadOnlyCollection<string> errors) = await DirectorTestHost.RunStartupAsync(values);
+
+        // Assert
+        Assert.Equal(ConfigExitCode, exitCode);
+        string line = Assert.Single(errors);
+        Assert.Contains(SlotTimeKey, line, StringComparison.Ordinal);
+        if (value.Length > 0)
+        {
+            Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>A Windows time-zone id is refused even where the OS resolves it.</summary>
     [Fact]
     public async Task Start_WindowsZoneId_Exits78AndNamesKeyAsync()
@@ -131,11 +157,10 @@ public sealed class ProgrammeSettingsTests : IDisposable
     /// <param name="changes">The changed values, <c>key=value</c> pairs separated by <c>;</c>.</param>
     [Theory]
     [InlineData(OnAirEndKey, OnAirEndKey + "=06:00")]
-    [InlineData(SlotTimeKey, SlotTimeKey + "=05:59")]
-    [InlineData(SlotTimeKey, SlotTimeKey + "=21:59")]
     [InlineData(NewsBudgetKey, NewsBudgetKey + "=00:01:00;" + HealthWaitKey + "=00:01:00")]
     [InlineData(RunningOrderBudgetKey, RunningOrderBudgetKey + "=00:00:30;" + CallBudgetKey + "=00:00:30")]
     [InlineData(SyncPollIntervalKey, SyncWaitKey + "=00:00:05;" + SyncPollIntervalKey + "=00:00:05")]
+    [InlineData(MinimumLengthKey, PreparationLeadKey + "=00:16:00;" + MinimumLengthKey + "=00:08:01")]
     public async Task Start_BrokenCrossCheck_Exits78AndNamesKeyAsync(string namedKey, string changes)
     {
         // Arrange
@@ -230,6 +255,23 @@ public sealed class ProgrammeSettingsTests : IDisposable
 
         // Assert
         Assert.Equal(TimeSpan.FromSeconds((15 * 60) + 11), settings.PreparationLead);
+    }
+
+    /// <summary>A minimum length of exactly half of the preparation lead starts.</summary>
+    [Fact]
+    public async Task Start_MinimumLengthOfHalfThePreparationLead_StartsAsync()
+    {
+        // Arrange
+        using DirectorTestHost host = await DirectorTestHost.StartAsync(
+            s_speech,
+            new FakeAudioPlayer(),
+            adjust: v => Apply(v, PreparationLeadKey + "=00:16:00;" + MinimumLengthKey + "=00:08:00")).ConfigureAwait(true);
+
+        // Act
+        ProgrammeSettings settings = host.Services.GetRequiredService<IOptions<ProgrammeSettings>>().Value;
+
+        // Assert
+        Assert.Equal(TimeSpan.FromMinutes(8), settings.MinimumLength);
     }
 
     /// <summary>Each pairs value out of its range, or a pairs budget not above the speech call budget, stops start-up and names the key.</summary>
@@ -383,9 +425,8 @@ public sealed class ProgrammeSettingsTests : IDisposable
             {
                 v[TimeZoneKey] = "Asia/Tokyo";
                 v[OnAirStartKey] = "06:00";
-                v[SlotTimeKey] = "06:00";
-                v[OnAirEndKey] = "06:10";
-                v[MinimumLengthKey] = "00:10:00";
+                v[OnAirEndKey] = "06:07";
+                v[MinimumLengthKey] = "00:07:00";
                 v[PreparationLeadKey] = "00:15:10.001";
                 v[NewsBudgetKey] = "00:10:00";
                 v[LastGoodBudgetKey] = "00:00:10";
@@ -403,9 +444,8 @@ public sealed class ProgrammeSettingsTests : IDisposable
         // Assert
         Assert.Equal("Asia/Tokyo", settings.TimeZone.Id);
         Assert.Equal(new TimeOnly(6, 0), settings.OnAirStart);
-        Assert.Equal(new TimeOnly(6, 10), settings.OnAirEnd);
-        Assert.Equal(new TimeOnly(6, 0), settings.SlotTime);
-        Assert.Equal(TimeSpan.FromMinutes(10), settings.MinimumLength);
+        Assert.Equal(new TimeOnly(6, 7), settings.OnAirEnd);
+        Assert.Equal(TimeSpan.FromMinutes(7), settings.MinimumLength);
         Assert.Equal(TimeSpan.FromMilliseconds((15 * 60 * 1000) + 10001), settings.PreparationLead);
         Assert.Equal(TimeSpan.FromMinutes(10), settings.NewsBudget);
         Assert.Equal(TimeSpan.FromMinutes(3), settings.RunningOrderBudget);

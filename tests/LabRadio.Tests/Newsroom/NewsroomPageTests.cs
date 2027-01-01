@@ -117,7 +117,7 @@ public sealed class NewsroomPageTests
     }
 
     /// <summary>
-    /// The page has the card of each of the 15 personas in the order of their numbers: name, responsibility, kind, every skill, and every
+    /// The page has the card of each of the 16 personas in the order of their numbers: name, responsibility, kind, every skill, and every
     /// limit with its mark and source. A limit that no code enforces says so, and no other one does.
     /// </summary>
     [Fact]
@@ -132,9 +132,9 @@ public sealed class NewsroomPageTests
 
         // Assert
         IReadOnlyList<XElement> personas = LanPageRig.With(page, "data-persona");
-        Assert.Equal(15, personas.Count);
+        Assert.Equal(16, personas.Count);
         Assert.Equal(
-            ["feed_intake", "item_filter", "news_writing", "bulletin", "story_choice", "continuity", "pronunciation", "recordings", "voice", "playout", "as_run_record", "japanese_headlines", "translation", "translation_check", "podcast_choice"],
+            ["feed_intake", "item_filter", "news_writing", "bulletin", "story_choice", "continuity", "pronunciation", "recordings", "voice", "playout", "as_run_record", "japanese_headlines", "translation", "translation_check", "podcast_choice", "timetable"],
             personas.Select(p => p.Attribute("data-persona")!.Value));
         Assert.All(personas.Zip(cards), pair =>
         {
@@ -256,13 +256,16 @@ public sealed class NewsroomPageTests
         string[] ids = [.. LanPageRig.With(page, "id").Select(e => e.Attribute("id")!.Value)];
         Assert.Equal("en", page.Root!.Attribute("lang")!.Value);
         Assert.Single(page.Descendants("main"));
-        Assert.Equal(["h1", .. Enumerable.Repeat(ofOneCard, 15).SelectMany(h => h), "h2"], headings);
+        Assert.Equal(["h1", .. Enumerable.Repeat(ofOneCard, 16).SelectMany(h => h), "h2"], headings);
         Assert.All(details, d => Assert.Null(d.Attribute("open")));
         Assert.Equal(PersonaCards.Load().Cards.Select(c => "summary Card: " + c.Name), labels);
         Assert.Equal(ids.Distinct(), ids);
     }
 
-    /// <summary>The notes of the page explain both marks, the three kinds and the short name of every source that a card cites.</summary>
+    /// <summary>
+    /// The notes of the page explain both marks, the three kinds and the short name of every source that a card cites, and what the count and the
+    /// block of a persona are.
+    /// </summary>
     [Fact]
     public async Task Page_Notes_ExplainEveryMarkKindAndSourceAsync()
     {
@@ -276,10 +279,16 @@ public sealed class NewsroomPageTests
         // Assert
         XElement notes = LanPageRig.With(page, "id").Single(e => e.Attribute("id")!.Value == "notes");
         Dictionary<string, string> explained = notes.Descendants("dt").ToDictionary(t => t.Value, t => t.ElementsAfterSelf().First().Value);
-        Assert.Superset(new HashSet<string> { "period", "project", "llm", "tool", "mechanical", "S", "YB45" }, explained.Keys.ToHashSet());
+        Assert.Superset(new HashSet<string> { "period", "project", "llm", "tool", "mechanical", "S", "YB45", "HB42" }, explained.Keys.ToHashSet());
         Assert.Superset(cited.ToHashSet(), explained.Keys.ToHashSet());
         Assert.StartsWith("Singleton, London Calling the World (1943)", explained["S"], StringComparison.Ordinal);
         Assert.StartsWith("BBC Year Book 1945", explained["YB45"], StringComparison.Ordinal);
+        Assert.StartsWith("BBC Handbook 1942", explained["HB42"], StringComparison.Ordinal);
+        Assert.Equal("The planned start of the block that the persona works for, or last worked for. Work for no block shows none.", explained["Block"]);
+        Assert.StartsWith(
+            "What the persona has passed on since the last preparation began. The two personas of the broadcast count from the start of the block on air, and the one that lays out the day from the start of the broadcast day.",
+            explained["Count"],
+            StringComparison.Ordinal);
         Assert.EndsWith("The persona that reads the feeds keeps its count until it reads them again.", explained["Count"], StringComparison.Ordinal);
         Assert.Contains(page.Descendants("a"), a => a.Attribute("href")!.Value == "#notes");
     }
@@ -306,7 +315,7 @@ public sealed class NewsroomPageTests
     public async Task ProgrammePage_AnyDay_LinksToTheNewsroomAsync(bool programme)
     {
         // Arrange
-        using DirectorTestHost host = await StationRig.StartAsync(new FakeTimeProvider(PlayoutRig.StartAt - TimeSpan.FromHours(1)));
+        using DirectorTestHost host = await StationRig.StartAsync(new TrackingTimeProvider(PlayoutRig.StartAt - TimeSpan.FromHours(1)));
         if (programme)
         {
             await LanPageRig.WriteAsync(host, LanPageRig.Programme());

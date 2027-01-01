@@ -10,16 +10,18 @@ using Microsoft.Extensions.Logging;
 Func<IConfiguration, Action<IServiceCollection>, TextWriter, CancellationToken, Task<int>>? command = args switch
 {
     [] => ImportApp.RunAsync,
+    [ImportApp.StoriesArgument] => ImportApp.RunStoriesAsync,
     [ReadingsApp.Argument] => ReadingsApp.RunAsync,
     _ => null,
 };
 if (command is null)
 {
-    await Console.Error.WriteLineAsync($"Usage: LabRadio.Pairs.Import [{ReadingsApp.Argument}]").ConfigureAwait(false);
+    await Console.Error.WriteLineAsync($"Usage: LabRadio.Pairs.Import [{ImportApp.StoriesArgument}|{ReadingsApp.Argument}]").ConfigureAwait(false);
     return ImportApp.ConfigurationError;
 }
 
-// Every value comes from the environment; Ctrl+C cancels the run, which ends after the pool write of the last finished clip or sentence.
+// Every value comes from the environment; Ctrl+C cancels the run, which ends after the pool write of the last finished clip or
+// sentence; a cancelled run of the stories leaves their list as it was.
 IConfiguration configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
 using CancellationTokenSource interrupt = new();
 Console.CancelKeyPress += (_, e) =>

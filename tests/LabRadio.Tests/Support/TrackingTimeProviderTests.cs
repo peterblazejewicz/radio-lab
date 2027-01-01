@@ -1,9 +1,14 @@
 ﻿// SPDX-FileCopyrightText: The radio-lab contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using LabRadio.Director.Host.Programme;
+
 namespace LabRadio.Tests.Support;
 
-/// <summary>Tests for the hold on a timer, which the tests of a killed run rely on to stop a step at its start.</summary>
+/// <summary>
+/// Tests for the hold on a timer, which the tests of a killed run rely on to stop a step at its start, and for the steps of the clock from
+/// timer to timer.
+/// </summary>
 public sealed class TrackingTimeProviderTests
 {
     private static readonly DateTimeOffset s_start = new(2026, 12, 15, 6, 45, 0, TimeSpan.Zero);
@@ -66,6 +71,56 @@ public sealed class TrackingTimeProviderTests
 
         // Assert
         await time.WaitForTimersAsync(3, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>The wait for a change of the broadcast keeps the task that wakes it; a plain delay and a limit keep none.</summary>
+    [Fact]
+    public async Task Running_WaitForAChangeDelayAndLimit_OnlyTheWaitKeepsItsWakeAsync()
+    {
+        // Arrange
+        using TrackingTimeProvider time = new(s_start);
+        using BroadcastControl control = TestSettings.CreateBroadcastControl(Path.GetTempPath(), time);
+        time.WakeOf = () => control.Changed;
+        Task changed = control.Changed;
+
+        // Act
+        Task wait = control.WaitAsync(changed, s_start.AddMinutes(1), TestContext.Current.CancellationToken);
+        Task delay = Task.Delay(s_held, time, TestContext.Current.CancellationToken);
+        using CancellationTokenSource limit = new(s_held, time);
+        Task?[] wakes = [.. time.Running.Select(t => t.Wake)];
+        control.Signal();
+        await wait.ConfigureAwait(true);
+
+        // The wait is over before its timer ends.
+        await Eventually.HoldsAsync(() => time.Running.Count == 2);
+
+        // Assert
+        Assert.Equal([changed, null, null], wakes);
+        Assert.True(changed.IsCompleted);
+        Assert.Equal([null, null], time.Running.Select(t => t.Wake));
+        Assert.False(delay.IsCompleted);
+    }
+
+    /// <summary>
+    /// The clock goes to a timer that somebody waits for, and stands still for one that has ended and for one that has fired: a wait that a
+    /// step before has left behind must not move it.
+    /// </summary>
+    [Fact]
+    public async Task AdvanceTimersToAsync_TimerHasEndedOrFired_DoesNotMoveTheClockForItAsync()
+    {
+        // Arrange
+        using TrackingTimeProvider time = new(s_start);
+        using ITimer fired = time.CreateTimer(_ => { }, null, s_other, Timeout.InfiniteTimeSpan);
+        time.Advance(s_other);
+        await CreateTimerAsync(time, s_held);
+        using ITimer wait = time.CreateTimer(_ => { }, null, s_other, Timeout.InfiniteTimeSpan);
+        using ITimer last = time.CreateTimer(_ => { }, null, s_held, Timeout.InfiniteTimeSpan);
+
+        // Act
+        await time.AdvanceTimersToAsync(s_start + s_other + s_held, Task.Delay(Timeout.Infinite, TestContext.Current.CancellationToken));
+
+        // Assert
+        Assert.Equal(s_start + s_other + s_other, time.GetUtcNow());
     }
 
     /// <summary>Creates and drops a timer on a thread of its own, so a hold never blocks the test itself.</summary>

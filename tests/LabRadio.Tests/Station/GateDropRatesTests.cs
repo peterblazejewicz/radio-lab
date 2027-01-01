@@ -131,5 +131,5 @@ public sealed class GateDropRatesTests : IDisposable
     }
 
     private GateDropRates Create() =>
-        new(new GateResultLog(new StateRootPaths(this._stateRoot), NullLogger<GateResultLog>.Instance), new FakeTimeProvider(s_now));
+        new(new GateResultIndex(new StateRootPaths(this._stateRoot), new FakeTimeProvider(s_now), NullLogger<GateResultIndex>.Instance));
 }

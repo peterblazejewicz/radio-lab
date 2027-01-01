@@ -3,8 +3,9 @@
 
 using LabRadio.Contracts;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Continuity;
 using LabRadio.Director.Host.Newsroom;
-using LabRadio.Director.Host.Programme;
+using LabRadio.Director.Host.Playout;
 using LabRadio.Director.Host.Storage;
 using LabRadio.Director.Host.Workflow;
 using LabRadio.Shared.Personas;
@@ -24,7 +25,12 @@ public sealed class PlayoutReportTests
 {
     private const string Waits = "waiting - 0";
     private const string ProgrammeId = "2026-12-15";
+    private const string FirstBlock = "2026-12-15T0700";
+    private const string SecondBlock = "2026-12-15T0900";
     private static readonly DateTimeOffset s_hardOut = PlayoutRig.StartAt + TimeSpan.FromHours(1);
+    private static readonly DateTimeOffset s_dayEnd = PlayoutRig.StartAt + TimeSpan.FromHours(15);
+    private static readonly DateTimeOffset s_second = PlayoutRig.StartAt + TimeSpan.FromHours(2);
+    private static readonly TimeSpan s_probeInterval = TimeSpan.FromSeconds(30);
 
     private static SegmentResult News { get; } = new(
         SegmentKind.News,
@@ -96,16 +102,16 @@ public sealed class PlayoutReportTests
         changes.AssertNoFetchedText();
     }
 
-    /// <summary>A build that ends without a running order, because there is no content or no ident, is done with nothing.</summary>
+    /// <summary>A build without content is done with nothing, and one without an ident counts only its other lines: here the sign-off.</summary>
     /// <param name="hasNews">Whether there is content.</param>
     /// <param name="speechReady">Whether the speech host was ready; a ready one gives no recording of the ident.</param>
-    /// <param name="reason">The reason of the skipped programme.</param>
+    /// <param name="continuity">The way of the persona that builds the running order.</param>
     /// <param name="failed">The personas that fail.</param>
     [Theory]
-    [InlineData(false, true, AsRunReason.ContentOmitted)]
-    [InlineData(true, false, AsRunReason.IdentUnavailable)]
-    [InlineData(true, true, AsRunReason.IdentUnavailable, PersonaId.Voice)]
-    public async Task Continuity_NoContentOrNoIdent_IsDoneWithNothingAsync(bool hasNews, bool speechReady, AsRunReason reason, params PersonaId[] failed)
+    [InlineData(false, true, "waiting - 0, working 06:45 0, done 06:45 0")]
+    [InlineData(true, false, "waiting - 0, working 06:45 0, done 06:45 0")]
+    [InlineData(true, true, "waiting - 0, working 06:45 0, working 06:45 1, done 06:45 1", PersonaId.Voice)]
+    public async Task Continuity_NoContentOrNoIdent_CountsTheOtherLinesAsync(bool hasNews, bool speechReady, string continuity, params PersonaId[] failed)
     {
         // Arrange
         using ProgrammeRig rig = await ProgrammeRig.StartAsync();
@@ -116,8 +122,8 @@ public sealed class PlayoutReportTests
 
         // Assert
         NewsroomChanges changes = rig.Host.Newsroom;
-        Assert.Equal(ProgrammeOutcome.Skipped(ProgrammeId, reason), outcome);
-        Assert.Equal("waiting - 0, working 06:45 0, done 06:45 0", changes.Way(PersonaId.Continuity));
+        Assert.Equal(hasNews ? ProgrammeOutcome.Written(ProgrammeId) : ProgrammeOutcome.Skipped(ProgrammeId, AsRunReason.ContentOmitted), outcome);
+        Assert.Equal(continuity, changes.Way(PersonaId.Continuity));
         Assert.Equal(failed, changes.Failed);
         changes.AssertNoFetchedText();
     }
@@ -256,7 +262,7 @@ public sealed class PlayoutReportTests
         rig.Time.Advance(TimeSpan.FromMinutes(1));
 
         // Act
-        bool written = await rig.Log.RecordProgrammeSkipAsync(ProgrammeId, order.StartAt, AsRunReason.HardOut, TestContext.Current.CancellationToken);
+        bool written = await rig.Log.RecordProgrammeSkipAsync(PlayoutRig.ProgrammeId, order.StartAt, AsRunReason.HardOut, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(written);
@@ -315,39 +321,33 @@ public sealed class PlayoutReportTests
         {
             "started" => rig.Log.RecordStartedAsync(order, order.Entries[0], TestContext.Current.CancellationToken),
             "ended" => rig.Log.RecordEntryAsync(order, order.Entries[0], AsRunOutcome.Played, null, TestContext.Current.CancellationToken),
-            _ => rig.Log.RecordProgrammeSkipAsync(ProgrammeId, order.StartAt, AsRunReason.HardOut, TestContext.Current.CancellationToken),
+            _ => rig.Log.RecordProgrammeSkipAsync(PlayoutRig.ProgrammeId, order.StartAt, AsRunReason.HardOut, TestContext.Current.CancellationToken),
         };
     }
 
     /// <summary>
-    /// A programme is one piece from its start time, not from the moment at which playout begins to wait for it, and it has ended when the
-    /// programme gate is free. Each entry played counts, in a run that is started by hand and with mute on too.
+    /// A programme is one piece from its start time, not from the moment at which playout begins to wait for it, and it has ended after its last
+    /// entry. Each entry played counts, in a run that is started by hand too. The block has one minute, so the sign-off follows at once.
     /// </summary>
     /// <param name="programmeId">The programme id.</param>
-    /// <param name="muted">Whether mute is on.</param>
     [Theory]
-    [InlineData("2026-12-15", false)]
-    [InlineData("2026-12-15.1", false)]
-    [InlineData("2026-12-15", true)]
-    public async Task Playout_EveryEntryPlays_CountsEachFromTheStartTimeAsync(string programmeId, bool muted)
+    [InlineData("2026-12-15T0700")]
+    [InlineData("2026-12-15.1")]
+    public async Task Playout_EveryEntryPlays_CountsEachFromTheStartTimeAsync(string programmeId)
     {
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(ProgrammeRig.Now);
-        await rig.WriteAsync(Marked(PlayoutRig.Order(s_hardOut)) with { ProgrammeId = programmeId });
-        if (muted)
+        await rig.WriteAsync(Marked(PlayoutRig.Order(PlayoutRig.StartAt.AddMinutes(1))) with { ProgrammeId = programmeId });
+        if (programmeId == "2026-12-15.1")
         {
-            rig.Gate.Hold(programmeId, ProgrammePhase.WaitingToAir);
-            await rig.Mute.MuteAsync(TestContext.Current.CancellationToken);
+            await PlayoutRig.StartRunAsync(rig.Control, PlayoutRig.Run(programmeId));
         }
 
         // Act
-        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
-        await rig.Time.AdvanceTimersUntilAsync(rig.Gate.TakeAsync(TestContext.Current.CancellationToken));
+        await rig.AirAsync(programmeId);
         string playout = rig.Newsroom.Way(PersonaId.Playout);
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(muted, rig.Scripted.SinkCalls.Any(call => call.Muted));
         Assert.Equal(
             "waiting - 0, working 07:00 0, working 07:00 1, working 07:00 2, working 07:00 3, working 07:00 4, working 07:00 5, working 07:00 6, working 07:00 7, done 07:00 7",
             playout);
@@ -365,12 +365,12 @@ public sealed class PlayoutReportTests
     /// <param name="played">The number of entries that play.</param>
     /// <param name="records">The number of records.</param>
     [Theory]
-    [InlineData(false, ".x", 0, 8)]
-    [InlineData(false, "....x", 3, 11)]
-    [InlineData(false, ".....x", 6, 14)]
+    [InlineData(false, ".x", 7, 18)]
+    [InlineData(false, "....x", 4, 13)]
+    [InlineData(false, ".....x", 6, 15)]
     [InlineData(false, ".......x", 6, 14)]
-    [InlineData(true, "..x", 6, 14)]
-    [InlineData(true, "...x", 2, 10)]
+    [InlineData(true, "..x", 6, 15)]
+    [InlineData(true, "...x", 3, 12)]
     public async Task Playout_EntryDoesNotPlay_OnlyPlayoutFailsAsync(bool pairs, string plays, int played, int records)
     {
         // Arrange
@@ -398,10 +398,10 @@ public sealed class PlayoutReportTests
     /// <param name="played">The number of entries that play.</param>
     /// <param name="records">The number of records.</param>
     [Theory]
-    [InlineData(false, 45, "", 6, 13)]
-    [InlineData(true, 600, "", 5, 12)]
+    [InlineData(false, 53, "", 6, 13)]
+    [InlineData(true, 600, "", 5, 13)]
     [InlineData(false, 10, "", 0, 1)]
-    [InlineData(false, 75, "x", 6, 13)]
+    [InlineData(false, 83, "x", 6, 13)]
     public async Task Playout_EntriesWouldEndAfterTheHardOut_NoPersonaFailsAsync(bool podcast, int hardOut, string plays, int played, int records)
     {
         // Arrange
@@ -432,7 +432,7 @@ public sealed class PlayoutReportTests
     [Theory]
     [InlineData("xxxxxxxx", "failed 07:00 0", 1, PersonaId.Playout)]
     [InlineData(".....xxxxxxxx", "failed 07:00 4", 12, PersonaId.Playout)]
-    [InlineData("xx", "done 07:00 7", 14)]
+    [InlineData("xx", "done 07:00 7", 15)]
     public async Task Playout_SinkDoesNotAnswer_FailsOnlyWhenEntriesAreLostAsync(string plays, string playout, int records, params PersonaId[] failed)
     {
         // Arrange
@@ -451,19 +451,16 @@ public sealed class PlayoutReportTests
     }
 
     /// <summary>
-    /// Nothing plays without the ident. When an earlier session left it out because of the hard out, that is the cause for the later entries
-    /// too, so it is no failure; when it did not play for another reason, or was cut, they are entries that did not play.
+    /// The ident did not play in an earlier session, whatever the cause: it plays now, and everything after it, so nothing fails.
     /// </summary>
     /// <param name="outcome">The outcome of the ident in the earlier session.</param>
     /// <param name="reason">The reason of it.</param>
-    /// <param name="playout">The way of playout.</param>
-    /// <param name="failed">The personas that fail.</param>
     [Theory]
-    [InlineData(AsRunOutcome.Skipped, AsRunReason.HardOut, "waiting - 0, working 07:05 0, done 07:05 0")]
-    [InlineData(AsRunOutcome.Failed, AsRunReason.PlayerFailed, "waiting - 0, working 07:05 0, failed 07:05 0", PersonaId.Playout)]
-    [InlineData(AsRunOutcome.Skipped, AsRunReason.SinkUnavailable, "waiting - 0, working 07:05 0, failed 07:05 0", PersonaId.Playout)]
-    [InlineData(AsRunOutcome.Interrupted, null, "waiting - 0, working 07:05 0, failed 07:05 0", PersonaId.Playout)]
-    public async Task Playout_IdentDidNotPlay_FollowsTheReasonOfTheIdentAsync(AsRunOutcome outcome, AsRunReason? reason, string playout, params PersonaId[] failed)
+    [InlineData(AsRunOutcome.Skipped, AsRunReason.HardOut)]
+    [InlineData(AsRunOutcome.Failed, AsRunReason.PlayerFailed)]
+    [InlineData(AsRunOutcome.Skipped, AsRunReason.SinkUnavailable)]
+    [InlineData(AsRunOutcome.Interrupted, null)]
+    public async Task Playout_IdentDidNotPlayBefore_AirsItAndTheRestAsync(AsRunOutcome outcome, AsRunReason? reason)
     {
         // Arrange
         using PlayoutRig earlier = PlayoutRig.Create(PlayoutRig.StartAt);
@@ -476,24 +473,24 @@ public sealed class PlayoutReportTests
         await rig.AirAsync();
 
         // Assert
-        Assert.Equal(Enumerable.Repeat<AsRunReason?>(AsRunReason.IdentUnavailable, 6), rig.Records().Skip(1).Select(r => r.Reason));
-        Assert.Equal(playout, rig.Newsroom.Way(PersonaId.Playout));
-        Assert.Equal("done 07:05 6", rig.Newsroom.Of(PersonaId.AsRunRecord)[^1]);
-        Assert.Equal(failed, rig.Newsroom.Failed);
+        Assert.Equal(Enumerable.Repeat<AsRunOutcome?>(AsRunOutcome.Played, 7), rig.Records().Skip(1).Select(r => r.Outcome));
+        Assert.Equal("done 07:05 7", rig.Newsroom.Of(PersonaId.Playout)[^1]);
+        Assert.Equal("done 07:59 16", rig.Newsroom.Of(PersonaId.AsRunRecord)[^1]);
+        Assert.Empty(rig.Newsroom.Failed);
         rig.Newsroom.AssertOthersWaited(PersonaId.Playout, PersonaId.AsRunRecord);
     }
 
     /// <summary>
-    /// A running order that cannot be read is a failure of playout at once. One whose programme has a record of an earlier session is not aired
-    /// and gets no record, so it is no work.
+    /// A running order that cannot be read is a failure of playout at once; then the block goes on air for its fill, of which there is none here.
+    /// One whose programme has a record of an earlier session gets no record, so it is no failure.
     /// </summary>
     /// <param name="hasRecord">Whether the programme has a record.</param>
     /// <param name="playout">The way of playout.</param>
     /// <param name="record">The way of the persona that records.</param>
     /// <param name="failed">The personas that fail.</param>
     [Theory]
-    [InlineData(false, "waiting - 0, failed 07:05 0", "waiting - 0, working 07:05 0, working 07:05 1, done 07:05 1", PersonaId.Playout)]
-    [InlineData(true, Waits, Waits)]
+    [InlineData(false, "waiting - 0, failed 07:05 0, working 07:05 0, failed 07:05 0", "waiting - 0, working 07:05 0, working 07:05 1, done 07:05 1", PersonaId.Playout)]
+    [InlineData(true, "waiting - 0, working 07:05 0, done 07:05 0", "waiting - 0, working 07:05 0, waiting - 0")]
     public async Task Playout_RunningOrderIsUnreadable_FailsAtOnceAsync(bool hasRecord, string playout, string record, params PersonaId[] failed)
     {
         // Arrange
@@ -507,18 +504,19 @@ public sealed class PlayoutReportTests
         using PlayoutRig rig = earlier.Restart(PlayoutRig.StartAt + TimeSpan.FromMinutes(5));
 
         // Act
-        await ScanAsync(rig);
+        await rig.RunUntilIdleAsync(s_dayEnd);
 
         // Assert
         Assert.Equal(playout, rig.Newsroom.Way(PersonaId.Playout));
         Assert.Equal(record, rig.Newsroom.Way(PersonaId.AsRunRecord));
         Assert.Equal(failed, rig.Newsroom.Failed);
+        rig.Newsroom.AssertBlock(PlayoutRig.ProgrammeId);
         rig.Newsroom.AssertOthersWaited(PersonaId.Playout, PersonaId.AsRunRecord);
     }
 
     /// <summary>
-    /// A <c>started</c> record that cannot be written ends the programme before the entry plays: both the record and playout have failed, playout
-    /// once and with the time at which the programme began, a minute of probes before.
+    /// A <c>started</c> record that cannot be written keeps the entry off the air: both the record and playout have failed, playout with the
+    /// time at which the programme began, a minute of probes before. The second try, which comes at once, fails in the same way.
     /// </summary>
     [Fact]
     public async Task Playout_StartedRecordCannotBeWritten_PlayoutAndRecordFailAsync()
@@ -530,11 +528,15 @@ public sealed class PlayoutReportTests
         Script(rig, "xx");
 
         // Act
-        await ScanAsync(rig);
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Time.AdvanceTimerAsync(s_probeInterval);
+        await rig.Time.AdvanceTimerAsync(s_probeInterval);
+        await rig.Time.WaitForTimerAsync(s_probeInterval, TestContext.Current.CancellationToken);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal("waiting - 0, working 07:00 0, failed 07:00 0", rig.Newsroom.Way(PersonaId.Playout));
-        Assert.Equal("waiting - 0, working 07:01 0, failed 07:01 0", rig.Newsroom.Way(PersonaId.AsRunRecord));
+        Assert.Equal("waiting - 0, working 07:00 0, failed 07:00 0, working 07:01 0, failed 07:01 0", rig.Newsroom.Way(PersonaId.Playout));
+        Assert.Equal("waiting - 0, working 07:01 0, failed 07:01 0, working 07:01 0, failed 07:01 0", rig.Newsroom.Way(PersonaId.AsRunRecord));
         Assert.Equal([PersonaId.Playout, PersonaId.AsRunRecord], rig.Newsroom.Failed);
         rig.Newsroom.AssertOthersWaited(PersonaId.Playout, PersonaId.AsRunRecord);
     }
@@ -546,13 +548,16 @@ public sealed class PlayoutReportTests
         // Arrange
         using PlayoutRig rig = PlayoutRig.Create(PlayoutRig.StartAt + TimeSpan.FromMinutes(5));
         await rig.WriteAsync(Marked(PlayoutRig.Order(s_hardOut)));
-        using FileStream locked = new(rig.Paths.RunningOrder(ProgrammeId), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream locked = new(rig.Paths.RunningOrder(PlayoutRig.ProgrammeId), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
         // Act
-        await ScanAsync(rig);
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Time.WaitForTimerAsync(s_probeInterval, TestContext.Current.CancellationToken);
+        await rig.Service.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal("waiting - 0, failed 07:05 0", rig.Newsroom.Way(PersonaId.Playout));
+        Assert.Equal(["", PlayoutRig.ProgrammeId], rig.Newsroom.BlocksOf(PersonaId.Playout));
         Assert.Equal(Waits, rig.Newsroom.Way(PersonaId.AsRunRecord));
         Assert.Equal([PersonaId.Playout], rig.Newsroom.Failed);
         rig.Newsroom.AssertOthersWaited(PersonaId.Playout, PersonaId.AsRunRecord);
@@ -565,7 +570,7 @@ public sealed class PlayoutReportTests
     /// <param name="records">The number of records that the restart writes.</param>
     [Theory]
     [InlineData(false, 1)]
-    [InlineData(true, 6)]
+    [InlineData(true, 7)]
     public async Task Playout_TimeHadPassedAtARestart_WaitsWhileTheRecordsCountAsync(bool cut, int records)
     {
         // Arrange
@@ -578,10 +583,10 @@ public sealed class PlayoutReportTests
             await earlier.Log.RecordStartedAsync(order, order.Entries[1], TestContext.Current.CancellationToken);
         }
 
-        using PlayoutRig rig = earlier.Restart(s_hardOut + TimeSpan.FromMinutes(1));
+        using PlayoutRig rig = earlier.Restart(s_hardOut + TimeSpan.FromMinutes(1), values => PlayoutRig.SetBlocks(values, onAirEnd: "08:00", "07:00"));
 
         // Act
-        await ScanAsync(rig);
+        await rig.RunUntilIdleAsync(PlayoutRig.StartAt + TimeSpan.FromDays(1));
 
         // Assert
         Assert.Equal(Waits, rig.Newsroom.Way(PersonaId.Playout));
@@ -606,13 +611,211 @@ public sealed class PlayoutReportTests
         using PlayoutRig rig = earlier.Restart(PlayoutRig.StartAt + TimeSpan.FromMinutes(1));
 
         // Act
-        await ScanAsync(rig);
+        await rig.RunUntilIdleAsync(s_dayEnd);
 
         // Assert
         Assert.Equal("waiting - 0, working 07:01 0, working 07:01 1, working 07:01 2, done 07:01 2", rig.Newsroom.Way(PersonaId.Playout));
+        Assert.Equal((WorkState.Done, 7), Last(rig, PersonaId.AsRunRecord));
+        Assert.Empty(rig.Newsroom.Failed);
+        rig.Newsroom.AssertOthersWaited(PersonaId.Playout, PersonaId.AsRunRecord);
+    }
+
+    /// <summary>
+    /// The start of a block on air makes playout and the as-run record count anew, for that block; the wait before it changes nothing. The
+    /// second block begins a minute early, because nothing is left to play in the first one.
+    /// </summary>
+    [Fact]
+    public async Task Playout_NextBlockStarts_CountsAnewForItAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = TwoBlocks(PlayoutRig.StartAt.AddMinutes(-1));
+        await rig.WriteAsync(IdentAndItem(FirstBlock, PlayoutRig.StartAt, s_second));
+        await rig.WriteAsync(IdentAndItem(SecondBlock, s_second, s_dayEnd));
+
+        // Act
+        await rig.RunUntilIdleAsync(s_dayEnd);
+
+        // Assert
+        Assert.Equal(
+            "waiting - 0, working 07:00 0, working 07:00 1, working 07:00 2, done 07:00 2, waiting - 0, working 08:59 0, working 08:59 1, working 08:59 2, done 08:59 2",
+            rig.Newsroom.Way(PersonaId.Playout));
+        Assert.Equal(["", FirstBlock, "", SecondBlock], rig.Newsroom.BlocksOf(PersonaId.Playout));
+
+        // The silence at the end of the first block is recorded for that block once the second one sounds.
+        Assert.Equal(["", FirstBlock, "", SecondBlock, FirstBlock, SecondBlock], rig.Newsroom.BlocksOf(PersonaId.AsRunRecord));
         Assert.Equal((WorkState.Done, 5), Last(rig, PersonaId.AsRunRecord));
         Assert.Empty(rig.Newsroom.Failed);
         rig.Newsroom.AssertOthersWaited(PersonaId.Playout, PersonaId.AsRunRecord);
+    }
+
+    /// <summary>While the first block of the next day waits for its start, playout and the as-run record show what they did for the last one of this day.</summary>
+    [Fact]
+    public async Task Playout_NextDayWaitsForItsStart_KeepsTheCountUntilThenAsync()
+    {
+        // Arrange
+        const string NextDay = "2026-12-16T0700";
+        using PlayoutRig rig = TwoBlocks(s_second);
+        await rig.WriteAsync(IdentAndItem(SecondBlock, s_second, s_dayEnd));
+        await rig.WriteAsync(IdentAndItem(NextDay, PlayoutRig.StartAt.AddDays(1), s_second.AddDays(1)));
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.AdvanceUntilIdleAsync(PlayoutRig.StartAt.AddDays(1));
+        PersonaState[] before = [.. rig.Newsroom.Kept[^1].Where(s => s.Id is PersonaId.Playout or PersonaId.AsRunRecord)];
+        rig.Time.Advance(PlayoutRig.StartAt.AddDays(1) - rig.Time.GetUtcNow());
+        await rig.AdvanceUntilIdleAsync(s_second.AddDays(1).AddMinutes(-1));
+
+        // Assert
+        Assert.Equal([(WorkState.Done, 2, SecondBlock), (WorkState.Done, 4, SecondBlock)], before.Select(s => (s.State, s.Count, s.Block)));
+        Assert.EndsWith(", done 09:00 2, waiting - 0, working 07:00 0, working 07:00 1, working 07:00 2", rig.Newsroom.Way(PersonaId.Playout), StringComparison.Ordinal);
+        Assert.Equal(["", SecondBlock, "", NextDay], rig.Newsroom.BlocksOf(PersonaId.Playout));
+
+        // The silence at the end of the day is recorded for its last block once the next day sounds.
+        Assert.Equal(["", SecondBlock, "", NextDay, SecondBlock, NextDay], rig.Newsroom.BlocksOf(PersonaId.AsRunRecord));
+        Assert.Equal((WorkState.Done, 5), Last(rig, PersonaId.AsRunRecord));
+        Assert.Empty(rig.Newsroom.Failed);
+    }
+
+    /// <summary>A block that goes on after a pause is the same block: playout and the as-run record count on.</summary>
+    [Fact]
+    public async Task Playout_BlockGoesOnAfterAPause_CountsOnAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = TwoBlocks(PlayoutRig.StartAt);
+        await rig.WriteAsync(IdentAndItem(FirstBlock, PlayoutRig.StartAt, s_second));
+        rig.Scripted.Script(ScriptedResult.Played, ScriptedResult.Held);
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.Scripted.WaitForHeldAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        await rig.Control.PauseAsync(TestContext.Current.CancellationToken);
+        rig.Scripted.ReleaseHeld();
+        await rig.AdvanceUntilIdleAsync(s_second);
+        rig.Time.Advance(TimeSpan.FromMinutes(5));
+        await rig.Control.ResumeAsync(TestContext.Current.CancellationToken);
+        await rig.AdvanceUntilIdleAsync(s_second.AddMinutes(-1));
+
+        // Assert
+        Assert.Equal(
+            "waiting - 0, working 07:00 0, working 07:00 1, done 07:00 1, working 07:05 1, working 07:05 2",
+            rig.Newsroom.Way(PersonaId.Playout));
+
+        // Two records for each of the two entries, and one for the silence of the pause.
+        Assert.Equal(["", FirstBlock], rig.Newsroom.BlocksOf(PersonaId.AsRunRecord));
+        Assert.Equal((WorkState.Done, 5), Last(rig, PersonaId.AsRunRecord));
+        Assert.Empty(rig.Newsroom.Failed);
+    }
+
+    /// <summary>
+    /// A piece of fill on air is the work of two personas for the block on air: one chooses it and counts one piece, also with a link in it; the
+    /// other one supplies its recordings and counts the pairs or the episode. The look into the file of an episode is a piece of its own.
+    /// </summary>
+    /// <param name="pairs">How many pairs are stored, with their English sentences; none for one episode.</param>
+    /// <param name="recordings">The way of the persona that supplies.</param>
+    [Theory]
+    [InlineData(2, "waiting - 0, working 07:00 0, working 07:00 2, done 07:00 2")]
+    [InlineData(0, "waiting - 0, working 07:00 0, done 07:00 0, working 07:00 0, working 07:00 1, done 07:00 1")]
+    public async Task Fill_PieceForTheBlockOnAir_CountsForContinuityAndRecordingsAsync(int pairs, string recordings)
+    {
+        // Arrange
+        using PlayoutRig rig = TwoBlocks(PlayoutRig.StartAt);
+        await PairPoolSeed.WriteAsync(rig.StateRoot, [.. Enumerable.Range(1, pairs).Select(i => (9000000L + i, i))]);
+        await SeedEpisodesAsync(rig, pairs > 0 ? 0 : 1);
+
+        // Act
+        RunningOrder? fill = await FillAsync(rig);
+
+        // Assert
+        Assert.NotNull(fill);
+        Assert.Equal("waiting - 0, working 07:00 0, working 07:00 1, done 07:00 1", rig.Newsroom.Way(PersonaId.Continuity));
+        Assert.Equal(recordings, rig.Newsroom.Way(PersonaId.Recordings));
+        Assert.Equal(["", FirstBlock], rig.Newsroom.BlocksOf(PersonaId.Continuity));
+        Assert.Equal(["", FirstBlock], rig.Newsroom.BlocksOf(PersonaId.Recordings));
+        rig.Newsroom.AssertOthersWaited(PersonaId.Continuity, PersonaId.Recordings);
+    }
+
+    /// <summary>A gap that nothing fills is the work of no persona, so a state does not change with each look.</summary>
+    [Fact]
+    public async Task Fill_NothingFits_NoPersonaWorksAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = TwoBlocks(PlayoutRig.StartAt);
+
+        // Act
+        RunningOrder? fill = await FillAsync(rig);
+
+        // Assert
+        Assert.Null(fill);
+        rig.Newsroom.AssertOthersWaited();
+    }
+
+    /// <summary>A damaged file of an episode is a failure of the recordings, also when the next episode fills the gap.</summary>
+    [Fact]
+    public async Task Fill_EpisodeFileIsDamaged_OnlyRecordingsFailAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = TwoBlocks(PlayoutRig.StartAt);
+        EpisodeRecord[] episodes = await SeedEpisodesAsync(rig, 2);
+        await File.WriteAllBytesAsync(rig.Paths.EpisodeFile(episodes[0].Sha256!), [1, 2, 3], TestContext.Current.CancellationToken);
+
+        // Act
+        RunningOrder? fill = await FillAsync(rig);
+
+        // Assert
+        Assert.Equal([EpisodeStoreSeed.EpisodeId(2)], fill!.Entries[^1].RefIds);
+        Assert.Equal(
+            "waiting - 0, working 07:00 0, failed 07:00 0, working 07:00 0, failed 07:00 0, working 07:00 0, working 07:00 1, failed 07:00 1",
+            rig.Newsroom.Way(PersonaId.Recordings));
+        Assert.Equal("done 07:00 1", rig.Newsroom.Of(PersonaId.Continuity)[^1]);
+        Assert.Equal([PersonaId.Recordings], rig.Newsroom.Failed);
+    }
+
+    /// <summary>
+    /// A piece that cannot be added to the fill order is a failure of the persona that builds the programme, for the block on air; the
+    /// recordings were there, and playout has nothing to play. The next block gets the piece.
+    /// </summary>
+    [Fact]
+    public async Task Fill_FillOrderCannotBeWritten_OnlyContinuityFailsAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = TwoBlocks(s_second.AddMinutes(-1.5));
+        await PairPoolSeed.WriteAsync(rig.StateRoot, [(9000001, 5)]);
+        await rig.WriteAsync(IdentAndItem(FirstBlock, PlayoutRig.StartAt, s_second));
+        Directory.CreateDirectory(rig.Paths.FillOrder(FirstBlock));
+
+        // Act
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.AdvanceUntilIdleAsync(s_dayEnd);
+
+        // Assert
+        Assert.StartsWith("waiting - 0, working 08:58 0, failed 08:58 0", rig.Newsroom.Way(PersonaId.Continuity), StringComparison.Ordinal);
+        Assert.Equal(["", FirstBlock, SecondBlock], rig.Newsroom.BlocksOf(PersonaId.Continuity));
+        Assert.Equal(["", SecondBlock], rig.Newsroom.BlocksOf(PersonaId.Recordings));
+        Assert.Equal([PersonaId.Continuity], rig.Newsroom.Failed);
+        rig.Newsroom.AssertOthersWaited(PersonaId.Continuity, PersonaId.Recordings, PersonaId.Playout, PersonaId.AsRunRecord);
+    }
+
+    /// <summary>
+    /// Fill that cannot even be chosen, here because nobody else can open the fill order of another block, is the same failure at once, and the
+    /// block stays on air.
+    /// </summary>
+    [Fact]
+    public async Task Fill_ChoiceFails_ContinuityFailsAtOnceAsync()
+    {
+        // Arrange
+        using PlayoutRig rig = TwoBlocks(s_second.AddMinutes(-1.5));
+        await rig.WriteAsync(IdentAndItem(FirstBlock, PlayoutRig.StartAt, s_second));
+        using FileStream locked = new(rig.Paths.FillOrder("2026-12-16T0700"), FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+
+        // Act
+        await rig.Service.StartAsync(TestContext.Current.CancellationToken);
+        await rig.AdvanceUntilIdleAsync(s_second.AddMinutes(-1));
+
+        // Assert
+        Assert.Equal("waiting - 0, failed 08:58 0", rig.Newsroom.Way(PersonaId.Continuity));
+        Assert.Equal(["", FirstBlock], rig.Newsroom.BlocksOf(PersonaId.Continuity));
+        Assert.Equal([PersonaId.Continuity], rig.Newsroom.Failed);
+        Assert.StartsWith("working 08:58", rig.Newsroom.Of(PersonaId.Playout)[^1], StringComparison.Ordinal);
     }
 
     /// <summary>A stop of the host during an entry cuts the piece, so it has failed; a stop before the start time finds no piece.</summary>
@@ -656,14 +859,17 @@ public sealed class PlayoutReportTests
     {
         // Arrange: a probe interval that no other timer of the director has.
         TimeSpan probeInterval = TimeSpan.FromSeconds(33);
-        using NewsroomRig rig = await NewsroomRig.StartAsync(builder => builder.Configuration[PlayoutSettings.ProbeIntervalKey] = probeInterval.ToString());
+        using NewsroomRig rig = await NewsroomRig.StartAsync(builder =>
+        {
+            builder.Configuration[PlayoutSettings.ProbeIntervalKey] = probeInterval.ToString();
+            builder.Configuration[ProgrammeSettings.OnAirEndKey] = "22:00";
+        });
         TrackingTimeProvider time = rig.Programme.Time;
         TimeSpan lead = PlayoutRig.StartAt - ProgrammeRig.Now;
         await rig.PrepareAsync();
 
-        // The time limit of the preparation is as long as the wait for the start, so the second such timer is that of playout.
-        await time.WaitForTimerAsync(lead, TestContext.Current.CancellationToken);
-        await time.WaitForTimerAsync(lead, TestContext.Current.CancellationToken);
+        BlockPlayer player = rig.Programme.Services.GetRequiredService<BlockPlayer>();
+        await Eventually.HoldsAsync(() => player.Current is { HasStarted: false });
 
         // Act
         if (noSink)
@@ -680,8 +886,7 @@ public sealed class PlayoutReportTests
             time.Advance(lead);
         }
 
-        ProgrammeGate gate = rig.Programme.Services.GetRequiredService<ProgrammeGate>();
-        await Eventually.HoldsAsync(() => gate.Current is null);
+        await Eventually.HoldsAsync(() => player.Current is null);
 
         // Assert
         Assert.Equal(playout, rig.Changes.Way(PersonaId.Playout));
@@ -689,6 +894,31 @@ public sealed class PlayoutReportTests
         Assert.Equal("done 06:45 4", rig.Changes.Of(PersonaId.Continuity)[^1]);
         Assert.Equal(failed, rig.Changes.Failed);
         rig.Changes.AssertNoFetchedText();
+    }
+
+    /// <summary>A rig with two blocks, 07:00 to 09:00 and 09:00 to 22:00, whose show is a lasting one.</summary>
+    private static PlayoutRig TwoBlocks(DateTimeOffset now) => PlayoutRig.Create(now, values => PlayoutRig.SetBlocks(values, "22:00", "07:00", "09:00"));
+
+    private static RunningOrder IdentAndItem(string id, DateTimeOffset start, DateTimeOffset end) =>
+        Marked(new RunningOrder(id, start, end, [PlayoutRig.Entry(0, 0, EntryKind.Ident, 3, 0.5), PlayoutRig.Entry(1, 1, EntryKind.NewsItem, 10, 0.5)]));
+
+    /// <summary>One piece of fill for the first block, whose ident has played, in an hour.</summary>
+    private static Task<RunningOrder?> FillAsync(PlayoutRig rig) => rig.Filler.FillAsync(
+        new FillGap(rig.Timetable.BlocksOf(new DateOnly(2026, 12, 15))[0], TimeSpan.FromHours(1), LeadInDue: false, IsLate: false, HasIdentPlayed: true),
+        ident: null,
+        TestContext.Current.CancellationToken);
+
+    /// <summary>Stores episodes of the lasting show of about a minute, numbered from 1; each aired on an earlier day, the first one longest ago.</summary>
+    private static async Task<EpisodeRecord[]> SeedEpisodesAsync(PlayoutRig rig, int count)
+    {
+        EpisodeRecord[] episodes = [.. Enumerable.Range(1, count).Select(n => EpisodeStoreSeed.Episode(rig.StateRoot, n, new Uri("https://media.example/" + Marker), PlayoutRig.StartAt.AddDays(-5), storedFrames: 2500, tag: "episode " + n))];
+        await EpisodeStoreSeed.WriteAsync(rig.StateRoot, episodes).ConfigureAwait(false);
+        for (int n = 1; n <= count; n++)
+        {
+            await EpisodeStoreSeed.AsRunShowAsync(rig.StateRoot, "2026-12-13T0700", PlayoutRig.StartAt.AddDays(-2).AddMinutes(n), EpisodeStoreSeed.FeedId, EpisodeStoreSeed.EpisodeId(n), index: n).ConfigureAwait(false);
+        }
+
+        return episodes;
     }
 
     private static (WorkState State, int Count) Last(PlayoutRig rig, PersonaId persona)
@@ -704,12 +934,4 @@ public sealed class PlayoutReportTests
     /// <summary>Queues the results of the player: <c>x</c> fails, every other sign plays.</summary>
     private static void Script(PlayoutRig rig, string plays) =>
         rig.Scripted.Script([.. plays.Select(play => play == 'x' ? ScriptedResult.Failed : ScriptedResult.Played)]);
-
-    /// <summary>Starts playout, waits until it has ended the programmes that it finds, and stops it.</summary>
-    private static async Task ScanAsync(PlayoutRig rig)
-    {
-        await rig.Service.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-        await rig.Time.AdvanceTimersUntilAsync(rig.Gate.TakeAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false);
-        await rig.Service.StopAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-    }
 }

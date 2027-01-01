@@ -14,13 +14,15 @@ const retryDelay = 5_000;
 /**
  * Follows the states until the page is left, and connects again by itself after each loss.
  * @param {(personas: object[]) => void} onStates Gets the states of all personas, first the present ones and then each change.
- * @param {() => void} onLost Is told of each loss and of each try that fails; the states that the page has are old from then on.
+ * @param {(allPlacesTaken: boolean) => void} onLost Is told of each loss and of each try that fails, and whether it failed because all
+ * places of the stream are taken; the states that the page has are old from then on.
  */
 export function watchNewsroom(onStates, onLost) {
     connect();
 
     async function connect() {
         const request = new AbortController();
+        let allPlacesTaken = false;
         let silence;
         const restartSilence = () => {
             clearTimeout(silence);
@@ -41,6 +43,7 @@ export function watchNewsroom(onStates, onLost) {
                 return;
             }
 
+            allPlacesTaken = response.status === 429;
             if (response.ok) {
                 for await (const event of eventsOf(response.body)) {
                     restartSilence();
@@ -60,7 +63,7 @@ export function watchNewsroom(onStates, onLost) {
             request.abort();
         }
 
-        onLost();
+        onLost(allPlacesTaken);
         setTimeout(connect, retryDelay);
     }
 }

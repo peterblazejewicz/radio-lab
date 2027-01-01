@@ -5,7 +5,10 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using LabRadio.Director.Host.Configuration;
+using LabRadio.Director.Host.Newsroom;
 using LabRadio.Director.Host.Storage;
+using LabRadio.ServiceDefaults.Authentication;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -45,8 +48,9 @@ internal static class LanPageAuthentication
     {
         services.AddAuthentication().AddCookie(SchemeName);
         services.AddOptions<CookieAuthenticationOptions>(SchemeName)
-            .Configure<IOptions<LanPageSettings>, TimeProvider>((cookie, settings, time) =>
+            .Configure<IOptions<LanPageSettings>, TimeProvider, ILoggerFactory>((cookie, settings, time, loggers) =>
             {
+                ILogger logger = loggers.CreateLogger(typeof(LanPageAuthentication));
                 byte[] expected = Encoding.ASCII.GetBytes(TokenHash(settings.Value.Token));
                 cookie.Cookie.Name = CookieName;
                 cookie.Cookie.HttpOnly = true;
@@ -65,6 +69,19 @@ internal static class LanPageAuthentication
                     }
 
                     return Task.CompletedTask;
+                };
+
+                // Every challenge of the scheme comes here, also one that gets 401 in the place of the redirect. The newsroom stream challenges
+                // the read-only scheme too, which writes the one line of that request.
+                Func<RedirectContext<CookieAuthenticationOptions>, Task> answer = cookie.Events.OnRedirectToLogin;
+                cookie.Events.OnRedirectToLogin = context =>
+                {
+                    if (!context.Request.Path.StartsWithSegments(NewsroomRoutes.StreamRoute))
+                    {
+                        PresentedCredential.LogRefused(logger, SchemeName, context.Request.Cookies.ContainsKey(CookieName));
+                    }
+
+                    return answer(context);
                 };
             });
         services.AddAuthorizationBuilder()
