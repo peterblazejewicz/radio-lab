@@ -1302,7 +1302,8 @@ At any hour. Steps 1 to 3 change nothing that is in use.
    needs the state root.
 6. Copy the new speech host to `<install-root>/speech` (`rsync --delete`) and start it; its environment file stays.
 7. Copy `<install-root>/director-m11` to `<install-root>/director` (`rsync --delete`), put `<new-env-file>` in the place of the
-   environment file and start the director. The block of this time is prepared late or filled.
+   environment file, replace the unit file of the director (section 4 step 4; new is `KillMode=mixed`, so that content that a stop
+   cuts is recorded as `shutdown`, not as `player_failed`), run `systemctl --user daemon-reload` and start the director. The block of this time is prepared late or filled.
 8. Install the agent (above).
 9. Add `LabRadio__Display__AudioOutputUrl` and `LabRadio__Display__AudioOutputToken` to the display's environment file, copy its
    build and start it. The display program and the director change together: the state that one asks of the other has changed.
@@ -1351,7 +1352,7 @@ Audio output agent (`journalctl --user-unit labradio-audio-output`):
 3. Move the present state root of the director to a folder of its own and keep it: only it has the as-run records, the episodes, the
    stories and the stops of hosts since the update. Then put back the builds of the director and the display program, the environment
    file of the director and its state root, from the copies. The M10 director does not start with the M11 file: it needs `SlotTime`, the two deleted keys and at most
-   10 `StockDownloadsPerDay`. The M11 speech host and the display's environment file can stay.
+   10 `StockDownloadsPerDay`. The M11 speech host, the unit file of the director and the display's environment file can stay.
 4. Start the speech host, the director and the display program. The old state root knows no request and no airing since the update:
    an episode can be requested or aired again, and the requests of the day are counted from the copy. A host that has stopped since
    the update (a 403 or 451), or that has a `backoff_until` in the future, must not be asked now: before the start copy its
@@ -1369,7 +1370,7 @@ record under `docs/experiments/` (redacted, AGENTS.md 5.8).
 |---|---|---|
 | Dry run and update | §3 | both parts `pass`, 2 of 2; the state root unchanged by the dry run; the unit active with the blocks of the day |
 | Pause, development run, resume | §4 | only the run is heard; `on_air` after the resume, with no setting changed |
-| Six short blocks with a restart | §5 | 6 of 6 blocks, 0 failed entries, one sign-off |
+| Six short blocks with a restart | §5 | 6 of 6 blocks, 0 failed entries but the cut one, one sign-off |
 | Start with the logs of a year | §5, step 4 | first `status` within 60 s, 3 of 3 |
 | Audio output agent and display | §6 | 11 of 11 |
 | Routes and credentials | §7 | the refusals of the contracts; 404 on `/mcp` and both mute routes; 0 lines with a token |

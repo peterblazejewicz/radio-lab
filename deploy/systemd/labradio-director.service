@@ -11,6 +11,9 @@ Wants=labradio-speech.service
 ExecStart=<install-root>/director/LabRadio.Director.Host
 WorkingDirectory=<install-root>/director
 EnvironmentFile=<env-file>
+# A stop goes to the host alone, which ends its player and records the entry as cut. Sent to both, the player ends first and
+# the entry counts as a failure of the player.
+KillMode=mixed
 Restart=on-failure
 # The default start limit is 5 starts in 10 s; this delay keeps a host that crashes again and again below it.
 RestartSec=5
