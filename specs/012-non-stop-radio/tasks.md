@@ -217,9 +217,9 @@ Stories are not there yet: `FillChoice` knows episodes and pairs until Phase 8.
 Starts after T076 and after the review of the commits so far (`cupid:review`, the hook after implement), with a build from a clean
 checkout. Phase 5 can go on beside it. A fault goes through the bug extension.
 
-- [ ] T077 (stop) [US2] Update of the director board by quickstart.md §3, the new speech host too: the timetable in the copy of the environment file, then the dry run, SC-001 2 of 2, 0 requests, 0 changed files; then copies for the rollback, the build, the start. It waits until the board is free and the archive holds 21 hours; on a miss the M10 build stays and goes on filling (FR-007, FR-027, FR-049)
-- [ ] T078 (stop) [US1] Pause, development run and resume by quickstart.md §4, after T077. SC-026, board part: 1 of 1 (FR-016, FR-054)
-- [ ] T079 (stop) [US2] Six short blocks with a restart by quickstart.md §5, after T078. SC-020: 6 of 6 blocks, 0 failed entries. SC-011: 3 of 3 starts with the logs of a simulated year, made by an untracked generator under `spikes/`, whose SHA-256 goes into the implement report and T154. A failed entry while speech is made needs a decision (plan.md "Risks") (FR-012, FR-017, FR-024)
+- [X] T077 (stop) [US2] Update of the director board by quickstart.md §3, the new speech host too: the timetable in the copy of the environment file, then the dry run, SC-001 2 of 2, 0 requests, 0 changed files; then copies for the rollback, the build, the start. It waits until the board is free and the archive holds 21 hours; on a miss the M10 build stays and goes on filling (FR-007, FR-027, FR-049)
+- [X] T078 (stop) [US1] Pause, development run and resume by quickstart.md §4, after T077. SC-026, board part: 1 of 1 (FR-016, FR-054)
+- [X] T079 (stop) [US2] Six short blocks with a restart by quickstart.md §5, after T078. SC-020: 6 of 6 blocks, 0 failed entries. SC-011: 3 of 3 starts with the logs of a simulated year, made by an untracked generator under `spikes/`, whose SHA-256 goes into the implement report and T154. A failed entry while speech is made needs a decision (plan.md "Risks") (FR-012, FR-017, FR-024)
 
 **Checkpoint**: the radio plays all day on the board.
 
@@ -324,10 +324,10 @@ One commit at the end. The old mute goes only in Step 7, so no state of the bran
 
 Starts after T123, T079 and the review of the commits so far, with a build from a clean checkout.
 
-- [ ] T124 (stop) [US4] quickstart.md §6, steps 1 and 2: copies for the rollback; director, agent and display together, each with its environment file, never two programs that set the mute; processor time of the agent over 10 minutes, a record with no pass limit. It waits until the board is free (FR-038, FR-041, FR-050)
-- [ ] T125 (stop) [US4] quickstart.md §6, steps 3 and 4, after T124. All 11 rows of the table. SC-018: 6 of 6 (rows 1 to 6). SC-019: (1) (row 7); rows 1 and 8 to 11 show (4) to (7), (9) and the missing button again on the device (FR-039, FR-040, FR-042)
-- [ ] T126 (stop) [US4] quickstart.md §7, after T124. SC-017 on the board; 0 secrets and 0 "refused" lines of accepted requests in the logs of the day (FR-037, FR-041, FR-043)
-- [ ] T127 (stop) [US4] quickstart.md §8, with a development run of six short blocks, after T124. SC-015 and SC-016 beside the as-run log: 5 of 5 moments (FR-033 to FR-035)
+- [X] T124 (stop) [US4] quickstart.md §6, steps 1 and 2: copies for the rollback; director, agent and display together, each with its environment file, never two programs that set the mute; processor time of the agent over 10 minutes, a record with no pass limit. It waits until the board is free (FR-038, FR-041, FR-050)
+- [X] T125 (stop) [US4] quickstart.md §6, steps 3 and 4, after T124. All 11 rows of the table. SC-018: 6 of 6 (rows 1 to 6). SC-019: (1) (row 7); rows 1 and 8 to 11 show (4) to (7), (9) and the missing button again on the device (FR-039, FR-040, FR-042)
+- [X] T126 (stop) [US4] quickstart.md §7, after T124. SC-017 on the board; 0 secrets and 0 "refused" lines of accepted requests in the logs of the day (FR-037, FR-041, FR-043)
+- [X] T127 (stop) [US4] quickstart.md §8, with a development run of six short blocks, after T124. SC-015 and SC-016 beside the as-run log: 5 of 5 moments (FR-033 to FR-035)
 
 ---
 
@@ -359,7 +359,7 @@ SC-010 then counts 11 cases, and SC-007 (5) the pair clips.
 - [X] T138 [US5] Delivery gate of User Story 5 with `scripts/verify.sh` (as T012)
 - [X] T139 [US5] Review gate of User Story 5, findings in `specs/012-non-stop-radio/tasks.md` (as T013)
 - [X] T140 [US5] Commit of User Story 5 with a complete `THIRD-PARTY-NOTICES.md` (as T014)
-- [ ] T141 (stop) [US5] quickstart.md §9, steps 3 and 4, on the director board with the build of T140 and copies for the rollback, after T124. SC-021 (6); 0 requests to the host (FR-046)
+- [X] T141 (stop) [US5] quickstart.md §9, steps 3 and 4, on the director board with the build of T140 and copies for the rollback, after T124. SC-021 (6); 0 requests to the host (FR-046)
 
 ---
 
@@ -393,10 +393,10 @@ reaches.
 
 Starts after T152, the board tasks and the review of the whole branch (`cupid:review`, the hook after implement).
 
-- [ ] T153 (stop) The memory left on the GPU board after the runs, read once for `docs/experiments/<UTC date>-m11-exit.md`; a record with no pass limit (SC-025)
-- [ ] T154 SC-025, the exit record `docs/experiments/<UTC date>-m11-exit.md` in its 4 parts: the redacted results of quickstart.md §1 to §10, the carried topics, the memory of T153, the process table (sessions against the plan of 8, range 6–11; late-task share; escaped defects) (FR-052)
-- [ ] T155 `docs/ideas/lab-radio.md` §8 (M11 row with its sessions) and §9.2 (Stock, Overlap, Full day), version and changelog; the M11 column in `docs/process-improvements.md`; the status in `README.md` (FR-052)
-- [ ] T156 Delivery gate, review gate and commit of `docs/experiments/<UTC date>-m11-exit.md` and the documents of T155 (as T012 to T014)
+- [X] T153 (stop) The memory left on the GPU board after the runs, read once for `docs/experiments/<UTC date>-m11-exit.md`; a record with no pass limit (SC-025)
+- [X] T154 SC-025, the exit record `docs/experiments/<UTC date>-m11-exit.md` in its 4 parts: the redacted results of quickstart.md §1 to §10, the carried topics, the memory of T153, the process table (sessions against the plan of 8, range 6–11; late-task share; escaped defects) (FR-052)
+- [X] T155 `docs/ideas/lab-radio.md` §8 (M11 row with its sessions) and §9.2 (Stock, Overlap, Full day), version and changelog; the M11 column in `docs/process-improvements.md`; the status in `README.md` (FR-052)
+- [X] T156 Delivery gate, review gate and commit of `docs/experiments/<UTC date>-m11-exit.md` and the documents of T155 (as T012 to T014)
 
 ---
 
